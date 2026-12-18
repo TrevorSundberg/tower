@@ -236973,3 +236973,83 @@ one skip and complete native and WebAssembly recorder checks. The
 reconciliation with `d00e04bd7` changed none of the measured library,
 recorder, bootstrap or gameplay code. The next qualification uses
 the tracked hook, including the full browser and compiler checks.
+
+## 2026-12-18 — From arbitrary Stronghold executions to checked memory histories
+
+### Previous qualification
+
+For f711bd650 on base 4488ea98b, tree
+0d1f1bc08ebc5b6e82c099ac26b1bd9dd3a2c9eb, the Linux x64 precommit
+timed out after 900 s. The unchanged tree qualified in 837362 ms
+on retry. Jenkins tower 774 passed the same revision with native,
+address and thread sanitizer lanes, 555 Node passes and two skips,
+239 Playwright passes and one mobile skip. Pipeline time was 1443331 ms
+with the executor wait included. Approximately 298 s elapsed before
+the first timed phase, including checkout. The executor timeout was
+20 minutes. The live receipt at 22:02:43 UTC named f711bd650 and
+8de3ff06c15aa64d0f023a8da70b6f4bea853b005a114a5224849bca7d95933e.
+Both published copies of exports, partial output and range error
+matched the checkout. The Jenkins proxy returned 404 for site.sha256
+and site.tar.gz, so the receipt digest lacks an independent comparison.
+
+### Which executions do the path proofs cover?
+
+AllPaths checked structural paths at both widths. EntryReplay checked
+one concrete execution. There was no general proof that execution
+produced one of the paths, or that replay of its actual values reached
+the same bytes. The [Tower exporter](../scaffolding/tests/proof_lean_execution.tower)
+now emits that proof for `--progress` and `--replay-entry`. Both
+require RunsSafely in program_slots, for both layouts. The separate
+structural `--slots` audit remains available.
+
+ModuleRun selects any checked export and fitting argument vector, or
+the entry at the end of the export list. For arbitrary starting bytes,
+external input stream and depth, begin with an empty stack and all
+initialization bits clear. The model can exhaust the depth budget or
+complete with an allowed signal. In the latter case executionPath
+and invokedPath recover the path by projecting the actual history
+to storage events in evaluation order. This includes early loop exits,
+parameter bindings and returning or failing out of a call initializer.
+It gives scoped accesses, alignment, bounds, initialization and
+resolved pointers for every prefix of that path.
+
+Separately, Records recovers the actual live stack and bytes after
+each operation. It uses the store round trip and records loads from
+the byte snapshot at evaluation. A fault must propagate unchanged
+to the root, where its type and operand are checked. Records.replay
+combines this with the path check to reconstruct a typed history
+from empty storage. Each read agrees with earlier writes. Replay
+accepts and produces identical final bytes and no live slots. The
+proof does not assume that input values supplied to a separate replay
+happen to be correct.
+
+The first wildcard definition of FaultOK pulled in propext and
+Classical.choice. Explicit normal, jump and return cases removed both.
+In generated code for stronghold_exports I replaced the recorded value
+of a direct read and destination pointer load with zero and removed the
+destination load from the assignment history. Lean rejected followsWrite,
+recordRead and recordInputs and both concrete entry comparisons.
+The permanent two-export test checks selection of both exports and
+the entry, a pointer increment, retirement order, a stale read and a
+different saved address. Two call tests fix the storage sequence for
+a normal return and for failure with both destinations still pending.
+
+Depth exhaustion retains no history. This leaves open arbitrary finite
+prefixes of diverging runs. PendingSafe still uses a concrete entry
+trace. The projected Flow and its correspondence to typed Foundation
+remain trusted. The compiler does not require this proof at admission.
+Indirect calls and other accepted constructs outside the projection,
+native lowering and concurrent execution remain outside this theorem.
+Next preserve partial histories at depth exhaustion and connect the
+proof to the actual build decision without silently excluding paths.
+
+On Linux x64, LLVM 19 and Lean 4.37.0, rebuild tower-proof-check and
+run `ctest -R '^tower-proof-' --no-tests=error --output-on-failure`.
+All 22 passed in 140.89 s on the changes over f711bd650. Repeating
+the nine Stronghold audits in cmake/TowerLeanAudit.cmake with leanexport
+and tower-check-lean produced identical one-worker and four-worker
+reports and no axioms for program_slots. The counter and control each
+checked 1335 declarations, the seven smaller entries 1555 each. The
+combined build, CTest and replay time was 310.03 s. Upstream 1e53bff0e
+then added separate recorder and Intgine work. Preserved both journal
+entries and retained the proof changes for full qualification.

@@ -345,6 +345,11 @@ fn lean_history_tests(): void {
     puts("example : executable failedScore [] entryExits = true := by decide");
     puts("example : entryMatches (.rangeError 1 0 2147483648) [(0,1)] [] failedScore = true := by decide");
     puts("example : entryMatches .normal [(0,1)] [] failedScore = false := by decide");
+    puts("example : runEventsOf (runFlow 32 failedScore externalState) =");
+    puts("    some [.prepare firstCell,.prepare otherCell] := by rfl");
+    puts("example : runEventsOf (runFlow 32 localResult externalState) =");
+    puts("    some [.prepare firstCell,.prepare otherCell,.init otherCell,.use otherCell,.retire 1,");
+    puts("      .init firstCell,.use firstCell,.retire 0] := by rfl");
     puts("def faultTrace (ops : List Observation) :=");
     puts("  replayMatches (.rangeError 1 0 2147483648) [(0,1)] (.prepare 0 16 4 :: ops) [] failedScore");
     puts("example : faultTrace [.print 0 1,.prepare 1 20 4,.fault 1 0 2147483648] = true := by decide");

@@ -3,6 +3,7 @@ import frontend_units;
 import proof_lean_nat;
 import proof_lean_flow;
 import proof_lean_history;
+import proof_lean_execution;
 import .stronghold.profile;
 import .compiler.foundation_tags;
 import .compiler.foundation_memory;
@@ -509,6 +510,10 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     if !driver_read_file(path, &source) { return false; }
     lean_scope_rules();
     lean_flow_rules();
+    if progress {
+        lean_history_rules();
+        lean_execution_rules();
+    }
     puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[],[]⟩");
     if mutate {
         if !lean_memory_case(4, 4275878552, true) || !lean_memory_case(8, 18364758544493064720, true) { return false; }
@@ -615,6 +620,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : (match invokeChecked 8 incrementType incrementExport [(0,41)] externalState with");
         puts("  | .done q (.returned 0 42) => decide (q.mem.live.length = 0 ∧ q.mem.values 0 = 999)");
         puts("  | _ => false) = true := by decide");
+        if progress { lean_execution_tests(); }
         puts("def flagTrace := [Event.prepare flagCell, .init flagCell, .use flagCell, .write flagCell, .retire 3]");
         puts("example : finished (checkedRun flagTrace (sample (fun i => i))) = true := by decide");
         puts("example : checkedRun flagTrace (sample (fun _ => 2)) = none := by rfl");
@@ -723,7 +729,6 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     }
     var replay = fixture == WriteFixture.RangeError || fixture == WriteFixture.Entry;
     if replay {
-        lean_history_rules();
         lean_pending_rules();
         lean_entry_rules();
         if mutate { lean_history_tests(); }
@@ -788,7 +793,12 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     if progress {
         lean_text("theorem program_slots : ");
         if replay { lean_text("flow32Exit ∧ flow64Exit ∧ "); }
-        puts("ConversionSafe ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
+        puts("ConversionSafe ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧");
+        puts("    RunsSafely flow32Types flow32 ∧ RunsSafely flow64Types flow64 ∧");
+        puts("    StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
+        puts("  have m32 : ModuleSafe flow32Types flow32 := moduleProgress (by decide)");
+        puts("  have m64 : ModuleSafe flow64Types flow64 := moduleProgress (by decide)");
+        puts("  obtain ⟨_,_,_,_,_,_,paths32,paths64⟩ := slotPaths");
         lean_text("  exact ⟨");
         if replay {
             // Avoid a second, expensive elaborator reduction of a failed
@@ -796,7 +806,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 32-bit entry replay failed\"), ");
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 64-bit entry replay failed\"), ");
         }
-        puts("conversionSafe, moduleProgress (by decide), moduleProgress (by decide), slotPaths⟩");
+        puts("conversionSafe, m32, m64, runsSafely paths32 m32, runsSafely paths64 m64, slotPaths⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := slotPaths");
     }

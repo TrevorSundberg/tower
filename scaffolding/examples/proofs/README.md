@@ -433,6 +433,29 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --progress \
 lean build/proofs/Progress.lean
 ```
 
+For each width, `program_slots` includes `RunsSafely`. Pick the entry or
+any export with arguments that fit its signature. Start with no live
+slots, arbitrary bytes and any input stream. At every depth limit the
+model either exhausts the limit or finishes with an allowed result or
+checked failure. A completed run restores the empty stack and input
+stream. Its actual storage operations form a checked path through the
+selected code.
+
+For example, incrementing through a saved pointer reads the destination
+pointer, reads it again to fetch the old value, then writes the sum.
+A later read must see that sum. The proof reconstructs the chronological
+history from execution and checks each operation against the bytes left
+by earlier operations. It proves that `memoryMatches` accepts the history,
+that each step has typed memory and resolved pointers, and that replay
+reconstructs the same final bytes. Changing a logged address or restoring
+the stale value in the test makes replay fail.
+
+The depth limit bounds recursive evaluation. Exhaustion returns no
+history, so this result covers prefixes of completed runs. It leaves
+open the history of a run that never finishes. The projection from typed
+Foundation to Lean remains trusted, and the audit still covers a subset
+of programs admitted by the compiler.
+
 ### Replaying an entry against Foundation
 
 [Output before failure](../stronghold_partial_output.tower) prints
