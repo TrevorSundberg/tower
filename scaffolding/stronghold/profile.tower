@@ -7,6 +7,7 @@ import .library.work_vector_types;
 import .library.work_budget_types;
 import .library.vector;
 
+extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
 extern fn semantic_size(t: FoundationType*): usize;
 extern fn semantic_alignment(t: FoundationType*): usize;
 extern fn sem_get(node: void*): FoundationNode*;
@@ -57,6 +58,33 @@ fn stronghold_public_name(f: FoundationNode*): u8* {
     return null;
 }
 
+fn stronghold_signature(value: FoundationNode*): FoundationNode* {
+    if value.type.scalar != SFunction || value.type.pointers != 0 || value.type.record == null { return null; }
+    var signature = sem_get(value.type.record);
+    if signature == null || signature.kind != KType || signature.type.record != value.type.record { return null; }
+    return signature;
+}
+
+// Check each call site even when the body has already been visited.
+// Function-valued arguments can have distinct but equivalent signatures.
+fn stronghold_call(call: FoundationNode*, callee: FoundationNode*, result: FoundationType*): u8* {
+    if call.items.length != callee.parameters.length {
+        return "Stronghold found the wrong number of arguments. Supply one value for each parameter.";
+    }
+    if !semantic_type_equal(&call.type, result) {
+        return "Stronghold found a call result that differs from the function's return type. Rebuild from source.";
+    }
+    for (var i = 0 .. call.items.length) {
+        var arg = call.items.data[i];
+        var param = callee.parameters.data[i];
+        if arg == null || param == null || sem_get(arg) == null || sem_get(param) == null
+            || sem_get(param).kind != KParameter || !semantic_type_equal(&sem_get(arg).type, &sem_get(param).type) {
+            return "Stronghold found an argument with a different type from its parameter. Convert the value before calling.";
+        }
+    }
+    return null;
+}
+
 // Policy is linked into the build tool. A source module cannot replace it.
 // Admission is an experimental restriction on typed Foundation.
 // There is no safety theorem yet.
@@ -79,10 +107,34 @@ fn stronghold_operation(n: FoundationNode*): u8* {
         if n.script_call || n.binding != null || !stronghold_callback(sem_get(n.value)) {
             return "Stronghold needs a callback from a checked function.";
         }
+        var signature = stronghold_signature(sem_get(n.value));
+        if signature == null { return "Stronghold needs a callback with a known signature."; }
+        var issue = stronghold_call(n, signature, &signature.element);
+        if issue != null { return issue; }
     } else if kind == KCall || kind == KFunctionReference {
         if n.indirect || n.script_call || n.binding == null || sem_get(n.binding) == null || sem_get(n.binding).kind != KFunction {
             return "Stronghold cannot see which function this calls. Call a checked function directly.";
         }
+        var callee = sem_get(n.binding);
+        if kind == KCall {
+            var issue = stronghold_call(n, callee, &callee.type);
+            if issue != null { return issue; }
+        } else {
+            var signature = stronghold_signature(n);
+            var mismatch = "Stronghold needs a callback that matches the named function's parameters and result.";
+            if signature == null || signature.parameters.length != callee.parameters.length
+                || !semantic_type_equal(&signature.element, &callee.type) { return mismatch; }
+            for (var i = 0 .. callee.parameters.length) {
+                var actual = sem_get(callee.parameters.data[i]);
+                var formal = sem_get(signature.parameters.data[i]);
+                if actual == null || formal == null || actual.kind != KParameter || formal.kind != KParameter
+                    || !semantic_type_equal(&actual.type, &formal.type) { return mismatch; }
+            }
+        }
+    }
+    if kind == KDeclare && n.value != null && n.type.scalar == SFunction
+        && stronghold_callback(sem_get(n.value)) && !semantic_type_equal(&n.type, &sem_get(n.value).type) {
+        return "Stronghold needs a callback matching the variable's declared type.";
     }
     if kind == KDeclare && n.value == null {
         return "Stronghold needs an initial value here. Give this variable a value when declaring it.";

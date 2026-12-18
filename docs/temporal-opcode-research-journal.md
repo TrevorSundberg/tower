@@ -235443,3 +235443,23 @@ addresses. On the revised drivers the Linux worker and route tests
 each passed 4,800 runs of 24 and 36 edits respectively. The full
 staged-tree recipe and the longer two-worker correction trace are
 separate checks. The latter still encounters an unsupported branch.
+
+## 2026-12-18 — Stronghold call signatures on typed Foundation
+
+The driver now checks each direct and indirect call's argument count,
+argument types and result against the resolved function or callback
+signature. A reference must agree with its named function, and a stored
+callback must match its declaration. This uses the compiler's structural
+type equality for equivalent function types. The ordinary build is unchanged.
+
+The control slot test changes one field at a time after lowering. It
+drops an argument, changes an argument or result from i32 to u32, and
+checks the diagnostic and call location. A separate exported function
+takes a runtime input so the compiler retains a callback reference and
+indirect call. The test changes the signature result and the invocation
+result independently and requires both sites to be found. The restored
+programs must pass again at 4 and 8 byte pointer widths. LLVM 19 passed
+tower-proof-control-slots and both tower-driver-stronghold tests.
+
+These tests exercise admission. Indirect execution still lacks a progress
+proof, and type equality and the extraction of Foundation remain trusted.

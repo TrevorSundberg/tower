@@ -175,6 +175,79 @@ fn lean_reject_retyped(program: SemanticProgram*, budget: WorkBudget*, events: w
     return false;
 }
 
+// The control fixture initializes result with count_odds(0). Corrupt
+// each part of the call separately, without changing its checked body.
+fn lean_reject_call(program: SemanticProgram*, budget: WorkBudget*, events: work_vector(StrongholdEvent)*): bool {
+    foreach (var &event in events) {
+        if event.action != StrongholdAction.Initialize { continue; }
+        var decl = sem_get(event.binding);
+        if decl.kind != KDeclare || decl.value == null { continue; }
+        var call = sem_get(decl.value);
+        if call.kind != KCall || call.value != null || call.items.length != 1 { continue; }
+        var arg = sem_get(call.items.data[0]);
+        if call.type.scalar != SI32 || arg.type.scalar != SI32 { continue; }
+        var at: usize = 0;
+        call.items.length = 0;
+        var count = stronghold_check(program, budget, &at);
+        call.items.length = 1;
+        if at != call.start || count != "Stronghold found the wrong number of arguments. Supply one value for each parameter." { return false; }
+        call.type.scalar = SU32;
+        var result = stronghold_check(program, budget, &at);
+        call.type.scalar = SI32;
+        if at != call.start || result != "Stronghold found a call result that differs from the function's return type. Rebuild from source." { return false; }
+        arg.type.scalar = SU32;
+        var input = stronghold_check(program, budget, &at);
+        arg.type.scalar = SI32;
+        if at != call.start || input != "Stronghold found an argument with a different type from its parameter. Convert the value before calling." { return false; }
+        return stronghold_check(program, budget, &at) == null;
+    }
+    return false;
+}
+
+// Keep callbacks outside the progress projection until it models indirect calls.
+fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): bool {
+    var source = "import tower; fn twice(x:i32):i32{return x+x;} export fn run_twice(input:i32):i32 { var f:function(i32,i32)=twice; var answer=f(input); return answer; }";
+    var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
+    if batch == null { return false; }
+    defer frontend_units_close(batch);
+    if !frontend_units_source(batch, 1, "callback.tower", source, strlen(source)) { return false; }
+    while !frontend_units_step(batch, true) {}
+    var program = frontend_units_program(batch, 1);
+    var budget = frontend_units_work_budget(batch);
+    var at: usize = 0;
+    if program == null { puts(frontend_units_error(batch)); return false; }
+    var events: work_vector(StrongholdEvent) = default;
+    defer events.dispose();
+    var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
+    var error = stronghold_walk(program, budget, &at, null, &observer);
+    if error != null { puts(error); return false; }
+    var reference_checked = false;
+    var call_checked = false;
+    foreach (var &event in &events) {
+        if event.action != StrongholdAction.Initialize { continue; }
+        var decl = sem_get(event.binding);
+        if decl.value == null { continue; }
+        var value = sem_get(decl.value);
+        if value.kind == KFunctionReference {
+            var signature = sem_get(value.type.record);
+            if signature.element.scalar != SI32 { return false; }
+            signature.element.scalar = SU32;
+            var problem = stronghold_check(program, budget, &at);
+            signature.element.scalar = SI32;
+            reference_checked = problem == "Stronghold needs a callback that matches the named function's parameters and result.";
+        }
+        if value.kind == KCall && value.value != null && value.type.scalar == SI32 {
+            value.type.scalar = SU32;
+            var problem = stronghold_check(program, budget, &at);
+            value.type.scalar = SI32;
+            call_checked = problem == "Stronghold found a call result that differs from the function's return type. Rebuild from source.";
+        }
+    }
+    if !reference_checked { puts("callback reference unchecked"); }
+    if !call_checked { puts("callback call unchecked"); }
+    return reference_checked && call_checked && stronghold_check(program, budget, &at) == null;
+}
+
 fn lean_reject_offset(program: SemanticProgram*, budget: WorkBudget*, binding: void*, offset: usize): bool {
     var slot = sem_get(binding);
     var saved = slot.byte_offset;
@@ -410,6 +483,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 16, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
     }
     for (var width: u32 = 4; width <= 8; width += 4) {
+        if mutate && fixture == WriteFixture.Control && !lean_reject_callback(root, bedrock.data, foundation.data, width) { return false; }
         var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root);
         if batch == null { return false; }
         defer frontend_units_close(batch);
@@ -425,6 +499,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         if error != null { puts(error); return false; }
         if !lean_program_flow(program, width == 4 ? "flow32" : "flow64", mutate, fixture, progress) { return false; }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
