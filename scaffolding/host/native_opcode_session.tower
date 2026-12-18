@@ -1541,6 +1541,30 @@ fn native_interleaved_join(s: NativeOpcodeSession*, site: usize): void {
         id=row.control;
     }
 }
+// The worker can be descheduled between recording the incoming
+// value and closing its branch. Only that worker's final value can
+// identify this join, even if the coordinator recorded another row.
+fn native_worker_join_end(s: NativeOpcodeSession*, guard: usize, site: u64): usize {
+    var h = &s.history;
+    var last = h.rows.length;
+    var lane = native_active_lane(s);
+    if lane == &s.coordinator || last == 0 || native_lane_at(s,last) == lane { return last; }
+    // During recording occurrence IDs are still in execution order.
+    var pos = last;
+    for (var i = s.lane_ranges.length; i != 0; --i) {
+        var span = &s.lane_ranges.data[i-1];
+        if span.first > pos { continue; }
+        if span.lane == lane { break; }
+        pos = span.first-1;
+        if pos <= guard { return last; }
+    }
+    if pos <= guard { return last; }
+    var row = &h.rows.data[pos-1];
+    return row.kind == TemporalOpcode.Forward && row.operation == NativeIncomingValue &&
+        row.control == guard && row.invocation == guard && row.count == 1 &&
+        row.detail == row.extent && row.detail+1 == site ? pos : last;
+}
+
 fn native_join_locked(s: NativeOpcodeSession*, site: u64): void {
     var h = &s.history;
     if h.failed || s.problem != null { return; }
@@ -1562,7 +1586,7 @@ fn native_join_locked(s: NativeOpcodeSession*, site: u64): void {
         // every recorded bypass ending here before returning to its parent.
         for (var id = h.control; id != previous && id != 0;) {
             var guard = &h.rows.data[id-1];
-            if guard.known_arms != 0 && convert(u64,guard.extent) == site { guard.operation = h.rows.length; }
+            if guard.known_arms != 0 && convert(u64,guard.extent) == site { guard.operation = native_worker_join_end(s,id,site); }
             id = guard.control;
         }
         h.control = previous;
@@ -4265,6 +4289,69 @@ fn native_worker_incoming(fork: usize, from: usize, to: usize): usize {
     return jump == 0 || bypass == 0 ? 0 : end;
 }
 
+// A nested early return ends its conditional at the incoming value.
+// Its first scalar use then belongs to the immediately enclosing test.
+fn native_return_parent(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, id: usize,
+    parent: usize, end: usize): bool {
+    var h = &s.history;
+    var row = &h.rows.data[id-1];
+    if row.operation != NativeIncomingValue || row.control == 0 || row.control > h.rows.length ||
+        row.invocation != row.control || parent == 0 || !opcode_precedes(h,row.control,id) ||
+        !opcode_precedes(h,parent,row.control) { return false; }
+    var branch = &h.rows.data[row.control-1];
+    if branch.kind != TemporalOpcode.Guard || branch.count != 1 || branch.address == 0 || branch.called != null
+        || branch.control != parent || branch.extent != end || branch.dormant != row.dormant
+        || opcode_dormant(branch,&c.repair,row.control) != opcode_dormant(row,&c.repair,id)
+        || !native_exit_has_ancestor(h,c,parent,guard) { return false; }
+    if branch.known_arms != 0 { return branch.operation == id && branch.known_arms == 1; }
+    var edges = bits(NativeConditionalTargets*,branch.address);
+    var source = opcode_edge_operand(h,convert(usize,row.first));
+    return branch.operation == 0 && end == row.detail+1 && branch.value <= 1 &&
+        convert(usize,branch.value != 0 ? edges.on_true : edges.on_false) == row.detail &&
+        source.lane == TemporalWholeWord && source.producer != 0 && source.producer <= h.rows.length &&
+        (branch.allocation == 0 || branch.allocation == source.producer) &&
+        opcode_precedes(h,source.producer,row.control) && native_lane_at(s,source.producer) == native_lane_at(s,id) &&
+        compiled_phi_input(row.detail,branch.detail) == h.rows.data[source.producer-1].detail;
+}
+
+// Both branches can leave a local predicate in control of the
+// following calculation. Match the two returns by site and lane,
+// then check the extra level of nesting on the arm that used it.
+fn native_worker_return_pair(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
+    pair: NativeSharedTest*, last: usize): bool {
+    var h = &s.history;
+    var decision = &h.rows.data[guard-1];
+    var end = &h.rows.data[decision.operation-1];
+    var owner = native_lane_at(s,guard);
+    if pair.original == 0 || pair.original > s.cold_rows || pair.alternate <= s.cold_rows ||
+        pair.alternate > h.rows.length || !opcode_precedes(h,pair.alternate,decision.operation) ||
+        !opcode_precedes(h,pair.original,decision.operation) ||
+        native_lane_at(s,pair.original) != owner || native_lane_at(s,pair.alternate) != owner { return false; }
+    var old = &h.rows.data[pair.original-1];
+    var added = &h.rows.data[pair.alternate-1];
+    if old.kind != TemporalOpcode.Guard || added.kind != TemporalOpcode.Guard ||
+        old.control != guard || added.control != guard || old.dormant == added.dormant ||
+        old.dormant != end.dormant || end.invocation != end.control { return false; }
+    var inserted: usize = 0;
+    for (var at = opcode_position(h,pair.alternate)+1; at < last; ++at) {
+        var trial = opcode_at(h,at);
+        var phi = &h.rows.data[trial-1];
+        c.repair.inspected++;
+        if trial <= s.cold_rows || phi.kind != TemporalOpcode.Forward || phi.detail != end.detail ||
+            native_lane_at(s,trial) != owner { continue; }
+        if inserted != 0 { return false; }
+        inserted = trial;
+    }
+    if inserted == 0 { return false; }
+    var other = &h.rows.data[inserted-1];
+    if other.operation != NativeIncomingValue || other.count != 1 || other.extent != end.detail ||
+        other.dormant != added.dormant || other.control != other.invocation { return false; }
+    if end.control == pair.original {
+        return native_return_parent(s,c,guard,inserted,pair.alternate,end.detail+1);
+    }
+    return other.control == pair.alternate && native_return_parent(s,c,guard,decision.operation,pair.original,end.detail+1);
+}
+
 fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, target: u64): bool {
     var h = &s.history;
     var decision = &h.rows.data[guard-1];
@@ -4299,8 +4386,13 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
             end.detail+1 == native_worker_incoming(decision.detail,paths.on_false,paths.on_true) &&
             native_exit_has_ancestor(h,c,decision.operation,guard) && native_isolated_arithmetic(s,c,guard,first,last) {
             foreach (var &pair in &s.shared_tests) {
-                if pair.guard != guard || pair.from != 0 || pair.to != 0 || pair.post_parent != 0 ||
-                    (pair.original != guard && pair.alternate != guard) { continue; }
+                if pair.guard != guard || pair.from != 0 || pair.to != 0 || pair.post_parent != 0 { continue; }
+                if pair.original != guard && pair.alternate != guard {
+                    if !native_worker_return_pair(s,c,guard,pair,last) { continue; }
+                    incoming = true;
+                    tasks = false;
+                    break;
+                }
                 var original = pair.original == guard;
                 var nested = original ? pair.alternate : pair.original;
                 if nested != 0 && nested <= h.rows.length && (nested > s.cold_rows) == original &&
@@ -4803,25 +4895,84 @@ fn native_noop_release(s: NativeOpcodeSession*, c: NativeCandidate*, first: usiz
         && opcode_candidate_value(h,&c.repair,pointer.producer) == 0;
 }
 
-// A retained free must consume the allocation call itself. A load or phi
-// can select another pointer after a loop edit. The adjacent lifetime end
-// identifies the exact heap allocation that the accepted execution released.
-fn native_surviving_heap_free(s: NativeOpcodeSession*, c: NativeCandidate*, fork: usize, position: usize): bool {
+// A buffer selected before the loop can be released after a shorter
+// walk. The selected operand must still be the call that opened this
+// lifetime. Check the actual predecessor, including an intervening jump.
+fn native_forwarded_allocation(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize,
+    pointer: usize, allocated: usize): bool {
+    var h = &s.history;
+    var call = &h.rows.data[id-1];
+    var value = &h.rows.data[pointer-1];
+    var steps = tower_native_entries_v1();
+    var limit = convert(usize,tower_native_entry_count_v1());
+    if value.kind != TemporalOpcode.Forward || value.count != 1 || value.allocation != 0
+        || value.value_length != 0 || value.control == 0 || value.control > h.rows.length
+        || value.dormant || opcode_dormant(value,&c.repair,pointer)
+        || (opcode_flags(&c.repair,pointer) & (NativeJoinRebind|NativeSelectRebind)) != 0
+        || value.detail == 0 || value.detail >= limit || steps[value.detail].tag != convert(u32,NativeOpcode.Phi)+1
+        || steps[value.detail].callback == null || call.detail == 0 || call.detail >= limit
+        || steps[call.detail].tag != convert(u32,NativeOpcode.Free)+1 || steps[call.detail].inputs[0] != value.detail
+        || native_lane_at(s,pointer) != native_lane_at(s,id) || call.dormant { return false; }
+    var arg = opcode_edge_operand(h,convert(usize,value.first));
+    if arg.lane != TemporalWholeWord || arg.producer != allocated || !opcode_precedes(h,allocated,call.allocation)
+        || !opcode_precedes(h,call.allocation,value.control) || !opcode_precedes(h,value.control,pointer)
+        || !native_lane_interval(s,opcode_position(h,allocated),opcode_position(h,pointer)) { return false; }
+    var source = &h.rows.data[allocated-1];
+    if source.detail == 0 || source.detail >= limit || steps[source.detail].tag != convert(u32,NativeOpcode.Allocate)+1 { return false; }
+    var fork = &h.rows.data[value.control-1];
+    if source.operation != convert(usize,NativeOpcode.Allocate) || source.dormant || opcode_dormant(source,&c.repair,allocated)
+        || fork.kind != TemporalOpcode.Guard || fork.dormant || opcode_dormant(fork,&c.repair,value.control)
+        || opcode_candidate_value(h,&c.repair,value.control) != fork.value
+        || source.value != value.value || opcode_candidate_value(h,&c.repair,allocated) != value.value
+        || opcode_candidate_value(h,&c.repair,pointer) != value.value
+        || opcode_allocation_at(h,convert(usize,value.value),id,&c.repair.edits) != call.allocation { return false; }
+    var entry = value.detail;
+    for (var pos = opcode_position(h,pointer)-1; pos != 0; --pos) {
+        var prior = opcode_at(h,pos);
+        var row = &h.rows.data[prior-1];
+        c.repair.inspected++;
+        if row.dormant || opcode_dormant(row,&c.repair,prior) { return false; }
+        if prior == value.control {
+            if fork.address == 0 || fork.count != 1 || fork.called != null { return false; }
+            var edges = bits(NativeConditionalTargets*,fork.address);
+            if convert(usize,fork.value == 0 ? edges.on_false : edges.on_true) != entry { return false; }
+        } else {
+            if row.control != value.control { return false; }
+            if row.kind == TemporalOpcode.Forward && entry > 1 && row.detail == entry-1
+                && steps[row.detail].tag == convert(u32,NativeOpcode.Phi)+1 {
+                entry = row.detail;
+                continue;
+            }
+            if row.kind != TemporalOpcode.Guard || row.count != 0 || native_jump_target(row.detail) != entry { return false; }
+        }
+        return compiled_phi_input(value.detail,row.detail) == source.detail;
+    }
+    return false;
+}
+
+// The adjacent lifetime end identifies the exact heap allocation
+// released by the accepted execution. A terminal cleanup requires
+// a direct operand. A loop exit can also verify a settled phi.
+fn native_surviving_heap_free(s: NativeOpcodeSession*, c: NativeCandidate*, fork: usize, position: usize, allow_phi: bool): bool {
     var h = &s.history;
     if position == 0 || position >= h.rows.length { return false; }
     var id = opcode_at(h, position);
     var call = &h.rows.data[id - 1];
     if call.kind != TemporalOpcode.Fixed || call.operation != convert(usize, NativeOpcode.Free) ||
-        call.count != 1 || call.allocation == 0 || opcode_dormant(call, &c.repair, id) { return false; }
+        call.count != 1 || call.allocation == 0 || call.allocation > h.rows.length || opcode_dormant(call, &c.repair, id) { return false; }
     var pointer = opcode_edge_operand(h, convert(usize, call.first));
     if pointer.lane != TemporalWholeWord || pointer.producer == 0 || pointer.producer > h.rows.length ||
         opcode_position(h, pointer.producer) >= fork || opcode_position(h, call.allocation) >= fork { return false; }
     var birth = &h.rows.data[call.allocation - 1];
     if birth.kind != TemporalOpcode.Lifetime || birth.operation != NativeHeapAllocation || birth.value == 0 ||
-        birth.count != 1 || opcode_edge_operand(h, convert(usize, birth.first)).producer != pointer.producer ||
+        birth.count != 1 ||
         opcode_candidate_value(h, &c.repair, pointer.producer) != convert(u64, birth.detail) ||
         opcode_allocation_at(h, birth.detail, opcode_at(h, fork), &c.repair.edits) != call.allocation { return false; }
-    var producer = &h.rows.data[pointer.producer - 1];
+    var allocation = opcode_edge_operand(h,convert(usize,birth.first));
+    if allocation.lane != TemporalWholeWord || allocation.producer == 0 || allocation.producer > h.rows.length { return false; }
+    if allocation.producer != pointer.producer && (!allow_phi ||
+        !native_forwarded_allocation(s,c,id,pointer.producer,allocation.producer)) { return false; }
+    var producer = &h.rows.data[allocation.producer-1];
     if producer.kind != TemporalOpcode.Fixed || (producer.operation != convert(usize, NativeOpcode.Allocate) &&
         producer.operation != convert(usize, NativeOpcode.Reallocate)) { return false; }
     var death = opcode_at(h, position + 1);
@@ -4899,7 +5050,7 @@ fn native_retired_release_end(s: NativeOpcodeSession*, c: NativeCandidate*, firs
         if prior.control != row.control || native_lane_at(s,other) != native_lane_at(s,id) { return false; }
         if prior.kind == TemporalOpcode.Fixed {
             return slot+1 < pos && prior.allocation != allocation
-                && (native_surviving_heap_free(s,c,first,slot) || native_loaded_release(s,c,first,stop,slot));
+                && (native_surviving_heap_free(s,c,first,slot,false) || native_loaded_release(s,c,first,stop,slot));
         }
         if prior.kind != TemporalOpcode.Lifetime || prior.count != 1 || prior.value != 0 { return false; }
     }
@@ -4918,7 +5069,7 @@ fn native_exit_heap_event(s: NativeOpcodeSession*, c: NativeCandidate*, first: u
         if inserted && native_retired_release_end(s,c,first,stop,pos) { return true; }
         pos--;
     }
-    return native_surviving_heap_free(s,c,first,pos) || native_loaded_release(s,c,first,stop,pos);
+    return native_surviving_heap_free(s,c,first,pos,true) || native_loaded_release(s,c,first,stop,pos);
 }
 
 // A branch can withdraw a stack slot when both events belong to its arm.

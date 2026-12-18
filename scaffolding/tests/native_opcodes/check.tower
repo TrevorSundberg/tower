@@ -1,3 +1,4 @@
+import {check_worker} from worker_receipt;
 import tower;
 import {check_replay_sites, check_filter_edits} from replay_checks;
 import {check_display} from display_receipt;
@@ -890,6 +891,7 @@ fn check_base64_regions(): void {
 }
 
 export fn main(argc:i32,argv:u8**): i32 {
+    if argc > 1 && strcmp(argv[1],"worker")==0 { return check_worker(argc-1,argv+1); }
     check_replay_sites();
     if argc == 2 && strcmp(argv[1],"display") == 0 { check_filter_edits(4); }
     if argc > 1 && strcmp(argv[1], "display") == 0 { return check_display(); }

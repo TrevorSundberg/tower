@@ -622,7 +622,7 @@ fn native_terminal_cleanup(s: NativeOpcodeSession*, c: NativeCandidate*, run: Co
             return true;
         }
         if native_surviving_stack_end(h, row, fork) { continue; }
-        if native_surviving_heap_free(s, c, fork, position) {
+        if native_surviving_heap_free(s, c, fork, position, false) {
             if first_effect == 0 { first_effect = id; }
             position++;
             continue;
@@ -2266,7 +2266,8 @@ fn native_scalar_result(s:NativeOpcodeSession*, c:NativeCandidate*,run:Continuat
         if (!regular && row.operation!=NativeIncomingValue) || row.count!=1 || row.value_length!=0 || next.kind!=TemporalOpcode.BackendScalar ||
             next.detail!=end || next.dormant || opcode_dormant(next,&c.repair,landing) ||
             opcode_position(h,next.control)<at || opcode_position(h,next.control)>=pos ||
-            (crossing && ((next.control!=row.control && next.control!=run.guard) || next.count==0 ||
+            (crossing && ((next.control!=row.control && next.control!=run.guard &&
+                !native_return_parent(s,c,run.guard,id,next.control,end)) || next.count==0 ||
              opcode_edge_operand(h,convert(usize,next.first)).producer!=id ||
              !native_isolated_arithmetic(s,c,run.guard,at,last))) ||
             !native_entry_exit_boundary(s,c,at,last) {return false;}

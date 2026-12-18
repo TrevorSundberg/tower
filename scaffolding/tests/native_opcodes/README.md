@@ -114,9 +114,8 @@ calls `tw_llvm_compile_options` through `llvm-host.mjs` and runs the linked
 guest using its ordinary host imports. The retained session and candidate
 receipts are exposed through `playground/src/native-opcode-guest.mjs`.
 
-The Linux fixtures `worker_select` and `worker_phi` use a separate
-`worker_receipt.tower` executable so each test program fits the compiler
-memory budget. They run a real worker and place its recorded instructions
+The Linux fixtures `worker_select` and `worker_phi` run a real worker.
+The tests place its recorded instructions
 inside a coordinator calculation while preserving the order on each
 thread. Edits enter and leave that calculation. The checks compare
 accepted bytes with fresh execution and verify the order of effects,
@@ -129,12 +128,13 @@ case discards a preview, enters the other path, restores and re-enters
 it, then edits the coordinator input. Every accepted revision must agree
 with fresh execution and preserve effect order.
 
-The runner links each guest with one of two test drivers. Both Linux
-and WebAssembly use `worker_receipt.tower` for the extension cases
-and `check.tower` for display and the main replay cases. Linux also
-uses the extension driver for the worker cases. Both drivers import
-the site and filter checks from `replay_checks.tower` to keep the
-test programs within the compiler's memory budget.
+The runner links each guest with one of two test drivers. Both targets
+use `extension_receipt.tower` for extensions and `check.tower` for display
+and replay. The latter imports the Linux worker cases from
+`worker_receipt.tower`. Keeping those cases out of the extension driver
+lets both programs fit the compiler's memory budget. Both use
+`edit_checks.tower` for byte and effect comparisons and
+`replay_checks.tower` for the site and filter checks.
 
 The Linux case `worker_loop_exit` shortens an alternating sum by one
 iteration while the coordinator computes a separate result. It checks
@@ -160,6 +160,12 @@ checks which original result is live, compares the output with fresh
 execution after edits in both directions, then verifies that a rejected
 edit leaves the previous bytes and revision available for recovery.
 
+The Linux case `worker_nested_return` adds a checked calculation before
+the inner return. The worker can return its checked input directly or
+jump to a common result. Both forms keep the enclosing test active
+when the first scalar consumes the value. The fixture records each
+side first and repeats the same discard, undo and recovery checks.
+
 The `literal_exit` fixture searches the same byte array with two
 different keys. An edit takes the second search past its previous
 match to a missing-value marker. The first search may already have
@@ -172,3 +178,7 @@ result. Changing the start removes one step from a five-link or
 seven-link route. Both paths through the last reversal use the same
 count. The test checks the active and saved inputs on each edit,
 compares bytes against a fresh walk and exercises discard and retry.
+Inputs of eight, nine and ten bytes require zero, one and two heap
+buffers. For each release the test checks the selected buffer, the
+allocation that opened its lifetime, and the matching lifetime end.
+One buffer is selected by a conditional and the other by a jump.

@@ -1,0 +1,47 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+struct Calculation { input: i64; result: i64; }
+
+fn reduced(x: i64): i64 {
+    var low = (x * 37 + 19) & 0xffffffff;
+    if low == 0 { trap("Invalid input",1); }
+    return low;
+}
+
+fn choose(x: i64, n: i64): i64 {
+    if x == 4294967296 { return 91; }
+    var result: i64;
+    if x > n / 2 {
+        var low = reduced(x);
+        if low < n / 4 { return low; }
+        result = low + 7;
+    } else {
+        result = (x * 13 + 7) & 0xffffffff;
+        if (x & 15) == 15 { trap("Invalid input",1); }
+    }
+    return result * 7 - 3;
+}
+
+fn calculate(argument: void*): void* {
+    var job = bits(Calculation*,argument);
+    var result = choose(job.input,4294967296);
+    job.result = (result * 17) ^ (result >> 7);
+    return null;
+}
+
+fn run(): void {
+    var bytes: u8[4];
+    if !read_input_record(&bytes[0],4) { trap("Missing input",1); }
+    var value = convert(i64,bytes[1]) * 16777216 + convert(i64,bytes[2]);
+    var job: Calculation = {bytes[0] == 0 ? 2147483648+value : 2147483648-value,0};
+    var worker = work_thread_start(bits(void*,&job),calculate);
+    if worker == null { trap("No worker",1); }
+    var other = (convert(u64,bytes[3])+11) * 241;
+    work_thread_close(worker);
+    platform_write(1,bits(u8*,&job.result),sizeof(job.result));
+    platform_write(1,bits(u8*,&other),sizeof(other));
+}
+run();

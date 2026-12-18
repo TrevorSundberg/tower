@@ -7,8 +7,7 @@ import ..compiler.temporal_opcodes;
 import ..compiler.temporal_opcode_types;
 import ..library.bytes;
 import ..library.work_vector;
-import {check_replay_sites, check_filter_edits} from replay_checks;
-import {check_extension, check, compare_bytes, check_framed_edit, check_framed_effect_order} from extension_receipt;
+import {check, compare_bytes, check_framed_edit, check_framed_effect_order} from edit_checks;
 
 extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
 extern fn strcmp(a:u8*,b:u8*):i32;
@@ -404,11 +403,11 @@ fn split_parallel(s: NativeOpcodeSession*, inside: bool): void {
     }
 }
 
-fn worker_result(path: WorkerResult, mode: u8): void {
+fn worker_result(path: WorkerResult, mode: u8, seed: u8): void {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate recorder");
     defer tw_native_close(owner);
-    var image: u8[4] = {mode,17,11,53};
+    var image: u8[4] = {mode,seed,11,53};
     check(tw_native_record(owner,1,&image[0],4),"Cannot record worker");
     var s = &owner.run;
     var worker = s.workers;
@@ -453,7 +452,7 @@ fn worker_result(path: WorkerResult, mode: u8): void {
     check(tw_native_accept(owner,8),"Cannot accept valid input");
     compare_bytes(owner,&image[0],4);
     check_framed_effect_order(owner);
-    image[1] = 17;
+    image[1] = seed;
     check_framed_edit(owner,8,&image[0],4,1,1,1);
     image[0] = 0;
     check_framed_edit(owner,9,&image[0],4,0,1,1);
@@ -463,31 +462,71 @@ fn worker_result(path: WorkerResult, mode: u8): void {
     check(s.history.rows.data[last_test-1].dormant,"Previous result remains active");
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
-    if argc > 1 && strcmp(argv[1], "extension") == 0 {
-        check_replay_sites();
-        if argc == 2 || (argc == 3 && strcmp(argv[2],"restore-write") == 0) { check_filter_edits(1); }
-        return check_extension(argc - 1, argv + 1);
-    }
+// Record the gap between a worker's incoming value and its join even
+// on machines where the OS never switches lanes at that point.
+fn check_worker_join_end(): void {
+    var s: NativeOpcodeSession = default;
+    var worker: NativeRecordingLane = default;
+    var lanes: NativeLaneRange[3] = {{1,&worker},{3,&s.coordinator},{4,&worker}};
+    var scope: NativeControlScope = {join:12,previous:0};
+    var rows: TemporalOccurrence[3] = default;
+    rows[0].kind = TemporalOpcode.Guard;
+    rows[0].extent = scope.join;
+    rows[0].known_arms = 1;
+    rows[1].kind = TemporalOpcode.Forward;
+    rows[1].operation = NativeIncomingValue;
+    rows[1].control = 1;
+    rows[1].invocation = 1;
+    rows[1].detail = scope.join-1;
+    rows[1].extent = rows[1].detail;
+    rows[1].count = 1;
+    rows[2].kind = TemporalOpcode.Store;
+    s.history.rows.data = &rows[0];
+    s.history.rows.length = countof(rows);
+    s.history.control = 1;
+    s.active_lane = &worker;
+    s.lane_ranges.data = &lanes[0];
+    s.lane_ranges.length = countof(lanes);
+    s.control_scopes.data = &scope;
+    s.control_scopes.length = 1;
+    native_join_locked(&s,scope.join);
+    check(rows[0].operation == 2 && s.history.control == 0 && s.control_scopes.length == 0,
+        "Worker join captured a coordinator store");
+    rows[1].invocation = 0;
+    check(native_worker_join_end(&s,1,scope.join) == 3,"Claimed an unrelated incoming value");
+}
+
+fn check_worker(argc: i32, argv: u8**): i32 {
     check(argc == 2,"Expected a worker case");
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
+    if strcmp(argv[1],"worker_nested_return")==0 {
+        check_worker_join_end();
+        // The smaller input returns directly from the checked arm.
+        // The larger one reaches the same result through its final jump.
+        worker_result(WorkerResult.EarlyReturn,0,4);
+        worker_result(WorkerResult.EarlyReturn,1,4);
+        worker_result(WorkerResult.EarlyReturn,0,17);
+        worker_result(WorkerResult.EarlyReturn,1,17);
+        printf("nested_return_edits=%lu\n",24,0,0,0,0,0,0,0);
+        return 0;
+    }
     if strcmp(argv[1],"worker_return")==0 {
-        worker_result(WorkerResult.EarlyReturn,0);
-        worker_result(WorkerResult.EarlyReturn,1);
+        worker_result(WorkerResult.EarlyReturn,0,17);
+        worker_result(WorkerResult.EarlyReturn,1,17);
         printf("return_worker_edits=%lu\n",12,0,0,0,0,0,0,0);
         return 0;
     }
     if strcmp(argv[1],"worker_parallel")==0 {
-        worker_result(WorkerResult.PeerBefore,1);
-        worker_result(WorkerResult.PeerInside,1);
+        worker_result(WorkerResult.PeerBefore,1,17);
+        worker_result(WorkerResult.PeerInside,1,17);
         printf("parallel_worker_edits=%lu\n",8,0,0,0,0,0,0,0);
         return 0;
     }
     var quotient = strcmp(argv[1],"worker_quotient")==0;
     var loop_exit = strcmp(argv[1],"worker_loop_exit")==0;
     if loop_exit || quotient || strcmp(argv[1],"worker_result")==0 {
-        worker_result(loop_exit ? WorkerResult.LoopExit : (quotient ? WorkerResult.Quotient : WorkerResult.Scalar),1);
+        worker_result(loop_exit ? WorkerResult.LoopExit : (quotient ? WorkerResult.Quotient : WorkerResult.Scalar),1,17);
         printf("worker_result_edits=%lu\n",4,0,0,0,0,0,0,0);
         return 0;
     }

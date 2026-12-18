@@ -235400,3 +235400,46 @@ fallthrough. Explicit empty returns fail the progress export to avoid
 losing early exits. The result assumes faithful projection and export
 ordering. Native calling conventions, linking, compiler admission and
 concurrent execution remain outside the theorem.
+
+### 2026-12-18 — Worker returns and heap buffers at a shorter loop exit
+
+After the search and route changes, the full Linux recipe on tree
+`fa56bbf2e` passed in 890 s on the second attempt. The first attempt
+ran out of time after 212 browser passes. The successful run checked
+85 Linux and 55 WebAssembly traces, both serial suites and 127 Intgine
+cases. It is the baseline for the changes below.
+
+A worker can return directly from an inner test or jump to a common
+calculation. In both cases the first scalar use belongs to the parent
+of the inner test. Check the actual incoming value and branch, then
+check both saved parents on undo. The new Linux fixture
+`worker_nested_return` uses both recording orders, including a rejected
+edit and a later successful correction.
+
+An initial fix failed intermittently. In one recording the worker
+produced row 77 and the coordinator stored a value at row 82 before
+the worker closed its branch. Saving the end of the global history
+made that store the worker's endpoint. The recorder now checks the
+last value on the worker's lane when it closes this kind of return.
+The small test also constructs that ordering directly. Restoring
+the original assignment in a separate build made the test reject
+the coordinator store.
+
+A route can use local buffers for small inputs and heap buffers for
+larger ones. A shorter walk keeps both releases. The release can use
+a pointer selected before the walk, so the old direct allocation
+check failed. Verify the selected input through the actual conditional
+or jump, the allocating call and the live allocation at the loop
+and release. The expanded `path_length` case checks zero, one and two
+heap buffers, including the identity of each lifetime end.
+
+Compiling all extension and worker cases together exceeded the
+compiler's semantic memory budget. The two test programs now share
+the byte and effect checks. The replay driver also runs the workers,
+leaving the extension driver within budget. With LLVM 19 the first
+split passed 86 Linux and 55 WebAssembly cases. The 138 unchanged
+traces matched the baseline after accounting for clocks and relocated
+addresses. On the revised drivers the Linux worker and route tests
+each passed 4,800 runs of 24 and 36 edits respectively. The full
+staged-tree recipe and the longer two-worker correction trace are
+separate checks. The latter still encounters an unsupported branch.

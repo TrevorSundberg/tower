@@ -11,11 +11,37 @@ fn path(): usize {
     var count = convert(i32,size)-2;
     var start = convert(i32,bytes[0])-65;
     var node = convert(i32,bytes[1])-65;
+    var local: u8[8];
+    var saved: u8[9];
+    var links = &local[0];
+    var walk = &saved[0];
+    // Small inputs fit in the local buffers.
+    var large = size > convert(i64,countof(local));
+    if large {
+        links = alloc(u8,size);
+        if links == null {
+            platform_write(2,&bytes[0],2);
+            trap("Missing links",1);
+        }
+    }
+    copy(links,&bytes[0],size);
+    platform_write(2,&links[1],1);
+    if size > convert(i64,countof(saved)) {
+        walk = alloc(u8,size);
+        if walk == null {
+            free(links);
+            trap("Missing copy",1);
+        }
+        // Emit the starting node when the reversal needs more space.
+        platform_write(2,&links[0],1);
+    }
+    walk[0] = 0;
     var length: usize = 0;
     while node != start {
         if length == convert(usize,count) || node < 0 || node >= count { trap("Bad path",1); }
-        order[length++] = bytes[node+2];
-        node = convert(i32,order[length-1])-65;
+        walk[length] = links[node+2];
+        order[length] = walk[length];
+        node = convert(i32,walk[length++])-65;
     }
     for (var i: usize = 0; i < length/2; ++i) {
         var other = length-1-i;
@@ -23,6 +49,9 @@ fn path(): usize {
         order[other] = order[i];
         order[i] = temp;
     }
+    platform_write(2,walk,1);
+    if size > convert(i64,countof(saved)) { free(walk); }
+    if large { free(links); }
     // A blocked route has no result, even after the links are known.
     if bytes[2] == 35 { return 0; }
     return length;

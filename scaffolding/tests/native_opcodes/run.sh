@@ -63,7 +63,7 @@ if [[ -n ${TOWER_NATIVE_BUILD:-} && $tc = "$(realpath -e "$TOWER_NATIVE_BUILD")/
 fi
 if ! $reuse; then
     "$tc" "$f/check.tower" "${flags[@]}" --optimized-ir "$work/check.ll" -o "$work/check.o"
-    "$tc" "$f/worker_receipt.tower" "${flags[@]}" -o "$work/extension.o"
+    "$tc" "$f/extension_receipt.tower" "${flags[@]}" -o "$work/extension.o"
 fi
 exports=tower_allocate,tower_reallocate,tower_deallocate,platform_write,tower_trap
 exports+=,tower_strict_float_binary,tower_strict_float_convert,tower_strict_float_from_integer,tower_strict_float_to_integer
@@ -95,7 +95,7 @@ run_interval() {
         node "$f/wasm_host.mjs" "$out.wasm" "$name"
     fi
 }
-for fixture in live_heap quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision literal_exit path_length final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm worker_select worker_phi worker_result worker_quotient worker_loop_exit worker_parallel worker_posts worker_return paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
+for fixture in live_heap quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision literal_exit path_length final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm worker_select worker_phi worker_result worker_quotient worker_loop_exit worker_parallel worker_posts worker_return worker_nested_return paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     option=
@@ -130,10 +130,9 @@ for fixture in live_heap quotient range_scan local_resize bulk_expression parity
         inserted_visit) args=(extension inserted-visit);;
         growing_write) args=(extension growing-write);;
         conditional_marker) args=(extension conditional-marker);;
-        worker_select|worker_phi|worker_result|worker_quotient|worker_loop_exit|worker_parallel|worker_posts|worker_return)
+        worker_select|worker_phi|worker_result|worker_quotient|worker_loop_exit|worker_parallel|worker_posts|worker_return|worker_nested_return)
             if [[ $suffix != linux-x64 ]]; then continue; fi
-            args=("$fixture")
-            host="$work/extension.o"
+            args=(worker "$fixture")
             provider=(--link "$work/frame-worker.o");;
         frame_task)
             if [[ $suffix != linux-x64 ]]; then continue; fi

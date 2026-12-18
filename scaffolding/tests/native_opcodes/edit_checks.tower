@@ -1,0 +1,56 @@
+import tower;
+import oracle;
+import ..host.native_opcode_entry;
+import ..host.native_opcode_session;
+import ..compiler.temporal_opcodes;
+import ..compiler.temporal_opcode_types;
+
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message,0); } }
+
+fn compare_output(owner: NativeGuestSession*): void {
+    var offset: usize[2] = default;
+    for (var slot = tw_native_next_write(owner,0); slot != 0; slot = tw_native_next_write(owner,slot)) {
+        var write: NativeGuestWrite;
+        check(tw_native_write(owner,slot-1,&write),"Missing accepted write");
+        var out = write.stream == 1 ? &oracle_stdout : &oracle_stderr;
+        var start = offset[write.stream-1];
+        check(write.offset == start && start <= out.length && write.size <= out.length-start,"Wrong stream offset");
+        check(write.size == 0 || memcmp(write.bytes,out.data+start,write.size) == 0,"Wrong accepted bytes");
+        offset[write.stream-1] += write.size;
+    }
+    check(offset[0] == oracle_stdout.length && offset[1] == oracle_stderr.length,"Missing stream bytes");
+}
+
+fn compare_bytes(owner: NativeGuestSession*, input: u8*, size: usize): void {
+    fresh(input,size);
+    compare_output(owner);
+}
+
+fn check_framed_effect_order(owner: NativeGuestSession*): void {
+    var session = &owner.run;
+    var history = &session.history;
+    var previous: usize = 0;
+    for (var position: usize = 1; position <= history.rows.length; position++) {
+        var id = opcode_at(history, position);
+        var row = &history.rows.data[id - 1];
+        if row.dormant || (row.kind != TemporalOpcode.ReadCount && row.kind != TemporalOpcode.Write &&
+            row.kind != TemporalOpcode.Print && row.kind != TemporalOpcode.Fixed) { continue; }
+        check(native_previous_effect(session, id) == previous, "Framed stream effect predecessor changed");
+        previous = id;
+    }
+    var last = history.last_effect;
+    if last != 0 && history.rows.data[last - 1].dormant { last = native_previous_effect(session, last); }
+    check(previous == last, "Framed stream lost its final effect");
+}
+
+fn check_framed_edit(owner: NativeGuestSession*, base: u32, image: u8*, size: usize,
+    offset: usize, removed: usize, added: usize): void {
+    var next = base + 1;
+    check(tw_native_splice(owner,base,next,offset,removed,image+offset,added),
+        tw_native_problem(owner) ?? "Cannot prepare fixed frame edit");
+    check(tw_native_accept(owner,next),"Cannot accept fixed frame edit");
+    compare_bytes(owner,image,size);
+    check_framed_effect_order(owner);
+}
