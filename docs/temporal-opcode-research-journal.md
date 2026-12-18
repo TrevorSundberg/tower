@@ -235463,3 +235463,25 @@ tower-proof-control-slots and both tower-driver-stronghold tests.
 
 These tests exercise admission. Indirect execution still lacks a progress
 proof, and type equality and the extraction of Foundation remain trusted.
+
+## 2026-12-18 — Stronghold return paths
+
+The admission walk checks returned values against the current frame,
+including returns in branches excluded by a constant condition. Void
+frames cannot return a value. Conditions must be booleans. A call starts
+with no enclosing loop, even when the caller is inside one.
+
+After checking a non-void body, the profile checks whether execution
+can reach its end. A reachable break exits only its nearest loop. A
+continue stops the current sequence. A literal guard selects one arm,
+and other guards combine both possibilities. The check uses the
+frontend's 1024 nesting limit and permits divergence.
+
+LLVM 19 passed both driver suites and all 17 proof tests. Both interpreters
+printed 42 for nested loops from source and emitted Foundation. On both
+pointer widths the admission tests rejected missing, mistyped and extra
+return values, missing final returns after a branch or loop, and loop
+jumps outside the current function's loops. Four existing Lean audits
+replayed at one and four workers with 1151 declarations each. The new
+control-flow checks are tested compiler code. A proof relating all
+admitted function bodies to the executable semantics remains open.

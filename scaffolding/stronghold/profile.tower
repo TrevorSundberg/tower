@@ -179,7 +179,7 @@ fn stronghold_operation(n: FoundationNode*): u8* {
 // A global can have an initializer and still be read by a function called
 // before initialization. Remember completed declarations in execution order.
 // Reach a function through the earliest call or as an independent export.
-struct StrongholdVisit { node: void*; caller: FoundationNode*; leave: bool; mark: usize; }
+struct StrongholdVisit { node: void*; caller: FoundationNode*; in_loop: bool; leave: bool; mark: usize; }
 
 fn stronghold_visit(todo: work_vector(StrongholdVisit)*, budget: WorkBudget*, node: void*): bool {
     var visit: StrongholdVisit = {node:node, ..default};
@@ -211,6 +211,45 @@ fn stronghold_frame(frame: FoundationNode*, at: usize*): u8* {
         end = slot.byte_offset + size;
     }
     return null;
+}
+
+// Summarize the exits that can reach a following statement or leave the
+// nearest loop. A return and a continue both stop the current sequence.
+// Calls never transfer control into the caller's loop. The ordinary walk
+// still checks every return, even in an arm excluded by a literal guard.
+struct StrongholdExits { next: bool; breaks: bool; invalid: bool; }
+
+fn stronghold_exits(node: void*, depth: usize): StrongholdExits {
+    var fallthrough: StrongholdExits = {next:true, ..default};
+    if node == null { return fallthrough; }
+    // Match the frontend's structured control nesting budget.
+    if depth > 1024 { return {invalid:true, ..default}; }
+    var n = sem_get(node);
+    if n.kind == KReturn || n.kind == KContinue { return default; }
+    if n.kind == KBreak { return {breaks:true, ..default}; }
+    if n.kind == KLoop {
+        var body = stronghold_exits(n.body, depth + 1);
+        return {next:body.breaks, invalid:body.invalid, ..default};
+    }
+    if n.kind == KIf {
+        var condition = sem_get(n.value);
+        if condition.kind == KOperand && condition.constant {
+            return stronghold_exits(condition.bits == 0 ? n.otherwise : n.body, depth + 1);
+        }
+        var yes = stronghold_exits(n.body, depth + 1);
+        var no = stronghold_exits(n.otherwise, depth + 1);
+        return {next:yes.next || no.next, breaks:yes.breaks || no.breaks, invalid:yes.invalid || no.invalid};
+    }
+    if n.kind == KBlock {
+        foreach (var item in &n.items) {
+            var child = stronghold_exits(item, depth + 1);
+            if child.invalid { return child; }
+            fallthrough.breaks ||= child.breaks;
+            fallthrough.next = child.next;
+            if !child.next { break; }
+        }
+    }
+    return fallthrough;
 }
 
 // The driver owns the live semantic world until this walk and the selected
@@ -292,6 +331,7 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
         if (f.exported || exports != null && f.external) && !stronghold_visit(&pending, budget, fn_node) { return full; }
     }
     var frame = sem_get(program.root);
+    var in_loop = false;
     while pending.length != 0 {
         var visit = pending.data[--pending.length];
         var node = visit.node;
@@ -299,7 +339,16 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
         var n = sem_get(node);
         if n == null { return missing; }
         if visit.leave {
-            if n.kind == KFunction { frame = visit.caller; }
+            in_loop = visit.in_loop;
+            if n.kind == KFunction {
+                if n.type.scalar != SVoid {
+                    var exits = stronghold_exits(n.body, 0);
+                    *at = n.start;
+                    if exits.invalid { return "Stronghold cannot check this deeply nested function. Split it into smaller functions."; }
+                    if exits.next { return "Stronghold found a path that ends without a value. Return a value on every path."; }
+                }
+                frame = visit.caller;
+            }
             if trace != null {
                 for (var i = live.length; i > visit.mark; i--) {
                     var end: StrongholdEvent = {action:StrongholdAction.Retire, binding:live.data[i - 1], ..default};
@@ -355,6 +404,21 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
                 return "Stronghold cannot locate this variable in its declaring frame.";
             }
         }
+        if (n.kind == KBreak || n.kind == KContinue) && !in_loop {
+            return "Stronghold needs break and continue to be inside a loop in the same function.";
+        }
+        if n.kind == KLoop && n.body == null { return missing; }
+        if n.kind == KReturn {
+            if frame.type.scalar == SVoid {
+                if n.value != null { return "Stronghold found a value returned from a void function. Use return without a value."; }
+            } else if n.value == null || sem_get(n.value) == null || !semantic_type_equal(&sem_get(n.value).type, &frame.type) {
+                return "Stronghold needs a return value matching the function's declared result type.";
+            }
+        }
+        if n.kind == KIf && (n.value == null || sem_get(n.value) == null
+            || sem_get(n.value).type.scalar != SBool || sem_get(n.value).type.pointers != 0) {
+            return "Stronghold needs a boolean condition. Compare the value explicitly.";
+        }
         var error = stronghold_operation(n);
         if error != null { return error; }
         if n.kind == KParameter && !live.push(budget, node) { return full; }
@@ -395,7 +459,10 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
                 if !trace.record(trace.context, budget, &use_event) { return full; }
             }
         }
-        if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram {
+        if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram || n.kind == KLoop {
+            visit.in_loop = in_loop;
+            if n.kind == KLoop { in_loop = true; }
+            if n.kind == KFunction { in_loop = false; }
             visit.leave = true;
             visit.mark = live.length;
             if !pending.push(budget, visit) { return full; }

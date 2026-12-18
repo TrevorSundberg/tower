@@ -204,9 +204,84 @@ fn lean_reject_call(program: SemanticProgram*, budget: WorkBudget*, events: work
     return false;
 }
 
+// count_odds has an early return and a loop with a reachable break.
+// next_number is first called inside a loop, which cannot supply its
+// callee with a target for break.
+fn lean_reject_loop_exit(program: SemanticProgram*, budget: WorkBudget*, fixture: WriteFixture): bool {
+    foreach (var entry in &program.functions) {
+        var f = sem_get(entry);
+        if f.kind != KFunction || f.body == null || f.parameters.length != 1 || f.type.scalar != SI32 { continue; }
+        var block = sem_get(f.body);
+        if block.items.length == 0 { continue; }
+        var last = sem_get(block.items.data[block.items.length - 1]);
+        if last.kind != KReturn { continue; }
+        var at: usize = 0;
+        if fixture == WriteFixture.Counter {
+            var saved = last.value;
+            last.kind = KBreak;
+            last.value = null;
+            var jump = stronghold_check(program, budget, &at);
+            last.kind = KReturn;
+            last.value = saved;
+            if jump != "Stronghold needs break and continue to be inside a loop in the same function." || at != last.start { return false; }
+        } else {
+            block.items.length--;
+            var path = stronghold_check(program, budget, &at);
+            block.items.length++;
+            if path != "Stronghold found a path that ends without a value. Return a value on every path." || at != f.start { return false; }
+        }
+        return stronghold_check(program, budget, &at) == null;
+    }
+    return false;
+}
+
+// Use an export with a runtime guard so both arms survive lowering.
+// Remove only the final return to leave the early return intact.
+fn lean_reject_returns(program: SemanticProgram*, budget: WorkBudget*): bool {
+    var at: usize = 0;
+    var typed = false;
+    var empty = false;
+    foreach (var entry in &program.functions) {
+        var f = sem_get(entry);
+        if !f.exported || f.body == null { continue; }
+        var block = sem_get(f.body);
+        if block.items.length == 0 { continue; }
+        var last = sem_get(block.items.data[block.items.length - 1]);
+        if last.kind != KReturn { continue; }
+        if f.type.scalar == SVoid && last.value == null && f.parameters.length == 1 {
+            last.value = f.parameters.data[0];
+            var extra = stronghold_check(program, budget, &at);
+            last.value = null;
+            empty = at == last.start && extra == "Stronghold found a value returned from a void function. Use return without a value.";
+        }
+        if f.type.scalar != SI32 || f.parameters.length != 2 || last.value == null { continue; }
+        var saved = last.value;
+        var mismatch = "Stronghold needs a return value matching the function's declared result type.";
+        last.value = null;
+        var missing = stronghold_check(program, budget, &at);
+        last.value = saved;
+        if missing == null || !sem_equal(missing, mismatch) || at != last.start { return false; }
+        var operand = sem_get(saved);
+        if operand.type.scalar != SI32 { return false; }
+        operand.type.scalar = SU32;
+        var wrong = stronghold_check(program, budget, &at);
+        operand.type.scalar = SI32;
+        if wrong == null || !sem_equal(wrong, mismatch) || at != last.start { return false; }
+        last.kind = KContinue;
+        var jump = stronghold_check(program, budget, &at);
+        last.kind = KReturn;
+        if at != last.start || jump != "Stronghold needs break and continue to be inside a loop in the same function." { return false; }
+        block.items.length--;
+        var path = stronghold_check(program, budget, &at);
+        block.items.length++;
+        typed = at == f.start && path == "Stronghold found a path that ends without a value. Return a value on every path.";
+    }
+    return typed && empty && stronghold_check(program, budget, &at) == null;
+}
+
 // Keep callbacks outside the progress projection until it models indirect calls.
 fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): bool {
-    var source = "import tower; fn twice(x:i32):i32{return x+x;} export fn run_twice(input:i32):i32 { var f:function(i32,i32)=twice; var answer=f(input); return answer; }";
+    var source = "import tower; fn twice(x:i32):i32{return x+x;} export fn run_twice(input:i32):i32 { var f:function(i32,i32)=twice; var answer=f(input); return answer; } export fn choose(flag:bool,x:i32):i32 { if flag {return x;} return 0; } export fn finish(x:i32):void {print(x); return;}";
     var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
     if batch == null { return false; }
     defer frontend_units_close(batch);
@@ -221,6 +296,7 @@ fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): b
     var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
     var error = stronghold_walk(program, budget, &at, null, &observer);
     if error != null { puts(error); return false; }
+    if !lean_reject_returns(program, budget) { puts("return mutation unchecked"); return false; }
     var reference_checked = false;
     var call_checked = false;
     foreach (var &event in &events) {
@@ -499,6 +575,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         if error != null { puts(error); return false; }
         if !lean_program_flow(program, width == 4 ? "flow32" : "flow64", mutate, fixture, progress) { return false; }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        if mutate && fixture != WriteFixture.None && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }

@@ -161,6 +161,11 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_execution(compiler, "ordinary.foundation", initial);
     profile_reject(compiler, "import tower; parse Statement |= 'allow' $code:CoreBlock => run { replace { $code }; } check { }; allow { var x:i32; print(x); }", initial);
     profile_reject(compiler, "import tower; fn read():i32{return x;} print(read()); var x:i32=17;", "Initialize it before this use");
+    // The inner break leaves only the inner loop. Both outer paths return.
+    driver_units_fixture("returns.tower", "import tower; fn choose(x:i32):i32 { loop { loop { break; } if x < 1 { return 0; } return x; } } print(choose(42));");
+    profile_build(compiler, "returns.tower", "4", true, "returns.foundation", null);
+    profile_execution(compiler, "returns.tower", null);
+    profile_execution(compiler, "returns.foundation", null);
     driver_units_fixture("callback.tower", "import tower; fn twice(x:i32):i32{return x*2;} fn apply(f:function(i32,i32), x:i32):i32{return f(x);} print(apply(twice,21));");
     profile_build(compiler, "callback.tower", "4", true, "checked_callback.foundation", null);
     profile_execution(compiler, "callback.tower", null);
