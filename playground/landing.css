@@ -58,7 +58,7 @@ main{max-width:1080px;margin:0 auto;padding:0 20px}
 
 .code-panel{display:flex;flex-direction:column;padding:0;overflow:hidden}
 .code-bar{display:flex;align-items:center;gap:8px;padding:8px 8px 0;border-bottom:1px solid var(--line)}
-.reset{margin-bottom:6px;padding:3px 9px;border:1px solid #3a4a50;border-radius:6px;background:transparent;color:var(--muted);font-size:13px;cursor:pointer}
+.reset{margin:0 0 6px auto;padding:3px 9px;border:1px solid #3a4a50;border-radius:6px;background:transparent;color:var(--muted);font-size:13px;cursor:pointer}
 .reset:hover:not(:disabled){background:#26343a;color:var(--text)}
 .reset:disabled{opacity:.4;cursor:default}
 .tabs{display:flex;gap:2px;align-self:flex-end}
