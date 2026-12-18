@@ -235872,3 +235872,25 @@ existing Lean audits each replayed 1151 declarations at one and four
 workers. These tests do not establish a theorem for all expressions
 accepted by the driver. The proof projection still covers fewer
 operators and scalar types than admission.
+
+## 2026-12-18 — Stronghold i32 arithmetic in the progress proof
+
+The Tower exporter, trace evaluator and Lean model now cover all twelve
+i32 binary operators admitted by the profile. Subtraction and multiplication
+wrap at 32 bits. OR and XOR share the low-bit recursion with AND. The
+remaining order comparisons use signed rank. The applyFits proof covers
+each result signature. Division and remainder remain outside admission.
+
+The editable Stronghold arithmetic example exports score. Its top-level
+call folds to 42, but the independent export contains all seven added
+operators. ModuleSafe covers every valid input to that projected body.
+The executable audit also checks scores for 14, 10, -1 and 21 hits and
+an empty live stack on both widths. Direct proof reduction of the
+concrete scores exceeded the default heartbeat budget, so these are
+execution tests separate from the axiom-free safety theorem.
+
+LLVM 19 passed 18 proof tests. Lean 4.37 reported no axioms for all five
+program_slots audits. Tower replayed 1158 declarations for each at one
+and four workers with identical verdicts. Both Stronghold interpreters
+printed 42. Other integer widths, conversions and the correspondence
+between the full driver and this model remain open.

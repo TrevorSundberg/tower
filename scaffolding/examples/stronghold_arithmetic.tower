@@ -1,0 +1,18 @@
+import tower;
+
+// Each hit earns three points. One point pays the entry fee.
+// Try changing 14 hits to 10. The bonus starts at 40 points.
+export fn score(hits: i32): i32 {
+    if hits <= 0 { return 0; }
+    if hits > 20 { return 60; }
+
+    var points = hits * 3 - 1;
+    if points >= 40 {
+        // Turn on the two-point bit, then flip the one-point bit.
+        return (points | 2) ^ 1;
+    }
+    return points;
+}
+
+var result = score(14);
+print(result);

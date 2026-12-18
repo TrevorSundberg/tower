@@ -142,23 +142,30 @@ fn lean_flow_rules(): void {
     puts("        | head => exact False.elim (miss hit)");
     puts("        | tail _ mem => exact prev.2 other mem hit");
     puts("inductive ScalarOp where");
-    puts("  | add | mask | lt | eq | ne");
+    puts("  | add | sub | mul | mask | bitOr | bitXor | lt | le | gt | ge | eq | ne");
     puts("def fitsScalar (t v : Nat) := decide ((t = 0 ∧ v < 4294967296) ∨ (t = 2 ∧ v < 2))");
     puts("def signature (op : ScalarOp) (arg result : Nat) :=");
     puts("  match op with");
-    puts("  | .add | .mask => decide (arg = 0 ∧ result = 0)");
-    puts("  | .lt => decide (arg = 0 ∧ result = 2)");
+    puts("  | .add | .sub | .mul | .mask | .bitOr | .bitXor => decide (arg = 0 ∧ result = 0)");
+    puts("  | .lt | .le | .gt | .ge => decide (arg = 0 ∧ result = 2)");
     puts("  | .eq | .ne => decide ((arg = 0 ∨ arg = 2) ∧ result = 2)");
     puts("def truth (b : Bool) : Nat := if b then 1 else 0");
     puts("def signedRank (x : Nat) := (x + 2147483648) % 4294967296");
-    puts("def andBits : Nat → Nat → Nat → Nat");
+    puts("def combineBits (f : Nat → Nat → Nat) : Nat → Nat → Nat → Nat");
     puts("  | 0, _, _ => 0");
-    puts("  | n+1, x, y => 2 * andBits n (x / 2) (y / 2) + (x % 2) * (y % 2)");
+    puts("  | n+1, x, y => 2 * combineBits f n (x / 2) (y / 2) + f (x % 2) (y % 2)");
     puts("def applyScalar (op : ScalarOp) (x y : Nat) : Nat :=");
     puts("  match op with");
     puts("  | .add => (x + y) % 4294967296");
-    puts("  | .mask => (andBits 32 x y) % 4294967296");
+    puts("  | .sub => (x + 4294967296 - y % 4294967296) % 4294967296");
+    puts("  | .mul => (x * y) % 4294967296");
+    puts("  | .mask => combineBits (fun a b => a * b) 32 x y % 4294967296");
+    puts("  | .bitOr => combineBits (fun a b => truth (decide (a + b > 0))) 32 x y % 4294967296");
+    puts("  | .bitXor => combineBits (fun a b => (a + b) % 2) 32 x y % 4294967296");
     puts("  | .lt => truth (decide (signedRank x < signedRank y))");
+    puts("  | .le => truth (decide (signedRank x ≤ signedRank y))");
+    puts("  | .gt => truth (decide (signedRank x > signedRank y))");
+    puts("  | .ge => truth (decide (signedRank x ≥ signedRank y))");
     puts("  | .eq => truth (decide (x = y))");
     puts("  | .ne => truth (decide (x ≠ y))");
     puts("theorem truthFits (b : Bool) : fitsScalar 2 (truth b) = true := by cases b <;> rfl");
@@ -168,11 +175,11 @@ fn lean_flow_rules(): void {
     puts("theorem applyFits {op arg result} (ok : signature op arg result = true) (a b : Nat) :");
     puts("    fitsScalar result (applyScalar op a b) = true := by");
     puts("  cases op with");
-    puts("  | add | mask =>");
+    puts("  | add | sub | mul | mask | bitOr | bitXor =>");
     puts("    have h : result = 0 := (of_decide_eq_true (show decide (arg = 0 ∧ result = 0) = true from ok)).2");
     puts("    subst result");
     puts("    exact wordFits _");
-    puts("  | lt =>");
+    puts("  | lt | le | gt | ge =>");
     puts("    have h : result = 2 := (of_decide_eq_true (show decide (arg = 0 ∧ result = 2) = true from ok)).2");
     puts("    subst result");
     puts("    exact truthFits _");
@@ -2752,11 +2759,20 @@ fn trace_binary(c: TraceCursor*, n: FoundationNode*): bool {
     var a = c.value;
     if !trace_node(c, n.right) { return false; }
     var b = c.value;
+    var signed_a = bits(i32, convert(u32, a));
+    var signed_b = bits(i32, convert(u32, b));
     if n.op == OAdd { c.value = (a + b) & 4294967295; }
     else if n.op == OAnd { c.value = a & b; }
+    else if n.op == OSub { c.value = (a - b) & 4294967295; }
+    else if n.op == OMul { c.value = (a * b) & 4294967295; }
+    else if n.op == OOr { c.value = a | b; }
+    else if n.op == OXor { c.value = a ^ b; }
+    else if n.op == OLe { c.value = convert(u64, signed_a <= signed_b); }
+    else if n.op == OGt { c.value = convert(u64, signed_a > signed_b); }
+    else if n.op == OGe { c.value = convert(u64, signed_a >= signed_b); }
     else if n.op == OEq { c.value = convert(u64, a == b); }
     else if n.op == ONe { c.value = convert(u64, a != b); }
-    else if n.op == OLt { c.value = convert(u64, bits(i32, convert(u32, a)) < bits(i32, convert(u32, b))); }
+    else if n.op == OLt { c.value = convert(u64, signed_a < signed_b); }
     else { return false; }
     return true;
 }
@@ -3486,6 +3502,13 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         if n.op == OAdd { lean_text(".add "); }
         else if n.op == OAnd { lean_text(".mask "); }
         else if n.op == OLt { lean_text(".lt "); }
+        else if n.op == OSub { lean_text(".sub "); }
+        else if n.op == OMul { lean_text(".mul "); }
+        else if n.op == OOr { lean_text(".bitOr "); }
+        else if n.op == OXor { lean_text(".bitXor "); }
+        else if n.op == OLe { lean_text(".le "); }
+        else if n.op == OGt { lean_text(".gt "); }
+        else if n.op == OGe { lean_text(".ge "); }
         else if n.op == OEq { lean_text(".eq "); }
         else if n.op == ONe { lean_text(".ne "); }
         else { return false; }

@@ -64,6 +64,14 @@ test('Stronghold loops and branches can be edited and run on every backend', asy
   await edit(page, source.replace('count_odds(41)', 'count_odds(39)'));
   await executeProject(page, '40\n');
 });
+test('Stronghold arithmetic crosses the score threshold on every backend', async ({page}) => {
+  await page.locator('#project-kind').selectOption('example:stronghold_arithmetic');
+  await expect(page.locator('#filename')).toHaveText('stronghold_arithmetic.tower');
+  await executeProject(page, '42\n');
+  const source = await outputText(page, 'editor');
+  await edit(page, source.replace('score(14)', 'score(10)'));
+  await executeProject(page, '29\n');
+});
 test('Stronghold exports run independently of the module entry', async ({page}) => {
   await page.locator('#project-kind').selectOption('example:stronghold_exports');
   await expect(page.locator('#filename')).toHaveText('stronghold_exports.tower');

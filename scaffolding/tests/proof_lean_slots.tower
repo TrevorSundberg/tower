@@ -588,6 +588,15 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : checkFlow (.binary .add 0 0 (.readSlot saved) (.literal 0 1)) [saved, firstCell] = false := by decide");
         puts("example : checkFlow (.binary .mask 0 0 (.readSlot firstCell) (.literal 0 1)) [firstCell] = true := by decide");
         puts("example : evalScalar (fun _ => 4294967295) (.binary .add 0 0 (.readSlot firstCell) (.literal 0 1)) = some 0 := by decide");
+        puts("example : applyScalar .sub 0 1 = 4294967295 := by decide");
+        puts("example : applyScalar .mul 2147483649 2 = 2 := by decide");
+        puts("example : applyScalar .bitOr 2147483649 3 = 2147483651 := by decide");
+        puts("example : applyScalar .bitXor 2147483649 3 = 2147483650 := by decide");
+        puts("example : applyScalar .le 2147483648 2147483648 = 1 := by decide");
+        puts("example : applyScalar .gt 2147483647 2147483648 = 1 := by decide");
+        puts("example : applyScalar .ge 4294967295 0 = 0 := by decide");
+        puts("example : signature .sub 2 0 = false := by decide");
+        puts("example : signature .le 0 0 = false := by decide");
         puts("example : applyScalar .mask 4294967295 2147483649 = 2147483649 := by decide");
         puts("example : applyScalar .lt 2147483648 2147483647 = 1 := by decide");
         puts("example : applyScalar .lt 0 4294967295 = 0 := by decide");
@@ -720,4 +729,22 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     }
     if mutate || progress { puts("#print axioms program_slots"); }
     return true;
+}
+
+// Execute the independently callable export, even when its top-level
+// example call folded to a literal. These are tests, separate from the
+// universally quantified type and memory theorem above.
+fn lean_score_tests(): void {
+    puts("def scoreMatches (types : List ExportType) (tree : Flow) (hits points : Nat) : Bool :=");
+    puts("  match types, tree with");
+    puts("  | [sig], .branch f _ =>");
+    puts("    match invokeChecked 64 sig f [(0,hits)] externalState with");
+    puts("    | .done q (.returned 0 result) => decide (result = points ∧ q.mem.live.length = 0)");
+    puts("    | _ => false");
+    puts("  | _, _ => false");
+    puts("def scoresOK (ts : List ExportType) (f : Flow) : Bool :=");
+    puts("  scoreMatches ts f 14 42 && scoreMatches ts f 10 29 && scoreMatches ts f 4294967295 0 && scoreMatches ts f 21 60");
+    puts("#eval show IO Unit from do");
+    puts("  unless scoresOK flow32Types flow32 && scoresOK flow64Types flow64 do");
+    puts("    throw (IO.userError \"Stronghold score execution failed\")");
 }

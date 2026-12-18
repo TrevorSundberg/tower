@@ -279,10 +279,15 @@ It is not yet the complete Foundation type-preservation theorem.
 
 ### Scalar expressions in the slot proof
 
-The exporter retains integer and Boolean literals and the operations
-used in the counter and control examples. Lean checks operand and
-result types, then evaluates wrapping 32-bit addition, bitwise AND,
-signed less-than, equality and inequality. A binary expression visits
+Try [Stronghold arithmetic](../stronghold_arithmetic.tower) in the
+Playground. Change `score(14)` to `score(10)` to see the result drop
+from 42 to 29. The audit checks the exported function for every i32
+input, even when the compiler replaces the example call with a constant.
+
+Lean checks operand and result types, then evaluates wrapping 32-bit
+addition, subtraction and multiplication, bitwise AND, OR and XOR,
+all four signed order comparisons, equality and inequality.
+A binary expression visits
 both operands in order. Unsupported operations and conversions stop
 this proof export. Ordinary Tower and CLI admission are unchanged.
 
