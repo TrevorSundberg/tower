@@ -11,13 +11,18 @@ export fn positive(value: i32): bool {
     return 0 < value;
 }
 
-export fn answer(): i32 {
-    return 42;
+export fn starting_score(): i32 {
+    var rounds = 4;
+    return rounds * 10;
+}
+
+export fn add_bonus(score: i32): i32 {
+    return score + 2;
 }
 
 export fn announce(value: i32): void {
     print(value);
 }
 
-// The progress audit checks every export even when the module never calls it.
-print(42);
+// The progress audit also checks the exports this line never calls.
+print(add_bonus(starting_score()));

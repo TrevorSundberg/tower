@@ -236598,3 +236598,68 @@ unused alias separately failed at export time. Never count successful
 proof generation alone as proof acceptance. Next repair the call projection
 and require kernel replay of this case. The build tests do not establish
 the whole-profile theorem or verify lowering, linking or concurrent code.
+
+## 2026-12-18 — Checking direct calls with no arguments in scalar initializers
+
+The symbol isolation change passed the tracked Linux x64 recipe at tree
+6cc44323888e063b2e5cc3c84c7e584dedb937b5 on d00e04bd7 and was pushed
+as dbfa305d9. The first attempt hit the 15-minute local limit during
+linker handoffs. The unchanged retry passed, including ASan, TSan and
+239 browser cases with one skip. The site archive's local SHA-256 was
+317e36027cdeb1044d0c702d88e1fee065b92300d9ff19c8398385fa7c141a5a.
+
+The three-export example above and the revised stronghold_exports.tower
+both exposed an omission in the projection. A one-argument initializer
+already used a sequence with a parameter binding. Without arguments
+flow_call emitted the bare body. The return could then be mistaken for
+control flow in the caller. Lean rejected checkedStores, moduleReady and
+the exact exit for both layouts, even though proof generation succeeded.
+
+Give a direct zero-argument call its own Flow.call0 node. This projects
+the body's memory events without a synthetic slot or extra write. In a
+declaration, run it in a fresh loop context and consume the return only
+after its locals retire. Use the same onResult continuation as for the
+one-argument case. Require coverage of fallthrough and check the scalar
+return sites starting with an empty callee frame. Propagate range
+failures with earlier output intact. Extend the path, provenance,
+preservation and progress proofs through this rule. Unsupported standalone
+call nodes fail the executable decision. Public zero-argument definitions
+still enter through exportReady with their original signatures.
+
+The editable exports example now evaluates add_bonus(starting_score()).
+The inner call uses a local, then the caller consumes 40 and prints 42.
+Both CLI interpreters and the Linux x64 executable printed 42. Changing
+four rounds to three gave 32 on both interpreters and Lean checked the
+new output. The browser edit continues to exercise multiple arguments
+and a void function in ordinary Tower. Internal call replay currently
+covers direct scalar initializers with zero or one argument.
+
+On Linux x64 with LLVM 19, rebuild tower-proof-check and use
+`tower-proof-check "$PWD/scaffolding" --replay-entry "$PWD/scaffolding/examples/stronghold_exports.tower" > Exports.lean`,
+then `lean Exports.lean`. Lean 4.37.0 accepted program_slots without
+axioms for both examples. On a copy of the generated proof, removing
+only the call0 wrapper failed the store, progress and observed exit
+checks on both layouts. Changing just the inlined rounds literal from
+4 to 3 while retaining the claimed 42 failed both kernel exit checks.
+Permanent tests also cover a missing return, wrong return type, reading
+the pending result, a jump to the caller's loop and propagation of a
+conversion failure through the call. An initial duplicate name with
+a conversion test failed one of 22 cases. Renaming the new fixture to
+failedScore kept both tests.
+
+A separate no-argument count function initialized a local to 1, subtracted
+2, printed the result and returned convert(u32, remaining). Both CLI
+interpreters printed only -1, exited 1 and pointed to the function's
+opening brace at 2:17. The projection proved the typed print and the
+i32 to u32 failure on 4294967295 at depth 512. Diagnostic source mapping
+still needs correction. The exporter and the correspondence between
+observations and Foundation remain trusted. The CLI does not yet require
+this theorem. Next connect the observed operations and lifetimes to the
+projected execution, including call arguments and failed initializers.
+
+With the new name, `ctest -R '^tower-proof-'` passed all 22 tests in
+113.32 seconds. TowerLeanAudit.cmake with leanexport and tower-check-lean
+replayed the counter, control, partial output, range error, conversion,
+unsigned, arithmetic, numbers and exports proofs without axioms. The
+one-worker and four-worker reports were byte-identical for each proof.
+Two checked 1193 declarations and seven checked 1211.

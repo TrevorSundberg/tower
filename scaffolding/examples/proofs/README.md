@@ -365,9 +365,12 @@ init, preservation of earlier cells and preservation of typed memory.
 The localChain test starts with 41, saves its address and reads through
 that pointer to initialize a third local to 42.
 
-The exported examples represent calls in initializers as an argument
-followed by a parameter binding. For that case the theorem covers
-initializing the parameter from the argument in the caller's scope.
+For a direct call in an initializer, the projection keeps the callee's
+return separate from the caller's control flow. A call with no arguments
+wraps just the body in `Flow.call0`. It creates no parameter slot. A call
+with one argument initializes the parameter from the argument in the
+caller's scope. The proof checks both forms with an empty loop context
+in the callee, so a jump cannot target a loop in the caller.
 The exporter keeps a value return distinct from an ordinary expression.
 The structural check requires a return on both branches or a return
 elsewhere in the sequence that covers fallthrough. A loop alone cannot
@@ -400,9 +403,10 @@ They also check that the saved pointer goes out of scope on either exit.
 
 The Lean interpreter runFlow follows the selected arm and propagates
 break, continue and return through nested scopes. Each declaration
-retires its slot before passing control outward. A one-argument call
-initializes its parameter from the caller, executes the body and uses
-the returned scalar to initialize the result. Only an explicit print
+retires its slot before passing control outward. Both forms of call
+execute the body and use the returned scalar to initialize the result.
+If a conversion fails, the caller propagates the failure with any earlier
+output and leaves the result uninitialized. Only an explicit print
 adds to the output log, which stores each scalar type and bit pattern,
 most recent first.
 
@@ -476,9 +480,15 @@ of generated machine code.
 ### Checking independent exports
 
 Try [Stronghold exports](../stronghold_exports.tower) in the Playground.
+The entry calls `starting_score()` and passes its result to `add_bonus`.
+The local `rounds` goes out of scope before the bonus is added. Change
+the number of rounds from 4 to 3 to see the score drop from 42 to 32.
 Replace the last line with `announce(choose_value(positive(7), 7));`.
-The three functions together print 7. To audit the original example,
-use its path in the progress command above. The audit also covers the
+The three functions together print 7. This edit exercises ordinary
+Tower in the Playground. The progress proof for internal calls currently
+covers direct scalar initializers with zero or one argument. To audit
+the original example, use its path with `--replay-entry` above.
+The audit also covers the
 [standalone increment function](../stronghold_units/numbers.tower).
 
 ModuleSafe checks the top-level flow and each exported function, even

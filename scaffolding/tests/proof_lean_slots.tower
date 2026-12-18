@@ -510,6 +510,16 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : localSource saved (.literal 0 16) = false := by decide");
         puts("example : sourceChecked firstCell (.seq (.literal 0 1) .skip) = false := by decide");
         puts("def returnOne := Flow.giveBack (.literal 0 1)");
+        puts("def fromCall (f : Flow) := Flow.declare firstCell (.call0 f) (.emit (.readSlot firstCell))");
+        puts("example : sourceChecked firstCell (.call0 returnOne) = true := by decide");
+        puts("example : sourceChecked firstCell (.call0 .skip) = false := by decide");
+        puts("example : sourceChecked firstCell (.call0 (.giveBack (.literal 2 1))) = false := by decide");
+        puts("example : executable (fromCall .skip) [] entryExits = false := by decide");
+        puts("example : executable (fromCall (.giveBack (.literal 2 1))) [] entryExits = false := by decide");
+        puts("example : executable (fromCall (.giveBack (.readSlot firstCell))) [] entryExits = false := by decide");
+        puts("example : jumpsScoped (.loop (fromCall (.jump true))) false = false := by decide");
+        puts("example : executable (.loop (fromCall (.jump true))) [] entryExits = false := by decide");
+        puts("example : executable (.call0 returnOne) [] entryExits = false := by decide");
         puts("example : sourceChecked firstCell (.seq (.literal 0 1) (.bind flagCell returnOne)) = false := by decide");
         puts("example : sourceChecked firstCell (.seq (.literal 2 1) (.bind flagCell .skip)) = false := by decide");
         puts("example : sourceChecked firstCell (.seq (.literal 2 1) (.bind flagCell returnOne)) = true := by decide");
@@ -701,6 +711,14 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             puts("example : entryMatches .normal [(1,1)] [] (.emit (.literal 0 1)) = false := by decide");
             puts("example : entryMatches .normal [(0,1),(2,1)] [] (.seq (.emit (.literal 0 1)) (.emit (.literal 2 1))) = false := by decide");
             puts("example : entryMatches .normal [] [incrementType] .skip = false := by decide");
+            puts("def localResult := fromCall (.declare otherCell (.literal 0 42) (.giveBack (.readSlot otherCell)))");
+            puts("example : entryMatches .normal [(0,42)] [] localResult = true := by decide");
+            puts("example : entryMatches .normal [(0,41)] [] localResult = false := by decide");
+            puts("def failedScore := fromCall (.seq (.emit (.literal 0 1))");
+            puts("    (.converted otherCell (.literal 1 2147483648) (.giveBack (.readSlot otherCell))))");
+            puts("example : executable failedScore [] entryExits = true := by decide");
+            puts("example : entryMatches (.rangeError 1 0 2147483648) [(0,1)] [] failedScore = true := by decide");
+            puts("example : entryMatches .normal [(0,1)] [] failedScore = false := by decide");
             puts("example : entryMatches .normal [] [] (.converted firstCell (.literal 1 2147483648) .skip) = false := by decide");
             puts("example : entryMatches (.rangeError 1 0 2147483649) [] [] (.converted firstCell (.literal 1 2147483648) .skip) = false := by decide");
         }
