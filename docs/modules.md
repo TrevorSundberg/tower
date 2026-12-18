@@ -1,5 +1,7 @@
 # Tower modules and named values
 
+*New to Tower? Start with [the tour](tour.md). This page is a reference.*
+
 `bedrock.tower` defines declaration syntax, `foundation.tower` imports Bedrock
 and defines executable foundation syntax, and `tower.tower` imports Foundation
 and adds language conveniences. Compiler, runtime, backend and user code can all

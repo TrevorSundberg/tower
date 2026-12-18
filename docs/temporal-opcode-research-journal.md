@@ -236345,3 +236345,32 @@ withheld the commit. Incorporated Stronghold's unsigned clock case
 and kept the scheduling change for a fresh run. Jenkins #762 on the
 unchanged #761 revision restored all five packages in 10 s and passed
 with 215 s in wasm32. That retry used the old schedule.
+## 2026-12-18 — README and language tour
+
+Documentation only. No compiler or runtime code changed, so performance and
+memory measurements do not apply.
+
+The README now follows the shape of other language READMEs: a short
+introduction, one example, why Tower, try it, install, build from source,
+learning links, editor support, contributing and licensing. Its example
+adds a `repeat` statement with a `parse` rule. The newest installer
+(`3578f533`) stays in the README. The other six installer sections moved
+unchanged to `docs/install.md`, with their relative links adjusted. No
+script or test reads the root README.
+
+`docs/tour.md` is a new tutorial. It covers the three layers, values,
+structs and operators, control flow, memory, generics, compile time,
+syntax rules, temporal execution, native and GPU targets, Stronghold and
+proofs, and the design goals. The reference pages for Tower, Foundation and
+modules now point new readers to it. Code blocks use `zig` highlighting,
+which shares `fn`, `var`, typed declarations and integer type names.
+
+Validation: a scratch checker compiled and ran every `zig` block on the
+built `tower.wasm` with the full builtin set. All 11 runnable tour
+examples and the README example completed, with the outputs the comments
+state. The fruit stand block is not run because it needs its example's
+`io.tower`. Checking caught two wrong comments in the draft, 410 for 400
+and a shader input that produced 0, before they were published. The
+`repeat` rule produced 106 with an outer `i`, confirming that the rule's
+own loop variable does not capture the user's name. Every relative link in
+the README, the tour and `docs/install.md` resolves to a file.

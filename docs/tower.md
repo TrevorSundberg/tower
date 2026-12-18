@@ -1,5 +1,7 @@
 # The Tower language layer
 
+*New to Tower? Start with [the tour](tour.md). This page is a reference.*
+
 Use `import tower;` for the language above Foundation. Compiler code can use the
 same layer. The [development plan](tower-language-plan.md) distinguishes shipped
 features and implementation work from upcoming overloads, general compile-time

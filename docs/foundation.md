@@ -1,5 +1,7 @@
 # Tower foundation
 
+*New to Tower? Start with [the tour](tour.md). This page is a reference.*
+
 The **foundation** comprises Tower's built-in primitives and bootstrap grammar.
 
 ## Raw memory (2026-11-17; supersedes the checked-pointer prototype)
