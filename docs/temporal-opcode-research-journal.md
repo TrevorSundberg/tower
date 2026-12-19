@@ -241271,3 +241271,140 @@ revisit a recursive definition at every depth and branch repeatedly
 at multiple call sites. Establish a reusable per-definition proof
 with frame relocation, then widen control and root coverage and
 connect the result to enforced admission.
+
+## 2026-12-19 — Record scalar dependencies without reading unused operand values
+
+The 195-frame detailed Intgine replay spends most of its time building
+the prediction history. The original late-input stopwatch starts after
+that work. In separate instrumented runs of the batch case, the
+recorder accounted for 1,020 of 1,030 ms per window. Timing inside
+the recorder placed 866 ms in the guest and its callbacks and 113 ms
+in plan construction. These are independent diagnostic builds.
+
+On Linux x64, gprofng reported a timer change and only 103 samples.
+Discarded that profile. With libprofiler 2.10 at 499 Hz on CPU 8, the
+released host spent 29.7% of 4,856 samples in visit itself, 7.4% in
+append and 6.4% in source_id. A separate Tower observer counted
+12,413,606 scalars among 27,064,104 executed occurrences. All the
+scalars in this input fit in a word. Their cold values came from the
+guest, yet visit fetched the recorded value of every operand and
+discarded those values.
+
+In [the serial host](../scaffolding/host/native_opcode_serial.tower),
+retain each incoming producer ID in its original slot. Use the observed
+word only for initial scalar recording. Projections and aggregates still
+go through the layout checks. Revisions still resolve the values of the
+current operands. Keep literal allocation out of the ordinary binding
+lookup. Repeated visits with reserved room use the same link update as
+first visits and growth. Check the session limit even with spare room.
+Merely splitting out growth and first-use helpers left the same hot
+calls in the object. A larger prototype duplicated binding checks for
+repeated scalars. In two nine-window runs it took 8.52 and 8.57 s,
+versus 8.62 and 8.67 s with the shared operand checks retained here.
+
+[The serial receipt check](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+uses three equal-valued producers across iterations, three operand slots,
+a high result bit, a control predecessor and a spare slot beyond the
+allowed trace length. Removing the limit check, reading a stale producer,
+dropping a link or skipping the last edge each failed its own assertion.
+The local_resize driver passed with LLVM 19 address and leak checks and
+separately with thread instrumentation. The checks cover the visit,
+append and recording functions.
+
+### Replay comparison
+
+The released host was `8bb4d16ec`. Both hosts used the same game,
+standalone archive and runtime built at `d4255ad60`. Compiled the host
+with the checked-in bootstrap and `--library --emit object --jobs 1
+--cc clang-19 --target x86_64-pc-linux-gnu`. Linked the same exported
+entry points, intercepted allocation calls and instrumented guest with
+Clang and LLD 19. The read-only C# reference was
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`, Release, .NET 8.0.34,
+tiering disabled. Raw recordings and executables remain private.
+
+Three rounds on an otherwise idle Core i7-12700KF. Reverse the order
+in the middle round. Each process creates, uses and disposes nine
+fresh windows, applying the correction within each recorded history.
+The direct runs use CPU 8. Scheduled Tower uses CPUs 0, 2, 4, 6 and 8.
+Measure the whole process with `/usr/bin/time -v`. Wall times include
+startup and reporting. C# uses an FSI caller and reflection. Tower reads
+a scenario file and emits observations checked against expected bytes.
+The last column is the median of the three within-process medians for
+correction only, samples four through eight in each process.
+
+| Driver | Wall seconds by round | Median CPU s | Median peak KiB | Correction ms |
+| --- | --- | ---: | ---: | ---: |
+| C# batch | 1.70, 1.69, 1.68 | 1.64 | 959,524 | 12.431 |
+| Released batch | 9.55, 9.55, 9.65 | 9.54 | 1,200,860 | 7.613 |
+| Revised batch | 8.59, 8.64, 8.69 | 8.64 | 1,200,452 | 7.567 |
+| C# separate | 1.92, 1.91, 1.91 | 1.87 | 961,044 | 37.251 |
+| Released separate | 9.63, 9.57, 9.56 | 9.57 | 1,197,848 | 13.931 |
+| Revised separate | 8.71, 8.75, 8.69 | 8.70 | 1,197,704 | 14.136 |
+| Released scheduled batch | 15.67, 14.57, 15.14 | 19.85 | 1,288,280 | 9.273 |
+| Revised scheduled batch | 13.85, 14.26, 14.24 | 18.88 | 1,288,184 | 9.514 |
+
+Median whole-process wall time fell 9.5%, 9.0% and 5.9% respectively.
+Separate and scheduled correction medians rose slightly. The runs give
+no consistent correction-only improvement. The full process remains
+slower and uses more resident memory than C#.
+
+All twelve detailed checks matched across one, two and four workers,
+direct and scheduled, batch and separate. The direct batch dispatched
+41,495 of 27,064,104 occurrences on correction. Four-worker timing of
+allocations affected retained capacity on both builds, while every
+per-frame operation count, edit count and output matched.
+
+The five recorded modes also matched on all 60 two- and four-worker
+cases. Checked 92,000 physical ticks against the original C# digests
+and 19,190 accepted visits, including 7,190 repairs, against the
+corresponding on-time ECS controls. The four-worker 195-frame flag
+case completed 3,000 ticks under a 4 GiB virtual address limit.
+Only the controls start a fresh match for comparison. Next measure
+the remaining per-visit costs, including byte transfer and lookup,
+with these identity and correction tests retained.
+
+### Opening the editor during qualification
+
+The first two local runs on `27d45a988` stopped in the desktop
+semantic-error replacement check. One reached the ten-second opening
+assertion while the editor was parsing. The other reached the thirty-second
+case limit after cancellation and before confirming the restored result.
+All three panes showed 42 at teardown. Three isolated repetitions passed.
+Two subsequent full runs reached the 900 s limit with 195 and 212 browser
+passes. All fifteen remaining enabled cases passed separately on the latter
+site. A split run cannot qualify the tree.
+
+Observed the first worker requests on the packaged site. Fast already
+borrowed the warmed LLVM module. Sharing the smaller compiled Tower module
+reduced its downloads from five to one per page but both eight-launch
+batches took 11.5 s. Waiting for user input to start hover inspection lost
+the idle document reply needed when returning to an edited project.
+Discarded both experiments.
+
+Instead [schedule the opening inspection](../playground/src/hover.mjs)
+from the editor's first syntax highlights. A pointer can still request an
+immediate inspection. Edits continue to schedule background work. The
+[file-switch check](../playground/tests/browser/completion.spec.mjs)
+captures the status when sending the first document request. It observed
+`Tower is parsing…` on the old site and `Complete` with this change. Open
+the parser-only cases in manual execution mode to avoid warming LLVM for
+syntax checks. The separate syntax-only warmup, manual/automatic execution,
+reload, cancellation and recovery checks retain their original workflows.
+
+On the same Linux host and the previous candidate's packaged reactors,
+used Node 22.23.5, the locked Chromium, five Playwright workers, CPUs
+0,2,4,6,8,10,12,14,16 and `bash scripts/check-release-browser.sh
+--reporter=list` from the Playground directory. For two cold navigations
+each to execution, functions, memory and structs on desktop and mobile,
+the median time to dispatch the first interpreter request fell from 2,731
+to 1,833.5 ms. The last observed worker reply fell from 4,475 to 4,090 ms.
+All three outputs matched on all 16 navigations per build. The two runs
+took 18.90/18.68 s wall, 132.19/130.06 s total CPU and 767,664/770,724 KiB
+peak process RSS, with a Linux child subreaper for detached browser jobs.
+
+The combined completion, interaction, grammar, viewport, diagnostics,
+structs, templates and variable-hover selection passed 46/46 in each arm.
+In reverse-order pairs, original/revised wall times were 49.54/44.03 s
+and 44.29/47.54 s. The two pairs disagree on whole-suite speed. The
+opening-order result is narrower. The changed lines are CodeMirror and
+browser-test integration; native sanitizer checks do not instrument them.

@@ -258,11 +258,12 @@ test('returning to a file reuses the idle language worker with the edited projec
     Worker.prototype.postMessage = function(request, ...args) {
       if (request?.method === 'document') {
         if (!workers.has(this)) workers.set(this, workers.size + 1);
+        const status = document.getElementById('status').textContent;
         const receive = ({data}) => {
           if (data.id !== request.id) return;
           this.removeEventListener('message', receive);
           if (data.result) window.documentReplies.push({
-            worker:workers.get(this), path:request.activePath, source:request.source, files:request.files,
+            worker:workers.get(this), path:request.activePath, source:request.source, files:request.files, status,
           });
         };
         this.addEventListener('message', receive);
@@ -274,6 +275,7 @@ test('returning to a file reuses the idle language worker with the edited projec
   const entry = await page.locator('#filename').innerText();
   await page.waitForFunction(path => window.documentReplies.some(r => r.path === path), entry);
   const first = await page.evaluate(() => window.documentReplies.at(-1));
+  expect(first.status).toContain('Complete');
   const other = 'independent.tower';
   page.once('dialog', dialog => dialog.accept(other));
   await page.locator('#new-file').click();

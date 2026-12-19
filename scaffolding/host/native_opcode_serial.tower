@@ -511,46 +511,64 @@ fn site_binding(lane: Lane*, site: usize): Binding* {
     return *group + site%BindingCount;
 }
 
+fn link_visit(t: Trace*, b: Binding*, id: u32): void {
+    if b.latest != 0 { t.visits.data[b.latest-1].next = id; }
+    b.prior = b.latest;
+    b.latest = id;
+}
+
 fn append(s: Serial*, v: Visit, b: Binding*): u32 {
     var t = &s.draft;
     if t.visits.length >= s.limit || !vector_push(&t.visits,v) { fail(s,"Trace limit"); return 0; }
     var id = convert(u32,t.visits.length);
     if v.site != 0 {
         if b == null { fail(s,"Missing binding"); return 0; }
-        if b.latest != 0 { t.visits.data[b.latest-1].next = id; }
-        else {
+        if b.latest == 0 {
             if t.runs.length == 0 || t.runs.data[t.runs.length-1].lane != s.lane {
                 if !vector_push(&t.runs,init(LaneRun){t.first.length,s.lane}) { fail(s,"Cannot track lane"); return 0; }
             }
             if !vector_push(&t.first,id) { fail(s,"Cannot track first visit"); return 0; }
         }
-        b.prior = b.latest;
-        b.latest = id;
+        link_visit(t,b,id);
     }
     return id;
 }
 
+// Loop iterations normally have a binding and room in the current buffer.
+// Keep first visits, growth and limit diagnostics on the general path.
+fn append_bound(s: Serial*, v: Visit, b: Binding*): void {
+    var t = &s.draft;
+    var n = t.visits.length;
+    if b.latest == 0 || n >= t.visits.capacity || n >= s.limit {
+        append(s,v,b); return;
+    }
+    t.visits.data[n] = v;
+    t.visits.length = n+1;
+    link_visit(t,b,convert(u32,n+1));
+}
+
+fn literal_id(s: Serial*, site: usize): u32 {
+    if site < s.sites { fail(s,"Invalid literal index"); return 0; }
+    var index = site-s.sites;
+    var table = &s.literals;
+    if index >= table.length {
+        if !vector_reserve(table,index+1) { fail(s,"Cannot reserve literals"); return 0; }
+        fill(table.data+table.length,0,(index+1-table.length)*sizeof(u32));
+        table.length = index+1;
+    }
+    if table.data[index] == 0 {
+        var result: u64 = 0;
+        if tower_native_lookup_literal_v1(NativeLiteralSite|convert(u64,site),&result) != 1 {
+            fail(s,"Missing compiled literal"); return 0;
+        }
+        table.data[index] = append(s,{value:result,..default},null);
+    }
+    return table.data[index];
+}
+
 fn source_id(s: Serial*, source: u32, phi: bool): u32 {
     var site = convert(usize,source);
-    if (site&CompiledLiteralSite) != 0 {
-        site = site & ~CompiledLiteralSite;
-        if site < s.sites { fail(s,"Invalid literal index"); return 0; }
-        var index = site-s.sites;
-        var table = &s.literals;
-        if index >= table.length {
-            if !vector_reserve(table,index+1) { fail(s,"Cannot reserve literals"); return 0; }
-            fill(table.data+table.length,0,(index+1-table.length)*sizeof(u32));
-            table.length = index+1;
-        }
-        if table.data[index] == 0 {
-            var result: u64 = 0;
-            if tower_native_lookup_literal_v1(NativeLiteralSite|convert(u64,site),&result) != 1 {
-                fail(s,"Missing compiled literal"); return 0;
-            }
-            table.data[index] = append(s,{value:result,..default},null);
-        }
-        return table.data[index];
-    }
+    if (site&CompiledLiteralSite) != 0 { return literal_id(s,site & ~CompiledLiteralSite); }
     if site == 0 || site >= s.sites { fail(s,"Invalid producer site"); return 0; }
     // All phis in a block select their operands on the incoming edge.
     // Do not let an earlier phi from this visit shadow the prior visit.
@@ -640,6 +658,24 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var old: Visit* = null;
     var b = site_binding(s.lane,pc);
     if b == null { return 0; }
+    // For a scalar already computed by the guest, only the reaching
+    // definitions are needed. Aggregates and projections still need
+    // their byte layout checked by scalar().
+    if s.accepted == 0 && kind == NativeOpcode.Scalar && d.width <= 64 {
+        for (var i: usize = 0; i < 3; ++i) {
+            if d.inputs[i] == 0 { continue; }
+            var from = source_id(s,d.inputs[i],false);
+            if from == 0 { return 0; }
+            v.inputs[i] = from;
+            t.stats.edges++;
+        }
+        v.value = observed;
+        t.stats.executed++;
+        t.stats.occurrences++;
+        append_bound(s,v,b);
+        s.lane.pc = pc+1;
+        return observed;
+    }
     if b.first != 0 { old = &s.old.visits.data[b.first-1]; b.first = old.next; }
     var reuse = old != null;
     var cold = s.accepted == 0;
@@ -656,7 +692,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         }
         if kind == NativeOpcode.Select && i > 0 && i != (args[0] != 0 ? 1 : 2) {
             if cold && s.eligible {
-                if (convert(usize,src)&CompiledLiteralSite) != 0 { alternate = source_id(s,src,false); }
+                if (convert(usize,src)&CompiledLiteralSite) != 0 { alternate = literal_id(s,convert(usize,src) & ~CompiledLiteralSite); }
                 else if src < s.sites {
                     var group = s.lane.map[src/BindingCount];
                     if group != null { alternate = group[src%BindingCount].latest; }
@@ -727,7 +763,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     if cold && s.eligible && kind == NativeOpcode.Select {
         if alternate == 0 || !vector_push(&s.plan.other,alternate) { s.eligible = false; }
     }
-    append(s,v,b);
+    append_bound(s,v,b);
     s.lane.pc = next;
     return v.value;
 }

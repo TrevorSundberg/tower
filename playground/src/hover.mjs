@@ -3,6 +3,7 @@ import {ViewPlugin,showTooltip,repositionTooltips,closeHoverTooltips} from '@cod
 import {DocumentQueries,languagePayload,hoverAt,hasHoverDetails} from './language-queries.mjs';
 import {compilerSelection,onCompilerSelection} from './compiler-selection.mjs';
 import {documentLocation,sourceLocation} from './source-location.mjs';
+import {paint} from './tower-highlights.mjs';
 
 const dwellTime=800,holdMargin=5;
 // Keep two pixels beyond the pointer even when mouse coordinates and tooltip
@@ -77,7 +78,7 @@ export function towerHover(service,configuration) {
   const hover=ViewPlugin.fromClass(class {
     constructor(view) {
       this.view=view;this.document=view.dom.ownerDocument;this.window=this.document.defaultView;
-      this.current=null;this.pending=null;this.pointer=null;this.listeners=[];this.schedule();
+      this.current=null;this.pending=null;this.pointer=null;this.listeners=[];
       this.listen(this.document,'mousemove',event=>this.move(event));
       this.listen(this.document,'mousedown',event=>{
         if(!this.current?.locked || !this.current.dom?.contains(event.target))this.hide();
@@ -100,6 +101,9 @@ export function towerHover(service,configuration) {
     schedule() {clearTimeout(this.timer);this.timer=setTimeout(()=>query(this.view),150);}
     update(update) {
       if(update.docChanged){currentDoc=null;value=null;documents.clear();this.schedule();}
+      // Let the opening parse publish its highlighting before launching a
+      // second compiler for speculative inspection. Pointer hits still query directly.
+      else if(this.timer===undefined && update.transactions.some(tr=>tr.effects.some(e=>e.is(paint))))this.schedule();
       if(update.docChanged || update.selectionSet || update.startState.field(hoverState) && !update.state.field(hoverState)){this.reset();}
       else if(update.geometryChanged) {
         if(this.current)this.current.rects=null;

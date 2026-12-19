@@ -30,13 +30,16 @@ async function checkLessonNumber(page, filename, source, declaration) {
 }
 
 test.beforeEach(async ({ page }) => {
+  // These cases exercise parsing and the grammar inspector. Opening the
+  // syntax lesson does not need a separate LLVM execution worker.
+  await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
 });
 
 test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@desktop-only'}, async ({page}) => {
   test.setTimeout(45000);
-  await page.locator('#auto-execute').uncheck();
+  await expect(page.locator('#auto-execute')).not.toBeChecked();
   const parser = () => page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
   async function delayMarkedRequests(worker) {
     await worker.evaluate(() => {
