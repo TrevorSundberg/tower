@@ -241783,3 +241783,56 @@ closed entry fragment cannot yet join two nonterminal paths, exit
 a loop or invoke an exported root. Next track block continuations
 and scope cleanup, then extend root coverage and connect admission
 to the theorem. No build policy or Tower grammar changes.
+
+## 2026-12-19 — Record single-address loads with the observed words
+
+The detailed replay made 5,655,489 loads during 195 predictions. Each
+had one source, the address. During **initial recording** the guest
+already supplies the result. For a word-sized load with only that one
+input, use the same binding and visit code as an observed scalar. Read
+the current tracked bytes into a zeroed word, preserve the memory
+dependencies and reject a disagreement with the guest. Corrections
+still use the compiled operations and their current dependencies.
+
+The `local_resize` driver now sends the same address twice through
+different producer visits, checks both 16-bit loads and rejects a
+guest result with a missing high byte. Four faulty variants failed
+when they omitted the memory comparison, skipped the byte read,
+dropped the source edge count or kept the first producer. LLVM 19
+address and leak checks and a separate thread sanitizer run passed
+with coverage in the recorder, visit and transfer functions.
+
+### Complete windows on the same i7-12700KF
+
+The control is `10d24b873`. Used the preceding section's guest, link
+inputs, CPU assignments, nine-window launches and observation checks.
+The managed reference remains `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+The rows show medians across four launches per build in alternating
+order. The four-worker series also ran in reverse order for eight
+launches per build. Wall time, CPU and peak RSS include preparation
+and teardown. Correction time is the inner median from samples four
+through eight, then the median across launches.
+
+| Nine windows | Wall s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch, prior | 8.370 | 8.360 | 1,200,598 | 7.608 |
+| Direct batch, revised | 8.030 | 8.020 | 1,200,696 | 7.637 |
+| Direct separate, prior | 8.330 | 8.325 | 1,197,464 | 14.007 |
+| Direct separate, revised | 8.070 | 8.065 | 1,197,626 | 13.895 |
+| Scheduled batch, prior | 13.685 | 18.315 | 1,290,372 | 9.260 |
+| Scheduled batch, revised | 13.500 | 18.230 | 1,292,428 | 9.307 |
+
+Both direct modes improved in every pair, 4.1% and 3.1% at the
+median. The two scheduled series moved in opposite directions and
+several launches had additional background CPU activity. No clear
+scheduled, memory or correction-only gain. Earlier C# whole-process
+times of 1.69 and 1.91 s remain faster. Also screened two 64-entry
+lookup tables for memory lines and spans. Neither improved on the
+8.40 s control in that screening run (8.50 and 8.52 s).
+
+All twelve detailed replay combinations matched the earlier output
+and edits. Direct metrics matched exactly in all 390 rows. Scheduled
+four-worker metrics matched apart from retained capacity in 82 rows.
+All 60 recorded cases across five modes matched the managed physical
+tick controls and the on-time Tower ECS controls. They covered 92,000
+physical ticks and 19,190 accepted visits, including 7,190 repairs.

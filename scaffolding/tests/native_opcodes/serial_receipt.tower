@@ -83,6 +83,41 @@ fn check_scalar_visits(): void {
         "Repeated scalar exceeded the trace limit");
 }
 
+// The same address can come from two different visits. A narrow load
+// still needs its address producer and the current writer of each byte.
+fn check_recorded_load(): void {
+    var steps: CompiledEntryStep[3] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,..default};
+    steps[2] = {tag:convert(u32,NativeOpcode.Load)+1,width:16,inputs:{1,0,0},..default};
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:8,..default};
+    var lane = &s.coordinator;
+    lane.owner = &s;
+    s.lane = lane;
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    require(open_lane(&s,lane),"Missing load lane");
+    var word: u16 = 513;
+    var addr = bits(usize,&word);
+    claim(&s,addr,sizeof(word),Area.Loan,0);
+    var t = &s.draft;
+    for (var base: u32 = 0; base < 4; base += 2) {
+        lane.pc = 1;
+        lane.control = base;
+        tower_native_step_v3(lane,1,NativeOpcode.Scalar,64,null,convert(u64,addr),0,0,0);
+        require(tower_native_step_v3(lane,2,NativeOpcode.Load,16,null,513,0,0,0) == 513 &&
+            s.problem == null && lane.pc == 3 && t.visits.length == base+2,"Cannot record load");
+        var row = &t.visits.data[base+1];
+        require(row.inputs[0] == base+1 && row.control == base && row.value == 513,
+            "Load used a stale address producer");
+    }
+    require(t.uses.length == 2 && t.uses.data[0].reader == 2 && t.uses.data[1].reader == 4 &&
+        t.uses.data[1].writer == 0 && t.stats.edges == 2 && t.stats.executed == 4 &&
+        t.stats.occurrences == 4 && t.visits.data[1].next == 4,"Load lost a dependency");
+    lane.pc = 2;
+    tower_native_step_v3(lane,2,NativeOpcode.Load,16,null,1,0,0,0);
+    require(s.problem != null,"Accepted a load that disagreed with memory");
+}
+
 // A full line between two partial lines has only one incoming producer.
 // The physical loan can already have moved on when we validate it.
 fn check_incoming_lines(): void {
@@ -339,7 +374,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer bytes_dispose(&oracle_stderr);
     var frames = strcmp(argv[1],"serial_frames") == 0;
     var resize = strcmp(argv[1],"local_resize") == 0;
-    if resize { check_recycled_storage(); check_sparse_bindings(); check_scalar_visits(); check_incoming_lines(); }
+    if resize { check_recycled_storage(); check_sparse_bindings(); check_scalar_visits(); check_recorded_load(); check_incoming_lines(); }
     var typed = strcmp(argv[1],"typed_blocks") == 0;
     var parallel = strcmp(argv[1],"worker_parallel") == 0;
     var posts = strcmp(argv[1],"worker_posts") == 0;

@@ -675,16 +675,22 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var old: Visit* = null;
     var b = site_binding(s.lane,pc);
     if b == null { return 0; }
-    // For a scalar already computed by the guest, only the reaching
-    // definitions are needed. Aggregates and projections still need
-    // their byte layout checked by scalar().
-    if s.accepted == 0 && kind == NativeOpcode.Scalar && d.width <= 64 {
+    // The guest already supplied the word. Loads also have to match
+    // the recorded bytes and keep each reaching store as a dependency.
+    if s.accepted == 0 && d.width <= 64 && (kind == NativeOpcode.Scalar ||
+        (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[1] == 0 && d.inputs[2] == 0)) {
         for (var i: usize = 0; i < 3; ++i) {
             if d.inputs[i] == 0 { continue; }
             var from = source_id(s,d.inputs[i],false);
             if from == 0 { return 0; }
             v.inputs[i] = from;
             t.stats.edges++;
+        }
+        if kind == NativeOpcode.Load {
+            var addr = convert(usize,t.visits.data[v.inputs[0]-1].value);
+            var captured: u64 = 0;
+            transfer(s,addr,convert(usize,d.width/8),bits(u8*,&captured),0);
+            if captured != observed { fail(s,"Load differs from captured bytes"); }
         }
         v.value = observed;
         t.stats.executed++;
