@@ -558,11 +558,29 @@ invocation exhausts its limit, returns the declared result or reports a
 checked range error. The last two outcomes leave typed memory, no live
 slots and an unchanged input stream.
 
+The progress audit records the list of exported functions when the
+compiler schedules their bodies for checking. It encodes each name as
+bytes and includes the function index, ordered parameter types and
+result. A separate traversal projects the bodies. `PublicSafe` checks
+the two lists agree on names, indices and order, with no omissions or
+duplicates. Each parameter must have the type of the corresponding
+binding in the body.
+
+For example, `choose_value` takes a Boolean followed by an i32. Look
+up its name in either projected layout. Lean proves that a valid pair
+selects a call covered by `RunsSafely`. Passing two integers or reversing
+the arguments fails before entering the body. This holds for any
+argument list and evaluation depth. Lookup fails exactly for absent
+names. The module entry also belongs to the checked executions, even
+if there are no exports.
+
 The model covers i32, u32 and Boolean parameters and results, plus void
 functions that finish by falling through. Explicit empty returns are
 unsupported because the flow projection cannot yet represent their
-early exit. The theorem concerns typed values in the model. It assumes
-the exporter faithfully projects Foundation, including export order and
-signatures. It does not verify the host calling convention, symbol
-resolution or native linking. The compiler CLI does not require the
-Lean audit.
+early exit. The theorem assumes faithful extraction of the declarations
+and bodies from typed Foundation. A coordinated change to both lists,
+or a replacement body with the same signature and name, still requires
+an independent comparison with the original program. The proof covers
+lookup in the model. The host calling convention, cross-unit resolution
+and native linking remain outside it. The compiler CLI does not require
+the Lean audit.

@@ -237137,3 +237137,170 @@ export at line 223415 failed at that line. Changing depthRule's proof
 173994 to its type 173964 in the exports example at line 190081 failed
 there too. Both worker counts returned status 1 with the same type
 mismatch and the same declaration count for each alteration.
+
+## 2026-12-19 — Match Stronghold public declarations to executable roots
+
+### Previous verification
+
+For 46ee05ccc the Linux x64 qualification first reached the 900 s
+local cutoff during platform and comparison checks. The same staged
+tree 20dc6046365e2682c601f7cf99fcfa245968f5ad on 8de53ddd1 passed
+on retry in 841206 ms. The local site archive had SHA-256
+c54ddce89cab48a36a63cbed0e248dd3ee4e6c67493d0e35083727466f3f86df.
+Jenkins tower 778 passed on the exact pushed commit. Queue 3611 took
+1 ms to start the pipeline, which ran for 1172489 ms. The first timed
+phase started about 26 s after submission including checkout. There
+was no reported executor wait. Native, ASan and TSan lanes passed in
+327 s. Node passed 555 tests with two optional skips and Playwright
+passed 239 with the mobile browser compiler rebuild skipped.
+At 00:09:08 UTC the published receipt matched the commit with SHA-256
+0bd7748e2c6802a239019e446f2f1bc1c5cc1f664f4b1e031e5dd0cc8ef84ac7.
+Downloads and embedded sources matched stronghold_exports,
+stronghold_partial_output and stronghold_range_error byte for byte.
+The Jenkins proxy returned 404 for the archive and checksum again.
+The live archive digest remains independently unconfirmed.
+
+I also tried a real diverging program under that compiler.
+
+```tower
+import tower;
+var count: u32 = 41;
+loop { count = count + 1; }
+```
+
+Stronghold Foundation was identical for one and four workers at each
+of x86_64-unknown-linux-gnu and wasm32-unknown-unknown, 1323 bytes
+each. With --progress, Lean reported no axioms in program_slots and
+the Tower kernel accepted all 1413 declarations with both worker
+counts. Concrete --replay-entry failed with status 1 on the budget as
+required. The proof of prefix safety does not require loop termination.
+
+### Which declarations and signatures were checked?
+
+The backend selects exports and externals by index in
+[execution_functions.tower](../scaffolding/backend/execution_functions.tower).
+The module also lists those same entities among its top-level items.
+The previous Stronghold walker trusted agreement in one direction. A
+declaration absent from the top-level list could still be scheduled
+from the function table. There was no independent comparison between
+a public signature's ordered parameters and the parameter slots allocated
+by sem_header and sem_add_local. These are tests on private compiler
+data. I did not find a source spelling that creates the disagreement.
+
+[The profile](../scaffolding/stronghold/profile.tower) now checks the
+two collections in both directions. Mark each public declaration by its
+index, require unique identity, verify the role and ordered parameter
+slots and clear the mark when scheduling the function. This reuses the
+visited array. The ordinary walk starts with all marks clear, so even an
+uncalled export gets its full body checked before module initialization.
+The unit driver checks for absent components before reading metadata or
+collecting exported signatures. The profile still requires checked source
+for every external. No Tower syntax or default admission path changed.
+
+The progress audit now observes the scheduled exports before projection.
+The declaration list carries numeric name bytes, the function index,
+scalar parameter types in order and result. A separate traversal emits
+named bodies and a separate module entry. Previously only the arity and
+result were independently stated, with the argument types inferred from
+the projected bindings themselves. In
+[proof_lean_public.tower](../scaffolding/tests/proof_lean_public.tower),
+publicReady checks the entire ordered correspondence, unique names and
+indices, and parameter bindings. publicSafety proves lookup fails exactly
+for absent names. For every declaration and argument list, the modeled
+call either rejects ill-typed inputs before entering the function or is
+a ModuleRun covered by RunsSafely. The module entry is also a ModuleRun.
+The theorem is included in program_slots separately at each width.
+
+This still trusts extraction from typed Foundation. The two lists borrow
+the same immutable compiler entities, and the checker does not attest
+an arbitrary replacement body that happens to have the same signature.
+Coordinated substitution of both lists remains outside this proof.
+The next step is to bind the full projection to the actual admitted
+program, including the bodies, other integer representations, callback
+targets and cross-unit calls. The CLI still does not require Lean. Native
+linking, backend behavior and concurrent execution remain unproved.
+
+### Focused validation
+
+The first build needed an explicit work_vector_types import. In the
+first typed mutation run, checking parameter order first also changed
+the error for a missing frame. The checker now detects too few frame
+slots first and preserves the existing error. Mutations remove an export
+from either collection, duplicate a declaration, change its index or
+external flag and swap or drop parameters. Each check restores the world,
+tests the diagnostic and confirms the original still passes. Lean tests
+also swap equal-signature bodies with different keys, change names and
+indices, duplicate keys and alter argument types and order.
+
+With the Linux x64 compiler, --target x86_64-unknown-linux-gnu and
+wasm32-unknown-unknown, jobs 1 and 4, I imported choose_value(bool,i32)
+and an unused i32 increment export from helper.tower. Calling the former
+with true and 42 printed 42 in both interpreters in all eight runs.
+The emitted Foundation matched ordinary Tower and both worker counts.
+Changing only the unused function to return an uninitialized local
+gave status 1 at helper.tower:3:31 in all four compilations with no
+output file. The driver regression reuses the existing imported counter
+fixture and checks the diagnostic after editing its uncalled export.
+
+Lean 4.37.0 and lean4export 3.1.0 checked the five-export example.
+For the exported program_slots stream, change the first 32-bit
+declaration's first parameter from bool to i32 at line 23423
+(fn 18901 to 18902), or remove the first name byte at line 23419
+(arg 18899 to 18898). Both changes leave the lists well typed. Both
+failed at the program_slots theorem at line 251448 after 1686 accepted
+declarations. Removing the first declaration at line 23537 (value
+19017 to 19016) failed at 184449. Replacing publicSafety's proof by
+its type at line 196592 (value 180019 to 176429) failed there. For
+each change IN pointed at the modified NDJSON. With TOWER_LEAN_JOBS
+set to 1 and 4, tower-check-lean returned 1 and identical diagnostics.
+Line and expression numbers are specific to this export.
+
+On this Linux x64 host with LLVM 19, rebuild towerc, tower-driver-tests
+and tower-proof-check. Run `ctest -R '^tower-driver-stronghold' -j2`
+and `ctest -R '^tower-proof-' --no-tests=error --output-on-failure`
+in their respective builds. Both driver tests passed in 84.18 s with
+the imported export regression. All 22 proof tests passed in 182.63 s.
+Repeat the nine Stronghold audits with REPLAY and EXPORTER in
+cmake/TowerLeanAudit.cmake. Lean reported no axioms in program_slots.
+The independent Tower kernel reports were identical at one and four
+workers. The counter and control checked 1496 declarations each and
+the other seven checked 1687 each. Total proof time including CTest
+was 390.59 s. The control mutation fixture exercised the uninstrumented
+driver checker internally at both widths. These explicit Lean audits
+are separate from the default Jenkins lanes.
+
+### Compiler cost
+
+I linked the old and new driver objects against the same other objects
+and runtime from the native Ninja build. The old source came from
+`git archive 46ee05ccc scaffolding`. Use the Linux x64 bootstrap,
+LLVM 19, driver_linux_x64.tower with --library, --jobs 1, and --target
+x86_64-pc-linux-gnu, then the towerc link command from Ninja with
+the driver object and output names changed. Both binaries read the
+same installed resources. On this Xeon E5-2697A v4 I measured fresh
+processes against warm files with /usr/bin/time, alternating order.
+Discard one warmup per configuration and take medians of five runs.
+Use --profile stronghold --emit foundation --target
+x86_64-unknown-linux-gnu with the indicated --jobs count. The small
+fixture was the five-export example. The larger had 512 functions
+of the form `export fn value_1(ok:bool,x:i32):i32{ if ok { return x+1; } return 0; }`
+with the suffix and increment running from 1 through 512. It ends with
+`print(value_1(true, 41));`. Both start with `import tower;`.
+Every output matched the pre-change ordinary compiler byte for byte
+across worker counts, 2084 and 104333 bytes respectively.
+
+| Exports | Jobs | Wall s before / after | CPU s before / after | Peak KiB before / after | Voluntary switches before / after |
+| --- | --- | --- | --- | --- | --- |
+| 5 | 1 | 0.93 / 0.89 | 0.93 / 0.88 | 105840 / 105852 | 1 / 1 |
+| 5 | 4 | 1.34 / 1.36 | 1.71 / 1.76 | 119164 / 119868 | 2217 / 2234 |
+| 512 | 1 | 1.03 / 1.03 | 1.03 / 1.02 | 114296 / 114536 | 1 / 1 |
+| 512 | 4 | 1.43 / 1.44 | 1.87 / 1.85 | 128540 / 129116 | 2295 / 2259 |
+
+Wall-time ranges overlapped in each comparison. These fixtures
+showed no speedup from extra frontend workers. The added checks have
+no new production allocation or worker dispatch. The audit alone
+retains a budgeted vector of export references until projection ends.
+The driver object grew from 338000 to 339608 bytes. The samples cover
+startup and frontend work, with no independent breakdown of allocator
+traffic, lock contention or idle time. They establish neither a
+statistically significant change nor a runtime performance result.

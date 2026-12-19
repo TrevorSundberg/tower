@@ -4,6 +4,7 @@ import proof_lean_nat;
 import proof_lean_flow;
 import proof_lean_history;
 import proof_lean_execution;
+import proof_lean_public;
 import .stronghold.profile;
 import .compiler.foundation_tags;
 import .compiler.foundation_memory;
@@ -377,6 +378,58 @@ fn lean_reject_returns(program: SemanticProgram*, budget: WorkBudget*): bool {
     return typed && empty && stronghold_check(program, budget, &at) == null;
 }
 
+// Corrupt each view independently. The uncalled public functions in the
+// callback fixture have no private call site that could catch the change.
+fn lean_reject_public(program: SemanticProgram*, budget: WorkBudget*): bool {
+    var root = sem_get(program.root);
+    var mismatch = "Stronghold needs each public function in both the program and its function table. Rebuild from source.";
+    var order = "Stronghold needs public parameters in the same order as their frame slots. Rebuild from source.";
+    var at: usize = 0;
+    if program.functions.length < 3 || sem_get(program.functions.data[1]).exported { return false; }
+    var end = program.functions.length - 1;
+    var last = sem_get(program.functions.data[end]);
+    if !last.exported { return false; }
+    program.functions.length--;
+    var omitted = stronghold_check(program, budget, &at);
+    program.functions.length++;
+    if omitted == null || !sem_equal(omitted, mismatch) || at != last.start { return false; }
+    last.external = true;
+    var conflicting = stronghold_check(program, budget, &at);
+    last.external = false;
+    if conflicting == null || !sem_equal(conflicting, mismatch) || at != last.start { return false; }
+    last.index = 0;
+    var wrong_index = stronghold_check(program, budget, &at);
+    last.index = end;
+    if wrong_index == null || !sem_equal(wrong_index, mismatch) || at != last.start { return false; }
+    for (var i = 0 .. root.items.length) {
+        var entry = root.items.data[i];
+        var f = sem_get(entry);
+        if !f.exported || f.parameters.length != 2 || f == last { continue; }
+        root.items.data[i] = program.functions.data[1];
+        var missing = stronghold_check(program, budget, &at);
+        root.items.data[i] = entry;
+        if missing == null || !sem_equal(missing, mismatch) || at != f.start { return false; }
+        root.items.data[i] = program.functions.data[end];
+        var duplicate = stronghold_check(program, budget, &at);
+        root.items.data[i] = entry;
+        if duplicate == null || !sem_equal(duplicate, mismatch) || at != last.start { return false; }
+        var a = f.parameters.data[0];
+        var b = f.parameters.data[1];
+        f.parameters.data[0] = b;
+        f.parameters.data[1] = a;
+        var swapped = stronghold_check(program, budget, &at);
+        f.parameters.data[0] = a;
+        f.parameters.data[1] = b;
+        if swapped == null || !sem_equal(swapped, order) || at != f.start { return false; }
+        f.parameters.length--;
+        var short = stronghold_check(program, budget, &at);
+        f.parameters.length++;
+        if short == null || !sem_equal(short, order) || at != f.start { return false; }
+        return stronghold_check(program, budget, &at) == null;
+    }
+    return false;
+}
+
 // Keep callbacks outside the progress projection until it models indirect calls.
 fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): bool {
     var source = "import tower; fn twice(x:i32):i32{return x+x;} export fn run_twice(input:i32):i32 { var f:function(i32,i32)=twice; var answer=f(input); return answer; } export fn choose(flag:bool,x:i32):i32 { if flag {return x;} return 0; } export fn finish(x:i32):void {print(x); return;} export fn calculate(x:i32):u32 {var sum=x+1; var low=sum<42; var answer=convert(u32,sum); if low {return 0;} return answer;}";
@@ -391,11 +444,12 @@ fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): b
     if program == null { puts(frontend_units_error(batch)); return false; }
     var events: work_vector(StrongholdEvent) = default;
     defer events.dispose();
-    var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
+    var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot, ..default};
     var error = stronghold_walk(program, width, budget, &at, null, &observer);
     if error != null { puts(error); return false; }
     if !lean_reject_expressions(program, budget) { puts("expression mutation unchecked"); return false; }
     if !lean_reject_returns(program, budget) { puts("return mutation unchecked"); return false; }
+    if !lean_reject_public(program, budget) { puts("public function mutation unchecked"); return false; }
     var reference_checked = false;
     var call_checked = false;
     foreach (var &event in &events) {
@@ -513,6 +567,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     if progress {
         lean_history_rules();
         lean_execution_rules();
+        lean_public_rules();
     }
     puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[],[]⟩");
     if mutate {
@@ -620,7 +675,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : (match invokeChecked 8 incrementType incrementExport [(0,41)] externalState with");
         puts("  | .done q (.returned 0 42) => decide (q.mem.live.length = 0 ∧ q.mem.values 0 = 999)");
         puts("  | _ => false) = true := by decide");
-        if progress { lean_execution_tests(); }
+        if progress { lean_execution_tests(); lean_public_tests(); }
         puts("def flagTrace := [Event.prepare flagCell, .init flagCell, .use flagCell, .write flagCell, .retire 3]");
         puts("example : finished (checkedRun flagTrace (sample (fun i => i))) = true := by decide");
         puts("example : checkedRun flagTrace (sample (fun _ => 2)) = none := by rfl");
@@ -745,10 +800,12 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         var events: work_vector(StrongholdEvent) = default;
         defer events.dispose();
         var at: usize = 0;
-        var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
+        var declarations: work_vector(void*) = default;
+        defer declarations.dispose();
+        var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot, public_functions:progress ? &declarations : null};
         var error = stronghold_walk(program, width, frontend_units_work_budget(batch), &at, null, &observer);
         if error != null { puts(error); return false; }
-        if !lean_program_flow(program, frontend_units_work_budget(batch), width == 4 ? "flow32" : "flow64", mutate, fixture, progress) { return false; }
+        if !lean_program_flow(program, frontend_units_work_budget(batch), width == 4 ? "flow32" : "flow64", mutate, fixture, observer.public_functions) { return false; }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
         if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
@@ -794,6 +851,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         lean_text("theorem program_slots : ");
         if replay { lean_text("flow32Exit ∧ flow64Exit ∧ "); }
         puts("ConversionSafe ∧ DepthRule ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧");
+        puts("    PublicSafe flow32Decls flow32Bodies flow32Entry ∧ PublicSafe flow64Decls flow64Bodies flow64Entry ∧");
         puts("    RunsSafely flow32Types flow32 ∧ RunsSafely flow64Types flow64 ∧");
         puts("    StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
         puts("  have m32 : ModuleSafe flow32Types flow32 := moduleProgress (by decide)");
@@ -806,7 +864,8 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 32-bit entry replay failed\"), ");
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 64-bit entry replay failed\"), ");
         }
-        puts("conversionSafe, depthRule, m32, m64, runsSafely paths32 m32, runsSafely paths64 m64, slotPaths⟩");
+        puts("conversionSafe, depthRule, m32, m64, publicSafety (by decide) m32, publicSafety (by decide) m64,");
+        puts("    runsSafely paths32 m32, runsSafely paths64 m64, slotPaths⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := slotPaths");
     }

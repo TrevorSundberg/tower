@@ -61,6 +61,13 @@ backend finishes, which can increase peak memory.
 Even an unused `extern fn` needs a definition. For a single source root,
 define the function in the program or remove the declaration.
 
+The profile compares each public declaration in the expanded program
+with the compiler's function table. Each must appear once in both
+places and refer to the same function. The parameters must match
+their frame slots in order. A disagreement here indicates inconsistent
+compiler data. The [independent export audit](../examples/proofs/README.md#checking-independent-exports)
+also checks lookup by name on supported single-source examples.
+
 ### Public names and the link boundary
 
 Write `export fn write` and call `write` as usual. In Stronghold builds

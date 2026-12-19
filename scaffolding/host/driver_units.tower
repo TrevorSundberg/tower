@@ -105,13 +105,17 @@ fn driver_units_check(batch: DriverUnits*, request: DriverRequest*, count: usize
     for (var ordinal: usize = 1; ordinal <= count; ordinal++) {
         var program = frontend_units_program(batch.frontend, ordinal);
         var modules = frontend_units_environment(batch.frontend, ordinal);
-        if program == null || modules == null || program.root == null || program.resource.error != WorkBudgetError.None {
+        if program == null || modules == null || program.root == null || sem_get(program.root) == null
+            || sem_get(program.root).kind != KProgram || program.resource.error != WorkBudgetError.None {
             driver_error("Stronghold needs a complete unit: ", driver_units_path(request.options, ordinal - 1)); return false;
         }
         if frontend_modules_script_count(modules) != 0 || uses_script_library(modules) {
             driver_error("Stronghold cannot check scripts in ", driver_units_path(request.options, ordinal - 1)); return false;
         }
         foreach (var item in &sem_get(program.root).items) {
+            if item == null || sem_get(item) == null {
+                driver_error("Stronghold needs a complete unit: ", driver_units_path(request.options, ordinal - 1)); return false;
+            }
             var declaration = sem_get(item);
             if declaration.attributes.length != 0 {
                 driver_units_report(batch, request, ordinal, "Stronghold cannot check unit metadata yet.", declaration.start);
@@ -119,6 +123,9 @@ fn driver_units_check(batch: DriverUnits*, request: DriverRequest*, count: usize
             }
         }
         foreach (var entry in &program.functions) {
+            if entry == null || sem_get(entry) == null {
+                driver_error("Stronghold needs a complete unit: ", driver_units_path(request.options, ordinal - 1)); return false;
+            }
             var f = sem_get(entry);
             if !f.exported { continue; }
             if f.kind != KFunction || f.external || f.body == null {

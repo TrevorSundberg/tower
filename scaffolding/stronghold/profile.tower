@@ -348,7 +348,7 @@ fn stronghold_symbol(f: FoundationNode*, exports: work_vector(void*)*): u8* {
         return "Stronghold needs a 32 or 64 bit integer result or void across units.";
     }
     foreach (var p in &f.parameters) {
-        if !stronghold_scalar_abi(&sem_get(p).type) {
+        if p == null || sem_get(p) == null || sem_get(p).kind != KParameter || !stronghold_scalar_abi(&sem_get(p).type) {
             return "Stronghold needs 32 or 64 bit integer arguments across units.";
         }
     }
@@ -384,6 +384,58 @@ struct StrongholdEvent { action: StrongholdAction; binding: void*; operand: Foun
 struct StrongholdObserver {
     context: void*;
     record: function(bool, void*, WorkBudget*, StrongholdEvent*);
+    public_functions: work_vector(void*)*;
+}
+
+// The root owns the public declarations and the backend indexes them
+// through program.functions. Schedule all public roots before top-level
+// code can make any global live. Reuse the walk's scratch bytes, leaving
+// every mark clear on success so every scheduled body gets checked.
+fn stronghold_roots(program: SemanticProgram*, visited: work_vector(u8)*, at: usize*,
+    pending: work_vector(StrongholdVisit)*, budget: WorkBudget*, trace: StrongholdObserver*): u8* {
+    var missing = "Stronghold could not find a required part of this program.";
+    var mismatch = "Stronghold needs each public function in both the program and its function table. Rebuild from source.";
+    var root = sem_get(program.root);
+    if root.exported || root.external || root.index != 0 { return mismatch; }
+    var full = "Stronghold ran out of space while checking this program.";
+    if !stronghold_visit(pending, budget, program.root) { return full; }
+    foreach (var item in &root.items) {
+        if item == null || sem_get(item) == null { return missing; }
+        var f = sem_get(item);
+        if !f.exported && !f.external { continue; }
+        *at = f.start;
+        if f.kind != KFunction || f.index == 0 || f.index >= visited.length
+            || program.functions.data[f.index] != item || visited.data[f.index] != 0 { return mismatch; }
+        visited.data[f.index] = 1;
+    }
+    for (var i: usize = 1 .. program.functions.length) {
+        var entry = program.functions.data[i];
+        if entry == null || sem_get(entry) == null { return missing; }
+        var f = sem_get(entry);
+        *at = f.start;
+        if f.kind != KFunction || f.index != i { return "Stronghold needs every function at its declared index. Rebuild from source."; }
+        if !f.exported && !f.external { continue; }
+        if f.external && (f.exported || f.body != null) || visited.data[i] != 1 { return mismatch; }
+        visited.data[i] = 0;
+        // sem_header allocates scalar ABI parameters in declaration order.
+        // Public signatures never acquire hidden aggregate parameters.
+        var order = "Stronghold needs public parameters in the same order as their frame slots. Rebuild from source.";
+        if f.locals.length < f.parameters.length {
+            return "Stronghold cannot locate this variable in its declaring frame.";
+        }
+        var count: usize = 0;
+        foreach (var slot in &f.locals) {
+            if slot == null || sem_get(slot) == null { return missing; }
+            if sem_get(slot).kind != KParameter { continue; }
+            if count >= f.parameters.length || f.parameters.data[count] != slot { return order; }
+            count++;
+        }
+        if count != f.parameters.length { return order; }
+        if f.exported && trace != null && trace.public_functions != null
+            && !trace.public_functions.push(budget, entry) { return full; }
+        if !stronghold_visit(pending, budget, entry) { return full; }
+    }
+    return null;
 }
 
 fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
@@ -404,15 +456,8 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
     if !visited.reserve(budget, program.functions.length) { return full; }
     visited.length = program.functions.length;
     fill(visited.data, 0, visited.length);
-    if !stronghold_visit(&pending, budget, program.root) { return full; }
-    // The backend retains external declarations even without calls. Require
-    // a checked unit definition for each. Exports may run before any
-    // top-level code, so check them with no globals in scope.
-    foreach (var fn_node in &program.functions) {
-        if fn_node == null || sem_get(fn_node) == null { return missing; }
-        var f = sem_get(fn_node);
-        if (f.exported || f.external) && !stronghold_visit(&pending, budget, fn_node) { return full; }
-    }
+    var roots = stronghold_roots(program, &visited, at, &pending, budget, trace);
+    if roots != null { return roots; }
     var frame = sem_get(program.root);
     var in_loop = false;
     while pending.length != 0 {

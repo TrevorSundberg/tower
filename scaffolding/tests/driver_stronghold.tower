@@ -126,7 +126,7 @@ fn driver_test_stronghold_units(compiler: u8*): void {
 }
 
 fn driver_test_stronghold(compiler: u8*): void {
-    driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { return x + 1; }");
+    driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { return x + 1; } export fn choose_value(ok:bool,x:i32):i32 { if ok { return x; } return 0; }");
     driver_units_fixture("counter.tower", "import tower; import helper; var x=10; while x < 42 { x = next(x); } print(x);");
     profile_build(compiler, "counter.tower", "1", false, "ordinary.foundation", null);
     profile_build(compiler, "counter.tower", "1", true, "one.foundation", null);
@@ -161,6 +161,11 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_execution(compiler, "cached.towerbc", "Stronghold needs the source program");
     driver_test_read("driver stderr.txt", "cached.towerbc", false);
     profile_execution(compiler, "unchecked.tower", "Stronghold needs an initial value");
+    // The caller only uses next. An edit confined to the other public
+    // body must still invalidate the build before Foundation is emitted.
+    driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { return x + 1; }\nexport fn choose_value(ok:bool,x:i32):i32 { var missing:i32; return missing; }");
+    profile_build(compiler, "counter.tower", "4", true, "denied.foundation", "helper.tower:2:");
+    driver_test_read("driver stderr.txt", "Stronghold needs an initial value", false);
     driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { var missing:i32; return missing; }");
     profile_build(compiler, "counter.tower", "4", true, "denied.foundation", "helper.tower:1:");
     driver_units_fixture("helper.tower", "import tower; var missing:i32; print(missing); fn next(x:i32):i32 { return x + 1; }");

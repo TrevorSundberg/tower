@@ -1,0 +1,171 @@
+import tower;
+import utility_checks;
+
+// Keep the named signatures recorded by stronghold_walk separate from
+// the projected bodies. A parameter list is checked before a call runs.
+fn lean_public_rules(): void {
+    puts("structure PublicDecl where");
+    puts("  index : Nat");
+    puts("  symbol : List Nat");
+    puts("  params : List Nat");
+    puts("  result : Option Nat");
+
+    puts("structure PublicBody where");
+    puts("  index : Nat");
+    puts("  symbol : List Nat");
+    puts("  code : Flow");
+
+    puts("def PublicDecl.signature (h : PublicDecl) : ExportType := ⟨h.params.length,h.result⟩");
+    puts("def publicTypes (hs : List PublicDecl) := hs.map PublicDecl.signature");
+    puts("def publicFlow : List PublicBody → Flow → Flow");
+    puts("  | [], main => main");
+    puts("  | b :: bs, main => .branch b.code (publicFlow bs main)");
+
+    puts("def supplied : List Nat → Arguments → Bool");
+    puts("  | [], args => args.isEmpty");
+    puts("  | _ :: _, [] => false");
+    puts("  | t :: ts, (k,x) :: xs => (decide (k = t) && fitsScalar k x) && supplied ts xs");
+
+    puts("def bindersMatch : List Nat → Flow → Bool");
+    puts("  | [], f => (parameterBody f).isNone");
+    puts("  | t :: ts, f =>");
+    puts("    match parameterBody f with");
+    puts("    | none => false");
+    puts("    | some (p,b) => decide (t = p.scalar) && bindersMatch ts b");
+
+    puts("theorem argumentAgreement {ts f} (h : bindersMatch ts f = true) (args) :");
+    puts("    argumentsFit ts.length f args = supplied ts args := by");
+    puts("  induction ts generalizing f args with");
+    puts("  | nil => rfl");
+    puts("  | cons t ts ih =>");
+    puts("    rw [bindersMatch] at h");
+    puts("    rw [List.length_cons,argumentsFit.eq_def]");
+    puts("    dsimp only");
+    puts("    cases param : parameterBody f with");
+    puts("    | none => rw [param] at h; contradiction");
+    puts("    | some pair =>");
+    puts("      obtain ⟨p,b⟩ := pair");
+    puts("      rw [param] at h");
+    puts("      have both := splitBool (decide (t = p.scalar)) (bindersMatch ts b) h");
+    puts("      cases args with");
+    puts("      | nil => rfl");
+    puts("      | cons arg xs =>");
+    puts("        obtain ⟨k,x⟩ := arg");
+    puts("        dsimp only");
+    puts("        rw [supplied, of_decide_eq_true both.1, ih both.2]");
+
+    puts("def freshPublic (h : PublicDecl) : List PublicDecl → Bool");
+    puts("  | [] => true");
+    puts("  | a :: more => decide (h.symbol ≠ a.symbol ∧ h.index ≠ a.index) && freshPublic h more");
+
+    puts("def publicReady : List PublicDecl → List PublicBody → Bool");
+    puts("  | [], [] => true");
+    puts("  | h :: hs, b :: bs =>");
+    puts("    (decide (h.index ≠ 0 ∧ h.symbol ≠ [] ∧ h.index = b.index ∧ h.symbol = b.symbol) &&");
+    puts("     freshPublic h hs) && (bindersMatch h.params b.code && publicReady hs bs)");
+    puts("  | [], _ :: _ | _ :: _, [] => false");
+
+    puts("def bySymbol (name : List Nat) : List PublicBody → Option PublicBody");
+    puts("  | [] => none");
+    puts("  | b :: bs => if name = b.symbol then some b else bySymbol name bs");
+
+    puts("theorem publicDistinct {h a hs} (fresh : freshPublic h hs = true) (inside : a ∈ hs) :");
+    puts("    h.symbol ≠ a.symbol ∧ h.index ≠ a.index := by");
+    puts("  induction hs with");
+    puts("  | nil => cases inside");
+    puts("  | cons first more ih =>");
+    puts("    have rest := splitBool (decide (h.symbol ≠ first.symbol ∧ h.index ≠ first.index)) (freshPublic h more) fresh");
+    puts("    cases inside with");
+    puts("    | head => exact of_decide_eq_true rest.1");
+    puts("    | tail _ member => exact ih rest.2 member");
+
+    puts("def PublicSafe (hs : List PublicDecl) (bs : List PublicBody) (main : Flow) :=");
+    puts("  publicReady hs bs = true ∧");
+    puts("  (∀ n, ModuleRun (publicTypes hs) (publicFlow bs main) entryExits (runFlow n main)) ∧");
+    puts("  (∀ name, (bySymbol name bs = none) ↔ (∀ h ∈ hs, name ≠ h.symbol)) ∧");
+    puts("  ∀ h ∈ hs, ∃ b, bySymbol h.symbol bs = some b ∧ h.index = b.index ∧ h.symbol = b.symbol ∧");
+    puts("    ExportSafe h.signature b.code ∧ ∀ n args,");
+    puts("    (supplied h.params args = false → invokeChecked n h.signature b.code args = rejectRun) ∧");
+    puts("    (supplied h.params args = true → ModuleRun (publicTypes hs) (publicFlow bs main)");
+    puts("      (exportExits h.result) (invokeChecked n h.signature b.code args))");
+
+    puts("theorem publicSafety {hs bs main} (ok : publicReady hs bs = true)");
+    puts("    (safe : ModuleSafe (publicTypes hs) (publicFlow bs main)) : PublicSafe hs bs main := by");
+    puts("  induction hs generalizing bs with");
+    puts("  | nil =>");
+    puts("    cases bs with");
+    puts("    | nil =>");
+    puts("      exact ⟨ok,fun n => .entry n,fun _ => ⟨fun _ _ mem => (by cases mem),fun _ => rfl⟩,fun _ mem => by cases mem⟩");
+    puts("    | cons => contradiction");
+    puts("  | cons h hs ih =>");
+    puts("    cases bs with");
+    puts("    | nil => contradiction");
+    puts("    | cons b bs =>");
+    puts("      have parts := splitBool (decide (h.index ≠ 0 ∧ h.symbol ≠ [] ∧ h.index = b.index ∧");
+    puts("        h.symbol = b.symbol) && freshPublic h hs) (bindersMatch h.params b.code && publicReady hs bs) ok");
+    puts("      have ident := splitBool _ _ parts.1");
+    puts("      have fields := of_decide_eq_true ident.1");
+    puts("      have equal := fields.2.2.2");
+    puts("      have rest := splitBool _ _ parts.2");
+    puts("      obtain ⟨f,tail,eq,checked,others⟩ := (show ∃ f tail, Flow.branch b.code (publicFlow bs main) =");
+    puts("          Flow.branch f tail ∧ ExportSafe h.signature f ∧ ModuleSafe (publicTypes hs) tail from safe)");
+    puts("      cases eq");
+    puts("      obtain ⟨_,entry,cover⟩ := ih rest.2 others");
+    puts("      refine ⟨ok,fun n => .later (entry n),?_⟩");
+    puts("      constructor");
+    puts("      · intro name");
+    puts("        rw [bySymbol]");
+    puts("        split");
+    puts("        · rename_i found");
+    puts("          exact ⟨fun bad => by contradiction,fun no => False.elim (no h (.head _) (found.trans equal.symm))⟩");
+    puts("        · rename_i absent");
+    puts("          constructor");
+    puts("          · intro no a member");
+    puts("            cases member with");
+    puts("            | head => exact fun same => absent (same.trans equal)");
+    puts("            | tail _ m => exact (cover.1 name).mp no a m");
+    puts("          · intro no");
+    puts("            exact (cover.1 name).mpr (fun a m => no a (.tail _ m))");
+    puts("      · intro a member");
+    puts("        cases member with");
+    puts("        | head =>");
+    puts("          refine ⟨b,by rw [bySymbol,ite_eq_left equal],fields.2.2.1,equal,checked,?_⟩");
+    puts("          intro depth args");
+    puts("          have agree : argumentsFit h.signature.arity b.code args = supplied h.params args :=");
+    puts("            argumentAgreement rest.1 args");
+    puts("          constructor");
+    puts("          · intro bad; rw [invokeChecked,agree,bad]; rfl");
+    puts("          · intro fit");
+    puts("            exact ModuleRun.expose depth (agree.trans fit)");
+    puts("        | tail _ m =>");
+    puts("          obtain ⟨body,get,idx,name,bodySafe,acts⟩ := cover.2 a m");
+    puts("          have different : a.symbol ≠ b.symbol :=");
+    puts("            fun same => (publicDistinct ident.2 m).1 (equal.trans same.symm)");
+    puts("          refine ⟨body,by rw [bySymbol,ite_eq_right different,get],idx,name,bodySafe,?_⟩");
+    puts("          intro depth args");
+    puts("          exact ⟨(acts depth args).1,fun fit => ModuleRun.later ((acts depth args).2 fit)⟩");
+}
+
+fn lean_public_tests(): void {
+    puts("def incDecl : PublicDecl := ⟨1,[97],[0],some 0⟩");
+    puts("def incBody : PublicBody := ⟨1,[97],incrementExport⟩");
+    puts("def secondDecl : PublicDecl := ⟨2,[98],[0],some 0⟩");
+    puts("def secondBody : PublicBody := ⟨2,[98],incrementExport⟩");
+    puts("example : publicReady [incDecl,secondDecl] [incBody,secondBody] = true := by decide");
+    puts("example : publicReady [incDecl,secondDecl] [secondBody,incBody] = false := by decide");
+    puts("example : publicReady [incDecl,secondDecl] [incBody] = false := by decide");
+    puts("example : publicReady [incDecl] [incBody,secondBody] = false := by decide");
+    puts("example : publicReady [incDecl] [{incBody with symbol := [98]}] = false := by decide");
+    puts("example : publicReady [incDecl] [{incBody with index := 2}] = false := by decide");
+    puts("example : publicReady [incDecl,{secondDecl with index := 1}]");
+    puts("  [incBody,{secondBody with index := 1}] = false := by decide");
+    puts("example : publicReady [incDecl,{secondDecl with symbol := [97]}]");
+    puts("  [incBody,{secondBody with symbol := [97]}] = false := by decide");
+    puts("example : publicReady [{incDecl with params := [1]}] [incBody] = false := by decide");
+    puts("example : publicReady [{incDecl with params := []}] [incBody] = false := by decide");
+    puts("example : bindersMatch [2,0] (.bind flagCell incrementExport) = true := by decide");
+    puts("example : bindersMatch [0,2] (.bind flagCell incrementExport) = false := by decide");
+    puts("example : supplied [2,0] [(2,1),(0,41)] = true := by decide");
+    puts("example : supplied [2,0] [(2,2),(0,41)] = false := by decide");
+    puts("example : supplied [2,0] [(0,41),(2,1)] = false := by decide");
+}

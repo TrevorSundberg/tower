@@ -2,6 +2,7 @@ import tower;
 import frontend_units;
 import .stronghold.profile;
 import .library.work_budget_types;
+import .library.work_vector_types;
 import proof_lean_nat;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
@@ -3976,7 +3977,45 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     return false;
 }
 
-fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
+// Serialize only numeric byte values, never splice user text into Lean.
+fn lean_public_key(index: usize, f: FoundationNode*): void {
+    lean_text("⟨"); lean_index(index); lean_text(", [");
+    var symbol = sem_name(f);
+    for (var i: usize = 0; symbol[i] != 0; i++) {
+        if i != 0 { lean_text(","); }
+        lean_index(convert(usize, symbol[i]));
+    }
+    lean_text("], ");
+}
+
+fn lean_public_declarations(roots: work_vector(void*)*, name: u8*): bool {
+    lean_text("def "); lean_text(name); lean_text("Decls : List PublicDecl := [");
+    for (var i = 0 .. roots.length) {
+        var f = sem_get(roots.data[i]);
+        if f.type.pointers != 0 || f.type.record != null || f.type.denied_arithmetic != 0
+            || !(f.type.scalar == SI32 || f.type.scalar == SU32 || f.type.scalar == SBool || f.type.scalar == SVoid) { return false; }
+        if i != 0 { lean_text(", "); }
+        lean_public_key(f.index, f);
+        lean_text("[");
+        for (var j = 0 .. f.parameters.length) {
+            var t = &sem_get(f.parameters.data[j]).type;
+            if t.pointers != 0 || t.record != null || t.denied_arithmetic != 0
+                || !(t.scalar == SI32 || t.scalar == SU32 || t.scalar == SBool) { return false; }
+            if j != 0 { lean_text(", "); }
+            lean_index(convert(usize, t.scalar));
+        }
+        lean_text("], ");
+        if f.type.scalar == SVoid { lean_text("none"); }
+        else { lean_text("some "); lean_index(convert(usize, f.type.scalar)); }
+        lean_text("⟩");
+    }
+    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Types := publicTypes "); lean_text(name); puts("Decls");
+    return true;
+}
+
+fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, mutate: bool, fixture: WriteFixture, declarations: work_vector(void*)*): bool {
+    var progress = declarations != null;
     var out: FlowExport = {progress:progress, remaining:10000, observe:fixture != WriteFixture.None, ..default};
     defer out.bindings.dispose();
     defer out.audit.reads.dispose();
@@ -3985,39 +4024,35 @@ fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, 
     if meaning_align(out.root.size) > MeaningStack - MeaningBase { return false; }
     out.frame = out.root;
     if progress {
-        lean_text("def "); lean_text(name); lean_text("Types : List ExportType := [");
-        var comma = false;
-        foreach (var entry in &program.functions) {
-            var f = sem_get(entry);
-            if !f.exported { continue; }
-            if f.type.pointers != 0 || f.type.record != null
-                || !(f.type.scalar == SI32 || f.type.scalar == SU32 || f.type.scalar == SBool || f.type.scalar == SVoid) { return false; }
-            foreach (var param in &f.parameters) {
-                var t = &sem_get(param).type;
-                if t.pointers != 0 || t.record != null || !(t.scalar == SI32 || t.scalar == SU32 || t.scalar == SBool) { return false; }
-            }
-            if comma { lean_text(", "); }
-            comma = true;
-            lean_text("⟨"); lean_index(f.parameters.length); lean_text(", ");
-            if f.type.scalar == SVoid { lean_text("none"); }
-            else { lean_text("some "); lean_index(convert(usize, f.type.scalar)); }
-            lean_text("⟩");
-        }
-        puts("]");
+        if !lean_public_declarations(declarations, name) { puts("Unsupported Stronghold export signature"); return false; }
+        lean_text("def "); lean_text(name); lean_text("Bodies : List PublicBody := [");
+    } else {
+        lean_text("def "); lean_text(name); lean_text(" : Flow := ");
     }
-    lean_text("def "); lean_text(name); lean_text(" : Flow := ");
     // Independent entry points start without the module's globals.
     var roots: usize = 0;
-    foreach (var entry in &program.functions) {
-        var f = sem_get(entry);
+    for (var index: usize = 1 .. program.functions.length) {
+        var f = sem_get(program.functions.data[index]);
         if !f.exported { continue; }
-        lean_text("(.branch ");
+        if progress {
+            if roots != 0 { lean_text(", "); }
+            lean_public_key(index, f);
+        } else { lean_text("(.branch "); }
         if !flow_function(&out, f) { puts("Incomplete Stronghold export"); return false; }
-        lean_text(" ");
+        lean_text(progress ? "⟩" : " ");
         roots++;
     }
+    if progress {
+        puts("]");
+        lean_text("def "); lean_text(name); lean_text("Entry : Flow := ");
+    }
     if !flow_node(&out, program.root) { puts("Unsupported or incomplete Stronghold control flow"); return false; }
-    for (var i: usize = 0 .. roots) { lean_text(")"); }
+    if progress {
+        puts("");
+        lean_text("def "); lean_text(name); lean_text(" := publicFlow "); lean_text(name); lean_text("Bodies "); lean_text(name); lean_text("Entry");
+    } else {
+        for (var i: usize = 0 .. roots) { lean_text(")"); }
+    }
     puts("");
     if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture, name, &out.bindings) { return false; }
     if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !reject_store_types(&out.audit, program, budget) { puts("store mutation unchecked"); return false; }
