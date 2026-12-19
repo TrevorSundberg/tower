@@ -435,7 +435,7 @@ fn lean_recorded_bytes(): void {
     puts("  | test : Records base xs l b → fitsScalar 2 x = true → Records base (.test x :: xs) l b");
     puts("  | print : Records base xs l b → fitsScalar k x = true → Records base (.print k x :: xs) l b");
     puts("  | fault : Records base xs l b → wordTag a → wordTag d → fitsScalar a x = true →");
-    puts("      convertWord a d x = .outOfRange → Records base (.fault a d x :: xs) l b");
+    puts("      convertScalar a d x = .outOfRange → Records base (.fault a d x :: xs) l b");
     puts("def Recorded (base : Bytes) (q : State) := Records base q.history q.mem.live q.mem.bytes");
     puts("theorem recordRead (f : Flow) {base xs l b} (h : Records base xs l b) :");
     puts("    Records base (operandReads (decode b) f xs) l b := by");

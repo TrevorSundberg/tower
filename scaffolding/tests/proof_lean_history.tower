@@ -19,7 +19,7 @@ fn lean_history_rules(): void {
     puts("  | .print k x => if fitsScalar k x then some m else none");
     puts("  | .fault a b x =>");
     puts("    if decide (wordTag a ∧ wordTag b) && fitsScalar a x then");
-    puts("      match convertWord a b x with");
+    puts("      match convertScalar a b x with");
     puts("      | .outOfRange => some m");
     puts("      | .value _ => none");
     puts("    else none");
@@ -39,7 +39,7 @@ fn lean_history_rules(): void {
     puts("  | .retire s => ∃ tail, m.live = s :: tail");
     puts("  | .test x => fitsScalar 2 x = true");
     puts("  | .print k x => fitsScalar k x = true");
-    puts("  | .fault a b x => (wordTag a ∧ wordTag b) ∧ fitsScalar a x = true ∧ convertWord a b x = .outOfRange");
+    puts("  | .fault a b x => (wordTag a ∧ wordTag b) ∧ fitsScalar a x = true ∧ convertScalar a b x = .outOfRange");
     puts("inductive CheckedHistory : Memory → List Seen → Prop where");
     puts("  | stop {q} : TypedMemory q → Resolved q → q.live = [] → CheckedHistory q []");
     puts("  | step {q op next rest} : TypedMemory q → Resolved q → Legal q op →");

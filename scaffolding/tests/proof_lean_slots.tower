@@ -132,7 +132,7 @@ fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, 
         var use_slot = e.action == StrongholdAction.Use;
         lean_text(use_slot ? "  .use ⟨" : "  .init ⟨");
         lean_index(id); lean_text(", ");
-        var scalar = convert(usize, e.type.scalar);
+        var scalar = lean_scalar(&e.type);
         if corrupt && use_slot && !changed { scalar++; changed = true; }
         lean_index(scalar); lean_text(", ");
         lean_index(convert(usize, e.type.pointers)); lean_text(", ");
@@ -226,6 +226,45 @@ fn lean_reject_metadata(program: SemanticProgram*, budget: WorkBudget*, parent: 
     return at == sem_get(parent).start && problem != null && sem_equal(problem, message);
 }
 
+// Check the largest valid pattern and, when it fits in the container,
+// the first oversized pattern. Signed bits use the entire storage width.
+fn lean_literal_width(n: FoundationNode*, tag: u32, width: u32, last: u64): bool {
+    var saved = n.type;
+    var bits_before = n.bits;
+    defer n.type = saved;
+    defer n.bits = bits_before;
+    n.type.scalar = tag;
+    n.type.pointer_bytes = width;
+    n.bits = last;
+    if stronghold_operation(n, width) != null { return false; }
+    if last != maxof(u64) {
+        n.bits = last + 1;
+        if stronghold_operation(n, width) != "Stronghold needs an integer literal that fits its declared width. Use a wider type or correct the value." { return false; }
+    }
+    if tag == SUSize {
+        n.type.pointer_bytes = width == 4 ? 8 : 4;
+        if stronghold_operation(n, width) != "Stronghold found a value with the wrong pointer width. Rebuild for this target." { return false; }
+    }
+    return true;
+}
+
+fn lean_reject_literal(program: SemanticProgram*, budget: WorkBudget*, rhs: FoundationNode*): bool {
+    var at: usize = 0;
+    var saved = rhs.bits;
+    rhs.bits = 4294967296;
+    var problem = stronghold_check(program, budget, &at);
+    rhs.bits = saved;
+    if problem != "Stronghold needs an integer literal that fits its declared width. Use a wider type or correct the value."
+        || at != rhs.start { return false; }
+    var w = program.pointer_bytes;
+    return lean_literal_width(rhs, SI8, w, 255) && lean_literal_width(rhs, SU8, w, 255)
+        && lean_literal_width(rhs, SI16, w, 65535) && lean_literal_width(rhs, SU16, w, 65535)
+        && lean_literal_width(rhs, SI32, w, 4294967295) && lean_literal_width(rhs, SU32, w, 4294967295)
+        && lean_literal_width(rhs, SI64, w, maxof(u64)) && lean_literal_width(rhs, SU64, w, maxof(u64))
+        && lean_literal_width(rhs, SUSize, w, w == 4 ? 4294967295 : maxof(u64))
+        && stronghold_check(program, budget, &at) == null;
+}
+
 fn lean_reject_expressions(program: SemanticProgram*, budget: WorkBudget*): bool {
     var arithmetic = false;
     var comparison = false;
@@ -276,6 +315,7 @@ fn lean_reject_expressions(program: SemanticProgram*, budget: WorkBudget*): bool
             if value.op != OAdd || value.type.scalar != SI32 { continue; }
             var rhs = sem_get(value.right);
             if rhs.kind != KOperand || !rhs.constant || rhs.type.scalar != SI32 { continue; }
+            if !lean_reject_literal(program, budget, rhs) { puts("integer literal mutation unchecked"); return false; }
             rhs.type.scalar = SU32;
             var operands = stronghold_check(program, budget, &at);
             rhs.type.scalar = SI32;
@@ -958,7 +998,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     if progress {
         lean_text("theorem program_slots : ");
         if replay { lean_text("flow32Exit ∧ flow64Exit ∧ "); }
-        puts("ConversionSafe ∧ FailedConversionSafe ∧ DepthRule ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧");
+        puts("ConversionSafe ∧ ScalarConversionSafe ∧ FailedConversionSafe ∧ DepthRule ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧");
         puts("    flow32Types = publicTypes flow32Decls ∧ flow32 = publicFlow flow32Bodies flow32Entry ∧");
         puts("    flow64Types = publicTypes flow64Decls ∧ flow64 = publicFlow flow64Bodies flow64Entry ∧");
         puts("    CertifiedImage 4 flow32Image slots32 flow32Decls flow32Bodies flow32Entry ∧");
@@ -970,7 +1010,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 32-bit entry replay failed\"), ");
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 64-bit entry replay failed\"), ");
         }
-        puts("conversionSafe, failedConversionSafe, depthRule, storesSafe, initializerSafe, prepareSafe, commits, rfl, rfl, rfl, rfl,");
+        puts("conversionSafe, scalarConversionSafe, failedConversionSafe, depthRule, storesSafe, initializerSafe, prepareSafe, commits, rfl, rfl, rfl, rfl,");
         puts("    confirmImage rfl (by first | decide +kernel | fail \"Stronghold 32-bit image check failed\"),");
         puts("    confirmImage rfl (by first | decide +kernel | fail \"Stronghold 64-bit image check failed\")⟩");
     } else {
@@ -985,22 +1025,43 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
 // example call folded to a literal. These are tests, separate from the
 // universally quantified type and memory theorem above.
 fn lean_export_tests(clock_case: bool): void {
-    puts("def exportMatches (types : List ExportType) (tree : Flow) (tag input expected : Nat) : Bool :=");
-    puts("  match types, tree with");
-    puts("  | [sig], .branch f _ =>");
-    puts("    match invokeChecked 64 sig f [(tag,input)] externalState with");
-    puts("    | .done q (.returned kind result) => decide (kind = tag ∧ result = expected ∧ q.mem.live.length = 0)");
-    puts("    | _ => false");
-    puts("  | _, _ => false");
-    puts("def outputsOK (ts : List ExportType) (f : Flow) : Bool :=");
+    puts("def exportValue (sig : ExportType) (f : Flow) (tag input kind expected : Nat) : Bool :=");
+    puts("  match invokeChecked 64 sig f [(tag,input)] externalState with");
+    puts("  | .done q (.returned k y) => decide (k = kind ∧ y = expected ∧ q.mem.live.length = 0)");
+    puts("  | _ => false");
     if clock_case {
-        puts("  exportMatches ts f 1 4294967295 1 && exportMatches ts f 1 2147483647 2147483648 && exportMatches ts f 1 100 101 && exportMatches ts f 1 0 1");
+        puts("def clockOK (ts : List ExportType) (tree : Flow) (tag fixed last : Nat) : Bool :=");
+        puts("  match ts,tree with");
+        puts("  | [clock,index,saved], .branch tick (.branch next (.branch restore _)) =>");
+        puts("    let check := fun x y => exportValue clock tick 1 x 1 y");
+        puts("    let rejected := fun k x => match invokeChecked 64 index next [(k,x)] externalState with");
+        puts("      | .rejected => true");
+        puts("      | _ => false");
+        puts("    let crossing := if tag = usize32 then");
+        puts("        match invokeChecked 64 saved restore [(7,4294967296)] externalState with");
+        puts("        | .done q (.rangeError 7 32 4294967296) => decide (q.mem.live.length = 0 ∧ q.mem.values 0 = 999)");
+        puts("        | _ => false");
+        puts("      else exportValue saved restore 7 4294967296 tag 4294967296");
+        puts("    check 4294967295 1 && check 2147483647 2147483648 && check 100 101 && check 0 1 &&");
+        puts("      exportValue index next tag last tag 0 && exportValue index next tag 0 tag 1 &&");
+        puts("      rejected fixed 1 && rejected (if tag = usize32 then usize64 else usize32) 1 &&");
+        puts("      rejected tag (last+1) && exportValue saved restore 7 last tag last && crossing");
+        puts("  | _,_ => false");
+        puts("#eval show IO Unit from do");
+        puts("  unless clockOK flow32Types flow32 usize32 1 4294967295 &&");
+        puts("      clockOK flow64Types flow64 usize64 7 18446744073709551615 do");
+        puts("    throw (IO.userError \"Stronghold clock or target-sized index failed\")");
     } else {
-        puts("  exportMatches ts f 0 14 42 && exportMatches ts f 0 10 29 && exportMatches ts f 0 4294967295 0 && exportMatches ts f 0 21 60");
+        puts("def scoreOK (ts : List ExportType) (tree : Flow) : Bool :=");
+        puts("  match ts,tree with");
+        puts("  | [sig], .branch f _ =>");
+        puts("    let check := fun x y => exportValue sig f 0 x 0 y");
+        puts("    check 14 42 && check 10 29 && check 4294967295 0 && check 21 60");
+        puts("  | _,_ => false");
+        puts("#eval show IO Unit from do");
+        puts("  unless scoreOK flow32Types flow32 && scoreOK flow64Types flow64 do");
+        puts("    throw (IO.userError \"Stronghold score execution failed\")");
     }
-    puts("#eval show IO Unit from do");
-    puts("  unless outputsOK flow32Types flow32 && outputsOK flow64Types flow64 do");
-    puts("    throw (IO.userError \"Stronghold export execution failed\")");
 }
 
 fn lean_conversion_tests(): void {
@@ -1013,7 +1074,8 @@ fn lean_conversion_tests(): void {
     puts("  | _ => false");
     puts("def conversionsOK (ts : List ExportType) (tree : Flow) : Bool :=");
     puts("  match ts,tree with");
-    puts("  | [si,ui,len,wide], .branch signedFn (.branch unsignedFn (.branch packet (.branch delta _))) =>");
+    puts("  | [si,ui,len,wide,present,number], .branch signedFn (.branch unsignedFn (.branch packet");
+    puts("      (.branch delta (.branch test (.branch encode _))))) =>");
     puts("    conversionCase si signedFn 1 0 2147483647 (some 2147483647) &&");
     puts("    conversionCase si signedFn 1 0 2147483648 none &&");
     puts("    conversionCase ui unsignedFn 0 1 0 (some 0) &&");
@@ -1023,7 +1085,15 @@ fn lean_conversion_tests(): void {
     puts("    conversionCase len packet 7 14 18446744073709551615 none &&");
     puts("    conversionCase wide delta 12 6 127 (some 127) &&");
     puts("    conversionCase wide delta 12 6 128 (some 18446744073709551488) &&");
-    puts("    conversionCase wide delta 12 6 255 (some 18446744073709551615)");
+    puts("    conversionCase wide delta 12 6 255 (some 18446744073709551615) &&");
+    puts("    conversionCase present test 13 2 0 (some 0) &&");
+    puts("    conversionCase present test 13 2 2 (some 1) &&");
+    puts("    conversionCase present test 13 2 32768 (some 1) &&");
+    puts("    conversionCase present test 13 2 65535 (some 1) &&");
+    puts("    conversionCase number encode 2 5 0 (some 0) && conversionCase number encode 2 5 1 (some 1) &&");
+    puts("    match invokeChecked 64 number encode [(2,2)] externalState with");
+    puts("    | .rejected => true");
+    puts("    | _ => false");
     puts("  | _,_ => false");
     puts("#eval show IO Unit from do");
     puts("  unless conversionsOK flow32Types flow32 && conversionsOK flow64Types flow64 do");
@@ -1038,7 +1108,17 @@ fn lean_conversion_tests(): void {
     puts("    .prepare castSlot,.use {otherCell with scalar := 1},.retire otherCell.id] :=");
     puts("  .step (.initializerExit (.seq .literal (.bind (.rangeExit .readSlot)))) .stop");
     puts("example : executable failingCall [] entryExits = true := by decide");
-    puts("example : executable (.converted firstCell (.literal 2 1) .skip) [] entryExits = false := by decide");
+    puts("example : executable (.converted firstCell (.literal 2 1) .skip) [] entryExits = true := by decide");
+    puts("example : executable (.converted firstCell (.literal 2 2) .skip) [] entryExits = false := by decide");
+    puts("example : executable (.converted flagCell (.literal 7 18446744073709551615) .skip) [] entryExits = true := by decide");
+    puts("example : executable (.converted {firstCell with scalar := 2} (.literal 7 1) .skip) [] entryExits = false := by decide");
+    puts("example : convertScalar 2 2 0 = .value 0 := rfl");
+    puts("example : convertScalar 2 2 1 = .value 1 := rfl");
+    puts("example : convertScalar 2 usize32 1 = .value 1 := rfl");
+    puts("example : convertScalar usize64 2 4294967296 = .value 1 := rfl");
+    puts("example : convertScalar 6 2 9223372036854775808 = .value 1 := rfl");
+    puts("example : replaySeen externalState.mem (.fault 2 0 1) = none := rfl");
+    puts("example : replaySeen externalState.mem (.fault 0 2 100) = none := rfl");
     puts("example : executable (.converted saved (.literal 0 1) .skip) [firstCell] entryExits = false := by decide");
     puts("example : executable (.converted firstCell (.literal 1 4294967296) .skip) [] entryExits = false := by decide");
     puts("example : (match runFlow 32 failingCall externalState with");

@@ -22,4 +22,16 @@ export fn widen_delta(delta: i8): i64 {
     return convert(i64, delta);
 }
 
+// Any change counts, including a decrease. Try print(changed(0 - 2));
+// and then print(changed(0)); to compare true with false.
+export fn changed(delta: i16): bool {
+    return convert(bool, delta);
+}
+
+// A flag takes one byte here. Try print(flag_byte(changed(42)));
+// to see why converting back gives 1.
+export fn flag_byte(enabled: bool): u8 {
+    return convert(u8, enabled);
+}
+
 print(as_signed(42));

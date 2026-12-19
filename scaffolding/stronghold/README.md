@@ -22,7 +22,11 @@ The profile checks the expanded program even without a Stronghold
 import. The driver supplies the target pointer width independently for
 every source unit. The checker verifies the program layout and the widths
 of stored addresses, callbacks and `usize` values before execution or
-lowering. It currently covers initialized integer and boolean variables,
+lowering. It also checks that each integer literal's bits fit its
+declared width. Try the [sample index](../examples/stronghold_unsigned.tower)
+and [change flag](../examples/stronghold_conversion.tower) to compare
+wrapping arithmetic with checked conversion. The profile currently
+covers initialized integer and boolean variables,
 direct calls, fixed callbacks and simple control flow. It rejects
 operations outside its rules, including most pointer uses. A passing
 build does not yet establish the [safety theorem](../../docs/research/stronghold-safety-goal.md).

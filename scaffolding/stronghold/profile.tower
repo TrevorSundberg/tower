@@ -11,6 +11,7 @@ extern fn semantic_integer(t: FoundationType*): bool;
 extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
 extern fn semantic_size(t: FoundationType*): usize;
 extern fn semantic_alignment(t: FoundationType*): usize;
+extern fn semantic_mask(t: FoundationType*): u64;
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn sem_name(node: FoundationNode*): u8*;
 extern fn sem_equal(a: u8*, b: u8*): bool;
@@ -237,6 +238,11 @@ fn stronghold_operation(n: FoundationNode*, width: u32): u8* {
     }
     if kind == KOperand && n.constant && s == SBool && n.bits > 1 {
         return "Stronghold needs a boolean literal to be true or false.";
+    }
+    // Typed integer literals already contain the encoded low bits,
+    // including for negative numbers. Check before a store can truncate.
+    if kind == KOperand && n.constant && semantic_integer(&n.type) && n.bits > semantic_mask(&n.type) {
+        return "Stronghold needs an integer literal that fits its declared width. Use a wider type or correct the value.";
     }
     if kind == KBinary && (n.op == ODiv || n.op == ORem) {
         return "Stronghold needs evidence that this division is defined for every input.";

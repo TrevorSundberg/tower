@@ -289,12 +289,22 @@ for a stopped clock. Try starting at 2147483647. The next tick is
 2147483648, which would sort before the start under signed comparison.
 Starting at 4294967295 wraps through zero and restarts at 1.
 
+The same file has two ways to handle a sample index. Replace the last
+two lines with `print(next_index(4294967295));`. On a 32-bit target
+the next index wraps to 0. On a 64-bit target it reaches 4294967296.
+Try `print(as_index(4294967296));` to check whether a saved index fits
+instead. The 32-bit call stops before printing. To compare the targets
+locally, run the edited file with `--profile stronghold --interpret`
+and either `--target wasm32-unknown-unknown` or
+`--target x86_64-unknown-linux-gnu`.
+
 Lean checks operand and result types at 8, 16, 32 and 64 bits.
 Addition, subtraction and multiplication wrap at the declared width.
 The model also executes bitwise AND, OR and XOR, all four signed and
 unsigned order comparisons, equality and inequality. A binary expression
 visits both operands in order. Unsupported operations and conversions
-stop this proof export. Ordinary Tower and CLI admission are unchanged.
+stop proof export. The build also checks that literal bits fit the
+declared type before the first store.
 
 For each checked scalar expression in its lexical scope, ValueSafe
 proves that evaluation produces a result in the declared range given
@@ -310,13 +320,19 @@ Replace the last line with `print(packet_length(65535));` and try
 65536. A packet length has only two bytes. Try `print(widen_delta(0 - 1));`
 to widen a negative one-byte value to eight bytes. Its value stays −1.
 
-The ConversionSafe rule interprets a valid bit pattern as a sign and
+Try `print(changed(0 - 2));` and then `print(changed(0));`. Both a
+decrease and an increase count as a change. Zero alone becomes false.
+Use `print(flag_byte(changed(42)));` to see why converting the Boolean
+back to an integer gives 1. The `ScalarConversionSafe` theorem proves
+this rule for every valid input, including both widths of `usize`.
+
+For integers the ConversionSafe rule interprets a valid bit pattern as a sign and
 magnitude. A successful conversion gives the unique representation of
 that number in the destination type. A checked range failure means
 that no representation exists there. For example, widening −1 from i8
 to i64 changes 255 to 18446744073709551615 as unsigned bit patterns.
-The execution proof applies this rule to Foundation KConvert initializers
-of fixed-width integer locals, including temporary results.
+The execution proof applies these rules to Foundation KConvert initializers
+of integer and Boolean locals, including temporary results.
 On success the interpreter initializes the destination. On failure it
 reports the source type, destination type and offending bits without
 initializing that slot. The signal propagates through statements, loops
@@ -326,9 +342,8 @@ initialization. FailedConversionSafe proves that the failed conversion
 clears just the destination's initialization flags and leaves every
 stored byte unchanged. The caller also prepares a result slot before
 entering the callee, even if execution stops before the return.
-The audit independently invokes all four exports at both pointer widths.
-Other conversion positions, target-sized integers and Boolean conversions
-remain outside this proof.
+The audit independently invokes all six exports at both pointer widths.
+Other conversion positions remain outside this proof.
 
 [Stronghold range error](../stronghold_range_error.tower) intentionally
 fails inside a call. Run the audit with
@@ -593,8 +608,13 @@ argument list and evaluation depth. Lookup fails exactly for absent
 names. The module entry also belongs to the checked executions, even
 if there are no exports.
 
-The model covers fixed-width integer and Boolean parameters and results. Direct
-calls to void functions support zero, one or two arguments. A void
+The model covers fixed-width integers, `usize` and Booleans. Each
+`usize` carries the selected target width and keeps its own type even
+when the representation matches `u32` or `u64`. `TargetExports` proves
+that the model rejects arguments with the wrong target width before
+entering the body and that successful results fit the declared type.
+
+Direct calls to void functions support zero, one or two arguments. A void
 function can reach the end of its body or use `return;`, including
 inside a loop. Either way, the call retires its locals and parameters
 and the caller continues without allocating a result slot. A checked
@@ -639,6 +659,13 @@ above. `program_slots` requires the reconstructed code to equal the
 separately projected code. Changing the fallback literal in the
 projected export alone now fails even though the signature still fits
 and the entry still prints 42.
+
+`RelocationSafe` connects each reconstructed slot to its declaration
+and the frame that owns it. Its address is the frame base plus the
+original byte offset. The whole slot fits inside that frame and has
+the size and alignment required for its type on this target. The proof
+covers successful lookups in the model. Extraction of the declarations,
+offsets and target from the compiler remains trusted.
 
 ### Save and call a function
 

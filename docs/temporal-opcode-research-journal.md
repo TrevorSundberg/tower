@@ -238959,3 +238959,372 @@ type has the same representation. Account for both target widths,
 including saved addresses, declared parameters and results. Then
 verify Boolean conversion separately from the value-preserving
 integer rule. Nonzero to true deliberately loses information.
+
+## 2026-12-19 — Check target-sized values and Boolean conversions
+
+Safety checks 1 and 2. A mismatch between the typed literal policy and
+the proof needed a build fix first. The two programs at the end of the
+previous entry now also have counterparts in the proof suite. The
+checked model still covers a subset of Stronghold programs.
+
+### What the build checks
+
+The driver supplies the target width to stronghold_check_program for
+the compiled program in host/driver_compile.tower and for each linked
+source in host/driver_units.tower. Both use stronghold_walk. The proof
+exporter observes that same walk on independently elaborated programs
+for 4 and 8 byte pointers. Only the exporter requires the proof.
+
+The textual frontend rejects oversized literals. A mutation **after**
+elaboration replaced the right operand of an i32 addition with
+4294967296. Before the change, stronghold_check accepted the altered
+tree. The new test reported “integer literal mutation unchecked”.
+This is evidence about the checker on a changed typed graph. It does
+not establish that source could produce that graph.
+
+The build now compares a constant integer operand with semantic_mask
+after checking the scalar kind and target width. Negative integers are
+already encoded in the low bits. Checking a signed literal against a
+positive signed maximum would reject valid patterns. The existing
+Boolean guard checks zero or one. No change to default Tower or the
+pointer grammar.
+
+Run the control fixture through tower-proof-check --mutations with
+--slots and the control argument. At both pointer widths the mutation
+now reports the literal's own offset and a diagnostic suggesting a
+wider type. Restoring the operand restores success. The same test
+checks the last valid pattern of every built-in integer type, the
+next pattern where it fits u64, and the wrong target for usize.
+See proof_lean_slots.tower, lean_reject_literal and lean_literal_width.
+BeforeRange.lean and AfterRange.lean retain the original diagnostics
+and the passing export.
+
+### Target and placement rules
+
+The image uses 32 and 64 for the two interpretations of Foundation
+tag 8. Only a usize with a known target can generate either code.
+A u32 remains 1 and a u64 remains 7. An unresolved usize or a raw
+tag colliding with either proof code cannot certify. The proof checks
+the entire instruction tree, including dead tails and callback
+signatures, and the widths of slot events. The separate traversal
+of declared exports checks types at the public boundary.
+
+* TargetExports covers every named body, argument list and evaluation
+  depth. The model rejects a wrong-target argument before the call.
+  A successful return has the declared result type. For usize both
+  the supplied argument and the result fit the byte capacity of the
+  selected target. PublicSafe separately rejects substituting a
+  different type with the same width.
+* RelocationSafe relates each successful lookup to its owner frame
+  and the original declaration at the requested index. The declaration
+  is relative to zero. The reconstructed slot keeps its type, offset
+  and frame size. Its address is the owner base plus that offset and
+  its limit fits the frame. Placed checks the absolute alignment,
+  natural storage size, stack limit and encoding, including for saved
+  addresses and function references. Resolution against live storage
+  at use is a separate obligation in the path and memory proofs.
+* indexAt exercises the last valid frame and a frame exceeding the
+  stack by eight bytes. The same base 20 suits a four-byte local and
+  fails for an eight-byte local at offset 8. Changing just the width,
+  weakening alignment or placing an eight-byte slot at the end of a
+  sixteen-byte frame fails reconstruction.
+* ScalarConversionSafe covers valid inputs. Integer conversion keeps
+  the earlier sign and magnitude rule. Conversion to bool maps zero
+  to zero and everything else to one. Converting a bool preserves
+  its bit even when widening. Only conversion between integer types
+  can have an unrepresentable result. The operational model, progress
+  proof, fault history and replay now use this distinction. The first
+  proof using Nat.succ_ne_zero brought in propext. Direct elimination
+  of the impossible equality removed that dependency (Flags.log).
+* wordSize and the unsigned rules handle both usize codes. The Tower
+  replay computes widths from FoundationType and checks the concrete
+  bits separately from Lean. Both trust extraction from the compiler.
+
+### Reproduction
+
+Use the Linux x64, LLVM 19, Ninja, Lean 4.37.0, lean4export 3.1.0
+setup from the preceding entry. The proof build is RelWithDebInfo
+with TOWER_PARSER_ONLY and TOWER_LEAN_KERNEL enabled. No full Mathlib
+run here. Use a separate native Release build for towerc.
+
+Copy stronghold_unsigned.tower and stronghold_conversion.tower from
+scaffolding/examples as Tick.tower and Flags.tower. The audit invokes
+all three clock exports and all six conversion exports, including
+ones absent from the example execution. Use these additional inputs.
+
+Booleans.tower
+
+```tower
+import tower;
+export fn present(count: i16): bool { return convert(bool, count); }
+print(present(6));
+print(present(0));
+print(present(0 - 1));
+var answer = present(0 - 32767);
+var count = convert(usize, answer);
+print(count);
+print(convert(bool, count));
+```
+
+Overflow.tower
+
+```tower
+import tower;
+export fn as_index(saved: u64): usize {
+    return convert(usize, saved);
+}
+var value: u64 = 4294967295;
+value = value + 1;
+print(as_index(value));
+```
+
+Saved.tower
+
+```tower
+import tower;
+
+fn nonempty(count: usize): bool {
+    count = count + 1;
+    return convert(bool, count);
+}
+
+fn apply(test: function(bool, usize), count: usize): bool {
+    return test(count);
+}
+
+export fn filled(start: usize): u8 {
+    var answer = apply(nonempty, start);
+    return convert(u8, answer);
+}
+
+var length: usize = 0;
+print(filled(length));
+length = length - 1;
+print(filled(length));
+print(length);
+print(filled(length + 1));
+```
+
+For Direct.tower change the entire nonempty body to
+`return convert(bool, *&count);`. Foundation saves the address and
+reads through it. Saved writes through a saved address. The two
+callbacks exercise nonconstant parameter conversion and wraparound.
+
+Run from a directory with the fixtures and set root to the absolute
+path of scaffolding. Use the pinned tools on PATH and set proof to
+the Lean build directory.
+
+```sh
+ninja -C "$proof" -j8 tower-proof-check tower-check-lean tower-lean-mutation
+ctest --test-dir "$proof" -R '^tower-proof-' -j4 --no-tests=error --output-on-failure
+for name in Direct Saved Booleans Overflow Flags Tick
+do
+  extra=()
+  if [ "$name" = Flags ]; then extra=(conversion); fi
+  if [ "$name" = Tick ]; then extra=(tick); fi
+  "$proof/tower-proof-check" --mutations "$root" --replay-entry "$PWD/$name.tower" "${extra[@]}" > "$name.lean" || exit 1
+  lean -j1 -o "$name.olean" "$name.lean" || exit 1
+  LEAN_PATH=. leanexport "$name" -- program_slots > "$name.ndjson" || exit 1
+  for jobs in 1 4
+  do
+    IN="$PWD/$name.ndjson" TOWER_LEAN_JOBS="$jobs" "$proof/tower-check-lean" > "$name.$jobs.out" || exit 1
+  done
+  cmp "$name.1.out" "$name.4.out" || exit 1
+done
+```
+
+All six program_slots theorems reported no axioms. The independent
+Tower kernel checked 2074 declarations for each. Both worker counts
+agreed byte for byte. CTest produced the same Lean source for the
+clock and conversion examples.
+
+| Module | Lean bytes | NDJSON lines | NDJSON bytes |
+| --- | ---: | ---: | ---: |
+| Direct | 394086 | 318049 | 16661511 |
+| Saved | 400310 | 318355 | 16676554 |
+| Booleans | 356236 | 315717 | 16550382 |
+| Overflow | 358950 | 315309 | 16530938 |
+| Flags | 368796 | 315737 | 16549969 |
+| Tick | 361300 | 315438 | 16535971 |
+
+For Direct.ndjson, SHA-256
+ddf108ef1593e88231741cc91349670b4035b58571e1ab4a1a28d834d32753da,
+replace thm.value with thm.type one declaration at a time. Lines
+97032, 98480, 201079, 288437, 292767, 293367, 294264, 296266,
+317698 and 318049 cover the Boolean bound and conversion, execution,
+tags, placement, values, supplied arguments, exports, image proof
+and final theorem. All ten replacements failed at the changed line.
+Both worker counts agreed on declaration type mismatch.
+
+Eight separate changes to the generated Lean failed as expected.
+
+* In Direct change the argument tag in the flow32Image callback
+  signature from 32 to 64. Independently, in slots32 move the saved
+  pointer in the 13-byte frame from offset 4 to 6 in both init and
+  use, or move its target from offset 0 to 4. The reconstructed
+  image failed to match the projected code. Changing the value read
+  from address 132 from 128 to 132 failed the 32-bit entry replay.
+* In Booleans substitute a u32 print for the usize print in flow32Trace.
+  In flow64Trace change the zero written to slot 2 at address 84 to
+  one. Both changes failed the respective entry replay.
+* In Overflow delete the fault from flow32Trace or change its
+  destination from 32 to 64. The 32-bit replay rejected both.
+
+### Execution comparisons
+
+As in the preceding entry, run each source and its --emit foundation
+output under --interpret and --interpret-fast, ordinary and
+--profile stronghold, at --jobs 1 and 4 for x86_64-unknown-linux-gnu
+and wasm32-unknown-unknown. Build and run --emit exe with --optimized-ir
+and compare --emit object .text with LLVM 19 llvm-objcopy on x86-64.
+
+Index and Restore replace the next_tick call in Tick with
+next_index(4294967295) and as_index(4294967296) respectively.
+Changed replaces the last line of Flags with prints of changed(0 - 2),
+changed(0) and flag_byte(changed(42)). Address uses the following file.
+
+```tower
+import tower;
+export fn next_index(start: usize): usize { return start + 1; }
+var length: usize = 0;
+length = length - 1;
+print(next_index(length));
+```
+
+M is 4294967295 or 18446744073709551615 for the corresponding target.
+Each comma separates two lines. Failure means exit 1, no stdout and
+a numeric conversion range diagnostic. All other cases returned 0.
+
+| Case | 32-bit output | 64-bit output | Native .text bytes |
+| --- | --- | --- | ---: |
+| Tick | 1 | 1 | 68 |
+| Flags | 42 | 42 | 163 |
+| Address | 0 | 0 | 37 |
+| Index | 0 | 4294967296 | 68 |
+| Restore | failure | 4294967296 | 68 |
+| Changed | true, false, 1 | true, false, 1 | 195 |
+| Booleans | true, false, true, 1, true | true, false, true, 1, true | 119 |
+| Overflow | failure | 4294967296 | 36 |
+| Direct | 0, 1, M, 0 | 0, 1, M, 0 | 119 |
+| Saved | 1, 0, M, 1 | 1, 0, M, 1 | 136 |
+
+All 320 interpreter executions, including 32 expected failures,
+and all 40 native runs matched. Within a target the canonical
+Foundation matched across profiles and workers. Between targets
+only Index and Restore differed. In Index the frontend folded to
+0 or 4294967296. In Restore it retained the failing call on wasm32
+and folded to 4294967296 on x86-64. This is why Overflow computes
+its input with an assignment and the theorem also covers all valid
+arguments of every export. All native .text sections matched for each
+fixture. The optimized IR matched after stripping tower_stronghold_v1_
+and the executables matched across worker counts within each profile.
+
+Under the profile run both interpreters and --emit foundation with
+one and four workers. Require status 1 with a diagnostic and no stdout
+or artifact. The following 96 checks passed across the two targets.
+
+* In Direct replace the body with `var saved = &count;` followed by
+  `return convert(bool, *saved);`. The extra pointer copy is unsupported.
+  Try both the source and the Foundation emitted by ordinary Tower.
+* Remove each initializer in turn from v4_0 in Tick and v7_0 and
+  v8_0 in Flags. The policy finds the missing value in an unused export.
+* In Tick set v4_0 to 18446744073709551616. In Flags set v8_0 to
+  2. Separately change next_index to return bool and return v4_0.
+  The frontend rejects the oversized literal, integer in a Boolean
+  position and incorrect return type before admission.
+
+Twelve further checks used the folded 64-bit Index and Restore
+Foundation on wasm32. The frontend rejected the oversized usize
+literal in every case. The opposite direction cannot generally
+recover a previously folded expression. An emitted Foundation file
+is a program in its own right. Recompile the source for each target.
+
+### Cost and qualification
+
+All 27 proof tests passed in 600.48 s including the offline 238-case
+Arena (181.66 s). Callback took 45.79 s, exports 40.37 s, conversion
+35.50 s and unsigned clock 35.23 s. Supplemental tests overlapped
+the proof suite. These are verification timings. Logs under
+/tmp/stronghold-arguments/usize include target.build, target.log,
+target.time, target.cli, inputs.sha256, interpreter.log, native.log,
+raw-rejection.log, retarget.log, placement-mutations.log and the
+eight rejection logs. The proof build directory is
+~/.cache/tower/stronghold-step8/clean.
+
+Repeat the preceding entry's idle-machine protocol with the callback
+file frozen at 7f6d2d6b4, one warmup and three timed repetitions,
+alternating the order of old and new. This compares the previous
+checker at 1fd2cbedd with this change. On the Xeon E5-2697A v4
+the generated Lean grew from 404580 to 417596 bytes. The exported
+terms grew from 16153778 to 16769040 bytes and from 2035 to 2074
+declarations. Repetitions reproduced the corresponding Lean source
+exactly. Both kernel worker counts agreed within each version.
+
+| Stage | Median wall s old / new | Median CPU s old / new | Median maximum KiB old / new |
+| --- | --- | --- | --- |
+| Export | 1.68 / 1.70 | 1.67 / 1.70 | 53408 / 52904 |
+| Tower replay 1 | 2.92 / 2.91 | 2.91 / 2.91 | 155508 / 146008 |
+| Tower replay 4 | 1.53 / 1.50 | 3.82 / 3.92 | 131500 / 145240 |
+
+The four-worker replay used more peak memory on this input.
+The timing ranges overlap. See bench/median.time. This measures
+proof processing, with no claim about general runtime performance.
+
+### Qualification of the preceding change
+
+Pushed 1fd2cbedd14704555c93f303b166d009e940a5eb on 7f6d2d6b4,
+tree 81073ccee0e8aed9b58edc218c3aeb61bd678164. The initial hook
+hit 900 s with 231 browser passes. The slowest checkpoints included
+script-edit-overlap:360 at 56.6 s and graphics-projects:543 at 55.8 s.
+They exercise different behavior. No tests were removed. An update
+interrupted the next hook. Its child finished but produced no hook
+receipt. Ran the complete recipe again on the same tree with verified
+build inputs. It passed in 834987 ms. Core took 315 s, bootstrap
+comparison 446 s, Node 491 s with 555 passes and two skips,
+Playwright 723 s with 239 passes and one skip including all 16
+Stronghold passes. Verified the parent, remote, tree, packaged
+conversion and callback sources, and site archive SHA-256
+4aef1404bb963e9b9437b0958aef63ac48ee71427c3a6c13c768f1adb71216f0.
+Logs are /tmp/widths-qualify.log, /tmp/widths-warm.log and
+/tmp/widths-recheck.log. Jenkins 788 checked out this revision.
+Queue 3771 waited 9915 ms. Executor queue 3772 started at
+10:08:58.207 UTC. Still queued at 10:14:15, running by 10:14:33.
+Final results and the publication check are pending.
+
+### Next proof gap
+
+The following file printed 42 with the native compiler under the
+profile. The proof exporter failed in the body of apply while
+projecting the copy into chosen. The history proof for a finite
+chain of checked copies does not alone establish how each body
+produced that chain.
+
+```tower
+import tower;
+
+fn increment(n: i32): i32 {
+    return n + 1;
+}
+
+fn apply(operation: function(i32, i32), value: i32): i32 {
+    var chosen = operation;
+    var again = chosen;
+    return again(value);
+}
+
+export fn show(n: i32): i32 {
+    var first: function(i32, i32) = increment;
+    var second = first;
+    return apply(second, n);
+}
+
+print(show(41));
+```
+
+Check that every copy has the original signature and the concrete
+function selected by this invocation, including across reuse of the
+same slots. Reconstruct each intervening read and write and reject
+a stale function at any link. The projection still assumes faithful
+extraction. The CLI does not require a certificate. Recursive calls,
+multiple linked worlds, general heap ownership, race freedom,
+self-hosting and correctness of generated code remain open.

@@ -8,5 +8,17 @@ export fn next_tick(start: u32): u32 {
     return tick;
 }
 
+// A sample index can use zero. It wraps at the target's own limit.
+// Try print(next_index(4294967295)); on a 32-bit and a 64-bit target.
+export fn next_index(start: usize): usize {
+    return start + 1;
+}
+
+// Check a saved index before using it on this machine.
+// Try print(as_index(4294967296)); on the same two targets.
+export fn as_index(saved: u64): usize {
+    return convert(usize, saved);
+}
+
 var result = next_tick(4294967295);
 print(result);

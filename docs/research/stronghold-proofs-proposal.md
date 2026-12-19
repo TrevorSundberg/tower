@@ -2330,11 +2330,19 @@ execution state. The model now clears the flags for a pending result
 before entering its callee and proves precisely which flags a failed
 conversion clears.
 
-The build still accepts more programs than the proof covers. Next,
-carry the target width of `usize` through every expression and
-signature and account for conversions involving Booleans. Keep those
-tests on parameters so constant folding cannot remove the operation.
-Other gaps include recursive calls and arbitrary callback copies.
+The [target and Boolean experiment](../temporal-opcode-research-journal.md#2026-12-19--check-target-sized-values-and-boolean-conversions)
+keeps `usize` distinct from fixed-width integers. The model checks
+both target widths through stored values, signatures and relocated
+addresses. The export theorem checks arguments and results. Converting
+any integer to a Boolean tests whether it is nonzero. The reverse
+conversion keeps the bit. A mutation of a typed literal also exposed
+a missing range check in the build policy. The build now rejects it.
+
+The build still accepts more programs than the proof covers. The next
+case is a private helper that copies a callback parameter into two
+successive locals before invoking it. The history theorem handles
+finite chains, but projection and reconstruction still require the
+first copy to be the one used. Recursive calls remain open too.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs

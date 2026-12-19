@@ -84,21 +84,16 @@ fn lean_image_rules(): void {
     puts("  if owner = 0 then some (rootFrame r.image)");
     puts("  else if owner = a.index then some a else none");
 
-    puts("def relocate (r : Reconstruction) (a : Activation) (id : Nat) : Option Slot := do");
-    puts("  let frame ← ownerFrame r a id");
-    puts("  let s ← getItem r.slots id");
-    puts("  guard (s.id = id ∧ s.width = r.width ∧ s.region.base = 0 ∧ s.region.frameSize = frame.size)");
+    puts("abbrev TargetTag (w t : Nat) :=");
+    puts("  (scalarTag t ∨ t = 3 ∨ t = functionTag) ∧ t ≠ 8 ∧");
+    puts("  (t ≠ usize32 ∧ t ≠ usize64 ∨ wordSize t = w)");
+    puts("");
+    puts("def slotOrigin (r : Reconstruction) (a frame : Activation) (s : Slot) : Option (Option (Nat × Nat)) := do");
     puts("  if s.scalar = functionTag then");
-    puts("    guard (s.pointers = 0 ∧ s.region.size = r.width ∧ s.region.alignment = r.width)");
-    puts("    let target := match s.target with");
+    puts("    return match s.target with");
     puts("      | some pair => some pair");
     puts("      | none => frame.argument");
-    puts("    let code := {s with region := {s.region with base := frame.base},target := target}");
-    puts("    guard (encodable code)");
-    puts("    return code");
-    puts("  let size := if s.pointers = 1 then r.width else if s.scalar = 2 then 1 else wordSize s.scalar");
-    puts("  guard (scalarTag s.scalar ∧ s.region.size = size ∧ s.region.alignment = size)");
-    puts("  let origin ← match s.target with");
+    puts("  match s.target with");
     puts("    | none => if s.pointers = 0 then some none else none");
     puts("    | some (t,off) => do");
     puts("      guard (s.pointers = 1)");
@@ -106,7 +101,51 @@ fn lean_image_rules(): void {
     puts("      let cell ← getItem r.slots t");
     puts("      guard (cell.id = t ∧ cell.pointers = 0 ∧ cell.scalar = s.scalar ∧ cell.region.offset = off)");
     puts("      pure (some (t,target.base + off))");
-    puts("  return {s with region := {s.region with base := frame.base}, target := origin}");
+    puts("");
+    puts("-- Check the actual frame. A valid relative offset alone does not");
+    puts("-- imply alignment, bounds or representability of the final address.");
+    puts("def storageSize (w : Nat) (s : Slot) : Nat :=");
+    puts("  if s.pointers = 1 ∨ s.scalar = functionTag ∨ s.scalar = usize32 ∨ s.scalar = usize64 then w");
+    puts("  else if s.scalar = 2 then 1 else wordSize s.scalar");
+    puts("abbrev Placed (w : Nat) (s : Slot) :=");
+    puts("  (w = 4 ∨ w = 8) ∧ s.width = w ∧ TargetTag w s.scalar ∧ s.scalar ≠ 3 ∧");
+    puts("  s.region.size = storageSize w s ∧ s.region.alignment = storageSize w s ∧");
+    puts("  valid s.region = true ∧ encodable s = true");
+    puts("def relocate (r : Reconstruction) (a : Activation) (id : Nat) : Option Slot :=");
+    puts("  match ownerFrame r a id, getItem r.slots id with");
+    puts("  | some frame, some s =>");
+    puts("    match slotOrigin r a frame s with");
+    puts("    | some origin =>");
+    puts("      let t := {s with region := {s.region with base := frame.base},target := origin}");
+    puts("      if s.id = id ∧ s.region.base = 0 ∧ s.region.frameSize = frame.size ∧ Placed r.width t then some t else none");
+    puts("    | none => none");
+    puts("  | _, _ => none");
+    puts("");
+    puts("def RelocationSafe (r : Reconstruction) := ∀ a i t, relocate r a i = some t →");
+    puts("  Placed r.width t ∧ ∃ frame s, ownerFrame r a i = some frame ∧ getItem r.slots i = some s ∧");
+    puts("    s.id = i ∧ s.region.base = 0 ∧ s.region.frameSize = frame.size ∧");
+    puts("    slotOrigin r a frame s = some t.target ∧");
+    puts("    t = {s with region := {s.region with base := frame.base},target := t.target} ∧");
+    puts("    addr t.region = frame.base + s.region.offset ∧ limit t.region ≤ frame.base + frame.size");
+    puts("theorem relocationSafe (r) : RelocationSafe r := by");
+    puts("  intro a i t ok");
+    puts("  unfold relocate at ok");
+    puts("  split at ok");
+    puts("  · rename_i frame s owner item");
+    puts("    split at ok");
+    puts("    · rename_i target source");
+    puts("      dsimp only at ok");
+    puts("      split at ok");
+    puts("      · rename_i good");
+    puts("        cases ok");
+    puts("        obtain ⟨index,base,size,placed⟩ := good");
+    puts("        refine ⟨placed,frame,s,owner,item,index,base,size,source,rfl,rfl,?_⟩");
+    puts("        have bounds := of_decide_eq_true placed.2.2.2.2.2.2.1");
+    puts("        rw [← size]");
+    puts("        exact bounds.2.2.2.2.1");
+    puts("      · contradiction");
+    puts("    · contradiction");
+    puts("  · contradiction");
 
     puts("def declaredSlot (r : Reconstruction) (a : Activation) (i : Nat) : Option Slot := do");
     puts("  guard (getItem r.image.owners i = some a.index)");
@@ -747,6 +786,165 @@ fn lean_image_rules(): void {
     puts("  let result := if f.result = 3 then none else some f.result");
     puts("  return (⟨f.index,f.symbol,types,result⟩ :: hs, ⟨f.index,f.symbol,code⟩ :: bs)");
 
+    puts("-- Collect every encoded type, even in dead tails, private definitions");
+    puts("-- and callback signatures. Exhausted depth and inconsistent event");
+    puts("-- widths insert the unresolved Foundation tag, which cannot certify.");
+    puts("def instructionTags : Nat → Instruction → List Nat → List Nat");
+    puts("  | 0 => fun _ more => 8 :: more");
+    puts("  | n+1 => fun item more =>");
+    puts("    let tags := instructionTags n");
+    puts("    match item with");
+    puts("    | .literal t _ => t :: more");
+    puts("    | .read _ | .address _ | .load .. | .stop | .again | .finish => more");
+    puts("    | .callback _ a t | .reference _ a t => a :: t :: more");
+    puts("    | .invoke _ a t x => a :: t :: tags x more");
+    puts("    | .convert t x => t :: tags x more");
+    puts("    | .binary _ a t x y => a :: t :: tags x (tags y more)");
+    puts("    | .call _ t args => t :: args.foldr tags more");
+    puts("    | .block xs => xs.foldr tags more");
+    puts("    | .test c x y => tags c (tags x (tags y more))");
+    puts("    | .store x y => tags x (tags y more)");
+    puts("    | .declare _ x | .loop x | .output x | .giveBack x => tags x more");
+    puts("");
+    puts("def imageTags (w : Nat) (p : Image) (es : List Event) : List Nat :=");
+    puts("  let events := es.foldr (fun e acc => match e with");
+    puts("    | .retire _ => acc");
+    puts("    | .prepare s | .init s | .use s | .write s =>");
+    puts("      (if s.width = w then s.scalar else 8) :: acc) []");
+    puts("  p.functions.foldr (fun f acc =>");
+    puts("    let rest := f.result :: instructionTags 256 f.body acc");
+    puts("    match f.callback with");
+    puts("    | none => rest");
+    puts("    | some (k,t) => k :: t :: rest) (instructionTags 256 p.entry events)");
+    puts("");
+    puts("def targetTags (w : Nat) : List Nat → Bool");
+    puts("  | [] => true");
+    puts("  | t :: ts => decide (TargetTag w t) && targetTags w ts");
+    puts("");
+    puts("theorem targetTags_safe {w : Nat} {ts : List Nat} (ok : targetTags w ts = true) :");
+    puts("    ∀ t ∈ ts, TargetTag w t := by");
+    puts("  induction ts with");
+    puts("  | nil => intro t h; cases h");
+    puts("  | cons a rest ih =>");
+    puts("    have pair := splitBool (decide (TargetTag w a)) (targetTags w rest) ok");
+    puts("    intro t h");
+    puts("    cases h with");
+    puts("    | head => exact of_decide_eq_true pair.1");
+    puts("    | tail _ mem => exact ih pair.2 t mem");
+    puts("");
+    puts("-- The external interface must obey the same target as the body.");
+    puts("-- Relate accepted arguments and returned bits to the byte capacity");
+    puts("-- of this target, even for calls absent from the example trace.");
+    puts("def TargetValue (w t x : Nat) :=");
+    puts("  TargetTag w t ∧ fitsScalar t x = true ∧");
+    puts("  ((t = usize32 ∨ t = usize64) → wordSize t = w ∧ x < byteCapacity w)");
+    puts("");
+    puts("theorem targetValue {w t x} (tag : TargetTag w t) (fit : fitsScalar t x = true) :");
+    puts("    TargetValue w t x := by");
+    puts("  refine ⟨tag,fit,?_⟩");
+    puts("  intro size");
+    puts("  have same : wordSize t = w := by");
+    puts("    cases tag.2.2 with");
+    puts("    | inl fixed => exact False.elim (size.elim fixed.1 fixed.2)");
+    puts("    | inr equal => exact equal");
+    puts("  refine ⟨same,?_⟩");
+    puts("  rw [← same]");
+    puts("  cases of_decide_eq_true fit with");
+    puts("  | inl word => exact word.2");
+    puts("  | inr flag =>");
+    puts("    rw [flag.1] at size");
+    puts("    exact False.elim ((by decide : ¬ (2 = usize32 ∨ 2 = usize64)) size)");
+    puts("");
+    puts("def TargetArgs (w : Nat) (args : Arguments) :=");
+    puts("  ∀ arg ∈ args, TargetValue w arg.1 arg.2");
+    puts("");
+    puts("theorem suppliedTarget {w ts args} (ok : targetTags w ts = true) (fit : supplied ts args = true) :");
+    puts("    TargetArgs w args := by");
+    puts("  induction ts generalizing args with");
+    puts("  | nil =>");
+    puts("    cases args with");
+    puts("    | nil => intro arg mem; cases mem");
+    puts("    | cons => contradiction");
+    puts("  | cons t ts ih =>");
+    puts("    have tags := splitBool (decide (TargetTag w t)) (targetTags w ts) ok");
+    puts("    cases args with");
+    puts("    | nil => contradiction");
+    puts("    | cons arg rest =>");
+    puts("      obtain ⟨k,x⟩ := arg");
+    puts("      have pair := splitBool (decide (k = t) && fitsScalar k x) (supplied ts rest) fit");
+    puts("      have first := splitBool _ _ pair.1");
+    puts("      intro arg mem");
+    puts("      cases mem with");
+    puts("      | head =>");
+    puts("        have same := of_decide_eq_true first.1");
+    puts("        exact targetValue (same.symm ▸ of_decide_eq_true tags.1) first.2");
+    puts("      | tail _ m => exact ih tags.2 pair.2 arg m");
+    puts("");
+    puts("def headerTags (w : Nat) (h : PublicDecl) : Bool :=");
+    puts("  targetTags w h.params && match h.result with");
+    puts("    | some t => decide (TargetTag w t)");
+    puts("    | none => true");
+    puts("");
+    puts("def headersMatch (w : Nat) : List PublicDecl → Bool");
+    puts("  | [] => true");
+    puts("  | h :: hs => headerTags w h && headersMatch w hs");
+    puts("");
+    puts("theorem headerMatches {w h hs} (ok : headersMatch w hs = true) (mem : h ∈ hs) :");
+    puts("    headerTags w h = true := by");
+    puts("  induction hs with");
+    puts("  | nil => cases mem");
+    puts("  | cons a rest ih =>");
+    puts("    have pair := splitBool (headerTags w a) (headersMatch w rest) ok");
+    puts("    cases mem with");
+    puts("    | head => exact pair.1");
+    puts("    | tail _ m => exact ih pair.2 m");
+    puts("");
+    puts("def TargetExports (w : Nat) (hs : List PublicDecl) (bs : List PublicBody) :=");
+    puts("  ∀ h ∈ hs, ∀ b, bySymbol h.symbol bs = some b → ∀ n args,");
+    puts("    (¬ TargetArgs w args → invokeChecked n h.signature b.code args = rejectRun) ∧");
+    puts("    ∀ bytes values last k x, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
+    puts("      invokeChecked n h.signature b.code args q = .done last (.returned k x) →");
+    puts("      TargetArgs w args ∧ h.result = some k ∧ TargetValue w k x");
+    puts("");
+    puts("theorem targetExports {w hs bs main} (ok : headersMatch w hs = true)");
+    puts("    (publicOK : PublicSafe hs bs main) (moduleOK : ModuleSafe (publicTypes hs) (publicFlow bs main)) :");
+    puts("    TargetExports w hs bs := by");
+    puts("  intro h mem b found n args");
+    puts("  obtain ⟨body,lookup,_,_,_,calls⟩ := publicOK.2.2.2 h mem");
+    puts("  have eq := Option.some.inj (found.symm.trans lookup)");
+    puts("  cases eq");
+    puts("  have tags := headerMatches ok mem");
+    puts("  unfold headerTags at tags");
+    puts("  have pair := splitBool _ _ tags");
+    puts("  cases fit : supplied h.params args with");
+    puts("  | false =>");
+    puts("    have no := (calls n args).1 fit");
+    puts("    refine ⟨fun _ => no,?_⟩");
+    puts("    intro bytes values last k x q done");
+    puts("    rw [no] at done");
+    puts("    contradiction");
+    puts("  | true =>");
+    puts("    have valid := suppliedTarget pair.1 fit");
+    puts("    refine ⟨fun bad => False.elim (bad valid),?_⟩");
+    puts("    intro bytes values last k x q done");
+    puts("    have run := (calls n args).2 fit");
+    puts("    cases invocationProgress moduleOK run bytes values with");
+    puts("    | inl stop =>");
+    puts("      obtain ⟨snapshot,cut⟩ := stop");
+    puts("      rw [done] at cut");
+    puts("      contradiction");
+    puts("    | inr result =>");
+    puts("      obtain ⟨state,signal,step,allowed,_⟩ := result");
+    puts("      rw [done] at step");
+    puts("      cases step");
+    puts("      have ret : h.result = some k ∧ fitsScalar k x = true := by");
+    puts("        cases res : h.result with");
+    puts("        | none => rw [res] at allowed; exact allowed");
+    puts("        | some t => rw [res] at allowed; exact allowed");
+    puts("      have out := pair.2");
+    puts("      rw [ret.1] at out");
+    puts("      exact ⟨valid,ret.1,targetValue (of_decide_eq_true out) ret.2⟩");
+    puts("");
     puts("def rebuild (width : Nat) (p : Image) (es : List Event) :");
     puts("    Option (List PublicDecl × List PublicBody × Flow) := do");
     puts("  let r : Reconstruction := ⟨p,width,initSlots es⟩");
@@ -821,9 +1019,9 @@ fn lean_image_rules(): void {
     puts("def checksPass (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl) (bs : List PublicBody)");
     puts("    (main : Flow) : Bool :=");
     puts("  let code := publicFlow bs main");
-    puts("  ((walkMatches p es && replaySlots es []) && (checkFlow code [] && checkedStores code)) &&");
+    puts("  (targetTags w (imageTags w p es) && headersMatch w hs) && (((walkMatches p es && replaySlots es []) && (checkFlow code [] && checkedStores code)) &&");
     puts("    (jumpsScoped code false && ((publicReady hs bs && moduleReady (publicTypes hs) code) &&");
-    puts("      checkReads ⟨p,w,initSlots es⟩ code))");
+    puts("      checkReads ⟨p,w,initSlots es⟩ code)))");
 
     puts("def checkImage (w : Nat) (p : Image) (es : List Event) :");
     puts("    Option (List PublicDecl × List PublicBody × Flow) :=");
@@ -834,7 +1032,8 @@ fn lean_image_rules(): void {
     puts("def CertifiedImage (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl)");
     puts("    (bs : List PublicBody) (main : Flow) :=");
     puts("  checkImage w p es = some (hs,bs,main) ∧");
-    puts("  rebuild w p es = some (hs,bs,main) ∧ walkMatches p es = true ∧ Scoped [] es ∧");
+    puts("  rebuild w p es = some (hs,bs,main) ∧ (∀ t ∈ imageTags w p es, TargetTag w t) ∧");
+    puts("  RelocationSafe ⟨p,w,initSlots es⟩ ∧ TargetExports w hs bs ∧ walkMatches p es = true ∧ Scoped [] es ∧");
     puts("  AllPaths (publicFlow bs main) ∧ ModuleSafe (publicTypes hs) (publicFlow bs main) ∧");
     puts("  PublicSafe hs bs main ∧ RunsSafely (publicTypes hs) (publicFlow bs main) ∧");
     puts("  DispatchSafe ⟨p,w,initSlots es⟩ ∧ TransferSafe ⟨p,w,initSlots es⟩ ∧ ForwardSafe ⟨p,w,initSlots es⟩ ∧ PairEntrySafe ∧");
@@ -853,7 +1052,8 @@ fn lean_image_rules(): void {
     puts("    split at ok");
     puts("    · rename_i passed");
     puts("      cases ok");
-    puts("      have both := splitBool _ _ passed");
+    puts("      have verified := splitBool _ _ passed");
+    puts("      have both := splitBool _ _ verified.2");
     puts("      have left := splitBool _ _ both.1");
     puts("      have checked := splitBool _ _ left.1");
     puts("      have flow := splitBool _ _ left.2");
@@ -864,7 +1064,10 @@ fn lean_image_rules(): void {
     puts("      have m := moduleProgress ready.2");
     puts("      have runs := runsSafely all m");
     puts("      have safe := dispatchSafe ⟨p,w,initSlots es⟩");
-    puts("      exact ⟨rfl,checked.1,slots_safe _ _ checked.2,all,m,publicSafety ready.1 m,runs,safe,");
+    puts("      have tags := splitBool _ _ verified.1");
+    puts("      have exported := publicSafety ready.1 m");
+    puts("      exact ⟨rfl,targetTags_safe tags.1,relocationSafe _,targetExports tags.2 exported m,checked.1,");
+    puts("        slots_safe _ _ checked.2,all,m,exported,runs,safe,");
     puts("        transferSafe safe,forwardSafe safe (transferSafe safe),pairEntrySafe,dispatchRuns safe rest.2 runs⟩");
     puts("    · contradiction");
 
@@ -906,9 +1109,39 @@ fn lean_image_tests(): void {
     puts("example : checkImage 4 (voidImage 3 (.block [.finish,.output (.literal 0 42)])) [] =");
     puts("    some ([],[],.seq (.effect (.call0 (.seq (.seq .finish (.seq (.emit (.literal 0 42)) .skip)) .skip))) .skip) := rfl");
     puts("example : checkImage 4 {voidImage 3 .finish with entry := .block [.call 1 0 []]} [] = none := rfl");
+    puts("def sizedLiteral (tag : Nat) : Image := ⟨[],[],0,.block [.output (.literal tag 1)]⟩");
+    puts("example : (checkImage 4 (sizedLiteral usize32) []).isSome = true := by decide");
+    puts("example : (checkImage 8 (sizedLiteral usize64) []).isSome = true := by decide");
+    puts("example : checkImage 4 (sizedLiteral usize64) [] = none := rfl");
+    puts("example : checkImage 8 (sizedLiteral usize32) [] = none := rfl");
+    puts("example : checkImage 4 (sizedLiteral 8) [] = none := rfl");
+    puts("example : checkImage 4 (voidImage 3 (.block [.finish,.output (.literal usize64 0)])) [] = none := rfl");
+    puts("def unusedSignature (k t : Nat) : Image :=");
+    puts("  ⟨[],[{constantDefinition 0 with callback := some (k,t)}],0,.block []⟩");
+    puts("example : targetTags 4 (imageTags 4 (unusedSignature usize64 1) []) = false := rfl");
+    puts("example : targetTags 8 (imageTags 8 (unusedSignature 1 usize32) []) = false := rfl");
+    puts("example : targetTags 4 (imageTags 4 (constantImage 1) [.use {firstCell with width := 8}]) = false := rfl");
+    puts("example : targetTags 4 (imageTags 4 (constantImage 1) [.init {firstCell with scalar := usize64}]) = false := rfl");
+    puts("example : checkImage 4 ⟨[],[],0,.block [.output (.binary 0 usize32 usize32");
+    puts("    (.literal usize32 0) (.literal 1 1))]⟩ [] = none := rfl");
     puts("def smallCall (i : Nat) : Image :=");
     puts("  ⟨[0],[{constantDefinition 42 with symbol := []}],4,.block [.declare 0 (.call i 0 []),.output (.read 0)]⟩");
     puts("def relativeWord : Slot := {firstCell with region := ⟨0,0,4,4,4⟩}");
+    puts("-- The same local offset is valid in one activation and invalid in");
+    puts("-- another. Moving a frame must preserve the declaration's layout.");
+    puts("def indexAt (base w : Nat) (s : Slot) : Option Slot :=");
+    puts("  relocate ⟨⟨[1],[],0,.block []⟩,w,[s]⟩ ⟨1,base,s.region.frameSize,none,[]⟩ 0");
+    puts("def index32 : Slot := {relativeWord with scalar := usize32}");
+    puts("def index64 : Slot := {index32 with scalar := usize64,width := 8,region := ⟨0,8,8,8,16⟩}");
+    puts("example : indexAt 32 8 index64 = some {index64 with region := ⟨32,8,8,8,16⟩} := rfl");
+    puts("example : (indexAt (stackLimit - 16) 8 index64).isSome = true := by decide");
+    puts("example : indexAt (stackLimit - 8) 8 index64 = none := rfl");
+    puts("example : indexAt 20 8 index64 = none := rfl");
+    puts("example : (indexAt 20 4 index32).isSome = true := by decide");
+    puts("example : indexAt 16 8 {index32 with width := 8} = none := rfl");
+    puts("example : indexAt 16 4 {index64 with width := 4} = none := rfl");
+    puts("example : indexAt 16 8 {index64 with region := ⟨0,8,8,4,16⟩} = none := rfl");
+    puts("example : indexAt 16 8 {index64 with region := ⟨0,16,8,8,16⟩} = none := rfl");
     puts("def callSteps : List Event := [.init relativeWord,.use relativeWord,.retire 0]");
     puts("example : (checkImage 4 (smallCall 1) callSteps).isSome = true := by decide");
     puts("example : checkImage 8 (smallCall 1) callSteps = none := rfl");
@@ -1107,6 +1340,17 @@ fn image_id(image: WalkImage*, binding: void*): bool {
     return false;
 }
 
+// Only SUSize can introduce these proof tags. Never pass a raw
+// synthetic tag through from the Foundation type table.
+fn lean_scalar(t: FoundationType*): usize {
+    if t.scalar == SUSize {
+        if t.pointer_bytes == 4 { return 32; }
+        if t.pointer_bytes == 8 { return 64; }
+    }
+    if t.scalar >= 32 { return convert(usize, SUSize); }
+    return convert(usize, t.scalar);
+}
+
 fn image_signature(value: FoundationNode*): bool {
     var signature = stronghold_signature(value);
     if signature == null || signature.parameters.length != 1 { return false; }
@@ -1114,8 +1358,8 @@ fn image_signature(value: FoundationNode*): bool {
     var result = &signature.element;
     if formal.pointers != 0 || formal.record != null || formal.denied_arithmetic != 0
         || result.pointers != 0 || result.record != null || result.denied_arithmetic != 0 { return false; }
-    lean_text(" "); lean_index(convert(usize, formal.scalar));
-    lean_text(" "); lean_index(convert(usize, result.scalar));
+    lean_text(" "); lean_index(lean_scalar(formal));
+    lean_text(" "); lean_index(lean_scalar(result));
     return true;
 }
 
@@ -1153,7 +1397,7 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
         if k == KCall {
             if n.binding == null || n.value != null { return false; }
             lean_text("(.call "); lean_index(sem_get(n.binding).index);
-            lean_text(" "); lean_index(convert(usize, n.type.scalar)); lean_text(" [");
+            lean_text(" "); lean_index(lean_scalar(&n.type)); lean_text(" [");
         } else { lean_text("(.block ["); }
         var first = true;
         foreach (var item in &n.items) {
@@ -1167,7 +1411,7 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
         return true;
     }
     if k == KOperand && n.constant {
-        lean_text("(.literal "); lean_index(convert(usize, n.type.scalar));
+        lean_text("(.literal "); lean_index(lean_scalar(&n.type));
         lean_text(" "); lean_decimal(n.bits);
     } else if k == KOperand && n.type.scalar == SFunction {
         lean_text("(.callback ");
@@ -1184,8 +1428,8 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
         lean_text(" "); if !image_id(image, target) { return false; }
     } else if k == KBinary {
         lean_text("(.binary "); lean_index(convert(usize, n.op));
-        lean_text(" "); lean_index(convert(usize, sem_get(n.left).type.scalar));
-        lean_text(" "); lean_index(convert(usize, n.type.scalar));
+        lean_text(" "); lean_index(lean_scalar(&sem_get(n.left).type));
+        lean_text(" "); lean_index(lean_scalar(&n.type));
         lean_text(" "); if !image_instruction(image, cursor, n.left, depth + 1) { return false; }
         lean_text(" "); if !image_instruction(image, cursor, n.right, depth + 1) { return false; }
     } else if k == KLoop {
@@ -1195,7 +1439,7 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
         if k == KDeclare {
             lean_text("(.declare "); if !image_id(image, node) { return false; }
         } else if k == KConvert {
-            lean_text("(.convert "); lean_index(convert(usize, n.type.scalar));
+            lean_text("(.convert "); lean_index(lean_scalar(&n.type));
         } else if k == KAssign { lean_text("(.store"); }
         else if k == KReturn { lean_text("(.giveBack"); }
         else if k == KPrint { lean_text("(.output"); }
@@ -1270,7 +1514,7 @@ fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*): bool {
             if !image_signature(callback) { return false; }
             lean_text("), ");
         }
-        lean_index(convert(usize, f.type.scalar)); lean_text(", ");
+        lean_index(lean_scalar(&f.type)); lean_text(", ");
         if !image_instruction(image, &cursor, f.body, 0) || cursor.first != 0 { return false; }
         lean_text("⟩");
     }
