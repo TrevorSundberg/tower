@@ -735,12 +735,17 @@ report a stack failure.
 
 ### Check every reachable step of a closed entry
 
-[Nested calls](../stronghold_calls.tower) computes two fares. The
-second ride is cheaper, so the caller needs the original price after
-the helper returns. Run it in the Playground under **Stronghold nested
-calls** or try changing the second price from 4 to 1. The Playground
-runs ordinary Tower. To check both target layouts locally, use the
-Lean-enabled proof build and the pinned Lean tools on PATH.
+[Nested calls](../stronghold_calls.tower) adds the full price of a ride
+to the discounted price of a second ride. Free rides stay free.
+The discount is one credit below 6 and two credits from 6 upward.
+Each branch has its own `discount` variable. The caller needs the
+original price after the helper returns.
+
+Run **Stronghold nested calls** in the Playground. The three pairs
+cost 0, 7 and 10 credits. Try changing the last price from 6 to 5.
+The last total becomes 9. The Playground runs ordinary Tower. To
+check both target layouts locally, use the Lean-enabled proof build
+and the pinned Lean tools on PATH.
 
 ```sh
 build/proofs/tower-proof-check "$PWD/scaffolding" --closed-entry \
@@ -773,9 +778,19 @@ applies to either input. Each call checks its own argument and result
 slot. The proof reuses the checked function body even when an earlier
 call to that function is still waiting.
 
+Try changing the second subtraction to use a variable defined only
+in the other branch. For example, rename the first `discount` to
+`small`, update its use and then subtract `small` in both branches.
+Only the first branch can see it. The proof also checks both paths
+when the input always takes the same branch.
+
 This mode covers a single entry, immutable scalar declarations, direct
-calls with one scalar argument and a scalar result, simple conditional
-returns, final returns and output. It checks the fully lowered shapes.
+calls with one scalar argument and a scalar result, nested `if` and
+`else` blocks, returns and output. It checks the fully lowered shapes.
+An `if` at the end of a block can choose either branch. When more
+instructions follow, end the true branch with `return` and leave out
+`else`. For branches that rejoin, try [`--progress`](#checking-execution-progress)
+on its supported fragment.
 It rejects exports, unsupported instructions and exhausted static
 budgets. The scan allows 1,024 steps per path in the entry and separately
 in each function, including the end of a block. Calls check the remaining

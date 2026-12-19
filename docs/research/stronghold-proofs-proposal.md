@@ -2408,6 +2408,15 @@ chosen parameter slot, new frame bounds and waiting caller's return
 type. [Stair routes](../../scaffolding/examples/stronghold_routes.tower)
 exercises two recursive sites in one function.
 
+The [branch proof](../temporal-opcode-research-journal.md#2026-12-19--check-both-blocks-of-a-conditional)
+scans the two blocks of a final conditional from the same incoming
+locals. It permits nested calls and declarations in either block.
+The caller's pending return type applies to both. The evaluator and
+the checker share a guard on what code may follow a conditional.
+The [fare example](../../scaffolding/examples/stronghold_calls.tower)
+uses two separate variables named `discount`. A control checks that
+even equal offsets and types cannot substitute one for the other.
+
 The next check is to cover the other controls and roots admitted by the build.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.

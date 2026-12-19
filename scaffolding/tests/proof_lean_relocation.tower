@@ -508,8 +508,8 @@ fn lean_shift_instruction(): void {
     puts("    rw [inspectValue op]");
     puts("    dsimp only");
     puts("    rw [init,fits]; rfl");
-    puts("  | test op =>");
-    puts("    rw [byInstruction,inspectValue op]");
+    puts("  | test scope op =>");
+    puts("    rw [byInstruction,ite_eq_left scope,inspectValue op]");
     puts("    dsimp only [Bind.bind,Option.bind]");
     puts("    exact allows rfl");
     puts("  | ret stack op =>");
@@ -541,10 +541,10 @@ fn lean_shift_instruction(): void {
     puts("    have tag := Option.some.inj (op.2.1.symm.trans (of_decide_eq_true fits).1)");
     puts("    have both := scalarInit dest moved tag");
     puts("    exact .init plain dest moved both.1 both.2");
-    puts("  | test op =>");
-    puts("    rw [byInstruction] at shape");
+    puts("  | test scope op =>");
+    puts("    rw [byInstruction,ite_eq_left scope] at shape");
     puts("    obtain ⟨_,moved⟩ := slideOperand shift live (allowed shape) op");
-    puts("    exact .test moved");
+    puts("    exact .test scope moved");
     puts("  | ret stack op =>");
     puts("    cases stack");
     puts("    rw [byInstruction] at shape");

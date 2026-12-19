@@ -20,6 +20,8 @@ import .library.work_vector_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 
+extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
+extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
 
 fn lean_scope_rules(): void {
@@ -654,8 +656,32 @@ fn lean_record_slot(context: void*, budget: WorkBudget*, event: StrongholdEvent*
 // Give the reader a source location for common unsupported forms.
 // These diagnostics have no authority to certify an image. The exported
 // theorem still has to establish checkEntry independently for both widths.
-fn closed_entry_problem(n: FoundationNode*): u8* {
+fn closed_entry_problem(n: FoundationNode*, at: usize*): u8* {
+    *at = n.start;
     var kind = n.kind;
+    if kind == KBlock || kind == KProgram {
+        // Match the statements projected by image_instruction. Declarations
+        // of types and functions leave no continuation in this frame.
+        var later = false;
+        for (var i = n.items.length; i != 0;) {
+            var child = sem_get(n.items.data[--i]);
+            if child.kind == KType || child.kind == KFunction { continue; }
+            if child.kind == KIf {
+                var yes = sem_get(child.body);
+                var no = sem_get(child.otherwise);
+                if yes == null || yes.kind != KBlock || (no != null && no.kind != KBlock) {
+                    *at = child.start;
+                    return "The closed entry proof needs blocks for both branches. Put each branch inside braces.";
+                }
+                if later && ((no != null && no.items.length != 0) || yes.items.length == 0
+                    || sem_get(yes.items.data[yes.items.length - 1]).kind != KReturn) {
+                    *at = child.start;
+                    return "When more code follows this if, end the true branch with return and omit else. Try --progress for branches that rejoin.";
+                }
+            }
+            later = true;
+        }
+    }
     if kind == KLoop || kind == KBreak || kind == KContinue {
         return "The closed entry proof follows calls and conditional returns. Use --progress for loops.";
     }
@@ -669,15 +695,35 @@ fn closed_entry_problem(n: FoundationNode*): u8* {
         || ((kind == KFunction || kind == KCall) && n.type.scalar == SVoid) {
         return "The closed entry proof needs one scalar argument and a result. Try --progress for other signatures.";
     }
-    if kind == KIf {
-        var yes = sem_get(n.body);
-        var no = sem_get(n.otherwise);
-        if yes == null || yes.kind != KBlock || yes.items.length != 1 || sem_get(yes.items.data[0]).kind != KReturn
-            || (no != null && (no.kind != KBlock || no.items.length != 0)) {
-            return "The closed entry proof needs a single return inside this if and no else. Try --progress for other branches.";
+    return null;
+}
+
+// Exercise the diagnostic with the same lowered conditional used by
+// the recursive sum. Removing its return makes the true path fall
+// through to the recursive call. Restore the block before continuing.
+fn lean_reject_fallthrough(image: WalkImage*, modules: void*): bool {
+    if modules == null { return false; }
+    foreach (var &step in &image.steps) {
+        var block = sem_get(step.node);
+        if block.kind != KBlock { continue; }
+        for (var i: usize = 0; i + 1 < block.items.length; ++i) {
+            var branch = sem_get(block.items.data[i]);
+            if branch.kind != KIf { continue; }
+            var arm = sem_get(branch.body);
+            if arm.items.length == 0 { return false; }
+            var at: usize = 0;
+            arm.items.length--;
+            var error = closed_entry_problem(block, &at);
+            arm.items.length++;
+            if error == null || at != branch.start || at == block.start { return false; }
+            var line: usize = 0;
+            var column: usize = 0;
+            var file = frontend_modules_location(modules, at, &line, &column);
+            return file != null && file[0] != 0 && line != 0 && column != 0
+                && closed_entry_problem(block, &at) == null;
         }
     }
-    return null;
+    return false;
 }
 
 fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
@@ -991,14 +1037,27 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
                 puts("This proof needs a closed entry without public functions. Use --progress to include exports.");
                 return false;
             }
+            var modules = frontend_units_environment(batch, 1);
             foreach (var &step in &image.steps) {
                 var node = sem_get(step.node);
-                var problem = closed_entry_problem(node);
+                var problem = closed_entry_problem(node, &at);
                 if problem != null {
-                    if node.start != 0 { lean_text("Foundation byte "); lean_index(node.start); lean_text(": "); }
+                    var line: usize = 0;
+                    var column: usize = 0;
+                    if modules != null {
+                        var file = frontend_modules_location(modules, at, &line, &column);
+                        if file != null && file[0] != 0 && line != 0 {
+                            lean_text(file); lean_text(":"); lean_index(line); lean_text(":"); lean_index(column); lean_text(": ");
+                        } else { line = 0; }
+                    }
+                    if line == 0 { lean_text("Expanded input byte "); lean_index(at); lean_text(": "); }
                     puts(problem);
                     return false;
                 }
+            }
+            if recursive_sum && !lean_reject_fallthrough(&image, modules) {
+                puts("Expected a diagnostic at the conditional whose true arm lost its return.");
+                return false;
             }
         } else if !lean_program_flow(program, budget, name, mutate, fixture, observer.public_functions, &image.ids) { return false; }
         if progress && !lean_image(program, &image, name) {

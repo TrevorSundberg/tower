@@ -241664,3 +241664,122 @@ test driver the fixed host also passed 1,600 launches on each of six
 CPU layouts (0–19, 0 and 1, 2 and 4, 0 and 16, 16, and 16 with 2 and 3).
 These are scheduling checks for the separate branch repair host. The
 serial timing runs above use only the serial recorder.
+
+## 2026-12-19 — Check both blocks of a conditional
+
+### Previous verification
+
+Pushed `27466a37f` with tree
+`360734b4183cb0efa3cde8430101dc81cba70991` on `c3e6c4b94`.
+The tracked hooks ran the full Linux x64 `bash internal.sh` recipe.
+The first run on this base timed out at 900 s with 225 browser
+passes. The slowest two cases exercise coalesced input during a
+refused imported edit and switching between graphics projects on
+mobile. They already combine several checks on each project.
+Kept both. The complete retry with verified inputs passed in
+801.814 s. Native, ASan and TSan took 319 s, x86 differential
+36 s, Wasm differential 294 s, bootstrap 431 s and Playwright
+691 s. See /tmp/relocation-rebased{,-warm}{,-checkpoints}.log.
+Checked the local archive against the receipt and compared the
+four packaged example sources before pushing. SHA-256
+`dcef5ee67fc6d697169754041a52985745bc75d01c0ccf8d077c2326fbbf3115`.
+
+Jenkins tower #800 selected that revision. Its pipeline waited
+1 ms in the queue. Executor wait plus checkout before WASI setup
+was under 29 s. Total job duration was 1,150.440 s including
+archiving. Both runs passed 98 native language tests, 555 Node
+tests with two skips, and 227 browser tests with one skip.
+The incoming base had failed #799 during x86 recorder checks
+after two local phi receipts. The next fixture, scalar_after,
+passed 40 isolated reruns locally. The full stage passed #800
+in 641 s. The cause of #799 remains unknown. See /tmp/base799.console
+and /tmp/relocation800.*. Jenkins listed both site files. The
+gateway returned HTTP 404 for both, and the public receipt still
+identified d9eec2ad2 when checked. Publication is unverified.
+
+With Lean 4.37.0 and the pinned Arena, `ctest -j3 -R '^tower-proof-'`
+in the separate audit build passed 30/30 in 739.61 s. Mathlib
+was unset. The three closed entry exports, records and both replay
+reports matched the focused run byte for byte. See complete.log
+and proofs.sha256 under /tmp/stronghold-arguments/relocation.
+
+### Conditional semantics
+
+The old recursive evaluator only recognized an early return with
+one instruction and an empty false arm. The expanded form of
+[the fare example](../scaffolding/examples/stronghold_calls.tower)
+has local declarations inside nested blocks. Each branch computes
+a different discount and returns to a waiting caller.
+
+`Reentrant.branchScope` admits a final conditional with two blocks.
+With subsequent code, the false block must be empty and the last
+true instruction must return. The original prototype guarded only
+the scan. That let the standalone evaluator discard subsequent
+instructions. The shared dispatch now enforces the same test for
+inspection, execution and scanning. The selected true path executes
+its block. The other path executes the false block followed by the
+remaining code. At most one of those two lists is nonempty.
+
+The proof transports the guard through frame relocation and
+suspended callers. Both paths start with the same live locals.
+Each must pass the scan, even when the condition is constant.
+`scanStep` selects the corresponding proof. Each return releases
+the actual live slots of that branch. The previous progress,
+preservation and memory history statements still apply.
+
+### Evidence
+
+With the pinned tools on PATH, run
+
+```sh
+proof="$HOME/.cache/tower/stronghold-step8/clean"
+cmake --build "$proof" -j 8 --target tower-proof-check tower-check-lean
+ctest --test-dir "$proof" --output-on-failure \
+  -R '^tower-proof-lean-export-stronghold_(recursive|routes|calls)$'
+```
+
+The three tests passed in 94.36 s. The two checker settings agreed
+with Lean, no axioms, 1,631 declarations for the sum including
+`armChecks` and 1,594 for the fares. The independent builds of the
+sum and fares produced identical Lean sources and checker reports.
+Their record streams differed only in the generated module names.
+The registered records themselves were replayed without edits
+for the positive tests. Evidence in /tmp/stronghold-arguments/branches
+includes focused.log, proofs.sha256, branch-claims and audit-negative.log.
+
+* At both widths the two arms in `armChecks` declare different
+  objects at offset 4 in the same eight-byte frame. The first
+  input returns 5 and the second 7, leaving no live slots. A stale
+  read in the untaken arm passes the structural walk and entry scan
+  but fails the function check. Two fallthrough cases pass the
+  walk and fail inspection, execution and scanning.
+* In export_stronghold_recursive.ndjson, changed read 2 to read 1
+  independently at lines 46614 and 46616 (33768 to 33761).
+  Each failed replay at line 281302. Replacing each of 15 theorem
+  values with its own type ID failed at that declaration. Total
+  34 rejections with one and four workers. The standalone export
+  had the same rejections.
+* The normal recursive test temporarily removes the early return
+  from the lowered sum at both widths, checks the reported position
+  and restores the original block. Manual trials with a print
+  before a later return and with an else that rejoins both failed
+  `--closed-entry` at 4:5. An imported helper pointed at prices.tower
+  at 5:5. Use the frontend source map after the workers have joined.
+  Expanded byte offsets are a fallback. The suggested `--progress`
+  succeeded for these nonrecursive examples in both kernels
+  (2,098 declarations each). These modes have different scopes.
+* Tested the two [guide edits](../scaffolding/examples/proofs/README.md#check-every-reachable-step-of-a-closed-entry).
+  The last price of 5 gave a total of 9 and a new proof. The
+  cross-branch use of `small` failed at 14:28 with no program
+  output. The original three prices printed 0, 7 and 10 across
+  both interpreters, both profiles, both widths and jobs 1/4
+  (16 runs). Four native Linux x64 runs produced those totals.
+  Complete executables and complete object files matched across
+  both profiles and worker settings. See trial-compare.log,
+  native.log and native.sha256. These are backend tests.
+
+This proof still needs faithful extraction and serialization. The
+closed entry fragment cannot yet join two nonterminal paths, exit
+a loop or invoke an exported root. Next track block continuations
+and scope cleanup, then extend root coverage and connect admission
+to the theorem. No build policy or Tower grammar changes.
