@@ -207,6 +207,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_exports", "Stronghold exports")
         && playground_example(&json, source, root, "stronghold_callback", "Stronghold callback")
         && playground_example(&json, source, root, "stronghold_calls", "Stronghold nested calls")
+        && playground_example(&json, source, root, "stronghold_routes", "Stronghold stair routes")
         && playground_example(&json, source, root, "stronghold_arithmetic", "Stronghold arithmetic")
         && playground_example(&json, source, root, "stronghold_unsigned", "Stronghold unsigned clock")
         && playground_example(&json, source, root, "stronghold_conversion", "Stronghold checked conversion")

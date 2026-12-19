@@ -2401,8 +2401,14 @@ requires an actual call exceeding the byte or depth bound. Try
 [`--closed-entry`](../../scaffolding/examples/proofs/README.md#check-every-reachable-step-of-a-closed-entry)
 with a different input. The expected answer is independent of safety.
 
-The next check is to avoid revisiting a recursive body at every call
-depth and to cover the other controls and roots admitted by the build.
+The [frame relocation proof](../temporal-opcode-research-journal.md#2026-12-19--reuse-checked-functions-at-any-stack-depth)
+checks each function once at a relative stack address. For every actual
+call with space, `Reentrant.useFunction` instantiates that check with the
+chosen parameter slot, new frame bounds and waiting caller's return
+type. [Stair routes](../../scaffolding/examples/stronghold_routes.tower)
+exercises two recursive sites in one function.
+
+The next check is to cover the other controls and roots admitted by the build.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs

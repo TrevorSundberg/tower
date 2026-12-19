@@ -766,15 +766,25 @@ execution can take another step or exit. A stack failure must come
 from a call that exceeds the depth or byte limit. Both exits release
 all live slots.
 
+Try [Stair routes](../stronghold_routes.tower) to see two recursive calls
+in the same function. Five steps give eight routes. Change the last
+input to 6 and run the example again to get 13. The same safety check
+applies to either input. Each call checks its own argument and result
+slot. The proof reuses the checked function body even when an earlier
+call to that function is still waiting.
+
 This mode covers a single entry, immutable scalar declarations, direct
 calls with one scalar argument and a scalar result, simple conditional
 returns, final returns and output. It checks the fully lowered shapes.
 It rejects exports, unsupported instructions and exhausted static
-budgets. The scan allows 1,024 instructions along any path it checks,
-including descent into callees. The caller's remaining instructions
-are checked separately with the result initialized. This is an optional
-Foundation proof, independent of the broader build profile. It assumes
-faithful extraction and does not certify native code.
+budgets. The scan allows 1,024 steps per path in the entry and separately
+in each function, including the end of a block. Calls check the remaining
+caller instructions with the result initialized. Scalar expressions
+can contain constants, local reads and binary operations. Write a call
+as a separate declaration if a custom grammar leaves it inside an
+expression. This is an optional Foundation proof, independent of the
+broader build profile. It assumes faithful extraction and does not
+certify native code.
 
 ### Save and call a function
 

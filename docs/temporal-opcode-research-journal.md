@@ -241253,8 +241253,9 @@ conversion. A diagnostic can refuse an export and cannot authorize one.
 The new example printed 0 and 7 in 16 runs covering ordinary Tower
 and Stronghold, direct and fast interpreters, one and four workers,
 x86_64-unknown-linux-gnu and wasm32-unknown-unknown. Both native
-executables agreed. Their extracted text sections matched SHA-256
+executables agreed. The extracted startup sections matched SHA-256
 b8bef1a69c877440c911bd3bc65c79f2f5bdaf408ee9b68e095955ab994ce6a9.
+See the correction below for the full executable comparison.
 See compare.log. The Playground package registers the editable
 example for ordinary Tower.
 
@@ -241408,3 +241409,156 @@ In reverse-order pairs, original/revised wall times were 49.54/44.03 s
 and 44.29/47.54 s. The two pairs disagree on whole-suite speed. The
 opening-order result is narrower. The changed lines are CodeMirror and
 browser-test integration; native sanitizer checks do not instrument them.
+
+## 2026-12-19 — Reuse checked functions at any stack depth
+
+### Prior qualification and measurement correction
+
+Pushed b91b9e0d6f2c6d66944c2f27e59c8a3dd655187b on
+27d45a988883a155a5449e9cf560cbe2ca8b5e36. On the exact tree
+9813a0a4719dd82f4ba8762cbb437d9b6dc3d70a the first local hook
+timed out after 214 browser passes. The slowest completed browser
+cases covered switching graphics projects and editing a refused
+import while stdin changed. Both stayed in the suite. After verified
+build input reuse, platform packaging fell from 574 to 8 seconds
+and core from 736 to 314 seconds. Load differed across runs.
+The fresh checkout passed the complete `bash internal.sh` recipe
+in 845,150 ms with LLVM 19, WASI SDK 34, Node 22.23.5, 14 jobs and
+six browser workers. All 98 language tests passed, Node passed
+555 and skipped two, Playwright passed 227 and skipped one.
+The 29 separate proof tests passed in 982.22 seconds during the
+first run. The hook checked the candidate again before push.
+Local archive SHA-256 was
+9c046ab96a2e44879c4af6bf2b4316a1902b7e0e9d4404477d35f0e1123211f1.
+See /tmp/continuations-{qualify,checkpoints,warm}.log and
+/tmp/continuations-receipt. Jenkins tower #798 selected the
+commit with 7 ms pipeline queue time. Executor wait and checkout
+together took under 28 s. It succeeded in 1,173,905 ms with
+98 native language tests, 555 Node passes and two skips, 227
+browser passes and one skip. Core took 348 s, Playwright 937 s,
+bootstrap comparison 625 s and platform packaging 846 s. Stages
+overlap. The archive listing includes both files. The Jenkins
+gateway returned 404 for both and ten public receipt lookups
+still named d9eec2ad2. Publication remains unverified. See
+/tmp/continuations798.*.
+
+For the next increment the initial hook timed out at 900 seconds
+after 226 browser passes. The full retry on e0fc9ecf03c14dc5fd49859570c8106345309c31
+passed in 802,627 ms. Verified inputs reduced the x86 differential
+stage from 464 to 37 s and platform packaging from 565 to 8 s.
+All cases were retained. Main advanced to c3e6c4b94 during the run.
+The hook refused the commit. Preserved both journal entries and
+verified the remaining patch byte for byte before requalification.
+See /tmp/relocation-{qualify,checkpoints,warm}.log and
+/tmp/relocation-obsolete.receipt.
+
+The previous fare comparison used `llvm-objcopy --dump-section .text`.
+The executable has multiple sections with that name. The extracted
+34 bytes matched the startup section and did not cover the guest.
+Replaced that comparison with `cmp` on **entire executables** and
+separately on the **entire objects** from `--emit object`.
+Both examples agreed byte for byte between ordinary Tower and
+`--profile stronghold` with `--jobs 1` and `--jobs 4`.
+All eight native runs produced the expected output.
+See /tmp/stronghold-arguments/relocation/native.log for
+`llvm-readelf -S`, `llvm-nm -S` and SHA-256 results.
+
+| Example | Executable SHA-256 | Object SHA-256 |
+| --- | --- | --- |
+| stronghold_calls | 209194074903b6920399cce62de25182ac6f81159142bff9c0b2c3169d401d16 | 77b4a315909a826d643a4daabd368831d66149f5b93c110b7be489d795be344e |
+| stronghold_routes | dbe8f383f580fb5865c05710a929eec9112d9b0bce0540354ab7698cba967e2b | ebab795f474586db805755bb0c1297b8a60baec21efe2079a5b514c001be6760 |
+
+### Reusing a definition
+
+A scan that descends at both recursive sites can branch at each of
+127 depths even for a small program. The
+[relocation proof](../scaffolding/tests/proof_lean_relocation.tower)
+lets the checker inspect the entry and each definition separately.
+The execution rules, stack limits, projection and the
+`Reentrant.checkedEntrySafe` conclusion are unchanged.
+
+* Model a definition at the first stack address. Show constructively
+  that adding a multiple of 16 preserves alignment for each scalar
+  size. `stackPosition` derives the multiple by induction on the actual
+  frame chain. The runtime reservation supplies the new capacity bound.
+* `slideSlot` reconstructs each declaration from the original owner,
+  slot and layout. `slideDestination` transfers disjointness. A lookup
+  in the list of live locals still reaches the same declaration.
+  `slideExpr` transfers operand types and successful read checks. The
+  explicit syntax check limits scalar expressions to local reads,
+  literals and binary nodes. Calls go through call instructions.
+* `canBind` derives the parameter check from the relative signature
+  whenever the stack guard allows a call. `slideCall` keeps the
+  function, parameter ID and argument type. `slideScan` transfers
+  both conditional paths, result reservations and remaining code.
+  The return type must match the waiting caller's destination.
+* `tableLookup` recovers the definition selected at the call from
+  the table actually checked. `useFunction` applies that definition's
+  check at the chosen new frame and exact parameter slot. `scanStep`
+  uses this result for each entered call, including repeated calls
+  to the same definition. A checked failure still requires an actual
+  depth or byte limit. Each entry and function has its own 1,024-step
+  static budget along a path. Exhaustion still rejects. The 255-level
+  scalar translation and 256-level walk bounds remain.
+
+### Checks and costs
+
+Use the [closed entry instructions](../scaffolding/examples/proofs/README.md#check-every-reachable-step-of-a-closed-entry)
+and pinned tools with Lean 4.37.0. Logs below are in
+/tmp/stronghold-arguments/relocation. With the existing audited
+build at `~/.cache/tower/stronghold-step8/clean`, ran
+
+```sh
+proof="$HOME/.cache/tower/stronghold-step8/clean"
+cmake --build "$proof" -j 8 --target tower-proof-check tower-check-lean
+ctest --test-dir "$proof" --output-on-failure \
+  -R '^tower-proof-lean-export-stronghold_(recursive|routes|calls)$'
+```
+
+All three passed in 93.03 s. No axioms. Tower replay with one
+and four workers agreed on 1,623 declarations for the sum and
+1,587 each for fares and [stair routes](../scaffolding/examples/stronghold_routes.tower).
+See focused.log and proofs.sha256. Stair routes printed 1 and 8 in
+16 runs across profiles, both interpreters, x86_64-unknown-linux-gnu
+and wasm32-unknown-unknown, one and four workers. See compare.log.
+Changing the last input to 6 gave 13 routes and passed both
+proof kernels again without an expected result.
+
+The sum audit shares setup with `twoSites` at both widths. The test
+places two recursive sites behind a constant early return. Four
+steps suffice and three reject. Each invalid variant still passes
+the walk and entry scan. The function table must reject a binary
+operand type mismatch, a mismatched second call result and second
+destinations at offsets 4, 10 and 16 in a 16-byte frame. These
+exercise overlap, misalignment and overrun respectively.
+
+In the actual stair export, substituting the first call's argument
+for the second at NDJSON line 45288 (36358 to 36342) left the old
+proof invalid at line 279680. Separately replaced each theorem
+value in claims with its own type ID. Both worker counts rejected
+each at the altered declaration including `useFunction`,
+`checkedEntrySafe` and `program_slots`. See reject for 82 rejections.
+
+To isolate the check, export only `Reentrant.entry32` from
+`export_stronghold_recursive` at the preceding commit and this
+tree. Compared the projected program and slot events before timing
+the same `tower-check-lean` binary on each file. Three runs per
+setting with order reversed on the middle pair, no other builds
+running locally. Median elapsed seconds and median maximum RSS
+in KiB from GNU time are in replay.time.
+
+| Workers | Prior seconds | Current seconds | Prior KiB | Current KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 4.12 | 0.19 | 277616 | 77952 |
+| 4 | 3.88 | 0.14 | 271764 | 73364 |
+
+This measures reduction of the entry check on the sum. It excludes
+the general preservation theorem, the second width and the completed
+run proof. It makes no prediction about arbitrary workloads or native
+runtime. All backend comparisons here are tests.
+
+The build profile still accepts more code than this proof fragment.
+The theorem assumes faithful extraction and serialization. Next
+extend the checked control paths and root types, then establish the
+admission correspondence. Heap ownership, concurrent execution and
+compiler self-hosting remain open.

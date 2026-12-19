@@ -1,0 +1,11 @@
+import tower;
+
+// You can climb one or two steps at a time.
+// How many different ways can you reach the top?
+fn routes(steps: i32): i32 {
+    if steps < 2 { return 1; }
+    return routes(steps - 1) + routes(steps - 2);
+}
+
+print(routes(1)); // 1
+print(routes(5)); // 8
