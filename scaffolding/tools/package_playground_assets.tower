@@ -209,6 +209,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_calls", "Stronghold nested calls")
         && playground_example(&json, source, root, "stronghold_receipt", "Stronghold ticket receipt")
         && playground_example(&json, source, root, "stronghold_box_office", "Stronghold box office")
+        && playground_example(&json, source, root, "stronghold_rides", "Stronghold ride pass")
+        && playground_example(&json, source, root, "stronghold_parcel", "Stronghold parcel count")
         && playground_example(&json, source, root, "stronghold_routes", "Stronghold stair routes")
         && playground_example(&json, source, root, "stronghold_arithmetic", "Stronghold arithmetic")
         && playground_example(&json, source, root, "stronghold_unsigned", "Stronghold unsigned clock")

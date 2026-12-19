@@ -2437,6 +2437,30 @@ delivers a typed value in initialized storage before cleanup.
 The host supplies a fresh frame per invocation. Native ABI compliance
 and callers sharing state remain outside this model.
 
+The [saved address proof](../temporal-opcode-research-journal.md#2026-12-19--preserve-local-addresses-across-recursive-calls)
+covers scalar assignments in these two entry modes. Tower can take
+the address of a destination before calling a function to compute
+the new value. The caller keeps its own address while a recursive
+call uses the same local names in a different frame. The scanner
+checks both the pointer and the live cell it names. Frame relocation
+preserves the target identity, type, alignment and bounds. Returning
+from a call restores access to the caller's cell. The
+[ride pass](../../scaffolding/examples/proofs/README.md#update-a-local-after-a-recursive-call)
+example exercises both the entry and a public function. No address
+can cross a call boundary as an argument or result in this audit.
+
+The [conversion proof](../temporal-opcode-research-journal.md#2026-12-19--check-conversion-results-and-unwind-suspended-callers)
+covers a checked scalar conversion that initializes a local in
+either entry mode. A representable result has the promised type
+and preserves the other live values. A range failure must exhibit
+the actual input that cannot fit. The proof accounts for the
+output already printed, the uninitialized destination and the
+release of suspended frames. The only allowed failures in this
+model are the stack limit and a conversion outside the target range.
+[Parcel count](../../scaffolding/examples/proofs/README.md#stop-before-storing-a-count-that-cannot-fit)
+exercises a range failure while a caller waits to write through
+a saved address.
+
 The next check is to cover the other controls and roots admitted by the build.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.

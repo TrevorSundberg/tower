@@ -687,8 +687,10 @@ fn reentrant_problem(n: FoundationNode*, at: usize*): u8* {
     if kind == KLoop || kind == KBreak || kind == KContinue {
         return "The recursive proof follows calls and conditional returns. Use --progress for loops.";
     }
-    if kind == KAssign || kind == KConvert || kind == KAddress || kind == KLoad || n.type.pointers != 0 {
-        return "The recursive proof needs immutable scalar locals. Try --progress for writes, conversions or pointers.";
+    // A scalar assignment can lower to &local, a call, then *saved = result.
+    // The proof checks these instructions and their owners independently.
+    if n.type.pointers != 0 && kind != KDeclare && kind != KAddress {
+        return "Keep the saved address in this frame. Pass the value to the function instead.";
     }
     if kind == KFunctionReference || n.type.scalar == SFunction || (kind == KCall && n.value != null) {
         return "The recursive proof needs direct calls. Use --progress for callbacks.";
@@ -731,11 +733,11 @@ fn lean_reject_dead_tail(image: WalkImage*, modules: void*): bool {
 
 fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
-    var box_office = fixture == WriteFixture.BoxOffice;
-    var all_roots = box_office || fixture == WriteFixture.AllRoots;
+    var public_test = fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
+    var all_roots = public_test || fixture == WriteFixture.AllRoots;
     var reentrant = recursive_sum || fixture == WriteFixture.ClosedEntry || all_roots;
     if reentrant && !progress { return false; }
-    if (recursive_sum || box_office) && !mutate { return false; }
+    if (recursive_sum || public_test) && !mutate { return false; }
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     var source: ByteBuffer = default;
@@ -1075,7 +1077,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
-        if mutate && !lean_reject_retyped(program, budget, &image, fixture == WriteFixture.Callback || recursive_sum || box_office) {
+        if mutate && !lean_reject_retyped(program, budget, &image, fixture == WriteFixture.Callback || recursive_sum || public_test) {
             puts("Expected the changed operand to fail its binding or argument type check.");
             return false;
         }
@@ -1091,7 +1093,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         lean_suspended_frames();
         lean_preserve_scan();
         lean_reachable_states();
-        if all_roots { lean_external_rules(box_office); return true; }
+        if all_roots { lean_external_rules(fixture); return true; }
         lean_closed_entry();
         if !recursive_sum { lean_closed_result(); return true; }
         lean_reentrant_controls();

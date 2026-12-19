@@ -1,0 +1,15 @@
+import tower;
+
+// A pass covers the first ride. Each later ride costs two credits.
+export fn credits(rides: i32): i32 {
+    var cost = 0;
+    if rides > 1 {
+        cost = credits(rides - 1) + 2;
+    }
+    return cost;
+}
+
+// Try changing 4 to 5. The total should increase from 16 to 18.
+var spent = 10;
+spent = spent + credits(4);
+print(spent);

@@ -797,7 +797,7 @@ The checker closes the inner block first, keeping `saving` available
 to compute the child price. It closes the outer block before computing
 the pair. A new variable can safely reuse those bytes.
 
-This mode covers a single entry, immutable scalar declarations, direct
+This mode covers a single entry, scalar locals and assignments, direct
 calls with one scalar argument and a scalar result, nested `if` and
 `else` blocks, returns and output. It checks the fully lowered shapes.
 Either branch may return early or continue after the conditional.
@@ -808,9 +808,11 @@ budgets. The scan allows 1,024 steps per path in the entry and separately
 in each function. Closing a block with locals before a continuation
 costs one step. Calls check the remaining
 caller instructions with the result initialized. Scalar expressions
-can contain constants, local reads and binary operations. Write a call
-as a separate declaration if a custom grammar leaves it inside an
-expression. This is an optional Foundation proof, independent of the
+can contain constants, local reads, reads through a saved local
+address and binary operations. The checker also handles calls and
+checked conversions that initialize a scalar. If a custom grammar
+leaves one inside an expression, assign it to a new local first.
+This is an optional Foundation proof, independent of the
 broader build profile. It assumes faithful extraction and does not
 certify native code.
 
@@ -847,6 +849,45 @@ type, including calls that reach the stack limit. On success, the
 caller can read the typed result before its storage is released.
 This optional audit assumes accurate extraction from Foundation.
 It does not verify the native calling convention or the host.
+
+### Update a local after a recursive call
+
+[Ride pass](../stronghold_rides.tower) starts with 10 credits spent.
+The first ride is free. Each of the three remaining rides adds 2,
+so the example prints 16. Change `credits(4)` to `credits(5)` for 18.
+To check your edits, use the public function command above with
+`stronghold_rides.tower` in place of `stronghold_box_office.tower`.
+
+In `cost = credits(rides - 1) + 2`, the compiler saves the address
+of this call's `cost` before it evaluates the right side. Each call
+has its own `cost`. After the inner call returns, the proof checks
+that the saved address still selects the outer variable. This also
+works in the entry when it updates `spent`.
+
+Try replacing `return cost;` with `return *(&cost);`. The result
+is the same. The address must refer to a live, initialized scalar
+in this call. Try moving `var cost = 0;` into the `if` block.
+The return then tries to read a variable outside its scope.
+Keep the declaration before the block so both paths have a value.
+The audit covers direct writes and reads and writes through a
+fixed local address. It excludes pointer copies, reassignment of
+the address itself and pointers passed between calls.
+
+### Stop before storing a count that cannot fit
+
+[Parcel count](../stronghold_parcel.tower) prints 7 and 256 before
+stopping. The label needs an unsigned byte. It can hold 0 through
+255. The conversion in `label_count` fails before `pack_box` can
+overwrite `count`. The last print never runs. Try 255 instead.
+Expect 7, 255, 255 and 9.
+
+Run the public function command with `stronghold_parcel.tower`.
+The audit checks the entry and both public functions for every
+valid input. It checks that a successful integer conversion preserves
+the number and that converting to a Boolean tests for a nonzero value.
+If the integer cannot fit, the model preserves earlier output and
+releases the live locals of the failing function and all its callers.
+The same audit works on [Checked conversion](../stronghold_conversion.tower).
 
 ### Save and call a function
 

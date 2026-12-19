@@ -1,0 +1,18 @@
+import tower;
+
+// A parcel label has one byte for the number of items.
+// Change 256 to 255 to print the count and reach the last line.
+export fn label_count(items: i32): u8 {
+    print(items);
+    return convert(u8, items);
+}
+
+export fn pack_box(items: i32): u8 {
+    var count = convert(u8, 0);
+    count = label_count(items);
+    return count;
+}
+
+print(7);
+print(pack_box(256));
+print(9);

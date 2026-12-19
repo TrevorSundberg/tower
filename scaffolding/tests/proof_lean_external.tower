@@ -1,9 +1,10 @@
 import tower;
 import utility_checks;
+import proof_lean_flow;
 
 // The entry, function bodies and public signatures come from the same
 // Stronghold walk. Reuse the entry scanner for calls from outside.
-fn lean_external_rules(box_office: bool): void {
+fn lean_external_rules(fixture: WriteFixture): void {
     lean_external_input();
     lean_external_waiting();
     lean_external_delivery();
@@ -12,7 +13,10 @@ fn lean_external_rules(box_office: bool): void {
     lean_external_lookup();
     lean_external_dispatch();
     lean_external_result();
-    if box_office { lean_box_office_controls(); } else { lean_external_program(); }
+    if fixture == WriteFixture.Parcel { lean_parcel_controls(); }
+    else if fixture == WriteFixture.Rides { lean_ride_controls(); }
+    else if fixture == WriteFixture.BoxOffice { lean_box_office_controls(); }
+    else { lean_external_program(); }
 }
 
 fn lean_external_input(): void {
@@ -113,7 +117,7 @@ fn lean_external_waiting(): void {
     puts("    (run : step r now = some (.run next)) : Boundary r s next := by");
     puts("  rw [step] at run");
     puts("  dsimp only at run");
-    puts("  refine instructionCases run ?_ ?_ ?_ ?_ ?_ ?_ ?_");
+    puts("  refine instructionCases run ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_");
     puts("  · intro done");
     puts("    obtain ⟨_,done⟩ := guarded done");
     puts("    obtain ⟨_,_,done⟩ := bound done");
@@ -176,6 +180,33 @@ fn lean_external_waiting(): void {
     puts("    cases done");
     puts("    exact .waiting route");
     puts("");
+    puts("  · intro i src tail done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    cases done");
+    puts("    exact .waiting route");
+    puts("");
+    puts("  · intro i j tail done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,done⟩ := guarded done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    cases done");
+    puts("    exact .waiting route");
+    puts("  · intro i j src tail done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    cases done");
+    puts("    exact .waiting route");
+    puts("");
+    puts("  · intro i t src tail done");
+    puts("    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,eq,_⟩ := castSafe active done");
+    puts("    cases eq");
+    puts("    exact .waiting route");
+    puts("");
     puts("def externalStart (r : Reconstruction) (dst d t k x : Nat) : Running :=");
     puts("  ⟨rootFrame r.image,[],startCall dst d t k x [],[],emptyState⟩");
     puts("");
@@ -219,7 +250,7 @@ fn lean_external_waiting(): void {
     puts("  induction path with");
     puts("  | entry => exact ⟨initial,.inl rfl⟩");
     puts("  | @advance prev next earlier run ih =>");
-    puts("    refine ⟨(safety _ earlier).2.2.2.2 _ run,.inr ?_⟩");
+    puts("    refine ⟨(safety _ earlier).2.2.2.2.2 _ run,.inr ?_⟩");
     puts("    obtain ⟨active,first | later⟩ := ih");
     puts("    · rw [first] at run");
     puts("      exact beginExternal decl run");
@@ -260,6 +291,10 @@ fn lean_external_delivery(): void {
     puts("      cases done");
     puts("    · cases code : found.callee.body <;> rw [code] at done <;>");
     puts("        first | contradiction | cases done");
+    puts("  | cast =>");
+    puts("    rw [byInstruction] at done");
+    puts("    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,bad,_⟩ := castSafe active done");
+    puts("    contradiction");
     puts("  | init plain dst op _ _ =>");
     puts("    rw [initDispatch plain] at done");
     puts("    obtain ⟨⟨_,_⟩,_,done⟩ := bound done");
@@ -294,6 +329,27 @@ fn lean_external_delivery(): void {
     puts("    obtain ⟨_,_,done⟩ := bound done");
     puts("    cases done");
     puts("");
+    puts("  | write =>");
+    puts("    rw [byInstruction] at done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    cases done");
+    puts("");
+    puts("  | address =>");
+    puts("    rw [byInstruction] at done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,done⟩ := guarded done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    cases done");
+    puts("  | indirect =>");
+    puts("    rw [byInstruction] at done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    obtain ⟨_,_,done⟩ := bound done");
+    puts("    cases done");
     puts("");
     puts("def Delivers (s : Slot) (now : Running) (out : State) :=");
     puts("  ∃ x, now.locals = [s] ∧ now.callers = [] ∧ now.q.mem.live = [s] ∧");
@@ -748,8 +804,188 @@ fn lean_external_program(): void {
     puts("#print axioms program_slots");
 }
 
-// Only this example relies on specific function names or concrete results.
+// The examples below use specific function names and concrete results.
 // Include all negative controls in the exported theorem for independent replay.
+fn lean_parcel_controls(): void {
+    puts("-- Read histories newest first. At failure we must retire the caller's");
+    puts("-- saved address and target as well as the callee's locals. The reserved");
+    puts("-- conversion cell and both pending return slots were never initialized.");
+    puts("def faultShape (x : Nat) (q : State) :=");
+    puts("  match q.history with");
+    puts("  | .retire a :: .retire b :: .retire c :: .retire d ::");
+    puts("    .retire e :: .retire f :: .retire g :: .fault 0 5 v ::");
+    puts("    .read src value :: .prepare dst :: _ =>");
+    puts("      decide ([a.id,b.id,c.id,d.id,e.id,f.id,g.id] = [0,1,2,3,4,5,6] ∧");
+    puts("        src.id = 6 ∧ dst.id = 7 ∧ x = value ∧ x = v ∧");
+    puts("        q.mem.bits (addr dst.region) = false) &&");
+    puts("        !(q.history.any fun op => match op with");
+    puts("          | .write .. => true");
+    puts("          | .init s _ => s.id == 7 || s.id == 8 || s.id == 10 || s.id == 11");
+    puts("          | _ => false)");
+    puts("  | _ => false");
+    puts("");
+    puts("-- The compiler emits the target tag separately on the declaration");
+    puts("-- and the conversion. Check both against the reconstructed destination.");
+    puts("def badCasts (r : Reconstruction) : Bool :=");
+    puts("  match r.image.functions with");
+    puts("  | [f,_] =>");
+    puts("    let accepts := fun (i t : Nat) (src : Instruction) =>");
+    puts("      let body := Instruction.block [.declare i (.convert t src),.giveBack (.read i)]");
+    puts("      (checkDefinition r 64 {f with body := body}).isSome");
+    puts("    let a := Instruction.read 4");
+    puts("    accepts 7 5 a && accepts 7 5 (.literal 0 256) && accepts 7 5 (.literal 2 1) &&");
+    puts("      !accepts 7 0 a && !accepts 7 3 a && !accepts 7 2 a &&");
+    puts("      !accepts 7 5 (.read 7) && !accepts 7 5 (.read 0) &&");
+    puts("      !accepts 7 5 (.literal 2 2) && !accepts 7 5 (.literal 5 256) &&");
+    puts("      !accepts 7 5 (.address 4) && !accepts 7 5 (.load 2 1) &&");
+    puts("      !accepts 7 5 (.convert 5 a) && !accepts 4 0 a && !accepts 1 5 a");
+    puts("  | _ => false");
+    puts("");
+    puts("def badHistory (q : State) :=");
+    puts("  let alter := fun fault => match q.history with");
+    puts("    | a :: b :: c :: d :: e :: f :: g :: .fault .. :: rest =>");
+    puts("      a :: b :: c :: d :: e :: f :: g :: fault :: rest");
+    puts("    | _ => []");
+    puts("  let reject := fun (history : List Seen) => !memoryMatches history.reverse emptyState.mem");
+    puts("  reject q.history.tail && reject (alter (.fault 0 5 255)) &&");
+    puts("    reject (alter (.fault 0 0 256)) && reject (alter (.fault 5 5 256))");
+    puts("");
+    puts("def parcelChecks (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl) : Bool :=");
+    puts("  let r := Reconstruction.mk p w (initSlots es)");
+    puts("  let failed := match drive w p es 64 with");
+    puts("    | some (true,q) => q.output == [(0,256),(0,7)] && q.mem.live.isEmpty &&");
+    puts("        memoryMatches q.history.reverse emptyState.mem && faultShape 256 q && badHistory q");
+    puts("    | _ => false");
+    puts("  let call := fun x => do");
+    puts("    let (table,first) ← launch r hs [112,97,99,107,95,98,111,120] [(0,x)]");
+    puts("    steps table 64 first");
+    puts("  let bad := fun x => match call x with");
+    puts("    | some (true,q) => q.output == [(0,x)] && q.mem.live.isEmpty &&");
+    puts("        memoryMatches q.history.reverse emptyState.mem && faultShape x q");
+    puts("    | _ => false");
+    puts("  let good := fun x => match call x with");
+    puts("    | some (false,q) => match q.history with");
+    puts("      | .retire dst :: .init result value :: _ =>");
+    puts("        q.mem.live.isEmpty && q.output == [(0,x)] &&");
+    puts("          decide (dst.id = 11 ∧ result.id = 11 ∧ value = x) &&");
+    puts("          memoryMatches q.history.reverse emptyState.mem &&");
+    puts("          (q.history.any fun op => match op with");
+    puts("            | .write t v => t.id == 1 && x == v");
+    puts("            | _ => false)");
+    puts("      | _ => false");
+    puts("    | _ => false");
+    puts("  badCasts r && failed && bad 256 && bad 4294967295 && good 255 && good 0");
+    puts("");
+    puts("end Reentrant");
+    puts("end");
+    puts("open Reentrant");
+    puts("theorem parcelProgram :");
+    puts("    CoversProgram 4 flow32Image slots32 flow32Decls ∧");
+    puts("    CoversProgram 8 flow64Image slots64 flow64Decls :=");
+    puts("  ⟨allRootsSafe (n := 1024) (by decide +kernel),allRootsSafe (n := 1024) (by decide +kernel)⟩");
+    puts("theorem program_slots :");
+    puts("    (CoversProgram 4 flow32Image slots32 flow32Decls ∧ CoversProgram 8 flow64Image slots64 flow64Decls) ∧");
+    puts("    parcelChecks 4 flow32Image slots32 flow32Decls = true ∧");
+    puts("    parcelChecks 8 flow64Image slots64 flow64Decls = true :=");
+    puts("  ⟨parcelProgram,by decide +kernel⟩");
+    puts("#print axioms program_slots");
+}
+
+fn lean_ride_controls(): void {
+    puts("-- These are checks on the example's actual history in reverse order.");
+    puts("-- A write reads a saved destination first and then the scalar source.");
+    puts("def updates : List Seen → List (Nat × Nat × Nat × Nat × Nat)");
+    puts("  | .write t x :: .read rhs v :: .read p loc :: xs =>");
+    puts("    if v = x ∧ loc = addr t.region ∧ pointsTo p t = true then");
+    puts("      (p.id,t.id,rhs.id,loc,x) :: updates xs");
+    puts("    else [(0,0,0,0,0)]");
+    puts("  | .write .. :: _ => [(0,0,0,0,0)]");
+    puts("  | _ :: xs => updates xs");
+    puts("  | [] => []");
+    puts("");
+    puts("-- Replace the address read by the most recent write with one from");
+    puts("-- a deeper call. Even the same target id at that depth is a different cell.");
+    puts("def staleRead : List Seen → List Seen");
+    puts("  | .write t x :: .read rhs v :: .read p loc :: xs =>");
+    puts("    .write t x :: .read rhs v :: .read p (loc + 48) :: xs");
+    puts("  | h :: xs => h :: staleRead xs");
+    puts("  | [] => []");
+    puts("");
+    puts("def rideChecks (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl) : Bool :=");
+    puts("  let r := Reconstruction.mk p w (initSlots es)");
+    puts("  let calls := fun base => [(4,1,8,base,6),(4,1,8,base+48,4),(4,1,8,base+96,2)]");
+    puts("  let run := match drive w p es 128 with");
+    puts("    | some (false,q) =>");
+    puts("      decide (q.output = [(0,16)] ∧ updates q.history = (11,10,14,16,16) :: calls 52) &&");
+    puts("        q.mem.live.isEmpty && memoryMatches q.history.reverse emptyState.mem &&");
+    puts("        !memoryMatches (staleRead q.history).reverse emptyState.mem");
+    puts("    | _ => false");
+    puts("  let exported := match launch r hs [99,114,101,100,105,116,115] [(0,4)] with");
+    puts("    | some (table,first) => match steps table 128 first with");
+    puts("      | some (false,q) => match q.history with");
+    puts("        | .retire _ :: .init _ 6 :: _ =>");
+    puts("          q.mem.live.isEmpty && decide (updates q.history = calls 36) &&");
+    puts("            memoryMatches q.history.reverse emptyState.mem &&");
+    puts("            !memoryMatches (staleRead q.history).reverse emptyState.mem");
+    puts("        | _ => false");
+    puts("      | _ => false");
+    puts("    | none => false");
+    puts("  let bad := match p.functions with");
+    puts("    | [f] =>");
+    puts("      let change := fun (alter : Slot → Slot) =>");
+    puts("        let slots := r.slots.map fun s => if s.id = 4 then alter s else s");
+    puts("        !(checkTable {r with slots := slots} 64)");
+    puts("      let fixup := fun id off => change fun s => {s with target := some (id,off)}");
+    puts("      let invalid := fun (take write give : Instruction) =>");
+    puts("        let code := Instruction.block [.declare 1 (.literal 0 0),.declare 4 take,");
+    puts("          write,.giveBack give]");
+    puts("        (checkDefinition r 64 {f with body := code}).isNone");
+    puts("      let write := Instruction.store (.literal 0 1) (.load 4 1)");
+    puts("      let take := Instruction.address 1");
+    puts("      let read := Instruction.load 4 1");
+    puts("      let reject := fun op => invalid take op read");
+    puts("      -- A saved pointer in one branch cannot be used after the join.");
+    puts("      -- A new declaration can reuse its storage there.");
+    puts("      let post := fun (tail : List Instruction) =>");
+    puts("        let branch := Instruction.test (.literal 2 1) (.block [.declare 4 take,write]) (.block [])");
+    puts("        let code := Instruction.block (.declare 1 (.literal 0 0) :: branch :: tail)");
+    puts("        (checkDefinition r 64 {f with body := code}).isSome");
+    puts("      post [.giveBack (.read 1)] && post [.declare 4 take,write,.giveBack read] &&");
+    puts("        !post [.giveBack read] && !post [write,.giveBack (.read 1)] &&");
+    puts("        !invalid take write read && !reject (.store (.literal 0 1) (.read 1)) &&");
+    puts("        invalid (.address 0) write read && invalid (.address 10) write read &&");
+    puts("        invalid take write (.load 4 0) && invalid take write (.load 4 10) &&");
+    puts("        invalid take write (.read 4) && invalid take write (.address 1) &&");
+    puts("        reject (.store (.literal 0 1) (.load 4 0)) &&");
+    puts("        reject (.store (.literal 0 1) (.load 4 10)) &&");
+    puts("        reject (.store (.literal 0 1) (.load 1 4)) &&");
+    puts("        reject (.store (.literal 2 1) (.load 4 1)) &&");
+    puts("        reject (.store (.read 4) (.load 4 1)) &&");
+    puts("        reject (.store (.read 8) (.load 4 1)) &&");
+    puts("        reject (.store (.literal 0 1) (.read 4)) &&");
+    puts("        fixup 0 0 && fixup 10 0 && fixup 1 8 && fixup 1 36 &&");
+    puts("        change (fun s => {s with target := none}) &&");
+    puts("        change (fun s => {s with region := {s.region with offset := 17}}) &&");
+    puts("        change (fun s => {s with region := {s.region with offset := 0}}) &&");
+    puts("        change (fun s => {s with width := 12 - w})");
+    puts("    | _ => false");
+    puts("  run && exported && bad");
+    puts("");
+    puts("end Reentrant");
+    puts("end");
+    puts("open Reentrant");
+    puts("theorem rideProgram :");
+    puts("    CoversProgram 4 flow32Image slots32 flow32Decls ∧");
+    puts("    CoversProgram 8 flow64Image slots64 flow64Decls :=");
+    puts("  ⟨allRootsSafe (n := 1024) (by decide +kernel),allRootsSafe (n := 1024) (by decide +kernel)⟩");
+    puts("theorem program_slots :");
+    puts("    (CoversProgram 4 flow32Image slots32 flow32Decls ∧ CoversProgram 8 flow64Image slots64 flow64Decls) ∧");
+    puts("    rideChecks 4 flow32Image slots32 flow32Decls = true ∧");
+    puts("    rideChecks 8 flow64Image slots64 flow64Decls = true :=");
+    puts("  ⟨rideProgram,by decide +kernel⟩");
+    puts("#print axioms program_slots");
+}
+
 fn lean_box_office_controls(): void {
     puts("");
     puts("def byNameChecks (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl) :=");

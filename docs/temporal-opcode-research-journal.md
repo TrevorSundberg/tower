@@ -242249,3 +242249,217 @@ and 1.905 s for separate submissions, including FSI. The Tower caller
 includes observation output. Whole-process time still trails C#.
 Next, check the cost of repeated identity and component lookups in
 sweep preparation, retaining generation and membership checks.
+
+## 2026-12-19 — Preserve local addresses across recursive calls
+
+The preceding public call change reached main as `4b48385f6` on
+`96aa2b029`. The complete tracked hook ran `bash internal.sh` and
+verified the package on tree `e2191468a6567438d48e792d870c8a349c6144eb`
+in 800.981 s on the retry. Native passed 99 tests, Node passed 555
+and skipped two, Playwright passed 227 and skipped one. The separate
+Lean build passed all 32 proof tests in 804.15 s. All 20 recorded
+hashes of sources, exports and independent replays matched the
+focused tests. Timings and the archive digest are in the role log.
+
+### Destination before call, write after return
+
+In [Ride pass](../scaffolding/examples/stronghold_rides.tower), the
+compiler saves the address of `cost` **before** recursively computing
+the right side of the assignment. More than one outstanding call
+therefore has the same pointer slot number and the same target slot
+number. Comparing those numbers alone would miss a stale address.
+The entry does the same thing for `spent`. This example needs no
+pointer annotations, proof text or changes to Tower's grammar.
+
+Extended the optional `--closed-entry` and `--all-roots` audits. The
+proof exporter in `scaffolding/tests/proof_lean_*.tower` now handles
+a declaration initialized with a local address, reads through it,
+and both direct and indirect scalar stores. The static scan, runtime
+evaluator and preservation proof use the same instruction dispatch.
+
+* `addressSafe` constructs a fresh pointer slot, proves what its bytes
+  decode to, and preserves every live value. Both declarations must
+  resolve in the current frame. The target is already live and its
+  identity, scalar tag and width must agree with the pointer.
+* `slideAddress` and `moveTarget` relocate both the pointer slot and
+  the address it represents. They use the owner and offset from the
+  checked declarations, the alignment of the frame step and the
+  bound on the frame end. The address fits the pointer width.
+  A direct proof by induction of `cancelOffset` replaces an initial
+  use of `Nat.add_sub_cancel` that brought in `propext`.
+* `overwriteReady` proves the store can execute. `writtenSafe` and
+  `indirectSafe` establish the decoded result, the live pointer and
+  target for an indirect store, and unchanged values as decoded
+  through all other live slots. The runtime history observes the
+  destination pointer, then the source, then the write. This differs
+  from the structural walk, which lists the source before the
+  destination. `replayWrite` relates the history to the new store
+  pointwise. A waiting caller keeps its own initialized memory
+  below the new frame.
+* `allRootsSafe` still gives progress and preservation at every
+  reachable instruction for any checked image and permitted input,
+  including a modeled stack-limit exit. Fixed example inputs and
+  the 128-step histories below are extra tests. They place no
+  execution bound on that theorem.
+
+### Reproduce the checks
+
+Use [the public call command](../scaffolding/examples/proofs/README.md#check-the-entry-and-each-public-function)
+with `stronghold_rides.tower`. For the fixed checks run
+`tower-proof-check --mutations "$PWD/scaffolding" --all-roots "$PWD/scaffolding/examples/stronghold_rides.tower" rides`.
+The normal native test exports this proof. The Lean test checks it
+with Lean 4.37.0 and Tower's independent kernel.
+
+* At each pointer width, check a complete entry printing 16 and
+  a direct host call to `credits(4)` returning 6. Both end with no
+  live slots. The entry's three nested writes of 2, 4, 6 go to
+  addresses 148, 100, 52 and its final write of 16 goes to 16.
+  Through the host the three addresses are 132, 84, 36. Replacing
+  the saved address read by the last store with one 48 bytes higher
+  breaks memory replay on both paths.
+* Each layout also checks 23 invalid static edits. Six change an
+  address or a return, seven change the store, eight change slot
+  metadata and two use a pointer after leaving its branch. Paired
+  controls admit a direct write, an indirect write, an outer scalar
+  read and a fresh declaration in the released storage.
+* Rebuilt `tower-proof-check` and `tower-check-lean` and ran
+  `ctest -R '^tower-proof-lean-export-stronghold_(rides|box_office|calls|routes|receipt|recursive)$' --output-on-failure`.
+  All six passed in 225.81 s. The new source, records and checker
+  reports matched the isolated build byte for byte.
+* The registered proof has 1,794 declarations. Replace the
+  `value` index by its `type` index in each of 34 theorem records
+  separately, including `moveTarget`, `indirectSafe`, `allSteps` and
+  `program_slots`. The independent checker reported a declaration
+  type mismatch at the edited line in all 68 runs with one or four
+  workers. Changing the return to `return *(&cost);` emitted a real
+  indirect read. The general audit of that edit passed with 1,780
+  declarations at both worker counts. Lean reported no axioms.
+* At one and four jobs, ordinary and Stronghold runs on both source
+  and emitted Foundation in both interpreters gave 16 in all 16
+  runs. Four native x86-64 executables also printed 16. The optimized
+  LLVM and disassembled object instructions matched after removing
+  filenames and normalizing the Stronghold export prefix. Changing 4
+  to 5 printed 18. Moving the declaration inside the branch, copying
+  a named pointer, deleting a raw initializer, rebinding the saved
+  pointer and writing a Boolean to the integer were each rejected
+  at both worker counts without an object file.
+
+Local evidence is under /tmp/stronghold-arguments/public/write
+in focused.log, proofs.sha256, refusal.log, terms.txt, read.sha256,
+samples.log, native.sha256, negative.log and Scope.*.log.
+The executable comparisons test the backend. Faithful extraction
+of this exact fragment, target layout, scalar semantics and host
+isolation remain assumptions. This does not cover escaping pointers,
+heap storage, shared state or concurrency. The profile accepts
+other programs, including loops and callbacks. Next extend the
+joint audit to more of that control flow and bind coverage to every
+successful admission. No universal Stronghold theorem yet.
+
+## 2026-12-19 — Check conversion results and unwind suspended callers
+
+Jenkins #806 selected `4b48385f6`. The main job waited 2 ms in
+the queue and finished successfully in 1,137.667 s including
+bootstrap comparison (605 s), 99 native passes, Node 555 passes
+and two skips and Playwright 227 passes and one skip. The gateway
+listed both site artifacts but returned HTTP 404 for both downloads.
+Ten public receipt reads through 22:13 UTC still named `d9eec2ad2`.
+Publication remains unverified.
+
+The first local ride pass qualification on `3c36bedde` reached
+900 s after 223 browser passes. Native passed 100 tests. Stopped
+the retry when main moved to `0433404dd`, integrated the other
+journal addition and included the conversion work below in the
+next qualification. Neither earlier run authorizes a commit.
+The checkpoint logs are /tmp/rides-{qualify,warm}-checkpoints.log.
+The slow shader, desktop restore and mobile restore tests exercise
+different failures. Kept all three and their shared setup.
+
+### A checked failure at a call site
+
+[Parcel count](../scaffolding/examples/stronghold_parcel.tower)
+saves the address of a local byte before it calls `label_count`.
+If that function tries to put 256 in a byte, it must stop before
+returning a value or writing through the saved address. Checking
+just the callee would miss cleanup in the waiting caller.
+
+Extended the same recursive audits to a scalar declaration
+initialized by a conversion of a checked operand. `castAction`
+reserves fresh storage, checks the target tag against the slot,
+reads the operand and executes `convertScalar`. The static check
+admits an out-of-range input of the correct type so this failure
+path is part of the proof.
+
+* `CastsAt` in `SafeAt` gives `CastStep` at every reachable conversion.
+  The operand comes from the bytes before the step and fits its
+  declared type. A successful result decodes to the converted
+  value. Integer conversions preserve the mathematical number,
+  Boolean input becomes zero or one, and conversion to Boolean
+  tests for nonzero. All previously live values still decode the
+  same way. The result slot joins the live locals.
+* `AtRange` identifies the instruction, destination, source type,
+  input bits and mathematical range violation. The history records
+  preparation, the operand reads, that exact fault and release of
+  all live slots, including suspended frames. The bytes and previous
+  output remain unchanged. Every byte of the destination stays
+  uninitialized. `CheckedAfter` allows only this failure or the
+  modeled stack limit. The result holds across arbitrary finite
+  execution prefixes. The fixed runs below have a 64-step budget.
+* Direct induction on the release list avoids introducing
+  `propext` via a library append lemma. No new trust in a solver
+  or runtime check has been added. Faithful extraction, layout,
+  scalar semantics and isolation of each host call remain assumptions.
+
+### Reproduce the conversion checks
+
+Run the [public call audit](../scaffolding/examples/proofs/README.md#check-the-entry-and-each-public-function)
+with `stronghold_parcel.tower`. For the extra fixed controls run
+`tower-proof-check --mutations "$PWD/scaffolding" --all-roots "$PWD/scaffolding/examples/stronghold_parcel.tower" parcel`.
+The registered proof passes Lean 4.37.0 with no axioms and both
+independent worker counts with 1,828 declarations.
+
+* On each layout the entry fails after printing 7 and 256.
+  Host calls with 256 and the bits of signed −1 retire seven live
+  slots without a write. Slot 7 was prepared. Neither it nor result
+  slots 8, 10 and 11 were initialized. Calls with 0 and 255 reach
+  the waiting write and return exactly their input before cleanup.
+* Each layout admits three controls and refuses twelve edits to
+  the target, operand, literal representation or declaration.
+  Replay also refuses one omitted release and three impossible
+  fault records. Replacing the proof value index with its type
+  index separately in each of 20 declarations, including
+  `castSafe`, `rangeWitness`, `allSteps`, `parcelProgram` and
+  `program_slots`, produced a type mismatch on the edited line
+  in all 40 independent replays at one and four workers.
+* The general `--all-roots` audit also passed on all six public
+  functions in `stronghold_conversion.tower`, with no axioms and
+  1,811 declarations at both worker counts.
+* At one and four jobs, run both Stronghold interpreters on
+  the source and emitted Foundation, then the native executable.
+  All ten failing runs reported a range error, printed 7 and 256
+  and exited 1. After changing the argument to 255 all ten printed
+  7, 255, 255 and 9 and exited 0. These test the implementations.
+
+Rebuilt `tower-proof-check` and `tower-check-lean` and ran
+`ctest -j3 -R '^tower-proof-lean-export-stronghold_(parcel|rides|box_office|calls|routes|receipt|recursive)$' --output-on-failure`.
+All seven passed in 271.88 s. The registered parcel proof source,
+export and reports matched the isolated build exactly. Logs and
+hashes are under /tmp/stronghold-arguments/public/convert in
+focused.log, proofs.sha256, fixture.sha256, final-terms.txt,
+final-refusal.log, publiccounts.sha256 and runs.log.
+
+The audit handles conversion declarations. An arbitrary conversion
+buried in a larger expression still needs a checked local. The
+unified proof still needs loops and callbacks, coverage of other
+signatures and a mandatory link from each build admission to the
+program the theorem covers. No claim of whole-profile safety.
+
+First combined qualification on `0433404dd`, tree `35313fb8f`,
+passed 101 native tests, core and sanitizers (711 s), Node
+(555 passed, two skipped) and Playwright (227 passed, one skipped).
+The 900 s limit interrupted bootstrap comparison. No commit.
+With verified inputs the core took 315 s, packaging handoffs 7 s
+and x86 differential tests 36 s. Stopped that retry after 184
+browser passes when main advanced. Retained timings in
+/tmp/parcel-{qualify,warm}-checkpoints.log. Merged the independent
+Intgine journal entry on `6ee9a6fe2` and compared the other 15
+staged changes byte for byte before restarting the complete recipe.
