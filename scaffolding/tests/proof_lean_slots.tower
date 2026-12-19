@@ -141,9 +141,9 @@ fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, 
         // locations here and use absolute locations in the path proof.
         var owner = lean_frame_owner(program, e.binding);
         if owner == null { return false; }
-        var relative: FlowFrame = {base:0, size:sem_get(owner).frame_size};
+        var relative: FlowFrame = {base:0, size:sem_get(owner).frame_size, ..default};
         lean_region(relative, e.binding, &e.type);
-        if !lean_target(&ids, e.binding, 0, 0) { return false; }
+        if !lean_target(&ids, e.binding, relative, 0) { return false; }
         lean_text("⟩");
     }
     puts("]");
@@ -796,7 +796,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 5, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
         puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 16, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
     }
-    var replay = fixture == WriteFixture.RangeError || fixture == WriteFixture.Entry;
+    var replay = fixture == WriteFixture.RangeError || fixture == WriteFixture.Entry || fixture == WriteFixture.Callback;
     if replay {
         lean_pending_rules();
         lean_entry_rules();

@@ -267,7 +267,7 @@ the counter still contains 11. To repeat, run the tower-proof-slots and
 tower-proof-control-slots tests. Ordinary proof export does not execute
 the program. Proving that the interpreter always follows this model,
 including how it computes values and stops on failures, remains open. The audit
-fails on unsupported constructs including callbacks and recursive calls
+fails on unsupported constructs including multi-argument callbacks and recursive calls
 exceeding the inlining budget. The audit limits traversal to 128 nested nodes and
 10,000 visited nodes. These limits apply only to proof export.
 
@@ -626,6 +626,11 @@ result. The frontend rejects the mismatch. Separately, leave the
 signature intact and try reading an uninitialized variable inside
 `double_points`. The profile checks that body when it sees the reference.
 
+The example also passes two different functions to `round_score`. Both
+take and return an `i32`. Doubling 21 gives 42 and adding one gives 22.
+Try changing the second bonus to add two points. Only the last score
+should change.
+
 ```sh
 build/proofs/tower-proof-check --mutations "$PWD/scaffolding" --replay-entry \
   "$PWD/scaffolding/examples/stronghold_callback.tower" > build/proofs/Callback.lean &&
@@ -640,13 +645,24 @@ each recorded callback read has a target and that dispatch using the
 recorded bytes selects the same definition as the static lookup. This
 holds for completed runs and for every finite depth cutoff.
 
+The helper has one definition. Each call gets the target supplied by
+its own argument. `TransferSafe` proves that copying a checked live
+callback to a ready destination preserves its code word, dispatch
+and every previously live value. This covers binding the parameter
+and copying it into the temporary used by the call. To check the
+original fixture, append `callback` after the source path in the
+command above. This also requires the three scores 42, 42 and 22
+and tests rejection of the first callback's code word substituted
+for the second at the same address.
+
 The compiler CLI does not require this audit. It accepts a larger
 language. The audit supports direct calls with zero or one argument
 and a local initialized from a named function with one scalar argument
-and a scalar result. Use that local in a call that initializes a variable
-in the same block. Passing callbacks as parameters, copying a saved
-reference and recursive expansion remain outside this proof. The
-limits of 10,000 projected nodes,
+and a scalar result. Use that local in the same block to initialize
+a variable by calling it or passing it to a private helper. The helper
+must take just the callback and invoke a copy of it in its outer block.
+Additional arguments, arbitrary chains of copies and recursive
+expansion remain outside this proof. The limits of 10,000 projected nodes,
 128 levels of Tower projection and 256 levels of reconstruction are
 audit limits, separate from execution depth.
 

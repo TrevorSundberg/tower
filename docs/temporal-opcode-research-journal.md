@@ -237643,3 +237643,182 @@ combined.time and kernel.samples.
 The previous exports proof was 13717137 bytes. The additional checks
 grew this proof by about 6.4%. These are kernel costs. They do not
 measure application runtime or establish backend safety.
+
+## 2026-12-19 — Pass a checked callback to a private helper
+
+### Previous qualification
+
+For 4a048f9ed8c49abc6c377fd204e241c7ae083137 the first local run
+reached 235 passing browser checks at the 900 s timeout. Native,
+ASan and TSan took 701 s, package handoffs 555 s and Node 484 s.
+After all workers exited, fetch confirmed unchanged main at
+2dfe5052d2465a4e9d1859cdd4fd258f86823567. The full hook retry on
+tree 5641fca183063bf80cb0b8f0f9193b94ed561509 passed in 837237 ms.
+The overlapping stages included 309 s native with sanitizers, 435 s
+bootstrap comparison, 494 s Node and 728 s Playwright. Stronghold
+driver, units, lifetimes and callback export took 92.14, 45.80,
+2.02 and 3.14 s. Node passed 555 with two optional skips. Playwright
+passed 239 with the mobile compiler rebuild skipped. The slowest
+browser files were mobile and desktop graphics at 6.5 and 6.0 min.
+Inspect those and overlapping script edit tests for shared setup,
+simpler fixtures and related assertions that can run together. Keep
+both platforms and distinct failures. No tests removed. The local
+archive digest was d21e94aaeeadc287ed2962b730217893fd2d17d5c901345047a22d2cc5dbdda3.
+Both the archived callback file and its catalog source matched Git.
+Logs are /tmp/callback-qualify.log, /tmp/callback-retry.log and
+/tmp/callback.tree.
+
+Jenkins tower 781 succeeded on the same commit in 1460073 ms total.
+Queue item 3684 waited 1 ms. Executor request 3685 waited about
+300–314 s from 04:04:41 UTC, leaving about 1146–1160 s including
+archive collection. The 20 minute timeout after allocation did not
+fire. Native with sanitizers took 337 s, the Stronghold driver 82.23 s,
+units 44.94 s, lifetimes 2.15 s, callback export 4.71 s, bootstrap
+comparison 627 s, Node 677 s, Playwright 968 s and deployment checks
+116 s. Node and browser counts matched the local run. Jenkins listed
+site.tar.gz and site.sha256 but the proxy did not serve the artifacts.
+At 04:31:54 UTC the live receipt still named d9eec2ad2. The callback
+was absent from examples.json while the other three compared entries
+matched. Publication and archive digest comparison are unverified.
+See /tmp/callback781.console,
+/tmp/callback781.json and the queue, node and receipt snapshots beside them.
+
+### Which function did the helper receive?
+
+The profile already accepts the apply example in
+[driver_stronghold.tower](../../scaffolding/tests/driver_stronghold.tower).
+Moving the data argument 21 inside apply leaves a single callback
+parameter. Even this smaller program stopped the old exporter as it
+tried to assign a fixed target to that parameter. A second call with a
+different function shows why the parameter alone cannot select a body.
+The [editable callback example](../../scaffolding/examples/stronghold_callback.tower)
+now includes both the original local in the public score function
+and two calls to the private round_score helper.
+
+The admission walk visits each definition once. The relative slot
+for a callback parameter has no preselected target. Its function
+signature is in the definition. Each direct call must supply a saved
+function of that signature. Reconstruction derives a fresh activation
+from that argument and checks the parameter read, the temporary
+initialized by it and the invocation. The helper must invoke that
+copy in the outer block so the referenced function's body is checked
+even if a particular execution never reaches the call. The independent
+Tower projection keeps the parameter identity and target together
+and restores the previous pair when the call finishes.
+
+The generated Lean rule for a copy requires two function values with
+the same width and target. It reads the actual saved bytes and checks
+them against that target. The new TransferSafe conjunct of CertifiedImage
+uses localStarts and localProgress. For a typed memory, a checked
+function source and a ready destination, initialization succeeds,
+preserves typing and every old live value, and writes the exact word
+read from the source. Dispatch on the destination bytes selects the
+same definition for the source signature. Old destination bytes are
+unconstrained. DispatchRuns continues to cover every recorded code read
+on completed executions and finite cutoffs.
+
+On the 32-bit model the parameter uses address 48 and its copy 52.
+On the 64-bit model they use 64 and 72. The first round writes and
+reads word 4 through both slots. The second uses word 6 in the same
+locations. These are Foundation table indices plus one. No assumption
+about the representation of native code pointers enters the proof.
+
+### Reproduction and rejection
+
+Run the README's tower-proof-check command on stronghold_callback.tower
+and add the final argument `callback` to exercise the exact fixture.
+This is also the default CTest tower-proof-callback-export. It requires
+three scores (42, 42, 22), two distinct targets at the same parameter
+address and rejection after substituting the first word for both the
+second write and the next read. Repeating the first bonus failed the
+score check. Replacing the last print with print(22) preserved stdout
+but failed the reuse check. Normal --replay-entry without the final
+argument continues to accept edits.
+
+On Linux x64 use towerc with --target wasm32-unknown-unknown and
+x86_64-unknown-linux-gnu at --jobs 1 and 4. All four --emit foundation
+outputs with --profile stronghold matched ordinary Tower (2252 bytes).
+Both --interpret and --interpret-fast reproduced the three scores from
+ordinary and checked source and from the checked Foundation. Changing
+the second bonus to add two yielded 42, 42, 23. Giving extra_point a
+bool result failed at 27:19. Reading an uninitialized local in that
+body failed Stronghold at 18:5. Neither rejection left an output file.
+
+With Lean 4.37.0 and the same native proof build as the previous
+entry, `ctest -R '^tower-proof-' -j4 --no-tests=error --output-on-failure`
+passed 24/24 in 250.93 s, callback 22.14 s. Wall, CPU and peak RSS
+for CTest via /usr/bin/time were 250.94 s, 479.64 s and 1122680 KiB.
+Separate negative checks overlapped part of that interval. Fixes during
+development included making codeTarget reducible for Lean's decidable
+test and using the failed start equation explicitly in transferSafe.
+An earlier extra parenthesis and a reserved Tower identifier prevented
+building the test tool. Both were fixed before this run.
+
+Use the callback audit command from the preceding entry. On its Lean
+output change one input at a time and run lean. Each edit exited 1.
+
+| Input | Change | First failing check |
+| --- | --- | --- |
+| 64-bit trace lines 6316 and 6318 | Set both the second parameter write and read to 4 instead of 6 | Entry replay |
+| flow32Entry line 5977 | Substitute target (3,4) for (5,6) on slot 12 | Entry replay and image |
+| 32-bit image line 6097 | Copy slot 11 instead of parameter 12 | Image |
+| 64-bit image line 6352 | Give the formal callback argument tag 1 instead of 0 | Reconstruction equality |
+| 32-bit image line 6097 | Supply slot 11 instead of 19 to the second call | Image |
+
+The callback audit with lean4export 3.1.0 produced 14897479 bytes,
+282530 lines and 1938 declarations. The program_slots axiom report
+was empty. Tower replay agreed at one and four workers. As before,
+substitute the type index for the value index in the NDJSON, one
+theorem at a time. Both worker counts returned 1 and identical
+declaration type mismatches on the exact lines below.
+
+| Theorem | Line | Value | Substitution |
+| --- | --- | --- | --- |
+| localValue | 125278 | 109703 | 106911 |
+| transferSafe | 275141 | 250982 | 248983 |
+| dispatchRuns | 279973 | 255293 | 253817 |
+| checkImage_safe | 282192 | 257466 | 255307 |
+
+### Proof costs
+
+All eleven program_slots audits in cmake/TowerLeanAudit.cmake had
+empty axiom reports with matching one and four worker replays.
+Counter and control each checked 1747 declarations, the other nine
+1938 each. The sequential audits totaled 280.81 s wall and 521.56 s
+CPU with peak RSS 1124980 KiB.
+
+Use /usr/bin/time with warm files on the same Xeon as above. On the
+unchanged 4a048f9ed example, median tower-proof-check --mutations
+--replay-entry took 1.71 s wall, 1.70 s CPU and 52772 KiB before,
+1.75 s wall, 1.75 s CPU and 52896 KiB after. Three measured
+processes per version after one warmup. Each version produced
+byte-identical repeats. The smaller two-target reproducer changed
+from an incomplete export in 0.94 s to a complete one in 1.74 s.
+
+For the kernel alone, alternate the old and new proofs of that
+unchanged example at each worker count. Measure the expanded example
+separately. These medians use five fresh processes after one warmup
+with checked reports. The frozen proof grew by about 1.6% and replay
+times overlap. The expanded example performs two extra calls into the
+helper and their callbacks. These costs concern proof checking only.
+
+| Input | Bytes | Workers | Wall s | CPU s | Peak KiB |
+| --- | --- | --- | --- | --- | --- |
+| Original before | 14597747 | 1 | 1.23 | 1.23 | 141196 |
+| Original after | 14829468 | 1 | 1.21 | 1.20 | 141728 |
+| Original before | 14597747 | 4 | 0.56 | 1.52 | 110944 |
+| Original after | 14829468 | 4 | 0.57 | 1.50 | 110192 |
+| Expanded | 14897479 | 1 | 1.57 | 1.57 | 141716 |
+| Expanded | 14897479 | 4 | 0.80 | 1.95 | 118672 |
+
+Logs under /tmp/stronghold-callback-proof/argument include matrix.log,
+suite.log, suite.time, audits.time, audits, *.rejected, before/times,
+after/times, after/frozen.samples and kernel.samples.
+
+The audit still assumes faithful extraction from immutable Foundation.
+It accepts a strict subset of profile builds and does not enforce proof
+replay in towerc. The next case is the original two-argument helper
+apply(f, x). Foundation evaluates both arguments before writing either
+parameter. Preserve that order, stack and trace behavior even on
+interrupted calls. General forwarding, recursive calls, heap and race
+safety, compiler correctness and backend correspondence remain open.

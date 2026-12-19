@@ -70,7 +70,7 @@ if(NOT TOWER_LEAN_EXECUTABLE)
   # Exercise both target layouts in the Foundation interpreter and the proof
   # export in the normal recipe. Only the Lean configuration checks the theorem.
   add_test(NAME tower-proof-callback-export COMMAND tower-proof-check --mutations
-    "${proof_root}" --replay-entry "${proof_root}/examples/stronghold_callback.tower")
+    "${proof_root}" --replay-entry "${proof_root}/examples/stronghold_callback.tower" callback)
 endif()
 option(TOWER_LEAN_KERNEL "Build the independent Lean export reader and checker on Linux x64" OFF)
 set(TOWER_LEAN_ARENA "" CACHE FILEPATH "Pinned lean-arena-tests.tar.gz for offline replay")

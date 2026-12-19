@@ -13,3 +13,15 @@ export fn score(points: i32): i32 {
 }
 
 print(score(21));
+
+fn extra_point(points: i32): i32 {
+    return points + 1;
+}
+
+// Each round starts with 21 points. The caller picks the bonus.
+fn round_score(bonus: function(i32, i32)): i32 {
+    return bonus(21);
+}
+
+print(round_score(double_points)); // 42
+print(round_score(extra_point));   // 22

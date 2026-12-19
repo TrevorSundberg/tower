@@ -2295,9 +2295,15 @@ shows why checking the public signatures alone missed a changed body.
 The [callback experiment](../temporal-opcode-research-journal.md#2026-12-19--checked-dispatch-through-a-saved-function)
 connects one class of indirect calls to that model. It checks a fixed
 local function reference and the target selected by its stored bytes
-on every recorded read. The build still accepts more programs than the
-proof covers. The next step is to handle a callback passed as an
-argument, retaining its target across the new frame. We still need a
+on every recorded read. The [parameter experiment](../temporal-opcode-research-journal.md#2026-12-19--pass-a-checked-callback-to-a-private-helper)
+extends this to a private helper with one callback parameter. Two
+successive calls use the same slot for different functions. A checked
+copy preserves the selected function and the other live values.
+
+The build still accepts more programs than the proof covers. Next,
+handle a helper taking both a callback and its data argument. Preserve
+left-to-right argument evaluation before writing the parameter slots
+and retire the parameters in reverse order. We still need a
 checked correspondence for every admitted program and build enforcement
 of that result. The proof assumes faithful extraction and says nothing
 about generated machine code, general heap ownership or concurrent jobs.

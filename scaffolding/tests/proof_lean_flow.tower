@@ -79,7 +79,7 @@ fn lean_flow_rules(): void {
     puts("    exact of_decide_eq_true h.1");
     puts("-- Foundation saves a function index plus one, never a stack address.");
     puts("abbrev functionTag : Nat := 15");
-    puts("def codeTarget (s : Slot) (i v : Nat) :=");
+    puts("abbrev codeTarget (s : Slot) (i v : Nat) :=");
     puts("  s.scalar = functionTag ∧ s.pointers = 0 ∧ i ≠ 0 ∧ v = i+1");
     puts("def encodable (s : Slot) : Bool :=");
     puts("  match s.target with");
@@ -1523,6 +1523,8 @@ fn lean_flow_rules(): void {
     puts("  | none => matchesScalar s r");
     puts("  | some (i,a) => match r with");
     puts("    | .literal k x => decide (s.scalar = functionTag ∧ k = functionTag ∧ x = a ∧ a = i+1)");
+    puts("    | .readSlot t => decide (t.target = some (i,a) ∧ t.width = s.width ∧");
+    puts("        codeTarget t i a ∧ codeTarget s i a)");
     puts("    | _ => false");
     puts("def localSource (s : Slot) (r : Flow) :=");
     puts("  match addressSource r with");
@@ -1532,11 +1534,12 @@ fn lean_flow_rules(): void {
     puts("-- callee. Check the bytes before entering the selected body.");
     puts("set_option backward.match.sparseCases false in");
     puts("def codeAgrees (q : Memory) : Flow → Bool");
-    puts("  | .seq (.readSlot s) _ => agrees q.bytes s");
+    puts("  | .readSlot s | .seq (.readSlot s) _ => agrees q.bytes s");
     puts("  | _ => true");
     puts("theorem codeAgrees_ok {q : Memory} {r} (ok : checkFlow r q.live = true)");
     puts("    (safe : TypedMemory q) : codeAgrees q r = true := by");
     puts("  cases r with");
+    puts("  | readSlot s => exact agrees_ok (safe.1.2.2 s (found s q.live ok))");
     puts("  | seq f arg =>");
     puts("    cases f with");
     puts("    | readSlot s =>");
@@ -1586,6 +1589,11 @@ fn lean_flow_rules(): void {
     puts("        have hit : x = a := (of_decide_eq_true (show");
     puts("          decide (s.scalar = functionTag ∧ k = functionTag ∧ x = a ∧ a = i+1) = true from source)).2.2.1");
     puts("        exact ⟨x,rfl,hit.symm⟩");
+    puts("      | readSlot t =>");
+    puts("        have hit := of_decide_eq_true (show decide (t.target = some (i,a) ∧ t.width = s.width ∧");
+    puts("          codeTarget t i a ∧ codeTarget s i a) = true from source)");
+    puts("        have stored := safe.1.2.2 t (found t q.live ok) i a hit.1");
+    puts("        exact ⟨decode q.bytes t,rfl,stored.symm⟩");
     puts("      | _ => contradiction");
     puts("theorem initDecodes {s x} (m : Bytes) (ok : inputOK (.init s) x = true) :");
     puts("    decode (store m s (initialValue s x)) s = x := by");
@@ -2968,7 +2976,7 @@ struct ProjectedAccess {
     address: u64;
     size: usize;
 }
-enum WriteFixture: u8 { None, Counter, Control, RangeError, Entry }
+enum WriteFixture: u8 { None, Counter, Control, RangeError, Entry, Callback }
 struct AccessAudit {
     derive_writes: bool;
     events: vector(TraceEvent);
@@ -3005,7 +3013,15 @@ struct Observation {
     event: TraceEvent;
     binding: void*;
 }
+// The same parameter slot can hold different code words on successive
+// calls. Keep the binding and its target together for one activation.
+struct CallbackArgument {
+    parameter: void*;
+    target: FoundationNode*;
+}
+
 struct TraceCursor {
+    callback: CallbackArgument;
     events: vector(TraceEvent)*;
     observations: vector(Observation)*;
     failed: bool;
@@ -3116,10 +3132,23 @@ fn trace_binary(c: TraceCursor*, n: FoundationNode*): bool {
     return true;
 }
 
-// A single immutable local initialized directly from a checked function.
-// A parameter, computed reference or copy needs separate evidence.
-fn fixed_reference(binding: void*): FoundationNode* {
+// Foundation lifts a callback read into a temporary before invoking it.
+fn callback_parameter(binding: void*): void* {
     if binding == null { return null; }
+    var slot = sem_get(binding);
+    if slot.type.scalar != SFunction { return null; }
+    if slot.kind == KParameter { return binding; }
+    if slot.kind != KDeclare || slot.value == null { return null; }
+    var value = sem_get(slot.value);
+    if value.kind != KOperand || value.constant || value.binding == null
+        || sem_get(value.binding).kind != KParameter { return null; }
+    return value.binding;
+}
+
+fn callback_target(binding: void*, active: CallbackArgument): FoundationNode* {
+    if binding == null { return null; }
+    var param = callback_parameter(binding);
+    if param != null { return active.parameter == param ? active.target : null; }
     var slot = sem_get(binding);
     if slot.kind != KDeclare || slot.type.scalar != SFunction || slot.value == null { return null; }
     var ref = sem_get(slot.value);
@@ -3129,15 +3158,24 @@ fn fixed_reference(binding: void*): FoundationNode* {
     return target;
 }
 
-fn projected_callee(call: FoundationNode*): FoundationNode* {
+fn projected_callee(call: FoundationNode*, active: CallbackArgument): FoundationNode* {
     if call.value == null { return call.binding == null ? null : sem_get(call.binding); }
     var operand = sem_get(call.value);
     if call.binding != null || operand.kind != KOperand || operand.constant { return null; }
-    return fixed_reference(operand.binding);
+    return callback_target(operand.binding, active);
+}
+
+fn callback_argument(call: FoundationNode*, callee: FoundationNode*, active: CallbackArgument): CallbackArgument {
+    if call == null || call.items.length != 1 || callee.parameters.length != 1 { return default; }
+    var param = callee.parameters.data[0];
+    if sem_get(param).type.scalar != SFunction { return default; }
+    var arg = sem_get(call.items.data[0]);
+    if arg.kind != KOperand || arg.constant { return default; }
+    return {parameter:param, target:callback_target(arg.binding, active)};
 }
 
 fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
-    var callee = projected_callee(call);
+    var callee = projected_callee(call, c.callback);
     if callee == null { return false; }
     if call.value != null && (!trace_node(c, call.value) || c.value != convert(u64, callee.index) + 1) { return false; }
     var args: vector(u64) = default;
@@ -3147,7 +3185,11 @@ fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
         if !trace_node(c, arg) || !args.push(c.value) { return false; }
     }
     var caller = c.frame;
-    defer { c.stack = c.frame; c.frame = caller; }
+    var previous = c.callback;
+    var next = callback_argument(call, callee, previous);
+    if next.parameter != null && (next.target == null || args.data[0] != convert(u64, next.target.index) + 1) { return false; }
+    defer { c.stack = c.frame; c.frame = caller; c.callback = previous; }
+    c.callback = next;
     c.frame = c.stack;
     var size = meaning_align(callee.frame_size);
     if size > MeaningStack - c.stack { return false; }
@@ -3285,6 +3327,7 @@ fn trace_check(events: vector(TraceEvent)*, root: void*, expect_range: bool, log
     defer c.cells.dispose();
     var complete = trace_node(&c, root);
     if c.failed || c.index != events.length || c.cells.length != 0 || c.frame != MeaningBase
+        || c.callback.parameter != null || c.callback.target != null
         || c.stack != MeaningBase + meaning_align(sem_get(root).frame_size) { return false; }
     if expect_range { return !complete && c.range_error; }
     return complete && !c.range_error && (c.control == MeaningControl.Next || c.control == MeaningControl.Return);
@@ -3653,6 +3696,32 @@ fn lean_observation(item: Observation*, bindings: vector(void*)*): bool {
     return true;
 }
 
+// Replace a later parameter value with an earlier, well-typed code word.
+// Reject the changed parameter write even when the following read agrees.
+fn reject_stale_callback(events: vector(TraceEvent)*, root: void*): bool {
+    var first: TraceEvent = default;
+    for (var i = 0 .. events.length) {
+        var event = &events.data[i];
+        if event.action != TraceAction.Write || sem_get(event.node).kind != KParameter
+            || sem_get(event.node).type.scalar != SFunction { continue; }
+        if first.node == null { first = *event; continue; }
+        if event.node != first.node || event.address != first.address || event.value == first.value { continue; }
+        for (var j = i + 1 .. events.length) {
+            var read = &events.data[j];
+            if read.address != event.address { continue; }
+            if read.action != TraceAction.Read || read.value != event.value { break; }
+            var value = event.value;
+            event.value = first.value;
+            read.value = first.value;
+            var accepted = trace_matches(events, root, false);
+            event.value = value;
+            read.value = value;
+            return !accepted;
+        }
+    }
+    return false;
+}
+
 fn replay_entry(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*, bindings: vector(void*)*): bool {
     var events = &audit.events;
     var log: vector(Observation) = default;
@@ -3737,18 +3806,32 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
             }
             if !audit.values.push(group * total) { return false; }
         }
-    } else if fixture == WriteFixture.Entry { audit.derive_writes = true; }
+    } else if fixture == WriteFixture.Entry || fixture == WriteFixture.Callback { audit.derive_writes = true; }
     else if fixture != WriteFixture.RangeError { return false; }
     var m: Meaning = {context:bits(void*, audit), after_condition:observe_branch,
         after_conversion_trap:observe_conversion_trap, after_print:observe_print,
         after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
-    if fixture == WriteFixture.RangeError || fixture == WriteFixture.Entry {
+    if fixture == WriteFixture.RangeError || audit.derive_writes {
         if !replay_entry(audit, &m, program.root, name, bindings)
             || (fixture == WriteFixture.RangeError && !audit_range_error(audit, &m, program.root)) {
             puts("Foundation entry did not match the checked trace or exceeded its execution budget");
             return false;
+        }
+        if fixture == WriteFixture.Callback {
+            var scores = "42\n42\n22\n";
+            if m.outcome != MeaningOutcome.Returned || m.output.length != 9 {
+                puts("Expected three completed callback rounds");
+                return false;
+            }
+            for (var i = 0 .. m.output.length) {
+                if m.output.data[i] != scores[i] { puts("Expected callback scores 42, 42 and 22"); return false; }
+            }
+            if !reject_stale_callback(&audit.events, program.root) {
+                puts("Expected reuse of the callback parameter and rejection of its previous value");
+                return false;
+            }
         }
         return true;
     }
@@ -3784,7 +3867,7 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
 
 // Absolute addresses follow foundation_meaning and meaning_call.
 // Keep the unrounded extent for the stronger within-frame check.
-struct FlowFrame { base: usize; size: usize; }
+struct FlowFrame { base: usize; size: usize; callback: CallbackArgument; }
 struct FlowExport {
     progress: bool;
     audit: AccessAudit;
@@ -3844,10 +3927,14 @@ fn lean_memory_case(width: usize, value: u64, fixture: bool): bool {
 
 // Encode the initializer's binding identity independently of the
 // dereference operand. A saved pointer may only name an earlier slot.
-fn lean_target(ids: vector(void*)*, binding: void*, frame_base: usize, global_base: usize): bool {
+fn lean_target(ids: vector(void*)*, binding: void*, frame: FlowFrame, global_base: usize): bool {
+    var frame_base = frame.base;
     var slot = sem_get(binding);
     if slot.type.scalar == SFunction {
-        var f = fixed_reference(binding);
+        // A declaration visit has no particular caller. Lean fills in the
+        // target from the argument when reconstructing each absolute frame.
+        if frame_base == 0 && callback_parameter(binding) != null { lean_text(", none"); return true; }
+        var f = callback_target(binding, frame.callback);
         if f == null { return false; }
         lean_text(", some ("); lean_index(f.index); lean_text(", "); lean_index(f.index + 1); lean_text(")");
         return true;
@@ -3882,7 +3969,7 @@ fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
     var frame = out.frame;
     if sem_get(binding).global { frame = out.root; }
     lean_region(frame, binding, t);
-    if !lean_target(out.bindings, binding, frame.base, out.root.base) { return false; }
+    if !lean_target(out.bindings, binding, frame, out.root.base) { return false; }
     lean_text("⟩");
     return true;
 }
@@ -3926,7 +4013,7 @@ fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
 }
 
 fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
-    var callee = projected_callee(call);
+    var callee = projected_callee(call, out.frame.callback);
     if callee == null || callee.body == null || callee.parameters.length != call.items.length { return false; }
     // A nullary body has no parameter binding to delimit the call.
     // Preserve the boundary even when the body is just a return.
@@ -3943,17 +4030,18 @@ fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
         if call.value != null { lean_text(")"); }
         lean_text(" ");
     }
-    if !flow_function(out, callee) { return false; }
+    if !flow_function(out, callee, call) { return false; }
     if call.items.length == 0 { lean_text(")"); }
     foreach (var arg in &call.items) { lean_text(")"); }
     return true;
 }
 
-fn flow_function(out: FlowExport*, callee: FoundationNode*): bool {
+fn flow_function(out: FlowExport*, callee: FoundationNode*, call: FoundationNode*): bool {
     var caller = out.frame;
     defer out.frame = caller;
     out.frame.base = caller.base + meaning_align(caller.size);
     out.frame.size = callee.frame_size;
+    out.frame.callback = callback_argument(call, callee, caller.callback);
     if out.frame.base > MeaningStack || meaning_align(out.frame.size) > MeaningStack - out.frame.base { return false; }
     foreach (var param in &callee.parameters) {
         lean_text("(.bind ");
@@ -4133,7 +4221,7 @@ fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, 
     var out: FlowExport = {progress:progress, bindings:ids, remaining:10000, observe:fixture != WriteFixture.None, ..default};
     defer out.audit.reads.dispose();
     defer out.audit.writes.dispose();
-    out.root = {base:MeaningBase, size:sem_get(program.root).frame_size};
+    out.root = {base:MeaningBase, size:sem_get(program.root).frame_size, ..default};
     if meaning_align(out.root.size) > MeaningStack - MeaningBase { return false; }
     out.frame = out.root;
     if progress {
@@ -4151,7 +4239,7 @@ fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, 
             if roots != 0 { lean_text(", "); }
             lean_public_key(index, f);
         } else { lean_text("(.branch "); }
-        if !flow_function(&out, f) { puts("Incomplete Stronghold export"); return false; }
+        if !flow_function(&out, f, null) { puts("Incomplete Stronghold export"); return false; }
         lean_text(progress ? "⟩" : " ");
         roots++;
     }
