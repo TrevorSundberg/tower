@@ -240794,3 +240794,311 @@ time for all 17 ECS groups. The controls cover delays of 0, 30, 100,
 194 and 195 frames plus two overlapping batches that revise 40 frames
 twice. Only the oracles start a fresh match. The correction path edits
 inputs and projects the recorded opcode histories.
+
+## 2026-12-19 — Replay recursive calls and restore the waiting caller
+
+### Check and scope
+
+The previous experiment proved a single call step. The new question
+was whether a call could enter the same definition repeatedly, then
+restore each waiting caller in order, while keeping one replayable
+memory history from entry to exit.
+
+[Recursive sum](../scaffolding/examples/proofs/stronghold_recursive.tower)
+uses `return n + sum(n - 1)`. The outer call needs its own value of
+`n` after the inner call returns. All activations share a definition.
+Addresses depend on the padded stack position of each invocation.
+The new [proof generator](../scaffolding/tests/proof_lean_recursive.tower)
+executes the body obtained from the program image on every call.
+A suspended caller holds its frame, previously live locals, pending
+result slot and remaining statements. The pending result occupies no
+live slot until the call returns.
+
+`drive` checks the root frame size, agreement of the walk and image,
+declaration replay and target tags. The current fragment supports
+scalar declarations, direct unary scalar calls into declarations,
+a conditional with a single return in the true branch and an empty
+false branch, scalar returns and output. Entry and callees use
+blocks. Unsupported instructions, a failed premise or exhausted
+statement fuel give no run. Only the execution guard in `checkedStart`
+can produce the stack exit. It checks the call depth and byte
+capacity after reading the argument. In that case `abortCall` retires
+all storage and preserves the output produced so far.
+
+### What the kernels checked
+
+* `Tracks` replays from the initial memory. `SameStore` identifies
+  the live list, stored bytes and remaining supplied values, and
+  compares initialization marks at every byte. Preparing a parameter
+  clears marks first. The final write makes its marks coincide with
+  replay of one parameter event. The comparison is pointwise and
+  needs no function extensionality.
+* `CallerChain` records the checked activation step, the caller's
+  frame history, the fresh result declaration and the callee's
+  matching result type. `Holds` ties the exact live list to the
+  current locals followed by every suspended caller's locals.
+  `restoreCaller` unwinds the callee, records the retirements and
+  initializes the saved destination with the typed return value
+  before resuming the saved statements.
+* `Reentrant.stepSafe` preserves the invariant for a successful
+  transition or establishes a closed final state. `stepsSafe`
+  iterates this by induction. `driveSafe` quantifies over input
+  images, event lists, widths, fuel and both exits. Whenever
+  `drive` produces an exit, its final memory is typed with no live
+  slots and its actual history replays from empty. `CheckedHistory`
+  requires typed and resolved memory at each replay step, legality
+  of each event and a replay transition to the next memory.
+* For the closed example, `program_slots` additionally proves a
+  normal exit, one i32 output of 45, and 323 events for each of
+  the two compiler projections. The kernel reduces `Matches` with
+  128 statement steps. This bound is specific to the example.
+  Tower's 128 active frames including the root and 4 MiB stack
+  are separate limits.
+
+This is conditional preservation and replay for the evaluator plus
+completion of a particular closed program. It does not prove general
+progress. No change to `--profile stronghold`, the admitted language,
+grammar or runtime. The optional fixture requires no public functions
+both at export and in its theorem. Its single invocation cannot
+certify exports. Plain `--progress` and `--replay-entry` still reject
+the recursive example with unsupported or incomplete control flow.
+The build accepts more than this proof covers. Extraction of the final
+typed Foundation, target layout and event list remains trusted.
+The result does not verify code generation, heap ownership or
+concurrency.
+
+### Reproduction and negative controls
+
+Evidence is under /tmp/stronghold-arguments/reentrant. From the
+repository root with the pinned Lean 4.37.0 binaries on PATH, run
+
+```sh
+build="$HOME/.cache/tower/stronghold-step8/clean"
+out=/tmp/stronghold-arguments/reentrant
+ninja -C "$build" tower-proof-check tower-check-lean
+"$build/tower-proof-check" --mutations "$PWD/scaffolding" --replay-entry \
+  "$PWD/scaffolding/examples/proofs/stronghold_recursive.tower" recursive-sum > "$out/Recursive.lean"
+cd "$out"
+lean -o Recursive.olean Recursive.lean
+LEAN_PATH=. leanexport Recursive -- program_slots > Recursive.ndjson
+IN=Recursive.ndjson TOWER_LEAN_JOBS=1 "$build/tower-check-lean"
+IN=Recursive.ndjson TOWER_LEAN_JOBS=4 "$build/tower-check-lean"
+```
+
+Use a module name with leanexport, without a file suffix. Lean
+reported zero axioms. Tower checked 1,420 declarations with each
+worker count. Recursive.lean has 9,204 lines and 439,875 bytes,
+SHA-256 47fb8bfa0dc093b0526b83c9d7716cc4201fb524ece1dbdaeeb7fd4757e35d54.
+Recursive.ndjson has 182,720 lines and 9,342,039 bytes, SHA-256
+922a64f4352d52c2e1caa96a0bbe85e173c691fa38c8aa17b412b25b9717920d.
+The normal recipe checks generation and Tower mutations. Only the
+Lean-enabled configuration runs these two kernels.
+
+The example uses the same program walk, layout and operand mutation
+checks as the other exports. Adding an unused exported identity
+function and selecting the separate stronghold_exports example both
+failed the closed-entry check. Each kernel run in Tower at one and
+four workers rejected the following individual edits to the original
+records.
+
+| Change | Rejection line |
+| --- | --- |
+| Change argument 9 to 8 on line 42058 (22965 to 12538) | 182670 |
+| Replace 64-bit layout on line 42351 (33953 to 33862) | 182693 |
+| Substitute the type for the program proof (167511 to 167496) | 182720 |
+| Substitute the type for each of 13 intermediate proofs individually | Each altered declaration |
+
+See Recursive.reject, Recursive.claims and Combined.reject. All 32
+checks failed at the required lines. A prior proof using a generated
+match splitter brought in extra axioms. The final proof eliminates
+the instruction cases explicitly and avoids relying on generated
+match names that change when the sections are combined.
+
+### Stack boundary and backend observations
+
+The first 32 runs in comparison.log cover x86_64-unknown-linux-gnu
+and wasm32-unknown-unknown, jobs 1 and 4, ordinary Tower and
+Stronghold, `--interpret` and `--interpret-fast`. Inputs 9 and 126
+printed 45 and 8001 respectively. The first disagreement on 127
+led to a separate 32-run matrix in depth.log including
+`--no-optimize`.
+
+At 127 the direct interpreter and Stronghold Fast stopped at the
+stack limit before printing on both targets. Unoptimized ordinary
+Fast did too. Optimized ordinary Fast printed 8128. The ordinary
+Fast path uses LLVM normalization, while Stronghold Fast keeps the
+admitted graph. Both default optimized IR files have only a print
+of the constant in tower_main and no recursive call. Both
+unoptimized IR files retain calls to sum. No backend was changed
+to make these runs agree.
+
+As a separate evaluation test, the isolated projections from
+../calls/Depth126.projection and Depth127.projection were run with
+the final evaluator at 2,000 statement steps. Both target widths
+returned 8001 with 4,301 events at 126. Both reported a stack exit
+with no output and 3,303 events at 127. All four histories replayed
+with empty final live lists. See Boundary126.log and Boundary127.log.
+These are evaluations. Only the two sum(9) runs above have kernel
+proofs of their particular result and event count.
+
+### Qualification of the preceding call entry proof
+
+Base d4255ad60d6a352e1850cbc3eaef92219589c43d, tested tree
+cac0c168cd20c6dc977a8afab2b29944a0493e29. The git commit hook
+ran bash internal.sh with the checked-in Linux x64 bootstrap,
+LLVM 19, WASI SDK 34, Node 22.23.5, 14 jobs and six browser
+workers. The first run from 14:21:50 UTC timed out at the 900 s
+limit. It produced no passing receipt. Core took 706 s, x86 462 s,
+WASI 306 s, packages 558 s, Node 488 s, Playwright 700 s with
+227 passed and one skipped. Bootstrap, language, linker handoffs
+and Wasm differential checks were unfinished. See
+/tmp/calls-qualify.log and /tmp/calls-checkpoints.log. The slowest
+browser workflows were a graphics project switch (55.1 s) and
+applying coalesced stdin after a refused import (53.8 s). These
+exercise different behavior. Retained both. Reused verified
+build inputs to avoid redundant compilation without removing tests.
+
+After fetching and checking the same base and tree, the hook reran
+the complete recipe in 806,173 ms. Overlapping stages included core
+320 s, language 288 s, bootstrap 437 s, packages 7 s, x86 36 s,
+Wasm 297 s, WASI 42 s, deployment verification 103 s, Node 501 s
+(555 passed, two skipped) and browser 697 s (227 passed, one
+skipped). All four Stronghold browser workflows passed, exercising
+eight examples on desktop and mobile. See /tmp/calls-warm.log.
+The local site archive matched the receipt with SHA-256
+719c3628e926a5ae563a2b8fe7691e89b967cdb27e2ce047064ec0fc7f0f33fa.
+Compared the callback and partial output examples in examples.json
+to their sources. Verified the parent, committed tree, hook result
+and fetched main again. Pushed d8bac5350bc0f4dcd64a0c0a18944174ad8c1634
+normally at 14:50:49 UTC.
+
+Tower Jenkins #795 succeeded for that revision in 1,095,926 ms.
+Pipeline queue wait 2 ms, executor wait under 30 s (running by
+14:52:00 UTC after the request at 14:51:31.211). Driver 86.21 s,
+core 355 s, language 196 s, Node 636 s (555 passed, two skipped),
+bootstrap 554 s, x86 583 s, Wasm 177 s, packages 767 s and
+Playwright 855 s (227 passed, one skipped, all four Stronghold
+groups passed). Jenkins listed site.tar.gz and site.sha256.
+The two artifact requests through the gateway returned HTTP 404.
+All ten public receipt checks from 15:10:03 to 15:12:19 UTC named
+d9eec2ad2. Publication of this revision remains unverified.
+See /tmp/calls795.* for build, queue and receipt evidence.
+
+### Combined proof suite and next check
+
+With TOWER_LEAN_KERNEL enabled, Lean 4.37.0, the pinned offline
+Arena and no optional Mathlib input, rebuilt tower-proof-check and
+tower-check-lean and ran `ctest --test-dir "$build" -j3 -R '^tower-proof-' --output-on-failure`.
+All 28 tests passed in 676.07 s including the recursive export in
+35.76 s. See complete.build, complete.log and complete.time.
+The CTest export had identical Lean source and checker reports.
+Its 9,345,927-byte NDJSON has SHA-256
+5e6ab86d4741d8d49550ebc90299540e54f3ecb2364ff29d721daf1e2329148e.
+Replacing the 216 occurrences of the module name
+export_stronghold_recursive with Recursive produced byte equality
+with the standalone records. Both original exports passed unmodified.
+
+Next prove progress from the validated instruction and saved
+continuation at each reachable state. A proof that assumes a
+successful transition cannot exclude getting stuck on a later
+instruction. Preserve rejection of unsupported operations, distinguish
+checked stack failure from lack of evaluator fuel, and connect the
+result to every admitted root before claiming profile-wide safety.
+
+### Local qualification and concurrent update
+
+After removing a trailing blank line, rebuilt tower-proof-check
+and compared its generated Lean source with the tested file.
+Identical. The first local hook on 314fd6d2e713cd3527c3d39a9f3393b347481714
+against d8bac5350bc0f4dcd64a0c0a18944174ad8c1634 started at 15:21:12 UTC.
+It hit 900 s (exit 124) with no commit or passing receipt. See
+/tmp/recursive-qualify.log and /tmp/recursive-checkpoints.log.
+Core 707 s, x86 464 s, WASI 314 s, packages 560 s, Node 490 s,
+deployment verification 85 s. Browser reached 226 passes with four
+Stronghold groups. Browser, bootstrap, language, linker handoffs and
+Wasm differential tests had yet to finish. The slowest browser tests
+were graphics project switching (57.5 s) and recovery of coalesced
+stdin after a refused import (53.6 s). Both behaviors are distinct.
+Kept both. Reused verified build inputs to cut repeated compilation.
+
+A fresh fetch confirmed the same staged tree and base. The tracked
+hook reran the full recipe in 800,379 ms. Core 311 s, packages 8 s,
+x86 37 s, Wasm 294 s, WASI 39 s, language 293 s, hosted ELF 26 s,
+linker handoffs 89 s, deployment verification 105 s, bootstrap 437 s,
+Node 496 s (555 passed and two skipped), browser 691 s (227 passed,
+one skipped, all four Stronghold groups passed). See
+/tmp/recursive-warm.log. The hook declined the commit at 15:49:44 UTC.
+Main had advanced to 8bb4d16ec902b2b9121a7e757b37c22e08ee4c42.
+Verified the previous journal prefix, preserved both appends in
+order and fast-forwarded to include the Intgine visit buffer change.
+That result cannot qualify a commit on this new base.
+
+### One-step progress for recursive code
+
+The [instruction check](../scaffolding/tests/proof_lean_progress.tower)
+was developed separately during qualification, then included in the
+new candidate. The earlier stepSafe theorem assumes that the step
+succeeded. Here the hypothesis is a check of the next instruction
+using the activation, live slot descriptions and saved callers.
+No memory values, partial evaluation of the statement or trace
+are inputs to this check.
+
+`ReadyHead` has six cases. End of entry requires the root and no
+caller. A direct call requires a fresh destination of the correct
+width and type, a prepared site and a block body. Initialization
+requires a compatible operand. A conditional requires a Boolean.
+A return must match the waiting caller's result type. Output
+requires a typed scalar. `headProgress` derives an actual transition
+using scalar evaluation, initialization, unwind, call entry and
+checked failure lemmas. `headReady` proves the executable check implies
+these premises. `checkedStepExists` combines this with preservation.
+For every active state with a valid root frame passing `inspectHead`,
+there is a step preserving the invariant or reaching a closed state.
+`startSum` instantiates this at the two actual entry calls.
+
+Each target width has 15 controls. These include the wrong return
+type, missing caller, uninitialized result read, wrong parameter,
+wrong call result, unknown target, declaration in another frame,
+non-Boolean condition and unsupported finish. A Boolean guard at
+the root with a later return passes the guard check alone. That
+return fails without a pending caller. This is an explicit limit
+of the theorem. Full progress needs validity of the whole remaining
+body and all saved continuations, preserved across every transition.
+A one-step check alone may never authorize a program.
+
+For the isolated audits under /tmp/stronghold-arguments/progress,
+the one-step judgment, executable check and controls gave 1,384,
+1,399 and 1,428 declarations respectively. Both worker counts
+rejected 40 substitutions in total. The first version of entryHead
+used an automatically generated matcher that introduced propext
+and Classical.choice. Kept sparseCases disabled in the shared section
+and repeated the audit. The final proof uses no axioms.
+
+### Combined recursive entry and instruction audit
+
+The earlier standalone sizes refer to the initial completion theorem.
+The final exporter includes the additional first-step and control
+proofs in program_slots. Rebuild with the same command as above,
+or use the registered CTest tower-proof-lean-export-stronghold_recursive
+in the same configured build directory. See /tmp/stronghold-arguments/combined.
+The combined CTest passed in 38.31 s. The 9,627-line Lean file
+(456,656 bytes) has SHA-256
+3f46f4e946e9c284fd5bef31b2cf5565e019ffb31a475675596ef8462b3da37a.
+The 206,742-line CTest NDJSON (10,593,594 bytes) has SHA-256
+699fe67328d5fa79b65f966b19b8745c0126e083d150088d7c36768da506ef56.
+Both worker counts checked 1,480 declarations.
+
+Repeated substitutions against this export. Runner.claims identifies
+each of 32 declarations by name, identifier and line. Substituting
+its type for the proof in each individual record was rejected on
+that line for both worker counts (64 rejections in Combined.reject).
+The altered literal and width from the table above now fail on
+the auxiliary reduction proofs at lines 183347 and 183370. Replacing
+value 190327 with type 190302 in program_slots fails on line 206742.
+Both worker counts rejected all three (Programs.reject). The original
+bytes still matched both checksums after all 70 rejections.
+
+The next proof must relate these checks to the remaining instructions
+of each reachable activation. In particular, checking one transition
+cannot justify a future arm or suspended continuation. Keep the stack
+failure semantics and the limits on the supported program explicit.

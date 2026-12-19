@@ -2376,11 +2376,26 @@ argument reads and retirements is legal and extends a replayed prefix
 to a typed memory with no live slots. This models the cleanup of a
 terminal failure separately from the pre-cleanup state.
 
-The build still accepts more programs than the proof covers. The
-recursive sum in the journal prints 45 on both targets. The next
-check is to execute a reusable body, connect each nested invocation
-to the next, and derive the full history on return or stack failure.
-We still need checked correspondence for every admitted program and
-build enforcement of the result. The proof assumes faithful extraction.
-Generated machine code, general heap ownership and concurrent jobs
-remain outside its scope.
+The [recursive entry proof](../temporal-opcode-research-journal.md#2026-12-19--replay-recursive-calls-and-restore-the-waiting-caller)
+follows a reusable body through entry, nested calls and return.
+`Reentrant.stepSafe` preserves the live slots of suspended callers
+and a replay of the history on each successful step.
+`Reentrant.driveSafe` proves that every completed run of this evaluator,
+including a checked stack failure, ends with typed memory, a legal
+history and no live slots. The [sum example](../../scaffolding/examples/proofs/stronghold_recursive.tower)
+also proves completion, output 45 and 323 events on both target widths.
+
+The [one-step progress proof](../temporal-opcode-research-journal.md#one-step-progress-for-recursive-code)
+uses the current instruction, frame and slot types. It does not
+read the runtime values. `Reentrant.checkedStepExists` guarantees
+a transition with a preserved invariant or a closed exit whenever
+that check succeeds on a valid state. It proves the first transition
+of both sum projections independently of the completed runs.
+
+The next check is to establish instruction readiness at every
+reachable state, including both arms of a conditional and the
+continuation of each suspended caller. The build still accepts more
+programs than the proof covers. We still need checked correspondence
+for every admitted program and build enforcement of the result.
+The proof assumes faithful extraction. Generated machine code,
+general heap ownership and concurrent jobs remain outside its scope.

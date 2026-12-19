@@ -707,8 +707,32 @@ and the retirements gives a history that replays to that final memory.
 For example, two calls can both name parameter 0. Trying to retire
 the outer one first fails because its address differs.
 
-The step can enter the same function again. The proof exporter still
-declines whole programs that require recursive expansion.
+### Follow a recursive call
+
+[Recursive sum](stronghold_recursive.tower) adds the numbers from 1
+through 9. Each call saves its own value of `n` while it waits for
+the next call to return. Try running this from the repository root.
+
+```sh
+towerc --profile stronghold --interpret scaffolding/examples/proofs/stronghold_recursive.tower
+```
+
+The program prints `45`. In a build configured for Lean replay, run
+`ctest -R '^tower-proof-lean-export-stronghold_recursive$' --output-on-failure`
+from the build directory. The test follows the same function body
+each time, retires the returning call's storage and checks that the
+answer goes into the waiting caller's slot. It proves the result and
+checks all 323 events for each target width. A separate check proves
+that the entry call can take its first step using the types and
+layout alone. For example, a return of an integer to a caller
+expecting a Boolean fails the instruction check.
+
+This test uses a closed entry with no exported functions. It requires
+that exact result and event count within 128 statement steps. Changing
+9 to 8 is a valid program but no longer proves this example. Running out
+of proof steps fails the test. Only the execution stack check can
+report a stack failure. The general proof exporter still declines
+recursive expansion.
 
 ### Save and call a function
 

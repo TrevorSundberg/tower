@@ -71,6 +71,8 @@ if(NOT TOWER_LEAN_EXECUTABLE)
   # export in the normal recipe. Only the Lean configuration checks the theorem.
   add_test(NAME tower-proof-callback-export COMMAND tower-proof-check --mutations
     "${proof_root}" --replay-entry "${proof_root}/examples/stronghold_callback.tower" callback)
+  add_test(NAME tower-proof-recursive-export COMMAND tower-proof-check --mutations
+    "${proof_root}" --replay-entry "${proof_examples}/stronghold_recursive.tower" recursive-sum)
 endif()
 option(TOWER_LEAN_KERNEL "Build the independent Lean export reader and checker on Linux x64" OFF)
 set(TOWER_LEAN_ARENA "" CACHE FILEPATH "Pinned lean-arena-tests.tar.gz for offline replay")
@@ -124,7 +126,7 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated)
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated proofs/stronghold_recursive)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
