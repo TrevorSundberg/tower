@@ -25,3 +25,21 @@ fn round_score(bonus: function(i32, i32)): i32 {
 
 print(round_score(double_points)); // 42
 print(round_score(extra_point));   // 22
+
+// Now the caller also chooses how many points to start with.
+fn points_left(earned: i32, spent: i32): i32 {
+    return earned - spent;
+}
+
+fn apply_bonus(bonus: function(i32, i32), points: i32): i32 {
+    return bonus(points);
+}
+
+export fn play(earned: i32, spent: i32): i32 {
+    var remaining = points_left(earned, spent);
+    var doubled = apply_bonus(double_points, remaining);
+    print(doubled);
+    return apply_bonus(extra_point, doubled);
+}
+
+print(play(32, 11)); // 43

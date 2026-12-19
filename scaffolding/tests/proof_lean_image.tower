@@ -236,30 +236,46 @@ fn lean_image_rules(): void {
     puts("");
     puts("theorem transferSafe {r} (safe : DispatchSafe r) : TransferSafe r := by");
     puts("  intro q src dst typed checked tag ready");
-    puts("  obtain ⟨after,start⟩ := localStarts ready rfl typed");
+    puts("  obtain ⟨after,start,valid,live,eval,preserved⟩ := localStarts ready rfl typed");
     puts("  have gates := splitBool (fresh dst q.live && checkFlow (.readSlot src) q.live)");
     puts("    (localSource dst (.readSlot src) && (scalarLayout dst || dst.target.isSome)) ready");
-    puts("  have pair := splitBool _ _ gates.1");
-    puts("  have read := pair.2");
-    puts("  have copy := (splitBool _ _ gates.2).1");
-    puts("  obtain ⟨word,eval,_,out⟩ := localProgress pair.1 read copy q rfl typed");
+    puts("  have read := (splitBool _ _ gates.1).2");
     puts("  rw [evalLocal,ite_eq_left (codeAgrees_ok read typed)] at eval");
-    puts("  have value : decode q.bytes src = word := Option.some.inj eval");
-    puts("  cases out with");
-    puts("  | inl bad =>");
-    puts("    have stopped := bad.2");
-    puts("    rw [start] at stopped");
-    puts("    contradiction");
-    puts("  | inr good =>");
-    puts("    obtain ⟨_,m,step,_,valid,live,_,stored,preserved⟩ := good");
-    puts("    rw [start] at step");
-    puts("    cases step");
-    puts("    have exactWord := stored.trans value.symm");
-    puts("    refine ⟨after,start,valid,live,exactWord,preserved,codeExists checked tag,?_⟩");
-    puts("    intro arg result f hit");
-    puts("    have dispatch := safe src arg result f hit q typed (found src _ read)");
-    puts("    rw [exactWord]");
-    puts("    exact ⟨dispatch.2.1,dispatch.2.2.1⟩");
+    puts("  have exactWord : decode after.bytes dst = decode q.bytes src := Option.some.inj eval.symm");
+    puts("  refine ⟨after,start,valid,live,exactWord,preserved,codeExists checked tag,?_⟩");
+    puts("  intro arg result f hit");
+    puts("  have dispatch := safe src arg result f hit q typed (found src _ read)");
+    puts("  rw [exactWord]");
+    puts("  exact ⟨dispatch.2.1,dispatch.2.2.1⟩");
+
+    puts("-- Stop at the callee's first instruction. This exposes the exact argument");
+    puts("-- bytes and history produced by the same scope operations as runFlow.");
+    puts("def PairEntrySafe := ∀ (q : State) (a x : Flow) (p t : Slot), TypedMemory q.mem →");
+    puts("  pairReady a x p t q.mem.live = true →");
+    puts("  ∃ m, TypedMemory m ∧ m.live = t :: p :: q.mem.live ∧");
+    puts("    evalLocal q.mem a = some (decode m.bytes p) ∧");
+    puts("    evalScalar (decode q.mem.bytes) x = some (decode m.bytes t) ∧");
+    puts("    (∀ u ∈ q.mem.live, decode m.bytes u = decode q.mem.bytes u) ∧");
+    puts("    let reads := operandReads (decode q.mem.bytes) x (operandReads (decode q.mem.bytes) a q.history)");
+    puts("    enterPair a x p t Execution.exhausted {q with history := reads} =");
+    puts("      .exhausted ⟨m,q.output,");
+    puts("        .param t (decode m.bytes t) :: .param p (decode m.bytes p) :: reads⟩");
+    puts("theorem pairEntrySafe : PairEntrySafe := by");
+    puts("  intro q a x p t typed ready");
+    puts("  obtain ⟨first,y,eval,second⟩ := pairInputs ready typed");
+    puts("  obtain ⟨mid,start,good,live,source,kept⟩ := localStarts first rfl typed");
+    puts("  obtain ⟨m,step,valid,slots,value,preserved⟩ := localStarts second live good");
+    puts("  have scalar : y = decode m.bytes t := Option.some.inj value");
+    puts("  have same := preserved p (.head _)");
+    puts("  refine ⟨m,valid,slots,source.trans (congrArg some same.symm),eval.trans (congrArg some scalar),?_,?_⟩");
+    puts("  · exact fun u h => (preserved u (.tail _ h)).trans (kept u h)");
+    puts("  · dsimp only");
+    puts("    rw [enterPair,eval]");
+    puts("    dsimp only [enterScope]");
+    puts("    rw [start]");
+    puts("    dsimp only [entered]");
+    puts("    rw [step,same]");
+    puts("    rfl");
     puts("");
     puts("def checkReads (r : Reconstruction) : Flow → Bool");
     puts("  | .readSlot s => checkCode r s");
@@ -433,7 +449,7 @@ fn lean_image_rules(): void {
     puts("");
     puts("def consumed (items : List Instruction) : Instruction → Bool");
     puts("  | .declare i (.reference ..) => invokes items i || items.any fun");
-    puts("    | .declare _ (.call _ _ [.callback j ..]) => i == j");
+    puts("    | .declare _ (.call _ _ (.callback j .. :: _)) => i == j");
     puts("    | _ => false");
     puts("  | _ => true");
     puts("");
@@ -447,7 +463,8 @@ fn lean_image_rules(): void {
     puts("    (arg : Option Slot) : Option Activation := do");
     puts("  match f.callback,arg,f.params with");
     puts("  | none,none,_ => return a");
-    puts("  | some (k,t),some s,[i] =>");
+    puts("  | some (k,t),some s,i :: rest =>");
+    puts("    guard (rest.length ≤ 1)");
     puts("    guard (f.symbol.isEmpty && invokesParameter i k t f.body)");
     puts("    let _ ← resolveCode r s k t");
     puts("    let formal ← getItem r.slots i");
@@ -497,7 +514,7 @@ fn lean_image_rules(): void {
     puts("  let flow ← child a f.body");
     puts("  f.params.foldr (fun i rest => do");
     puts("    let s ← declaredSlot r a i");
-    puts("    guard ((s.scalar == functionTag) == arg.isSome)");
+    puts("    guard ((s.scalar == functionTag) == (arg.isSome && f.params.head? == some i))");
     puts("    return .bind s (← rest)) (some flow)");
 
     puts("def translate (r : Reconstruction) : Nat → Translate");
@@ -533,12 +550,16 @@ fn lean_image_rules(): void {
     puts("      guard (f.result = result ∧ f.params.length = args.length)");
     puts("      match args with");
     puts("      | [] => return .call0 (← reconstructFunction r (translate r fuel) a f)");
-    puts("      | [.callback i k t] =>");
+    puts("      | .callback i k t :: rest =>");
     puts("        let s ← slot i");
     puts("        guard (f.callback = some (k,t))");
     puts("        let body ← reconstructFunction r (translate r fuel) a f (some s)");
-    puts("        return .seq (.readSlot s) body");
+    puts("        match rest with");
+    puts("        | [] => return .seq (.readSlot s) body");
+    puts("        | [x] => return .seq (.readSlot s) (.seq (← go x) body)");
+    puts("        | _ => none");
     puts("      | [arg] => return .seq (← go arg) (← reconstructFunction r (translate r fuel) a f)");
+    puts("      | [x,y] => return .seq (← go x) (.seq (← go y) (← reconstructFunction r (translate r fuel) a f))");
     puts("      | _ => none");
     puts("    | .store val place =>");
     puts("      match place with");
@@ -656,7 +677,7 @@ fn lean_image_rules(): void {
     puts("  rebuild w p es = some (hs,bs,main) ∧ walkMatches p es = true ∧ Scoped [] es ∧");
     puts("  AllPaths (publicFlow bs main) ∧ ModuleSafe (publicTypes hs) (publicFlow bs main) ∧");
     puts("  PublicSafe hs bs main ∧ RunsSafely (publicTypes hs) (publicFlow bs main) ∧");
-    puts("  DispatchSafe ⟨p,w,initSlots es⟩ ∧ TransferSafe ⟨p,w,initSlots es⟩ ∧");
+    puts("  DispatchSafe ⟨p,w,initSlots es⟩ ∧ TransferSafe ⟨p,w,initSlots es⟩ ∧ PairEntrySafe ∧");
     puts("  DispatchRuns ⟨p,w,initSlots es⟩ (publicTypes hs) (publicFlow bs main)");
 
     puts("theorem checkImage_safe {w p es hs bs main}");
@@ -684,7 +705,7 @@ fn lean_image_rules(): void {
     puts("      have runs := runsSafely all m");
     puts("      have safe := dispatchSafe ⟨p,w,initSlots es⟩");
     puts("      exact ⟨rfl,checked.1,slots_safe _ _ checked.2,all,m,publicSafety ready.1 m,runs,safe,");
-    puts("        transferSafe safe,dispatchRuns safe rest.2 runs⟩");
+    puts("        transferSafe safe,pairEntrySafe,dispatchRuns safe rest.2 runs⟩");
     puts("    · contradiction");
 
     puts("theorem confirmImage {w p es hs bs main}");
@@ -800,6 +821,18 @@ fn lean_image_tests(): void {
     puts("example : receive (receiver 0 1 4) none (some callbackSlot) = none := rfl");
     puts("example : receive (receiver 0 3 1) none (some callbackSlot) = none := rfl");
     puts("example : receive {receiver 0 3 4 with symbol := [65]} none (some callbackSlot) = none := rfl");
+    puts("def dataParam : Slot := ⟨4,0,0,4,⟨16,4,4,4,8⟩,none⟩");
+    puts("def savedCode : Slot := {callbackSlot with region := ⟨32,0,4,4,8⟩}");
+    puts("def savedRead := Flow.readSlot savedCode");
+    puts("example : pairReady savedRead (.literal 0 21) parameterCode dataParam [savedCode] = true := by decide");
+    puts("example : pairReady savedRead (.literal 1 21) parameterCode dataParam [savedCode] = false := by decide");
+    puts("example : pairReady savedRead (.literal 0 21) parameterCode dataParam [] = false := by decide");
+    puts("example : pairReady savedRead (.readSlot dataParam) parameterCode dataParam [savedCode] = false := by decide");
+    puts("example : pairReady savedRead (.literal 0 21) parameterCode");
+    puts("    {dataParam with region := parameterCode.region} [savedCode] = false := by decide");
+    puts("example : pairReady (.literal 0 7) (.literal 0 21) firstCell dataParam [] = true := by decide");
+    puts("example : pairReady (.literal 0 7) (.readSlot firstCell) firstCell dataParam [] = false := by decide");
+    puts("example : pairReady (.literal 0 7) (.readSlot dataParam) dataParam relativeWord [] = false := by decide");
 }
 
 // Link visits in frame order. A first call can interleave a whole private
@@ -997,7 +1030,7 @@ fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*): bool {
             var t = &sem_get(f.parameters.data[j]).type;
             if t.pointers != 0 || t.denied_arithmetic != 0 { return false; }
             if t.scalar == SFunction {
-                if f.exported || f.parameters.length != 1 { return false; }
+                if f.exported || j != 0 || f.parameters.length > 2 { return false; }
                 callback = sem_get(f.parameters.data[j]);
             } else if t.record != null { return false; }
             if j != 0 { lean_text(","); }

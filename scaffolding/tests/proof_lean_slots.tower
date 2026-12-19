@@ -154,18 +154,39 @@ fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, 
     return true;
 }
 
+// Calls check their signature before walking saved arguments. Recover
+// the exact parent of an argument, even when source locations coincide.
+fn lean_argument_call(events: work_vector(StrongholdEvent)*, operand: FoundationNode*): FoundationNode* {
+    foreach (var &event in events) {
+        if event.action != StrongholdAction.Initialize { continue; }
+        var decl = sem_get(event.binding);
+        if decl.kind != KDeclare || decl.value == null { continue; }
+        var call = sem_get(decl.value);
+        if call.kind != KCall { continue; }
+        foreach (var input in &call.items) {
+            if sem_get(input) == operand { return call; }
+        }
+    }
+    return null;
+}
+
 // Change one operand in the private typed world, then run the driver's
-// uninstrumented checker. Restore the node before releasing the world.
-fn lean_reject_retyped(program: SemanticProgram*, budget: WorkBudget*, events: work_vector(StrongholdEvent)*): bool {
+// uninstrumented checker. Require the restored program to pass again.
+fn lean_reject_retyped(program: SemanticProgram*, budget: WorkBudget*, events: work_vector(StrongholdEvent)*, argument: bool): bool {
     foreach (var &event in events) {
         if event.action != StrongholdAction.Use { continue; }
         var operand = event.operand;
+        var call = lean_argument_call(events, operand);
+        if argument && call == null { continue; }
         var original = operand.type.scalar;
         operand.type.scalar = original == SI32 ? SU32 : SI32;
         var at: usize = 0;
         var problem = stronghold_check(program, budget, &at);
         operand.type.scalar = original;
-        return problem == "Stronghold found a variable used with a different type. Convert its value explicitly.";
+        if call != null {
+            if at != call.start || problem != "Stronghold found an argument with a different type from its parameter. Convert the value before calling." { return false; }
+        } else if problem != "Stronghold found a variable used with a different type. Convert its value explicitly." { return false; }
+        return stronghold_check(program, budget, &at) == null;
     }
     return false;
 }
@@ -840,7 +861,11 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
-        if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }
+        if mutate && (!lean_reject_retyped(program, budget, &events, false)
+            || fixture == WriteFixture.Callback && !lean_reject_retyped(program, budget, &events, true)) {
+            puts("Expected the changed operand to fail its binding or argument type check.");
+            return false;
+        }
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
     }
     if fixture == WriteFixture.Counter || fixture == WriteFixture.Control {

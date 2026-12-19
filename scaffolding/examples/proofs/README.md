@@ -368,9 +368,10 @@ that pointer to initialize a third local to 42.
 For a direct call in an initializer, the projection keeps the callee's
 return separate from the caller's control flow. A call with no arguments
 wraps just the body in `Flow.call0`. It creates no parameter slot. A call
-with one argument initializes the parameter from the argument in the
-caller's scope. The proof checks both forms with an empty loop context
-in the callee, so a jump cannot target a loop in the caller.
+with one or two arguments evaluates them in the caller's scope before
+initializing the parameters in declaration order. The proof checks each
+form with an empty loop context in the callee, so a jump cannot target
+a loop in the caller.
 The exporter keeps a value return distinct from an ordinary expression.
 The structural check requires a return on both branches or a return
 elsewhere in the sequence that covers fallthrough. A loop alone cannot
@@ -544,7 +545,7 @@ the number of rounds from 4 to 3 to see the score drop from 42 to 32.
 Replace the last line with `announce(choose_value(positive(7), 7));`.
 The three functions together print 7. This edit exercises ordinary
 Tower in the Playground. The progress proof for internal calls currently
-covers direct scalar initializers with zero or one argument. To audit
+covers direct scalar initializers with up to two arguments. To audit
 the original example, use its path with `--replay-entry` above.
 The audit also covers the
 [standalone increment function](../stronghold_units/numbers.tower).
@@ -628,8 +629,11 @@ signature intact and try reading an uninitialized variable inside
 
 The example also passes two different functions to `round_score`. Both
 take and return an `i32`. Doubling 21 gives 42 and adding one gives 22.
-Try changing the second bonus to add two points. Only the last score
-should change.
+The last round uses `play`. It subtracts 11 from 32, passes the 21
+points and the doubling function to `apply_bonus`, then passes the
+result and a different bonus to the same helper. It prints 42 and
+returns 43. Try changing `play(32, 11)` to `play(35, 11)`. The first
+three scores stay the same and the last two become 48 and 49.
 
 ```sh
 build/proofs/tower-proof-check --mutations "$PWD/scaffolding" --replay-entry \
@@ -649,19 +653,30 @@ The helper has one definition. Each call gets the target supplied by
 its own argument. `TransferSafe` proves that copying a checked live
 callback to a ready destination preserves its code word, dispatch
 and every previously live value. This covers binding the parameter
-and copying it into the temporary used by the call. To check the
-original fixture, append `callback` after the source path in the
-command above. This also requires the three scores 42, 42 and 22
-and tests rejection of the first callback's code word substituted
-for the second at the same address.
+and copying it into the temporary used by the call.
+
+`PairEntrySafe` proves that immediately before the body runs, both
+parameter slots contain the values computed in the caller and every
+previously live slot still decodes to its original value. The history
+records the two arguments' reads from left to right, followed by both
+parameter writes. Returning or reporting a checked range error retires
+the parameters in reverse order. Stopping at the body's first instruction
+leaves both parameters live.
+
+For the unedited example, append `callback` after the source path in the
+command above. This requires the five scores 42, 42, 22, 42 and 43.
+The test swaps adjacent argument reads and parameter writes and tries
+reusing an old function or point total at the same address, changing
+the next read to agree. Replay must reject each change.
 
 The compiler CLI does not require this audit. It accepts a larger
-language. The audit supports direct calls with zero or one argument
+language. The audit supports direct calls with up to two scalar arguments
 and a local initialized from a named function with one scalar argument
 and a scalar result. Use that local in the same block to initialize
 a variable by calling it or passing it to a private helper. The helper
-must take just the callback and invoke a copy of it in its outer block.
-Additional arguments, arbitrary chains of copies and recursive
+must take the callback first, optionally followed by one scalar, and
+invoke a copy of it in its outer block. Callbacks with several parameters,
+additional helper arguments, arbitrary chains of copies and recursive
 expansion remain outside this proof. The limits of 10,000 projected nodes,
 128 levels of Tower projection and 256 levels of reconstruction are
 audit limits, separate from execution depth.

@@ -2300,10 +2300,16 @@ extends this to a private helper with one callback parameter. Two
 successive calls use the same slot for different functions. A checked
 copy preserves the selected function and the other live values.
 
+The [two-argument experiment](../temporal-opcode-research-journal.md#2026-12-19--capture-two-arguments-before-entering-a-call)
+checks calls with two scalars or a callback followed by one scalar.
+It proves that both parameter slots contain the values from the caller,
+including when the same addresses held different values on an earlier
+call. The execution history records both reads before either write and
+retires the parameters in reverse order on return or a checked failure.
+
 The build still accepts more programs than the proof covers. Next,
-handle a helper taking both a callback and its data argument. Preserve
-left-to-right argument evaluation before writing the parameter slots
-and retire the parameters in reverse order. We still need a
+handle a call used for its effects, with no result slot. Check the
+empty return and the failure path before resuming the caller. We need a
 checked correspondence for every admitted program and build enforcement
 of that result. The proof assumes faithful extraction and says nothing
 about generated machine code, general heap ownership or concurrent jobs.

@@ -96,6 +96,13 @@ fn lean_depth_actions(): void {
     puts("  | returned k x => exact scopeGrows inside tag s (fun m => startLocal m s (.literal k x))");
     puts("  | normal | jump => exact rejectGrows");
     puts("  | rangeError => exact keepGrows _");
+    puts("theorem pairGrows {u v} (ih : Grows u v) (a x p t) :");
+    puts("    Grows (enterPair a x p t u) (enterPair a x p t v) := by");
+    puts("  intro q");
+    puts("  unfold enterPair");
+    puts("  split");
+    puts("  · exact orderedSame trivial");
+    puts("  · exact scopeGrows (scopeGrows ih _ _ _) _ _ _ q");
     puts("theorem declarationGrows {a b} (ih : ∀ f, Grows (a f) (b f)) (s r body) :");
     puts("    Grows (declaration a s r body) (declaration b s r body) := by");
     puts("  unfold declaration");
@@ -105,6 +112,9 @@ fn lean_depth_actions(): void {
     puts("  · split");
     puts("    · exact rejectGrows");
     puts("    · exact chainGrows (scopeGrows (ih _) _ _ _) (receiveGrows (ih body) _ _)");
+    puts("  · split");
+    puts("    · exact rejectGrows");
+    puts("    · exact chainGrows (pairGrows (ih _) _ _ _ _) (receiveGrows (ih body) _ _)");
     puts("theorem conversionGrows {a b} (ih : Grows a b) (s r) :");
     puts("    Grows (convertLocal s r a) (convertLocal s r b) := by");
     puts("  intro q");
@@ -180,6 +190,7 @@ fn lean_depth_dispatch(): void {
     puts("    · exact Earlier.trans (.push .refl) (earlierReads _ _ _)");
     puts("    · exact .push .refl");
     puts("    · exact Earlier.trans (.push .refl) (earlierReads _ _ _)");
+    puts("    · exact Earlier.trans (.push .refl) ((earlierReads _ _ _).trans (earlierReads _ _ _))");
     puts("  | converted => exact Earlier.trans (.push .refl) (earlierReads _ _ _)");
     puts("  | assignment d r t => exact (earlierReads v d xs).trans (earlierReads v r _)");
     puts("  | emit | giveBack | literal | readSlot | deref | binary => exact earlierReads _ _ _");

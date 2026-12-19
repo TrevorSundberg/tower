@@ -237952,3 +237952,225 @@ under QEMU, Windows x64 under Wine and WASI under Node 22. It varied
 both trailing bytes, consecutive escapes, truncation, literal bytes
 and prefills around a buffer growth boundary. Output bytes, lengths
 and allocated capacities agreed throughout.
+
+## 2026-12-19 — Capture two arguments before entering a call
+
+### Previous qualification and remaining gap
+
+Published 10c45e5b8789ca35651bdcad6de0a304b6ac1515 to main from
+4a048f9ed8c49abc6c377fd204e241c7ae083137 with the tracked hooks.
+The exact tree b1a3d497a6370bdc79115055e3e80289769d8f51 initially
+timed out at 900 s with bootstrap unfinished, 235 browser passes,
+native and sanitizers 696 s, Node 481 s and package handoffs 553 s.
+Inspect setup overlap in the script editing (55.2 s) and graphics
+switching (54.0 s) cases when combining related assertions. Preserve
+both platforms and distinct failures. No tests removed. The complete
+retry on the unchanged tree passed in 836.822 s including native
+and sanitizers 311 s, bootstrap 436 s, Node 496 s (555 passed,
+two skips) and Playwright 726 s (239 passed, optional mobile
+compiler rebuild skipped). Verified the local archive digest
+450467719431df4b0d299ac044b3ebadde4edc3ff257f6236e852f7b46e22a8c
+and callback source in the archive and catalog.
+
+Jenkins 782 passed on that revision. Pipeline queue 3697 waited
+1 ms, node request 3698 allocated without a visible queue delay,
+total 1093.373 s. Native and sanitizers took 338 s, bootstrap 566 s,
+Node 641 s, package handoffs 770 s and Playwright 898 s with the
+same test counts. Jenkins listed both artifacts but the kinmen-team
+artifact endpoint returned HTTP 404 for site.sha256 and site.tar.gz.
+At 05:27:48 UTC the live receipt still named d9eec2ad2 and the example
+catalog lacked stronghold_callback. The exports, partial output and
+range error examples matched. Publication remains unverified.
+Logs under /tmp/transfer782* and /tmp/transfer-{qualify,retry}.log.
+
+Reproduced the two-argument apply from driver_stronghold.tower.
+Both interpreters returned 42 with the profile, jobs 1 and 4, on
+wasm32 and Linux x64. The proof tool could not project its callback
+parameter. Separately, a nested unary helper restored the outer callback
+after an inner call (44, 23). A checked callback conversion printed 0
+then stopped at conversion of -1 to u32. Both of those unary examples
+passed Lean and independent replay at one and four workers. The latter
+failed a supplemental --mutations check. A diagnostic build exposed
+an overly specific test. The first use was a saved function passed to
+a call. Stronghold rejected a changed operand at the call signature
+before checking the binding. Require the argument diagnostic at the
+call containing that exact operand or the binding diagnostic, restore
+the operand and recheck the original. The build policy is unchanged.
+
+### Two-argument calls in the executable proof
+
+The projection for a call in an initializer now admits two scalar
+arguments or a private helper with a unary callback first and a scalar
+second. The Tower walk still sees each definition once. Reconstruction
+uses the signature order even though the admission walk visits parameter
+slots in reverse order. It resolves the callback per invocation, requires
+the matching signature and a copy used in the outer block, and checks
+both arguments against their formals. The flow contains both operands
+before either binding. An unsupported arity, misplaced callback, missing
+binding, or inconsistent separately projected body cannot certify an
+image. The compiler policy and backend are unchanged.
+
+In proof_lean_flow.tower, pairReady checks both operands against the
+caller's live list. The second destination must also be disjoint from
+the first. Calls and conversions with effects have already been lifted
+out of these operands. The observable history records the pure reads in
+argument order. enterPair captures the scalar from the original bytes
+and starts the first binding on those same bytes. It uses the captured
+value when starting the second binding. PairEntrySafe in
+proof_lean_image.tower stops at body entry with a typed memory, both
+live parameters decoding to the original arguments, and all previously
+live values preserved. The history contains both parameter writes in
+signature order after both sets of reads. This is now a conjunct of
+CertifiedImage. A return or range failure unwinds both scopes, second
+then first. A depth cutoff retains the active scopes. The path,
+progress, preservation, snapshot and depth proofs use the same scope
+operations. Explicit case analysis on the nested binding pattern and
+its equality resolved the dependent match in Lean.
+
+The [editable example](../scaffolding/examples/stronghold_callback.tower)
+keeps all three earlier rounds. The first attempt at adding points_left
+used two literals. Even two locals initialized from literals folded
+to 21. Passing earned and spent through the exported play function
+retains the subtraction call and its ordered reads in Foundation. The
+callback fixture now requires that scalar pair and two calls to
+apply_bonus with changed functions and scores in reused storage. The
+Tower mutation test swaps each adjacent pair of the two reads and two
+writes, then tries substituting each old parameter value together with
+its next read. After restoring the events, the original must still
+replay. The operand mutation also checks a saved argument against the
+exact containing call, independently of the first variable use.
+
+### Reproduction and evidence
+
+From scaffolding, use the native RelWithDebInfo build of tower-proof-check
+with `--mutations "$PWD" --replay-entry "$PWD/examples/stronghold_callback.tower" callback`
+and check its stdout with Lean 4.37.0. Each width has 253 observations.
+The five scores were 42, 42, 22, 42 and 43. Without the last fixture
+argument, changing play(32, 11) to play(35, 11) gave 48 and 49 in
+the last two positions and passed Lean. The generated tests check
+unavailable inputs, a wrong scalar tag, overlapping destinations and
+a second argument trying to read the first parameter.
+
+With towerc on Linux x64, compare --profile stronghold to default
+Tower at --jobs 1 and 4 with --target x86_64-unknown-linux-gnu and
+wasm32-unknown-unknown. All --emit foundation outputs matched byte for
+byte (3230 bytes, SHA-256 bc711f8226c10d75eb6d7bd3368104259ada8a3869369876dca546dd4b4b97c9).
+Both --interpret and --interpret-fast matched for source and raw
+Foundation with and without the profile. Valid raw Foundation passes
+after rechecking. My first test expected blanket refusal and failed.
+Removing the initializer from v8_1 in that Foundation failed at 103:5,
+changing extra_point to return bool at 27:19 and reading an uninitialized
+local in it at 18:5. None wrote the requested output file.
+
+For the failure case, use the following input with --replay-entry.
+Both interpreters printed 0 and stopped at 4:29 before printing 99 on
+both targets and worker counts. Replay checked the conversion fault
+on 4294967295, the precise output prefix and the retirements including
+the nested invocation and both helper parameters.
+
+```tower
+import tower;
+
+fn zero(input: i32): u32 { return 0; }
+fn checked(input: i32): u32 { return convert(u32, input); }
+fn apply(f: function(u32, i32), x: i32): u32 { return f(x); }
+var count = 1;
+print(apply(zero, count));
+count = count - 2;
+print(apply(checked, count));
+print(99);
+```
+
+Use cmake/TowerLeanAudit.cmake with THEOREM=program_slots, EXPORT_NAME,
+EXPORT_SOURCE, ROOT, CHECKER, LEAN, EXPORTER=leanexport and
+REPLAY=tower-check-lean. The final stronghold_callback export was
+368932 bytes of Lean and 16538870 bytes of NDJSON. The Lean axiom
+report was empty and Tower accepted 1972 declarations at line 311905
+with one and four workers. Six additional exports matched their
+audited inputs byte for byte after the fixture changes. These cover
+the original two-argument reproducer (42), subtraction inside an
+export (42), nested callback selection (44, 7), the failure above
+and two unary versions with a variable or constant negative argument.
+All six passed the same Lean axiom query and both Tower replays.
+
+Make one edit at a time to the unmodified callback export. The line
+numbers below refer to the Lean file. Each changed file failed at the
+expected check.
+
+| Lines | Change | Rejection |
+| --- | --- | --- |
+| 6408–6409 | Swap argument reads | 32-bit entry |
+| 6961–6962 | Bind before reading the score | 64-bit entry |
+| 6410–6411 | Swap parameter writes | 32-bit entry |
+| 6989–6990 | Reverse parameter retirement | 64-bit entry |
+| 6411, 6416 | Reuse 21 for the second score write and read | 32-bit entry |
+| 7025 | Drop the second argument | 64-bit image |
+| 6473 | Read the earlier callback from slot 15 instead of 28 | 32-bit image |
+| 7025 | Replace the read of slot 29 by a u32 literal 42 | 64-bit image |
+
+In separate copies of the NDJSON replace the named theorem's value
+index by its type index. Both worker counts returned 1 with identical
+declaration type mismatches at the changed lines.
+
+| Theorem | Line | Original | Replacement |
+| --- | --- | --- | --- |
+| pairGrows | 99181 | 85384 | 85222 |
+| pairProgress | 210086 | 189840 | 189421 |
+| recordPair | 241038 | 219579 | 219411 |
+| stopPair | 262090 | 238265 | 237985 |
+| pairEntrySafe | 304502 | 278193 | 44928 |
+| checkImage_safe | 311567 | 284692 | 282514 |
+
+### Costs and limits
+
+An interrupted suite reached 10/24. A concurrent relink also failed
+while the test executable was in use. Relinked on a fresh output
+path, verified the emitted module and reran the complete suite with
+the final binary. `ctest -R '^tower-proof-' -j4 --no-tests=error --output-on-failure`
+passed 24/24 in 251.35 s, callback 26.22 s. /usr/bin/time measured
+251.36 s wall, 488.44 s CPU and 1156300 KiB peak RSS. The suite overlapped
+supplemental checks. The comparison below ran separately.
+
+Freeze stronghold_callback.tower at 10c45e5b8. Alternate old and new
+RelWithDebInfo proof tools on this Linux x64 Xeon E5-2697A v4. Use
+--mutations --replay-entry without the fixture assertion, Lean 4.37,
+lean4export 3.1.0 and the same Tower kernel. One warmup and three timed
+processes each. Medians from /usr/bin/time, CPU includes system time.
+All repeats within each version matched byte for byte. The two worker
+counts produced identical acceptance reports per version.
+
+| Operation | Before wall / CPU s | After wall / CPU s | Before / after median max RSS KiB |
+| --- | --- | --- | --- |
+| Tower export | 1.78 / 1.77 | 1.76 / 1.75 | 52760 / 53184 |
+| Kernel 1 | 1.40 / 1.39 | 1.76 / 1.75 | 141472 / 144728 |
+| Kernel 4 | 0.78 / 1.94 | 0.88 / 2.16 | 118688 / 118064 |
+
+Replay costs more even for the old example. The general proof grew
+from 1938 to 1972 declarations, 282530 to 308804 records and 14893189
+to 16385067 bytes. The interval ending in declRuns grew from 10331
+to 18394 records. Factor its nested flow cases when generalizing
+argument handling. These numbers measure proof transport and checking.
+They say nothing about generated application speed or allocation counts.
+Logs and timings are in /tmp/stronghold-arguments.
+
+The proof trusts faithful extraction and compares two projections
+and an observed execution. No proof of compiler correctness or of
+every program admitted by --profile stronghold follows. In particular,
+`import tower; fn announce(x:i32):void {print(x); return;} announce(42); print(7);`
+is admitted and prints 42 and 7. The progress export rejects an empty
+return. A nullary void call that falls through instead fails the trace
+comparison, since trace_call expects an explicit return. Next, model
+effect-only calls without manufacturing a result, including early exit
+and a checked failure that prevents resumption. Recursion, arbitrary
+callback forwarding, wider arithmetic, heap ownership, concurrent
+jobs and the theorem required at build time remain open.
+
+The first local pre-commit run on 0f25dc74dbf9380190acc98fc8bed35c80e33894
+against 10c45e5b8 timed out at 900 s. No commit. In /tmp/pair-qualify.log
+native and sanitizers finished in 705 s, Node in 487 s (555 passes,
+two skips), WASI in 310 s and Windows and Apple handoffs in 559 s.
+236 of 240 browser checks finished. The slowest were script-edit-overlap
+at line 360 (55.8 s) and graphics-projects at line 543 (55.3 s).
+Language, linker and wasm differential work was still running.
+Reconcile f22e76a48 and repeat the entire recipe retaining the hook's
+verified build caches. No checks, platforms or time limits changed.
