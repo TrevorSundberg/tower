@@ -859,10 +859,23 @@ fn release_work(s: Serial*): void {
     vector_dispose(&s.scratch);
 }
 
+// A long frame can leave the next recording with an oversized reservation.
+// Once all lanes have returned, only indices refer to these visits. Avoid
+// moving small buffers or trimming the normal 1/32 growth allowance.
+fn trim_visits(rows: vector(Visit)*): void {
+    var spare = rows.capacity-rows.length;
+    if rows.length == 0 || spare < 65536/sizeof(Visit) || spare <= rows.length/8 { return; }
+    var data = realloc(Visit,rows.data,rows.length);
+    if data == null { return; }
+    rows.data = data;
+    rows.capacity = rows.length;
+}
+
 fn finish(s: Serial*): bool {
     if s.problem != null { return false; }
     for (var lane = &s.coordinator; lane != null; lane = lane.next) { if !lane.returned { return false; } }
     var t = &s.draft;
+    trim_visits(&t.visits);
     t.stats.writes = t.effects.length;
     t.stats.inspected = t.stats.occurrences;
     t.stats.validated = t.stats.occurrences-t.stats.executed;
@@ -1001,6 +1014,8 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
         clear_plan(&s.plan);
         dispose(&s.old);
         s.old = s.draft;
+        // The draft was measured while the previous preview plan was still live.
+        s.old.stats.history = history_storage(s,&s.old);
     }
     s.draft = default;
     s.accepted = revision;
@@ -1667,6 +1682,8 @@ fn evaluate(s: Serial*, input: u8*): bool {
 fn cancel_inbox(s: Serial*): void {
     var pages = &s.old.pages;
     s.plan.inbox.length = 0;
+    // A refused or discarded preview can still have grown the live buffers.
+    s.old.stats.history = history_storage(s,&s.old);
     if pages.lines.length == s.plan.original_lines { return; }
     pages.lines.length = s.plan.original_lines;
     fill(pages.slots.data,0,pages.slots.length*sizeof(u32));

@@ -4,6 +4,7 @@ import oracle;
 import ..backend.native_opcode_types;
 import ..host.native_opcode_serial;
 import ..library.bytes;
+import ..library.vector;
 
 // Every guest block, model, loan and edit list is this many bytes.
 var BlockSize: usize = 193;
@@ -30,7 +31,12 @@ fn project(s:Serial*, ptr:u8*, delta:Edit*):usize {
 fn start(prior:Serial*,ptr:u8*,data:u8*):Serial* {
     var loan:Region = {bits(usize,ptr),BlockSize};
     var s = tw_native_open();
-    require(s != null && tw_native_record_next(prior,s,data,sizeof(ptr)+4,&loan,1),tw_native_problem(s) ?? "record failed");
+    require(s != null,"Missing session");
+    // Model a short interval following a much longer one. The chain tests
+    // then use the retained links through previews and ordinary corrections.
+    if prior != null { require(vector_reserve(&s.draft.visits,4096),"Visit reservation"); }
+    require(tw_native_record_next(prior,s,data,sizeof(ptr)+4,&loan,1),tw_native_problem(s) ?? "record failed");
+    if prior != null { require(s.old.visits.capacity == s.old.visits.length,"Unused visits retained"); }
     require(s.plan.ready,"No plan");
     var changes:Edit[BlockSize];
     require(project(s,ptr,&changes[0]) == 0,"Forward delta");
@@ -71,6 +77,11 @@ fn model(root:u8*,packet:u8*):void {
     check_fresh(root,packet,0,sizeof(u8*)+4);
 }
 fn proof(s:Serial*,ptr:u8*,want:u8*):void {
+    if s.pending == 0 {
+        var m:Receipt;
+        require(tw_native_metrics(s,&m) && m.history == history_storage(s,&s.old),
+            "Accepted history differs from retained storage");
+    }
     var got:u8[BlockSize];
     require(tw_native_read_heap(s,s.accepted,bits(usize,ptr),&got[0],BlockSize),"Read heap");
     require(bytes_compare(&got[0],BlockSize,want,BlockSize) == 0,"Logical bytes differ");

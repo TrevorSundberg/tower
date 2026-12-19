@@ -240727,3 +240727,70 @@ to derive a history through repeated activations of a reusable
 body, including the return path. A one-step example does not prove
 reachability from a program root. Neither these proofs nor the
 backend tests establish safety for all profile builds.
+
+## 2026-12-19 — Limit unused storage in Intgine's recorded intervals
+
+On Tower `d4255ad60` I recorded frames 600–799 of five private matches
+after running the first 600 ticks on the live world. On each of the
+first 195 predictions I compared the recorder's accepted storage
+receipt with the capacities of its retained vectors. I repeated the
+comparison for each correction and for the last five ticks. The guest
+came from the standalone project with `INTGINE_EMIT_BITCODE=1`, LLVM 19
+and the Linux x64 bootstrap compiler. A private Tower observer read
+the sizes at the existing interval callback on four workers.
+
+Two issues showed up. A long frame gave the next one a large reservation
+even if it needed few visits. Growing a recording past that hint could
+also double its capacity. Separately, an ordinary correction could report
+a plan already released at acceptance. In 760 of 1,975 observations the
+reported size differed from the retained size. A refused or discarded
+preview can also leave larger line or inbox buffers behind.
+
+After every lane returns, visit references are indices. Trim the vector
+only when it has at least 64 KiB free and the unused space exceeds an
+eighth of the used space. This leaves the usual 1/32 growth allowance
+alone. If resizing fails, keep the original vector. Refresh the accepted
+history count after dropping a plan or cancelling a preview. The same
+1,975 observations then agreed. These counts describe requested storage
+for retained data. They exclude allocator overhead and working memory.
+
+| Recorded mode | Before, MiB | After, MiB |
+| --- | ---: | ---: |
+| Flag | 4,122.0 | 3,059.7 |
+| Generator | 3,594.0 | 3,111.6 |
+| Hill | 1,860.9 | 1,686.9 |
+| Moving | 2,138.1 | 1,662.3 |
+| Pylons | 2,614.6 | 2,252.4 |
+
+Each row sums the 195 concurrent histories just before the first
+correction. In the largest case the visit buffers alone fell from
+3,650.0 to 2,589.9 MiB. Peak resident memory in the two probes stayed
+near 3.43 GiB. The observations do not establish a speed improvement.
+
+The public `serial_preview` chain starts its second interval with room
+for 4,096 visits and checks the surviving links through edits, refusals
+and retries. It also checks the storage receipt against retained
+capacities after acceptance and discard. Removing the trim or either
+receipt update separately failed the fixture. The x64 fixture passed
+with address and leak sanitization and separately with thread
+sanitization using the host, guest, fresh execution and runtime IR.
+
+With `ulimit -Sv 4194304`, a 128 MiB stack limit and CPUs 0, 2, 4, 6
+and 8, the original four-worker flag match stopped at frame 742 with
+`Trace limit`. Fixing only the counters stopped there too. Both emitted
+the same first 142 visits as the resized run. The resized run matched
+all 395 visits and resumed normal play on the same world through frame
+2,999.
+
+The private comparison used the read-only C# engine at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. Across the five modes,
+two and four workers and 60 cases, the original and resized builds
+agreed with the managed world and dense state digests on all 92,000
+physical frames per build. This includes predictions with a held input.
+Compare input authority separately because the managed oracle receives
+the held values on time. The 19,190 accepted visits per build, including
+7,190 repairs, matched Tower controls fed the corresponding values on
+time for all 17 ECS groups. The controls cover delays of 0, 30, 100,
+194 and 195 frames plus two overlapping batches that revise 40 frames
+twice. Only the oracles start a fresh match. The correction path edits
+inputs and projects the recorded opcode histories.
