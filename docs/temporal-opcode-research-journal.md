@@ -239328,3 +239328,259 @@ a stale function at any link. The projection still assumes faithful
 extraction. The CLI does not require a certificate. Recursive calls,
 multiple linked worlds, general heap ownership, race freedom,
 self-hosting and correctness of generated code remain open.
+
+## 2026-12-19 — Trace each callback copy back to its argument
+
+Safety check 2. The example at the end of the preceding entry used to
+print 42 under Stronghold but failed to export a proof. The last slot
+projected successfully was 8 in the helper. Projection of slot 9
+failed because its source was a local. The saved diagnostic is
+/tmp/stronghold-arguments/usize/BeforeAlias.lean. Baseline
+1fd2cbedd plus the target width and Boolean change. No changes to
+the build policy, syntax or execution paths in this experiment.
+
+### Where the function comes from
+
+In proof_lean_flow.tower, callback_parameter used to peel off one
+temporary. It now follows immutable function operands to a formal,
+within the existing 10,000 node budget. It checks the signature on
+both sides of each read. The walk stops at any other producer. The
+caller still has to identify this exact parameter. A named reference
+has a separate rule. The relative layout of a parameter or a copy
+has no target fixed in it. The absolute target is supplied by the
+current call. Tower also checks the read and write bytes against the
+Foundation meaning trace.
+
+The updated stronghold_callback.tower has two helpers. In the
+32-bit Foundation of round_score a parameter in slot 43 is copied
+through 44, 45 and 46 into the first argument of apply_bonus. In
+apply_bonus, the parameter in 18 is copied through 19, 20, 21, 22
+and 23 before invocation. These are the IDs in the proof image.
+The source names selected, chosen and calculate account for three
+of the eight copies. The other five are lifted reads. The first two
+rounds use the same places with different functions. For example
+slot 20 at address 88 holds first 4 then 6. The corresponding
+addresses depend on the target and the caller. The void callbacks
+in stronghold_partial_output.tower exercise unwinding through copies
+after two lines of output and a failed conversion.
+
+### What is proved
+
+proof_lean_image.tower emits the following checks and lemmas.
+
+* checkRoutes examines every definition in the image. A forward
+  scan starts with an empty set of copies. It can add a destination
+  reached from the parameter or a previous copy, preserving both
+  argument and result type. It looks for an invocation or a use as
+  the first argument of a call. It cannot count the original
+  parameter as a copy. CallbackRoutes proves the existence of an
+  ordered ReachesUse derivation for each callback formal in the
+  image. The witness follows one source at a time and requires an
+  actual copy before use. This is a syntactic property. It implies
+  neither that all paths reach the use nor that every local is used.
+* An initial version used propositional list membership in a
+  decidable condition. The standalone Lean audit reported propext,
+  Classical.choice and Quot.sound through extendCopies. Replaced
+  this with a recursive Boolean test and proved present_mem in both
+  directions. The theorem now has no axiom dependencies.
+* At a copy, addStatement looks up the two slot numbers in the
+  current frame. copyStatement checks different IDs, two relative
+  layouts without fixed targets, the signature of the source, the
+  implicit target of this call and the source accepted by the
+  destination. CopySafe inverts this successful reconstruction. It
+  identifies both slots and the exact same definition for both.
+  For typed memory, a fresh destination and a checked live read,
+  startLocal succeeds, extends the live stack and preserves all
+  previous live values. The lemma constructs a Forwarded step,
+  proves the stored bytes equal and proves that looking up the new
+  word with the requested signature selects the same definition.
+* checkImage_safe includes both results for the functions and
+  reconstruction table in each CertifiedImage. These are separate
+  from the history proof for every modeled execution. Entry replay
+  also checks the extracted observations, including each copy,
+  retirement and permitted failure.
+
+### Reproduction and negative controls
+
+Use the preceding entry's proof commands, replacing the six fixture
+names with Alias, Rounds and VoidFail. Alias is the preceding entry's
+final example. Copy the updated stronghold_callback.tower and
+stronghold_partial_output.tower to Rounds.tower and VoidFail.tower.
+Only Rounds uses the extra argument, callback. That argument selects
+the five-score oracle and the Tower mutations. Lean 4.37.0 reported
+no axioms for program_slots in all three modules. Exporter 3.1.0
+produced these artifacts. Tower replay with one and four workers
+checked 2,139 declarations in each case with identical reports.
+
+| Module | Lean bytes | Export lines | Export bytes |
+| --- | ---: | ---: | ---: |
+| Alias | 377272 | 336846 | 17694629 |
+| Rounds | 442553 | 342105 | 17941524 |
+| VoidFail | 386170 | 337974 | 17747940 |
+
+For Alias.ndjson, SHA-256
+47c97de0840ff52a8cdf7ba437c060ac3df9ef92e1e4d19416f0b513a42bc350,
+replace thm.value by thm.type separately on lines 296201, 299443,
+305637, 305948, 307943, 315586, 336496 and 336846. These include
+both new theorems, their auxiliary proofs, checkImage_safe and
+program_slots. Both worker counts rejected all eight at the changed
+declaration with a type mismatch.
+
+The Tower mutation test changes each distinct copy's write and
+following read to a previous call's value at the same address.
+Both pointer widths rejected the stale function independently at
+each link and accepted the restored trace. The embedded Lean tests
+also cover missing and out-of-order copies, changed signatures and
+sources, a scalar substituted for a function, cross-block use,
+self-copy, absent parameters, incorrect frames, unresolved targets
+and a fixed target planted in either relative slot.
+
+Seven independent changes to exported records failed as expected.
+To share elaboration, compared the generated prefixes through the
+line before def flow32Decls, imported the identical rules from Alias
+and put each suffix in namespace Perturbed. Both unchanged suffixes
+passed with no axioms first.
+
+* In Rounds change both init and read of word 6 to 4 for slot 20 at
+  address 88 in flow32Trace. Separately do the same for slot 45 at
+  address 72 in flow64Trace. Each entry replay failed.
+* In flow32Image take slot 21 from 19 instead of 20. Both sources
+  contain the same function. In flow64Image change the argument tag
+  of the copy to 45 from 0 to 2. In slots32 give slot 20 the fixed
+  target (3,4) on both init and use. Reconstruction failed to match
+  the independent projection in each case.
+* In VoidFail delete retirement of slot 24 at address 104 in
+  flow32Trace. In flow64Trace swap the retirements of slots 24 and
+  23 after the fault. Each entry replay failed.
+
+### Execution and ordinary Tower
+
+Use the execution commands in the preceding entry on the three
+programs above and on VoidSuccess, which changes the starting count
+to 3 in VoidFail. The Release driver from ~/.cache/tower/native
+emitted byte-identical Foundation across both profiles, both worker
+counts and x86_64-unknown-linux-gnu and wasm32-unknown-unknown.
+The source and the emitted Foundation produced the same results
+under --interpret and --interpret-fast. The corresponding Linux
+executables agreed. Compared LLVM 19 llvm-objcopy --dump-section
+.text on --emit object and the --optimized-ir from --emit exe. Each
+program had identical text bytes across workers and profiles and
+identical optimized IR after removing tower_stronghold_v1_.
+
+| Case | Output in order | Exit | Native .text bytes |
+| --- | --- | ---: | ---: |
+| Alias | 42 | 0 | 36 |
+| Rounds | 42, 42, 22, 42, 43 | 0 | 141 |
+| VoidFail | -1, true | 1 | 89 |
+| VoidSuccess | 1, false, 1, 99 | 0 | 105 |
+
+All 128 interpreter runs and 16 native runs agreed, including 32
+interpreted and four native numeric range failures. These are backend
+tests. The optimized entry for Rounds prints constants, so its
+machine code size tells us little about dynamic dispatch costs.
+
+For each of the following changes to Rounds, use --profile stronghold
+with both targets and --jobs 1 and 4. Try --interpret,
+--interpret-fast and --emit object. All 72 cases returned 1 before
+producing program output or an object.
+
+* In source reassign selected to extra_point, change calculate's
+  declared result type to bool, or export round_score. Expect a
+  fixed callback, mismatched type or external callback diagnostic.
+* In the emitted Foundation remove the initializer of chosen, add
+  selected = v7_0 after declaring selected, or use points as the
+  source of v6_1. Expect a missing initializer, fixed callback or
+  mismatched type diagnostic.
+
+### Verification and cost
+
+The complete local proof suite passed 27/27 in 581.90 s with
+`ctest --test-dir ~/.cache/tower/stronghold-step8/clean -R '^tower-proof-' --output-on-failure`.
+Same RelWithDebInfo, LLVM 19 and pinned Lean setup as above. The
+238-case Arena took 163.80 s, callback 47.86 s, exports 38.78 s,
+partial output 38.72 s and control slots 36.35 s. The complete
+Mathlib run is separate. The two generated Lean files for the
+edited examples matched Rounds and VoidFail byte for byte. Logs
+are in /tmp/stronghold-arguments/copies, including target.log,
+target.time, tampering.log, image-reject.log, execution.log,
+negative.log, native.log and bench/median.time.
+
+Froze the callback source at 903652051 and followed the preceding
+benchmark procedure. The initial leanexport command failed on an
+anonymous module. Both existing .olean files passed with the
+module name first, e.g. `LEAN_PATH=. leanexport before -- program_slots`.
+Each standalone axiom audit reported no dependencies. One warmup
+and three alternating timed runs on the idle machine gave identical
+Lean output within each variant, and both worker counts agreed on
+each export. The declaration count rose from 2074 to 2139, Lean
+source from 417596 to 428177 bytes and NDJSON from 16769040 to
+17887806 bytes.
+
+| Stage | Median wall s old / new | Median CPU s old / new | Median maximum KiB old / new |
+| --- | --- | --- | --- |
+| Export | 1.81 / 1.80 | 1.81 / 1.80 | 53476 / 53492 |
+| Tower replay 1 | 3.06 / 3.27 | 3.06 / 3.26 | 146060 / 150112 |
+| Tower replay 4 | 1.57 / 1.65 | 4.11 / 4.16 | 145048 / 137848 |
+
+Single-worker replay took 3.03–3.09 s before and 3.22–3.31 s
+after. These numbers measure processing the proof for one input.
+
+### Previous qualifications
+
+Jenkins 788 passed for 1fd2cbedd. The initial queue took 9.915 s.
+The 1404.893 s pipeline includes 317–335 s in the executor queue,
+leaving at most 1089 s allocated. Core took 348 s, Node 639 s and
+Playwright 896 s. Both artifacts were listed. The kinmen-team routes
+for the archive and checksum returned 404. The live receipt still
+identified d9eec2ad2 through 10:35 UTC. Logs in /tmp/widths788.*.
+
+Commit 903652051bd1b68bffbddfc23fe4ca5832e9ed4d is tree
+eddbcffa0acd44aba132d3fd2c637d5dc25bc653 on 1fd2cbedd.
+The first local hook run reached 900 s with 233 browser passes.
+Core took 702 s, bootstrap got to 48/129. The slow desktop edit
+overlap and mobile project switch checks took 54.6 and 54.2 s.
+Kept both distinct workflows. With verified build inputs the full
+tracked recipe passed in 862148 ms on the same tree. Core took
+319 s, language 298 s, bootstrap 452 s, Node 514 s (555 passes,
+two skips) and Playwright 752 s (239 passes, one skip, all 16
+Stronghold cases passed). Checked the packaged unsigned and
+conversion examples, tree, base and archive
+6a4db52324877ec91f7911c481cab5d778c435064bdb98f5b1dbae68f0cf25f8
+before the normal push. Logs in /tmp/target-qualify.log and
+/tmp/target-warm.log.
+
+Jenkins 789 passed for 903652051 in 1171.135 s including archive.
+Initial queue 3785 waited 1 ms. Executor request 3786 waited at
+most 26 s before the first observed release stage. Core 336 s,
+Node 677 s (555 passes, two skips), bootstrap 610 s, platform
+handoffs 842 s and Playwright 972 s (239 passes including all 16
+Stronghold cases, one skip). See /tmp/target789.{json,console,receipt}.
+The archive and checksum are listed, but both kinmen-team artifact
+routes returned HTTP 404. At 11:10 UTC the public receipt still
+identified d9eec2ad2. Publication remains unverified.
+
+### Remaining gap
+
+This program prints 42 with --profile stronghold --interpret on
+both x86_64-unknown-linux-gnu and wasm32-unknown-unknown. Running
+tower-proof-check --mutations with --replay-entry on it returns 1
+while emitting the first callback slot in flow32Entry.
+
+```tower
+import tower;
+fn answer(): i32 { return 42; }
+fn apply(action: function(i32)): i32 {
+    var chosen = action;
+    return chosen();
+}
+print(apply(answer));
+```
+
+A callback can have zero arguments. Its signature must distinguish
+that case from receiving one argument, even when the value is
+unused. Reconstruct the call and prove selection by the live stored
+code without inventing an argument, a read or a parameter slot.
+The CLI still admits a larger language than the audit can certify.
+The image extraction remains trusted. Recursive calls, linked
+worlds, general heap ownership, concurrent jobs, self-hosting and
+backend correctness remain open.

@@ -19,13 +19,17 @@ fn extra_point(points: i32): i32 {
 }
 
 fn apply_bonus(bonus: function(i32, i32), points: i32): i32 {
-    return bonus(points);
+    var chosen = bonus;
+    var calculate = chosen;
+    return calculate(points);
 }
 
 // Each round starts with 21 points. Pass the caller's choice along
-// to the same helper that calculates the bonus in play.
+// to the same helper that calculates the bonus in play. Copying a
+// function keeps the choice made for this round.
 fn round_score(bonus: function(i32, i32)): i32 {
-    return apply_bonus(bonus, 21);
+    var selected = bonus;
+    return apply_bonus(selected, 21);
 }
 
 print(round_score(double_points)); // 42

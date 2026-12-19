@@ -3490,17 +3490,23 @@ fn trace_binary(c: TraceCursor*, n: FoundationNode*): bool {
     return true;
 }
 
-// Foundation lifts a callback read into a temporary before invoking it.
+// A lifted temporary can itself read a named copy. Follow immutable
+// operands to the formal of this call, checking each signature on the
+// way. A cycle cannot fit inside the projection budget.
 fn callback_parameter(binding: void*): void* {
-    if binding == null { return null; }
-    var slot = sem_get(binding);
-    if slot.type.scalar != SFunction { return null; }
-    if slot.kind == KParameter { return binding; }
-    if slot.kind != KDeclare || slot.value == null { return null; }
-    var value = sem_get(slot.value);
-    if value.kind != KOperand || value.constant || value.binding == null
-        || sem_get(value.binding).kind != KParameter { return null; }
-    return value.binding;
+    for (var i = 0 .. 10000) {
+        if binding == null { return null; }
+        var slot = sem_get(binding);
+        if slot.type.scalar != SFunction || slot.type.pointers != 0 { return null; }
+        if slot.kind == KParameter { return binding; }
+        if slot.kind != KDeclare || slot.value == null { return null; }
+        var value = sem_get(slot.value);
+        if value.kind != KOperand || !stronghold_callback(value)
+            || !semantic_type_equal(&slot.type, &value.type)
+            || !semantic_type_equal(&value.type, &sem_get(value.binding).type) { return null; }
+        binding = value.binding;
+    }
+    return null;
 }
 
 fn callback_target(binding: void*, active: CallbackArgument): FoundationNode* {
@@ -4092,6 +4098,35 @@ fn reject_stale_callback(events: vector(TraceEvent)*, root: void*): bool {
     return false;
 }
 
+// Change every distinct copy in turn, including named locals and
+// lifted temporaries. A matching stale read must not hide a bad write.
+fn reject_stale_copies(events: vector(TraceEvent)*, root: void*): bool {
+    var tested: vector(void*) = default;
+    defer tested.dispose();
+    for (var i = 0 .. events.length) {
+        var first = &events.data[i];
+        if first.action != TraceAction.Write || sem_get(first.node).kind != KDeclare
+            || callback_parameter(first.node) == null { continue; }
+        var seen = false;
+        foreach (var node in &tested) {
+            if node == first.node { seen = true; break; }
+        }
+        if seen { continue; }
+        var reused = false;
+        for (var j = i + 1 .. events.length) {
+            var next = &events.data[j];
+            if next.action != TraceAction.Write || next.node != first.node
+                || next.address != first.address || next.value == first.value { continue; }
+            if !reject_old_argument(events, root, j, *first) || !tested.push(first.node) { return false; }
+            reused = true;
+            break;
+        }
+        if !reused { return false; }
+    }
+    // round_score has three copies, apply_bonus has five.
+    return tested.length >= 8 && trace_matches(events, root, false);
+}
+
 // round_score copies its parameter before passing it to apply_bonus.
 // Reuse the previous round's function in the copy and the following
 // read, then independently in the receiving parameter and its read.
@@ -4274,6 +4309,10 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
             }
             if !reject_stale_callback(&audit.events, program.root) {
                 puts("Expected reuse of the callback parameter and rejection of its previous value");
+                return false;
+            }
+            if !reject_stale_copies(&audit.events, program.root) {
+                puts("Expected rejection of a stale function at every step of both callback copy chains");
                 return false;
             }
             if !reject_stale_forward(&audit.events, program.root) {

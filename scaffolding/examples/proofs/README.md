@@ -685,6 +685,13 @@ result and a different bonus to the same helper. It prints 42 and
 returns 43. Try changing `play(32, 11)` to `play(35, 11)`. The first
 three scores stay the same and the last two become 48 and 49.
 
+Follow the function through `selected`, `chosen` and `calculate`.
+Each name keeps the choice made for that round. Add
+`selected = extra_point;` just below `var selected = bonus;` and
+build with `--profile stronghold`. The compiler asks you to choose
+the function when declaring the variable. To change just the first
+round, pass `extra_point` in the first call to `round_score`.
+
 ```sh
 build/proofs/tower-proof-check --mutations "$PWD/scaffolding" --replay-entry \
   "$PWD/scaffolding/examples/stronghold_callback.tower" > build/proofs/Callback.lean &&
@@ -704,6 +711,19 @@ its own argument. `TransferSafe` proves that copying a checked live
 callback to a ready destination preserves its code word, dispatch
 and every previously live value. This covers binding the parameter
 and copying it into the temporary used by the call.
+
+`CallbackRoutes` proves that every callback parameter in the checked
+image has a sequence of copies leading to an invocation or a helper
+argument in the same block. It follows the argument and result types
+through every link. This describes the instructions. A checked
+failure can stop execution before the call.
+
+For each copy that reconstruction accepts, `CopySafe` identifies both
+slots in the current frame and the function selected by this call.
+Starting in typed memory with a live source and a fresh destination,
+the copy preserves the stored function and all previously live
+values. See [partial output](../stronghold_partial_output.tower) for
+a void callback. Its copies leave scope even when conversion fails.
 
 `DispatchTrace` identifies the unique memory reached by replaying
 the events before each read. From there, `ForwardSafe` covers any
@@ -727,8 +747,8 @@ command above. This requires the five scores 42, 42, 22, 42 and 43.
 The test swaps adjacent argument reads and parameter writes and tries
 reusing an old function or point total at the same address, changing
 the next read to agree. It tries the old function separately in the
-copy made by `round_score` and the parameter received by `apply_bonus`.
-Replay must reject each change.
+two parameters and at each copy in both helpers, including the
+temporaries introduced by the compiler. Replay must reject each change.
 
 In [Stronghold exports](../stronghold_exports.tower), `show_score`
 accepts a `function(void, i32)`. The function takes an integer and
@@ -741,11 +761,10 @@ language. The audit supports direct calls with up to two scalar arguments
 and a local initialized from a named function with one scalar argument
 and a scalar or void result. Use that local in the same block to make
 a call or pass it to a private helper. The helper takes the callback
-first, optionally followed by one scalar. It must copy its parameter
-in the outer block, then invoke the copy or pass it to another such
-helper in that block. This is a check on the code. A checked failure
-can stop a run before the call. Callbacks with several parameters,
-additional helper arguments, arbitrary local copies and recursion
+first, optionally followed by one scalar. It can make several copies
+of that parameter in the outer block, then invoke a copy or pass it
+to another such helper in that block. Callbacks with several parameters,
+additional helper arguments, copies across blocks and recursion
 remain outside this proof. The limits of 10,000 projected nodes,
 128 levels of Tower projection and 256 levels of reconstruction are
 audit limits, separate from execution depth.

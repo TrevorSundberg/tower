@@ -11,7 +11,8 @@ fn print_count(count: i32): void {
 }
 
 fn show(display: function(void, i32), value: i32): void {
-    display(value);
+    var chosen = display;
+    chosen(value);
 }
 
 // Print the signed count and whether it is negative before passing
@@ -19,7 +20,8 @@ fn show(display: function(void, i32), value: i32): void {
 fn report(display: function(void, i32), count: i32): void {
     print(count);
     print(count < 0);
-    show(display, count);
+    var selected = display;
+    show(selected, count);
 }
 
 var count = 1;

@@ -2338,11 +2338,16 @@ any integer to a Boolean tests whether it is nonzero. The reverse
 conversion keeps the bit. A mutation of a typed literal also exposed
 a missing range check in the build policy. The build now rejects it.
 
+The [copy experiment](../temporal-opcode-research-journal.md#2026-12-19--trace-each-callback-copy-back-to-its-argument)
+follows a private callback parameter through successive local copies.
+It checks the order of those copies and proves that a reconstructed
+copy from a live source into a fresh slot preserves the function
+selected for this invocation. The edited examples reuse the slots
+with different functions and exercise cleanup after a checked failure.
+
 The build still accepts more programs than the proof covers. The next
-case is a private helper that copies a callback parameter into two
-successive locals before invoking it. The history theorem handles
-finite chains, but projection and reconstruction still require the
-first copy to be the one used. Recursive calls remain open too.
+case is a saved callback that takes no arguments. The audit assumes
+one scalar parameter. Recursive calls remain open too.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs
