@@ -18,9 +18,14 @@ fn extra_point(points: i32): i32 {
     return points + 1;
 }
 
-// Each round starts with 21 points. The caller picks the bonus.
+fn apply_bonus(bonus: function(i32, i32), points: i32): i32 {
+    return bonus(points);
+}
+
+// Each round starts with 21 points. Pass the caller's choice along
+// to the same helper that calculates the bonus in play.
 fn round_score(bonus: function(i32, i32)): i32 {
-    return bonus(21);
+    return apply_bonus(bonus, 21);
 }
 
 print(round_score(double_points)); // 42
@@ -29,10 +34,6 @@ print(round_score(extra_point));   // 22
 // Now the caller also chooses how many points to start with.
 fn points_left(earned: i32, spent: i32): i32 {
     return earned - spent;
-}
-
-fn apply_bonus(bonus: function(i32, i32), points: i32): i32 {
-    return bonus(points);
 }
 
 export fn play(earned: i32, spent: i32): i32 {

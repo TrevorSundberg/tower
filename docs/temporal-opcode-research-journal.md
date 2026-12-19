@@ -238434,3 +238434,228 @@ under the profile but fails the Lean image and entry checks. A recursive
 countdown from 2 prints 2 and 1 and reaches the projection limit during
 export. The every-program theorem, general allocation, race freedom and
 backend correctness remain open.
+
+## 2026-12-19 — Forward a callback through private helpers
+
+Safety check 2. The final example in the void call entry now passes.
+The old reconstruction required a private helper to invoke a copy of
+its own parameter. Forwarding that copy to another helper, as the
+Foundation interpreter allows, failed the reconstruction equality.
+The proof follows the transfer and checks the recipient in turn.
+This changes the optional proof audit and its examples. The compiler's
+admission policy and Tower syntax are unchanged.
+
+### What the theorem checks
+
+In scaffolding/tests/proof_lean_image.tower the lookup for a use now
+starts **after** the copy or reference. An invocation or forwarded
+first argument must identify that slot and its argument and result
+types. Reconstruction still checks the actual callee, frame, source,
+destination and following argument. A private receiver must either
+invoke its copy or pass it on in the outer block. This is a structural
+requirement. It does not imply that every run reaches the call. In
+particular, an earlier checked failure must stop that execution.
+
+An experiment replacing the call to show with a call back to report
+first reached Lean's recursion limit. That provided no evidence of a
+proper rejection. Each activation now carries the active definition
+indices. Entering a function already on the stack returns none without
+expanding it. Two executable examples check direct and mutual cycles
+by reduction. Sibling calls to the same helper can still select
+different functions. This does not implement a semantics for recursion.
+
+The following results are dependencies of program_slots through
+checkImage_safe and DispatchRuns for each width.
+
+* DispatchTrace quantifies over every split before an event in a
+  completed run or a finite cutoff. It proves existence and uniqueness
+  of the replayed memory at that position. For a callback read,
+  DispatchRead gives typed memory, live initialized access and the exact
+  word at that point. It also supplies a matching declaration and checks
+  dispatch against the word.
+* Forwarded chains actual startLocal copies with intervening replaySeen
+  transitions. The tracked slot has to remain live at each transition.
+  sameCallback derives the target, width, function tag and pointer
+  count from the checked source. The first proof used simplification
+  through pattern matches and acquired Quot.sound. Destructuring the
+  slots and substituting equal fields avoids that dependency.
+* By induction, ForwardSafe preserves typed memory, width, the code
+  bytes and the answer to **every** signature lookup, including failures.
+  At a copy the value comes from the live source. Across intervening
+  steps both endpoints decode to the same function index plus one.
+  The statement at each recorded function read applies to every
+  such chain starting there. It does not assume every pair of events
+  with equal codes is a transfer.
+* retirementStops uses the first byte of the nonempty region. Retirement
+  clears its initialization bit. A chain starting in that resulting
+  state would need it set. Even if a future call reuses that storage,
+  a chain cannot bridge the retired copy. Another live copy can remain
+  usable. A concrete two-copy example interposes a scalar parameter
+  binding, checks the last word and shows that reading and copying
+  fail after retirement even with the old bytes still present.
+
+### Reproduction and fault cases
+
+Build the proof configuration in scaffolding/examples/proofs/README.md
+on Linux x64. Use Clang 19, Ninja, RelWithDebInfo, the checked-in
+bootstrap, Lean 4.37.0, TOWER_LEAN_KERNEL=ON and TOWER_LEAN_ARENA pointing
+at the pinned offline bundle. From the repository root, with P set to
+the proof build directory, run
+
+```sh
+ninja -C "$P" -j8 tower-proof-check tower-check-lean tower-lean-mutation
+ctest --test-dir "$P" -j4 --no-tests=error --output-on-failure -R '^tower-proof-'
+for name in callback partial_output
+do
+  set --
+  if test "$name" = callback
+  then
+    set -- callback
+  fi
+  "$P/tower-proof-check" --mutations "$PWD/scaffolding" --replay-entry \
+    "$PWD/scaffolding/examples/stronghold_$name.tower" "$@" > "$P/$name.lean" || exit 1
+  (cd "$P" && lean -o "$name.olean" "$name.lean" &&
+    LEAN_PATH=. leanexport "$name" -- program_slots > "$name.ndjson") || exit 1
+  for jobs in 1 4
+  do
+    IN="$P/$name.ndjson" TOWER_LEAN_JOBS="$jobs" "$P/tower-check-lean" || exit 1
+  done
+done
+```
+
+All 27 tests passed in 522.45 s wall (762.35 user, 31.16 system,
+3910324 KiB peak RSS), including the offline Arena in 169.86 s.
+Supplemental checks overlapped the suite. Each generated source
+matched its CTest counterpart exactly. The NDJSON streams matched
+after substituting the module name for CTest's export_stronghold_
+prefix. The two direct exports with the module names above gave
+
+| Example | Events per width | Retirements | Lean bytes | NDJSON records | NDJSON bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| callback | 289 | 75 | 397094 | 302896 | 15901607 |
+| partial_output | 87 | 21 | 351019 | 299504 | 15741368 |
+
+Lean reported no axioms for program_slots in either file. Tower
+independently checked all 2012 declarations in each at one and four
+workers with identical verdicts. The ordinary compiler recipe exercises
+the callback exporter. It does not install Lean or verify this theorem.
+
+The callback fixture now insists on a real intermediate transfer.
+In round_score, replace the copied function and its next read with
+the preceding round's function. Separately change the receiving
+parameter and its next read. Tower rejects both substitutions and
+accepts the restored trace at both widths. The example still prints
+42, 42, 22, 42 and 43. In partial_output, report forwards print_count
+to show. After printing -1 and true, the conversion stops with the
+out-of-range signal. The remaining scopes unwind without printing 99.
+
+A separate chain of three private helpers called with doubling then
+incrementing produced axiom-free evidence. So did the previous void
+example with two forwarded calls, the first printing 42 and the
+second failing the conversion of -1 to u32. Replacing the final
+invocation with printing the scalar directly drops the callback.
+Tower could emit the candidate but Lean refused the reconstruction.
+Passing the audit requires checking the candidate.
+
+Additional negative checks, changing one input at a time in the
+direct exports above, all failed at the expected obligation.
+
+* In callback, change the second 32-bit initialization of slot 40 and
+  its next read from code 6 to code 4. Entry replay fails. Change
+  the forwarded argument tag from 0 to 2 at width 4 or use slot 39
+  in place of 40 at width 8. Reconstruction fails.
+* In partial_output, swap the adjacent 32-bit reads of slots 17 and
+  18, omit the 64-bit retirement of slot 17 or add a print of 99
+  immediately after the 64-bit fault. Entry replay fails. Changing
+  the forwarded result tag from 3 to 0 at width 4 or changing the
+  receiver from function 5 to 6 at width 8 fails reconstruction.
+* In callback.ndjson, replace thm.value by that record's thm.type.
+  Do this separately for transferSafe, sameCallback, forwardSafe,
+  dispatchEmpty, dispatchCons, forwardedLive, retirementStops,
+  dispatchRead, dispatchPrefix, dispatchHistory, dispatchRuns and
+  checkImage_safe. At both worker counts each rejection named the
+  modified line with a declaration type mismatch. The respective
+  lines were 283136, 283712, 290472, 294447, 295960, 296726, 297395,
+  298472, 298599, 298710, 300267 and 302558.
+
+### Compiler and cost checks
+
+For each example use towerc from fa4190c7f with and without
+--profile stronghold, --jobs 1 and 4, and --target x86_64-unknown-linux-gnu
+and wasm32-unknown-unknown. The 64 --interpret and --interpret-fast runs
+of source and reloaded --emit foundation agreed on output and status.
+The emitted files were identical across settings (3305 and 2339 bytes).
+In the callback Foundation file remove the initializer of v7_0, change
+its result type to bool or insert `v7_0 = &extra_point;` after the
+declaration. All 36 checked emissions and interpreter runs returned
+1 with no stdout or artifact. The first and third are Stronghold
+diagnostics at 87:5 and 88:5. The type mismatch at 87:37 comes from
+the frontend.
+
+All eight x86-64 --emit exe runs agreed on output, error and status
+within each example. In each mode the binaries matched across worker
+counts. Removing the tower_stronghold_v1_ public prefix gave identical
+--optimized-ir files. Extracting .text with LLVM 19 llvm-objcopy
+from --emit object gave identical bytes without normalization (141
+and 89 bytes respectively). These tests do not prove a backend correct.
+
+On the otherwise idle Xeon E5-2697A v4 use the *old* callback example
+at fa4190c7f for both versions. Build both proof drivers with that
+bootstrap and --jobs 1 and reuse the same other objects. Use
+--mutations --replay-entry without the final callback fixture name.
+Specifying it correctly failed on the old program, which never forwards.
+Use module Frozen, one warmup per version and three alternating timed
+runs per version with /usr/bin/time. Repeated exports matched within
+each version. Both versions accepted both kernel worker counts. The
+shared theorem dependencies increased from 1993 to 2012 declarations,
+the Lean source from 381844 to 392956 bytes and NDJSON from 15304719
+to 15888400 bytes.
+
+| Stage | Median wall s old / new | Median CPU s old / new | Median maximum KiB old / new |
+| --- | --- | --- | --- |
+| Export | 1.69 / 1.78 | 1.68 / 1.78 | 52736 / 52828 |
+| Tower replay 1 | 2.67 / 2.63 | 2.67 / 2.63 | 180856 / 181660 |
+| Tower replay 4 | 1.58 / 1.44 | 3.78 / 3.72 | 155232 / 141684 |
+
+Export times ranged from 1.66 to 1.86 s before and 1.73 to 1.82 s
+after. Four workers reduce replay wall time and consume more CPU.
+These are small proof processing samples. Logs and individual samples
+are under /tmp/stronghold-arguments/forward, including indirect.log,
+indirect.time, changed.replay, mutations.log and bench/median.time.
+
+### Qualification of the preceding change
+
+fa4190c7f67bb2a46d4360bcd7e19ccccd95cbfe has tree
+62aad38965ad30c3d61b6e4cb4e81ae68d85a729 on b0683b365. The local
+hook first reached 900 s with 234 browser passes and core checks
+complete at 712 s. The slowest checkpoints were graphics project
+switching (56.3 s) and overlapping edits (55.9 s). Repeating the full
+recipe on that exact tree with the hook's verified retained inputs
+passed in 838603 ms. Core took 311 s, Node 493 s, bootstrap comparison
+435 s and Playwright 730 s. Logs are /tmp/effect-qualify.log and
+/tmp/effect-warm.log. Verified archive
+2ac71e003dac81b946715ef51e6779945859fc83e68725495b0e04145dc69b1e,
+the three packaged sources, base and tree before the normal push.
+
+Jenkins tower 786 ran the same SHA. Queue 3744 waited 2 ms, executor
+request 3745 started immediately. Success in 1135509 ms including
+archive, with core in 372 s, Node in 669 s and Playwright in 910 s.
+Local and remote Node totals were 555 passed and two skipped.
+Playwright passed 239 with one skip, including all 16 Stronghold
+cases. See /tmp/effect786.console and /tmp/effect786.json. The job
+listed site.sha256 and site.tar.gz but kinmen-team returned HTTP 404
+for each artifact. Ten live receipt checks through 08:01 UTC still
+reported d9eec2ad2. The public catalog lacked stronghold_callback
+and had earlier exports and partial_output files. Publication is
+unverified. No manual deployment.
+
+### Remaining gap
+
+The theorem depends on faithful extraction of instructions, types,
+layouts, roots, events and the observed execution. The CLI still
+accepts programs outside the independent proof, including narrow
+integers, arbitrary callback copies and recursion. The theorem covers
+the reconstructed sequential model. It does not verify general heap
+ownership, data-race freedom or machine execution. Next, extend the
+scalar representation and replay to narrow integer widths and verify
+the connection to the actual checked builds.

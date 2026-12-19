@@ -3896,6 +3896,40 @@ fn reject_stale_callback(events: vector(TraceEvent)*, root: void*): bool {
     return false;
 }
 
+// round_score copies its parameter before passing it to apply_bonus.
+// Reuse the previous round's function in the copy and the following
+// read, then independently in the receiving parameter and its read.
+fn reject_stale_forward(events: vector(TraceEvent)*, root: void*): bool {
+    var first_copy: TraceEvent = default;
+    var first_parameter: TraceEvent = default;
+    for (var i = 1 .. events.length) {
+        if i + 1 == events.length { break; }
+        var read = &events.data[i];
+        var param = &events.data[i + 1];
+        if read.action != TraceAction.Read || param.action != TraceAction.Write
+            || sem_get(param.node).kind != KParameter || sem_get(param.node).type.scalar != SFunction
+            || read.frame == param.frame || read.value != param.value { continue; }
+        var binding = sem_get(read.node).binding;
+        if binding == null || sem_get(binding).kind != KDeclare || callback_parameter(binding) == null { continue; }
+        for (var j: usize = i; j != 0; ) {
+            j--;
+            var copy = &events.data[j];
+            if copy.address != read.address { continue; }
+            if copy.action != TraceAction.Write || copy.node != binding || copy.frame != read.frame
+                || copy.value != read.value { return false; }
+            if first_copy.node == null {
+                first_copy = *copy;
+                first_parameter = *param;
+                break;
+            }
+            return reject_old_argument(events, root, j, first_copy)
+                && reject_old_argument(events, root, i + 1, first_parameter)
+                && trace_matches(events, root, false);
+        }
+    }
+    return false;
+}
+
 fn reject_event_swap(events: vector(TraceEvent)*, root: void*, i: usize): bool {
     var saved = events.data[i];
     events.data[i] = events.data[i + 1];
@@ -4044,6 +4078,10 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
             }
             if !reject_stale_callback(&audit.events, program.root) {
                 puts("Expected reuse of the callback parameter and rejection of its previous value");
+                return false;
+            }
+            if !reject_stale_forward(&audit.events, program.root) {
+                puts("Expected rejection of a stale function in both the forwarded copy and the receiving parameter");
                 return false;
             }
             if !reject_reordered_pair(&audit.events, program.root) {

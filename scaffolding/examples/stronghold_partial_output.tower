@@ -10,10 +10,19 @@ fn print_count(count: i32): void {
     print(unsigned_count(count));
 }
 
+fn show(display: function(void, i32), value: i32): void {
+    display(value);
+}
+
+// Print the signed count and whether it is negative before passing
+// the chosen display function along. A failed conversion stops here.
+fn report(display: function(void, i32), count: i32): void {
+    print(count);
+    print(count < 0);
+    show(display, count);
+}
+
 var count = 1;
 count = count - 2;
-print(count);
-print(count < 0);
-var display: function(void, i32) = print_count;
-display(count);
+report(print_count, count);
 print(99);

@@ -476,9 +476,10 @@ audit still covers a subset of programs admitted by the compiler.
 
 [Output before failure](../stronghold_partial_output.tower) prints
 `-1` and `true`. Converting that negative count to u32 stops execution.
-The program saves `print_count` in `display`. The helper has no result.
-Its caller still has to stop when the conversion inside `unsigned_count`
-fails. Change the starting count to 3 to see `1`, `false`, `1` and `99`.
+The caller gives `report` a display function, `print_count`. After
+printing the first two lines, `report` passes the function and the
+count to `show`. When `unsigned_count` fails, both helpers have to stop.
+Change the starting count to 3 to see `1`, `false`, `1` and `99`.
 
 ```sh
 build/proofs/tower-proof-check "$PWD/scaffolding" --replay-entry \
@@ -638,7 +639,8 @@ result. The frontend rejects the mismatch. Separately, leave the
 signature intact and try reading an uninitialized variable inside
 `double_points`. The profile checks that body when it sees the reference.
 
-The example also passes two different functions to `round_score`. Both
+The example also passes two different functions to `round_score`.
+It forwards each choice and 21 points to `apply_bonus`. Both functions
 take and return an `i32`. Doubling 21 gives 42 and adding one gives 22.
 The last round uses `play`. It subtracts 11 from 32, passes the 21
 points and the doubling function to `apply_bonus`, then passes the
@@ -666,6 +668,15 @@ callback to a ready destination preserves its code word, dispatch
 and every previously live value. This covers binding the parameter
 and copying it into the temporary used by the call.
 
+`DispatchTrace` identifies the unique memory reached by replaying
+the events before each read. From there, `ForwardSafe` covers any
+finite chain of checked copies. Other operations may intervene while
+the current copy remains live. The last copy still contains the same
+function code, and looking it up with any requested signature gives
+the same answer, including a mismatch. Retiring that copy ends the
+chain even if the bytes are still there. A later call starts a new
+chain and can choose a different function.
+
 `PairEntrySafe` proves that immediately before the body runs, both
 parameter slots contain the values computed in the caller and every
 previously live slot still decodes to its original value. The history
@@ -678,7 +689,9 @@ For the unedited example, append `callback` after the source path in the
 command above. This requires the five scores 42, 42, 22, 42 and 43.
 The test swaps adjacent argument reads and parameter writes and tries
 reusing an old function or point total at the same address, changing
-the next read to agree. Replay must reject each change.
+the next read to agree. It tries the old function separately in the
+copy made by `round_score` and the parameter received by `apply_bonus`.
+Replay must reject each change.
 
 In [Stronghold exports](../stronghold_exports.tower), `show_score`
 accepts a `function(void, i32)`. The function takes an integer and
@@ -690,11 +703,13 @@ The compiler CLI does not require this audit. It accepts a larger
 language. The audit supports direct calls with up to two scalar arguments
 and a local initialized from a named function with one scalar argument
 and a scalar or void result. Use that local in the same block to make
-a call or pass it to a private helper. The helper
-must take the callback first, optionally followed by one scalar, and
-invoke a copy of it in its outer block. Callbacks with several parameters,
-additional helper arguments, arbitrary chains of copies and recursive
-expansion remain outside this proof. The limits of 10,000 projected nodes,
+a call or pass it to a private helper. The helper takes the callback
+first, optionally followed by one scalar. It must copy its parameter
+in the outer block, then invoke the copy or pass it to another such
+helper in that block. This is a check on the code. A checked failure
+can stop a run before the call. Callbacks with several parameters,
+additional helper arguments, arbitrary local copies and recursion
+remain outside this proof. The limits of 10,000 projected nodes,
 128 levels of Tower projection and 256 levels of reconstruction are
 audit limits, separate from execution depth.
 

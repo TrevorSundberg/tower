@@ -2314,10 +2314,17 @@ function share the same scope and history proofs. Neither creates a
 destination for a void result. The experiment also records why even an
 unreachable return needs its type checked.
 
-The build still accepts more programs than the proof covers. For
-example, a helper can pass a callback to a second helper without calling
-it directly. Next, track the target through that transfer, including a
-call that fails. We still need checked correspondence for every admitted
-program and build enforcement of the result. The proof assumes faithful
-extraction. Generated machine code, general heap ownership and concurrent
-jobs remain outside its scope.
+The [forwarding experiment](../temporal-opcode-research-journal.md#2026-12-19--forward-a-callback-through-private-helpers)
+follows a callback through private helpers. Every read has a unique
+replayed memory state. A finite chain of checked copies from there
+preserves the function code and signature lookup. Retirement prevents
+continuing that chain from the dead copy. The examples exercise both
+return and a range failure inside the selected function.
+
+The build still accepts more programs than the proof covers, including
+narrow integers and recursion. Next, account for the integer widths
+admitted by the build, including signed interpretation, truncation,
+checked conversions and actual storage size. We still need checked
+correspondence for every admitted program and build enforcement of
+the result. The proof assumes faithful extraction. Generated machine
+code, general heap ownership and concurrent jobs remain outside its scope.
