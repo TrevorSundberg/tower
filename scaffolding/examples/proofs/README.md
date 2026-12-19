@@ -667,6 +667,26 @@ the size and alignment required for its type on this target. The proof
 covers successful lookups in the model. Extraction of the declarations,
 offsets and target from the compiler remains trusted.
 
+### What happens to a caller's locals
+
+Each call gets a fresh frame above the caller's storage. For example,
+if the caller uses four bytes starting at address 16, the next frame
+starts at 32. The model counts padding against its 4 MiB stack limit.
+It counts the root as the first of 128 levels. Reconstruction refuses
+a call that would exceed either limit, even in an exported function.
+
+`FrameChain` records the root, calls and declarations that place
+live variables in those frames. `frameBounds` proves by induction
+that every one of those variables fits below the next frame.
+`frameScopeSafe` shows what happens when a checked argument initializes
+a parameter there. All earlier values survive the write. If the
+body preserves typed memory and restores its local scope, returning
+or reporting a checked error retires the parameter and restores the
+caller's live variables. The old bytes may remain in memory. The
+parameter loses both its live slot and its initialization marks.
+The rule allows repeated declaration identifiers in separate frames.
+The proof exporter still declines recursive calls.
+
 ### Save and call a function
 
 [Stronghold callback](../stronghold_callback.tower) saves

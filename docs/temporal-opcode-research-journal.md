@@ -240125,3 +240125,274 @@ The build still admits programs outside the proof. Faithful extraction
 of typed Foundation is assumed. The CLI does not yet require this
 evidence. General heap ownership, concurrent jobs and a safety theorem
 for every admitted program remain open.
+
+## 2026-12-19 — Separate the caller's storage from the next activation
+
+Safety check 2. The recursive sum at the end of the preceding entry
+needs a new activation with its own storage every time it calls
+itself. The declarations still have the same identifiers. In
+foundation_meaning.tower, meaning_call evaluates the operands,
+checks the active depth and the padded size of the next frame, then
+enters that frame. The root consumes one level. Depth 127 may
+enter the last frame, depth 128 cannot. meaning_align rounds up
+to 16 bytes. MeaningBase is 16 and MeaningStack is 4194304.
+
+### Rules
+
+* In proof_lean_image.tower, frameTop includes padding. Both the root
+  and the new call must fit. The depth check counts the caller's
+  activation list and the root. parameterChoice supplies the callback
+  choice. nextActivation takes the base, size, definition identifier
+  and active list directly from enterFrame. Even a callback cannot
+  change them. FramesSafe relates every reconstructed function body
+  and its parameter bindings to that exact activation. Reconstruction
+  still separately rejects an expansion cycle. The allocation rule
+  does not need that restriction.
+* frameBound proves the rounded end cannot precede the unrounded
+  end. Nat.div_add_mod used propext in this toolchain. Used the
+  existing divBridge and induction on division fuel to prove the
+  remainder bound and cancelled 15 successors without adding an
+  axiom. declaredInFrame connects each local declaration to the
+  exact base and extent. The original formulation using guard
+  failed to reduce on a symbolic identifier. The equivalent
+  explicit conditional lets the proof split on the equality used
+  by the checker.
+* For any successful nextActivation, the proof shows that writing
+  a local word preserves every earlier slot below the caller's end.
+  The proof uses byte bounds, even when the two slots have the
+  same declaration identifier. Given typed caller memory with all
+  live bytes below that end and a checked argument and layout,
+  frameScopeSafe derives parameter freshness. It proves the new
+  word is initialized to the argument, both it and prior live values
+  are available, and a body satisfying Preserves retires the slot
+  on completion with any signal. The caller's live list is restored.
+  Retirement preserves the body's final bytes and clears every
+  initialization bit of the parameter. This allows the body to
+  change a permitted value. Suspension is not a completed scope.
+
+### Evidence
+
+The local draft in /tmp/stronghold-arguments/frames uses the same
+Tower bootstrap and compiler objects as the preceding entry. Rebuild
+the proof exporter, then run --mutations with --replay-entry on the
+callback and the callback selector. The first Lean run hit its own
+recursion bound on the four test expressions with 126 and 127
+list entries. Kept all four and scoped maxRecDepth 4096 to those
+boundary examples. The modeled depth remains 128. The checks cover
+an empty frame, exact fit, one byte too much, root overflow, direct
+reconstruction at both depth limits and two live activations sharing
+a declaration identifier. The inner slot shadows the outer until
+retirement. The caller and callee resolve to addresses 16 and 32.
+
+Rounds.lean was 488367 bytes. Lean 4.37.0 reported no axioms for
+program_slots. LEAN_PATH=. leanexport Rounds -- program_slots wrote
+378376 records, 19851773 bytes and SHA-256
+4cba4f0f2af4fc72ae3c787b75876c32c63589410bcea7e9d5dfdd16c7a19a93.
+With TOWER_LEAN_JOBS set to 1 and 4, tower-check-lean accepted
+2206 declarations and printed identical reports. The following
+independent substitutions of the theorem's type for its proof
+each failed at the specified record at both worker counts. See
+Rounds.sha256, boundary-failed.log, claims.log and tampering.log.
+
+| Record | Theorem |
+| ---: | --- |
+| 299149 | paddingBound |
+| 299232 | frameBound |
+| 304878 | declaredInFrame |
+| 305665 | nextActivation_safe |
+| 355331 | framesSafe |
+| 308058 | frameBounds |
+| 355697 | belowFrame |
+| 358566 | frameScopeSafe |
+| 308315 | rootBound |
+| 378020 | checkImage_safe |
+| 378205 | certified32 |
+| 378249 | certified64 |
+| 378376 | program_slots |
+
+The first version assumed the live slots ended by the caller's
+unrounded end. Replaced that premise with FrameChain. Start at the
+actual empty root, enter with nextActivation and extend only by a
+declaredSlot for that activation. rootBound takes the root guard
+from successful rebuild. Induction on this history yields the
+depth and padded end bounds and the live byte bound for every slot,
+including globals and suspended callers. A successful parameter
+binding extends the history and the caller's history applies again
+to the restored live list. checkImage_safe now supplies frameBounds
+and uses that result in the scope proof. The initial proof failed on
+a dependent expression under guard. Reducing the local definition
+before rewriting the failed guard made the contradiction explicit.
+
+Two more examples execute startLocal and enterScope using the same
+declaration in two frames. The outer word starts at 41, the inner
+one at 73. Only the inner declaration is readable in the body.
+After either a return or a range error the signal is unchanged and
+the outer word is readable with value 41. All four bytes of the
+inner word still decode to 73 but have lost their initialization
+marks. Both the value and permission to read it are checked.
+
+### Checking the depth convention
+
+Use the sum in the previous entry with each argument below. In
+/tmp/stronghold-arguments/frames the files are DepthN.tower and
+depth.log contains the results. Run the native towerc with
+--profile stronghold, --target x86_64-unknown-linux-gnu or
+wasm32-unknown-unknown and either --interpret or --interpret-fast.
+All four combinations agreed at every input.
+
+| Argument | Required levels including root | Result |
+| ---: | ---: | --- |
+| 0 | 2 | 0 |
+| 125 | 127 | 7875 |
+| 126 | 128 | 8001 |
+| 127 | 129 | Tower call stack limit exceeded |
+| 128 | 130 | Tower call stack limit exceeded |
+
+The last two report the recursive call before printing anything
+and exit 1. These are interpreter observations. The theorem models
+stack offsets with natural numbers and assumes faithful extraction
+and representable frame sizes. In particular it does not prove that
+adding 15 in meaning_align cannot wrap for arbitrary host inputs.
+
+### Diagnosing the partial-output failure
+
+The first complete CTest run (first.log) passed 26/27 in 621.23 s.
+In export_stronghold_partial_output.lean the 64-bit rebuild equality
+exhausted Lean's 200000 heartbeats. The audit stopped on the error.
+Splitting program_slots into separate certified32 and certified64
+declarations isolated the problem to each target's reconstruction.
+A separate proof of the entry alone timed out too. The public bodies
+and checksPass succeeded in isolation. The nested choice used to
+return a complete frame, whose argument was then projected into a
+new copy of the very same frame at each level. A standalone equality
+on the same program with one frame construction per call succeeded.
+A proposed shape lemma over the old parameterFrame used propext and
+Classical.choice. Discarded it.
+
+parameterChoice now computes only the optional function identity
+and code word after the signature and routing checks. nextActivation
+constructs the frame once. The parameter choice cannot change its
+size, depth, base or owner. Kept the per-target certificates as
+separate dependencies of program_slots so each equality can be
+audited independently. No change to the heartbeat budget. No missing
+proof or extra axiom accepted.
+
+Regenerated the partial-output proof with the same arguments except
+for the entry file and no callback selector. Partial.lean checked
+without axioms. LEAN_PATH=. leanexport Partial -- program_slots
+produced 373815 records and 19637665 bytes (Partial.sha256).
+Tower accepted 2206 declarations at both worker counts. The CTest
+module and the independently named module have identical Lean input.
+Their serializations match after changing only the embedded module
+name. Both original serializations replayed as produced.
+
+For a public constant function with an empty entry, both widths
+accept a frame of exactly stackLimit - stackStart bytes and reject
+one more byte. On the real scoring program, checkImage rejected
+each of three changes at each width. Filling the entire stack with
+the root leaves no room for the first export. Assigning declaration
+0 to score instead of play changes the parameter owner. Incrementing
+the frame size of score disagrees with the relative slots. The ten
+checks and both independent axiom reports are in TamperFrames.tower
+and TamperFrames.log alongside Rounds.sha256. The two positive
+controls matter because a missing export could evade an entry-only
+test.
+
+### Qualification of the preceding changes
+
+* Jenkins tower 791 passed on c933139e4 in 1095850 ms, including
+  the archive. Queue wait 1 ms. Core took 331 s, the Stronghold
+  driver 84.54 s, Node 642 s (555 passes, two skips), bootstrap
+  563 s, x86 596 s, wasm32 187 s, packages 769 s and Playwright
+  899 s (239 passes including 16 Stronghold checks, one skip).
+  See /tmp/nullary791.{json,console,queue3794,queue3795,receipt}.
+  Both listed artifacts returned HTTP 404 via kinmen-team. Ten
+  public probes through 12:44:12 UTC returned d9eec2ad2.
+* For the ordered arguments tree def073f9575c7fe848f7fe2ca0bcc9434be00f5c
+  on c933139e4bc03e5888154e1ab4b528f201b9daa0, the first local
+  run reached the 900 s timeout in the wasm32 differential checks.
+  No receipt or commit. /tmp/ordered-pair-qualify.log records core
+  473 s, WASI 42 s, packages 574 s, Node 501 s, bootstrap 433 s,
+  x86 467 s and Playwright 745 s. The desktop script overlap and
+  mobile project switch took about 55 s each. They exercise distinct
+  workflows. The x86 recorder checks had started at 304 s and only
+  130 s remained for wasm32. The platform and recorder keys include
+  all scaffolding tests. Reused only verified build inputs on retry.
+* On the identical tree, the full tracked hook reran internal.sh
+  in 834625 ms including the archive. See /tmp/ordered-pair-warm.log.
+  Core 314 s, Stronghold driver 92.11 s, WASI 42 s, packages 8 s,
+  x86 35 s, wasm32 295 s, bootstrap 432 s, Node 490 s (555 pass,
+  two skips) and Playwright 725 s (239 pass including 16 Stronghold
+  checks, one skip). Matched both editable examples to examples.json
+  in the archive, rechecked the base, tree and SHA-256
+  cfe2b2b8b3d6b85c9f9c0da4f8914037bf211db09b788909bb39411772464190.
+  The pre-push hook verified the result before a43c863cd went to main.
+* Jenkins tower 792 passed a43c863cdc8aa4549b1b43e6c2994890c9a382ba
+  in 1171145 ms including executor wait and archiving. Pipeline
+  queue wait was 2 ms. The executor request at 13:04:44.519 UTC
+  was waiting at 13:05:18 and running by 13:05:47, so its wait was
+  between 33 and 63 s. The workflow timing endpoint returned 404.
+  See /tmp/orderedpair792.{json,console,queue3808,queue3809,queue3809.complete}.
+  Core 339 s, driver 82.03 s, Node 635 s (555 pass, two skips),
+  x86 590 s, wasm32 186 s, bootstrap 568 s, packages 766 s and
+  Playwright 894 s (239 pass, one skip, 16 Stronghold passes).
+  Jenkins listed site.tar.gz and site.sha256. Both artifact URLs
+  returned HTTP 404 via kinmen-team.
+
+### Separate proof suite
+
+Rebuilt tower-proof-check and tower-check-lean using Ninja in
+~/.cache/tower/stronghold-step8/clean and ran ctest --test-dir
+there with -j 3 -R '^tower-proof-' --output-on-failure. All 27
+configured tests passed in 613.86 s. CTest honors RUN_SERIAL.
+The pinned Arena took 172.09 s, the callback 49.70 s and partial
+output 41.87 s. Mathlib was unset. See target.build, target.log
+and target.time. The callback export in the suite matched Rounds.lean
+byte for byte. Both original serializations passed replay. They
+compare equal after replacing the suite's embedded module name with
+Rounds for comparison only.
+
+Repeated the public receipt check ten times after #792 finished.
+All ten through 13:27:04 UTC reported d9eec2ad2. See
+/tmp/orderedpair792.receipt. No evidence yet of the new public site.
+
+### Cost on the unchanged scoring example
+
+Used stronghold_callback.tower at a43c863cd, including the callback
+selector, as Frozen.tower for both versions. Timed one warmup and
+three alternating repetitions on the idle machine. Compared every
+export byte and the reports of the one and four worker replays.
+For both inputs, the serialization used the same module name,
+export_stronghold_callback. Excluded Lean compilation and
+serialization from the measurements. The generated Lean source grew
+from 473212 to 488367 bytes. The serialized proof grew from 19361535
+to 19858673 bytes and from 2174 to 2206 declarations. See median.time,
+frozen.sha256 and evidence.sha256 under /tmp/stronghold-arguments/frames.
+
+| Median | Wall s | User + system s | Peak KiB |
+| --- | ---: | ---: | ---: |
+| Previous export | 1.71 | 1.70 | 52564 |
+| Current export | 1.70 | 1.70 | 53316 |
+| Previous replay, one worker | 4.16 | 4.16 | 163184 |
+| Current replay, one worker | 4.60 | 4.60 | 163968 |
+| Previous replay, four workers | 2.16 | 5.98 | 148592 |
+| Current replay, four workers | 2.13 | 5.86 | 142460 |
+
+Single-worker replay cost an additional 440 ms in these samples.
+The 30 ms difference with four workers is within the observed spread.
+These are proof checking costs. There is no change to generated code.
+
+### Next check
+
+The proof still refuses a call to an active definition. FrameChain
+states how live slots were placed. The scope theorem requires that
+history and a body satisfying Preserves. To establish safety for the
+sum, connect a reusable function body to an actual invocation at each
+depth. Evaluate operands in the caller, then allow either a checked
+stack failure before a write or entry into a new frame. Show that a
+return or failure unwinds that frame and restores the caller's history.
+Recheck the boundary at 126 and 127. Do not treat a projection cutoff
+as a program failure. The compiler accepts more than the proof exporter
+and does not yet require proof replay. Extraction, general heap ownership,
+concurrency, native behavior and the theorem for all admitted programs
+remain open.

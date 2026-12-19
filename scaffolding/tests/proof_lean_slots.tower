@@ -996,6 +996,12 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : completed 4 (.seq (.loop (.jump false)) (.emit (.literal 0 42))) = false := by decide");
     }
     if progress {
+        // Check each target's reconstructed image in a separate declaration.
+        // Both proofs remain dependencies of the exported theorem.
+        puts("theorem certified32 : CertifiedImage 4 flow32Image slots32 flow32Decls flow32Bodies flow32Entry :=");
+        puts("  confirmImage rfl (by first | decide +kernel | fail \"Stronghold 32-bit image check failed\")");
+        puts("theorem certified64 : CertifiedImage 8 flow64Image slots64 flow64Decls flow64Bodies flow64Entry :=");
+        puts("  confirmImage rfl (by first | decide +kernel | fail \"Stronghold 64-bit image check failed\")");
         lean_text("theorem program_slots : ");
         if replay { lean_text("flow32Exit ∧ flow64Exit ∧ "); }
         puts("ConversionSafe ∧ ScalarConversionSafe ∧ FailedConversionSafe ∧ DepthRule ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧");
@@ -1011,8 +1017,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 64-bit entry replay failed\"), ");
         }
         puts("conversionSafe, scalarConversionSafe, failedConversionSafe, depthRule, storesSafe, initializerSafe, prepareSafe, commits, rfl, rfl, rfl, rfl,");
-        puts("    confirmImage rfl (by first | decide +kernel | fail \"Stronghold 32-bit image check failed\"),");
-        puts("    confirmImage rfl (by first | decide +kernel | fail \"Stronghold 64-bit image check failed\")⟩");
+        puts("    certified32, certified64⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
         puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide) (by decide), paths (by decide) (by decide) (by decide)⟩");
