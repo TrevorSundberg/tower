@@ -176,6 +176,22 @@ size-limit failures that preserve the previous output. The owner discovers
 three archive cases plus the eight imported bytes and decimal cases, for eleven
 tests with one and four compiler jobs.
 
+### Base64 text cases
+
+The three `library/base64_test.tower` cases check RFC 4648 Section 10 vectors,
+`base64_encoded_length`, `base64_max_decoded_length`, `base64_decoded_bound`,
+null/empty and whitespace-only slices, output guard bytes, all 256 input bytes
+for `base64_value` against the literal alphabet, `encode_group` parity,
+binary round-trips with whitespace across and inside quads, malformed lengths,
+padding and high-byte rejections, exact wrapped buffer sizes, and encoded
+length overflow at the target pointer width.
+`library/base64.tower` is shipped in `scaffolding/builtin_modules.txt` and
+replaces the local Base64 decoder and chunking loops in
+`benchmarks/intgine/crude_port/replay_json.tower`,
+`library/intgine/navigation_source.tower` and `tests/temporal_filter_edits.tower`.
+CTest registers the owner as `tower-selected-base64-jobs-{1,4}` on the native
+test runtime, and `playground/scripts/check-language-ci.sh` runs both jobs.
+
 ### Hexadecimal text cases
 
 The three `library/hex_text_test.tower` cases check low-bit truncation, fixed-width zero padding, output length and guard bytes, empty input and all 256 possible input bytes. The writers produce lowercase ASCII in caller-owned storage. The SHA-256 wrapper adds the trailing NUL required by its callers.

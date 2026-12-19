@@ -240396,3 +240396,132 @@ as a program failure. The compiler accepts more than the proof exporter
 and does not yet require proof replay. Extraction, general heap ownership,
 concurrency, native behavior and the theorem for all admitted programs
 remain open.
+
+## 2026-12-19 — Shared RFC 4648 Base64 encoding and decoding in `library.base64`
+
+Intgine replay JSON had its own decoder. The replay writer, navigation
+source hasher and temporal filter test each looped over `encode_group`.
+They now use the same allocation-free `library.base64` module, registered
+in the built-in module list. `encode_group` remains available.
+`base64_encode` and `base64_encoded_length` return zero for empty input
+or a result that would overflow `usize`. The old length calculation
+failed the new boundary check.
+
+`base64_value` and `base64_decode` share a 256-byte lookup table. Complete
+alphabet groups take the four-byte path. The fallback handles whitespace,
+final padding and invalid bytes. Decoding retains the replay reader's
+acceptance rules. Failure resets the written count and leaves the caller's
+buffer length unchanged, though the decoder may have written a prefix.
+The first sizing pass reserved 67,263 bytes for 65,536 bytes of wrapped
+data. The reader now uses `base64_max_decoded_length` to skip sizing when
+space allows. Otherwise `base64_decoded_bound` counts symbols to reserve
+exactly the decoded size of valid text, ignoring line breaks and padding.
+
+### Verification
+
+`bootstrap/linux-x64/towerc --test scaffolding/library/base64.tower --test-details`
+passed three tests with both `--jobs 1` and `--jobs 4`. CMake and
+`playground/scripts/check-language-ci.sh` exercise both. A separate Tower
+probe checked all 256 byte classifications, 65,536 two-byte round trips,
+137,256 strings of lengths 1–6 over seven symbols and 65,536 eight-byte
+strings over four symbols. The latter two sets compared status, lengths and
+accepted bytes against the previous decoder. All four targets returned
+`202859864` (Linux x64, ARM64 Linux under QEMU, Windows x64 under Wine and
+WASI on Node 22.23.5). The length boundary also passed on 32-bit WASI.
+
+The first shared encoder sped up the isolated 32-byte digest loop, but
+reading all 44 characters of 800,000 navigation hashes regressed from
+577.23 to 582.92 ms. The header, schema and settings now share one 32-byte
+buffer and reach the hash in three updates instead of ten. The scalar
+format and row order are unchanged. All 16,384 generated source hashes,
+including their terminators, matched the original across varying settings
+and zero to four rows covering all four source kinds.
+`navigation_path_check` compares an empty scene and a circle against
+independent `openssl dgst -sha256 -binary | base64` results for the
+little-endian wire bytes. Substituting the radius for cell size and the
+layer for the collision mask in separate builds failed the corresponding
+assertions. Path, native path and bot-follow traces stayed byte-identical.
+
+### Real-caller performance and memory
+
+The same Tower drivers linked the callers from `7f6d2d6b4` and the candidate
+using `bootstrap/linux-x64/towerc --cc clang-19 --numeric-semantics deterministic --jobs 1`.
+Linux x64, idle i7-12700KF, CPU 2 with minimum utilization clamp 1024,
+one warm-up pair then eleven pairs in alternating order per case.
+All checksums matched. Times include process startup.
+
+| Workload | Base ms | New ms | Ratio | Wins | Peak heap in bytes, base → new |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Decode 64 KiB × 1,200 | 618.26 | 75.29 | 8.212× | 11/11 | 262,144 → 218,458 |
+| Decode wrapped 64 KiB × 1,200 | 604.80 | 74.62 | 8.106× | 11/11 | 417,792 → 374,106 |
+| Decode 1 KiB × 60,000 | 184.18 | 56.61 | 3.254× | 11/11 | 4,096 → 3,418 |
+| Decode 32 B × 800,000 | 97.94 | 34.09 | 2.873× | 11/11 | 128 → 110 |
+| Encode 64 KiB × 1,500 | 151.30 | 30.81 | 4.912× | 11/11 | 327,680 → 240,308 |
+| Encode 1 KiB × 80,000 | 127.89 | 27.65 | 4.625× | 11/11 | 5,120 → 3,764 |
+| Encode 32 B × 1,000,000 | 78.02 | 21.53 | 3.624× | 11/11 | 160 → 124 |
+| Empty scene, two characters × 200,000 | 144.91 | 143.03 | 1.013× | 9/11 | 0 → 0 |
+| Empty scene, full text × 800,000 | 577.47 | 569.45 | 1.014× | 10/11 | 0 → 0 |
+| Four rows, full text × 250,000 | 288.59 | 278.60 | 1.036× | 11/11 | 0 → 0 |
+
+Heap peaks from separate glibc `libmemusage` runs include input setup.
+The replay cases allocate a fresh output on every iteration. Decode
+capacity stayed equal. Quoted output capacity fell from 131,072 to 87,386,
+2,048 to 1,370 and 64 to 46 bytes. The combined driver's writable data
+stayed at 1,343 bytes plus one BSS byte. Its main stack frame shrank by
+80 bytes, and the four-row driver's frame was unchanged. The combined
+executable grew on disk from 60,560 to 60,728 bytes. Median process peak
+RSS was mixed, including 1,288 → 1,396 KiB for wrapped input with the same
+1,436 KiB maximum. These measurements establish the caller buffer and heap
+changes only. They do not establish a process-wide RSS reduction or a new
+end-to-end C# comparison.
+
+### Browser setup during qualification
+
+On the local i7-12700KF, the full qualification based on `c933139e4` reached
+222 browser passes before the 900-second limit. All 17 outstanding
+cases passed separately in 40.3 seconds. The eight Stronghold examples
+in `projects.spec.mjs` used 63.3 desktop and 38.0 mobile worker seconds.
+Each opened the default project in a fresh editor before selecting a
+different example in the same picker.
+
+Group those picker interactions into two manual editor sessions per
+profile. Keep a named Playwright step per example and require the edit
+target to be present. Counter persistence, loop and branch behavior,
+score arithmetic and exported calls run in one session. Unsigned wrap,
+the signed limit, failed conversion before output and failure after some
+output run in the other. Every example still runs before and after an
+edit on Graph, Fast and Wasm. Both failure steps still check the diagnostic,
+all three output panes and recovery. Each session retains the default
+test limit and the original per-assertion limits.
+
+On one packaged site, run `bash playground/scripts/check-release-browser.sh
+--reporter=list --grep Stronghold tests/browser/projects.spec.mjs`.
+The three pairs alternated which version ran first. Playwright reported
+24.6, 25.1 and 24.5 seconds with separate pages and 8.9, 8.4 and 8.5
+seconds for the corresponding shared-page runs. These are focused
+desktop and mobile timings, with two workers. The full suite uses five
+workers on this machine.
+
+For a negative control, insert `print(9001);` after the import in
+one example per session in a private copy of the packaged catalog.
+Repeat for all four step positions. Both profiles rejected every
+changed example at the output assertion, including the two cases
+where conversion stops execution. The original catalog was unchanged.
+
+In the complete run with this setup, the four groups passed in 14.8
+desktop and 13.3 mobile worker seconds. At the 900-second cutoff, 222
+cases had passed and the desktop-only successor build had its normal
+mobile skip. The five unfinished cases shared one mobile file queue.
+They exercise a relocated output pointer, folders and linked inputs,
+cancellation, persistent file edits and download after a storage error.
+
+Each project case owns its browser context, IndexedDB, local storage
+and downloads. Screenshots use per-test paths or a single path per
+profile written by one case. Let Playwright distribute independent
+cases from this file across the same worker pool. Keep every sequence
+of edits within a case in order. With the browser command above and
+the file selector `browser/projects.spec.mjs` in place of the filter,
+the 22 project cases passed in 50.5 seconds on two file workers and
+42.8 seconds on five workers. This single comparison measures wall
+time. Reported user CPU time grew from 27.46 to 46.72 seconds. The
+full inventory still lists the same 228 cases in 44 files.

@@ -86,33 +86,16 @@ fn replay_quote(out: ByteBuffer*, data: u8*, size: usize): bool {
     }
     return bytes_push(out, 34);
 }
-fn replay_base64_value(c: u8): i32 {
-    if c >= 65 && c <= 90 { return convert(i32, c) - 65; }
-    if c >= 97 && c <= 122 { return convert(i32, c) - 71; }
-    if c >= 48 && c <= 57 { return convert(i32, c) + 4; }
-    return c == 43 ? 62 : (c == 47 ? 63 : -1);
-}
 fn replay_decode_base64(data: u8*, size: usize, out: ByteBuffer*): bool {
-    var quad: i32[4];
-    var count: usize = 0;
-    var ended = false;
-    for (var i: usize = 0; i < size; ++i) {
-        var c = data[i];
-        if c == 32 || c == 9 || c == 13 || c == 10 { continue; }
-        if ended { return false; }
-        var v = c == 61 ? 64 : replay_base64_value(c);
-        if v < 0 { return false; }
-        quad[count++] = v;
-        if count == 4 {
-            count = 0;
-            if quad[0] == 64 || quad[1] == 64 || (quad[2] == 64 && quad[3] != 64) { return false; }
-            if !bytes_push(out, convert(u8, (quad[0]<<2) | (quad[1]>>4))) ||
-                (quad[2] != 64 && !bytes_push(out, convert(u8, ((quad[1]&15)<<4) | (quad[2]>>2)))) ||
-                (quad[3] != 64 && !bytes_push(out, convert(u8, ((quad[2]&3)<<6) | quad[3]))) { return false; }
-            ended = quad[3] == 64;
-        }
+    if base64_max_decoded_length(size) > out.capacity - out.length {
+        var total = out.length + base64_decoded_bound(data, size);
+        if total < out.length || !bytes_reserve(out, total) { return false; }
     }
-    return count == 0;
+    var decoded: usize = 0;
+    var dest = out.data != null ? out.data + out.length : null;
+    if !base64_decode(dest, out.capacity - out.length, data, size, &decoded) { return false; }
+    out.length += decoded;
+    return true;
 }
 fn replay_blob(j: AuthoredJson*, index: usize, out: ByteBuffer*): bool {
     if json_kind(j, index) != 34 { return false; }
@@ -129,12 +112,14 @@ fn replay_blob(j: AuthoredJson*, index: usize, out: ByteBuffer*): bool {
     return replay_decode_base64(src, size, out);
 }
 fn replay_write_blob(out: ByteBuffer*, bytes: ByteBuffer*): bool {
-    if !bytes_push(out, 34) { return false; }
-    for (var i: usize = 0; i < bytes.length; i += 3) {
-        var chars: u8[4];
-        var n = bytes.length-i;
-        encode_group(bytes.data+i, n < 3 ? n : 3, &chars[0]);
-        if !bytes_append(out, &chars[0], 4) { return false; }
-    }
-    return bytes_push(out, 34);
+    var encoded = base64_encoded_length(bytes.length);
+    var total = out.length + encoded + 2;
+    if (encoded == 0 && bytes.length != 0) || total < out.length { return false; }
+    if !bytes_reserve(out, total) { return false; }
+    var dst = out.data + out.length;
+    dst[0] = 34;
+    if bytes.length != 0 { base64_encode(dst + 1, bytes.data, bytes.length); }
+    dst[encoded + 1] = 34;
+    out.length = total;
+    return true;
 }

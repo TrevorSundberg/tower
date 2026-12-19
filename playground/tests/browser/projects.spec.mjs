@@ -7,6 +7,11 @@ import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
 import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts, observeTemporalGraph} from './project-helpers.mjs';
+
+// Each case owns its browser storage, project and downloads. Keep the
+// edits within each project together while other projects run independently.
+test.describe.configure({mode:'parallel'});
+
 async function edit(page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
   await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
@@ -46,79 +51,69 @@ async function executeProject(page, output) {
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 }
-test('the Stronghold counter example is editable and runs on every backend', async ({page}) => {
-  await page.locator('#project-kind').selectOption('example:stronghold_counter');
-  await expect(page.locator('#filename')).toHaveText('stronghold_counter.tower');
-  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
-  await executeProject(page, '42\n');
+async function selectStronghold(page, example) {
+  await page.locator('#project-kind').selectOption('example:stronghold_' + example);
+  await expect(page.locator('#filename')).toHaveText('stronghold_' + example + '.tower');
+}
+async function editAndExecute(page, before, after, output) {
   const source = await outputText(page, 'editor');
-  expect(source).toContain('while count < 42');
-  await edit(page, source.replace('while count < 42', 'while count < 43'));
-  await executeProject(page, '43\n');
-});
-test('Stronghold loops and branches can be edited and run on every backend', async ({page}) => {
-  await page.locator('#project-kind').selectOption('example:stronghold_control');
-  await expect(page.locator('#filename')).toHaveText('stronghold_control.tower');
-  await executeProject(page, '42\n');
-  const source = await outputText(page, 'editor');
-  await edit(page, source.replace('count_odds(41)', 'count_odds(39)'));
-  await executeProject(page, '40\n');
-});
-test('Stronghold arithmetic crosses the score threshold on every backend', async ({page}) => {
-  await page.locator('#project-kind').selectOption('example:stronghold_arithmetic');
-  await expect(page.locator('#filename')).toHaveText('stronghold_arithmetic.tower');
-  await executeProject(page, '42\n');
-  const source = await outputText(page, 'editor');
-  await edit(page, source.replace('score(14)', 'score(10)'));
-  await executeProject(page, '29\n');
-});
-test('Stronghold unsigned clock skips zero on every backend', async ({page}) => {
-  await page.locator('#project-kind').selectOption('example:stronghold_unsigned');
-  await expect(page.locator('#filename')).toHaveText('stronghold_unsigned.tower');
-  await executeProject(page, '1\n');
-  const source = await outputText(page, 'editor');
-  await edit(page, source.replace('next_tick(4294967295)', 'next_tick(100)'));
-  await executeProject(page, '101\n');
-});
-test('Stronghold checked conversion reaches the signed limit on every backend', async ({page}) => {
-  await page.locator('#project-kind').selectOption('example:stronghold_conversion');
-  await expect(page.locator('#filename')).toHaveText('stronghold_conversion.tower');
-  await executeProject(page, '42\n');
-  const source = await outputText(page, 'editor');
-  await edit(page, source.replace('as_signed(42)', 'as_signed(2147483647)'));
-  await executeProject(page, '2147483647\n');
-});
-test('Stronghold range failure stops before print and recovers after an edit', async ({page}) => {
-  await page.locator('#project-kind').selectOption('example:stronghold_range_error');
-  await expect(page.locator('#filename')).toHaveText('stronghold_range_error.tower');
+  expect(source).toContain(before);
+  await edit(page, source.replace(before, after));
+  await executeProject(page, output);
+}
+async function expectConversionFailure(page, output) {
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
   await expect(page.locator('#editor-error')).toHaveAttribute('title', /Numeric conversion out of range/);
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
-    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '');
-  const source = await outputText(page, 'editor');
-  await edit(page, source.replace('signed_count(2147483648)', 'signed_count(2147483647)'));
-  await executeProject(page, '2147483647\n');
+    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
+}
+// Use the project picker between examples on the same manual-execution page.
+// Each step checks the original program and runs an edit on all three backends.
+test('Stronghold control flow and exports on every backend', async ({page}) => {
+  await test.step('the saved counter is editable', async () => {
+    await selectStronghold(page, 'counter');
+    await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+    await executeProject(page, '42\n');
+    await editAndExecute(page, 'while count < 42', 'while count < 43', '43\n');
+  });
+  await test.step('loops and branches', async () => {
+    await selectStronghold(page, 'control');
+    await executeProject(page, '42\n');
+    await editAndExecute(page, 'count_odds(41)', 'count_odds(39)', '40\n');
+  });
+  await test.step('arithmetic crosses the score threshold', async () => {
+    await selectStronghold(page, 'arithmetic');
+    await executeProject(page, '42\n');
+    await editAndExecute(page, 'score(14)', 'score(10)', '29\n');
+  });
+  await test.step('exports run independently of the module entry', async () => {
+    await selectStronghold(page, 'exports');
+    await executeProject(page, '42\n');
+    await editAndExecute(page, 'show_round();', 'announce(choose_value(positive(7), 7));', '7\n');
+  });
 });
-test('Stronghold preserves earlier output when a conversion fails', async ({page}) => {
-  await page.locator('#project-kind').selectOption('example:stronghold_partial_output');
-  await expect(page.locator('#filename')).toHaveText('stronghold_partial_output.tower');
-  await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
-  await expect(page.locator('#editor-error')).toHaveAttribute('title', /Numeric conversion out of range/);
-  for (const id of ['execution-output', 'fast-output', 'llvm-output'])
-    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '-1\ntrue\n');
-  const source = await outputText(page, 'editor');
-  await edit(page, source.replace('var count = 1;', 'var count = 3;'));
-  await executeProject(page, '1\nfalse\n1\n99\n');
-});
-test('Stronghold exports run independently of the module entry', async ({page}) => {
-  await page.locator('#project-kind').selectOption('example:stronghold_exports');
-  await expect(page.locator('#filename')).toHaveText('stronghold_exports.tower');
-  await executeProject(page, '42\n');
-  const source = await outputText(page, 'editor');
-  await edit(page, source.replace('show_round();', 'announce(choose_value(positive(7), 7));'));
-  await executeProject(page, '7\n');
+test('Stronghold integer boundaries and recovery on every backend', async ({page}) => {
+  await test.step('the unsigned clock skips zero', async () => {
+    await selectStronghold(page, 'unsigned');
+    await executeProject(page, '1\n');
+    await editAndExecute(page, 'next_tick(4294967295)', 'next_tick(100)', '101\n');
+  });
+  await test.step('checked conversion reaches the signed limit', async () => {
+    await selectStronghold(page, 'conversion');
+    await executeProject(page, '42\n');
+    await editAndExecute(page, 'as_signed(42)', 'as_signed(2147483647)', '2147483647\n');
+  });
+  await test.step('range failure stops before print and recovers after an edit', async () => {
+    await selectStronghold(page, 'range_error');
+    await expectConversionFailure(page, '');
+    await editAndExecute(page, 'signed_count(2147483648)', 'signed_count(2147483647)', '2147483647\n');
+  });
+  await test.step('earlier output survives a conversion failure', async () => {
+    await selectStronghold(page, 'partial_output');
+    await expectConversionFailure(page, '-1\ntrue\n');
+    await editAndExecute(page, 'var count = 1;', 'var count = 3;', '1\nfalse\n1\n99\n');
+  });
 });
 async function openReturningFareWorkspace(page, request) {
   const snapshot = await savedProject(page);

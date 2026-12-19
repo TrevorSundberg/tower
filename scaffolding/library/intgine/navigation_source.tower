@@ -20,12 +20,15 @@ fn valid_navigation_settings(settings: NavigationSettings*): bool {
 }
 
 // BinaryWriter emits its scalar fields little endian, with no record padding.
-fn navigation_hash_word(state: Sha256*, word: u64, size: usize): void {
-    var data: u8[8];
+fn navigation_write_word(data: u8*, word: u64, size: usize): void {
     for (var i: usize = 0; i < size; ++i) {
         data[i] = convert(u8, word & 255);
         word >>= 8;
     }
+}
+fn navigation_hash_word(state: Sha256*, word: u64, size: usize): void {
+    var data: u8[8];
+    navigation_write_word(&data[0], word, size);
     sha256_update(state, &data[0], size);
 }
 fn navigation_hash_point(state: Sha256*, point: FixedVec2): void {
@@ -36,17 +39,21 @@ fn navigation_source_hash(settings: NavigationSettings*, rows: vector(Navigation
     if !valid_navigation_settings(settings) || rows == null || result == null { return false; }
     var state: Sha256;
     sha256_init(&state);
-    navigation_hash_word(&state, convert(u64, MeshVersion), 4);
-    navigation_hash_word(&state, convert(u64, NavigationCircleSides), 4);
-    navigation_hash_word(&state, bits(u64, NavBakeEpsilon), 8);
-    navigation_hash_word(&state, bits(u64, NavigationMinimumArea), 8);
-    navigation_hash_word(&state, bits(u64, NavigationMinimumPassage), 8);
-    var schema = navigation_asset_schema();
-    sha256_update(&state, &schema.bytes[0], countof(schema.bytes));
-    navigation_hash_word(&state, bits(u64, settings.agent_radius_raw), 8);
-    navigation_hash_word(&state, bits(u64, settings.clearance_raw), 8);
-    navigation_hash_word(&state, bits(u64, settings.cell_size_raw), 8);
-    navigation_hash_word(&state, bits(u64, settings.portal_cost_raw), 8);
+    // Feed the fixed header, schema and settings as three 32-byte chunks.
+    var chunk: Sha256Digest;
+    navigation_write_word(&chunk.bytes[0], convert(u64, MeshVersion), 4);
+    navigation_write_word(&chunk.bytes[4], convert(u64, NavigationCircleSides), 4);
+    navigation_write_word(&chunk.bytes[8], bits(u64, NavBakeEpsilon), 8);
+    navigation_write_word(&chunk.bytes[16], bits(u64, NavigationMinimumArea), 8);
+    navigation_write_word(&chunk.bytes[24], bits(u64, NavigationMinimumPassage), 8);
+    sha256_update(&state, &chunk.bytes[0], countof(chunk.bytes));
+    chunk = navigation_asset_schema();
+    sha256_update(&state, &chunk.bytes[0], countof(chunk.bytes));
+    navigation_write_word(&chunk.bytes[0], bits(u64, settings.agent_radius_raw), 8);
+    navigation_write_word(&chunk.bytes[8], bits(u64, settings.clearance_raw), 8);
+    navigation_write_word(&chunk.bytes[16], bits(u64, settings.cell_size_raw), 8);
+    navigation_write_word(&chunk.bytes[24], bits(u64, settings.portal_cost_raw), 8);
+    sha256_update(&state, &chunk.bytes[0], countof(chunk.bytes));
     for (var i: usize = 0; i < rows.length; ++i) {
         var row = &rows.data[i];
         navigation_hash_word(&state, convert(u64, row.kind), 1);
@@ -65,10 +72,7 @@ fn navigation_source_hash(settings: NavigationSettings*, rows: vector(Navigation
         navigation_hash_word(&state, convert(u64, bits(u32, row.collides)), 4);
     }
     var digest = sha256_finish(&state);
-    for (var i: usize = 0; i < countof(digest.bytes); i += 3) {
-        var remaining = countof(digest.bytes) - i;
-        encode_group(&digest.bytes[i], remaining < 3 ? remaining : 3, &result.text[(i / 3) * 4]);
-    }
+    base64_encode(&result.text[0], &digest.bytes[0], countof(digest.bytes));
     result.text[44] = 0;
     return true;
 }

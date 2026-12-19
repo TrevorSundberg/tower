@@ -7,6 +7,10 @@ import navigation_mesh;
 import ...library.intgine.navigation_path;
 import ...library.intgine.navigation_abi;
 import ...library.intgine.navigation_settings;
+import ...library.intgine.navigation_source;
+import ...library.intgine.navigation_source_types;
+import ...library.vector;
+import ...library.byte_span;
 import asset_bytes;
 import reference_trace;
 import .fixed_point.fixed_q32;
@@ -180,6 +184,22 @@ var wire = reference_trace("INTGINE_PATH_ABI_TRACE");
 var follow = reference_trace("INTGINE_BOT_FOLLOW_TRACE");
 var follow_inputs = getenv("INTGINE_BOT_FOLLOW_INPUTS") != null;
 var settings = navigation_default_settings();
+// SHA-256 and Base64 of the 96-byte default header, then of the same
+// header followed by a 33-byte circle with a negative position and mask.
+var circle: NavigationSourceRow = {kind: NavigationSourceKind.Circle,
+    position: {x: {raw: -FixedQ32Unit}, y: {raw: 2 * FixedQ32Unit}},
+    radius: {raw: FixedQ32Unit}, layer: 2, collides: -1, ..default};
+var sources: vector(NavigationSourceRow) = {data: &circle, length: 0, capacity: 1};
+var hash: NavigationSourceHash;
+if !navigation_source_hash(&settings, &sources, &hash) ||
+    !bytes_equal(&hash.text[0], "ABZpS3zDMwfosVlbitK2j6km0JwJRWauqwr3ndM0nwY=", countof(hash.text)) {
+    trap("default navigation source hash", 1);
+}
+sources.length = 1;
+if !navigation_source_hash(&settings, &sources, &hash) ||
+    !bytes_equal(&hash.text[0], "GXTS3dI8O85QU7arDZsf/qsXheuzXNgnULH9IKjAgpQ=", countof(hash.text)) {
+    trap("circle navigation source hash", 1);
+}
 observe(&trace, &settings.agent_radius_raw); observe(&trace, &settings.clearance_raw);
 observe(&trace, &settings.cell_size_raw); observe(&trace, &settings.portal_cost_raw); observe(&trace, &NavDefaultPortalCostRaw);
 if inputs { send_path(bits(u8*, &layouts), sizeof(i32)); }

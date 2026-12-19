@@ -28,10 +28,7 @@ fn filter_edit(prior: FilterImage*, next: FilterImage*, trial: usize, width: usi
         next.input[i] = convert(u8,seed >> 8);
     }
     if width == 4 {
-        for (var i: usize = 0; i < length; i += 3) {
-            encode_group(&next.input[i],length-i < 3 ? length-i : 3,&next.output[next.length]);
-            next.length += 4;
-        }
+        next.length = base64_encode(&next.output[0], &next.input[0], length);
     } else {
         next.length = length;
         var letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";

@@ -1,0 +1,156 @@
+import library.testing;
+import base64;
+import byte_span;
+
+fn text_len(s: u8*): usize {
+    var n: usize = 0;
+    while s[n] != 0 { n++; }
+    return n;
+}
+
+fn check_vector(plain: u8*, wanted: u8*): bool {
+    var plain_len = text_len(plain);
+    var wanted_len = text_len(wanted);
+    if base64_encoded_length(plain_len) != wanted_len { return false; }
+    if base64_decoded_bound(wanted, wanted_len) != plain_len { return false; }
+
+    var encoded: u8[34];
+    fill(&encoded[0], 254, countof(encoded));
+    var enc_written = base64_encode(&encoded[1], plain, plain_len);
+    if enc_written != wanted_len { return false; }
+    if !bytes_equal(&encoded[1], wanted, wanted_len) { return false; }
+    if encoded[0] != 254 || encoded[1 + wanted_len] != 254 { return false; }
+
+    var decoded: u8[26];
+    fill(&decoded[0], 253, countof(decoded));
+    var dec_written: usize = 999;
+    if !base64_decode(&decoded[1], plain_len, wanted, wanted_len, &dec_written) { return false; }
+    if dec_written != plain_len { return false; }
+    if !bytes_equal(&decoded[1], plain, plain_len) { return false; }
+    if decoded[0] != 253 || decoded[1 + plain_len] != 253 { return false; }
+    return true;
+}
+
+// RFC 4648 Section 10 vectors, bounds, empty/null slices and guard bytes.
+test() {
+    assert(check_vector("", ""));
+    assert(check_vector("f", "Zg=="));
+    assert(check_vector("fo", "Zm8="));
+    assert(check_vector("foo", "Zm9v"));
+    assert(check_vector("foob", "Zm9vYg=="));
+    assert(check_vector("fooba", "Zm9vYmE="));
+    assert(check_vector("foobar", "Zm9vYmFy"));
+    assert(base64_encoded_length(32) == 44);
+    assert(base64_max_decoded_length(44) == 33);
+    var limit = ~convert(usize, 0);
+    var largest = (limit / 4) * 3;
+    assert(base64_encoded_length(largest) == limit - 3);
+    assert(base64_encoded_length(largest + 1) == 0);
+    assert(base64_encoded_length(limit) == 0);
+    assert(base64_encode(null, null, largest + 1) == 0, "reject overflow before reading input");
+
+    var n: usize = 7;
+    assert(base64_encode(null, null, 0) == 0, "empty encode accepts null pointers");
+    assert(base64_decoded_bound(null, 0) == 0, "empty bound accepts null pointer");
+    assert(base64_decode(null, 0, null, 0, &n) && n == 0, "empty decode accepts null pointers");
+
+    var ws = " \t\r\n  \n\r\t ";
+    n = 7;
+    assert(base64_decoded_bound(ws, text_len(ws)) == 0);
+    assert(base64_decoded_bound("Zg=\n=\t", 6) == 1);
+    assert(base64_decode(null, 0, ws, text_len(ws), &n) && n == 0, "whitespace-only decode writes nothing");
+}
+
+// Classify every byte against the literal alphabet and round-trip binary spans
+// with whitespace inside and between quads.
+test() {
+    var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (var at: usize = 0; at < 256; at++) {
+        var c = convert(u8, at);
+        var wanted: i32 = -1;
+        for (var i: i32 = 0; alphabet[i] != 0; i++) {
+            if alphabet[i] == c { wanted = i; }
+        }
+        assert(base64_value(c) == wanted, "only standard RFC 4648 Base64 bytes decode");
+    }
+
+    var all: u8[256];
+    for (var i: usize = 0; i < 256; i++) { all[i] = convert(u8, i); }
+    var enc: u8[348];
+    var group: u8[4];
+    var dec: u8[258];
+    for (var len: usize = 0; len <= 67; len++) {
+        var elen = base64_encode(&enc[0], &all[len], len);
+        assert(elen == base64_encoded_length(len));
+        // Confirm encode_group agrees on every 3-byte chunk.
+        for (var off: usize = 0; off < len; off += 3) {
+            var rem = len - off;
+            encode_group(&all[len + off], rem < 3 ? rem : 3, &group[0]);
+            assert(bytes_equal(&enc[(off / 3) * 4], &group[0], 4));
+        }
+        var dlen: usize = 0;
+        assert(base64_decode(&dec[0], base64_decoded_bound(&enc[0], elen), &enc[0], elen, &dlen));
+        assert(dlen == len && bytes_equal(&dec[0], &all[len], len));
+    }
+
+    // Full 256-byte binary stream wrapped with mixed whitespace across quad
+    // boundaries and mid-quad splits.
+    var full_enc = base64_encode(&enc[0], &all[0], 256);
+    assert(full_enc == 344);
+    var wrapped: u8[512];
+    var wlen: usize = 0;
+    wrapped[wlen++] = 32;
+    for (var i: usize = 0; i < full_enc; i++) {
+        wrapped[wlen++] = enc[i];
+        if i % 19 == 0 { wrapped[wlen++] = 13; wrapped[wlen++] = 10; }
+        else if i % 7 == 0 { wrapped[wlen++] = 9; }
+    }
+    wrapped[wlen++] = 10;
+    assert(base64_decoded_bound(&wrapped[0], wlen) == 256, "wrapping must not enlarge the allocation");
+    fill(&dec[0], 170, countof(dec));
+    var got: usize = 0;
+    assert(base64_decode(&dec[1], 256, &wrapped[0], wlen, &got));
+    assert(got == 256 && bytes_equal(&dec[1], &all[0], 256));
+    assert(dec[0] == 170 && dec[257] == 170, "decode stops at both output boundaries");
+}
+
+// Reject malformed lengths, characters, padding placement, trailing tokens and
+// undersized output buffers without writing past capacity.
+test() {
+    var bad: u8*[14] = {
+        "A", "AB", "ABC", "AAAAA", "AAAA=",
+        "=AAA", "A=AA", "AA=A", "====", "===A",
+        "AA==A", "AA==\nA", "AAA=A", "Zm9*"
+    };
+    var buf: u8[16];
+    for (var i: usize = 0; i < countof(bad); i++) {
+        var n: usize = 123;
+        assert(!base64_decode(&buf[0], countof(buf), bad[i], text_len(bad[i]), &n), "malformed Base64 must fail");
+        assert(n == 0, "failed decode resets written count");
+    }
+
+    // Reject DEL (127) and non-ASCII bytes in both fast-path and slow-path positions.
+    var del_bad: u8[8] = {90, 109, 57, 118, 90, 109, 57, 127};
+    var n: usize = 55;
+    assert(!base64_decode(&buf[0], countof(buf), &del_bad[0], 8, &n) && n == 0);
+    var high: u8[8] = {65, 65, 65, 65, 65, 65, 128, 65};
+    n = 55;
+    assert(!base64_decode(&buf[0], countof(buf), &high[0], 8, &n) && n == 0);
+    var slow_high: u8[5] = {32, 65, 65, 255, 65};
+    n = 55;
+    assert(!base64_decode(&buf[0], countof(buf), &slow_high[0], 5, &n) && n == 0);
+
+    // Exact capacity boundary checks for 1-, 2-, 3- and 6-byte outputs.
+    var exact_cases: u8*[4] = {"Zg==", "Zm8=", "Zm9v", "Zm9vYmFy"};
+    var exact_lens: usize[4] = {1, 2, 3, 6};
+    for (var i: usize = 0; i < 4; i++) {
+        var cap = exact_lens[i] - 1;
+        fill(&buf[0], 204, countof(buf));
+        n = 99;
+        assert(!base64_decode(&buf[0], cap, exact_cases[i], text_len(exact_cases[i]), &n));
+        assert(n == 0);
+        for (var k = cap; k < countof(buf); k++) {
+            assert(buf[k] == 204, "undersized decode must not write past capacity");
+        }
+    }
+}
