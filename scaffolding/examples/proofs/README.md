@@ -676,13 +676,19 @@ result. The frontend rejects the mismatch. Separately, leave the
 signature intact and try reading an uninitialized variable inside
 `double_points`. The profile checks that body when it sees the reference.
 
+Where does 21 come from? `short_round` returns it without taking an
+argument. The type `function(i32)` gives only the result. Try changing
+`score(start_round(short_round))` to `score(start_round(long_round))`.
+The first score becomes 64. Use `double_points` as the starter instead
+and the compiler reports that the function needs an argument.
+
 The example also passes two different functions to `round_score`.
 It forwards each choice and 21 points to `apply_bonus`. Both functions
 take and return an `i32`. Doubling 21 gives 42 and adding one gives 22.
 The last round uses `play`. It subtracts 11 from 32, passes the 21
 points and the doubling function to `apply_bonus`, then passes the
 result and a different bonus to the same helper. It prints 42 and
-returns 43. Try changing `play(32, 11)` to `play(35, 11)`. The first
+returns 43. Try changing `return 32;` to `return 35;`. The first
 three scores stay the same and the last two become 48 and 49.
 
 Follow the function through `selected`, `chosen` and `calculate`.
@@ -705,6 +711,14 @@ every modeled entry and export invocation, `DispatchRuns` proves that
 each recorded callback read has a target and that dispatch using the
 recorded bytes selects the same definition as the static lookup. This
 holds for completed runs and for every finite depth cutoff.
+
+`SavedCallSafe` covers the call to `start()` when the saved function
+takes no arguments. For each successful translation, a live slot in
+typed memory supplies the code of the selected function. The model
+records exactly one function read and enters the reconstructed body
+with no parameter slots. The same rule covers `function(void)` in
+the [task that prints a count](../stronghold_partial_output.tower).
+Try changing the starting count to 3 so the task returns normally.
 
 The helper has one definition. Each call gets the target supplied by
 its own argument. `TransferSafe` proves that copying a checked live
@@ -747,7 +761,7 @@ command above. This requires the five scores 42, 42, 22, 42 and 43.
 The test swaps adjacent argument reads and parameter writes and tries
 reusing an old function or point total at the same address, changing
 the next read to agree. It tries the old function separately in the
-two parameters and at each copy in both helpers, including the
+three parameters and at each copy in all three helpers, including the
 temporaries introduced by the compiler. Replay must reject each change.
 
 In [Stronghold exports](../stronghold_exports.tower), `show_score`
@@ -758,9 +772,10 @@ result cannot stand in for `void`.
 
 The compiler CLI does not require this audit. It accepts a larger
 language. The audit supports direct calls with up to two scalar arguments
-and a local initialized from a named function with one scalar argument
-and a scalar or void result. Use that local in the same block to make
-a call or pass it to a private helper. The helper takes the callback
+and a local initialized from a named function with zero arguments or
+one scalar argument and a scalar or void result. Use that local in
+the same block to make a call or pass it to a private helper.
+The helper takes the callback
 first, optionally followed by one scalar. It can make several copies
 of that parameter in the outer block, then invoke a copy or pass it
 to another such helper in that block. Callbacks with several parameters,

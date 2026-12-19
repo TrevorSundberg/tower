@@ -148,6 +148,11 @@ fn lean_declaration_paths(): void {
     puts("    obtain ⟨_,pa,ha⟩ := followsLocal first q.history");
     puts("    obtain ⟨_,px,hx⟩ := followsScalar eval (operandReads (decode q.mem.bytes) a q.history)");
     puts("    exact ⟨_,.seq pa (.seq px (.bind pc)),ha.join (hx.join hc)⟩");
+    puts("theorem followsCode {code} (ok : readsCode code = true) (v xs) :");
+    puts("    Follows code xs (operandReads v code xs) := by");
+    puts("  cases code with");
+    puts("  | readSlot => exact ⟨_,.readSlot,fun _ => rfl⟩");
+    puts("  | _ => contradiction");
     puts("theorem followsApplication {sub : Flow → Action} (ih : ∀ f, FollowsRun f (sub f))");
     puts("    {plain : Action} {k : Signal → Action} {r next sig} {q : State} {goal : Prop}");
     puts("    (fallback : plain {q with history := operandReads (decode q.mem.bytes) r q.history} = .done next sig → goal)");
@@ -164,6 +169,16 @@ fn lean_declaration_paths(): void {
     puts("    exact receive ⟨_,.call0 pc,hc⟩ last");
     puts("  | seq arg call =>");
     puts("    cases call with");
+    puts("    | call0 callee =>");
+    puts("      dsimp only [initializerOf,enterSaved] at step");
+    puts("      split at step");
+    puts("      · rename_i ok");
+    puts("        have word := (splitBool _ _ (splitBool _ _ ok).1).1");
+    puts("        obtain ⟨mid,result,first,last⟩ := followsChain step");
+    puts("        obtain ⟨_,pc,hc⟩ := ih callee _ _ _ first");
+    puts("        obtain ⟨_,pa,ha⟩ := followsCode word (decode q.mem.bytes) q.history");
+    puts("        exact receive ⟨_,.seq pa (.call0 pc),ha.join hc⟩ last");
+    puts("      · contradiction");
     puts("    | bind p callee =>");
     puts("      dsimp only [initializerOf,parameterBody] at step");
     puts("      obtain ⟨mid,result,first,last⟩ := followsChain step");
@@ -451,6 +466,7 @@ fn lean_recorded_bytes(): void {
     puts("  · exact recordRead _ h");
     puts("  · exact h");
     puts("  · exact recordRead _ h");
+    puts("  · exact recordRead _ h");
     puts("  · exact recordRead _ (recordRead _ h)");
     puts("theorem recordInputs (f : Flow) {base q} (h : Recorded base q)");
     puts("    {sub result} (step : withInputs f (dispatch sub f) q = result) (ok : result ≠ .rejected) :");
@@ -575,6 +591,11 @@ fn lean_recorded_actions(): void {
     puts("  split");
     puts("  · exact fallback");
     puts("  · exact recordChain (safe _) (ih _) receive propagate");
+    puts("  · intro base q next sig typed recorded step fault");
+    puts("    unfold enterSaved at step");
+    puts("    split at step");
+    puts("    · exact recordChain (safe _) (ih _) receive propagate typed recorded step fault");
+    puts("    · contradiction");
     puts("  · split");
     puts("    · exact recordReject");
     puts("    · exact recordChain (scopePreserves (localExtends _ _) (safe _))");

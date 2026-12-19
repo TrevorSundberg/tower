@@ -1784,11 +1784,13 @@ fn lean_flow_rules(): void {
     puts("inductive Initializer where");
     puts("  | value");
     puts("  | nullary (body : Flow)");
+    puts("  | saved0 (code body : Flow)");
     puts("  | unary (arg call : Flow)");
     puts("  | pair (a x call : Flow)");
     puts("set_option backward.match.sparseCases false in");
     puts("def initializerOf : Flow → Initializer");
     puts("  | .call0 body => .nullary body");
+    puts("  | .seq code (.call0 body) => .saved0 code body");
     puts("  | .seq a (.seq x call) => .pair a x call");
     puts("  | .seq arg call => .unary arg call");
     puts("  | .jump _ | .skip | .finish | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .address _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .effect _ | .emit _ | .giveBack _ | .loop _ => .value");
@@ -1911,6 +1913,7 @@ fn lean_flow_rules(): void {
     puts("  match initializerOf r with");
     puts("  | .value => localSource s r");
     puts("  | .nullary b => coversFallthrough b && checkedReturns s b");
+    puts("  | .saved0 code b => readsCode code && (coversFallthrough b && checkedReturns s b)");
     puts("  | .unary arg call => match parameterBody call with");
     puts("    | none => false");
     puts("    | some (p,b) => localSource p arg && (coversFallthrough b && checkedReturns s b)");
@@ -1922,6 +1925,8 @@ fn lean_flow_rules(): void {
     puts("  match initializerOf r with");
     puts("  | .value => LocalSafe s r l");
     puts("  | .nullary b => coversFallthrough b = true ∧ ReturnsSafe s l b []");
+    puts("  | .saved0 code b => readsCode code = true ∧ checkFlow code l = true ∧");
+    puts("      coversFallthrough b = true ∧ ReturnsSafe s l b []");
     puts("  | .unary arg call => ∃ p b, call = Flow.bind p b ∧ LocalSafe p arg l ∧ coversFallthrough b = true ∧ ReturnsSafe s l b [p]");
     puts("  | .pair a x call => ∃ p t b, call = Flow.bind p (.bind t b) ∧ LocalSafe p a l ∧");
     puts("      (∀ v, typedCells l v → ∃ y, evalScalar v x = some y ∧ fitsScalar t.scalar y = true) ∧");
@@ -1935,6 +1940,10 @@ fn lean_flow_rules(): void {
     puts("  | seq arg call =>");
     puts("    have h := splitBool (checkFlow arg l) (checkFlow call l) ok");
     puts("    cases call with");
+    puts("    | call0 b =>");
+    puts("      have gate := splitBool (readsCode arg) (coversFallthrough b && checkedReturns s b) checked");
+    puts("      have sites := splitBool _ _ gate.2");
+    puts("      exact ⟨gate.1,h.1,sites.1,returnsAtSites (frame := []) freshSlot h.2 sites.2⟩");
     puts("    | bind p b =>");
     puts("      have param := splitBool (fresh p l) (checkFlow b (p :: l)) h.2");
     puts("      have gate := splitBool (localSource p arg) (coversFallthrough b && checkedReturns s b) checked");
@@ -2350,10 +2359,26 @@ fn lean_flow_rules(): void {
     puts("  | .normal | .finished => keep .normal");
     puts("  | .rangeError a b x => keep (.rangeError a b x)");
     puts("  | .returned _ _ | .jump _ => rejectRun");
+    puts("-- A saved nullary call still reads the function word. Check it against");
+    puts("-- the selected definition before entering the body, without a formal.");
+    puts("def enterSaved (code : Flow) (body : Action) (q : State) : Execution :=");
+    puts("  if readsCode code && checkFlow code q.mem.live && codeAgrees q.mem code then body q else .rejected");
+    puts("theorem enterSaved_ok {code} {q : State} (word : readsCode code = true)");
+    puts("    (live : checkFlow code q.mem.live = true) (typed : TypedMemory q.mem) (body) :");
+    puts("    enterSaved code body q = body q := by");
+    puts("  rw [enterSaved,word,live,codeAgrees_ok live typed]");
+    puts("  rfl");
+    puts("theorem savedPreserves {body} (code) (safe : Preserves body) : Preserves (enterSaved code body) := by");
+    puts("  intro q next sig typed run");
+    puts("  unfold enterSaved at run");
+    puts("  split at run");
+    puts("  · exact safe _ _ _ typed run");
+    puts("  · contradiction");
     puts("def application (sub : Flow → Action) (r : Flow) (plain : Action) (receive : Signal → Action) : Action :=");
     puts("  match initializerOf r with");
     puts("  | .value => plain");
     puts("  | .nullary callee => chain (sub callee) receive");
+    puts("  | .saved0 code callee => enterSaved code (chain (sub callee) receive)");
     puts("  | .unary arg call =>");
     puts("    match parameterBody call with");
     puts("    | none => rejectRun");
@@ -2370,6 +2395,7 @@ fn lean_flow_rules(): void {
     puts("  split");
     puts("  · exact fallback");
     puts("  · exact chainSafe (ih _) receive");
+    puts("  · exact savedPreserves _ (chainSafe (ih _) receive)");
     puts("  · split");
     puts("    · exact rejectSafe");
     puts("    · exact chainSafe (scopePreserves (localExtends _ _) (ih _)) receive");
@@ -2502,6 +2528,7 @@ fn lean_flow_rules(): void {
     puts("  match initializerOf r with");
     puts("  | .value => operandReads v r xs");
     puts("  | .nullary _ => xs");
+    puts("  | .saved0 code _ => operandReads v code xs");
     puts("  | .unary arg _ => operandReads v arg xs");
     puts("  | .pair a x _ => operandReads v x (operandReads v a xs)");
     puts("def stepInputs (v : CellValues) (xs : List Seen) (f : Flow) : List Seen :=");
@@ -2864,6 +2891,8 @@ fn lean_flow_rules(): void {
     puts("termination_by structural f _ _ => f");
     puts("def sourceReady : Flow → List Slot → Exits → Bool → Bool → Bool");
     puts("  | .call0 body, l, e, _, call => call && executable body l e");
+    puts("  | .seq code (.call0 body), l, e, _, call =>");
+    puts("    call && ((readsCode code && checkFlow code l) && executable body l e)");
     puts("  | .seq arg (.bind p body), l, e, _, call =>");
     puts("    call && (localReady p arg l && executable body (p :: l) e)");
     puts("  | .seq a (.seq x (.bind p (.bind t body))), l, e, _, call =>");
@@ -2982,6 +3011,15 @@ fn lean_flow_rules(): void {
     puts("      (receive parts.1)");
     puts("  | seq arg call =>");
     puts("    cases call with");
+    puts("    | call0 callee =>");
+    puts("      have gate := splitBool callOK ((readsCode arg && checkFlow arg l) && executable callee l exits) source");
+    puts("      have body := splitBool _ _ gate.2");
+    puts("      have word := splitBool _ _ body.1");
+    puts("      intro q live typed");
+    puts("      subst l");
+    puts("      dsimp only [application,initializerOf]");
+    puts("      rw [enterSaved_ok word.1 word.2 typed]");
+    puts("      exact chainProgress (executionSafe n callee) (ih _ _ _ body.2) (receive gate.1) q rfl typed");
     puts("    | bind p callee =>");
     puts("      have gate := splitBool callOK (localReady p arg l &&");
     puts("        executable callee (p :: l) exits) source");
@@ -3518,7 +3556,7 @@ fn callback_target(binding: void*, active: CallbackArgument): FoundationNode* {
     var ref = sem_get(slot.value);
     if ref.kind != KFunctionReference || ref.binding == null { return null; }
     var target = sem_get(ref.binding);
-    if target.index == 0 || target.index == maxof(usize) || target.parameters.length != 1 { return null; }
+    if target.index == 0 || target.index == maxof(usize) || target.parameters.length > 1 { return null; }
     return target;
 }
 
@@ -4086,27 +4124,19 @@ fn reject_old_argument(events: vector(TraceEvent)*, root: void*, i: usize, first
     return false;
 }
 
-fn reject_stale_callback(events: vector(TraceEvent)*, root: void*): bool {
-    var first: TraceEvent = default;
-    for (var i = 0 .. events.length) {
-        var event = &events.data[i];
-        if event.action != TraceAction.Write || sem_get(event.node).kind != KParameter
-            || sem_get(event.node).type.scalar != SFunction { continue; }
-        if first.node == null { first = *event; continue; }
-        if event.node == first.node { return reject_old_argument(events, root, i, first); }
-    }
-    return false;
-}
-
-// Change every distinct copy in turn, including named locals and
+// Change each formal and each copy in turn, including named locals and
 // lifted temporaries. A matching stale read must not hide a bad write.
 fn reject_stale_copies(events: vector(TraceEvent)*, root: void*): bool {
     var tested: vector(void*) = default;
     defer tested.dispose();
+    var parameters = 0;
+    var starters = 0;
+    var bonuses = 0;
     for (var i = 0 .. events.length) {
         var first = &events.data[i];
-        if first.action != TraceAction.Write || sem_get(first.node).kind != KDeclare
-            || callback_parameter(first.node) == null { continue; }
+        if first.action != TraceAction.Write { continue; }
+        var parameter = callback_parameter(first.node);
+        if parameter == null { continue; }
         var seen = false;
         foreach (var node in &tested) {
             if node == first.node { seen = true; break; }
@@ -4118,13 +4148,19 @@ fn reject_stale_copies(events: vector(TraceEvent)*, root: void*): bool {
             if next.action != TraceAction.Write || next.node != first.node
                 || next.address != first.address || next.value == first.value { continue; }
             if !reject_old_argument(events, root, j, *first) || !tested.push(first.node) { return false; }
+            var signature = stronghold_signature(sem_get(parameter));
+            if signature == null { return false; }
+            if first.node == parameter { parameters++; }
+            else if signature.parameters.length == 0 { starters++; }
+            else if signature.parameters.length == 1 { bonuses++; }
+            else { return false; }
             reused = true;
             break;
         }
         if !reused { return false; }
     }
-    // round_score has three copies, apply_bonus has five.
-    return tested.length >= 8 && trace_matches(events, root, false);
+    // start_round has three copies, round_score three and apply_bonus five.
+    return parameters == 3 && starters >= 3 && bonuses >= 8 && trace_matches(events, root, false);
 }
 
 // round_score copies its parameter before passing it to apply_bonus.
@@ -4307,12 +4343,8 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
             for (var i = 0 .. m.output.length) {
                 if m.output.data[i] != scores[i] { puts("Expected callback scores 42, 42, 22, 42 and 43"); return false; }
             }
-            if !reject_stale_callback(&audit.events, program.root) {
-                puts("Expected reuse of the callback parameter and rejection of its previous value");
-                return false;
-            }
             if !reject_stale_copies(&audit.events, program.root) {
-                puts("Expected rejection of a stale function at every step of both callback copy chains");
+                puts("Expected rejection of a stale function at each callback parameter and copy");
                 return false;
             }
             if !reject_stale_forward(&audit.events, program.root) {
@@ -4501,8 +4533,14 @@ fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
     var callee = projected_callee(call, out.frame.callback);
     if callee == null || callee.body == null || callee.parameters.length != call.items.length { return false; }
     var effect = call.type.scalar == SVoid;
-    if call.value != null && call.items.length != 1 { return false; }
+    if call.value != null && call.items.length > 1 { return false; }
     if effect { lean_text("(.effect "); }
+    var saved_empty = call.value != null && call.items.length == 0;
+    if saved_empty {
+        lean_text("(.seq ");
+        if !flow_node(out, call.value) { return false; }
+        lean_text(" ");
+    }
     // A nullary body has no parameter binding to delimit the call.
     // Preserve the boundary even when the body is just a return.
     if call.items.length == 0 { lean_text("(.call0 "); }
@@ -4520,6 +4558,7 @@ fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
     }
     if !flow_function(out, callee, call) { return false; }
     if call.items.length == 0 { lean_text(")"); }
+    if saved_empty { lean_text(")"); }
     foreach (var arg in &call.items) { lean_text(")"); }
     if effect { lean_text(")"); }
     return true;

@@ -110,6 +110,11 @@ fn lean_depth_actions(): void {
     puts("  split");
     puts("  · exact fallback");
     puts("  · exact chainGrows (ih _) receive");
+    puts("  · intro q");
+    puts("    unfold enterSaved");
+    puts("    split");
+    puts("    · exact chainGrows (ih _) receive q");
+    puts("    · exact orderedSame trivial");
     puts("  · split");
     puts("    · exact rejectGrows");
     puts("    · exact chainGrows (scopeGrows (ih _) _ _ _) receive");
@@ -203,6 +208,7 @@ fn lean_depth_dispatch(): void {
     puts("  split");
     puts("  · exact earlierReads _ _ _");
     puts("  · exact .refl");
+    puts("  · exact earlierReads _ _ _");
     puts("  · exact earlierReads _ _ _");
     puts("  · exact (earlierReads _ _ _).trans (earlierReads _ _ _)");
     puts("theorem earlierInputs (v xs f) : Earlier xs (stepInputs v xs f) := by");

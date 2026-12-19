@@ -239584,3 +239584,286 @@ The CLI still admits a larger language than the audit can certify.
 The image extraction remains trusted. Recursive calls, linked
 worlds, general heap ownership, concurrent jobs, self-hosting and
 backend correctness remain open.
+
+## 2026-12-19 — Call a saved function without an argument
+
+Safety check 2. The final example in the previous entry printed 42
+in both target interpreters. The independent projection stopped at
+slot 0 while asking for the type of the first parameter. There is
+no such parameter. Making the existing direct call rule handle this
+unmodified would drop the function read. The image and execution
+must account for the word that selected the body.
+
+### Selection and the call boundary
+
+* In proof_lean_image.tower, the Foundation void tag 3 in the input
+  position means an empty parameter list. The proof shows this tag
+  cannot be a scalar. callbackInput checks an actual empty list and
+  no callback formal, or a single declared scalar slot with zero
+  pointer depth. callbackInput_safe and saved0Dispatch distinguish
+  those cases. A missing unary parameter lookup cannot make a call
+  nullary. The ordinary invoke instruction still requires a scalar
+  argument. The separate invoke0 instruction has no argument field.
+* The image walk consumes the saved operand. The projection first
+  reads the function and then enters a call0 boundary. The separate
+  reconstruction finds the slot by number, relocates it, checks the
+  target, looks up the definition and rebuilds the body at the next
+  frame. Both paths keep the call boundary even for a body with no
+  frame storage. The typed Foundation walk and build policy are
+  unchanged. There is no source exemption.
+* SavedCallSafe is part of CertifiedImage for both target layouts.
+  For every successful invoke0 translation it supplies the slot,
+  exact function definition, body and resulting flow. Given typed
+  memory and a live source, the stored code selects this definition,
+  with the requested result and no parameters. argumentReads records
+  exactly the function read. application enters that body and chains
+  its outcome to the caller's continuation. No parameter is bound.
+  The claim covers an arbitrary state meeting those premises and an
+  arbitrary evaluator and continuation. It is local to this call.
+* In proof_lean_flow.tower enterSaved checks that the operand is
+  a saved function, is live and agrees with the stored bytes.
+  Preservation and progress now cover this execution. The path,
+  history, depth and snapshot proofs include the same read on normal
+  completion, checked failure and suspension. During development
+  recordArguments and earlierArguments initially lacked this case.
+  Lean rejected the proof with sorryAx. Added both derivations and
+  reran the standalone axiom check and independent Tower checker.
+* In the scoring example start_round is entered twice. Its first
+  call to start reads code 6 and its second reads 7. The selected
+  functions return 21 and 32. The last copy in slot 45 uses address
+  76 on 32-bit and 104 on 64-bit. Slot 46 receives the return value.
+  The task in stronghold_partial_output.tower reads slot 31 and
+  invokes a function with no arguments or result. When the count
+  fails the conversion, the innermost scope unwinds first and all
+  copies of the task leave scope. Changing the starting value to
+  3 exercises normal completion through exactly the same calls.
+
+### Reproduction
+
+Follow the preceding proof commands with Zero (the example at the
+end of that entry), Rounds (stronghold_callback.tower), VoidFail
+(stronghold_partial_output.tower) and VoidSuccess (replace the
+initial 1 in VoidFail with 3). Supply the extra argument callback
+only for Rounds. Set LEAN_PATH=. and give leanexport the module
+name before -- program_slots. Lean 4.37.0 reported no axiom
+dependencies for each program_slots. Both TOWER_LEAN_JOBS=1 and 4
+accepted all 2157 declarations of each export and agreed on every
+report. Local evidence in /tmp/stronghold-arguments/nullary.
+
+| Module | Lean bytes | Export lines | Export bytes |
+| --- | ---: | ---: | ---: |
+| Zero | 373018 | 343051 | 18017062 |
+| Rounds | 464401 | 350472 | 18365415 |
+| VoidFail | 401501 | 345925 | 18152681 |
+| VoidSuccess | 401189 | 346004 | 18157716 |
+
+### Local build inputs
+
+For the preceding tree the clean local hook took 712 s in core and
+314 s in WASI, compared to 312 s and 39 s on the same tree with
+verified inputs. On the first attempt changing the proof exporter
+or even one editable example prevented reuse of any source timestamp.
+This forced unrelated compilers and reactors to rebuild. The slowest
+browser checks were the desktop script conflict and the mobile project
+switch (57.2 and 55.5 s). Those exercise distinct failures. Inspect
+these checkpoints first for redundant tests, simpler fixtures and
+assertions that could share setup. No test or stage was removed.
+
+The revised qualification_inputs.tower applies the same name, mode
+and stage comparison used for Intgine to the existing proof_lean_*.tower
+modules under tests, top-level stronghold_*.tower examples and the
+examples/proofs/README.md guide. The pristine checkout remains the
+only source of candidate bytes. The recipe compares Git snapshots and
+requires a clean previous input tree. rsync -rlpc --link-dest borrows
+only identical files. Changed files acquire new timestamps. The core
+tower-proof-check.o.d includes all twelve proof_lean_*.tower sources.
+The example tests and packaging read source files directly. A matching
+dependency in a browser lane's depfiles or .ninja_deps precludes
+retaining that lane. Compiler, admission policy and checker driver
+sources still require matching Git objects. This concerns the
+qualification workspace only. The hook still tests every new tree
+and verifies the site checksum before reusing a completed run.
+
+Isolated controls used two disposable shared Git clones at 903652051.
+Compile each version of the helper with bootstrap/linux-x64/towerc
+--library --emit object and link with clang-19 as in .githooks/pre-commit.
+In their parent directory call the helper with the absolute previous
+checkout, parent directory, /usr/bin/rsync, and the previous build's
+browser-wasi/ and browser-wasi-threads/ directories. Name the new
+checkout checkout. Supply a sample.o and a sample.d naming foundation.tower
+in each of those two directories. Clear the resulting inputs directory
+between tests. Compare every retained tree to checkout excluding .git
+and build. Verify inode equality for unchanged profile.tower and
+inequality for changed proof_lean_flow.tower.
+
+* Old and new retained both lanes on identical inputs. Staged the
+  changed proof files, guide, examples and helper. The old helper
+  declined retention. The new one kept only unchanged inputs.
+* Independently staging an edit to profile.tower, frontend_units.tower,
+  proof_check.tower or internal.sh disabled retention. So did adding
+  proof_lean_added.tower, deleting the callback example, changing its
+  mode or replacing the image module by a symlink. An unstaged edit
+  to the previous proof or example also disabled retention.
+* A proof dependency in sample.d or a callback example or guide path
+  between NUL bytes in .ninja_deps denied the affected lane only.
+  All 17 controls passed. See retention.log and retention.sha256.
+
+### Counterexamples and observations
+
+* For Zero.ndjson (SHA-256
+  e056a4d3aa55cde94f298e93a5cb2bf52465bb0ad051da150cf9624e52e53639),
+  replace the value of each named theorem with its type, one at a
+  time. Lines 140669, 204238, 244944, 282550, 318970, 321809, 342701
+  and 343051 were savedPreserves, enterSaved_ok, followsCode,
+  callbackInput_safe, saved0Dispatch, savedCallSafe, checkImage_safe
+  and program_slots. The Tower kernel rejected the declaration at the
+  edited line in all 16 runs (one and four workers). See tampering.log.
+* Compared the Lean prelude ending just before flow32Decls in Rounds,
+  VoidFail and Zero. They were byte-identical. Imported Zero and
+  checked the remaining definitions in namespace Perturbed. Both
+  pristine suffixes passed with no axioms. Lean rejected all eight
+  separate changes below. See image-reject.log and WrongType.log.
+  * In Rounds on 32-bit change the last initialization and read of
+    slot 45 together from word 7 to word 6. Separately double that
+    read. On 64-bit delete its counterpart. All three failed entry
+    replay.
+  * Change invoke0 slot 45 to slot 44 in flow32Image. The earlier
+    copy holds the same function. In flow64Image replace invoke0
+    with invoke supplying an extra i32 zero. Both failed the image
+    check. Changing the input of reference 5 from noArgument to 0
+    in flow32Image broke the equality checked by confirmImage.
+  * In VoidFail omit retirement of slot 31 on 32-bit. On 64-bit
+    exchange the retirements of slots 31 and 30. Both failed entry
+    replay after the checked failure.
+* Tested each row below with --jobs 1 and 4 and with and without
+  --profile stronghold for x86_64-unknown-linux-gnu and
+  wasm32-unknown-unknown. All four --emit foundation results for
+  each row and target were identical. Both --interpret and
+  --interpret-fast on source and emitted Foundation matched stdout
+  and exit code in all 192 runs including 32 checked failures.
+  Used Long for the first suggested edit in start_round and Edited
+  for changing the return in long_round from 32 to 35.
+* On Linux x64 the same jobs and profiles agreed over 24 --emit exe
+  runs. Each row had identical .text bytes in the --emit object
+  output (llvm-objcopy --dump-section .text) and identical
+  --optimized-ir after removing tower_stronghold_v1_ from symbols.
+  These comparisons test the backend. They do not prove it correct.
+  See execution.log, native.log and sources.sha256.
+
+| Input | Printed lines in order | Exit | Object .text bytes |
+| --- | --- | ---: | ---: |
+| Zero | 42 | 0 | 17 |
+| Rounds | 42 42 22 42 43 | 0 | 141 |
+| VoidFail | -1 true | 1 | 89 |
+| VoidSuccess | 1 false 1 99 | 0 | 105 |
+| Long | 64 42 22 42 43 | 0 | 141 |
+| Edited | 42 42 22 48 49 | 0 | 141 |
+
+For negative.log use Stronghold with the same two targets and job
+counts, both interpreters and --emit object. In Rounds try reassigning
+start, substituting double_points for short_round, exporting
+start_round or passing 21 to start. In VoidFail try using the result
+of the void call as a value. In the raw Foundation for Rounds omit
+the initializer for start, assign it again, pass 21 at the indirect
+call or replace the short_round reference with double_points.
+Each of the 108 commands returned 1 with a diagnostic, no stdout
+and no object. The unchanged build policy and ordinary Tower type
+checks account for these rejections.
+
+### Qualification of the preceding copy change
+
+The tracked hooks on Linux x64 ran the entire Jenkins recipe
+(bash internal.sh and the site archive) with LLVM 19, WASI SDK 34,
+Node 22.23.5, 14 build jobs and six browser workers. The first run
+reached the local 900 s limit at 231 browser passes, including all
+16 Stronghold checks, and 41/129 on bootstrap. No receipt or commit.
+See /tmp/copies-qualify.log and the slow checkpoints above. The full
+rerun on the same tree with verified inputs passed in 848082 ms.
+Bootstrap took 438 s, language 294 s, Node 500 s (555 pass, two skips)
+and Playwright 738 s (239 pass, one skip). See /tmp/copies-warm.log.
+
+| Item | Verified before pushing main at 11:40:32 UTC |
+| --- | --- |
+| Parent | 903652051bd1b68bffbddfc23fe4ca5832e9ed4d |
+| Tree | 208f90f9d5ce49efa3f1e2dd8c2f72e3d6e50fef |
+| Commit | c4cd9a63eb64bf05f37ae05e4fa4901cfc17bd77 |
+| Site SHA-256 | 44fc40ad1cc873f0b7ee38dd4a62e973b9ccadfe953e0ba7efaf56a0e6177e61 |
+
+Compared both callback examples in the local archive to the tree.
+Jenkins 790 selected the pushed revision. Queue 3792 waited 2 ms.
+Executor request 3793 was assigned by 11:41:44 UTC. Its first release
+phase began at 11:41:49. The Stronghold driver passed in 84.06 s.
+See /tmp/copies790.{json,console,queue3792,queue3793}. Final results
+are pending as this entry goes to qualification.
+
+### Separate proof suite and cost
+
+Rebuilt tower-proof-check and tower-check-lean with Ninja and ran
+ctest --test-dir "$proof" -R '^tower-proof-' --output-on-failure
+with proof set to ~/.cache/tower/stronghold-step8/clean. The build
+uses Lean 4.37.0, the independent checker and 238 pinned Arena
+inputs. The optional Mathlib export was unset. All 27 tests passed
+in 612.69 s. The Arena test took 180.50 s, callback 50.48 s and
+partial output 39.49 s. Compared both generated example proofs to
+the separately replayed files byte for byte. See target.build,
+target.log, target.time and evidence.sha256.
+
+Froze stronghold_callback.tower at c4cd9a63e as Frozen.tower.
+Used the preceding comparison procedure with that commit and this
+revision. One warmup then three measured runs in alternating order
+on the idle machine. Timed tower-proof-check --mutations with
+--replay-entry and the independent kernel separately. Compared
+regenerated Lean to each frozen proof and compared the worker reports.
+Both standalone Lean runs reported no axiom dependencies. Lean source
+grew from 442553 to 452325 bytes, leanexport output from 17941524 to
+18316893 bytes and checked declarations from 2139 to 2157.
+
+| Median | Wall s | User + system s | Peak KiB |
+| --- | ---: | ---: | ---: |
+| Previous export | 1.70 | 1.70 | 52624 |
+| Current export | 1.70 | 1.70 | 52612 |
+| Previous replay, one worker | 3.85 | 3.84 | 179916 |
+| Current replay, one worker | 3.99 | 3.97 | 181340 |
+| Previous replay, four workers | 1.94 | 4.62 | 141696 |
+| Current replay, four workers | 1.86 | 5.13 | 149364 |
+
+See median.time and frozen.sha256. Four-worker replay used more
+CPU and memory despite the shorter median elapsed time. Three
+samples do not establish a speedup. The standalone Lean compilation
+and serialization are outside these timings.
+
+### Next check
+
+With --profile stronghold, --interpret and --interpret-fast each
+print 42 on both targets for this input. The proof tool using
+--mutations and --replay-entry exits 1 with Incomplete Stronghold
+export in flow32Bodies. See Two.tower and Two.out. The build test
+lean_reject_callback already checks a two-argument callback, but
+adding two identical arguments cannot expose a reversal at runtime.
+
+```tower
+import tower;
+
+fn remaining(total: i32, used: i32): i32 {
+    return total - used;
+}
+
+export fn score(initial: i32): i32 {
+    var adjust: function(i32, i32, i32) = remaining;
+    return adjust(initial, 8);
+}
+
+print(score(50));
+```
+
+The saved target and signature currently allow at most one input.
+The next test should preserve both scalar types in the signature,
+read the saved function once, then read and bind the arguments in
+order. Swapping them here would compute a different result. Require
+a changed read or binding to fail even when the same types are used.
+
+This remains a proof about the checked image with faithful Foundation
+extraction assumed. The CLI does not yet require the proof. Connecting
+admission for every program, including recursion, general allocation
+and parallel jobs, remains open. These examples add no claim of
+machine-code correctness or of general race freedom.

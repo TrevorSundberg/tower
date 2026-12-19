@@ -12,7 +12,17 @@ export fn score(points: i32): i32 {
     return total;
 }
 
-print(score(21));
+fn short_round(): i32 { return 21; }
+fn long_round(): i32 { return 32; }
+
+// The only type in function(i32) is the result. Neither starter
+// needs any arguments. Try switching the first round to long_round.
+fn start_round(starter: function(i32)): i32 {
+    var start = starter;
+    return start();
+}
+
+print(score(start_round(short_round))); // 42
 
 fn extra_point(points: i32): i32 {
     return points + 1;
@@ -47,4 +57,4 @@ export fn play(earned: i32, spent: i32): i32 {
     return apply_bonus(extra_point, doubled);
 }
 
-print(play(32, 11)); // 43
+print(play(start_round(long_round), 11)); // 43

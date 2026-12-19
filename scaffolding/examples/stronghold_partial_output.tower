@@ -24,7 +24,17 @@ fn report(display: function(void, i32), count: i32): void {
     show(selected, count);
 }
 
-var count = 1;
-count = count - 2;
-report(print_count, count);
+fn show_count(): void {
+    var count = 1;
+    count = count - 2;
+    report(print_count, count);
+}
+
+// A task can fail even if it takes no input and returns no value.
+fn run_task(task: function(void)): void {
+    var start = task;
+    start();
+}
+
+run_task(show_count);
 print(99);

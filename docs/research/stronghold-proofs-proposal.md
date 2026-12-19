@@ -2345,9 +2345,16 @@ copy from a live source into a fresh slot preserves the function
 selected for this invocation. The edited examples reuse the slots
 with different functions and exercise cleanup after a checked failure.
 
+The [call with no arguments](../temporal-opcode-research-journal.md#2026-12-19--call-a-saved-function-without-an-argument)
+still reads the stored function. The image proof identifies the body
+selected by that word and shows that the call creates no parameter
+slot. The scoring example selects two different functions in turn.
+The count example exercises cleanup when a task fails before returning.
+
 The build still accepts more programs than the proof covers. The next
-case is a saved callback that takes no arguments. The audit assumes
-one scalar parameter. Recursive calls remain open too.
+case is a saved function with two scalar arguments. Even when their
+types match, the proof must preserve the order of both arguments.
+Recursive calls remain open too.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs
