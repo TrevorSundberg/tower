@@ -237304,3 +237304,177 @@ The driver object grew from 338000 to 339608 bytes. The samples cover
 startup and frontend work, with no independent breakdown of allocator
 traffic, lock contention or idle time. They establish neither a
 statistically significant change nor a runtime performance result.
+
+## 2026-12-19 — Reconstruct Stronghold bodies from admission visits
+
+### Previous verification
+
+Local qualification of d9eec2ad215981b8ccb387fd3d052c25579b784e
+(tree ba2c43df10aa1bfcd465f192262bdda5fda7f512) timed out at 900 s.
+The unchanged retry passed in 841683 ms. Jenkins tower 779 passed in
+1179837 ms. Queue 3624 entered 2 ms before pipeline start. The first
+timed phase followed about 26 s later including checkout. Native,
+ASan and TSan took 344 s. Node passed 555 with two optional skips.
+Playwright passed 239 with the mobile compiler rebuild skipped. The
+live receipt matched the revision at 01:12 UTC and reported archive
+SHA-256 8f2df4570cee009f2e376a37515f7aff69b14e958c8f84848ac1952dee358e9b.
+The deployed exports, range error and partial output examples matched
+their sources. The Jenkins proxy returned 404 for both listed artifact
+paths, leaving the archive digest independently unconfirmed.
+
+### What the proof used to miss
+
+On that revision, emit the proof for stronghold_exports.tower with
+tower-proof-check --mutations "$PWD/scaffolding" --replay-entry and
+the absolute source path. On the line beginning `def flow32Bodies :`
+replace `(.literal 0 0)` by `(.literal 0 123)`. This changes the fallback
+in choose_value. The export signature is identical and the entry does
+not take that branch. Lean still proved program_slots without axioms.
+The independent Tower kernel checked all 1687 declarations. The proof
+was valid for the changed body. Neither signature matching nor a
+concrete execution identifies the body that passed admission.
+
+The profile also compared parameter order with the frame only for
+public functions. A private callback can have two parameters of the
+same type. Reversing their identities preserves signature equality.
+The driver now checks ordered parameter identities against frame slots
+on the first visit to *every* reachable function. The control mutation
+test swaps those callback parameters and separately shortens a private
+signature and its call together while keeping the frame intact. Both
+widths must fail at the affected function in stronghold_check with no
+observer. The tests restore the original objects before proceeding.
+
+### From one admission walk to two representations
+
+The progress audit observes stronghold_walk on the live typed program.
+The observer records each operation in frame order and uses initialization
+order for stable binding numbers. This lets a first visit to a private
+callee interrupt the caller without copying a definition for subsequent
+calls. While the world is live, proof_lean_image.tower consumes the
+original node identities in order, including parameters and the root.
+A missing, extra or different visit fails export. The image contains
+symbolic calls, relative frame ownership, numeric opcodes and one body
+per reached function. The existing flow projection separately expands
+calls, assigns absolute locations and emits execution order. It now
+fails on bindings absent from admission.
+
+An early design instantiated an extra work vector in the driver and
+hit the bootstrap's 512 specialization limit. Moving the recorder to
+the audit behind an optional observer kept the limit and avoided any
+new production allocation. The driver passes no observer. The proof
+tool retains a cursor per function table entry, a node and next index
+per visited operation, and a binding reference per initialization.
+It releases them before closing the frontend batch.
+
+Lean rebuilds the module from the image and relative slot events.
+It checks widths, scalar sizes, alignment, ownership and stack bounds,
+relocates saved addresses, resolves calls by index, checks arity and
+result tags and expands each invocation at its own base. walkMatches
+separately consumes initialization, use and retirement events in
+checker order, visiting each reached definition once. It requires
+complete coverage and an empty remainder. This distinguishes a missing
+read from a well-scoped shorter trace. The assignment inspection order
+follows the checker's work list. The reconstructed execution still
+computes the destination before the value.
+
+For any successful checkImage result, checkImage_safe proves the
+rebuild equality, exact walk check, Scoped, AllPaths, ModuleSafe,
+PublicSafe and RunsSafely for that result. Progress proofs at widths
+4 and 8 use confirmImage to check the reconstruction equality against
+the separate projection by reduction, then decide the remaining
+checks in the kernel. Keeping the equality separate avoids a second
+large decision over the complete output. Proof-indexed lookup and
+sparse match elimination introduced logical dependencies during
+development. Structural lookup and ordinary match elimination in the
+new section restored the empty axiom report. Plain scope-only audits
+retain their earlier path theorem.
+
+This is a theorem about the executable model checker. The driver does
+not invoke it. It still assumes faithful extraction of normalized
+instructions, types, layout, operands, symbols and events from one
+immutable semantic world. Replacing the image, trace and projection
+together and reproving them could describe a different source. There
+is no proof of extraction, lowering, ABI or linking. This part covers
+the scalar stack model with saved addresses and bounded expansion of
+direct calls with at most one argument. The 128-level, 10000-node
+projection and 256-level reconstruction bounds reject incomplete
+exports independently of modeled execution depth. Next connect
+callback targets and argument transfer, and account for the rest of
+profile admission. Heap ownership, races, self-hosting and an enforced
+theorem for every admitted program remain open.
+
+### Reproduction and rejected evidence
+
+Linux x64, checked-in bootstrap, LLVM 19, Lean 4.37.0, lean4export
+3.1.0. Rebuild towerc and tower-driver-tests, then run CTest with
+`-R '^tower-driver-stronghold' -j2 --no-tests=error --output-on-failure`.
+Both passed in 80.70 s. Rebuild tower-proof-check with TOWER_LEAN_EXECUTABLE
+set and run CTest with `-R '^tower-proof-' --no-tests=error --output-on-failure`.
+The existing 22 passed in 190.67 s. Run the nine Stronghold invocations
+of cmake/TowerLeanAudit.cmake with REPLAY pointing at tower-check-lean
+and EXPORTER at leanexport. They reported no axioms for program_slots.
+One and four workers agreed byte for byte, checking 1671 declarations
+each for counter and control, 1862 for the other seven. Combined proof
+suite and audit time was 406.40 s wall, 758.57 s CPU and 1090772 KiB
+peak RSS. These audits run separately from default Jenkins.
+
+Added tower-proof-lean-export-generated and ran it separately (20.65 s).
+Its additional independent audit checked 1862 declarations, again with
+identical reports and no axioms. The imported grammar in
+scaffolding/examples/proofs/stronghold_generated has a staged replacement
+produce another statement. That rule and an unused export both call
+one private generic specialization. With --jobs 1 and 4 targeting
+wasm32-unknown-unknown and x86_64-unknown-linux-gnu, --interpret and
+--interpret-fast printed 42. Stronghold Foundation matched ordinary
+Tower byte for byte (1716 bytes each). In a copy of helper.tower
+replace `return 0;` with `var missing:i32; return missing;`. All four
+builds exited 1 at helper.tower:10:5 without producing Foundation.
+Proof export exited 1 before program_slots.
+
+Repeating the fallback edit now fails the reconstruction equality at
+line 5700. In export_stronghold_exports.ndjson, change one field at a
+time and run tower-check-lean with IN set to that file, TOWER_LEAN_JOBS
+1 and 4. All returned 1 with matching diagnostics. The line and
+expression numbers below refer to this particular export.
+
+| Edit | Line | Field and old / new expression | First rejected line |
+| --- | --- | --- | --- |
+| Return a parameter instead of zero in the flow | 23748 | arg 19184 / 19173 | 259579 |
+| Change zero to two in the image | 46171 | arg 2220 / 8582 | 259731 |
+| Redirect a call from index 5 to 6 | 46291 | arg 18597 / 18614 | 259731 |
+| Delete the first use in a still scoped trace | 46345 | arg 37749 / 37748 | 259557 |
+| Substitute the type for checkImage_safe's proof | 259398 | value 236686 / 234891 | 259398 |
+
+### Cost of frame checks and proof reconstruction
+
+Repeated the preceding driver experiment against d9eec2ad2 with the
+same 5 and 512 exports, native dependencies, target and flags. Xeon
+E5-2697A v4, 16 cores, 32 hardware threads. Fresh processes, warm files,
+alternating order, /usr/bin/time, one discarded warmup per configuration.
+Five samples per median except proof emission (three). Every driver
+output matched ordinary Tower. Every proof export matched its own
+revision's Lean source. For kernel replay use the corresponding
+regenerated NDJSON for each revision and check the success reports.
+Discarded stale scratch exports before measuring.
+
+| Path | Workers | Wall s before / after | CPU s before / after | Peak KiB before / after | Voluntary switches before / after |
+| --- | --- | --- | --- | --- | --- |
+| Driver 5 | 1 | 0.90 / 0.90 | 0.90 / 0.89 | 105892 / 105728 | 1 / 1 |
+| Driver 5 | 4 | 1.34 / 1.35 | 1.74 / 1.75 | 119140 / 120200 | 2211 / 2216 |
+| Driver 512 | 1 | 1.02 / 1.04 | 1.02 / 1.03 | 113040 / 112904 | 1 / 1 |
+| Driver 512 | 4 | 1.41 / 1.40 | 1.87 / 1.83 | 129100 / 128360 | 2265 / 2265 |
+| Emit exports | 1 | 1.75 / 1.77 | 1.74 / 1.77 | 53348 / 53380 | 2 / 1 |
+| Emit control | 1 | 3.34 / 3.33 | 3.33 / 3.33 | 53436 / 53424 | 9 / 1 |
+| Replay exports | 1 | 1.07 / 1.06 | 1.06 / 1.05 | 138920 / 139784 | 1 / 1 |
+| Replay exports | 4 | 0.47 / 0.55 | 1.28 / 1.44 | 95848 / 106276 | 7 / 6 |
+| Replay control | 1 | 1.21 / 1.31 | 1.20 / 1.31 | 137868 / 142908 | 1 / 1 |
+| Replay control | 4 | 0.63 / 0.61 | 1.50 / 1.58 | 112500 / 109880 | 4 / 5 |
+
+Proof emission used --mutations with --replay-entry for exports and
+--slots with the control fixture for control. Driver wall ranges
+overlapped. Four-worker export replay rose about 17% (0.47–0.51 to
+0.53–0.55 s) with the extra checks. NDJSON grew from 13222332 to
+13717137 bytes for exports and 12448249 to 12948336 for control.
+The driver object grew from 339608 to 339992 bytes, tower-proof-check
+from 2836432 to 2862648. No scheduling change, allocator or idle-time
+breakdown, or application runtime claim.

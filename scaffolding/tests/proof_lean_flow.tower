@@ -4,6 +4,7 @@ import .stronghold.profile;
 import .library.work_budget_types;
 import .library.work_vector_types;
 import proof_lean_nat;
+import proof_lean_image;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
@@ -3513,7 +3514,7 @@ fn audit_range_error(audit: AccessAudit*, m: Meaning*, root: void*): bool {
 // Replay the observed entry independently before asking Lean to compare
 // the projected entry with its typed output and terminal signal.
 // Keep the observed byte range and bits independent of the Lean layout.
-// Only the stable binding number comes from the flow exporter's table.
+// Only the stable binding number comes from the admission walk.
 fn lean_observation(item: Observation*, bindings: vector(void*)*): bool {
     var event = &item.event;
     var k = event.action;
@@ -3685,7 +3686,7 @@ struct FlowExport {
     root: FlowFrame;
     frame: FlowFrame;
     local_frame: FlowFrame;
-    bindings: vector(void*);
+    bindings: vector(void*)*;
     remaining: usize;
     depth: usize;
     loops: usize;
@@ -3762,14 +3763,14 @@ fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
     if binding == null { return false; }
     var id: usize = 0;
     while id < out.bindings.length && out.bindings.data[id] != binding { id++; }
-    if id == out.bindings.length && !out.bindings.push(binding) { return false; }
+    if id == out.bindings.length && (out.progress || !out.bindings.push(binding)) { return false; }
     lean_text("⟨"); lean_index(id); lean_text(", "); lean_index(convert(usize, t.scalar));
     lean_text(", "); lean_index(convert(usize, t.pointers)); lean_text(", ");
     lean_index(convert(usize, t.pointer_bytes));
     var frame = out.frame;
     if sem_get(binding).global { frame = out.root; }
     lean_region(frame, binding, t);
-    if !lean_target(&out.bindings, binding, frame.base, out.root.base) { return false; }
+    if !lean_target(out.bindings, binding, frame.base, out.root.base) { return false; }
     lean_text("⟩");
     return true;
 }
@@ -3977,17 +3978,6 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     return false;
 }
 
-// Serialize only numeric byte values, never splice user text into Lean.
-fn lean_public_key(index: usize, f: FoundationNode*): void {
-    lean_text("⟨"); lean_index(index); lean_text(", [");
-    var symbol = sem_name(f);
-    for (var i: usize = 0; symbol[i] != 0; i++) {
-        if i != 0 { lean_text(","); }
-        lean_index(convert(usize, symbol[i]));
-    }
-    lean_text("], ");
-}
-
 fn lean_public_declarations(roots: work_vector(void*)*, name: u8*): bool {
     lean_text("def "); lean_text(name); lean_text("Decls : List PublicDecl := [");
     for (var i = 0 .. roots.length) {
@@ -4014,10 +4004,10 @@ fn lean_public_declarations(roots: work_vector(void*)*, name: u8*): bool {
     return true;
 }
 
-fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, mutate: bool, fixture: WriteFixture, declarations: work_vector(void*)*): bool {
+fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, mutate: bool, fixture: WriteFixture,
+    declarations: work_vector(void*)*, ids: vector(void*)*): bool {
     var progress = declarations != null;
-    var out: FlowExport = {progress:progress, remaining:10000, observe:fixture != WriteFixture.None, ..default};
-    defer out.bindings.dispose();
+    var out: FlowExport = {progress:progress, bindings:ids, remaining:10000, observe:fixture != WriteFixture.None, ..default};
     defer out.audit.reads.dispose();
     defer out.audit.writes.dispose();
     out.root = {base:MeaningBase, size:sem_get(program.root).frame_size};
@@ -4054,7 +4044,7 @@ fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, 
         for (var i: usize = 0 .. roots) { lean_text(")"); }
     }
     puts("");
-    if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture, name, &out.bindings) { return false; }
+    if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture, name, out.bindings) { return false; }
     if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !reject_store_types(&out.audit, program, budget) { puts("store mutation unchecked"); return false; }
     if mutate && out.local_slot != null {
         lean_text("example : checkFlow (.seq "); lean_text(name); lean_text(" (.readSlot ");

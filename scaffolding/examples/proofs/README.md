@@ -433,7 +433,8 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --progress \
 lean build/proofs/Progress.lean
 ```
 
-For each width, `program_slots` includes `RunsSafely`. Pick the entry or
+For each width, `program_slots` includes `RunsSafely` through
+[`CertifiedImage`](#reconstructing-the-checked-program). Pick the entry or
 any export with arguments that fit its signature. Start with no live
 slots, arbitrary bytes and any input stream. At every depth limit the
 model either exhausts the limit or finishes with an allowed result or
@@ -577,10 +578,54 @@ if there are no exports.
 The model covers i32, u32 and Boolean parameters and results, plus void
 functions that finish by falling through. Explicit empty returns are
 unsupported because the flow projection cannot yet represent their
-early exit. The theorem assumes faithful extraction of the declarations
-and bodies from typed Foundation. A coordinated change to both lists,
-or a replacement body with the same signature and name, still requires
-an independent comparison with the original program. The proof covers
-lookup in the model. The host calling convention, cross-unit resolution
-and native linking remain outside it. The compiler CLI does not require
-the Lean audit.
+early exit. The proof covers lookup in the model. The host calling
+convention, cross-unit resolution and native linking remain outside it.
+
+### Reconstructing the checked program
+
+In [this example](stronghold_generated/generated.tower), `generate;`
+expands to a second statement that prints `twice(21)`. The
+[imported grammar](stronghold_generated/helper.tower) also defines an
+export called `unused`. Both paths call the same generic specialization.
+
+```sh
+build/proofs/tower-proof-check "$PWD/scaffolding" --replay-entry \
+  "$PWD/scaffolding/examples/proofs/stronghold_generated/generated.tower" > build/proofs/Generated.lean &&
+lean build/proofs/Generated.lean
+```
+
+Try replacing `return 0;` in the helper with `var missing:i32; return missing;`.
+The admission check stops at the uninitialized variable even though
+the entry never calls that export. Discard partial output on any error.
+
+With `--progress` or `--replay-entry`, the proof tool observes the
+profile checker as it visits the expanded, typed program. It records
+operations in each frame and numbers bindings in initialization order.
+It must consume every visit in order, matching the actual Foundation
+nodes while the program is still live. It emits one definition per
+visited function. Calls refer to those definitions by index.
+
+For each pointer width, Lean’s `checkImage` reconstructs the entry,
+declarations and export bodies. It resolves direct calls, computes
+frame bases, relocates slots and saved addresses, and checks the
+sequence of initializations, uses and scope exits. It checks a shared
+callee once in that sequence and places its body at each call in the
+execution model. `checkImage_safe` proves that every successful result
+satisfies the scope, path, progress, lookup and memory history guarantees
+above. `program_slots` requires the reconstructed code to equal the
+separately projected code. Changing the fallback literal in the
+projected export alone now fails even though the signature still fits
+and the entry still prints 42.
+
+The compiler CLI does not require this audit. It accepts a larger
+language. This reconstruction currently handles direct calls with
+zero or one argument in the supported scalar model. It rejects indirect
+calls and recursive expansion. The limits of 10,000 projected nodes,
+128 levels of Tower projection and 256 levels of reconstruction are
+audit limits, separate from execution depth.
+
+We still trust the extraction of instructions, types, layouts, names
+and events from the same immutable Foundation program. Replacing all
+inputs and the proof together could certify a different program. The
+theorem does not authenticate the source or verify the compiler,
+generated machine code, heap operations or concurrent execution.

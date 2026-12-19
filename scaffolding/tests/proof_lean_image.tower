@@ -1,0 +1,528 @@
+import tower;
+import utility_checks;
+import proof_lean_nat;
+import .stronghold.profile;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.foundation_memory;
+import .compiler.semantic_program_types;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// Reconstruct the module from the admission walk. Keep direct calls
+// symbolic, read relative layouts from the checked initialization events
+// and compute absolute frames in Lean. Avoid sparse match eliminators
+// and proof-indexed list access to keep this reduction axiom-free.
+fn lean_image_rules(): void {
+    puts("section");
+    puts("set_option backward.match.sparseCases false");
+    puts("inductive Instruction where");
+    puts("  | literal (tag bits : Nat)");
+    puts("  | read (id : Nat)");
+    puts("  | address (id : Nat)");
+    puts("  | load (ref target : Nat)");
+    puts("  | binary (op arg result : Nat) (a b : Instruction)");
+    puts("  | convert (result : Nat) (arg : Instruction)");
+    puts("  | call (index result : Nat) (args : List Instruction)");
+    puts("  | declare (id : Nat) (value : Instruction)");
+    puts("  | store (value target : Instruction)");
+    puts("  | block (items : List Instruction)");
+    puts("  | test (condition yes no : Instruction)");
+    puts("  | loop (body : Instruction)");
+    puts("  | stop | again");
+    puts("  | output (value : Instruction)");
+    puts("  | giveBack (value : Instruction)");
+
+    puts("structure Definition where");
+    puts("  index : Nat");
+    puts("  symbol : List Nat");
+    puts("  frameSize : Nat");
+    puts("  params : List Nat");
+    puts("  result : Nat");
+    puts("  body : Instruction");
+
+    puts("structure Image where");
+    puts("  owners : List Nat");
+    puts("  functions : List Definition");
+    puts("  frameSize : Nat");
+    puts("  entry : Instruction");
+
+    puts("structure Activation where");
+    puts("  index : Nat");
+    puts("  base : Nat");
+    puts("  size : Nat");
+
+    lean_text("def stackStart : Nat := "); lean_index(MeaningBase); puts("");
+    puts("def rootFrame (p : Image) : Activation := ⟨0,stackStart,p.frameSize⟩");
+    puts("def enterFrame (a : Activation) (f : Definition) : Activation :=");
+    puts("  ⟨f.index, a.base + (a.size + 15) / 16 * 16, f.frameSize⟩");
+
+    puts("def initSlots : List Event → List Slot");
+    puts("  | [] => []");
+    puts("  | .init s :: more => s :: initSlots more");
+    puts("  | _ :: more => initSlots more");
+
+    puts("structure Reconstruction where");
+    puts("  image : Image");
+    puts("  width : Nat");
+    puts("  slots : List Slot");
+
+    puts("def getItem {α : Type} : List α → Nat → Option α");
+    puts("  | [], _ => none");
+    puts("  | h :: _, 0 => some h");
+    puts("  | _ :: tail, i+1 => getItem tail i");
+
+    puts("def ownerFrame (r : Reconstruction) (a : Activation) (id : Nat) : Option Activation := do");
+    puts("  let owner ← getItem r.image.owners id");
+    puts("  if owner = 0 then some (rootFrame r.image)");
+    puts("  else if owner = a.index then some a else none");
+
+    puts("def relocate (r : Reconstruction) (a : Activation) (id : Nat) : Option Slot := do");
+    puts("  let frame ← ownerFrame r a id");
+    puts("  let s ← getItem r.slots id");
+    puts("  guard (s.id = id ∧ s.width = r.width ∧ s.region.base = 0 ∧ s.region.frameSize = frame.size)");
+    puts("  let size := if s.pointers = 1 then r.width else if s.scalar = 2 then 1 else 4");
+    puts("  guard (scalarTag s.scalar ∧ s.region.size = size ∧ s.region.alignment = size)");
+    puts("  let origin ← match s.target with");
+    puts("    | none => if s.pointers = 0 then some none else none");
+    puts("    | some (t,off) => do");
+    puts("      guard (s.pointers = 1)");
+    puts("      let target ← ownerFrame r a t");
+    puts("      let cell ← getItem r.slots t");
+    puts("      guard (cell.id = t ∧ cell.pointers = 0 ∧ cell.scalar = s.scalar ∧ cell.region.offset = off)");
+    puts("      pure (some (t,target.base + off))");
+    puts("  return {s with region := {s.region with base := frame.base}, target := origin}");
+
+    puts("def declaredSlot (r : Reconstruction) (a : Activation) (i : Nat) : Option Slot := do");
+    puts("  guard (getItem r.image.owners i = some a.index)");
+    puts("  relocate r a i");
+
+    // Decode the numeric opcodes read from Foundation independently of
+    // the Tower flow exporter's mapping. An opcode change must fail closed.
+    puts("def decodeOp : Nat → Option ScalarOp");
+    puts("  | 0 => some .add");
+    puts("  | 1 => some .sub");
+    puts("  | 2 => some .mul");
+    puts("  | 5 => some .mask");
+    puts("  | 6 => some .bitOr");
+    puts("  | 7 => some .bitXor");
+    puts("  | 8 => some .eq");
+    puts("  | 9 => some .ne");
+    puts("  | 10 => some .lt");
+    puts("  | 11 => some .le");
+    puts("  | 12 => some .gt");
+    puts("  | 13 => some .ge");
+    puts("  | _ => none");
+
+    puts("abbrev Translate := Activation → Instruction → Option Flow");
+
+    puts("def addStatement (slot : Nat → Option Slot) (child : Instruction → Option Flow)");
+    puts("    (item : Instruction) (rest : Option Flow) : Option Flow := do");
+    puts("  let tail ← rest");
+    puts("  match item with");
+    puts("  | .declare i (.convert t x) =>");
+    puts("    let s ← slot i");
+    puts("    guard (s.scalar = t)");
+    puts("    return .converted s (← child x) tail");
+    puts("  | .declare i (.call j t args) =>");
+    puts("    let s ← slot i");
+    puts("    guard (s.scalar = t ∧ s.pointers = 0)");
+    puts("    return .declare s (← child (.call j t args)) tail");
+    puts("  | .declare i x => return .declare (← slot i) (← child x) tail");
+    puts("  | x => return .seq (← child x) tail");
+
+    puts("def reconstructFunction (r : Reconstruction) (child : Translate)");
+    puts("    (caller : Activation) (f : Definition) : Option Flow := do");
+    puts("  let a := enterFrame caller f");
+    puts("  guard (a.base + a.size ≤ stackLimit)");
+    puts("  let flow ← child a f.body");
+    puts("  f.params.foldr (fun i rest => do return .bind (← declaredSlot r a i) (← rest)) (some flow)");
+
+    puts("def translate (r : Reconstruction) : Nat → Translate");
+    puts("  | 0 => fun _ _ => none");
+    puts("  | fuel+1 => fun a item => do");
+    puts("    let go := translate r fuel a");
+    puts("    let slot := relocate r a");
+    puts("    match item with");
+    puts("    | .literal t x => return .literal t x");
+    puts("    | .read i => return .readSlot (← slot i)");
+    puts("    | .address i => return .address (← slot i)");
+    puts("    | .load p i => return .deref (← slot p) (← slot i)");
+    puts("    | .binary op t u l b => return .binary (← decodeOp op) t u (← go l) (← go b)");
+    puts("    | .call idx result args =>");
+    puts("      let f ← r.image.functions.find? (fun f => f.index == idx)");
+    puts("      guard (f.result = result ∧ f.params.length = args.length)");
+    puts("      let body ← reconstructFunction r (translate r fuel) a f");
+    puts("      match args with");
+    puts("      | [] => return .call0 body");
+    puts("      | [arg] => return .seq (← go arg) body");
+    puts("      | _ => none");
+    puts("    | .store val place =>");
+    puts("      match place with");
+    puts("      | .load p i => return .assignment (.indirect (← slot p) (← slot i)) (← go val) (← slot i)");
+    puts("      | .read i => return .assignment (.address (← slot i)) (← go val) (← slot i)");
+    puts("      | _ => none");
+    puts("    | .block items => items.foldr (addStatement (declaredSlot r a) go) (some .skip)");
+    puts("    | .test c yes no => return .choose (← go c) (← go yes) (← go no)");
+    puts("    | .loop b => return .loop (← go b)");
+    puts("    | .stop => return .jump true");
+    puts("    | .again => return .jump false");
+    puts("    | .output x => return .emit (← go x)");
+    puts("    | .giveBack x => return .giveBack (← go x)");
+    puts("    | .declare .. | .convert .. => none");
+
+    puts("def buildPublic (r : Reconstruction) (f : Definition)");
+    puts("    (rest : Option (List PublicDecl × List PublicBody)) : Option (List PublicDecl × List PublicBody) := do");
+    puts("  let (hs,bs) ← rest");
+    puts("  if f.symbol.isEmpty then return (hs,bs)");
+    puts("  let a := rootFrame r.image");
+    puts("  let code ← reconstructFunction r (translate r 256) a f");
+    puts("  let types ← f.params.mapM (fun i => do return (← relocate r (enterFrame a f) i).scalar)");
+    puts("  let result := if f.result = 3 then none else some f.result");
+    puts("  return (⟨f.index,f.symbol,types,result⟩ :: hs, ⟨f.index,f.symbol,code⟩ :: bs)");
+
+    puts("def rebuild (width : Nat) (p : Image) (es : List Event) :");
+    puts("    Option (List PublicDecl × List PublicBody × Flow) := do");
+    puts("  let r : Reconstruction := ⟨p,width,initSlots es⟩");
+    puts("  guard ((width = 4 ∨ width = 8) ∧ stackStart + p.frameSize ≤ stackLimit ∧ r.slots.length = p.owners.length)");
+    puts("  guard (p.functions.all fun f => f.index != 0 && (p.functions.filter fun g => g.index == f.index).length == 1)");
+    puts("  let (hs,bs) ← p.functions.foldr (buildPublic r) (some ([],[]))");
+    puts("  return (hs,bs,← translate r 256 (rootFrame p) p.entry)");
+
+    // The second traversal checks the linear scope trace in scheduler
+    // order. Each function runs here once, even for repeated calls.
+    puts("structure Inspection where");
+    puts("  todo : List Event");
+    puts("  seen : List Nat");
+
+    puts("abbrev Inspect := Option Inspection → Option Inspection");
+
+    puts("def visitInit (id : Nat) : Inspect");
+    puts("  | some ⟨.init s :: es,seen⟩ => if s.id = id then some ⟨es,seen⟩ else none");
+    puts("  | _ => none");
+
+    puts("def visitUse (id : Nat) : Inspect");
+    puts("  | some ⟨.use s :: es,seen⟩ => if s.id = id then some ⟨es,seen⟩ else none");
+    puts("  | _ => none");
+
+    puts("def visitRetire (id : Nat) : Inspect");
+    puts("  | some ⟨.retire i :: es,seen⟩ => if i = id then some ⟨es,seen⟩ else none");
+    puts("  | _ => none");
+
+    puts("def walkDefinition (child : Instruction → Inspect) (f : Definition) (before : Option Inspection) :");
+    puts("    Option Inspection := do");
+    puts("  let q ← before");
+    puts("  if q.seen.contains f.index then return q");
+    puts("  let enter := some {q with seen := f.index :: q.seen}");
+    puts("  let body := child f.body (f.params.foldr visitInit enter)");
+    puts("  f.params.foldl (fun rest i => visitRetire i rest) body");
+
+    puts("def retireStatement : Instruction → Inspect");
+    puts("  | .declare i _ => visitRetire i");
+    puts("  | _ => id");
+
+    puts("def inspectCode (p : Image) : Nat → Instruction → Inspect");
+    puts("  | 0 => fun _ _ => none");
+    puts("  | fuel+1 => fun item q =>");
+    puts("    let visit := inspectCode p fuel");
+    puts("    let sequence := fun (items : List Instruction) => items.foldl (fun rest stmt => visit stmt rest) q");
+    puts("    match item with");
+    puts("    | .literal .. | .stop | .again => q");
+    puts("    | .read i | .address i | .load i _ => visitUse i q");
+    puts("    | .binary _ _ _ x y | .store x y => visit y (visit x q)");
+    puts("    | .call i _ args =>");
+    puts("      match p.functions.find? (fun f => f.index == i) with");
+    puts("      | some f => walkDefinition visit f (sequence args)");
+    puts("      | none => none");
+    puts("    | .block items => items.foldr retireStatement (sequence items)");
+    puts("    | .test c yes no => visit no (visit yes (visit c q))");
+    puts("    | .declare i rhs => visitInit i (visit rhs q)");
+    puts("    | .giveBack x | .output x | .loop x | .convert _ x => visit x q");
+
+    puts("def walkMatches (p : Image) (es : List Event) : Bool :=");
+    puts("  let visit := inspectCode p 256");
+    puts("  let publicRoots := p.functions.foldr (fun f q => if f.symbol.isEmpty then q else walkDefinition visit f q)");
+    puts("    (some ⟨es,[]⟩)");
+    puts("  match visit p.entry publicRoots with");
+    puts("  | some ⟨[],seen⟩ => seen.length == p.functions.length");
+    puts("  | _ => false");
+
+    puts("def checksPass (p : Image) (es : List Event) (hs : List PublicDecl) (bs : List PublicBody)");
+    puts("    (main : Flow) : Bool :=");
+    puts("  let code := publicFlow bs main");
+    puts("  ((walkMatches p es && replaySlots es []) && (checkFlow code [] && checkedStores code)) &&");
+    puts("    (jumpsScoped code false && (publicReady hs bs && moduleReady (publicTypes hs) code))");
+
+    puts("def checkImage (w : Nat) (p : Image) (es : List Event) :");
+    puts("    Option (List PublicDecl × List PublicBody × Flow) :=");
+    puts("  match rebuild w p es with");
+    puts("  | some (hs,bs,main) => if checksPass p es hs bs main then some (hs,bs,main) else none");
+    puts("  | none => none");
+
+    puts("def CertifiedImage (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl)");
+    puts("    (bs : List PublicBody) (main : Flow) :=");
+    puts("  checkImage w p es = some (hs,bs,main) ∧");
+    puts("  rebuild w p es = some (hs,bs,main) ∧ walkMatches p es = true ∧ Scoped [] es ∧");
+    puts("  AllPaths (publicFlow bs main) ∧ ModuleSafe (publicTypes hs) (publicFlow bs main) ∧");
+    puts("  PublicSafe hs bs main ∧ RunsSafely (publicTypes hs) (publicFlow bs main)");
+
+    puts("theorem checkImage_safe {w p es hs bs main}");
+    puts("    (ok : checkImage w p es = some (hs,bs,main)) : CertifiedImage w p es hs bs main := by");
+    puts("  refine ⟨ok,?_⟩");
+    puts("  unfold checkImage at ok");
+    puts("  cases rebuilt : rebuild w p es with");
+    puts("  | none => rw [rebuilt] at ok; contradiction");
+    puts("  | some triple =>");
+    puts("    obtain ⟨ds,fs,entry⟩ := triple");
+    puts("    rw [rebuilt] at ok");
+    puts("    dsimp only at ok");
+    puts("    split at ok");
+    puts("    · rename_i passed");
+    puts("      cases ok");
+    puts("      have both := splitBool _ _ passed");
+    puts("      have left := splitBool _ _ both.1");
+    puts("      have checked := splitBool _ _ left.1");
+    puts("      have flow := splitBool _ _ left.2");
+    puts("      have right := splitBool _ _ both.2");
+    puts("      have ready := splitBool _ _ right.2");
+    puts("      have all := paths flow.1 flow.2 right.1");
+    puts("      have m := moduleProgress ready.2");
+    puts("      exact ⟨rfl,checked.1,slots_safe _ _ checked.2,all,m,publicSafety ready.1 m,runsSafely all m⟩");
+    puts("    · contradiction");
+
+    puts("theorem confirmImage {w p es hs bs main}");
+    puts("    (same : rebuild w p es = some (hs,bs,main)) (ok : checksPass p es hs bs main = true) :");
+    puts("    CertifiedImage w p es hs bs main := by");
+    puts("  apply checkImage_safe");
+    puts("  rw [checkImage,same]");
+    puts("  exact ite_eq_left ok");
+    puts("end");
+}
+
+fn lean_image_tests(): void {
+    puts("def constantDefinition (bits : Nat) : Definition :=");
+    puts("  ⟨1,[65],0,[],0,.block [.giveBack (.literal 0 bits)]⟩");
+    puts("def constantImage (bits : Nat) : Image :=");
+    puts("  ⟨[],[constantDefinition bits],0,.block []⟩");
+    puts("def constantProgram (bits : Nat) : List PublicDecl × List PublicBody × Flow :=");
+    puts("  ([⟨1,[65],[],some 0⟩], [⟨1,[65],.seq (.giveBack (.literal 0 bits)) .skip⟩], .skip)");
+    puts("example : checkImage 4 (constantImage 0) [] = some (constantProgram 0) := rfl");
+    puts("example : checkImage 4 (constantImage 123) [] = some (constantProgram 123) := rfl");
+    puts("example : checkImage 4 (constantImage 0) [] ≠ some (constantProgram 123) := by");
+    puts("  intro h");
+    puts("  change some (constantProgram 0) = some (constantProgram 123) at h");
+    puts("  cases h");
+
+    puts("def smallCall (i : Nat) : Image :=");
+    puts("  ⟨[0],[{constantDefinition 42 with symbol := []}],4,.block [.declare 0 (.call i 0 []),.output (.read 0)]⟩");
+    puts("def relativeWord : Slot := {firstCell with region := ⟨0,0,4,4,4⟩}");
+    puts("def callSteps : List Event := [.init relativeWord,.use relativeWord,.retire 0]");
+    puts("example : (checkImage 4 (smallCall 1) callSteps).isSome = true := by decide");
+    puts("example : checkImage 8 (smallCall 1) callSteps = none := rfl");
+    puts("example : checkImage 4 (smallCall 2) callSteps = none := rfl");
+    puts("example : checkImage 4 {smallCall 1 with owners := [1]} callSteps = none := rfl");
+    puts("example : checkImage 4 {smallCall 1 with functions := [constantDefinition 0,constantDefinition 42]} callSteps = none := rfl");
+    puts("example : checkImage 4 {smallCall 1 with entry := .block []} [] = none := rfl");
+    puts("example : checkImage 4 {smallCall 1 with entry := .block [.declare 0 (.call 1 1 []),.output (.read 0)]}");
+    puts("    callSteps = none := rfl");
+    puts("example : checkImage 4 {smallCall 1 with entry := .block [.declare 0 (.call 1 0 [.literal 0 1]),.output (.read 0)]}");
+    puts("    callSteps = none := rfl");
+    puts("def noRead : List Event := [.init relativeWord,.retire 0]");
+    puts("example : replaySlots noRead [] = true := by decide");
+    puts("example : checkImage 4 (smallCall 1) noRead = none := rfl");
+    puts("example : checkImage 4 (smallCall 1) (callSteps ++ callSteps) = none := rfl");
+    puts("example : checkImage 4 (smallCall 1) [.init relativeWord,.retire 0,.use relativeWord] = none := rfl");
+    puts("def weakAlignment : Slot := {relativeWord with region := {relativeWord.region with alignment := 1}}");
+    puts("example : checkImage 4 (smallCall 1) [.init weakAlignment,.use weakAlignment,.retire 0] = none := rfl");
+    puts("def opImage (op : Nat) : Image := ⟨[0],[],4,");
+    puts("    .block [.declare 0 (.binary op 0 0 (.literal 0 1) (.literal 0 2)),.output (.read 0)]⟩");
+    puts("example : (checkImage 4 (opImage 0) callSteps).isSome = true := by decide");
+    puts("example : checkImage 4 (opImage 3) callSteps = none := rfl");
+    puts("def unsignedHelper : Image := ⟨[0],[{constantDefinition 42 with symbol := [],result := 1}],4,");
+    puts("    .block [.declare 0 (.call 1 1 []),.output (.read 0)]⟩");
+    puts("example : checkImage 4 unsignedHelper callSteps = none := rfl");
+}
+
+// Link visits in frame order. A first call can interleave a whole private
+// definition with the caller. Later calls name that same definition.
+// Positions are one-based so a zero cursor means the frame is exhausted.
+struct ImageStep { node: void*; next: usize; }
+struct ImageCursor { first: usize; last: usize; }
+struct WalkImage {
+    events: work_vector(StrongholdEvent)*;
+    frames: work_vector(ImageCursor);
+    steps: work_vector(ImageStep);
+    ids: vector(void*);
+}
+
+fn image_enter(context: void*, budget: WorkBudget*, frame: FoundationNode*, node: void*): bool {
+    var image = bits(WalkImage*, context);
+    if frame.index >= image.frames.length { return false; }
+    var frame_steps = &image.frames.data[frame.index];
+    var step: ImageStep = {node:node, ..default};
+    if !image.steps.push(budget, step) { return false; }
+    if frame_steps.last == 0 { frame_steps.first = image.steps.length; }
+    else { image.steps.data[frame_steps.last - 1].next = image.steps.length; }
+    frame_steps.last = image.steps.length;
+    return true;
+}
+
+fn image_event(context: void*, budget: WorkBudget*, event: StrongholdEvent*): bool {
+    var image = bits(WalkImage*, context);
+    if event.action == StrongholdAction.Initialize && !image.ids.push(event.binding) { return false; }
+    return image.events.push(budget, *event);
+}
+
+fn image_take(image: WalkImage*, cursor: ImageCursor*, wanted: void*): bool {
+    if cursor.first == 0 || wanted == null { return false; }
+    var step = &image.steps.data[cursor.first - 1];
+    if step.node != wanted { return false; }
+    cursor.first = step.next;
+    return true;
+}
+
+fn image_id(image: WalkImage*, binding: void*): bool {
+    for (var i = 0 .. image.ids.length) {
+        if image.ids.data[i] == binding { lean_index(i); return true; }
+    }
+    return false;
+}
+
+// Preserve child order from stronghold_walk, including value before
+// target in its work list. Lean restores the destination-first execution
+// order of Foundation assignment. KLoad was checked as one operation.
+fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth: usize): bool {
+    if depth >= 256 || !image_take(image, cursor, node) { return false; }
+    var n = sem_get(node);
+    var k = n.kind;
+    if n.type.record != null || n.type.denied_arithmetic != 0 { return false; }
+    if k == KBreak { lean_text(".stop"); return true; }
+    if k == KContinue { lean_text(".again"); return true; }
+    if k == KProgram || k == KBlock || k == KCall {
+        if k == KCall {
+            if n.binding == null || n.value != null { return false; }
+            lean_text("(.call "); lean_index(sem_get(n.binding).index);
+            lean_text(" "); lean_index(convert(usize, n.type.scalar)); lean_text(" [");
+        } else { lean_text("(.block ["); }
+        var first = true;
+        foreach (var item in &n.items) {
+            var child = sem_get(item);
+            if k != KCall && (child.kind == KFunction || child.kind == KType) { continue; }
+            if !first { lean_text(", "); }
+            if !image_instruction(image, cursor, item, depth + 1) { return false; }
+            first = false;
+        }
+        lean_text("])");
+        return true;
+    }
+    if k == KOperand && n.constant {
+        lean_text("(.literal "); lean_index(convert(usize, n.type.scalar));
+        lean_text(" "); lean_index(convert(usize, n.bits));
+    } else if k == KOperand {
+        lean_text("(.read "); if !image_id(image, n.binding) { return false; }
+    } else if k == KAddress {
+        if !image_take(image, cursor, n.value) { return false; }
+        lean_text("(.address "); if !image_id(image, sem_get(n.value).binding) { return false; }
+    } else if k == KLoad {
+        var ref = sem_get(n.value).binding;
+        var target = sem_get(sem_get(sem_get(ref).value).value).binding;
+        lean_text("(.load "); if !image_id(image, ref) { return false; }
+        lean_text(" "); if !image_id(image, target) { return false; }
+    } else if k == KBinary {
+        lean_text("(.binary "); lean_index(convert(usize, n.op));
+        lean_text(" "); lean_index(convert(usize, sem_get(n.left).type.scalar));
+        lean_text(" "); lean_index(convert(usize, n.type.scalar));
+        lean_text(" "); if !image_instruction(image, cursor, n.left, depth + 1) { return false; }
+        lean_text(" "); if !image_instruction(image, cursor, n.right, depth + 1) { return false; }
+    } else if k == KLoop {
+        lean_text("(.loop ");
+        if !image_instruction(image, cursor, n.body, depth + 1) { return false; }
+    } else {
+        if k == KDeclare {
+            lean_text("(.declare "); if !image_id(image, node) { return false; }
+        } else if k == KConvert {
+            lean_text("(.convert "); lean_index(convert(usize, n.type.scalar));
+        } else if k == KAssign { lean_text("(.store"); }
+        else if k == KReturn { lean_text("(.giveBack"); }
+        else if k == KPrint { lean_text("(.output"); }
+        else if k == KIf { lean_text("(.test"); }
+        else { return false; }
+        lean_text(" "); if !image_instruction(image, cursor, n.value, depth + 1) { return false; }
+        if k == KAssign {
+            lean_text(" "); if !image_instruction(image, cursor, n.target, depth + 1) { return false; }
+        }
+        if k == KIf {
+            lean_text(" "); if !image_instruction(image, cursor, n.body, depth + 1) { return false; }
+            lean_text(" ");
+            if n.otherwise == null { lean_text("(.block [])"); }
+            else if !image_instruction(image, cursor, n.otherwise, depth + 1) { return false; }
+        }
+    }
+    lean_text(")");
+    return true;
+}
+
+// Serialize only numeric byte values, never splice user text into Lean.
+fn lean_public_key(index: usize, f: FoundationNode*): void {
+    lean_text("⟨"); lean_index(index); lean_text(", [");
+    var symbol = sem_name(f);
+    for (var i: usize = 0; symbol[i] != 0; i++) {
+        if i != 0 { lean_text(","); }
+        lean_index(convert(usize, symbol[i]));
+    }
+    lean_text("], ");
+}
+
+fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*): bool {
+    lean_text("def "); lean_text(name); lean_text("Image : Image := ⟨[");
+    for (var i = 0 .. image.ids.length) {
+        var owner = lean_frame_owner(program, image.ids.data[i]);
+        if owner == null { return false; }
+        if i != 0 { lean_text(","); }
+        lean_index(sem_get(owner).index);
+    }
+    puts("], [");
+    var first = true;
+    for (var i: usize = 1 .. image.frames.length) {
+        var cursor = image.frames.data[i];
+        if cursor.first == 0 { continue; }
+        var entry = program.functions.data[i];
+        if !image_take(image, &cursor, entry) { return false; }
+        var f = sem_get(entry);
+        if f.type.pointers != 0 || f.type.record != null || f.type.denied_arithmetic != 0 { return false; }
+        if !first { puts(","); }
+        first = false;
+        if f.exported { lean_public_key(i, f); }
+        else { lean_text("⟨"); lean_index(i); lean_text(", [], "); }
+        lean_index(f.frame_size); lean_text(", [");
+        // The work list pops parameters in reverse signature order.
+        for (var j = f.parameters.length; j != 0;) {
+            if !image_take(image, &cursor, f.parameters.data[--j]) { return false; }
+        }
+        for (var j = 0 .. f.parameters.length) {
+            var t = &sem_get(f.parameters.data[j]).type;
+            if t.pointers != 0 || t.record != null || t.denied_arithmetic != 0 { return false; }
+            if j != 0 { lean_text(","); }
+            if !image_id(image, f.parameters.data[j]) { return false; }
+        }
+        lean_text("], "); lean_index(convert(usize, f.type.scalar)); lean_text(", ");
+        if !image_instruction(image, &cursor, f.body, 0) || cursor.first != 0 { return false; }
+        lean_text("⟩");
+    }
+    lean_text("], "); lean_index(sem_get(program.root).frame_size); lean_text(", ");
+    var root = image.frames.data[0];
+    if !image_instruction(image, &root, program.root, 0) || root.first != 0 { return false; }
+    puts("⟩");
+    return true;
+}
+
+fn lean_frame_owner(program: SemanticProgram*, binding: void*): void* {
+    var index = sem_get(binding).index;
+    foreach (var entry in &program.functions) {
+        var f = sem_get(entry);
+        if index < f.locals.length && f.locals.data[index] == binding { return entry; }
+    }
+    return null;
+}

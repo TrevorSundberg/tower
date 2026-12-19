@@ -1,0 +1,19 @@
+import tower;
+
+fn twice(T:type, x:T):T {
+    return x + x;
+}
+
+// This export and the generated entry share a specialization of twice.
+export fn unused(ok:bool, x:i32):i32 {
+    if ok { return twice(x); }
+    return 0;
+}
+
+parse Statement |= 'score_twice' ';' => replace {
+    print(twice(21));
+} check { };
+
+parse Statement |= 'generate' ';' => run {
+    replace { score_twice; };
+} check { };

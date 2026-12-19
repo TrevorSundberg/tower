@@ -385,6 +385,24 @@ struct StrongholdObserver {
     context: void*;
     record: function(bool, void*, WorkBudget*, StrongholdEvent*);
     public_functions: work_vector(void*)*;
+    entered: function(bool, void*, WorkBudget*, FoundationNode*, void*);
+}
+
+// Calls write arguments in signature order, while reads name frame slots.
+// Check both views even for private functions reached only through callbacks.
+fn stronghold_parameters(f: FoundationNode*): u8* {
+    if f.locals.length < f.parameters.length {
+        return "Stronghold cannot locate this variable in its declaring frame.";
+    }
+    var order = "Stronghold needs parameters in the same order as their frame slots. Rebuild from source.";
+    var count: usize = 0;
+    foreach (var slot in &f.locals) {
+        if slot == null || sem_get(slot) == null { return "Stronghold could not find a required part of this program."; }
+        if sem_get(slot).kind != KParameter { continue; }
+        if count >= f.parameters.length || f.parameters.data[count] != slot { return order; }
+        count++;
+    }
+    return count == f.parameters.length ? null : order;
 }
 
 // The root owns the public declarations and the backend indexes them
@@ -417,20 +435,6 @@ fn stronghold_roots(program: SemanticProgram*, visited: work_vector(u8)*, at: us
         if !f.exported && !f.external { continue; }
         if f.external && (f.exported || f.body != null) || visited.data[i] != 1 { return mismatch; }
         visited.data[i] = 0;
-        // sem_header allocates scalar ABI parameters in declaration order.
-        // Public signatures never acquire hidden aggregate parameters.
-        var order = "Stronghold needs public parameters in the same order as their frame slots. Rebuild from source.";
-        if f.locals.length < f.parameters.length {
-            return "Stronghold cannot locate this variable in its declaring frame.";
-        }
-        var count: usize = 0;
-        foreach (var slot in &f.locals) {
-            if slot == null || sem_get(slot) == null { return missing; }
-            if sem_get(slot).kind != KParameter { continue; }
-            if count >= f.parameters.length || f.parameters.data[count] != slot { return order; }
-            count++;
-        }
-        if count != f.parameters.length { return order; }
         if f.exported && trace != null && trace.public_functions != null
             && !trace.public_functions.push(budget, entry) { return full; }
         if !stronghold_visit(pending, budget, entry) { return full; }
@@ -530,6 +534,8 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             if n.index >= visited.length || program.functions.data[n.index] != node { return missing; }
             if visited.data[n.index] != 0 { continue; }
             visited.data[n.index] = 1;
+            var order = stronghold_parameters(n);
+            if order != null { return order; }
             if n.external && exports != null {
                 var problem = stronghold_symbol(n, exports);
                 if problem != null { return problem; }
@@ -566,6 +572,7 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
         }
         var error = stronghold_operation(n, width);
         if error != null { return error; }
+        if trace != null && trace.entered != null && !trace.entered(trace.context, budget, frame, node) { return full; }
         if n.kind == KParameter && !live.push(budget, node) { return full; }
         if trace != null && n.kind == KParameter {
             var param_event: StrongholdEvent = {action:StrongholdAction.Initialize, binding:node, type:n.type, ..default};

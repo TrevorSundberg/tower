@@ -63,10 +63,12 @@ define the function in the program or remove the declaration.
 
 The profile compares each public declaration in the expanded program
 with the compiler's function table. Each must appear once in both
-places and refer to the same function. The parameters must match
-their frame slots in order. A disagreement here indicates inconsistent
-compiler data. The [independent export audit](../examples/proofs/README.md#checking-independent-exports)
-also checks lookup by name on supported single-source examples.
+places and refer to the same function. For every function the checker
+visits, including a private callback, the parameters must match their
+frame slots in order. A disagreement here indicates inconsistent
+compiler data. The optional [proof audit](../examples/proofs/README.md#reconstructing-the-checked-program)
+also reconstructs the entry and exports from the checker’s visits on
+supported single-root programs.
 
 ### Public names and the link boundary
 
