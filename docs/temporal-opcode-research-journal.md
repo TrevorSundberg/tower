@@ -241562,3 +241562,105 @@ The theorem assumes faithful extraction and serialization. Next
 extend the checked control paths and root types, then establish the
 admission correspondence. Heap ownership, concurrent execution and
 compiler self-hosting remain open.
+
+## 2026-12-19 — Read a known range from one recorded memory line
+
+The one-lane detailed Intgine window made 5,708,335 nonempty reads
+during the 195 predictions. Of 5,730,452 line fragments, 4,287,265
+had no writer array. Eight spanned both known and unknown bytes.
+The private observer counted fragments separately from timing.
+
+In [the serial recorder](../scaffolding/host/native_opcode_serial.tower),
+copy a read fragment from the retained line when every byte is known
+and the line has no stores. Compute the mask from the width and offset,
+including width 64. Mark exactly these incoming bytes as exposed.
+Share the dependency check with the individual byte path so consecutive
+bytes supplied by the same producer still need one edge, including
+across line boundaries. Resolve owner, range and allocation generation
+before this decision. A missing byte or a line with any recorded store
+still goes through the individual byte checks.
+
+The [local_resize driver](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+mixes known and new bytes, then reads a full middle line between two
+partial ones after changing the physical loan. Two equal-valued stores
+on opposite sides of a boundary must remain distinct producers.
+Five negative builds each failed the intended assertion after accepting
+a partially known range, reading physical storage, exposing only one bit,
+merging distinct stores or duplicating edges. The driver, instrumented
+guest, fresh guest and runtime passed LLVM 19 address and leak checks
+and a separate thread sanitizer run.
+
+### Scope and timing
+
+Reused the archived guest and driver objects from the preceding scalar
+comparison. Compiled both hosts with the repository bootstrap, Clang
+19, `--library --emit object --jobs 1 --target x86_64-pc-linux-gnu`.
+Used the same retained entry points and intercepted allocators with
+LLD 19. The control host matches `c3e6c4b94`. The reference remains
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`, read only. No new
+managed time was measured here.
+
+Each launch prepared nine fresh windows, correcting the recorded
+predictions by editing inputs. CPU 8 for direct execution and CPUs
+0, 2, 4, 6 and 8 for four scheduled lanes on the same idle i7-12700KF.
+The Tower runner checked every observation and required nine positive
+correction timings. Wall, user plus system CPU and peak RSS include
+startup, prediction, correction, reporting and teardown. Correction
+times use samples four through eight per launch. Report medians across
+launches for each column.
+
+| Nine windows | Wall seconds by launch | CPU s | Peak KiB | Correction ms |
+| --- | --- | ---: | ---: | ---: |
+| Direct batch, prior | 8.71, 8.70, 8.64 | 8.69 | 1,200,848 | 7.637 |
+| Direct batch, revised | 8.30, 8.30, 8.33 | 8.29 | 1,200,832 | 7.634 |
+| Direct separate, prior | 9.33, 8.75, 8.71 | 8.74 | 1,197,584 | 14.004 |
+| Direct separate, revised | 8.41, 8.35, 8.38 | 8.37 | 1,197,588 | 14.261 |
+| Scheduled batch, prior | 14.17, 13.68, 13.93, 14.20, 14.44, 14.36 | 18.885 | 1,289,974 | 9.115 |
+| Scheduled batch, revised | 14.07, 14.58, 13.26, 14.23, 13.87, 14.05 | 18.635 | 1,285,036 | 9.148 |
+
+The direct batch trials rotated three builds. The third also copied
+wholly unknown ranges during first recording. It took 8.30, 8.27 and
+8.26 s. Kept the simpler rule for known bytes only. Separate submissions
+alternated the starting build in three pairs. Scheduled execution
+repeated those pairs in the opposite order. The two sets of scheduled
+medians moved in opposite directions. The direct whole-process
+medians fell 4.6% and 4.2%. There is no clear scheduled, memory or
+correction-only improvement. The previous C# whole-process medians
+of 1.69 and 1.91 s remain well ahead.
+
+All 12 detailed replay combinations matched on one, two and four
+workers. The 390 one-worker metric rows matched exactly. Four-worker
+counts and output matched with retained capacity compared separately.
+Across five recorded modes, all 60 cases matched the managed physical
+tick controls and the on-time Tower ECS controls. These cover 92,000
+physical ticks and 19,190 accepted visits, including 7,190 repairs.
+Only the oracles use fresh execution to answer a correction. The next
+recording costs to isolate are span lookup and line lookup.
+
+### Preserve a worker launched after the next scalar test
+
+The Linux x64 recorder in Jenkins 799 stopped after the first two
+local predicate receipts. Reproduced the third case, `scalar_after
+extension local-phi`, on four of six local CPU layouts. At revision 3
+the old input guarded a skipped write. Its continuation computed a
+second predicate from an earlier value, launched a worker, then
+checked the returned handle. The worker could finish before that
+check. Requiring a single recording lane through the check rejected
+the edit even though the worker stayed in the common continuation.
+
+Share the existing lane checks for local joins with this scalar path.
+The scalar and its branch must stay on the original lane. A different
+lane must have been launched under the same guard after the branch,
+on the original lane and before its first use. Reject a dormant launch
+or a worker row controlled by the edited guard. No worker instruction
+moves during repair.
+
+The local predicate driver now places the first worker row immediately
+after launch, using the ordering check from the scalar arm test. On
+the old host this failed three times in three trials. With the fix all
+five affected fixtures completed their twelve revisions, including the
+invalid index, discard and repeated activation checks. With the original
+test driver the fixed host also passed 1,600 launches on each of six
+CPU layouts (0–19, 0 and 1, 2 and 4, 0 and 16, 16, and 16 with 2 and 3).
+These are scheduling checks for the separate branch repair host. The
+serial timing runs above use only the serial recorder.

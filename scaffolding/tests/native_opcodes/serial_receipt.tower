@@ -83,6 +83,60 @@ fn check_scalar_visits(): void {
         "Repeated scalar exceeded the trace limit");
 }
 
+// A full line between two partial lines has only one incoming producer.
+// The physical loan can already have moved on when we validate it.
+fn check_incoming_lines(): void {
+    var s: Serial = {limit:8,..default};
+    s.lane = &s.coordinator;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    var storage: u8[4*LineSize];
+    var start = (bits(usize,&storage[0])+LineSize-1)/LineSize*LineSize;
+    var ptr = bits(u8*,start);
+    var bytes: u8[3*LineSize];
+    for (var i: usize = 0; i < sizeof(bytes); ++i) { ptr[i] = convert(u8,i+1); }
+    claim(&s,start,sizeof(bytes),Area.Loan,0);
+    // Only the first byte is known. The adjacent byte must still be
+    // captured from the loan when the next read overlaps this one.
+    transfer(&s,start,1,&bytes[0],0);
+    ptr[0] = 0;
+    transfer(&s,start,sizeof(bytes),&bytes[0],0);
+    require(bytes[0] == 1 && bytes[1] == 2,"Mixed known and new bytes");
+    require(s.problem == null && s.draft.uses.length == 0,"Recorded a use outside the entry");
+    s.old = s.draft;
+    s.draft = default;
+    s.accepted = 1;
+    claim(&s,start,sizeof(bytes),Area.Loan,0);
+    require(seed(&s,null,0),"Missing incoming bytes");
+    fill(ptr,0,sizeof(bytes));
+    fill(&bytes[0],0,sizeof(bytes));
+    var t = &s.draft;
+    var a = start+LineSize-2;
+    var size = LineSize+4;
+    s.lane.pc = 1;
+    transfer(&s,a,size,&bytes[0],0);
+    require(s.problem == null && t.uses.length == 1 && t.uses.data[0].reader == 1 &&
+        t.uses.data[0].writer == 0,"Split an incoming use across lines");
+    for (var j: usize = 0; j < size; ++j) {
+        require(bytes[j] == convert(u8,LineSize-1+j),"Read physical instead of incoming bytes");
+    }
+    var all = ~convert(u64,0);
+    require(t.pages.lines.length == 3 && t.pages.lines.data[0].exposed == (all << convert(u64,LineSize-2)) &&
+        t.pages.lines.data[1].exposed == all && t.pages.lines.data[2].exposed == 3,
+        "Incorrect exposed byte range");
+    // Two new producers supply the same byte. A load that crosses their
+    // boundary must keep both edges between the two incoming runs.
+    var first = append(&s,{value:57,..default},null);
+    var second = append(&s,{value:57,..default},null);
+    var value: u8 = 57;
+    transfer(&s,a+1,1,&value,first);
+    transfer(&s,a+2,1,&value,second);
+    transfer(&s,a,size,&bytes[0],0);
+    require(s.problem == null && t.uses.length == 5 && bytes[1] == value && bytes[2] == value &&
+        t.uses.data[1].writer == 0 && t.uses.data[2].writer == first && t.uses.data[3].writer == second &&
+        t.uses.data[4].writer == 0 && t.uses.data[4].reader == 3,"Coalesced different memory writers");
+}
+
 fn require(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }
 
 fn compare(s: Serial*): void {
@@ -285,7 +339,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer bytes_dispose(&oracle_stderr);
     var frames = strcmp(argv[1],"serial_frames") == 0;
     var resize = strcmp(argv[1],"local_resize") == 0;
-    if resize { check_recycled_storage(); check_sparse_bindings(); check_scalar_visits(); }
+    if resize { check_recycled_storage(); check_sparse_bindings(); check_scalar_visits(); check_incoming_lines(); }
     var typed = strcmp(argv[1],"typed_blocks") == 0;
     var parallel = strcmp(argv[1],"worker_parallel") == 0;
     var posts = strcmp(argv[1],"worker_posts") == 0;

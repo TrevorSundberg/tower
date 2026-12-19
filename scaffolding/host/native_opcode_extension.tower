@@ -641,6 +641,30 @@ fn native_landing_site(row: TemporalOccurrence*): usize {
     return row.kind == TemporalOpcode.Lifetime ? row.extent : row.detail;
 }
 
+// A worker started in the common continuation can execute before the
+// coordinator checks its handle. Keep the path through the landing on
+// one lane. Only cross a worker launched by this guard after the landing.
+fn native_retained_lanes(s: NativeOpcodeSession*, c: NativeCandidate*, at: usize, landing: usize, last: usize): bool {
+    if s.workers == null { return true; }
+    if !native_lane_interval(s,at,landing) { return false; }
+    var h = &s.history;
+    var guard = opcode_at(h,at);
+    var lane = native_lane_at(s,guard);
+    var id = opcode_at(h,landing);
+    for (var pos = landing+1; pos <= last; ++pos) {
+        var key = opcode_at(h,pos);
+        var other = native_lane_at(s,key);
+        c.repair.inspected++;
+        if other == lane { continue; }
+        var launch = other.launch;
+        if h.rows.data[key-1].control == guard || launch == 0 ||
+            native_lane_at(s,launch) != lane || !opcode_precedes(h,id,launch) ||
+            !opcode_precedes(h,launch,key) || h.rows.data[launch-1].control != guard ||
+            opcode_dormant(&h.rows.data[launch-1],&c.repair,launch) { return false; }
+    }
+    return true;
+}
+
 // The alternate path may reach a shared store directly or feed a
 // continuation through phis. Verify each incoming producer. Only change
 // the parent of a contiguous region on the current recording lane.
@@ -728,23 +752,7 @@ fn native_local_join(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continua
             if row.kind!=TemporalOpcode.Store && (prior==0 || (row.kind!=TemporalOpcode.Load && !scalar && !ending)) { return false; }
             var last=popped ? pos : h.rows.length;
             while last>pos && h.rows.data[opcode_at(h,last)-1].control!=guard { c.repair.inspected++; last--; }
-            // A worker started in the common continuation can execute
-            // before the coordinator checks the returned handle. Retain
-            // both the launch and the worker on their original lanes.
-            if !native_lane_interval(s,at,pos) { return false; }
-            if s.workers!=null {
-                var lane=native_lane_at(s,guard);
-                for(var k=pos+1;k<=last;++k) {
-                    var key=opcode_at(h,k);
-                    var other=native_lane_at(s,key);
-                    c.repair.inspected++;
-                    if other==lane {continue;}
-                    if h.rows.data[key-1].control==guard || other.launch==0 ||
-                        native_lane_at(s,other.launch)!=lane || !opcode_precedes(h,id,other.launch) ||
-                        !opcode_precedes(h,other.launch,key) || h.rows.data[other.launch-1].control!=guard ||
-                        opcode_dormant(&h.rows.data[other.launch-1],&c.repair,other.launch) {return false;}
-                }
-            }
+            if !native_retained_lanes(s,c,at,pos,last) { return false; }
             run.retained_cleanup=true;
             run.local_join=true;
             run.last_old_member=jump;
@@ -3499,7 +3507,7 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
                             !opcode_dormant(&h.rows.data[input.producer-1],&c.repair,input.producer) {
                             var last=h.rows.length;
                             while last>pos && h.rows.data[opcode_at(h,last)-1].control!=guard { c.repair.inspected++; last--; }
-                            if !native_lane_interval(s,at,last) { return false; }
+                            if !native_retained_lanes(s,c,at,at+2,last) { return false; }
                             run.local_join=true;
                             run.retained_cleanup=true;
                             run.interior_landing=first;

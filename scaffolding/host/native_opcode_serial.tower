@@ -282,6 +282,14 @@ fn original(s: Serial*, area: Span*, addr: usize): u8 {
 
 // A later load consumes these writers even when two stores wrote equal
 // bytes. Consecutive bytes from a single writer share one use.
+fn read_use(s: Serial*, reader: u32, prior: u32*, from: u32): bool {
+    if *prior == from || s.lane.pc == 0 { return true; }
+    *prior = from;
+    if vector_push(&s.draft.uses,init(ByteUse){reader,from}) { return true; }
+    fail(s,"Cannot retain load dependency");
+    return false;
+}
+
 fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
     if n == 0 || s.problem != null { return; }
     var area = locate(s,addr,n);
@@ -313,6 +321,18 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
             line.writers = convert(u32,sources.length);
         }
         var writers = line.writers == 0 ? null : &pages.sources.data[line.writers-1];
+        // A line without stores has a single incoming producer. Preserve
+        // the exposed byte range even when the load needs only one edge.
+        if writers == null {
+            var span = (~convert(u64,0) >> convert(u64,LineSize-width)) << convert(u64,index);
+            if (line.known&span) == span {
+                line.exposed |= span;
+                if !read_use(s,reader,&prior,0) { return; }
+                copy(buf+done,&line.after[index],width);
+                done += width;
+                continue;
+            }
+        }
         for (var j: usize = 0; j < width; ++j) {
             var lane = index+j;
             var mask = convert(u64,1)<<convert(u64,lane);
@@ -333,10 +353,7 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
             } else {
                 var from = writers == null ? 0 : writers.ids[lane];
                 if from == 0 { line.exposed |= mask; }
-                if prior != from && s.lane.pc != 0 {
-                    prior = from;
-                    if !vector_push(&s.draft.uses,init(ByteUse){reader,prior}) { fail(s,"Cannot retain load dependency"); return; }
-                }
+                if !read_use(s,reader,&prior,from) { return; }
                 buf[done+j] = line.after[lane];
             }
         }

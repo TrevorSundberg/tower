@@ -1857,7 +1857,7 @@ fn check_extension(argc: i32, argv: u8**): i32 {
         || strcmp(argv[1],"store-phi")==0 || strcmp(argv[1],"direct-store")==0 || strcmp(argv[1],"literal-store")==0) {
         var image:u8[4]={0,3,17,17};
         check(tw_native_record(owner,1,&image[0],4),"Cannot record skipped predicate");
-        if strcmp(argv[1],"scalar-arm")==0 {
+        if strcmp(argv[1],"scalar-arm")==0 || strcmp(argv[1],"local-phi")==0 {
             // The launched worker can run before the handle check. Put
             // its first row there even on a single-core test executor.
             var s = &owner.run;
