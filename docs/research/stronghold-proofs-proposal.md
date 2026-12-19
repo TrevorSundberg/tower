@@ -2417,6 +2417,14 @@ The [fare example](../../scaffolding/examples/stronghold_calls.tower)
 uses two separate variables named `discount`. A control checks that
 even equal offsets and types cannot substitute one for the other.
 
+The [block cleanup proof](../temporal-opcode-research-journal.md#2026-12-19--close-branch-locals-before-resuming-the-caller)
+rejoins either branch with the following statements. Each block releases
+its direct declarations in reverse order and preserves the live values
+of enclosing scopes and suspended calls. The checker validates the
+continuation from each path that can reach it. An early return still
+exits the whole activation. [Ticket receipt](../../scaffolding/examples/stronghold_receipt.tower)
+uses both outcomes and prints a value from the enclosing block.
+
 The next check is to cover the other controls and roots admitted by the build.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.

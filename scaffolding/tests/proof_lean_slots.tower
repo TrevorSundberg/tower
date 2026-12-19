@@ -673,10 +673,11 @@ fn closed_entry_problem(n: FoundationNode*, at: usize*): u8* {
                     *at = child.start;
                     return "The closed entry proof needs blocks for both branches. Put each branch inside braces.";
                 }
-                if later && ((no != null && no.items.length != 0) || yes.items.length == 0
-                    || sem_get(yes.items.data[yes.items.length - 1]).kind != KReturn) {
+                if later && no != null && no.items.length != 0 && yes.items.length != 0
+                    && sem_get(yes.items.data[yes.items.length - 1]).kind == KReturn
+                    && sem_get(no.items.data[no.items.length - 1]).kind == KReturn {
                     *at = child.start;
-                    return "When more code follows this if, end the true branch with return and omit else. Try --progress for branches that rejoin.";
+                    return "Both branches return before the next statement. Move that statement before the if or remove it.";
                 }
             }
             later = true;
@@ -699,9 +700,9 @@ fn closed_entry_problem(n: FoundationNode*, at: usize*): u8* {
 }
 
 // Exercise the diagnostic with the same lowered conditional used by
-// the recursive sum. Removing its return makes the true path fall
-// through to the recursive call. Restore the block before continuing.
-fn lean_reject_fallthrough(image: WalkImage*, modules: void*): bool {
+// the recursive sum. Duplicate the returning arm to make the
+// following call unreachable, then restore the original branch.
+fn lean_reject_dead_tail(image: WalkImage*, modules: void*): bool {
     if modules == null { return false; }
     foreach (var &step in &image.steps) {
         var block = sem_get(step.node);
@@ -712,9 +713,10 @@ fn lean_reject_fallthrough(image: WalkImage*, modules: void*): bool {
             var arm = sem_get(branch.body);
             if arm.items.length == 0 { return false; }
             var at: usize = 0;
-            arm.items.length--;
+            var original = branch.otherwise;
+            branch.otherwise = branch.body;
             var error = closed_entry_problem(block, &at);
-            arm.items.length++;
+            branch.otherwise = original;
             if error == null || at != branch.start || at == block.start { return false; }
             var line: usize = 0;
             var column: usize = 0;
@@ -1055,8 +1057,8 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
                     return false;
                 }
             }
-            if recursive_sum && !lean_reject_fallthrough(&image, modules) {
-                puts("Expected a diagnostic at the conditional whose true arm lost its return.");
+            if recursive_sum && !lean_reject_dead_tail(&image, modules) {
+                puts("Expected a diagnostic at the conditional whose two arms return before a call.");
                 return false;
             }
         } else if !lean_program_flow(program, budget, name, mutate, fixture, observer.public_functions, &image.ids) { return false; }

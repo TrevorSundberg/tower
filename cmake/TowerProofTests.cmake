@@ -128,7 +128,7 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated proofs/stronghold_recursive)
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated proofs/stronghold_recursive)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

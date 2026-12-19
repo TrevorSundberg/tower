@@ -241836,3 +241836,104 @@ four-worker metrics matched apart from retained capacity in 82 rows.
 All 60 recorded cases across five modes matched the managed physical
 tick controls and the on-time Tower ECS controls. They covered 92,000
 physical ticks and 19,190 accepted visits, including 7,190 repairs.
+
+## 2026-12-19 — Close branch locals before resuming the caller
+
+The previous branch check landed as 429b79cf8 on 10d24b873.
+The tracked hook ran the entire `bash internal.sh` recipe on tree
+dd92aeee9eff9c01331bdfcf56857d0c76235e70 in 808.425 s on the
+qualifying retry. All 98 native tests passed. Node passed 555 and
+skipped two. Playwright passed 227 and skipped one. The separate
+30 proof tests passed in 727.46 s. Jenkins #802 succeeded in
+1,074.827 s with a 6 ms pipeline queue wait. The gateway listed both
+site artifacts but returned HTTP 404 for the downloads. Ten live
+receipt checks through 20:11 UTC still named d9eec2ad2. Publication
+is unverified. See /tmp/branches802.* and /tmp/branches-rebased-warm.log.
+
+### Block scope in the closed entry proof
+
+In a conditional followed by more code, the old checker required
+the true branch to return and the other to be empty. Flattening
+both branches into the shared suffix would incorrectly keep branch
+locals alive. In the projected evaluator, `resumeArm` now schedules
+an internal `leave` before the suffix for a block with locals. It
+collects only direct declarations, newest first. A nested block
+handles its own declarations. A return still unwinds the activation.
+The input walk rejects synthetic cleanup instructions in an image.
+Neither the Tower grammar nor the build profile changed.
+
+* `splitExact` checks each identifier in the prefix of the current
+  frame. `trimFrame` and `leaveBlock` prove that unwinding that prefix
+  clears its initialization, preserves typed memory and history,
+  leaves bytes and output untouched, and preserves initialization
+  and decoded values in enclosing scopes and suspended callers.
+  `slideSplit` transports the split to any relocated frame.
+* `ReadyHead` separates current locals from the full live stack.
+  The one-step proof, relocation proof and `checkedEntrySafe` now
+  include cleanup and the checked continuation. The scanner visits
+  both paths independently of the value of the condition. When
+  both branches end in a return it refuses a trailing statement.
+  The diagnostic control duplicates the returning arm in the lowered
+  recursive sum, checks its source location and restores the body.
+  The former missing-return mutation is a valid fallthrough now.
+* The former refusal cases are covered by positive execution checks.
+  `mixedPaths` tries both outcomes with a waiting caller. `joinPaths`
+  checks both fallthroughs, a tight scan budget and an unsupported
+  suffix. `joinChecks` verifies that either arm releases the correct
+  identifier before a fresh declaration uses its four bytes, and
+  checks the retained value 42. It rejects stale reads, a synthetic
+  release in the input, a wrong identifier at the same offset,
+  reversed order and cleanup beyond the current stack.
+
+### Evidence and cost
+
+Used the Lean 4.37.0 proof build in ~/.cache/tower/stronghold-step8/clean.
+Rebuilt `tower-proof-check` and `tower-check-lean` and ran
+`ctest -R '^tower-proof-lean-export-stronghold_(recursive|routes|calls|receipt)$' --output-on-failure`.
+All four passed in 124.39 s. No axioms. The one and four worker
+Tower replays agreed on 1,666 declarations for the sum and 1,625
+for each closed example. In the registered sum export, replaced
+the proof value with its type ID independently for 16 declarations
+from `trimFrame` through `program_slots`. Both workers rejected
+each at exactly the edited record. Logs, hashes and controls in
+/tmp/stronghold-arguments/joins include focused.log, proofs.sha256,
+records.sha256, refusal.log, Result.tower and samples.log.
+
+The [ticket example](../scaffolding/examples/stronghold_receipt.tower)
+takes the early exit, both inner paths and the outer alternative.
+A separate theorem on the same exported source checks both widths
+with 256 steps, all nine outputs in order (0, 2, 3, 8, 2, 4, 12,
+10, 20) and an empty live stack. No axioms and 1,629 declarations
+accepted by both replays. The two interpreters matched for ordinary
+Tower and Stronghold, both widths, jobs 1 and 4. Both guide edits
+worked. Reading either `saving` or `bonus` after its block failed
+at 27:11 before output at both worker counts. Four Linux x64
+native runs matched. Complete objects and executables were byte
+identical across profiles and worker counts. These are backend tests.
+
+Different remaining scan budgets prevented the kernel from sharing
+the checked suffix of unequal arms. For straight-line arms that
+both rejoin, `scanPads` spends the difference in statement counts
+(including scope exit) on the shorter scan. Nested decisions and
+returns keep their full budget. `stripPad` and `chooseChecked` recover
+a successful scan of the selected path with no unverified transition.
+The evaluator does no extra work.
+
+On the idle role machine, replayed the same `by decide +kernel`
+entry check for 97 consecutive tests (print 5 or do nothing, then
+print 42 at the end), width 4 and budget 1,024. The Tower-generated
+Lean input matched byte for byte. Three launches per build with the
+order reversed in the middle round. Medians from `/usr/bin/time`
+on `tower-check-lean` alone, excluding Lean elaboration and export.
+
+| Workers | Original s | Aligned s | Original peak KiB | Aligned peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 7.19 | 0.75 | 195656 | 99456 |
+| 4 | 7.14 | 0.71 | 189860 | 93652 |
+
+These measurements apply only to the repeated suffix case. The
+optional closed entry proof assumes faithful extraction and record
+serialization. The build still admits programs outside this proof.
+Next extend coverage to further control flow and exported roots
+and require the proof at admission. Heap and concurrent programs,
+compiler self-hosting and backend correctness remain open.

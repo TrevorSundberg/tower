@@ -445,6 +445,28 @@ fn lean_shift_calls(): void {
 }
 
 fn lean_shift_instruction(): void {
+    puts("theorem slideSplit {ids l owned kept} (b : Activation)");
+    puts("    (ok : splitArm ids l = some (owned,kept)) :");
+    puts("    splitArm ids (l.map (slide b)) = some (owned.map (slide b),kept.map (slide b)) := by");
+    puts("  induction ids generalizing l owned kept with");
+    puts("  | nil =>");
+    puts("    rw [splitArm] at ok");
+    puts("    cases ok");
+    puts("    rfl");
+    puts("  | cons i ids ih =>");
+    puts("    cases l with");
+    puts("    | nil => contradiction");
+    puts("    | cons s rest =>");
+    puts("      rw [splitArm] at ok");
+    puts("      obtain ⟨same,ok⟩ := guarded ok");
+    puts("      obtain ⟨⟨first,last⟩,hit,ok⟩ := bound ok");
+    puts("      cases ok");
+    puts("      have moved : i = (slide b s).id := same");
+    puts("      rw [List.map_cons,splitArm,allows moved]");
+    puts("      dsimp only [Bind.bind,Option.bind]");
+    puts("      rw [ih hit]");
+    puts("      rfl");
+    puts("");
     puts("-- A scalar expression here cannot smuggle a nested function body");
     puts("-- into translate. Calls must go through the explicit call instruction.");
     puts("def simpleHead (body : List Instruction) : Option Unit :=");
@@ -455,6 +477,7 @@ fn lean_shift_instruction(): void {
     puts("    (fun cond _ _ => guard (scalarSyntax 255 cond))");
     puts("    (fun src _ => guard (scalarSyntax 255 src))");
     puts("    (fun src _ => guard (scalarSyntax 255 src))");
+    puts("    (fun _ _ => some ())");
     puts("");
     puts("theorem inspectValue {r a l src val k} (op : Operand r a l src val k) :");
     puts("    inspectOperand r a l src = some (val,k) := by");
@@ -486,8 +509,8 @@ fn lean_shift_instruction(): void {
     puts("  rw [savedSource,(of_decide_eq_true spec.2).1,matches']; rfl");
     puts("");
     puts("theorem headCompletes {r a l stack body}");
-    puts("    (ready : ReadyHead r a l stack body) :");
-    puts("    inspectHead r a l stack body = some () := by");
+    puts("    (ready : ReadyHead r a l stack l body) :");
+    puts("    inspectHead r a l stack l body = some () := by");
     puts("  rw [inspectHead]");
     puts("  cases ready with");
     puts("  | stop root empty =>");
@@ -520,13 +543,15 @@ fn lean_shift_instruction(): void {
     puts("    exact allows rfl");
     puts("  | emit op =>");
     puts("    rw [byInstruction,inspectValue op]; rfl");
+    puts("  | leave hit =>");
+    puts("    rw [byInstruction,hit]; rfl");
     puts("");
     puts("theorem slideHead {r a b l body} {caller saved : Pending} {below}");
     puts("    (pos : OnStack b) (shift : Slides a b) (live : InFrame r a l)");
     puts("    (result : caller.dst.scalar = saved.dst.scalar)");
     puts("    (shape : simpleHead body = some ())");
-    puts("    (ready : ReadyHead r a l [caller] body) :");
-    puts("    ReadyHead r b (l.map (slide b)) (saved :: below) body := by");
+    puts("    (ready : ReadyHead r a l [caller] l body) :");
+    puts("    ReadyHead r b (l.map (slide b)) (saved :: below) (l.map (slide b)) body := by");
     puts("  rw [simpleHead] at shape");
     puts("  cases ready with");
     puts("  | stop root => exact False.elim (shift.1 root)");
@@ -555,6 +580,7 @@ fn lean_shift_instruction(): void {
     puts("    rw [byInstruction] at shape");
     puts("    obtain ⟨_,moved⟩ := slideOperand shift live (allowed shape) op");
     puts("    exact .emit moved");
+    puts("  | leave hit => exact .leave (slideSplit b hit)");
     puts("");
 }
 

@@ -37,6 +37,8 @@ fn lean_image_rules(): void {
     puts("  | stop | again | finish");
     puts("  | output (value : Instruction)");
     puts("  | giveBack (value : Instruction)");
+    puts("  -- Evaluator-only. The Foundation walk refuses it in an input image.");
+    puts("  | leave (ids : List Nat)");
 
     puts("structure Definition where");
     puts("  index : Nat");
@@ -1288,7 +1290,7 @@ fn lean_image_rules(): void {
     puts("    | .finish => return .finish");
     puts("    | .output x => return .emit (← go x)");
     puts("    | .giveBack x => return .giveBack (← go x)");
-    puts("    | .declare .. | .convert .. => none");
+    puts("    | .declare .. | .convert .. | .leave .. => none");
     puts("");
     puts("-- A checked scalar call reads its operand before testing the stack guard.");
     puts("-- The rejected case never counts as a permitted stack failure.");
@@ -1955,7 +1957,7 @@ fn lean_image_rules(): void {
     puts("    let tags := instructionTags n");
     puts("    match item with");
     puts("    | .literal t _ => t :: more");
-    puts("    | .read _ | .address _ | .load .. | .stop | .again | .finish => more");
+    puts("    | .read _ | .address _ | .load .. | .stop | .again | .finish | .leave .. => more");
     puts("    | .callback _ args t | .reference _ args t => args ++ (t :: more)");
     puts("    | .invoke _ ks t xs => ks ++ (t :: xs.foldr tags more)");
     puts("    | .convert t x => t :: tags x more");
@@ -2162,6 +2164,7 @@ fn lean_image_rules(): void {
     puts("    let visit := inspectCode p fuel");
     puts("    let sequence := fun (items : List Instruction) => items.foldl (fun rest stmt => visit stmt rest) q");
     puts("    match item with");
+    puts("    | .leave .. => none");
     puts("    | .literal .. | .stop | .again | .finish => q");
     puts("    | .read i | .callback i .. | .address i | .load i _ => visitUse i q");
     puts("    | .binary _ _ _ x y | .store x y => visit y (visit x q)");

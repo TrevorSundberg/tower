@@ -784,16 +784,29 @@ in the other branch. For example, rename the first `discount` to
 Only the first branch can see it. The proof also checks both paths
 when the input always takes the same branch.
 
+In [Ticket receipt](../stronghold_receipt.tower), the child ticket
+price depends on the list price. Discounted tickets print bonus points
+first. Then both branches reach the same calculation for two adults.
+The free ticket returns early. For a list price of 4, expect 2 points,
+a child ticket for 3 and a pair for 8. Change 4 to 5 in the call to
+get 1 point, a child ticket for 4 and a pair for 10.
+
+Try adding `print(saving);` just before `var pair`. Only the discount
+block can use `saving`. Move the print inside that block to fix it.
+The checker closes the inner block first, keeping `saving` available
+to compute the child price. It closes the outer block before computing
+the pair. A new variable can safely reuse those bytes.
+
 This mode covers a single entry, immutable scalar declarations, direct
 calls with one scalar argument and a scalar result, nested `if` and
 `else` blocks, returns and output. It checks the fully lowered shapes.
-An `if` at the end of a block can choose either branch. When more
-instructions follow, end the true branch with `return` and leave out
-`else`. For branches that rejoin, try [`--progress`](#checking-execution-progress)
-on its supported fragment.
+Either branch may return early or continue after the conditional.
+When both branches end in a return, remove any statements after the
+conditional in the same block.
 It rejects exports, unsupported instructions and exhausted static
 budgets. The scan allows 1,024 steps per path in the entry and separately
-in each function, including the end of a block. Calls check the remaining
+in each function. Closing a block with locals before a continuation
+costs one step. Calls check the remaining
 caller instructions with the result initialized. Scalar expressions
 can contain constants, local reads and binary operations. Write a call
 as a separate declaration if a custom grammar leaves it inside an
