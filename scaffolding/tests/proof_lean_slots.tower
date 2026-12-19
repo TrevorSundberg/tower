@@ -8,6 +8,7 @@ import proof_lean_public;
 import proof_lean_image;
 import proof_lean_recursive;
 import proof_lean_progress;
+import proof_lean_reachable;
 import .stronghold.profile;
 import .compiler.foundation_tags;
 import .compiler.foundation_memory;
@@ -650,9 +651,40 @@ fn lean_record_slot(context: void*, budget: WorkBudget*, event: StrongholdEvent*
     return events.push(budget, *event);
 }
 
+// Give the reader a source location for common unsupported forms.
+// These diagnostics have no authority to certify an image. The exported
+// theorem still has to establish checkEntry independently for both widths.
+fn closed_entry_problem(n: FoundationNode*): u8* {
+    var kind = n.kind;
+    if kind == KLoop || kind == KBreak || kind == KContinue {
+        return "The closed entry proof follows calls and conditional returns. Use --progress for loops.";
+    }
+    if kind == KAssign || kind == KConvert || kind == KAddress || kind == KLoad || n.type.pointers != 0 {
+        return "The closed entry proof needs immutable scalar locals. Try --progress for writes, conversions or pointers.";
+    }
+    if kind == KFunctionReference || n.type.scalar == SFunction || (kind == KCall && n.value != null) {
+        return "The closed entry proof needs direct calls. Use --progress for callbacks.";
+    }
+    if (kind == KFunction && n.parameters.length != 1) || (kind == KCall && n.items.length != 1)
+        || ((kind == KFunction || kind == KCall) && n.type.scalar == SVoid) {
+        return "The closed entry proof needs one scalar argument and a result. Try --progress for other signatures.";
+    }
+    if kind == KIf {
+        var yes = sem_get(n.body);
+        var no = sem_get(n.otherwise);
+        if yes == null || yes.kind != KBlock || yes.items.length != 1 || sem_get(yes.items.data[0]).kind != KReturn
+            || (no != null && (no.kind != KBlock || no.items.length != 0)) {
+            return "The closed entry proof needs a single return inside this if and no else. Try --progress for other branches.";
+        }
+    }
+    return null;
+}
+
 fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
-    if recursive_sum && (!progress || !mutate) { return false; }
+    var closed = recursive_sum || fixture == WriteFixture.ClosedEntry;
+    if closed && !progress { return false; }
+    if recursive_sum && !mutate { return false; }
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     var source: ByteBuffer = default;
@@ -952,12 +984,21 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         if error != null { puts(error); return false; }
         if !progress { image.ids.length = 0; }
         var name = width == 4 ? "flow32" : "flow64";
-        if recursive_sum {
-            // The recursive evaluator follows the actual image instead of expanding
-            // its calls. The single closed execution cannot certify other roots.
+        if closed {
+            // The recursive evaluator follows the image directly. A closed
+            // entry proof cannot account for invocations of other roots.
             if declarations.length != 0 {
-                puts("The recursive sum test needs a closed entry without public functions.");
+                puts("This proof needs a closed entry without public functions. Use --progress to include exports.");
                 return false;
+            }
+            foreach (var &step in &image.steps) {
+                var node = sem_get(step.node);
+                var problem = closed_entry_problem(node);
+                if problem != null {
+                    if node.start != 0 { lean_text("Foundation byte "); lean_index(node.start); lean_text(": "); }
+                    puts(problem);
+                    return false;
+                }
             }
         } else if !lean_program_flow(program, budget, name, mutate, fixture, observer.public_functions, &image.ids) { return false; }
         if progress && !lean_image(program, &image, name) {
@@ -974,13 +1015,19 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         }
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
     }
-    if recursive_sum {
+    if closed {
         lean_invocation_trace();
         lean_reentrant_body();
         lean_reentrant_stack();
         lean_reentrant_progress();
         lean_reentrant_inspection();
+        lean_scan();
+        lean_suspended_frames();
+        lean_preserve_scan();
+        lean_reachable_states();
+        if !recursive_sum { lean_closed_result(); return true; }
         lean_reentrant_controls();
+        lean_nested_controls();
         lean_reentrant_result();
         return true;
     }

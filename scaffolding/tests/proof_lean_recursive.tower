@@ -1,8 +1,7 @@
 import tower;
 import utility_checks;
 
-// Replay directly from the admission walk. This closed example has no
-// exports. Keep the ordinary whole-program proof obligations unchanged.
+// Replay directly from the admission walk of a closed entry.
 fn lean_invocation_trace(): void {
     puts("section");
     puts("set_option backward.match.sparseCases false");
@@ -757,7 +756,9 @@ fn lean_reentrant_result(): void {
     puts("theorem program_slots :");
     puts("    ProvenSum 4 flow32Image slots32 ∧ ProvenSum 8 flow64Image slots64 ∧");
     puts("    (FirstStep flow32Image 4 slots32 ∧ FirstStep flow64Image 8 slots64) ∧");
-    puts("    (casesOK flow32Image 4 slots32 = true ∧ casesOK flow64Image 8 slots64 = true) :=");
-    puts("  ⟨provedSum sum32,provedSum sum64,startSum,controls⟩");
+    puts("    (casesOK flow32Image 4 slots32 = true ∧ casesOK flow64Image 8 slots64 = true) ∧");
+    puts("    (EntrySafety flow32Image 4 slots32 ∧ EntrySafety flow64Image 8 slots64) ∧");
+    puts("    (nestedChecks 4 = true ∧ nestedChecks 8 = true) :=");
+    puts("  ⟨provedSum sum32,provedSum sum64,startSum,controls,safeEntries,nestedControls⟩");
     puts("#print axioms program_slots");
 }

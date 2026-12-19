@@ -731,8 +731,50 @@ This test uses a closed entry with no exported functions. It requires
 that exact result and event count within 128 statement steps. Changing
 9 to 8 is a valid program but no longer proves this example. Running out
 of proof steps fails the test. Only the execution stack check can
-report a stack failure. The general proof exporter still declines
-recursive expansion.
+report a stack failure.
+
+### Check every reachable step of a closed entry
+
+[Nested calls](../stronghold_calls.tower) computes two fares. The
+second ride is cheaper, so the caller needs the original price after
+the helper returns. Run it in the Playground under **Stronghold nested
+calls** or try changing the second price from 4 to 1. The Playground
+runs ordinary Tower. To check both target layouts locally, use the
+Lean-enabled proof build and the pinned Lean tools on PATH.
+
+```sh
+build/proofs/tower-proof-check "$PWD/scaffolding" --closed-entry \
+  "$PWD/scaffolding/examples/stronghold_calls.tower" > build/proofs/Fares.lean &&
+(cd build/proofs &&
+  lean -o Fares.olean Fares.lean &&
+  LEAN_PATH=. leanexport Fares -- program_slots > Fares.ndjson &&
+  IN=Fares.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean &&
+  IN=Fares.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean)
+```
+
+Require the axiom report for `program_slots` to say it does not depend
+on any axioms and both replays to accept. The export command generates
+a proof obligation. Only the kernel checks establish the theorem.
+The registered test `tower-proof-lean-export-stronghold_calls` checks
+the report and compares the two replays.
+
+Try the same command with `examples/proofs/stronghold_recursive.tower`
+under `scaffolding`. The proof checks both sides of the conditional and
+every waiting caller. It needs no expected answer. At every reachable
+instruction the memory is typed, the history has a legal replay, and
+execution can take another step or exit. A stack failure must come
+from a call that exceeds the depth or byte limit. Both exits release
+all live slots.
+
+This mode covers a single entry, immutable scalar declarations, direct
+calls with one scalar argument and a scalar result, simple conditional
+returns, final returns and output. It checks the fully lowered shapes.
+It rejects exports, unsupported instructions and exhausted static
+budgets. The scan allows 1,024 instructions along any path it checks,
+including descent into callees. The caller's remaining instructions
+are checked separately with the result initialized. This is an optional
+Foundation proof, independent of the broader build profile. It assumes
+faithful extraction and does not certify native code.
 
 ### Save and call a function
 

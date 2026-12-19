@@ -1,0 +1,16 @@
+import tower;
+
+// The second ride costs one credit less. A free ride stays free.
+// Try changing the second price below from 4 to 1.
+fn second_ride(price: i32): i32 {
+    if price == 0 { return 0; }
+    return price - 1;
+}
+
+// The caller still needs the full price after second_ride returns.
+fn pair_cost(price: i32): i32 {
+    return price + second_ride(price);
+}
+
+print(pair_cost(0)); // 0
+print(pair_cost(4)); // 7

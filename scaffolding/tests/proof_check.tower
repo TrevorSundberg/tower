@@ -311,6 +311,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     var mutate = argc > 1 && argv[1] == "--mutations";
     if mutate { argc--; argv++; }
     if argc == 4 && argv[2] == "--slots" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, false) ? 0 : 1; }
+    if argc == 4 && argv[2] == "--closed-entry" {
+        if mutate { puts("Use --closed-entry without --mutations."); return 2; }
+        return lean_slots(argv[1], argv[3], false, WriteFixture.ClosedEntry, true) ? 0 : 1;
+    }
     if argc == 4 && argv[2] == "--replay-entry" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.Entry, true) ? 0 : 1; }
     if argc == 5 && mutate && argv[2] == "--replay-entry" && argv[4] == "recursive-sum" {
         return lean_slots(argv[1], argv[3], true, WriteFixture.RecursiveSum, true) ? 0 : 1;
@@ -338,6 +342,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("usage: tower-proof-check [--mutations] RESOURCE_ROOT [LOGIC] PROOF");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --row-policy");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT (--slots | --progress | --replay-entry) SOURCE");
+        puts("       tower-proof-check RESOURCE_ROOT --closed-entry SOURCE");
         return 2;
     }
     if !check_file(argv[1], argv[2], argc == 4 ? argv[3] : null, null, mutate) { puts("-- derivation rejected"); return 1; }

@@ -241102,3 +241102,172 @@ The next proof must relate these checks to the remaining instructions
 of each reachable activation. In particular, checking one transition
 cannot justify a future arm or suspended continuation. Keep the stack
 failure semantics and the limits on the supported program explicit.
+
+## 2026-12-19 — Check every reachable instruction of a closed entry
+
+### Prior qualification
+
+The preceding work reached main in 27d45a988883a155a5449e9cf560cbe2ca8b5e36.
+The tracked hook ran the full `bash internal.sh` recipe on tree
+f1f3b832d5e60b87f3152a2e9cd40e146fbf89d3 against
+8bb4d16ec902b2b9121a7e757b37c22e08ee4c42 in 798,080 ms after a
+timeout on the first attempt. See /tmp/combined-qualify.log,
+/tmp/combined-checkpoints.log and /tmp/combined-warm.log. All 97
+native language tests passed. Node passed 555 and skipped two.
+Playwright passed 227 and skipped one. The archive and pre-push
+receipt agreed on SHA-256
+d1d3cdf06535e705fc38cfd6d4f00da9571fe3d3e0a80f48b857a793186cb9ce.
+The separate Lean configuration passed all 28 proof tests in 907.78 s.
+
+Jenkins tower #797 succeeded for that commit in 1,157,353 ms.
+Pipeline queue wait was 1 ms and executor wait was under 25 s. Core
+took 342 s, bootstrap comparison 625 s, packaging 839 s and Playwright
+926 s. Stages overlap. Both site artifacts appeared in the build
+listing. The gateway returned 404 for both files. Ten public receipt
+checks still reported d9eec2ad2. Publication of 27d45a988 remains
+unverified. See /tmp/combined797.*.
+
+### From one step to every prefix
+
+The one-step checker admits a Boolean test without examining its true
+return, and it cannot by itself justify the instructions after a nested
+call. The [new proof generator](../scaffolding/tests/proof_lean_reachable.tower)
+uses the existing observer on the final typed Foundation and preserves
+its entry, function table, instructions, target and declaration events.
+`tower-proof-check RESOURCE_ROOT --closed-entry SOURCE` emits the
+obligation for both widths. Running the generator alone does not
+prove it. The optional kernel audit requires an axiom-free proof of
+`program_slots` and matching Tower replay with one and four workers.
+
+* `Reentrant.checkEntry` checks that there are no exports, checks
+  the root stack bound and requires the same walk, event replay and
+  target tags as `drive`. It validates the width, owner count and
+  ordered slot identifiers. It checks each definition in a relative
+  frame, using its declared result type for returns. This matters
+  even when every actual attempt to enter that function would hit
+  the stack guard.
+* `scan` inspects declarations, operands and slot types. It checks
+  both outcomes of a conditional without evaluating its guard. A
+  call checks the remaining caller code with the result initialized.
+  The callee starts with only its parameter live locally. The result
+  reservation becomes live in the caller only on return. A failed
+  call has no successor frame. The 1,024-step static budget measures
+  path depth, including descent into callees. Exhaustion rejects.
+* `inspectBelow` lifts successful local checks over the suspended
+  frames. The first matching declaration still wins under recursion.
+  The caller bounds and the new frame's placement prove that its
+  fresh destinations cannot overlap any suspended slots. This avoids
+  repeatedly walking all prior frames for each new declaration.
+* `scanStep` proves preservation. Every running successor stays
+  active and retains a checked path for its own frame and for each
+  saved continuation. On return the saved proof applies exactly
+  where the pending result becomes live. Both exits have empty live
+  storage and a typed, replayable history. A failure also preserves
+  prior output and requires the current instruction to be a call
+  exceeding 128 active frames including the root or the 4 MiB bound.
+* `checkedEntrySafe` and `allSteps` quantify over every state
+  reachable by a finite sequence of actual running transitions.
+  Memory is typed and resolved, and each history prefix has a legal
+  replay with the same live slots, bytes, values and initialization
+  marks. There is a next transition, and every such transition
+  preserves the invariant or closes the run. The theorem identifies
+  the start of `drive` for every execution fuel. Progress needs no
+  completed execution, expected output or trace length.
+
+### Reproduction
+
+Use the pinned Lean 4.37.0 tools with the existing Lean-enabled
+RelWithDebInfo Ninja build, `TOWER_LEAN_KERNEL=ON` and the offline
+Arena input. The [example instructions](../scaffolding/examples/proofs/README.md#check-every-reachable-step-of-a-closed-entry)
+also show a direct export. Local records are in
+/tmp/stronghold-arguments/continuations.
+
+```sh
+build="$HOME/.cache/tower/stronghold-step8/clean"
+ninja -C "$build" tower-proof-check tower-check-lean
+ctest --test-dir "$build" -j2 -R '^tower-proof-lean-export-stronghold_(recursive|calls)$' --output-on-failure
+ctest --test-dir "$build" -j3 -R '^tower-proof-' --output-on-failure
+```
+
+The paired run passed. The recursive fixture still proves the
+first step, normal completion, output 45 and 323 events at both
+widths. It now also proves the general entry safety claim on these
+two projections. The [fare example](../scaffolding/examples/stronghold_calls.tower)
+exercises both branch outcomes in separate calls with the general
+export, without a result oracle. Both audits reported no axioms.
+
+| Program | Time | Records | Declarations checked per worker setting |
+| --- | ---: | ---: | ---: |
+| Recursive sum | 61.94 s | 242,771 | 1,548 |
+| Two fares | 24.65 s | 239,086 | 1,511 |
+
+See paired.log and proofs.sha256. The recursive Lean and NDJSON files
+have SHA-256 9de7f704bebede0e40b74d4699ab85fa6f228f77734af1b84448211065e4da45
+and 9b2d4eb42ae5ff77576e9448f1bb9f424a63ff07ea74f268b2d9bbd4a45f45b5.
+For the new example these are
+d527020c1ab3305595188ba63a17d8f1831109b2056b31eadd2d2df554d5782a
+and d1d397adb6cd340eea4392cb7213bafa9e4c50674e8bb20278d83971c9190c72.
+
+### Controls and costs
+
+The initial proof of call extension used a generated match splitter
+which introduced classical axioms. Reusing the reconstructed site and
+its exact operand, parameter and result equalities removed that
+dependency. The width check uses a decidable disjunction. A malformed
+multiline structure update in a control failed the first integrated
+Lean check. Naming the list before the update fixed it.
+
+The first standalone 32-bit scan replay took 20.23 s and 999,216 KiB
+peak RSS with one worker and 20.75 s with four. After the local frame
+change it took 3.88 s and 275,060 KiB with one worker and 3.96 s with
+four. See ScanSum.*.time and LocalCheck.*.time. These isolated checks
+measure reduction of the successful scan before the table review.
+The paired audit also checks the full proofs. No runtime optimization
+or general speedup follows from these measurements.
+
+`nestedChecks` covers both widths. It rejects a wrong conditional
+return under a constant false guard, a wrong nested return, a bad
+caller return, a bad root continuation and an unsupported callee
+behind a stack failure. Each passes the first instruction check
+and the walk. The corresponding valid stack failure keeps output
+31 and leaves no live slots. Additional controls cover exhaustion,
+a stale owner, trailing code after a return, a public root and an
+unsupported width. Replay rejected the following alterations in
+both configurations, 40 rejections total. See claims and reject.
+
+* Change the argument at NDJSON line 42058 from 22965 to 12538 or
+  the definition value at 42351 from 33953 to 33862. The auxiliary
+  reduction proofs failed at lines 185316 and 185339 respectively.
+* Separately replace each of the 18 theorem values listed in claims
+  with its type identifier. Both workers rejected each at the
+  altered declaration, including the final `program_slots` at 242771.
+
+The general mode also passed the sum with input 8, two nested
+conditional calls, a print with no slots and a function that calls
+itself without a base case. Unsupported loops initially failed only
+during Lean reduction. The exporter now diagnoses common unsupported
+shapes directly from the recorded walk. Checked loops, public roots,
+two arguments, callbacks, explicit else branches, reassignment and
+conversion. A diagnostic can refuse an export and cannot authorize one.
+
+The new example printed 0 and 7 in 16 runs covering ordinary Tower
+and Stronghold, direct and fast interpreters, one and four workers,
+x86_64-unknown-linux-gnu and wasm32-unknown-unknown. Both native
+executables agreed. Their extracted text sections matched SHA-256
+b8bef1a69c877440c911bd3bc65c79f2f5bdaf408ee9b68e095955ab994ce6a9.
+See compare.log. The Playground package registers the editable
+example for ordinary Tower.
+
+### Scope and next check
+
+The proof covers closed blocks, scalar locals and output, unary
+direct calls bound to results, a single return in the true arm
+with empty else, and final returns. The global build gate has
+not changed. The closed entry proof is optional, and it assumes
+faithful extraction, layout and serialization. No theorem yet
+covers the full admission decision, native or Wasm translation,
+general heap resources or parallel execution. The checker can
+revisit a recursive definition at every depth and branch repeatedly
+at multiple call sites. Establish a reusable per-definition proof
+with frame relocation, then widen control and root coverage and
+connect the result to enforced admission.

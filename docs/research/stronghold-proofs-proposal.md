@@ -2392,10 +2392,18 @@ a transition with a preserved invariant or a closed exit whenever
 that check succeeds on a valid state. It proves the first transition
 of both sum projections independently of the completed runs.
 
-The next check is to establish instruction readiness at every
-reachable state, including both arms of a conditional and the
-continuation of each suspended caller. The build still accepts more
-programs than the proof covers. We still need checked correspondence
-for every admitted program and build enforcement of the result.
-The proof assumes faithful extraction. Generated machine code,
-general heap ownership and concurrent jobs remain outside its scope.
+The [closed entry proof](../temporal-opcode-research-journal.md#2026-12-19--check-every-reachable-instruction-of-a-closed-entry)
+now establishes readiness for every reachable instruction in this
+fragment. It checks both arms and each suspended caller's continuation.
+`Reentrant.checkedEntrySafe` proves progress, preservation, legal memory
+histories and cleanup for any successful `checkEntry`. A stack failure
+requires an actual call exceeding the byte or depth bound. Try
+[`--closed-entry`](../../scaffolding/examples/proofs/README.md#check-every-reachable-step-of-a-closed-entry)
+with a different input. The expected answer is independent of safety.
+
+The next check is to avoid revisiting a recursive body at every call
+depth and to cover the other controls and roots admitted by the build.
+We still need checked correspondence for every admitted program and
+build enforcement of the result. The proof assumes faithful extraction.
+Generated machine code, general heap ownership and concurrent jobs
+remain outside its scope.
