@@ -3556,7 +3556,7 @@ fn callback_target(binding: void*, active: CallbackArgument): FoundationNode* {
     var ref = sem_get(slot.value);
     if ref.kind != KFunctionReference || ref.binding == null { return null; }
     var target = sem_get(ref.binding);
-    if target.index == 0 || target.index == maxof(usize) || target.parameters.length > 1 { return null; }
+    if target.index == 0 || target.index == maxof(usize) || target.parameters.length > 2 { return null; }
     return target;
 }
 
@@ -4207,8 +4207,9 @@ fn reject_event_swap(events: vector(TraceEvent)*, root: void*, i: usize): bool {
     return !accepted;
 }
 
-// points_left and apply_bonus read both saved arguments in the caller,
-// then write both parameters in the callee. Swap each adjacent pair.
+// The saved subtraction reads its code before earned and spent. The
+// call to apply_bonus passes a saved function as its first argument.
+// Both calls read their inputs before either parameter is written.
 fn reject_reordered_pair(events: vector(TraceEvent)*, root: void*): bool {
     var scalars = false;
     var first: TraceEvent = default;
@@ -4228,7 +4229,23 @@ fn reject_reordered_pair(events: vector(TraceEvent)*, root: void*): bool {
             || a.frame != x.frame || head.frame != data.frame || a.frame == head.frame
             || !reject_event_swap(events, root, i - 2) || !reject_event_swap(events, root, i - 1)
             || !reject_event_swap(events, root, i) { return false; }
-        if sem_get(head.node).type.scalar == SI32 { scalars = true; continue; }
+        if sem_get(head.node).type.scalar == SI32 {
+            if i < 3 { continue; }
+            var code = &events.data[i - 3];
+            if code.action != TraceAction.Read || sem_get(code.node).type.scalar != SFunction { continue; }
+            if code.frame != a.frame || head.value == data.value
+                || !reject_event_swap(events, root, i - 3) { return false; }
+            // Reverse just the bits. Slot identities and types still match.
+            var earned = head.value;
+            head.value = data.value;
+            data.value = earned;
+            var accepted = trace_matches(events, root, false);
+            data.value = head.value;
+            head.value = earned;
+            if accepted { return false; }
+            scalars = true;
+            continue;
+        }
         if sem_get(head.node).type.scalar != SFunction { return false; }
         if first.node == null { first = *head; points = *data; continue; }
         return scalars && reject_old_argument(events, root, i, first)
@@ -4533,7 +4550,7 @@ fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
     var callee = projected_callee(call, out.frame.callback);
     if callee == null || callee.body == null || callee.parameters.length != call.items.length { return false; }
     var effect = call.type.scalar == SVoid;
-    if call.value != null && call.items.length > 1 { return false; }
+    if call.value != null && call.items.length > 2 { return false; }
     if effect { lean_text("(.effect "); }
     var saved_empty = call.value != null && call.items.length == 0;
     if saved_empty {
@@ -4544,16 +4561,17 @@ fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
     // A nullary body has no parameter binding to delimit the call.
     // Preserve the boundary even when the body is just a return.
     if call.items.length == 0 { lean_text("(.call0 "); }
-    foreach (var arg in &call.items) {
+    for (var i = 0 .. call.items.length) {
         lean_text("(.seq ");
-        // Foundation reads the saved code word before evaluating the argument.
-        if call.value != null {
+        // Foundation reads the saved code word once before the first argument.
+        var read_code = i == 0 && call.value != null;
+        if read_code {
             lean_text("(.seq ");
             if !flow_node(out, call.value) { return false; }
             lean_text(" ");
         }
-        if !flow_node(out, arg) { return false; }
-        if call.value != null { lean_text(")"); }
+        if !flow_node(out, call.items.data[i]) { return false; }
+        if read_code { lean_text(")"); }
         lean_text(" ");
     }
     if !flow_function(out, callee, call) { return false; }

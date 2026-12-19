@@ -51,7 +51,10 @@ fn points_left(earned: i32, spent: i32): i32 {
 }
 
 export fn play(earned: i32, spent: i32): i32 {
-    var remaining = points_left(earned, spent);
+    // The two inputs have the same type, but order matters.
+    // Try reversing earned and spent in the call to subtract.
+    var subtract: function(i32, i32, i32) = points_left;
+    var remaining = subtract(earned, spent);
     var doubled = apply_bonus(double_points, remaining);
     print(doubled);
     return apply_bonus(extra_point, doubled);

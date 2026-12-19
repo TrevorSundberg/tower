@@ -266,10 +266,10 @@ unit of fuel. The temporary changes from unreadable to initialized while
 the counter still contains 11. To repeat, run the tower-proof-slots and
 tower-proof-control-slots tests. Ordinary proof export does not execute
 the program. Proving that the interpreter always follows this model,
-including how it computes values and stops on failures, remains open. The audit
-fails on unsupported constructs including multi-argument callbacks and recursive calls
-exceeding the inlining budget. The audit limits traversal to 128 nested nodes and
-10,000 visited nodes. These limits apply only to proof export.
+including how it computes values and stops on failures, remains open.
+The audit rejects recursive calls and callbacks taking more than two
+inputs. It limits traversal to 128 nested nodes and 10,000 visited
+nodes. These limits apply only to proof export.
 
 
 The slot proof also contains a TypeSafe predicate. It proves matching
@@ -691,6 +691,11 @@ result and a different bonus to the same helper. It prints 42 and
 returns 43. Try changing `return 32;` to `return 35;`. The first
 three scores stay the same and the last two become 48 and 49.
 
+Inside `play`, `subtract` holds the function `points_left`. The
+first type in `function(i32, i32, i32)` is the result. The other two
+describe the inputs in order. Try `subtract(spent, earned)`. The types
+still match, but the last two scores become -42 and -41.
+
 Follow the function through `selected`, `chosen` and `calculate`.
 Each name keeps the choice made for that round. Add
 `selected = extra_point;` just below `var selected = bonus;` and
@@ -704,9 +709,9 @@ build/proofs/tower-proof-check --mutations "$PWD/scaffolding" --replay-entry \
 lean build/proofs/Callback.lean
 ```
 
-The audit checks that the saved function fits the target width, has a
-matching parameter and result, and cannot be overwritten. It checks
-the read of the saved function before evaluating the argument. For
+The audit checks that the saved function fits the target width, has
+matching parameter and result types, and cannot be overwritten. It
+checks the read of the saved function before its arguments. For
 every modeled entry and export invocation, `DispatchRuns` proves that
 each recorded callback read has a target and that dispatch using the
 recorded bytes selects the same definition as the static lookup. This
@@ -756,9 +761,17 @@ parameter writes. Returning or reporting a checked range error retires
 the parameters in reverse order. Stopping at the body's first instruction
 leaves both parameters live.
 
+`SavedPairSafe` connects that result to the call to `subtract`. The
+checker reconstructs the two argument expressions and the body from
+the definition selected by the saved word. The proof covers a live,
+typed caller whose two parameter slots pass the entry checks. It
+places the first argument in the first parameter and the second in
+the second, even when both are integers of the same width.
+
 For the unedited example, append `callback` after the source path in the
 command above. This requires the five scores 42, 42, 22, 42 and 43.
-The test swaps adjacent argument reads and parameter writes and tries
+The test swaps adjacent reads and parameter writes. It also swaps
+the two integer values while keeping the parameter order. It tries
 reusing an old function or point total at the same address, changing
 the next read to agree. It tries the old function separately in the
 three parameters and at each copy in all three helpers, including the
@@ -771,14 +784,13 @@ has no result. Try replacing `announce_bonus` in the second call with
 result cannot stand in for `void`.
 
 The compiler CLI does not require this audit. It accepts a larger
-language. The audit supports direct calls with up to two scalar arguments
-and a local initialized from a named function with zero arguments or
-one scalar argument and a scalar or void result. Use that local in
-the same block to make a call or pass it to a private helper.
-The helper takes the callback
+language. The audit supports direct calls and locally saved functions
+with up to two scalar arguments and a scalar or void result. Initialize
+the local from a named function. Use it in the same block to make a
+call or pass it to a private helper. The helper takes the callback
 first, optionally followed by one scalar. It can make several copies
 of that parameter in the outer block, then invoke a copy or pass it
-to another such helper in that block. Callbacks with several parameters,
+to another such helper in that block. Callbacks with more than two inputs,
 additional helper arguments, copies across blocks and recursion
 remain outside this proof. The limits of 10,000 projected nodes,
 128 levels of Tower projection and 256 levels of reconstruction are

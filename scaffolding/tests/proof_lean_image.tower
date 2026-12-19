@@ -21,15 +21,14 @@ fn lean_image_rules(): void {
     puts("inductive Instruction where");
     puts("  | literal (tag bits : Nat)");
     puts("  | read (id : Nat)");
-    puts("  | callback (id param result : Nat)");
+    puts("  | callback (id : Nat) (params : List Nat) (result : Nat)");
     puts("  | address (id : Nat)");
     puts("  | load (ref target : Nat)");
     puts("  | binary (op arg result : Nat) (a b : Instruction)");
     puts("  | convert (result : Nat) (arg : Instruction)");
     puts("  | call (index result : Nat) (args : List Instruction)");
-    puts("  | reference (index param result : Nat)");
-    puts("  | invoke0 (slot result : Nat)");
-    puts("  | invoke (slot param result : Nat) (arg : Instruction)");
+    puts("  | reference (index : Nat) (params : List Nat) (result : Nat)");
+    puts("  | invoke (slot : Nat) (params : List Nat) (result : Nat) (args : List Instruction)");
     puts("  | declare (id : Nat) (value : Instruction)");
     puts("  | store (value target : Instruction)");
     puts("  | block (items : List Instruction)");
@@ -44,7 +43,7 @@ fn lean_image_rules(): void {
     puts("  symbol : List Nat");
     puts("  frameSize : Nat");
     puts("  params : List Nat");
-    puts("  callback : Option (Nat × Nat)");
+    puts("  callback : Option (List Nat × Nat)");
     puts("  result : Nat");
     puts("  body : Instruction");
 
@@ -170,14 +169,41 @@ fn lean_image_rules(): void {
     puts("  | _ => none");
 
     puts("-- Recheck signatures at reference creation, transfer and use.");
-    puts("-- Void in the input position denotes an empty parameter list.");
-    puts("-- It cannot designate a value slot, including a void-typed formal.");
-    puts("abbrev noArgument : Nat := 3");
-    puts("theorem noArgument_not_scalar : ¬ scalarTag noArgument := by decide");
-    puts("def formal (r : Reconstruction) (f : Definition) : Option Slot :=");
-    puts("  match f.params,f.callback with");
-    puts("  | [id],none => declaredSlot r (enterFrame (rootFrame r.image) f) id");
-    puts("  | _,_ => none");
+    puts("-- A signature contains the input types in parameter order. Even a");
+    puts("-- missing last slot must fail lookup, never truncate the signature.");
+    puts("def inputTypes (r : Reconstruction) (frame : Activation) : List Nat → Option (List Nat)");
+    puts("  | [] => some []");
+    puts("  | i :: ids => match declaredSlot r frame i with");
+    puts("    | none => none");
+    puts("    | some s =>");
+    puts("      if s.pointers = 0 ∧ scalarTag s.scalar then");
+    puts("        match inputTypes r frame ids with");
+    puts("        | none => none");
+    puts("        | some ts => some (s.scalar :: ts)");
+    puts("      else none");
+    puts("");
+    puts("inductive InputSlots (r : Reconstruction) (frame : Activation) : List Nat → List Nat → Prop where");
+    puts("  | empty : InputSlots r frame [] []");
+    puts("  | cons {i s ids ts} : declaredSlot r frame i = some s → s.pointers = 0 → scalarTag s.scalar →");
+    puts("      InputSlots r frame ids ts → InputSlots r frame (i :: ids) (s.scalar :: ts)");
+    puts("");
+    puts("theorem inputTypes_safe {r frame ids ts} (hit : inputTypes r frame ids = some ts) :");
+    puts("    InputSlots r frame ids ts := by");
+    puts("  induction ids generalizing ts with");
+    puts("  | nil => cases hit; exact .empty");
+    puts("  | cons i ids ih =>");
+    puts("    rw [inputTypes] at hit");
+    puts("    split at hit");
+    puts("    · contradiction");
+    puts("    · rename_i s slot");
+    puts("      split at hit");
+    puts("      · rename_i shape");
+    puts("        split at hit");
+    puts("        · contradiction");
+    puts("        · rename_i rest found");
+    puts("          cases hit");
+    puts("          exact .cons slot shape.1 shape.2 (ih found)");
+    puts("      · contradiction");
     puts("");
     puts("def byCode (word : Nat) : List Definition → Option Definition");
     puts("  | [] => none");
@@ -192,43 +218,42 @@ fn lean_image_rules(): void {
     puts("    · cases ok; assumption");
     puts("    · exact ih ok");
     puts("");
-    puts("def callbackInput (r : Reconstruction) (f : Definition) : Option Nat :=");
-    puts("  if f.params = [] ∧ f.callback = none then some noArgument");
-    puts("  else match formal r f with");
-    puts("    | none => none");
-    puts("    | some t => if t.pointers = 0 ∧ scalarTag t.scalar then some t.scalar else none");
+    puts("def callbackInput (r : Reconstruction) (f : Definition) : Option (List Nat) :=");
+    puts("  if f.callback = none then inputTypes r (enterFrame (rootFrame r.image) f) f.params else none");
     puts("");
-    puts("def CallbackInput (r : Reconstruction) (f : Definition) (arg : Nat) :=");
-    puts("  (arg = noArgument ∧ f.params = [] ∧ f.callback = none) ∨");
-    puts("  (scalarTag arg ∧ ∃ t, formal r f = some t ∧ t.pointers = 0 ∧ t.scalar = arg)");
+    puts("def CallbackInput (r : Reconstruction) (f : Definition) (args : List Nat) :=");
+    puts("  f.callback = none ∧ InputSlots r (enterFrame (rootFrame r.image) f) f.params args");
     puts("");
-    puts("theorem callbackInput_safe {r f arg} (hit : callbackInput r f = some arg) :");
-    puts("    CallbackInput r f arg := by");
+    puts("theorem callbackInput_safe {r f args} (hit : callbackInput r f = some args) :");
+    puts("    CallbackInput r f args := by");
     puts("  unfold callbackInput at hit");
     puts("  split at hit");
-    puts("  · rename_i ok");
-    puts("    cases hit");
-    puts("    exact .inl ⟨rfl,ok⟩");
-    puts("  · split at hit");
-    puts("    · contradiction");
-    puts("    · rename_i t param");
-    puts("      split at hit");
-    puts("      · rename_i ok");
-    puts("        cases hit");
-    puts("        exact .inr ⟨ok.2,t,param,ok.1,rfl⟩");
-    puts("      · contradiction");
+    puts("  · exact ⟨by assumption,inputTypes_safe hit⟩");
+    puts("  · contradiction");
     puts("");
-    puts("def dispatchCode (r : Reconstruction) (word arg result : Nat) : Option Definition :=");
+    puts("def dispatchCode (r : Reconstruction) (word : Nat) (arg : List Nat) (result : Nat) : Option Definition :=");
     puts("  match byCode word r.image.functions with");
     puts("  | none => none");
     puts("  | some f => if f.result = result ∧ (scalarTag result ∨ result = 3) ∧");
     puts("      callbackInput r f = some arg then some f else none");
     puts("");
-    puts("def resolveCode (r : Reconstruction) (s : Slot) (arg result : Nat) : Option Definition :=");
+    puts("def resolveCode (r : Reconstruction) (s : Slot) (arg : List Nat) (result : Nat) : Option Definition :=");
     puts("  match s.target with");
     puts("  | none => none");
     puts("  | some (i,a) => if s.scalar = functionTag ∧ s.pointers = 0 ∧ a = i+1 then");
     puts("      dispatchCode r a arg result else none");
+    puts("");
+    puts("theorem resolvedRead {r s ks t f} (hit : resolveCode r s ks t = some f) :");
+    puts("    readsCode (.readSlot s) = true := by");
+    puts("  unfold resolveCode at hit");
+    puts("  split at hit");
+    puts("  · contradiction");
+    puts("  · rename_i i value target");
+    puts("    split at hit");
+    puts("    · rename_i shape");
+    puts("      rw [readsCode,target,decide_eq_true ⟨shape.1,shape.2.1⟩]");
+    puts("      rfl");
+    puts("    · contradiction");
     puts("");
     puts("def DispatchSafe (r : Reconstruction) := ∀ (s : Slot) arg result f, resolveCode r s arg result = some f →");
     puts("  ∀ q : Memory, TypedMemory q → s ∈ q.live → Readable s q.live ∧");
@@ -257,15 +282,17 @@ fn lean_image_rules(): void {
     puts("        · contradiction");
     puts("    · contradiction");
     puts("");
-    puts("theorem saved0Dispatch {r s result f q} (hit : resolveCode r s noArgument result = some f)");
+    puts("theorem inputSlots_empty {r frame ids} (ok : InputSlots r frame ids []) : ids = [] := by");
+    puts("  cases ok");
+    puts("  rfl");
+    puts("");
+    puts("theorem saved0Dispatch {r s result f q} (hit : resolveCode r s [] result = some f)");
     puts("    (typed : TypedMemory q) (live : s ∈ q.live) :");
     puts("    Readable s q.live ∧ decode q.bytes s = f.index+1 ∧");
-    puts("    dispatchCode r (decode q.bytes s) noArgument result = some f ∧");
+    puts("    dispatchCode r (decode q.bytes s) [] result = some f ∧");
     puts("    f.result = result ∧ f.params = [] ∧ f.callback = none := by");
-    puts("  obtain ⟨read,word,selected,ret,_,arg⟩ := dispatchSafe r s _ _ _ hit q typed live");
-    puts("  cases arg with");
-    puts("  | inl nil => exact ⟨read,word,selected,ret,nil.2⟩");
-    puts("  | inr scalar => exact False.elim (noArgument_not_scalar scalar.1)");
+    puts("  obtain ⟨read,word,selected,ret,_,cb,slots⟩ := dispatchSafe r s _ _ _ hit q typed live");
+    puts("  exact ⟨read,word,selected,ret,inputSlots_empty slots,cb⟩");
     puts("");
     puts("-- Check every potential read, including unreachable arms. In particular");
     puts("-- a missing function cannot make the lookup implication vacuous.");
@@ -659,9 +686,7 @@ fn lean_image_rules(): void {
     puts("");
     puts("-- A private formal must be copied before it is invoked or passed as");
     puts("-- the first argument of another helper. Follow this block in order.");
-    puts("def usesSlot (id arg result : Nat) : Instruction → Bool");
-    puts("  | .declare _ (.invoke0 j t) | .invoke0 j t =>");
-    puts("    id == j && arg == noArgument && result == t");
+    puts("def usesSlot (id : Nat) (arg : List Nat) (result : Nat) : Instruction → Bool");
     puts("  | .declare _ (.invoke j k t _) | .invoke j k t _");
     puts("  | .declare _ (.call _ _ (.callback j k t :: _)) | .call _ _ (.callback j k t :: _) =>");
     puts("    id == j && arg == k && result == t");
@@ -692,33 +717,33 @@ fn lean_image_rules(): void {
     puts("      | head => exact False.elim (ne rfl)");
     puts("      | tail _ mem => exact ih.mpr mem");
     puts("");
-    puts("def extendCopies (p k t : Nat) (ids : List Nat) : Instruction → List Nat");
+    puts("def extendCopies (p : Nat) (k : List Nat) (t : Nat) (ids : List Nat) : Instruction → List Nat");
     puts("  | .declare i (.callback j a b) =>");
     puts("    if (j = p ∨ present j ids = true) ∧ a = k ∧ b = t ∧ i ≠ p ∧ present i ids ≠ true then i :: ids else ids");
     puts("  | _ => ids");
     puts("");
-    puts("def usesCopy (item : Instruction) (k t : Nat) : List Nat → Bool");
+    puts("def usesCopy (item : Instruction) (k : List Nat) (t : Nat) : List Nat → Bool");
     puts("  | [] => false");
     puts("  | i :: ids => if usesSlot i k t item then true else usesCopy item k t ids");
     puts("");
-    puts("def passesCopy (p k t : Nat) (ids : List Nat) : List Instruction → Bool");
+    puts("def passesCopy (p : Nat) (k : List Nat) (t : Nat) (ids : List Nat) : List Instruction → Bool");
     puts("  | [] => false");
     puts("  | item :: rest =>");
     puts("    if usesCopy item k t ids then true else passesCopy p k t (extendCopies p k t ids item) rest");
     puts("");
-    puts("def passesParameter (id k t : Nat) : Instruction → Bool");
+    puts("def passesParameter (id : Nat) (k : List Nat) (t : Nat) : Instruction → Bool");
     puts("  | .block items => passesCopy id k t [] items");
     puts("  | _ => false");
     puts("");
     puts("-- The witness names one source at a time. It has no accumulated");
     puts("-- set of possible origins. At the formal a copy is still required.");
-    puts("inductive ReachesUse (k t : Nat) : Bool → Nat → List Instruction → Prop where");
+    puts("inductive ReachesUse (k : List Nat) (t : Nat) : Bool → Nat → List Instruction → Prop where");
     puts("  | use {i item rest} : usesSlot i k t item = true → ReachesUse k t false i (item :: rest)");
     puts("  | copy {i j rest need} : i ≠ j → ReachesUse k t false i rest →");
     puts("      ReachesUse k t need j (.declare i (.callback j k t) :: rest)");
     puts("  | later {i item rest need} : ReachesUse k t need i rest → ReachesUse k t need i (item :: rest)");
     puts("");
-    puts("def Route (p k t : Nat) (ids : List Nat) (items : List Instruction) :=");
+    puts("def Route (p : Nat) (k : List Nat) (t : Nat) (ids : List Nat) (items : List Instruction) :=");
     puts("  ReachesUse k t true p items ∨ ∃ i ∈ ids, ReachesUse k t false i items");
     puts("");
     puts("theorem usesCopy_route {item k t ids} (ok : usesCopy item k t ids = true) :");
@@ -820,7 +845,7 @@ fn lean_image_rules(): void {
     puts("-- Both slots belong to this frame. Neither may contain a fixed");
     puts("-- target in the relative layout shared by all invocations.");
     puts("def copyStatement (r : Reconstruction) (a : Activation)");
-    puts("    (i j k t : Nat) (tail : Flow) : Option Flow :=");
+    puts("    (i j : Nat) (k : List Nat) (t : Nat) (tail : Flow) : Option Flow :=");
     puts("  match declaredSlot r a i, declaredSlot r a j, getItem r.slots i, getItem r.slots j with");
     puts("  | some dst, some src, some raw, some fromSlot =>");
     puts("    match resolveCode r src k t with");
@@ -854,13 +879,6 @@ fn lean_image_rules(): void {
     puts("    let _ ← resolveCode r s k t");
     puts("    return .declare s (.literal functionTag (j+1)) tail");
     puts("  | .declare i (.callback j k t) => copyStatement r a i j k t tail");
-    puts("  | .declare i (.invoke0 j t) =>");
-    puts("    let s ← slot i");
-    puts("    guard (scalarTag t ∧ s.scalar = t ∧ s.pointers = 0)");
-    puts("    return .declare s (← child (.invoke0 j t)) tail");
-    puts("  | .invoke0 j t =>");
-    puts("    guard (t = 3)");
-    puts("    return .seq (.effect (← child (.invoke0 j t))) tail");
     puts("  | .declare i (.invoke j k t x) =>");
     puts("    let s ← slot i");
     puts("    guard (scalarTag t ∧ s.scalar = t ∧ s.pointers = 0)");
@@ -944,11 +962,27 @@ fn lean_image_rules(): void {
     puts("def invokeEmpty (r : Reconstruction) (child : Translate) (a : Activation) (j t : Nat) : Option Flow :=");
     puts("  match relocate r a j with");
     puts("  | none => none");
-    puts("  | some s => match resolveCode r s noArgument t with");
+    puts("  | some s => match resolveCode r s [] t with");
     puts("    | none => none");
     puts("    | some f => match reconstructFunction r child a f with");
     puts("      | none => none");
     puts("      | some body => some (.seq (.readSlot s) (.call0 body))");
+    puts("");
+    puts("-- The first operand records the function read, once, before either");
+    puts("-- argument. The ordinary two-parameter rule then enters both scopes.");
+    puts("def invokePair (r : Reconstruction) (child : Translate) (a : Activation)");
+    puts("    (j k u t : Nat) (x y : Instruction) : Option Flow :=");
+    puts("  match relocate r a j with");
+    puts("  | none => none");
+    puts("  | some s => match resolveCode r s [k,u] t with");
+    puts("    | none => none");
+    puts("    | some f => match child a x, child a y, reconstructFunction r child a f with");
+    puts("      | some first, some second, some (.bind p (.bind v body)) =>");
+    puts("        if scalarKind first = some k ∧ scalarKind second = some u ∧");
+    puts("            f.params = [p.id,v.id] ∧ p.id ≠ v.id ∧ p.scalar = k ∧ v.scalar = u then");
+    puts("          some (.seq (.seq (.readSlot s) first) (.seq second (.bind p (.bind v body))))");
+    puts("        else none");
+    puts("      | _,_,_ => none");
     puts("");
     puts("def translate (r : Reconstruction) : Nat → Translate");
     puts("  | 0 => fun _ _ => none");
@@ -960,15 +994,18 @@ fn lean_image_rules(): void {
     puts("      guard (scalarTag t)");
     puts("      return .literal t x");
     puts("    | .reference .. => none");
-    puts("    | .invoke0 j t => invokeEmpty r (translate r fuel) a j t");
-    puts("    | .invoke j k t x =>");
-    puts("      let s ← slot j");
-    puts("      guard (scalarTag k)");
-    puts("      let f ← resolveCode r s k t");
-    puts("      let arg ← go x");
-    puts("      guard (scalarKind arg = some k)");
-    puts("      let body ← reconstructFunction r (translate r fuel) a f");
-    puts("      return .seq (.seq (.readSlot s) arg) body");
+    puts("    | .invoke j ks t args =>");
+    puts("      match ks,args with");
+    puts("      | [],[] => invokeEmpty r (translate r fuel) a j t");
+    puts("      | [k],[x] =>");
+    puts("        let s ← slot j");
+    puts("        let f ← resolveCode r s [k] t");
+    puts("        let arg ← go x");
+    puts("        guard (scalarKind arg = some k)");
+    puts("        let body ← reconstructFunction r (translate r fuel) a f");
+    puts("        return .seq (.seq (.readSlot s) arg) body");
+    puts("      | [k,u],[x,y] => invokePair r (translate r fuel) a j k u t x y");
+    puts("      | _,_ => none");
     puts("    | .callback i k t =>");
     puts("      let s ← slot i");
     puts("      let _ ← resolveCode r s k t");
@@ -1016,13 +1053,13 @@ fn lean_image_rules(): void {
     puts("-- Relate the translated call to the saved word in any typed live");
     puts("-- activation. It records one read and creates no parameter slot.");
     puts("def SavedCallSafe (r : Reconstruction) :=");
-    puts("  ∀ fuel a j t code, translate r fuel a (.invoke0 j t) = some code →");
-    puts("    ∃ s f body, relocate r a j = some s ∧ resolveCode r s noArgument t = some f ∧");
+    puts("  ∀ fuel a j t code, translate r fuel a (.invoke j [] t []) = some code →");
+    puts("    ∃ s f body, relocate r a j = some s ∧ resolveCode r s [] t = some f ∧");
     puts("      reconstructFunction r (translate r (fuel-1)) a f = some body ∧");
     puts("      code = .seq (.readSlot s) (.call0 body) ∧");
     puts("      ∀ q : State, TypedMemory q.mem → checkFlow (.readSlot s) q.mem.live = true →");
     puts("        Readable s q.mem.live ∧ decode q.mem.bytes s = f.index+1 ∧");
-    puts("        dispatchCode r (decode q.mem.bytes s) noArgument t = some f ∧");
+    puts("        dispatchCode r (decode q.mem.bytes s) [] t = some f ∧");
     puts("        f.result = t ∧ f.params = [] ∧ f.callback = none ∧");
     puts("        argumentReads (decode q.mem.bytes) q.history code = .read s (f.index+1) :: q.history ∧");
     puts("        ∀ sub plain k, application sub code plain k q = chain (sub body) k q");
@@ -1051,16 +1088,83 @@ fn lean_image_rules(): void {
     puts("          refine ⟨read,word,selected,result,empty,cb,?_,?_⟩");
     puts("          · rw [← word]; rfl");
     puts("          · intro sub plain k");
-    puts("            apply enterSaved_ok _ live typed");
-    puts("            unfold resolveCode at hit");
-    puts("            split at hit");
-    puts("            · contradiction");
-    puts("            · rename_i i value target");
-    puts("              split at hit");
-    puts("              · rename_i shape");
-    puts("                rw [readsCode,target,decide_eq_true ⟨shape.1,shape.2.1⟩]");
-    puts("                rfl");
-    puts("              · contradiction");
+    puts("            exact enterSaved_ok (resolvedRead hit) live typed _");
+
+    puts("-- The saved word selects the exact body and the declared order of");
+    puts("-- both parameters. Read the arguments in the caller's store. At the");
+    puts("-- first instruction in the body, both parameter values and all live");
+    puts("-- caller values must be available together.");
+    puts("def SavedPairSafe (r : Reconstruction) :=");
+    puts("  ∀ fuel a j k u t x y code, translate r fuel a (.invoke j [k,u] t [x,y]) = some code →");
+    puts("    ∃ s f first second p v body,");
+    puts("      relocate r a j = some s ∧ resolveCode r s [k,u] t = some f ∧");
+    puts("      translate r (fuel-1) a x = some first ∧ translate r (fuel-1) a y = some second ∧");
+    puts("      reconstructFunction r (translate r (fuel-1)) a f = some (.bind p (.bind v body)) ∧");
+    puts("      scalarKind first = some k ∧ scalarKind second = some u ∧");
+    puts("      f.params = [p.id,v.id] ∧ p.id ≠ v.id ∧ p.scalar = k ∧ v.scalar = u ∧");
+    puts("      code = .seq (.seq (.readSlot s) first) (.seq second (.bind p (.bind v body))) ∧");
+    puts("      (∀ sub plain receive, application sub code plain receive =");
+    puts("        chain (enterPair (.seq (.readSlot s) first) second p v (sub body)) receive) ∧");
+    puts("      ∀ q : State, TypedMemory q.mem →");
+    puts("        pairReady (.seq (.readSlot s) first) second p v q.mem.live = true →");
+    puts("        let cells := decode q.mem.bytes");
+    puts("        let reads := operandReads cells second (operandReads cells first (.read s (f.index+1) :: q.history))");
+    puts("        Readable s q.mem.live ∧ cells s = f.index+1 ∧");
+    puts("        dispatchCode r (cells s) [k,u] t = some f ∧ f.result = t ∧ f.callback = none ∧");
+    puts("        argumentReads cells q.history code = reads ∧");
+    puts("        ∃ m, TypedMemory m ∧ m.live = v :: p :: q.mem.live ∧");
+    puts("          evalScalar cells first = some (decode m.bytes p) ∧");
+    puts("          evalScalar cells second = some (decode m.bytes v) ∧");
+    puts("          (∀ w ∈ q.mem.live, decode m.bytes w = cells w) ∧");
+    puts("          ∀ plain receive, application (fun _ => Execution.exhausted) code plain receive");
+    puts("            {q with history := reads} = .exhausted ⟨m,q.output,");
+    puts("              .param v (decode m.bytes v) :: .param p (decode m.bytes p) :: reads⟩");
+    puts("");
+    puts("theorem savedPairSafe (r) : SavedPairSafe r := by");
+    puts("  intro fuel a j k u t x y code ok");
+    puts("  cases fuel with");
+    puts("  | zero => contradiction");
+    puts("  | succ n =>");
+    puts("    change invokePair r (translate r n) a j k u t x y = some code at ok");
+    puts("    unfold invokePair at ok");
+    puts("    split at ok");
+    puts("    · contradiction");
+    puts("    · rename_i s slot");
+    puts("      split at ok");
+    puts("      · contradiction");
+    puts("      · rename_i f hit");
+    puts("        split at ok");
+    puts("        · rename_i first second p v body lhs rhs built");
+    puts("          split at ok");
+    puts("          · rename_i shape");
+    puts("            cases ok");
+    puts("            obtain ⟨left,right,order,different,pk,vu⟩ := shape");
+    puts("            refine ⟨s,f,first,second,p,v,body,slot,hit,lhs,rhs,built,left,right,order,different,pk,vu,");
+    puts("              rfl,fun _ _ _ => rfl,?_⟩");
+    puts("            intro q typed ready");
+    puts("            obtain ⟨inputs,_⟩ := splitBool _ _ ready");
+    puts("            have both := (splitBool _ _ (splitBool _ _ inputs).1).2");
+    puts("            have live := (splitBool (checkFlow (.readSlot s) q.mem.live) (checkFlow first q.mem.live) both).1");
+    puts("            obtain ⟨readable,word,selected,ret,_,cb,_⟩ :=");
+    puts("              dispatchSafe r s _ _ _ hit q.mem typed (found s _ live)");
+    puts("            obtain ⟨m,valid,slots,one,two,preserved,start⟩ := pairEntrySafe q _ _ _ _ typed ready");
+    puts("            have read := resolvedRead hit");
+    puts("            rw [evalLocal,codeAgrees_ok both typed] at one");
+    puts("            change (if readsCode (.readSlot s) then evalScalar (decode q.mem.bytes) first else none) = _ at one");
+    puts("            rw [read] at one");
+    puts("            refine ⟨readable,word,selected,ret,cb,?_,m,valid,slots,one,two,preserved,?_⟩");
+    puts("            · rw [← word]; rfl");
+    puts("            · intro plain receive");
+    puts("              rw [← word]");
+    puts("              change resumeWith (enterPair (.seq (.readSlot s) first) second p v Execution.exhausted");
+    puts("                {q with history := (operandReads (decode q.mem.bytes) second");
+    puts("                  (operandReads (decode q.mem.bytes) (.seq (.readSlot s) first) q.history))})");
+    puts("                (fun mid sig => receive sig mid) = _");
+    puts("              dsimp only at start");
+    puts("              rw [start]");
+    puts("              rfl");
+    puts("          · contradiction");
+    puts("        · contradiction");
 
     puts("def buildPublic (r : Reconstruction) (f : Definition)");
     puts("    (rest : Option (List PublicDecl × List PublicBody)) : Option (List PublicDecl × List PublicBody) := do");
@@ -1082,9 +1186,8 @@ fn lean_image_rules(): void {
     puts("    match item with");
     puts("    | .literal t _ => t :: more");
     puts("    | .read _ | .address _ | .load .. | .stop | .again | .finish => more");
-    puts("    | .callback _ a t | .reference _ a t => a :: t :: more");
-    puts("    | .invoke0 _ t => t :: more");
-    puts("    | .invoke _ a t x => a :: t :: tags x more");
+    puts("    | .callback _ args t | .reference _ args t => args ++ (t :: more)");
+    puts("    | .invoke _ ks t xs => ks ++ (t :: xs.foldr tags more)");
     puts("    | .convert t x => t :: tags x more");
     puts("    | .binary _ a t x y => a :: t :: tags x (tags y more)");
     puts("    | .call _ t args => t :: args.foldr tags more");
@@ -1102,7 +1205,7 @@ fn lean_image_rules(): void {
     puts("    let rest := f.result :: instructionTags 256 f.body acc");
     puts("    match f.callback with");
     puts("    | none => rest");
-    puts("    | some (k,t) => k :: t :: rest) (instructionTags 256 p.entry events)");
+    puts("    | some (k,t) => k ++ (t :: rest)) (instructionTags 256 p.entry events)");
     puts("");
     puts("def targetTags (w : Nat) : List Nat → Bool");
     puts("  | [] => true");
@@ -1281,8 +1384,7 @@ fn lean_image_rules(): void {
     puts("    | .literal .. | .stop | .again | .finish => q");
     puts("    | .read i | .callback i .. | .address i | .load i _ => visitUse i q");
     puts("    | .binary _ _ _ x y | .store x y => visit y (visit x q)");
-    puts("    | .invoke j _ _ x => visitUse j (visit x q)");
-    puts("    | .invoke0 j _ => visitUse j q");
+    puts("    | .invoke j _ _ xs => visitUse j (sequence xs)");
     puts("    | .reference i _ _ =>");
     puts("      match p.functions.find? (fun f => f.index == i) with");
     puts("      | some f => walkDefinition visit f q");
@@ -1324,6 +1426,7 @@ fn lean_image_rules(): void {
     puts("  rebuild w p es = some (hs,bs,main) ∧ (∀ t ∈ imageTags w p es, TargetTag w t) ∧");
     puts("  RelocationSafe ⟨p,w,initSlots es⟩ ∧ TargetExports w hs bs ∧ CallbackRoutes p.functions ∧");
     puts("  CopySafe ⟨p,w,initSlots es⟩ ∧ SavedCallSafe ⟨p,w,initSlots es⟩ ∧");
+    puts("  SavedPairSafe ⟨p,w,initSlots es⟩ ∧");
     puts("  walkMatches p es = true ∧ Scoped [] es ∧");
     puts("  AllPaths (publicFlow bs main) ∧ ModuleSafe (publicTypes hs) (publicFlow bs main) ∧");
     puts("  PublicSafe hs bs main ∧ RunsSafely (publicTypes hs) (publicFlow bs main) ∧");
@@ -1359,7 +1462,7 @@ fn lean_image_rules(): void {
     puts("      have tags := splitBool _ _ signatures.1");
     puts("      have exported := publicSafety ready.1 m");
     puts("      exact ⟨rfl,targetTags_safe tags.1,relocationSafe _,targetExports tags.2 exported m,");
-    puts("        callbackRoutes signatures.2,copySafe safe,savedCallSafe _,checked.1,");
+    puts("        callbackRoutes signatures.2,copySafe safe,savedCallSafe _,savedPairSafe _,checked.1,");
     puts("        slots_safe _ _ checked.2,all,m,exported,runs,safe,");
     puts("        transferSafe safe,forwardSafe safe (transferSafe safe),pairEntrySafe,dispatchRuns safe rest.2 runs⟩");
     puts("    · contradiction");
@@ -1410,7 +1513,7 @@ fn lean_image_tests(): void {
     puts("example : checkImage 4 (sizedLiteral 8) [] = none := rfl");
     puts("example : checkImage 4 (voidImage 3 (.block [.finish,.output (.literal usize64 0)])) [] = none := rfl");
     puts("def unusedSignature (k t : Nat) : Image :=");
-    puts("  ⟨[],[{constantDefinition 0 with callback := some (k,t)}],0,.block []⟩");
+    puts("  ⟨[],[{constantDefinition 0 with callback := some ([k],t)}],0,.block []⟩");
     puts("example : targetTags 4 (imageTags 4 (unusedSignature usize64 1) []) = false := rfl");
     puts("example : targetTags 8 (imageTags 8 (unusedSignature 1 usize32) []) = false := rfl");
     puts("example : targetTags 4 (imageTags 4 (constantImage 1) [.use {firstCell with width := 8}]) = false := rfl");
@@ -1472,27 +1575,50 @@ fn lean_image_tests(): void {
     puts("def emptyEvents (reads : List Event) : List Event :=");
     puts("  [.init emptySlot] ++ reads ++ [.init emptyResult,.use emptyResult,.retire 1,.retire 0]");
     puts("def emptyTrace := emptyEvents [.use emptySlot]");
-    puts("def emptyImage (k : Nat) (call : Instruction) : Image :=");
+    puts("def emptyImage (k : List Nat) (call : Instruction) : Image :=");
     puts("  ⟨[0,0],[{constantDefinition 42 with symbol := []}],8,.block [");
     puts("    .declare 0 (.reference 1 k 0),.declare 1 call,.output (.read 1)]⟩");
-    puts("def savedAnswer := emptyImage noArgument (.invoke0 0 0)");
+    puts("def savedAnswer := emptyImage [] (.invoke 0 [] 0 [])");
     puts("example : (checkImage 4 savedAnswer emptyTrace).isSome = true := by decide");
     puts("example : checkImage 4 savedAnswer (emptyEvents []) = none := rfl");
     puts("example : checkImage 4 savedAnswer (emptyEvents [.use emptySlot,.use emptySlot]) = none := rfl");
-    puts("example : checkImage 4 (emptyImage 0 (.invoke0 0 0)) emptyTrace = none := rfl");
-    puts("example : checkImage 4 (emptyImage noArgument (.invoke0 0 1)) emptyTrace = none := rfl");
-    puts("example : checkImage 4 (emptyImage noArgument (.invoke 0 noArgument 0 (.literal 0 0))) emptyTrace = none := rfl");
+    puts("example : checkImage 4 (emptyImage [0] (.invoke 0 [] 0 [])) emptyTrace = none := rfl");
+    puts("example : checkImage 4 (emptyImage [] (.invoke 0 [] 1 [])) emptyTrace = none := rfl");
+    puts("example : checkImage 4 (emptyImage [] (.invoke 0 [] 0 [.literal 0 0])) emptyTrace = none := rfl");
+    puts("-- The runtime arguments can have the same type. Their parameter ids");
+    puts("-- still follow the source order, even when the walk assigns ids in reverse.");
+    puts("def pairFunction : Definition :=");
+    puts("  ⟨1,[],8,[1,0],none,0,.block [.giveBack (.read 1)]⟩");
+    puts("def pairWord : Slot := {relativeWord with region := ⟨0,4,4,4,8⟩}");
+    puts("def pairHead : Slot := {relativeWord with id := 1,region := ⟨0,0,4,4,8⟩}");
+    puts("def pairTrace : List Event :=");
+    puts("  [.init pairWord,.init pairHead,.use pairHead,.retire 1,.retire 0,");
+    puts("   .init {callbackSlot with id := 2},.use {callbackSlot with id := 2},");
+    puts("   .init {callbackResult with id := 3},.use {callbackResult with id := 3},.retire 3,.retire 2]");
+    puts("def pairImage (ks : List Nat) (args : List Instruction) : Image :=");
+    puts("  ⟨[1,1,0,0],[pairFunction],8,.block [");
+    puts("    .declare 2 (.reference 1 ks 0),.declare 3 (.invoke 2 ks 0 args),.output (.read 3)]⟩");
+    puts("def pairValues := [Instruction.literal 0 50,.literal 0 8]");
+    puts("example : (checkImage 4 (pairImage [0,0] pairValues) pairTrace).isSome = true := by decide");
+    puts("example : checkImage 4 (pairImage [0,1] pairValues) pairTrace = none := rfl");
+    puts("example : checkImage 4 (pairImage [0] pairValues) pairTrace = none := rfl");
+    puts("example : checkImage 4 (pairImage [0,0] [.literal 0 50]) pairTrace = none := rfl");
+    puts("example : checkImage 4 (pairImage [0,0] [.literal 0 50,.literal 1 8]) pairTrace = none := rfl");
+    puts("example : checkImage 4 (pairImage [0,0] (pairValues ++ [.literal 0 1])) pairTrace = none := rfl");
+    puts("example : callbackInput ⟨pairImage [0,0] pairValues,4,[pairWord]⟩ pairFunction = none := rfl");
+    puts("example : targetTags 4 (imageTags 4 (pairImage [0,usize64] pairValues) []) = false := rfl");
+    puts("");
     puts("def callbackImage (target signature arg result : Nat) : Image :=");
     puts("  ⟨[1,0,0],[⟨1,[],4,[0],none,0,.block [.giveBack (.read 0)]⟩],8,.block [");
-    puts("    .declare 1 (.reference target signature 0),");
-    puts("    .declare 2 (.invoke 1 arg result (.literal 0 21)), .output (.read 2)]⟩");
+    puts("    .declare 1 (.reference target [signature] 0),");
+    puts("    .declare 2 (.invoke 1 [arg] result [.literal 0 21]), .output (.read 2)]⟩");
     puts("def identityCall := callbackImage 1 0 0 0");
     puts("def callbackTable : Reconstruction := ⟨identityCall,4,initSlots callbackTrace⟩");
-    puts("example : resolveCode callbackTable callbackSlot noArgument 0 = none := rfl");
+    puts("example : resolveCode callbackTable callbackSlot [] 0 = none := rfl");
     puts("example : checkReads callbackTable (.readSlot callbackSlot) = true := by decide");
     puts("example : checkReads {callbackTable with image := {identityCall with functions := []}}");
     puts("    (.choose (.literal 2 1) .skip (.readSlot callbackSlot)) = false := by decide");
-    puts("example : checkImage 4 {identityCall with entry := .block [.declare 1 (.reference 1 0 0)]}");
+    puts("example : checkImage 4 {identityCall with entry := .block [.declare 1 (.reference 1 [0] 0)]}");
     puts("    [.init relativeWord,.use relativeWord,.retire 0,.init callbackSlot,.retire 1] = none := rfl");
     puts("example : (checkImage 4 identityCall callbackTrace).isSome = true := by decide");
     puts("example : checkImage 4 (callbackImage 2 0 0 0) callbackTrace = none := rfl");
@@ -1506,7 +1632,7 @@ fn lean_image_tests(): void {
     puts("  callSteps ++ [.init callbackSlot,.use callbackSlot,.retire 1]");
     puts("def printerImage (declared saved invoked : Nat) : Image :=");
     puts("  ⟨[1,0],[⟨1,[],4,[0],none,declared,.block [.output (.read 0),.finish]⟩],8,.block [");
-    puts("    .declare 1 (.reference 1 0 saved),.invoke 1 0 invoked (.literal 0 21)]⟩");
+    puts("    .declare 1 (.reference 1 [0] saved),.invoke 1 [0] invoked [.literal 0 21]]⟩");
     puts("example : (checkImage 4 (printerImage 3 3 3) printerTrace).isSome = true := by decide");
     puts("example : checkImage 4 (printerImage 0 3 3) printerTrace = none := rfl");
     puts("example : checkImage 4 (printerImage 3 0 3) printerTrace = none := rfl");
@@ -1514,7 +1640,7 @@ fn lean_image_tests(): void {
     puts("example : checkImage 4 (printerImage 0 0 0) printerTrace = none := rfl");
     puts("example : checkImage 4 (printerImage 3 3 3) (callSteps ++ [.init callbackSlot,.retire 1]) = none := rfl");
     puts("example : checkImage 4 {(printerImage 3 3 3) with owners := [1,0,0], entry := .block [");
-    puts("    .declare 1 (.reference 1 0 3),.declare 2 (.invoke 1 0 3 (.literal 0 21)),.output (.read 2)]}");
+    puts("    .declare 1 (.reference 1 [0] 3),.declare 2 (.invoke 1 [0] 3 [.literal 0 21]),.output (.read 2)]}");
     puts("    callbackTrace = none := rfl");
     puts("example : checkImage 4 identityCall (callbackEvents otherCode [.use otherCode]) = none := rfl");
     puts("example : writable callbackSlot [callbackSlot] = false := by decide");
@@ -1540,8 +1666,8 @@ fn lean_image_tests(): void {
     puts("example : startLocal (codeMemory 3) parameterCode parameterRead = none := rfl");
     puts("example : startLocal (codeMemory 0) parameterCode parameterRead = none := rfl");
     puts("def receiver (arg : Nat) (copy useSlot : Nat) : Definition :=");
-    puts("  ⟨2,[],8,[3],some (arg,0),0,.block [.declare 4 (.callback copy 0 0),");
-    puts("    .declare 5 (.invoke useSlot 0 0 (.literal 0 21)),.giveBack (.read 5)]⟩");
+    puts("  ⟨2,[],8,[3],some ([arg],0),0,.block [.declare 4 (.callback copy [0] 0),");
+    puts("    .declare 5 (.invoke useSlot [0] 0 [.literal 0 21]),.giveBack (.read 5)]⟩");
     puts("def parameterTable (target : Option (Nat × Nat)) : Reconstruction :=");
     puts("  {callbackTable with slots := callbackTable.slots ++");
     puts("    [{parameterCode with region := ⟨0,0,4,4,8⟩,target := target}]}");
@@ -1554,31 +1680,31 @@ fn lean_image_tests(): void {
     puts("example : receive (receiver 0 1 4) none (some callbackSlot) = none := rfl");
     puts("example : receive (receiver 0 3 1) none (some callbackSlot) = none := rfl");
     puts("example : receive {receiver 0 3 4 with symbol := [65]} none (some callbackSlot) = none := rfl");
-    puts("def relayUse (slot arg result : Nat) := Instruction.call 2 3 [.callback slot arg result,.literal 0 21]");
-    puts("def relayBody (useCode : Instruction) := Instruction.block [.declare 4 (.callback 3 0 3),useCode]");
-    puts("example : passesParameter 3 0 3 (relayBody (relayUse 4 0 3)) = true := by decide");
-    puts("example : passesParameter 3 0 3 (relayBody (relayUse 3 0 3)) = false := by decide");
-    puts("example : passesParameter 3 0 3 (relayBody (relayUse 4 2 3)) = false := by decide");
-    puts("example : passesParameter 3 0 3 (relayBody (relayUse 4 0 0)) = false := by decide");
-    puts("example : passesParameter 3 0 3 (relayBody (.call 2 3 [.literal 0 21,.callback 4 0 3])) = false := by decide");
-    puts("example : passesParameter 3 0 3 (relayBody .finish) = false := by decide");
-    puts("example : passesParameter 3 0 3 (.block [relayUse 4 0 3,.declare 4 (.callback 3 0 3)]) = false := by decide");
-    puts("example : consumed [relayUse 4 0 3,.declare 4 (.reference 1 0 3)] = false := by decide");
-    puts("def firstCopy := Instruction.declare 4 (.callback 3 0 3)");
-    puts("def copyOf (src arg result : Nat) := Instruction.declare 5 (.callback src arg result)");
+    puts("def relayUse (slot arg result : Nat) := Instruction.call 2 3 [.callback slot [arg] result,.literal 0 21]");
+    puts("def relayBody (useCode : Instruction) := Instruction.block [.declare 4 (.callback 3 [0] 3),useCode]");
+    puts("example : passesParameter 3 [0] 3 (relayBody (relayUse 4 0 3)) = true := by decide");
+    puts("example : passesParameter 3 [0] 3 (relayBody (relayUse 3 0 3)) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (relayBody (relayUse 4 2 3)) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (relayBody (relayUse 4 0 0)) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (relayBody (.call 2 3 [.literal 0 21,.callback 4 [0] 3])) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (relayBody .finish) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (.block [relayUse 4 0 3,.declare 4 (.callback 3 [0] 3)]) = false := by decide");
+    puts("example : consumed [relayUse 4 0 3,.declare 4 (.reference 1 [0] 3)] = false := by decide");
+    puts("def firstCopy := Instruction.declare 4 (.callback 3 [0] 3)");
+    puts("def copyOf (src arg result : Nat) := Instruction.declare 5 (.callback src [arg] result)");
     puts("def withCopy (step : Instruction) := Instruction.block [firstCopy,step,relayUse 5 0 3]");
-    puts("example : passesParameter 3 0 3 (withCopy (copyOf 4 0 3)) = true := by decide");
-    puts("example : passesParameter 3 0 3 (withCopy (copyOf 6 0 3)) = false := by decide");
-    puts("example : passesParameter 3 0 3 (withCopy (copyOf 4 2 3)) = false := by decide");
-    puts("example : passesParameter 3 0 3 (withCopy (copyOf 4 0 0)) = false := by decide");
-    puts("example : passesParameter 3 0 3 (withCopy (.declare 5 (.read 4))) = false := by decide");
-    puts("example : passesParameter 3 0 3 (withCopy (.declare 5 (.literal 0 4))) = false := by decide");
-    puts("example : passesParameter 3 0 3 (.block [firstCopy,relayUse 5 0 3]) = false := by decide");
-    puts("example : passesParameter 3 0 3 (.block [copyOf 4 0 3,firstCopy,relayUse 5 0 3]) = false := by decide");
-    puts("example : passesParameter 3 0 3 (.block [firstCopy,relayUse 5 0 3,copyOf 4 0 3]) = false := by decide");
-    puts("example : passesParameter 3 0 3 (.block [firstCopy,.block [copyOf 4 0 3],relayUse 5 0 3]) = false := by decide");
-    puts("example : passesParameter 3 0 3 (.block [firstCopy,copyOf 4 0 3,.invoke 5 0 3 (.literal 0 21)]) = true := by decide");
-    puts("example : passesParameter 3 0 3 (.block [firstCopy,.declare 3 (.callback 4 0 3),relayUse 3 0 3]) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (withCopy (copyOf 4 0 3)) = true := by decide");
+    puts("example : passesParameter 3 [0] 3 (withCopy (copyOf 6 0 3)) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (withCopy (copyOf 4 2 3)) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (withCopy (copyOf 4 0 0)) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (withCopy (.declare 5 (.read 4))) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (withCopy (.declare 5 (.literal 0 4))) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (.block [firstCopy,relayUse 5 0 3]) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (.block [copyOf 4 0 3,firstCopy,relayUse 5 0 3]) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (.block [firstCopy,relayUse 5 0 3,copyOf 4 0 3]) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (.block [firstCopy,.block [copyOf 4 0 3],relayUse 5 0 3]) = false := by decide");
+    puts("example : passesParameter 3 [0] 3 (.block [firstCopy,copyOf 4 0 3,.invoke 5 [0] 3 [.literal 0 21]]) = true := by decide");
+    puts("example : passesParameter 3 [0] 3 (.block [firstCopy,.declare 3 (.callback 4 [0] 3),relayUse 3 0 3]) = false := by decide");
     puts("example : checkRoutes [{receiver 0 3 4 with params := []}] = false := by decide");
     puts("example : checkRoutes [receiver 0 3 4,receiver 0 3 1] = false := by decide");
     puts("-- Use the real declaration path with two relative slots. Only");
@@ -1588,7 +1714,7 @@ fn lean_image_tests(): void {
     puts("  let dst := {parameterCode with id := 4,region := ⟨0,4,4,4,8⟩,target := rawDst}");
     puts("  let r := {p with image := {p.image with owners := [1,0,0,owner,2]},slots := p.slots ++ [dst]}");
     puts("  let a : Activation := ⟨2,32,8,arg,[2]⟩");
-    puts("  addStatement r a (translate r 8 a) (.declare i (.callback j k t)) (some .skip)");
+    puts("  addStatement r a (translate r 8 a) (.declare i (.callback j [k] t)) (some .skip)");
     puts("example : (copyAt (some (1,2)) none none 2 4 3 0 0).isSome = true := by decide");
     puts("example : copyAt none none none 2 4 3 0 0 = none := rfl");
     puts("example : copyAt (some (1,2)) (some (1,2)) none 2 4 3 0 0 = none := rfl");
@@ -1696,20 +1822,20 @@ fn lean_scalar(t: FoundationType*): usize {
     return convert(usize, t.scalar);
 }
 
-fn image_signature(value: FoundationNode*, empty_call: bool): bool {
+fn image_signature(value: FoundationNode*): bool {
     var signature = stronghold_signature(value);
-    if signature == null || signature.parameters.length > 1 { return false; }
+    if signature == null || signature.parameters.length > 2 { return false; }
     var result = &signature.element;
     if result.pointers != 0 || result.record != null || result.denied_arithmetic != 0 { return false; }
-    if signature.parameters.length == 0 {
-        if !empty_call { lean_text(" noArgument"); }
-    } else {
-        var formal = &sem_get(signature.parameters.data[0]).type;
-        if empty_call || formal.scalar == SVoid || formal.pointers != 0 || formal.record != null
+    lean_text(" [");
+    for (var i = 0 .. signature.parameters.length) {
+        var formal = &sem_get(signature.parameters.data[i]).type;
+        if formal.scalar == SVoid || formal.pointers != 0 || formal.record != null
             || formal.denied_arithmetic != 0 { return false; }
-        lean_text(" "); lean_index(lean_scalar(formal));
+        if i != 0 { lean_text(","); }
+        lean_index(lean_scalar(formal));
     }
-    lean_text(" "); lean_index(lean_scalar(result));
+    lean_text("] "); lean_index(lean_scalar(result));
     return true;
 }
 
@@ -1725,7 +1851,7 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
         && (k == KDeclare || k == KFunctionReference || k == KOperand && !n.constant)) { return false; }
     if k == KFunctionReference {
         lean_text("(.reference "); lean_index(sem_get(n.binding).index);
-        if !image_signature(n, false) { return false; }
+        if !image_signature(n) { return false; }
         lean_text(")");
         return true;
     }
@@ -1734,15 +1860,15 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
         var signature = stronghold_signature(operand);
         if operand.kind != KOperand || operand.constant || signature == null
             || n.items.length != signature.parameters.length || n.type.scalar != signature.element.scalar { return false; }
-        var empty_call = n.items.length == 0;
-        lean_text(empty_call ? "(.invoke0 " : "(.invoke ");
-        if !image_id(image, operand.binding) || !image_signature(operand, empty_call) { return false; }
-        if !empty_call {
-            lean_text(" ");
-            if !image_instruction(image, cursor, n.items.data[0], depth + 1) { return false; }
+        lean_text("(.invoke ");
+        if !image_id(image, operand.binding) || !image_signature(operand) { return false; }
+        lean_text(" [");
+        for (var i = 0 .. n.items.length) {
+            if i != 0 { lean_text(","); }
+            if !image_instruction(image, cursor, n.items.data[i], depth + 1) { return false; }
         }
         if !image_take(image, cursor, n.value) { return false; }
-        lean_text(")");
+        lean_text("])");
         return true;
     }
     if k == KBreak { lean_text(".stop"); return true; }
@@ -1770,7 +1896,7 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
         lean_text(" "); lean_decimal(n.bits);
     } else if k == KOperand && n.type.scalar == SFunction {
         lean_text("(.callback ");
-        if !image_id(image, n.binding) || !image_signature(n, false) { return false; }
+        if !image_id(image, n.binding) || !image_signature(n) { return false; }
     } else if k == KOperand {
         lean_text("(.read "); if !image_id(image, n.binding) { return false; }
     } else if k == KAddress {
@@ -1866,7 +1992,7 @@ fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*): bool {
         if callback == null { lean_text("], none, "); }
         else {
             lean_text("], some (Prod.mk");
-            if !image_signature(callback, false) { return false; }
+            if !image_signature(callback) { return false; }
             lean_text("), ");
         }
         lean_index(lean_scalar(&f.type)); lean_text(", ");

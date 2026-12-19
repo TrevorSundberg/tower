@@ -2351,10 +2351,17 @@ selected by that word and shows that the call creates no parameter
 slot. The scoring example selects two different functions in turn.
 The count example exercises cleanup when a task fails before returning.
 
-The build still accepts more programs than the proof covers. The next
-case is a saved function with two scalar arguments. Even when their
-types match, the proof must preserve the order of both arguments.
-Recursive calls remain open too.
+The [two-argument proof](../temporal-opcode-research-journal.md#2026-12-19--bind-two-arguments-in-the-order-supplied)
+follows the function read and both arguments through the first step
+in the callee. Even when their types match, each parameter receives
+the value supplied in its position. Try reversing the arguments to
+`subtract` in [the scoring example](../../scaffolding/examples/stronghold_callback.tower).
+
+The build still accepts more programs than the proof covers. For
+example, the recursive sum in the journal prints 45 on both targets.
+Reconstruction currently stops at a recursive call. The next check
+is to justify the stack guard and independent storage for repeated
+activations of one definition, including cleanup on a checked failure.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs
