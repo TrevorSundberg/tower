@@ -7,10 +7,11 @@ extern fn putchar(ch: i32): i32;
 fn lean_text(text: u8*): void {
     while *text != 0 { putchar(convert(i32, *text)); text++; }
 }
-fn lean_index(i: usize): void {
-    if i >= 10 { lean_index(i / 10); }
-    putchar(convert(i32, i % 10) + 48);
+fn lean_decimal(value: u64): void {
+    if value >= 10 { lean_decimal(value / 10); }
+    putchar(convert(i32, value % 10) + 48);
 }
+fn lean_index(i: usize): void { lean_decimal(convert(u64, i)); }
 
 // Replace exactly the focus of a congruence with z. A zero path emits
 // the whole checked expression without replacing any subterm.

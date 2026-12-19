@@ -188,10 +188,13 @@ fn lean_declaration_paths(): void {
     puts("    FollowsRun (.declare s r b) (withInputs (.declare s r b) (declaration sub s r b)) := by");
     puts("  intro q next sig step");
     puts("  unfold withInputs declaration at step");
-    puts("  rw [stepInputs] at step");
-    puts("  exact followsApplication ih (r := r) (q := {q with history := .prepare s :: q.history})");
-    puts("    (fun st => followsInit (q := q) ih st)");
-    puts("    (fun path st => followsResult (q := q) (ih b) path st) step");
+    puts("  rw [stepInputs,reserve] at step");
+    puts("  split at step");
+    puts("  · let start := {q with mem := prepared q.mem s}");
+    puts("    exact followsApplication ih (r := r) (q := {start with history := .prepare s :: q.history})");
+    puts("      (fun st => followsInit (q := start) ih st)");
+    puts("      (fun path st => followsResult (q := start) (ih b) path st) step");
+    puts("  · contradiction");
     puts("theorem followsEffect {sub : Flow → Action} (ih : ∀ f, FollowsRun f (sub f)) (r) :");
     puts("    FollowsRun (.effect r) (withInputs (.effect r) (application sub r rejectRun onVoid)) := by");
     puts("  intro q next sig step");
@@ -214,8 +217,10 @@ fn lean_declaration_paths(): void {
     puts("    · rw [onResult] at step");
     puts("      obtain ⟨_,ys,pb,hb⟩ := followsScope (.inl rfl) (ih b) step");
     puts("      exact ⟨_,.converted pr pb,hr.join hb⟩");
-    puts("    · cases step");
-    puts("      exact ⟨_,.rangeExit pr,hr⟩");
+    puts("    · split at step");
+    puts("      · cases step");
+    puts("        exact ⟨_,.rangeExit pr,hr⟩");
+    puts("      · contradiction");
     puts("  all_goals contradiction");
 }
 
@@ -586,7 +591,13 @@ fn lean_recorded_actions(): void {
     puts("    | rangeError => exact recordKeep _");
     puts("    | returned => exact recordScope (.inl rfl) _ _ (safe _) (ih _)");
     puts("    | normal | finished | jump => exact recordReject");
-    puts("  exact recordApplication safe ih r (recordScope (.inl rfl) _ _ (safe b) (ih b)) receive (fun _ _ _ => rfl)");
+    puts("  intro base q next sig typed h step valid");
+    puts("  unfold declaration reserve at step");
+    puts("  split at step");
+    puts("  · rename_i ready");
+    puts("    exact recordApplication safe ih r (recordScope (.inl rfl) _ _ (safe b) (ih b)) receive");
+    puts("      (fun _ _ _ => rfl) (q := {q with mem := prepared q.mem s}) (prepareTyped typed ready) h step valid");
+    puts("  · contradiction");
     puts("theorem recordConversion {body} (safe : Preserves body) (inner : KeepsRecord body) (s r) :");
     puts("    KeepsRecord (convertLocal s r body) := by");
     puts("  intro base q next sig typed h step valid");
@@ -595,8 +606,10 @@ fn lean_recorded_actions(): void {
     puts("  · split at step");
     puts("    · exact recordScope (.inl rfl) _ _ safe inner typed h step valid");
     puts("    · rename_i failed");
-    puts("      cases step");
-    puts("      exact .fault h valid.1 valid.2.1 valid.2.2 failed");
+    puts("      split at step");
+    puts("      · cases step");
+    puts("        exact .fault h valid.1 valid.2.1 valid.2.2 failed");
+    puts("      · contradiction");
     puts("  all_goals contradiction");
     puts("theorem recordScalar (r ret out) : KeepsRecord (scalarAction r ret out) := by");
     puts("  intro base q next sig typed h step valid");

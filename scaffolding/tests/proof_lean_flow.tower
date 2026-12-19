@@ -157,72 +157,105 @@ fn lean_flow_rules(): void {
     puts("        | tail _ mem => exact prev.2 other mem hit");
     puts("inductive ScalarOp where");
     puts("  | add | sub | mul | mask | bitOr | bitXor | lt | le | gt | ge | eq | ne");
-    puts("abbrev wordTag (t : Nat) := t = 0 ∨ t = 1");
+    puts("-- Fixed-width integer tags from foundation_tags. Keep target-sized");
+    puts("-- integers separate until the width is carried through every expression.");
+    puts("abbrev wordTag (t : Nat) :=");
+    puts("  t = 0 ∨ t = 1 ∨ t = 5 ∨ t = 6 ∨ t = 7 ∨ t = 12 ∨ t = 13 ∨ t = 14");
     puts("abbrev scalarTag (t : Nat) := wordTag t ∨ t = 2");
-    puts("def fitsScalar (t v : Nat) := decide ((wordTag t ∧ v < 4294967296) ∨ (t = 2 ∧ v < 2))");
-    puts("-- Changing signedness preserves the represented number exactly when the high bit is clear.");
+    puts("def signedTag (t : Nat) := decide (t = 0 ∨ t = 6 ∨ t = 12 ∨ t = 13)");
+    puts("def wordSize (t : Nat) :=");
+    puts("  if t = 5 ∨ t = 12 then 1 else if t = 13 ∨ t = 14 then 2 else if t = 6 ∨ t = 7 then 8 else 4");
+    puts("def byteCapacity : Nat → Nat");
+    puts("  | 0 => 1");
+    puts("  | n+1 => byteCapacity n * 256");
+    puts("def wordLimit (t : Nat) := byteCapacity (wordSize t)");
+    puts("theorem capacityPositive (n : Nat) : 0 < byteCapacity n := by");
+    puts("  induction n with");
+    puts("  | zero => exact Nat.zero_lt_one");
+    puts("  | succ n ih => exact Nat.mul_pos ih (by decide : 0 < 256)");
+    puts("def fitsScalar (t v : Nat) := decide ((wordTag t ∧ v < wordLimit t) ∨ (t = 2 ∧ v < 2))");
+    puts("");
+    puts("-- Sign and magnitude have the same meaning at every width, including");
+    puts("-- the most negative signed value and the largest unsigned 64-bit value.");
+    puts("def wordNumber (t bits : Nat) : Bool × Nat :=");
+    puts("  if signedTag t && decide (wordLimit t / 2 ≤ bits) then (true,wordLimit t - bits)");
+    puts("  else (false,bits)");
+    puts("def wordBits (t : Nat) (v : Bool × Nat) := if v.1 then wordLimit t - v.2 else v.2");
+    puts("");
+    puts("-- Direct induction keeps the round trip independent of propositional extensionality.");
+    puts("theorem removePrefix (a b : Nat) : a + b - a = b := by");
+    puts("  induction a with");
+    puts("  | zero => exact Nat.zero_add b");
+    puts("  | succ a ih => rw [Nat.succ_add,Nat.succ_sub_succ]; exact ih");
+    puts("");
+    puts("theorem numberBits {t bits} (tag : wordTag t) (fit : fitsScalar t bits = true) :");
+    puts("    wordBits t (wordNumber t bits) = bits := by");
+    puts("  have bound : bits < wordLimit t := by");
+    puts("    cases of_decide_eq_true fit with");
+    puts("    | inl h => exact h.2");
+    puts("    | inr h => exact False.elim ((by decide : ¬wordTag 2) (h.1 ▸ tag))");
+    puts("  unfold wordNumber");
+    puts("  split");
+    puts("  · change wordLimit t - (wordLimit t - bits) = bits");
+    puts("    obtain ⟨gap,eq⟩ := Nat.le.dest (Nat.le_of_lt bound)");
+    puts("    rw [← eq, removePrefix,Nat.add_comm bits gap,removePrefix]");
+    puts("  · rfl");
+    puts("");
     puts("inductive WordConversion where");
     puts("  | value (bits : Nat)");
     puts("  | outOfRange");
     puts("def convertWord (src dst bits : Nat) : WordConversion :=");
-    puts("  if src = dst ∨ bits < 2147483648 then .value bits else .outOfRange");
-    puts("def wordNumber (tag bits : Nat) : Bool × Nat :=");
-    puts("  (if tag = 0 ∧ 2147483648 ≤ bits then true else false, bits)");
+    puts("  let v := wordNumber src bits");
+    puts("  let x := wordBits dst v");
+    puts("  if fitsScalar dst x = true ∧ wordNumber dst x = v then .value x else .outOfRange");
+    puts("def Unrepresentable (src dst bits : Nat) :=");
+    puts("  src ≠ dst ∧ ∀ x, fitsScalar dst x = true → wordNumber src bits ≠ wordNumber dst x");
     puts("def ConversionSafe := ∀ src dst bits, wordTag src → wordTag dst → fitsScalar src bits = true →");
     puts("  match convertWord src dst bits with");
-    puts("  | .value v => fitsScalar dst v = true ∧ wordNumber src bits = wordNumber dst v");
-    puts("  | .outOfRange => src ≠ dst ∧ 2147483648 ≤ bits ∧ wordNumber src bits ≠ wordNumber dst bits");
+    puts("  | .value v => fitsScalar dst v = true ∧ wordNumber src bits = wordNumber dst v ∧");
+    puts("      ∀ x, fitsScalar dst x = true → wordNumber src bits = wordNumber dst x → x = v");
+    puts("  | .outOfRange => Unrepresentable src dst bits");
     puts("theorem conversionSafe : ConversionSafe := by");
     puts("  intro src dst bits hs hd fit");
-    puts("  have bound : bits < 4294967296 := by");
-    puts("    cases of_decide_eq_true fit with");
-    puts("    | inl word => exact word.2");
-    puts("    | inr flag => exact Nat.lt_trans flag.2 (by decide)");
+    puts("  have unique : ∀ x, fitsScalar dst x = true → wordNumber src bits = wordNumber dst x →");
+    puts("      x = wordBits dst (wordNumber src bits) := by");
+    puts("    intro x valid same");
+    puts("    rw [same,numberBits hd valid]");
     puts("  unfold convertWord");
-    puts("  cases (inferInstance : Decidable (src = dst ∨ bits < 2147483648)) with");
-    puts("  | isTrue ok =>");
-    puts("    rw [ite_eq_left ok]");
-    puts("    refine ⟨decide_eq_true (.inl ⟨hd,bound⟩),?_⟩");
-    puts("    cases ok with");
-    puts("    | inl same => rw [same]");
-    puts("    | inr low =>");
-    puts("      unfold wordNumber");
-    puts("      rw [ite_eq_right (fun h => Nat.not_le_of_lt low h.2), ite_eq_right (fun h => Nat.not_le_of_lt low h.2)]");
-    puts("  | isFalse bad =>");
-    puts("    rw [ite_eq_right bad]");
-    puts("    have ne : src ≠ dst := fun e => bad (.inl e)");
-    puts("    have high := Nat.le_of_not_lt (fun h => bad (.inr h))");
-    puts("    refine ⟨ne, high, ?_⟩");
-    puts("    unfold wordNumber");
-    puts("    cases hs with");
-    puts("    | inl s =>");
-    puts("      have d : dst ≠ 0 := fun e => ne (s.trans e.symm)");
-    puts("      rw [ite_eq_left ⟨s,high⟩, ite_eq_right (fun h => d h.1)]");
-    puts("      intro e; cases e");
-    puts("    | inr s =>");
-    puts("      cases hd with");
-    puts("      | inl d =>");
-    puts("        rw [ite_eq_right (fun h => (by decide : (1 : Nat) ≠ 0) (s.symm.trans h.1)), ite_eq_left ⟨d,high⟩]");
-    puts("        intro e; cases e");
-    puts("      | inr d => exact False.elim (ne (s.trans d.symm))");
+    puts("  dsimp only");
+    puts("  by_cases ok : fitsScalar dst (wordBits dst (wordNumber src bits)) = true ∧");
+    puts("      wordNumber dst (wordBits dst (wordNumber src bits)) = wordNumber src bits");
+    puts("  · rw [ite_eq_left ok]");
+    puts("    exact ⟨ok.1,ok.2.symm,unique⟩");
+    puts("  · rw [ite_eq_right ok]");
+    puts("    have impossible : ∀ x, fitsScalar dst x = true → wordNumber src bits ≠ wordNumber dst x := by");
+    puts("      intro x valid same");
+    puts("      apply ok");
+    puts("      rw [← unique x valid same]");
+    puts("      exact ⟨valid,same.symm⟩");
+    puts("    refine ⟨?_,impossible⟩");
+    puts("    intro eq");
+    puts("    subst dst");
+    puts("    exact impossible bits fit rfl");
     puts("def signature (op : ScalarOp) (arg result : Nat) :=");
     puts("  match op with");
     puts("  | .add | .sub | .mul | .mask | .bitOr | .bitXor => decide (wordTag arg ∧ result = arg)");
     puts("  | .lt | .le | .gt | .ge => decide (wordTag arg ∧ result = 2)");
     puts("  | .eq | .ne => decide ((scalarTag arg) ∧ result = 2)");
     puts("def truth (b : Bool) : Nat := if b then 1 else 0");
-    puts("def orderRank (arg x : Nat) := if arg = 0 then (x + 2147483648) % 4294967296 else x");
+    puts("def orderRank (arg x : Nat) :=");
+    puts("  if signedTag arg then (x + wordLimit arg / 2) % wordLimit arg else x");
     puts("def combineBits (f : Nat → Nat → Nat) : Nat → Nat → Nat → Nat");
     puts("  | 0, _, _ => 0");
     puts("  | n+1, x, y => 2 * combineBits f n (x / 2) (y / 2) + f (x % 2) (y % 2)");
     puts("def applyScalar (op : ScalarOp) (arg x y : Nat) : Nat :=");
     puts("  match op with");
-    puts("  | .add => (x + y) % 4294967296");
-    puts("  | .sub => (x + 4294967296 - y % 4294967296) % 4294967296");
-    puts("  | .mul => (x * y) % 4294967296");
-    puts("  | .mask => combineBits (fun a b => a * b) 32 x y % 4294967296");
-    puts("  | .bitOr => combineBits (fun a b => truth (decide (a + b > 0))) 32 x y % 4294967296");
-    puts("  | .bitXor => combineBits (fun a b => (a + b) % 2) 32 x y % 4294967296");
+    puts("  | .add => (x + y) % wordLimit arg");
+    puts("  | .sub => (x + wordLimit arg - y % wordLimit arg) % wordLimit arg");
+    puts("  | .mul => (x * y) % wordLimit arg");
+    puts("  | .mask => combineBits (fun a b => a * b) (wordSize arg * 8) x y % wordLimit arg");
+    puts("  | .bitOr => combineBits (fun a b => truth (decide (a + b > 0))) (wordSize arg * 8) x y % wordLimit arg");
+    puts("  | .bitXor => combineBits (fun a b => (a + b) % 2) (wordSize arg * 8) x y % wordLimit arg");
     puts("  | .lt => truth (decide (orderRank arg x < orderRank arg y))");
     puts("  | .le => truth (decide (orderRank arg x ≤ orderRank arg y))");
     puts("  | .gt => truth (decide (orderRank arg x > orderRank arg y))");
@@ -230,9 +263,9 @@ fn lean_flow_rules(): void {
     puts("  | .eq => truth (decide (x = y))");
     puts("  | .ne => truth (decide (x ≠ y))");
     puts("theorem truthFits (b : Bool) : fitsScalar 2 (truth b) = true := by cases b <;> rfl");
-    puts("theorem wordFits {t} (tag : wordTag t) (x : Nat) : fitsScalar t (x % 4294967296) = true := by");
+    puts("theorem wordFits {t} (tag : wordTag t) (x : Nat) : fitsScalar t (x % wordLimit t) = true := by");
     puts("  unfold fitsScalar");
-    puts("  exact decide_eq_true (.inl ⟨tag, Nat.mod_lt _ (by decide)⟩)");
+    puts("  exact decide_eq_true (.inl ⟨tag, Nat.mod_lt _ (capacityPositive (wordSize t))⟩)");
     puts("theorem applyFits {op arg result} (ok : signature op arg result = true) (a b : Nat) :");
     puts("    fitsScalar result (applyScalar op arg a b) = true := by");
     puts("  cases op with");
@@ -1273,7 +1306,7 @@ fn lean_flow_rules(): void {
     puts("def decode (m : Bytes) : CellValues := fun s => getLE m (addr s.region) s.region.size");
     puts("def scalarStore (s : Slot) (x : Nat) :=");
     puts("  decide (s.target = none ∧ s.pointers = 0 ∧");
-    puts("    ((wordTag s.scalar ∧ s.region.size = 4) ∨ (s.scalar = 2 ∧ s.region.size = 1))) &&");
+    puts("    ((wordTag s.scalar ∧ s.region.size = wordSize s.scalar) ∨ (s.scalar = 2 ∧ s.region.size = 1))) &&");
     puts("    (fitsScalar s.scalar x && encodes s.region.size x)");
     puts("def inputOK : Event → Nat → Bool");
     puts("  | .init s, x => match s.target with");
@@ -1860,7 +1893,7 @@ fn lean_flow_rules(): void {
     puts("def wordSource (s : Slot) (r : Flow) :=");
     puts("  match scalarKind r with");
     puts("  | none => false");
-    puts("  | some k => decide (wordTag k ∧ wordTag s.scalar ∧ s.target = none ∧ s.pointers = 0 ∧ s.region.size = 4)");
+    puts("  | some k => decide (wordTag k ∧ wordTag s.scalar ∧ s.target = none ∧ s.pointers = 0 ∧ s.region.size = wordSize s.scalar)");
     puts("def checkedStores : Flow → Bool");
     puts("  | .assignment d r t => (namesTarget t d && matchesScalar t r) && (checkedStores d && checkedStores r)");
     puts("  | .converted s r b => wordSource s r && (checkedStores r && checkedStores b)");
@@ -2135,8 +2168,11 @@ fn lean_flow_rules(): void {
     puts("  {q with mem := m, history := .write t (decode m.bytes t) :: q.history}");
     puts("def printed (q : State) (k x : Nat) : State :=");
     puts("  {q with output := (k,x) :: q.output, history := .print k x :: q.history}");
-    puts("def failedCast (q : State) (src dst x : Nat) : State :=");
-    puts("  {q with history := .fault src dst x :: q.history}");
+    puts("def failedCast (q : State) (s : Slot) (src x : Nat) : State :=");
+    puts("  {q with mem := prepared q.mem s, history := .fault src s.scalar x :: q.history}");
+    puts("theorem prepareTyped {q s} (typed : TypedMemory q) (ok : fresh s q.live = true) :");
+    puts("    TypedMemory (prepared q s) :=");
+    puts("  ⟨⟨typed.1.1,prepareLive ok typed.1.2.1,typed.1.2.2⟩,typed.2⟩");
     puts("inductive Execution where");
     puts("  | exhausted (snapshot : State)");
     puts("  | rejected");
@@ -2271,8 +2307,20 @@ fn lean_flow_rules(): void {
     puts("  · split");
     puts("    · exact rejectSafe");
     puts("    · exact chainSafe (pairPreserves (ih _) _ _ _ _) receive");
+    puts("-- Prepare the destination before entering a callee. Its body may fail");
+    puts("-- or run out of depth without ever writing a result.");
+    puts("def reserve (s : Slot) (body : Action) (q : State) : Execution :=");
+    puts("  if fresh s q.mem.live then body {q with mem := prepared q.mem s} else .rejected");
+    puts("theorem reserveSafe {body} (s : Slot) (ok : Preserves body) : Preserves (reserve s body) := by");
+    puts("  intro q next sig typed step");
+    puts("  unfold reserve at step");
+    puts("  split at step");
+    puts("  · rename_i ready");
+    puts("    exact ok {q with mem := prepared q.mem s} _ _ (prepareTyped typed ready) step");
+    puts("  · contradiction");
     puts("def declaration (sub : Flow → Action) (s : Slot) (r b : Flow) : Action :=");
-    puts("  application sub r (enterScope Seen.init s (fun q => startLocal q s r) (sub b)) (onResult Seen.init s (sub b))");
+    puts("  reserve s (application sub r (enterScope Seen.init s (fun q => startLocal q s r) (sub b))");
+    puts("    (onResult Seen.init s (sub b)))");
     puts("theorem declarationSafe {sub} (ih : ∀ f, Preserves (sub f)) (s r b) :");
     puts("    Preserves (declaration sub s r b) := by");
     puts("  have receive : ∀ sig, Preserves (onResult Seen.init s (sub b) sig) := by");
@@ -2281,13 +2329,15 @@ fn lean_flow_rules(): void {
     puts("    | rangeError => exact keepSafe _");
     puts("    | returned => exact scopePreserves (localExtends _ _) (ih b)");
     puts("    | normal | finished | jump => exact rejectSafe");
-    puts("  exact applicationSafe ih r (scopePreserves (localExtends _ _) (ih b)) receive");
+    puts("  exact reserveSafe s (applicationSafe ih r (scopePreserves (localExtends _ _) (ih b)) receive)");
     puts("def convertLocal (s : Slot) (r : Flow) (body : Action) (q : State) : Execution :=");
     puts("  match scalarKind r, evalScalar (decode q.mem.bytes) r with");
     puts("  | some src, some x =>");
     puts("    match convertWord src s.scalar x with");
     puts("    | .value y => onResult Seen.init s body (.returned s.scalar y) q");
-    puts("    | .outOfRange => .done (failedCast q src s.scalar x) (.rangeError src s.scalar x)");
+    puts("    | .outOfRange =>");
+    puts("      if fresh s q.mem.live then .done (failedCast q s src x) (.rangeError src s.scalar x)");
+    puts("      else .rejected");
     puts("  | none, _ | some _, none => .rejected");
     puts("theorem conversionPreserves {body} (safe : Preserves body) (s r) :");
     puts("    Preserves (convertLocal s r body) := by");
@@ -2296,8 +2346,31 @@ fn lean_flow_rules(): void {
     puts("  split at run");
     puts("  · split at run");
     puts("    · exact scopePreserves (record := Seen.init) (localExtends _ _) safe _ _ _ typed run");
-    puts("    · cases run; exact ⟨typed,rfl,rfl⟩");
+    puts("    · split at run");
+    puts("      · rename_i ok");
+    puts("        cases run");
+    puts("        exact ⟨prepareTyped typed ok,rfl,rfl⟩");
+    puts("      · contradiction");
     puts("  all_goals contradiction");
+    puts("def FailedConversionSafe := ∀ (q : State) (s : Slot) r body src x,");
+    puts("  TypedMemory q.mem → fresh s q.mem.live = true →");
+    puts("  scalarKind r = some src → evalScalar (decode q.mem.bytes) r = some x →");
+    puts("  convertWord src s.scalar x = .outOfRange →");
+    puts("  ∃ next, convertLocal s r body q = .done next (.rangeError src s.scalar x) ∧");
+    puts("    TypedMemory next.mem ∧ next.mem.live = q.mem.live ∧ next.mem.bytes = q.mem.bytes ∧");
+    puts("    next.mem.values = q.mem.values ∧ next.output = q.output ∧");
+    puts("    next.history = .fault src s.scalar x :: q.history ∧");
+    puts("    ∀ i, (covers s i → next.mem.bits i = false) ∧ (¬covers s i → next.mem.bits i = q.mem.bits i)");
+    puts("theorem failedConversionSafe : FailedConversionSafe := by");
+    puts("  intro q s r body src x typed ok kind value bad");
+    puts("  refine ⟨failedCast q s src x,?_,prepareTyped typed ok,rfl,rfl,rfl,rfl,rfl,?_⟩");
+    puts("  · unfold convertLocal");
+    puts("    rw [kind,value]");
+    puts("    dsimp only");
+    puts("    rw [bad]");
+    puts("    exact ite_eq_left ok");
+    puts("  · intro i");
+    puts("    exact ⟨prepareClear q.mem s i,fun miss => ite_eq_right miss⟩");
     puts("def scalarAction (r : Flow) (returning printing : Bool) (q : State) : Execution :=");
     puts("  if checkFlow r q.mem.live then");
     puts("    match scalarKind r, evalScalar (decode q.mem.bytes) r with");
@@ -2494,12 +2567,13 @@ fn lean_flow_rules(): void {
     puts("  rfl");
     puts("theorem encodeByte {x} (h : x < 256) : encodes 1 x = true :=");
     puts("  encodeStep (n := 0) (decide_eq_true (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (byteBound (k := 1) h))))");
-    puts("theorem encodeWord {x} (h : x < 4294967296) : encodes 4 x = true :=");
-    puts("  encodeStep (n := 3) (encodeStep (n := 2) (encodeStep (n := 1)");
-    puts("    (encodeByte (byteBound (k := 256) (byteBound (k := 65536) (byteBound (k := 16777216) h))))))");
+    puts("theorem encodeSized {n x} (h : x < byteCapacity n) : encodes n x = true := by");
+    puts("  induction n generalizing x with");
+    puts("  | zero => exact decide_eq_true (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ h))");
+    puts("  | succ n ih => exact encodeStep (ih (byteBound (k := byteCapacity n) h))");
     puts("def scalarLayout (s : Slot) :=");
     puts("  decide (s.target = none ∧ s.pointers = 0 ∧");
-    puts("    ((wordTag s.scalar ∧ s.region.size = 4) ∨ (s.scalar = 2 ∧ s.region.size = 1)))");
+    puts("    ((wordTag s.scalar ∧ s.region.size = wordSize s.scalar) ∨ (s.scalar = 2 ∧ s.region.size = 1)))");
     puts("theorem scalarFits {s x} (shape : scalarLayout s = true) (fit : fitsScalar s.scalar x = true) :");
     puts("    scalarStore s x = true := by");
     puts("  have enc : encodes s.region.size x = true := by");
@@ -2508,7 +2582,7 @@ fn lean_flow_rules(): void {
     puts("    | inl word =>");
     puts("      rw [word.2]");
     puts("      cases range with");
-    puts("      | inl h => exact encodeWord h.2");
+    puts("      | inl h => exact encodeSized h.2");
     puts("      | inr h => exact False.elim ((by decide : ¬ wordTag 2) (h.1 ▸ word.1))");
     puts("    | inr flag =>");
     puts("      rw [flag.2]");
@@ -2581,7 +2655,7 @@ fn lean_flow_rules(): void {
     puts("  | .normal => e.normal = true");
     puts("  | .jump _ => e.jump = true");
     puts("  | .rangeError src dst x => wordTag src ∧ wordTag dst ∧ fitsScalar src x = true ∧");
-    puts("      src ≠ dst ∧ 2147483648 ≤ x ∧ wordNumber src x ≠ wordNumber dst x");
+    puts("      Unrepresentable src dst x");
     puts("  | .returned k x => e.result = some k ∧ fitsScalar k x = true");
     puts("  | .finished => e.canFinish = true");
     puts("def Progress (l : List Slot) (e : Exits) (run : Action) :=");
@@ -2717,7 +2791,8 @@ fn lean_flow_rules(): void {
     puts("  | .converted s r b, l, e =>");
     puts("    (resultReady s l && (checkFlow r l && wordSource s r)) && executable b (s :: l) e");
     puts("  | .declare s r b, l, e =>");
-    puts("    sourceReady r l (exportExits (some s.scalar)) (localReady s r l) (resultReady s l) && executable b (s :: l) e");
+    puts("    fresh s l && (sourceReady r l (exportExits (some s.scalar)) (localReady s r l) (resultReady s l) &&");
+    puts("      executable b (s :: l) e)");
     puts("  | .effect r, l, e => sourceReady r l (exportExits none) false e.normal");
     puts("  | .call0 _, _, _ | .branch _ _, _, _ | .bind _ _, _, _ | .address _, _, _ | .indirect _ _, _, _ => false");
     puts("termination_by structural f _ _ => f");
@@ -2822,7 +2897,13 @@ fn lean_flow_rules(): void {
     puts("      exact receiveProgress Seen.init h.1 safe inside (.returned s.scalar y) ⟨rfl,rule.1⟩ q rfl typed");
     puts("    | outOfRange =>");
     puts("      rw [outcome] at rule");
-    puts("      exact .inr ⟨failedCast q k s.scalar x,.rangeError k s.scalar x,rfl,tags.1,tags.2.1,fit,rule⟩");
+    puts("      have okSlot : fresh s q.mem.live = true := (splitBool _ _ h.1).1");
+    puts("      obtain ⟨next,done,_⟩ := failedConversionSafe q s r body k x typed okSlot tag eval outcome");
+    puts("      unfold convertLocal at done");
+    puts("      rw [tag, eval] at done");
+    puts("      dsimp only at done");
+    puts("      rw [outcome] at done");
+    puts("      exact .inr ⟨next,.rangeError k s.scalar x,done,tags.1,tags.2.1,fit,rule⟩");
     puts("theorem applicationRuns {n r l e exits plain callOK fallback} {k : Signal → Action} (ih : RunsAt n)");
     puts("    (source : sourceReady r l exits plain callOK = true)");
     puts("    (localRun : plain = true → Progress l e fallback)");
@@ -2860,10 +2941,15 @@ fn lean_flow_rules(): void {
     puts("theorem declRuns {n s r b l e} (ih : RunsAt n) (ok : executable (.declare s r b) l e = true) :");
     puts("    Progress l e (declaration (runFlow n) s r b) := by");
     puts("  rw [executable.eq_def] at ok");
-    puts("  have h := splitBool _ _ ok");
+    puts("  have both := splitBool _ _ ok");
+    puts("  have h := splitBool _ _ both.2");
     puts("  have inner := ih b _ _ h.2");
-    puts("  exact applicationRuns ih h.1 (fun ready => scopeProgress ready (executionSafe n b) inner)");
-    puts("    (fun ready => receiveProgress Seen.init ready (executionSafe n b) inner)");
+    puts("  intro q live typed");
+    puts("  have ready : fresh s q.mem.live = true := live.symm ▸ both.1");
+    puts("  rw [declaration,reserve,ite_eq_left ready]");
+    puts("  exact applicationRuns ih h.1 (fun init => scopeProgress init (executionSafe n b) inner)");
+    puts("    (fun result => receiveProgress Seen.init result (executionSafe n b) inner)");
+    puts("    {q with mem := prepared q.mem s} live (prepareTyped typed ready)");
     puts("theorem executionProgress (n : Nat) : RunsAt n := by");
     puts("  induction n with");
     puts("  | zero =>");
@@ -3015,7 +3101,7 @@ fn lean_flow_rules(): void {
     puts("      have layout := of_decide_eq_true (splitBool (fresh p l) (scalarLayout p) h.1).2");
     puts("      have zero : fitsScalar p.scalar 0 = true := by");
     puts("        cases layout.2.2 with");
-    puts("        | inl word => exact decide_eq_true (.inl ⟨word.1, by decide⟩)");
+    puts("        | inl word => exact decide_eq_true (.inl ⟨word.1, capacityPositive (wordSize p.scalar)⟩)");
     puts("        | inr flag => rw [flag.1]; rfl");
     puts("      refine ⟨(p.scalar,0) :: args,?_⟩");
     puts("      rw [argumentsFit.eq_def]");
@@ -3265,32 +3351,68 @@ fn trace_bind(c: TraceCursor*, cell: TraceCell): bool {
         && c.cells.push(cell);
 }
 
-// Evaluate just the integer operations used by the audited examples.
+// Keep this replay independent of the arithmetic interpreter. Only
+// fixed-width integer tags have a unique size across both targets.
+fn flow_word(t: u32): bool {
+    return t == SI8 || t == SU8 || t == SI16 || t == SU16 || t == SI32 || t == SU32 || t == SI64 || t == SU64;
+}
+
+fn trace_signed(t: u32): bool {
+    return t == SI8 || t == SI16 || t == SI32 || t == SI64;
+}
+
+fn trace_mask(t: u32): u64 {
+    if t == SI8 || t == SU8 { return 255; }
+    if t == SI16 || t == SU16 { return 65535; }
+    if t == SI32 || t == SU32 { return 4294967295; }
+    if t == SI64 || t == SU64 { return maxof(u64); }
+    return t == SBool ? 1 : 0;
+}
+
+// Check signed magnitude without negating the minimum signed integer
+// or overflowing a 64-bit unsigned modulus.
+fn trace_convert(src: u32, dst: u32, x: u64, result: u64*): bool {
+    var mask = trace_mask(src);
+    var bound = trace_mask(dst);
+    if trace_signed(src) && x > mask / 2 {
+        var magnitude = (mask - x) + 1;
+        if !trace_signed(dst) || magnitude > bound / 2 + 1 { return false; }
+        *result = bound - (magnitude - 1);
+        return true;
+    }
+    if x > (trace_signed(dst) ? bound / 2 : bound) { return false; }
+    *result = x;
+    return true;
+}
+
 // Unknown operations must fail even when the transcript looks plausible.
 fn trace_binary(c: TraceCursor*, n: FoundationNode*): bool {
     var t = &sem_get(n.left).type;
     var right = &sem_get(n.right).type;
     if t.pointers != 0 || right.pointers != 0 || right.scalar != t.scalar
-        || (t.scalar != SI32 && t.scalar != SU32 && t.scalar != SBool) { return false; }
+        || (!flow_word(t.scalar) && t.scalar != SBool) { return false; }
     if t.scalar == SBool && n.op != OEq && n.op != ONe { return false; }
     if !trace_node(c, n.left) { return false; }
     var a = c.value;
     if !trace_node(c, n.right) { return false; }
     var b = c.value;
-    var signed_a = bits(i32, convert(u32, a));
-    var signed_b = bits(i32, convert(u32, b));
-    if n.op == OAdd { c.value = (a + b) & 4294967295; }
+    var mask = trace_mask(t.scalar);
+    if a > mask || b > mask { return false; }
+    var sign: u64 = trace_signed(t.scalar) ? mask / 2 + 1 : 0;
+    var rank_a = a ^ sign;
+    var rank_b = b ^ sign;
+    if n.op == OAdd { c.value = (a + b) & mask; }
     else if n.op == OAnd { c.value = a & b; }
-    else if n.op == OSub { c.value = (a - b) & 4294967295; }
-    else if n.op == OMul { c.value = (a * b) & 4294967295; }
+    else if n.op == OSub { c.value = (a - b) & mask; }
+    else if n.op == OMul { c.value = (a * b) & mask; }
     else if n.op == OOr { c.value = a | b; }
     else if n.op == OXor { c.value = a ^ b; }
-    else if n.op == OLe { c.value = convert(u64, t.scalar == SU32 ? a <= b : signed_a <= signed_b); }
-    else if n.op == OGt { c.value = convert(u64, t.scalar == SU32 ? a > b : signed_a > signed_b); }
-    else if n.op == OGe { c.value = convert(u64, t.scalar == SU32 ? a >= b : signed_a >= signed_b); }
+    else if n.op == OLe { c.value = convert(u64, rank_a <= rank_b); }
+    else if n.op == OGt { c.value = convert(u64, rank_a > rank_b); }
+    else if n.op == OGe { c.value = convert(u64, rank_a >= rank_b); }
     else if n.op == OEq { c.value = convert(u64, a == b); }
     else if n.op == ONe { c.value = convert(u64, a != b); }
-    else if n.op == OLt { c.value = convert(u64, t.scalar == SU32 ? a < b : signed_a < signed_b); }
+    else if n.op == OLt { c.value = convert(u64, rank_a < rank_b); }
     else { return false; }
     return true;
 }
@@ -3400,8 +3522,8 @@ fn trace_place(c: TraceCursor*, node: void*, index: usize*): bool {
 fn flow_word_conversion(n: FoundationNode*): bool {
     if n.value == null { return false; }
     var src = &sem_get(n.value).type;
-    return src.pointers == 0 && src.record == null && (src.scalar == SI32 || src.scalar == SU32)
-        && n.type.pointers == 0 && n.type.record == null && (n.type.scalar == SI32 || n.type.scalar == SU32);
+    return src.pointers == 0 && src.record == null && flow_word(src.scalar)
+        && n.type.pointers == 0 && n.type.record == null && flow_word(n.type.scalar);
 }
 
 fn trace_node(c: TraceCursor*, node: void*): bool {
@@ -3451,8 +3573,9 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
     if k == KCall { return trace_call(c, n); }
     if k == KConvert {
         if !flow_word_conversion(n) || !trace_node(c, n.value) { return false; }
-        if c.value >= 4294967296 { return false; }
-        if c.value < 2147483648 || sem_get(n.value).type.scalar == n.type.scalar { return true; }
+        var src = sem_get(n.value).type.scalar;
+        if c.value > trace_mask(src) { return false; }
+        if trace_convert(src, n.type.scalar, c.value, &c.value) { return true; }
         // Abort every pending initializer. Only the outermost replay can
         // accept this stop, after checking that the trace ends here.
         c.range_error = consume_event(c, node, TraceAction.RangeError, 0, 0, c.value, null);
@@ -4145,17 +4268,11 @@ fn lean_region(frame: FlowFrame, binding: void*, t: FoundationType*): void {
     lean_text(", "); lean_index(frame.size); lean_text("⟩");
 }
 
-// Exercise the Foundation memory routines on both width-specific test
-// vectors and every address projected by the flow exporter. The fixture
-// also sends the concrete bytes to Lean, including nonzero high bytes.
-fn lean_decimal(value: u64): void {
-    if value >= 10 { lean_decimal(value / 10); }
-    putchar(convert(i32, value % 10) + 48);
-}
-
+// Exercise concrete Foundation reads and writes for each scalar size and
+// every projected address. Pointer width is independent of transfer size.
 fn lean_memory_case(width: usize, value: u64, fixture: bool): bool {
-    if width != 4 && width != 8 { return false; }
-    var m: Meaning = {width:width, stack:MeaningBase + 24, ..default};
+    if width != 1 && width != 2 && width != 4 && width != 8 { return false; }
+    var m: Meaning = {width:width == 8 ? 8 : 4, stack:MeaningBase + 24, ..default};
     defer meaning_close(&m);
     if !meaning_extend(&m, m.stack) { return false; }
     var start = MeaningBase + 8;
@@ -4336,9 +4453,9 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         return true;
     }
     if k == KOperand {
-        if n.type.pointers != 0 || n.bits > 4294967295 { return false; }
+        if n.type.pointers != 0 || (!flow_word(n.type.scalar) && n.type.scalar != SBool) || n.bits > trace_mask(n.type.scalar) { return false; }
         lean_text("(.literal "); lean_index(convert(usize, n.type.scalar));
-        lean_text(" "); lean_index(convert(usize, n.bits)); lean_text(")");
+        lean_text(" "); lean_decimal(n.bits); lean_text(")");
         return true;
     }
     if k == KBreak { lean_text("(.jump true)"); return true; }
@@ -4453,14 +4570,14 @@ fn lean_public_declarations(roots: work_vector(void*)*, name: u8*): bool {
     for (var i = 0 .. roots.length) {
         var f = sem_get(roots.data[i]);
         if f.type.pointers != 0 || f.type.record != null || f.type.denied_arithmetic != 0
-            || !(f.type.scalar == SI32 || f.type.scalar == SU32 || f.type.scalar == SBool || f.type.scalar == SVoid) { return false; }
+            || !(flow_word(f.type.scalar) || f.type.scalar == SBool || f.type.scalar == SVoid) { return false; }
         if i != 0 { lean_text(", "); }
         lean_public_key(f.index, f);
         lean_text("[");
         for (var j = 0 .. f.parameters.length) {
             var t = &sem_get(f.parameters.data[j]).type;
             if t.pointers != 0 || t.record != null || t.denied_arithmetic != 0
-                || !(t.scalar == SI32 || t.scalar == SU32 || t.scalar == SBool) { return false; }
+                || !(flow_word(t.scalar) || t.scalar == SBool) { return false; }
             if j != 0 { lean_text(", "); }
             lean_index(convert(usize, t.scalar));
         }

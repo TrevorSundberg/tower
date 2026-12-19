@@ -118,7 +118,12 @@ fn lean_depth_actions(): void {
     puts("    · exact chainGrows (pairGrows (ih _) _ _ _ _) receive");
     puts("theorem declarationGrows {a b} (ih : ∀ f, Grows (a f) (b f)) (s r body) :");
     puts("    Grows (declaration a s r body) (declaration b s r body) := by");
-    puts("  exact applicationGrows ih r (scopeGrows (ih body) _ _ _) (receiveGrows (ih body) _ _)");
+    puts("  intro q");
+    puts("  unfold declaration reserve");
+    puts("  split");
+    puts("  · exact applicationGrows ih r (scopeGrows (ih body) _ _ _) (receiveGrows (ih body) _ _)");
+    puts("      {q with mem := prepared q.mem s}");
+    puts("  · exact orderedSame trivial");
     puts("theorem conversionGrows {a b} (ih : Grows a b) (s r) :");
     puts("    Grows (convertLocal s r a) (convertLocal s r b) := by");
     puts("  intro q");
@@ -126,7 +131,9 @@ fn lean_depth_actions(): void {
     puts("  split");
     puts("  · split");
     puts("    · exact receiveGrows ih _ _ _ _");
-    puts("    · exact orderedSame (Earlier.push .refl)");
+    puts("    · split");
+    puts("      · exact orderedSame (Earlier.push .refl)");
+    puts("      · exact orderedSame trivial");
     puts("  all_goals exact orderedSame trivial");
     puts("theorem scalarGrows (r ret out) : Grows (scalarAction r ret out) (scalarAction r ret out) := by");
     puts("  intro q");

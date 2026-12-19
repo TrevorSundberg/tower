@@ -2321,10 +2321,21 @@ preserves the function code and signature lookup. Retirement prevents
 continuing that chain from the dead copy. The examples exercise both
 return and a range failure inside the selected function.
 
-The build still accepts more programs than the proof covers, including
-narrow integers and recursion. Next, account for the integer widths
-admitted by the build, including signed interpretation, truncation,
-checked conversions and actual storage size. We still need checked
-correspondence for every admitted program and build enforcement of
-the result. The proof assumes faithful extraction. Generated machine
-code, general heap ownership and concurrent jobs remain outside its scope.
+The [integer experiment](../temporal-opcode-research-journal.md#2026-12-19--convert-fixed-width-integers-and-prepare-pending-storage)
+covers signed and unsigned words of 8, 16, 32 and 64 bits. Conversion
+either produces the unique representation of the same number or
+establishes that none exists. A regression using previously occupied
+storage exposed a difference between the preparation event and the
+execution state. The model now clears the flags for a pending result
+before entering its callee and proves precisely which flags a failed
+conversion clears.
+
+The build still accepts more programs than the proof covers. Next,
+carry the target width of `usize` through every expression and
+signature and account for conversions involving Booleans. Keep those
+tests on parameters so constant folding cannot remove the operation.
+Other gaps include recursive calls and arbitrary callback copies.
+We still need checked correspondence for every admitted program and
+build enforcement of the result. The proof assumes faithful extraction.
+Generated machine code, general heap ownership and concurrent jobs
+remain outside its scope.

@@ -238659,3 +238659,303 @@ the reconstructed sequential model. It does not verify general heap
 ownership, data-race freedom or machine execution. Next, extend the
 scalar representation and replay to narrow integer widths and verify
 the connection to the actual checked builds.
+
+## 2026-12-19 — Convert fixed-width integers and prepare pending storage
+
+Safety check 2. The audit now checks signed and unsigned 8, 16, 32
+and 64 bit words. A bit pattern must fit its declared width on either
+target. The default build policy, pointer grammar and emitted code
+are unchanged. Stronghold admission still covers more than the proof.
+
+### Integers and byte storage
+
+The scalar tag comes from foundation_tags.tower. Word sizes in bytes
+are 1 for i8 and u8, 2 for i16 and u16, 4 for i32 and u32, 8 for i64
+and u64. At size n, the capacity C is 256 to the power n. Valid bits
+satisfy 0 ≤ bits < C. Addition, subtraction and multiplication reduce
+modulo C. The binary bit operations combine exactly 8n low bits. For
+signed comparisons rotate the bit patterns by C/2 before comparing.
+Booleans retain their separate 0 and 1 representation. The memory
+proof uses induction on n to show the encoding fits, including all
+eight bytes of the largest u64. The independent reconstruction of
+each frame requires the right size and alignment for the slot.
+The exporter writes decimal u64 literals without passing through
+a target address. The pointer width can be four even for i64.
+
+Conversion interprets an unsigned or low signed pattern as (false,
+bits) and a negative signed pattern as (true, C − bits). In the
+destination it tries the inverse encoding, then checks the bound
+and decodes again. The range test matters even when the candidate
+has the right width. For instance 128 fits a byte but under i8
+denotes −128. Negative one in i8 widens to negative one in i64
+by filling the higher bytes. The input and output bits differ.
+
+* numberBits proves that interpreting then encoding a valid word
+  returns precisely its bits. The first proof used the standard
+  Nat.add_sub_cancel and Nat.add_sub_cancel_left. Both pulled in
+  propext. Direct induction on the removed prefix fixed the audit.
+* ConversionSafe proves uniqueness and preservation of sign and
+  magnitude on success. On failure the types differ and **no** valid
+  destination bit pattern represents the number. This is stronger
+  than testing one failed candidate. Allowed uses the same condition
+  for a propagated range failure.
+* Tower replay separately uses masks, flips the sign bit for order,
+  and checks magnitude against the destination limits. It avoids
+  negating the most negative i64 or computing 2^64 in a u64.
+  Foundation's interpreter uses sign extension and conversion back.
+  These implementations are tested against the recorded executions.
+  There is no general equivalence proof for these implementations.
+
+### A failing test on reused bytes
+
+Start with no live slots, every initialization flag still set and
+every byte holding 37. Convert 256 from u16 into a byte at address
+17. The first revision recorded preparation but left the flag set on
+the failure path. An earlier test starting with clear flags could
+not see this difference. No read of a dead slot was demonstrated.
+
+FailedConversionSafe is now a conjunct of program_slots. For typed
+memory, a fresh destination and a scalar operand that evaluates and
+fails conversion, convertLocal finishes with the exact fault, leaves
+all stored bytes, live slots, input and output unchanged, clears
+the flags covering the destination, and preserves all other flags.
+There is no evaluation of the continuation. A live overlap rejects.
+
+Declarations now prepare the caller's destination **before** entering
+a callee. Progress, preservation, complete and interrupted paths,
+history and depth monotonicity were checked with that state change.
+The nested test reuses the result at 16, the parameter at 20 and
+the conversion temporary at 24. It checks both ends of the pending
+four-byte slots on failure, the retired parameter, the untouched
+neighbor at 28 and the old result bytes. At depth 2 the containing
+loop and declaration have started but the callee body has not.
+The result is already uninitialized. Depth 1 stops in the loop
+before the declaration and was the wrong point to test.
+
+### Reproduce
+
+On Linux x64 use LLVM 19, the checked-in bootstrap, Ninja
+RelWithDebInfo with TOWER_PARSER_ONLY and TOWER_LEAN_KERNEL enabled,
+Lean 4.37.0, lean4export 3.1.0 and the pinned offline Lean Kernel
+Arena. Use the setup in scaffolding/examples/proofs/README.md.
+The new public cases are in stronghold_conversion.tower. The
+conversion test invokes all four exports even when the example
+calls just as_signed. It tests lengths 65535, 65536 and the largest
+u64, and i8 values 127, −128 and −1, at both pointer widths.
+
+Use the following two additional inputs as Narrow.tower and Wide.tower.
+
+```tower
+import tower;
+var n: u8 = 255;
+n = n + 1;
+print(n);
+var small: i8 = 127;
+small = small + 1;
+print(small);
+print(small < 0);
+var wide = convert(i16, small);
+print(wide);
+```
+
+```tower
+import tower;
+var last: u64 = 18446744073709551615;
+var bottom: i64 = 9223372036854775807;
+bottom = bottom + 1;
+print(bottom < 0);
+var wide: u16 = 65535;
+wide = wide + 1;
+var tiny: i8 = 0;
+tiny = tiny - 1;
+print(convert(i64, tiny));
+print(convert(u8, wide));
+print(last + 1);
+var fail = convert(i64, last);
+print(fail);
+```
+
+```sh
+ninja -C "$proof" -j8 tower-proof-check tower-check-lean tower-lean-mutation
+ctest --test-dir "$proof" -R '^tower-proof-' -j4 --no-tests=error --output-on-failure
+root=$PWD/scaffolding
+cp "$root/examples/stronghold_conversion.tower" Lengths.tower
+for name in Lengths Narrow Wide
+do
+  extra=()
+  if [ "$name" = Lengths ]; then extra=(conversion); fi
+  "$proof/tower-proof-check" --mutations "$root" --replay-entry "$PWD/$name.tower" "${extra[@]}" > "$name.lean" || exit 1
+  lean -o "$name.olean" "$name.lean" || exit 1
+  LEAN_PATH=. leanexport "$name" -- program_slots > "$name.ndjson" || exit 1
+  for jobs in 1 4
+  do
+    IN="$name.ndjson" TOWER_LEAN_JOBS="$jobs" "$proof/tower-check-lean" > "$name.$jobs.out" || exit 1
+  done
+  cmp "$name.1.out" "$name.4.out" || exit 1
+done
+```
+
+All three theorems reported no axioms. Both worker counts accepted
+2035 declarations each and produced identical reports. The CTest
+conversion module produced identical Lean source. Its NDJSON differed
+only in the module name.
+
+| Module | Lean bytes | NDJSON lines | NDJSON bytes |
+| --- | ---: | ---: | ---: |
+| Lengths | 349087 | 303142 | 15916903 |
+| Narrow | 351128 | 303975 | 15955847 |
+| Wide | 360606 | 304674 | 15988089 |
+
+In separate copies of Lengths.ndjson replace thm.value with thm.type
+at lines 91578, 92024, 92468, 92534, 92943, 98298, 124466, 135445,
+135546, 187337, 187901, 202986, 244742 and 303142, one at a time.
+The Tower kernel rejected every change at that line with declaration
+type mismatch, identical at one and four workers. This includes the
+integer inverse, conversion, preparation, range error, byte encoding,
+progress and final proof.
+
+Eight independent changes to the generated Lean input were rejected.
+In Lengths change the packet destination tag 14 to 13 in flow32Image
+or reduce the i64 initialization region in slots32 to four bytes.
+Reconstruction fails. In Narrow change the i16 initialization 65408
+to 128 in flow64Trace or extend the write to address 17 to two bytes
+in flow32Trace. In Wide delete the 32-bit fault, add a print after it,
+substitute 255 for the sign-extended value at the 64-bit print, or
+decrement the 64-bit fault operand. Each failed the affected entry
+replay. The separate 64-bit XOR example exceeded the elaborator's
+recursion limit with ordinary decide. Kernel reduction checked the
+same assertion with decide +kernel.
+
+### Execution evidence
+
+Use Lengths with the last as_signed(42) replaced in turn by
+packet_length(65535), widen_delta(0 - 1) and packet_length(65536).
+These are Fits, Delta and TooBig. Expected lines in order follow.
+
+| Case | Output | Status | Object .text bytes |
+| --- | --- | ---: | ---: |
+| Lengths | 42 | 0 | 132 |
+| Fits | 65535 | 0 | 132 |
+| Delta | −1 | 0 | 132 |
+| TooBig | empty | 1 | 132 |
+| Narrow | 0, −128, true, −128 | 0 | 79 |
+| Wide | true, −1, 0, 0 | 1 | 91 |
+
+Both failures report Numeric conversion out of range. Run towerc
+on each source with --emit foundation, then --interpret and
+--interpret-fast on both source and emitted file. Cross --target
+x86_64-unknown-linux-gnu and wasm32-unknown-unknown with --jobs 1
+and 4 and with default and --profile stronghold. All 192 executions
+matched. Foundation files were identical across targets, workers
+and profiles for each fixture. For x86-64 all 24 --emit exe runs
+also agreed. The optimized IR matched after removing the profile's
+tower_stronghold_v1_ public symbol prefix. LLVM 19 llvm-objcopy
+--dump-section .text on --emit object gave identical bytes without
+normalization. Binaries matched between worker counts within each
+mode. These results are tests of specific code paths.
+
+For each of the following changes to the emitted Foundation use both
+targets, both worker counts and the profile. Require --interpret,
+--interpret-fast and --emit foundation to return 1 with no output
+or artifact. All 72 checks passed.
+
+* Remove the initializer of small in Narrow, v0_17 in Wide or v5_0
+  in Lengths. The profile rejects a missing initial value, including
+  inside the unused packet_length export.
+* Insert a copy of the i8 pointer v0_4 in Narrow. The profile cannot
+  establish ownership for the extra copy.
+* Initialize v0_4 with the address of n instead of small, or return
+  v6_0 from widen_delta. The frontend diagnoses the mismatched
+  pointer sign or result width before the profile runs.
+
+### Cost and verification
+
+All 27 proof tests passed in 573.10 s. This includes the pinned
+238-case Arena. This run excludes the complete Mathlib replay. Arena took 173.36 s,
+callback 43.75 s, exports 37.04 s, range_error 34.75 s and conversion
+34.31 s. The timing is for verification, with supplemental tests
+overlapping some stages. The build settings and individual checkpoints
+are in ~/.cache/tower/stronghold-step8/clean and
+/tmp/stronghold-arguments/narrow/{widths.build,widths.log,widths.time}.
+The same directory holds interpreter.log, native.log, raw-rejection.log,
+proof-mutations.log, the eight rejection logs and bench/median.time.
+
+Measure proof processing on the otherwise idle Xeon E5-2697A v4.
+Keep stronghold_callback.tower at 7f6d2d6b4 as the input for both
+versions. Use the same Ninja build directory and flags, save
+tower-proof-check before rebuilding, export Frozen with --mutations
+--replay-entry and no fixture argument, and run leanexport as above.
+Warm up once and alternate order over three timed repetitions with
+/usr/bin/time. Repeated exports matched byte for byte within each
+version. The kernel checked 2012 then 2035 declarations. Lean source
+grew from 397094 to 404580 bytes, NDJSON from 15901009 to 16153778.
+
+| Stage | Median wall s old / new | Median CPU s old / new | Median maximum KiB old / new |
+| --- | --- | --- | --- |
+| Export | 1.73 / 1.65 | 1.72 / 1.65 | 53016 / 52716 |
+| Tower replay 1 | 2.71 / 2.83 | 2.70 / 2.82 | 152712 / 155540 |
+| Tower replay 4 | 1.46 / 1.56 | 4.00 / 3.82 | 143240 / 131480 |
+
+Single-worker replay ranged from 2.69 to 2.72 s before and 2.82
+to 3.32 s after. The medians indicate extra replay time on this
+one input. They provide no estimate of whole-program runtime costs.
+
+### Qualification of the preceding change
+
+Callback forwarding commit 7f6d2d6b4dcdf11892dd9167c6c715d27e43a6a8
+is tree 03d87ff134d76c05d728f82b4a7c7235caa5ef9e on fa4190c7f. The
+first local hook hit the 900 s limit with 234 of 240 browser passes.
+Core took 711 s, overlapping edits 56.9 s, graphics switching 56.4 s.
+No tests were removed. The full recipe on the same tree with the
+hook's verified build inputs passed in 852068 ms. Core took 320 s,
+Node 501 s, bootstrap comparison 440 s, Playwright 739 s, with 555
+Node and 239 browser passes and two and one skips respectively.
+All 16 Stronghold browser cases passed. Logs are /tmp/relay-qualify.log
+and /tmp/relay-warm.log. Verified tree, parent, main, all three sources
+in the local examples.json and archive
+d753379837a354baadef58b2884461d251a16db154070c6b04d2d4f260363add
+before the normal push.
+
+Jenkins tower 787 ran the same revision. Queue item 3752 waited
+7572 ms including the quiet period. Executor request 3753 was
+allocated immediately. Success in 1145529 ms including archive.
+Core 345 s, Node 638 s with 555 passes and two skips, bootstrap
+comparison 570 s, Playwright 897 s with 239 passes and one skip.
+All 16 Stronghold browser cases passed. See /tmp/relay787.console
+and /tmp/relay787.json. Jenkins lists site.sha256 and site.tar.gz,
+but the kinmen-team artifact routes returned HTTP 404. At 09:00 UTC
+the public kinmen-build.json still reported d9eec2ad2. No manual
+deployment. Live publication remains unverified.
+
+### Remaining gap
+
+This theorem is for the sequential model. Extraction of the typed
+Foundation image, types, layout, root set and transcript remains
+trusted. The profile does not require this proof for admission.
+It cannot yet guarantee every accepted program, all heap lifetimes,
+race freedom, an ABI or a backend. No additional program is admitted.
+
+For the next check, the following two entry files both run under
+--profile stronghold --interpret for x86-64 and wasm32. The current
+proof export fails on the target-sized arithmetic and the nonconstant
+Boolean conversion, respectively. An earlier conversion on a local
+constant folded to a Boolean literal and did not exercise this gap.
+
+```tower
+import tower;
+var length: usize = 12;
+length = length + 1;
+print(length);
+```
+
+```tower
+import tower;
+export fn present(count: i16): bool { return convert(bool, count); }
+print(present(6));
+```
+
+Retain the distinct usize identity even when a fixed-width unsigned
+type has the same representation. Account for both target widths,
+including saved addresses, declared parameters and results. Then
+verify Boolean conversion separately from the value-preserving
+integer rule. Nonzero to true deliberately loses information.

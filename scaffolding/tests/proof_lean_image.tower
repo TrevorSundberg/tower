@@ -96,7 +96,7 @@ fn lean_image_rules(): void {
     puts("    let code := {s with region := {s.region with base := frame.base},target := target}");
     puts("    guard (encodable code)");
     puts("    return code");
-    puts("  let size := if s.pointers = 1 then r.width else if s.scalar = 2 then 1 else 4");
+    puts("  let size := if s.pointers = 1 then r.width else if s.scalar = 2 then 1 else wordSize s.scalar");
     puts("  guard (scalarTag s.scalar ∧ s.region.size = size ∧ s.region.alignment = size)");
     puts("  let origin ← match s.target with");
     puts("    | none => if s.pointers = 0 then some none else none");
@@ -1168,7 +1168,7 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
     }
     if k == KOperand && n.constant {
         lean_text("(.literal "); lean_index(convert(usize, n.type.scalar));
-        lean_text(" "); lean_index(convert(usize, n.bits));
+        lean_text(" "); lean_decimal(n.bits);
     } else if k == KOperand && n.type.scalar == SFunction {
         lean_text("(.callback ");
         if !image_id(image, n.binding) || !image_signature(n) { return false; }

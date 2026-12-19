@@ -10,4 +10,16 @@ export fn as_unsigned(count: i32): u32 {
     return convert(u32, count);
 }
 
+// A packet header has room for a two-byte length. Try replacing
+// the last line with print(packet_length(65536)); then try 65535.
+export fn packet_length(bytes: u64): u16 {
+    return convert(u16, bytes);
+}
+
+// Widening a signed one-byte change keeps its sign.
+// Try print(widen_delta(0 - 1)); to see the result.
+export fn widen_delta(delta: i8): i64 {
+    return convert(i64, delta);
+}
+
 print(as_signed(42));

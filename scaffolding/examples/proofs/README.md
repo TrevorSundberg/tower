@@ -289,36 +289,46 @@ for a stopped clock. Try starting at 2147483647. The next tick is
 2147483648, which would sort before the start under signed comparison.
 Starting at 4294967295 wraps through zero and restarts at 1.
 
-Lean checks operand and result types, then evaluates wrapping 32-bit
-addition, subtraction and multiplication, bitwise AND, OR and XOR,
-all four signed and unsigned order comparisons, equality and inequality.
-A binary expression visits
-both operands in order. Unsupported operations and conversions stop
-this proof export. Ordinary Tower and CLI admission are unchanged.
+Lean checks operand and result types at 8, 16, 32 and 64 bits.
+Addition, subtraction and multiplication wrap at the declared width.
+The model also executes bitwise AND, OR and XOR, all four signed and
+unsigned order comparisons, equality and inequality. A binary expression
+visits both operands in order. Unsupported operations and conversions
+stop this proof export. Ordinary Tower and CLI admission are unchanged.
 
 For each checked scalar expression in its lexical scope, ValueSafe
 proves that evaluation produces a result in the declared range given
-valid live inputs. Both i32 and u32 use 32-bit patterns and a Boolean uses
-zero or one.
+valid live inputs. Signed and unsigned integers use the same bit patterns
+at each width. A Boolean uses zero or one.
 
 Try [Stronghold checked conversion](../stronghold_conversion.tower).
 Change the final argument to 2147483647 and then 2147483648. Only the
 first fits i32. The second call stops before printing.
 
-The ConversionSafe rule compares the sign and all 32 bits.
-For valid words, a successful conversion preserves both and fits the
-destination. A failure requires different types and a set high bit,
-so the same bits would denote a different number. The execution proof applies
-this rule to Foundation KConvert initializers of four-byte integer
-locals, including temporaries introduced for return expressions.
+The same example exports `packet_length` and `widen_delta`.
+Replace the last line with `print(packet_length(65535));` and try
+65536. A packet length has only two bytes. Try `print(widen_delta(0 - 1));`
+to widen a negative one-byte value to eight bytes. Its value stays −1.
+
+The ConversionSafe rule interprets a valid bit pattern as a sign and
+magnitude. A successful conversion gives the unique representation of
+that number in the destination type. A checked range failure means
+that no representation exists there. For example, widening −1 from i8
+to i64 changes 255 to 18446744073709551615 as unsigned bit patterns.
+The execution proof applies this rule to Foundation KConvert initializers
+of fixed-width integer locals, including temporary results.
 On success the interpreter initializes the destination. On failure it
 reports the source type, destination type and offending bits without
 initializing that slot. The signal propagates through statements, loops
 and calls, unwinding active scopes. The event model covers the path
 that ends after preparation and operand reads as well as successful
-initialization. Other conversion positions and widths remain unsupported.
-The audit independently invokes both exports on both sides of the
-range boundary.
+initialization. FailedConversionSafe proves that the failed conversion
+clears just the destination's initialization flags and leaves every
+stored byte unchanged. The caller also prepares a result slot before
+entering the callee, even if execution stops before the return.
+The audit independently invokes all four exports at both pointer widths.
+Other conversion positions, target-sized integers and Boolean conversions
+remain outside this proof.
 
 [Stronghold range error](../stronghold_range_error.tower) intentionally
 fails inside a call. Run the audit with
@@ -337,8 +347,8 @@ still assumes the exporter faithfully translates the program. It does
 not prove the interpreter or the browser backends correct.
 
 The additional checkedRun replay validates the supplied writes before
-applying them. It requires a four-byte i32 or u32, or a one-byte Boolean with
-an exact little-endian encoding. A saved pointer initializer must supply
+applying them. It requires an integer of its declared size or a one-byte
+Boolean with an exact little-endian encoding. A saved pointer initializer must supply
 the recorded address. On a checked projected path this replay finishes
 exactly when inputsOK accepts the stream. Every successful prefix from
 empty memory supplies valid decoded cells for scalar evaluation.
@@ -529,8 +539,8 @@ The execution check tracks which exits a statement may take. A loop
 can consume a break or continue. A function with a result must return
 the expected scalar kind on success. A top-level program can finish normally
 or report a checked conversion failure. The check also verifies slot sizes.
-Lean proves that every valid Boolean fits a byte and every 32-bit
-integer bit pattern fits four bytes, including the largest value.
+Lean proves that every valid Boolean fits a byte and every valid
+integer bit pattern fits the declared number of bytes.
 
 For both pointer widths, EntrySafe starts with an empty stack, arbitrary
 initial bytes and an arbitrary input stream. At every depth limit the
@@ -583,7 +593,7 @@ argument list and evaluation depth. Lookup fails exactly for absent
 names. The module entry also belongs to the checked executions, even
 if there are no exports.
 
-The model covers i32, u32 and Boolean parameters and results. Direct
+The model covers fixed-width integer and Boolean parameters and results. Direct
 calls to void functions support zero, one or two arguments. A void
 function can reach the end of its body or use `return;`, including
 inside a loop. Either way, the call retires its locals and parameters
