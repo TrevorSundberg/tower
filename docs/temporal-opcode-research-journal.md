@@ -237822,3 +237822,133 @@ apply(f, x). Foundation evaluates both arguments before writing either
 parameter. Preserve that order, stack and trace behavior even on
 interrupted calls. General forwarding, recursive calls, heap and race
 safety, compiler correctness and backend correspondence remain open.
+
+## 2026-12-19 — Shared ASCII hex digit reader for Intgine
+
+Tower `2dfe5052d` had two checked readers with the same byte contract.
+`library.intgine.authored_json` reads four digits after a JSON Unicode
+escape. The Intgine roster reader accepts two after a percent sign.
+Both now use `library.hex_text.hex_value`. An unsigned offset checks
+each range, with ASCII case folding only after the decimal check.
+In the roster reader a negative digit sets the sign bit of the combined
+value. Check it before narrowing or writing the caller's byte.
+
+The existing byte test now independently classifies each of the 256
+inputs against two literal alphabets. The three hex tests and the ten
+tests reached through the SHA-256 owner passed at one and four jobs
+with `bootstrap/linux-x64/towerc --test`, the native test runtime and
+`--test-details`. The deterministic native `authored_slots_check`,
+`match_roster_check`, `protocols_compat_check` and `serializer_compat_check`
+programs passed with `--cc clang-19 --numeric-semantics deterministic`.
+
+A separate Tower probe passed all 65,536 trailing byte pairs in both
+readers (484 accepted), including cursor and untouched output checks
+on rejection. It checked all 65,536 JSON code units in mixed case and
+every truncated length. Linux x64, Linux ARM64 under QEMU, Windows x64
+under Wine and WASI under Node 22 all returned 484. The initial library
+link lacked the guest runtime. The executable entry uses Tower's runtime,
+with `--emit object`, the shipped `runtime-host-linux-arm64.ll` and
+`aarch64-linux-gnu-gcc` on ARM64 because the driver could not locate
+the cross startup object. These are parser checks only.
+
+### Single-thread reader cost
+
+The Linux x64 fixture used the repository compiler and `--cc clang-19`
+on an i7-12700KF, pinned with `uclampset -m 1024 taskset -c 2`.
+Generate bytes before timing with a u32 xorshift (seed 4778, left 13,
+right 17, left 5). Use the low nibble for a lowercase digit, switching
+letters to uppercase when bit 4 is set. Use the low byte directly for
+arbitrary input. Read backslash-u plus four digits with `json_char`,
+percent plus two with `wire_escape_byte`, or a single digit with the
+checked reader. Repeat blocks of eight or 8,192 items to 16,777,216 reads,
+summing results and adding one per single digit so -1 contributes zero.
+All sums matched. Times are median milliseconds over nine alternating
+pairs after a warm-up pair, measured inside the process.
+
+| Operation | 8 original | 8 shared | 8,192 original | 8,192 shared |
+| --- | ---: | ---: | ---: | ---: |
+| JSON escape | 47.86 | 40.08 | 229.54 | 142.13 |
+| Roster escape | 19.15 | 18.77 | 46.26 | 19.31 |
+| Valid digit vs JSON helper | 6.87 | 6.26 | 30.18 | 16.20 |
+| Arbitrary byte vs JSON helper | 8.77 | 7.46 | 13.98 | 7.10 |
+| Valid digit vs roster helper | 6.96 | 6.28 | 27.87 | 16.34 |
+| Arbitrary byte vs roster helper | 8.07 | 7.62 | 11.44 | 7.26 |
+
+For large JSON and roster blocks, GNU time median user seconds went
+from 0.22 to 0.14 and 0.04 to 0.01 respectively (0.01 s resolution).
+Peak RSS across the samples was 1,156 KiB for each executable. GNU
+`size` reported 17,952 / 17,936 / 17,872 bytes of text for the JSON
+baseline, roster baseline and shared fixture. Data and BSS stayed at
+621 and 49,224 bytes. The reader has no allocation or stored table.
+
+An early conditional expression improved large blocks but took 20.21 ms
+on short roster blocks against 19.29 ms. A staged 256-byte lookup was
+faster but grew writable storage. Returning decimal digits early and
+combining both roster results before the sign check improved both block
+sizes without the table. The short roster gain is small. These are
+microbenchmarks and establish no whole-match speedup.
+
+Draw `d34f58f6d` has a related stream reader that must also handle EOF.
+No Draw change here. Tower's regex grammar already checks its digits.
+Replacing the subsequent unchecked conversion in an isolated loop over
+49,152 bytes repeated 2,048 times slowed the four-digit median from
+58 to 285 ms across three samples. Keep that conversion and the regex
+test oracle independent. The next useful measurement for callers is a
+complete asset or roster load with representative escape density.
+
+### Qualification notes
+
+The first local run reached the 900 s limit after 103 browser cases
+passed. The fresh checkout had rebuilt the reactors and native inputs,
+and Playwright started 259 s into the run. On retry the tracked hook
+retained verified inputs. Playwright started after 85 s, all five
+platform packages verified, and the native and sanitizer lanes passed
+in 357 s. I stopped that retry after 506 s to correct the inventory.
+`check-language-ci.sh` selects the ten-case SHA-256 owner twice. The
+two direct hex CTest registrations are available separately and passed
+in 0.76 and 1.03 s. Neither incomplete run qualified the tree. Keep the
+full browser suite, including the independent clean and retained-object
+checks, for the rerun.
+
+### Complete JSON and roster reads
+
+A second fixture on Tower `4a048f9ed` exposed a regression that the
+digit and escape loops missed. The first version took 44.02 ms to
+read 65,536 eight-player rosters against 43.09 ms for the original.
+It lost ten of eleven pairs. The final reader copies each literal
+byte directly. Only a percent sign enters the UTF-8 escape path.
+That preserves the original append sizes and the handling of malformed
+input. The isolated digit benchmark executable changed by one byte
+in an immediate passed to `tower_trap` outside the measured loop.
+
+The deterministic fixture uses the same CPU and compiler, with
+`--numeric-semantics deterministic --jobs 1`. Use the names Jan, Jet One,
+星, Dot,/✓, Ada, Zoë, Red Fox and P8. In the roster, percent-escape spaces,
+punctuation and non-ASCII bytes. Read the player profiles into the
+same destination, sample the length and last byte of rotating names,
+then check the complete formatted roster against the input. In JSON,
+use an enabled root with eight component objects containing the names.
+Escape the three non-ASCII characters as Unicode code units. Reuse
+the document index, look up the components array and sample rotating
+token end positions. Medians below use eleven alternating pairs after
+a warm-up pair. Both checksums agreed throughout.
+
+| Linux x64 reader | Original | Shared | Faster pairs |
+| --- | ---: | ---: | ---: |
+| 262,144 JSON documents | 65.78 ms | 64.53 ms | 10/11 |
+| 65,536 eight-player rosters | 43.06 ms | 40.71 ms | 11/11 |
+
+The complete executable stayed 47,544 bytes on disk. Text grew by
+432 bytes within the existing mapped pages. Data and BSS stayed at
+1,128 and 56 bytes. Peak RSS samples ranged from 1,480 to 1,624 KiB
+before and 1,472 to 1,632 KiB after. The ranges overlap and do not
+establish an RSS improvement.
+
+The protocol check now combines invalid high and low digits, malformed
+UTF-8, a valid two-byte escape, an embedded zero, a four-byte scalar
+and a truncated tail. A separate Tower comparison ran 262,144 inputs
+against the previous unescaper on each of Linux x64, Linux ARM64
+under QEMU, Windows x64 under Wine and WASI under Node 22. It varied
+both trailing bytes, consecutive escapes, truncation, literal bytes
+and prefills around a buffer growth boundary. Output bytes, lengths
+and allocated capacities agreed throughout.

@@ -178,7 +178,11 @@ tests with one and four compiler jobs.
 
 ### Hexadecimal text cases
 
-The three `library/hex_text_test.tower` cases check low-bit truncation, fixed-width zero padding, output length and guard bytes, empty input and all 256 possible input bytes. Each API writes lowercase ASCII into caller-owned storage. The SHA-256 wrapper adds the trailing NUL required by its callers. Jenkins runs the three formatter cases with the seven SHA-256 cases through the SHA-256 owner registration at one and four jobs.
+The three `library/hex_text_test.tower` cases check low-bit truncation, fixed-width zero padding, output length and guard bytes, empty input and all 256 possible input bytes. The writers produce lowercase ASCII in caller-owned storage. The SHA-256 wrapper adds the trailing NUL required by its callers.
+
+Import `library.hex_text` and call `hex_value(c)` to read one byte. It returns an `i32` from 0 through 15 for ASCII `0` through `9`, `a` through `f` or `A` through `F`, and `-1` for any other byte. The test compares every input with two literal alphabets independently of the writers.
+
+Jenkins runs the three hex cases alongside the seven SHA-256 cases through the SHA-256 owner at one and four jobs. For the three hex cases alone, run `ctest -R '^tower-selected-hex-text-jobs-(1|4)$' --no-tests=error --output-on-failure` in the native build directory.
 
 ### Decimal text cases
 

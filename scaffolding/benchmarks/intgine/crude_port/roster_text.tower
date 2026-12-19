@@ -3,6 +3,7 @@ import roster_types;
 import ...library.bytes;
 import ...library.bytes_types;
 import ...library.decimal_text;
+import ...library.hex_text;
 import ...library.libc;
 import ...compiler.utf8;
 
@@ -61,20 +62,22 @@ fn wire_uri_escape(out: ByteBuffer*, text: WireText): bool {
     }
     return true;
 }
-fn wire_hex(c: u8): i32 {
-    if wire_digit(c) { return convert(i32, c) - 48; }
-    var lower = convert(i32, c) | 32;
-    return lower >= 97 && lower <= 102 ? lower - 87 : -1;
-}
 fn wire_escape_byte(text: WireText, i: usize, value: u8*): bool {
     if text.length - i < 3 || text.data[i] != 37 { return false; }
-    var high = wire_hex(text.data[i+1]); var low = wire_hex(text.data[i+2]);
-    if high < 0 || low < 0 { return false; }
-    *value = convert(u8, (high << 4) | low);
+    var low = hex_value(text.data[i+2]);
+    var high = hex_value(text.data[i+1]);
+    // A -1 in either position keeps the combined value negative.
+    var decoded = (high * 16) | low;
+    if decoded < 0 { return false; }
+    *value = convert(u8, decoded);
     return true;
 }
 fn wire_uri_unescape(out: ByteBuffer*, text: WireText): bool {
     for (var i: usize = 0; i < text.length; ) {
+        if text.data[i] != 37 {
+            if !bytes_push(out, text.data[i++]) { return false; }
+            continue;
+        }
         var bytes: u8[4];
         var n: usize = 0;
         while n < 4 && wire_escape_byte(text, i + 3*n, &bytes[n]) { ++n; }

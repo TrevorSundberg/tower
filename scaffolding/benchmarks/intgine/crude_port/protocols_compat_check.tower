@@ -79,6 +79,13 @@ fn check_profile_ownership(): void {
     require(intgine_roster_parse(roster.RelayRosterField.PlayerProfiles, command, strlen(command), &players) &&
         intgine_roster_format(roster.RelayRosterField.PlayerProfiles, &players, &out) &&
         bytes_compare(out.data, out.length, canonical, strlen(canonical)) == 0, "roster replacement order");
+    // Malformed escapes stay literal. Resume at the next percent sign even
+    // after a bad UTF-8 lead byte, and preserve embedded zeroes in names.
+    var mixed = "p:1/0/0/0/A%g0%4z%FF%C2%B5%B1%00%f0%9F%90%8D%a";
+    var encoded = "p:1/0/0/0/A%25g0%254z%25FF%C2%B5%25B1%00%F0%9F%90%8D%25a";
+    require(intgine_roster_parse(roster.RelayRosterField.PlayerProfiles, mixed, strlen(mixed), &players) &&
+        intgine_roster_format(roster.RelayRosterField.PlayerProfiles, &players, &out) &&
+        bytes_compare(out.data, out.length, encoded, strlen(encoded)) == 0, "roster escape recovery");
 }
 check_profile_ownership();
 

@@ -37,7 +37,7 @@ test() {
     assert(text[3] == 255, "no terminator or spill after the digits");
 }
 
-// Byte strings spell each byte with two digits in order.
+// Check both directions independently over the entire byte domain.
 test() {
     var bytes: u8[6] = {0, 1, 15, 16, 171, 255};
     var text: u8[12];
@@ -47,7 +47,17 @@ test() {
     var input: u8[256];
     var guarded: u8[514];
     fill(&guarded[0], 255, sizeof(decltype(guarded)));
-    for (var at: usize = 0; at < sizeof(decltype(input)); at++) { input[at] = convert(u8, at); }
+    var lower = "0123456789abcdef";
+    var upper = "0123456789ABCDEF";
+    for (var at: usize = 0; at < countof(input); at++) {
+        var c = convert(u8, at);
+        input[at] = c;
+        var wanted: i32 = -1;
+        for (var i: i32 = 0; lower[i] != 0; ++i) {
+            if lower[i] == c || upper[i] == c { wanted = i; }
+        }
+        assert(hex_value(c) == wanted, "only ASCII hex digits decode");
+    }
     assert(hex_bytes(&guarded[1], &input[0], sizeof(decltype(input))) == 512);
     for (var at: usize = 0; at < sizeof(decltype(input)); at++) {
         var high = at / 16; var low = at % 16;

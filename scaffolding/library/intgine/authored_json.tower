@@ -1,4 +1,5 @@
 import tower;
+import .hex_text;
 import .vector;
 
 // A flat index over a borrowed UTF-8 document. The next index after each value
@@ -31,12 +32,6 @@ fn json_take(j: AuthoredJson*, c: u8): bool {
     ++j.cursor;
     return true;
 }
-fn json_hex(c: u8): i32 {
-    if c >= 48 && c <= 57 { return convert(i32, c) - 48; }
-    if c >= 65 && c <= 70 { return convert(i32, c) - 55; }
-    if c >= 97 && c <= 102 { return convert(i32, c) - 87; }
-    return -1;
-}
 fn json_char(j: AuthoredJson*, pos: usize*): i32 {
     if *pos >= j.length { return -1; }
     var c = j.bytes[*pos];
@@ -55,7 +50,7 @@ fn json_char(j: AuthoredJson*, pos: usize*): i32 {
     if e != 117 || j.length - *pos < 4 { return -1; }
     var code: i32 = 0;
     for (var n: usize = 0; n < 4; ++n) {
-        var digit = json_hex(j.bytes[*pos + n]);
+        var digit = hex_value(j.bytes[*pos + n]);
         if digit < 0 { return -1; }
         code = code * 16 + digit;
     }
