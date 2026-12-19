@@ -242107,3 +242107,75 @@ one-argument scalar calls and the current reentrant instructions.
 The native ABI, shared state, heap, threading, other call shapes,
 loops and the general admission theorem remain open. Next extend
 the checked control flow and require proof coverage at admission.
+
+## 2026-12-19 — Reduce memory for recorded Intgine visits
+
+The four-worker interval that stopped at 287 of 394 observations under
+a 4 GiB address-space limit was well below the numeric visit limit. A
+failed allocation used to give the same diagnostic. Report failed row
+or operand allocation separately. Keep the session limit unchanged.
+
+A post-recording observer on the `96aa2b029` guest and host counted
+26,501,098 retained entries across 195 predictions, including roots and
+literals. Just 357,049 had a third producer. No site reached 2²³ and
+no control distance reached 256 in this input. All 390 metric rows
+and all observation bytes matched the unobserved run. These counts
+describe one workload.
+
+Keep a decoded visit for computation. Store its value, two input IDs,
+next link and a word for the site and control distance in 24 bytes.
+Site IDs above 0xffffff, distances above 254, third inputs and selects
+use a 16-byte extension with full-width fields. This lets a preview
+change a select's chosen producer without allocating during acceptance.
+A trace made entirely of such rows can grow. Keep all lane, control,
+byte and effect dependencies. Reuse the previous interval's counts
+to reserve space for the extension and byte dependencies. Trim excess
+capacity after all workers have returned.
+
+### Linux x64 measurements
+
+Rebuilt the serial host with `towerc --cc clang-19 --target
+x86_64-pc-linux-gnu --jobs 1 --emit object --library` and relinked
+the same Intgine guest, runtime and callers with Clang and LLD 19.
+On the i7-12700KF, alternate the two builds for four pairs per mode.
+Each process runs nine fresh 195-frame windows. Measure direct on
+CPU 8 and scheduled on CPUs 0, 2, 4, 6 and 8. Require two idle samples
+before each pair. Repeat both sides on competing CPU or disk activity.
+Use medians across processes, with the middle of submissions four
+through eight for the correction measurement inside each process.
+
+| Mode | Wall s | Process CPU s | Peak KiB | Inner correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Batch, previous | 7.950 | 7.945 | 1,172,786 | 7.571 |
+| Batch, compact | 7.835 | 7.825 | 939,800 | 7.506 |
+| Separate, previous | 8.025 | 8.015 | 1,169,460 | 14.022 |
+| Separate, compact | 7.955 | 7.950 | 937,160 | 14.239 |
+| Scheduled four, previous | 13.085 | 17.305 | 1,261,912 | 9.192 |
+| Scheduled four, compact | 12.620 | 17.120 | 1,025,374 | 8.893 |
+
+An earlier design copied a complete intermediate record per append.
+Two batch trials took 8.52–8.53 s against 7.91–7.94 s. The final path
+writes a repeated compact visit directly. Retained prediction capacity
+fell from 1,140,626,944 to 902,638,880 bytes. Correction dispatched
+41,495 of 26,192,290 operations on both builds. Time differences were
+mixed, including slightly slower separate corrections. The previous
+same-machine C# series on `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+took 1.675 and 1.915 s for batch and separate respectively. Those
+processes include FSI, while Tower includes writing observations.
+Whole-process performance remains open, especially prediction.
+
+All 12 detailed combinations matched. The 60 recorded cases matched
+all previous receipts and 19,190 ECS observations, including 7,190
+corrections across 92,000 physical frames. Each ran under a 4 GiB
+virtual memory limit with an 8 MiB stack and default allocator settings,
+including the previously interrupted case.
+
+The resize fixture crosses both field boundaries and checks producer
+IDs, visit links, capacity reporting and refusal at the limit. The
+preview fixture checks trimming before accepting edits. Nine deliberate
+faults failed these checks, covering the distance and site thresholds,
+third operand, side-table capacity, trace limit, both dependency trims
+and publication of each select arm. The Linux x64 resize fixture also
+passed with LLVM 19 address and leak checks and separately with thread
+sanitization. Next, measure which guest operations still dominate the
+cost of recording a prediction.

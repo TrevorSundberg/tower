@@ -34,9 +34,15 @@ fn start(prior:Serial*,ptr:u8*,data:u8*):Serial* {
     require(s != null,"Missing session");
     // Model a short interval following a much longer one. The chain tests
     // then use the retained links through previews and ordinary corrections.
-    if prior != null { require(vector_reserve(&s.draft.visits,4096),"Visit reservation"); }
+    if prior != null {
+        require(vector_reserve(&s.draft.visits,4096) && vector_reserve(&s.draft.uses,16384) &&
+            vector_reserve(&s.draft.tails,8192),"History reservation");
+    }
     require(tw_native_record_next(prior,s,data,sizeof(ptr)+4,&loan,1),tw_native_problem(s) ?? "record failed");
-    if prior != null { require(s.old.visits.capacity == s.old.visits.length,"Unused visits retained"); }
+    if prior != null {
+        require(s.old.visits.capacity == s.old.visits.length && s.old.uses.capacity == s.old.uses.length &&
+            s.old.tails.capacity == s.old.tails.length,"Unused history retained");
+    }
     require(s.plan.ready,"No plan");
     var changes:Edit[BlockSize];
     require(project(s,ptr,&changes[0]) == 0,"Forward delta");

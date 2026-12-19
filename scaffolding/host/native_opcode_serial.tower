@@ -30,6 +30,20 @@ struct Visit {
     control: u32;
     next: u32;
 }
+// Keep the decoded Visit local. In history, the low 24 bits of header
+// name the site and the high byte counts back to the controlling visit
+// (zero means none). For ExtendedVisit, second indexes the full fields
+// in this trace's tails. All visit IDs stay one-based and 32 bits wide.
+struct SavedVisit {
+    value: u64;
+    header: u32;
+    first: u32;
+    second: u32;
+    next: u32;
+}
+struct VisitTail { site: u32; control: u32; second: u32; third: u32; }
+var VisitSiteMask: u32 = 0xffffff;
+var ExtendedVisit: u32 = 0xffffffff;
 struct Effect { row: usize; stream: u32; offset: usize; start: usize; size: usize; }
 struct Binding { latest: u32; prior: u32; first: u32; }
 var BindingCount: usize = 256;
@@ -84,7 +98,8 @@ struct PageMap { lines: vector(Line); slots: vector(u32); sources: vector(LineWr
 struct Trace {
     first: vector(u32);
     runs: vector(LaneRun);
-    visits: vector(Visit);
+    visits: vector(SavedVisit);
+    tails: vector(VisitTail);
     uses: vector(ByteUse);
     pages: PageMap;
     input: ByteBuffer;
@@ -147,6 +162,7 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.first);
     vector_dispose(&t.runs);
     vector_dispose(&t.visits);
+    vector_dispose(&t.tails);
     vector_dispose(&t.uses);
     clear_map(&t.pages);
     bytes_dispose(&t.input);
@@ -534,9 +550,28 @@ fn link_visit(t: Trace*, b: Binding*, id: u32): void {
     b.latest = id;
 }
 
-fn append(s: Serial*, v: Visit, b: Binding*): u32 {
+fn read_visit(t: Trace*, id: u32): Visit {
+    var v = &t.visits.data[id-1];
+    if v.header == ExtendedVisit {
+        var tail = &t.tails.data[v.second];
+        return {v.value,tail.site,{v.first,tail.second,tail.third},tail.control,v.next};
+    }
+    var distance = v.header>>24;
+    return {v.value,v.header&VisitSiteMask,{v.first,v.second,0},distance == 0 ? 0 : id-distance,v.next};
+}
+
+fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
     var t = &s.draft;
-    if t.visits.length >= s.limit || !vector_push(&t.visits,v) { fail(s,"Trace limit"); return 0; }
+    var second = v.inputs[1];
+    if header == ExtendedVisit {
+        second = convert(u32,t.tails.length);
+        if !vector_push(&t.tails,init(VisitTail){v.site,v.control,v.inputs[1],v.inputs[2]}) {
+            fail(s,"Cannot store visit operands"); return 0;
+        }
+    }
+    if !vector_push(&t.visits,init(SavedVisit){v.value,header,v.inputs[0],second,0}) {
+        fail(s,"Cannot store visits"); return 0;
+    }
     var id = convert(u32,t.visits.length);
     if v.site != 0 {
         if b == null { fail(s,"Missing binding"); return 0; }
@@ -551,17 +586,30 @@ fn append(s: Serial*, v: Visit, b: Binding*): u32 {
     return id;
 }
 
-// Loop iterations normally have a binding and room in the current buffer.
-// Keep first visits, growth and limit diagnostics on the general path.
-fn append_bound(s: Serial*, v: Visit, b: Binding*): void {
+// Most visits have at most two inputs and a recent control predecessor.
+// A select can change arms in place during preview publication. Give it
+// both input slots up front so accepting a revision cannot allocate.
+fn record_visit(s: Serial*, v: Visit*, b: Binding*, select: bool): u32 {
     var t = &s.draft;
     var n = t.visits.length;
-    if b.latest == 0 || n >= t.visits.capacity || n >= s.limit {
-        append(s,v,b); return;
+    if n >= s.limit { fail(s,"Trace limit"); return 0; }
+    var id = convert(u32,n+1);
+    var distance = v.control == 0 ? 0 : id-v.control;
+    if select || v.inputs[2] != 0 || v.site > VisitSiteMask || distance >= 255 {
+        return append_saved(s,ExtendedVisit,v,b);
     }
-    t.visits.data[n] = v;
+    var header = v.site | (distance<<24);
+    if b == null || b.latest == 0 || n >= t.visits.capacity {
+        return append_saved(s,header,v,b);
+    }
+    t.visits.data[n] = {v.value,header,v.inputs[0],v.inputs[1],0};
     t.visits.length = n+1;
-    link_visit(t,b,convert(u32,n+1));
+    link_visit(t,b,id);
+    return id;
+}
+
+fn append(s: Serial*, v: Visit, b: Binding*): u32 {
+    return record_visit(s,&v,b,false);
 }
 
 fn literal_id(s: Serial*, site: usize): u32 {
@@ -695,11 +743,12 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.value = observed;
         t.stats.executed++;
         t.stats.occurrences++;
-        append_bound(s,v,b);
+        record_visit(s,&v,b,false);
         s.lane.pc = pc+1;
         return observed;
     }
-    if b.first != 0 { old = &s.old.visits.data[b.first-1]; b.first = old.next; }
+    var previous: Visit;
+    if b.first != 0 { previous = read_visit(&s.old,b.first); old = &previous; b.first = old.next; }
     var reuse = old != null;
     var cold = s.accepted == 0;
     var next = pc+1;
@@ -786,7 +835,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     if cold && s.eligible && kind == NativeOpcode.Select {
         if alternate == 0 || !vector_push(&s.plan.other,alternate) { s.eligible = false; }
     }
-    append_bound(s,v,b);
+    record_visit(s,&v,b,kind == NativeOpcode.Select);
     s.lane.pc = next;
     return v.value;
 }
@@ -918,13 +967,21 @@ fn release_work(s: Serial*): void {
     vector_dispose(&s.scratch);
 }
 
+// Adjacent intervals often have similar counts. Each reservation is a hint.
+// Append can still grow the buffer when there are more dependencies.
+fn reserve_dependencies(t: Trace*, old: Trace*): void {
+    vector_reserve(&t.uses,old.uses.length+old.uses.length/32);
+    vector_reserve(&t.tails,old.tails.length+old.tails.length/32);
+}
+
 // A long frame can leave the next recording with an oversized reservation.
-// Once all lanes have returned, only indices refer to these visits. Avoid
+// Once all lanes have returned, only indices refer to these records. Avoid
 // moving small buffers or trimming the normal 1/32 growth allowance.
-fn trim_visits(rows: vector(Visit)*): void {
+fn trim_history(T: type, rows: vector(T)*): void {
     var spare = rows.capacity-rows.length;
-    if rows.length == 0 || spare < 65536/sizeof(Visit) || spare <= rows.length/8 { return; }
-    var data = realloc(Visit,rows.data,rows.length);
+    if rows.length == 0 { vector_dispose(rows); return; }
+    if spare < 65536/sizeof(T) || spare <= rows.length/8 { return; }
+    var data = realloc(T,rows.data,rows.length);
     if data == null { return; }
     rows.data = data;
     rows.capacity = rows.length;
@@ -934,7 +991,9 @@ fn finish(s: Serial*): bool {
     if s.problem != null { return false; }
     for (var lane = &s.coordinator; lane != null; lane = lane.next) { if !lane.returned { return false; } }
     var t = &s.draft;
-    trim_visits(&t.visits);
+    trim_history(&t.visits);
+    trim_history(&t.uses);
+    trim_history(&t.tails);
     t.stats.writes = t.effects.length;
     t.stats.inspected = t.stats.occurrences;
     t.stats.validated = t.stats.occurrences-t.stats.executed;
@@ -1000,6 +1059,7 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
             var extra = previous/32;
             if extra > s.limit-previous { extra = 0; }
             vector_reserve(&s.draft.visits,previous+extra);
+            reserve_dependencies(&s.draft,&prior.old);
         }
     }
     s.coupled = prior == null ? 0 : prior.accepted;
@@ -1039,7 +1099,7 @@ export fn tw_native_write(s: Serial*, i: usize, r: Write*): bool {
     if s == null || r == null || i >= s.old.effects.length { return false; }
     var t = &s.old;
     var x = &t.effects.data[i];
-    var site = t.visits.data[x.row-1].site;
+    var site = read_visit(t,convert(u32,x.row)).site;
     *r = {x.row,x.stream,x.offset,t.output.data+x.start,x.size,native_stream_source(tower_native_sources_v1(),site,x.stream)};
     return true;
 }
@@ -1126,6 +1186,7 @@ export fn tw_native_heap_image(s: Serial*, base: u32, revision: u32, input: u8*,
     if extra > s.limit-previous { extra = 0; }
     if !vector_reserve(&t.visits,previous+extra) &&
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
+    reserve_dependencies(t,&s.old);
     if !seed(s,delta,n) { return false; }
     if !validate_order(s) || !projected(s) || !finish(s) { return false; }
     s.pending = revision;
@@ -1424,7 +1485,7 @@ fn validate_order(s: Serial*): bool {
         var range = &t.runs.data[i-1];
         while end > range.first {
             var id = t.first.data[--end];
-            var b = site_binding(range.lane,t.visits.data[id-1].site);
+            var b = site_binding(range.lane,read_visit(t,id).site);
             if b == null { return false; }
             b.first = id;
         }
@@ -1459,7 +1520,8 @@ fn validate_order(s: Serial*): bool {
 }
 
 fn history_storage(s: Serial*, t: Trace*): usize {
-    var total = sizeof(Serial)+t.visits.capacity*sizeof(Visit)+t.uses.capacity*sizeof(ByteUse)
+    var total = sizeof(Serial)+t.visits.capacity*sizeof(SavedVisit)
+        + t.tails.capacity*sizeof(VisitTail)+t.uses.capacity*sizeof(ByteUse)
         + t.pages.lines.capacity*sizeof(Line)+t.pages.slots.capacity*sizeof(u32)+t.pages.sources.capacity*sizeof(LineWriters)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
         + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)+s.order.capacity*sizeof(Boundary)
@@ -1531,7 +1593,7 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
     var seen = false;
     var selection: usize = 0;
     for (var j: usize = 1; j <= t.visits.length; ++j) {
-        var v = &t.visits.data[j-1];
+        var v = read_visit(t,convert(u32,j));
         taint[j] = 0;
         while at < t.uses.length && t.uses.data[at].reader < j {
             if t.uses.data[at].writer != 0 { return false; }
@@ -1821,8 +1883,9 @@ fn publish_plan(s:Serial*):void {
             if q != 0 { item.values[i] = p.items.data[q-1].next; }
         }
         if item.tag == convert(u32,NativeOpcode.Select)+1 {
-            v.inputs[1] = item.values[0] != 0 ? item.sources[1] : 0;
-            v.inputs[2] = item.values[0] != 0 ? 0 : item.sources[2];
+            var tail = &old.tails.data[v.second];
+            tail.second = item.values[0] != 0 ? item.sources[1] : 0;
+            tail.third = item.values[0] != 0 ? 0 : item.sources[2];
         }
         item.value = item.next;
         v.value = item.next;
