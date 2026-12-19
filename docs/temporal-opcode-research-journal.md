@@ -240525,3 +240525,205 @@ the 22 project cases passed in 50.5 seconds on two file workers and
 42.8 seconds on five workers. This single comparison measures wall
 time. Reported user CPU time grew from 27.46 to 46.72 seconds. The
 full inventory still lists the same 228 cases in 44 files.
+
+## 2026-12-19 — Replay scalar call entry before expanding the body
+
+### Check and scope
+
+The safety goal is still at check 2. An invocation has to evaluate
+its operands in the caller first, even at the stack limit. The next
+depth check belongs to meaning_call in foundation_meaning.tower.
+The old flow projection expands function bodies inline. A failed
+translation cannot stand for a stack trap.
+
+The checked step for a direct call with one scalar argument now uses
+the actual operand instruction and the remaining translation budget.
+prepareCall checks the target index, unique declaration, scalar result
+and argument, frame ownership, relative slot, parameter type and
+checked operand in the caller. If there is room, it must also produce
+the new activation and the exact relocated slot. The check rejects
+a callback argument, an absent slot or a bad signature even where
+frameRoom is false. CallStart.invalid is never a checked failure.
+An activation includes the complete stack of function indices. Those
+indices may repeat.
+
+For a successful preparation, a checked frame history from the root
+and typed memory, checkedStart_safe proves these alternatives.
+
+* The argument has a representable value. Its reads precede the
+  guard. If depth or padded size exceeds the limit, the state has
+  those reads, the previous output and exactly the previous memory.
+* Otherwise the callee owns a fresh parameter. Its bytes decode to
+  the argument value. Earlier slots are unchanged. Its live list
+  extends the caller's by one slot and satisfies FrameChain. Starting
+  that slot from the translated expression and from its evaluated
+  value produces the same memory.
+* If a body satisfying Preserves completes, enterScope retires the
+  parameter and restores the caller's live list and FrameChain.
+  The body can have changed existing data. Cleanup retains its final
+  bytes, clears the initialization marks for the parameter and passes
+  the same signal and post-cleanup state to the actual continuation.
+
+SiteExpansion ties the slot to bindParameters for a successful body
+translation at this activation. For an inactive callee it also derives
+the full translate result at one more unit of syntax fuel. Its
+argumentReads agrees with the checked step. Covered in CertifiedImage
+for each reconstructed target, conditional on prepareCall. This does
+not prove all reachable call sites pass a separate preparation. The
+ordinary proof exporter still refuses re-entry. No compiler policy or
+backend changes.
+
+### Experiments
+
+The three direct sums use the earlier Recur program with inputs 9,
+126 and 127. In an isolated instrumentation build of tower-proof-check
+the final checked image and binding walk were printed at each width
+and the process then explicitly failed, without generating a proof.
+Reverted this instrumentation before exporting proofs. The root
+initializes slot 8 by calling function 3. Its only parameter is 0.
+The function has a 32-byte frame and the nested call reads slot 5.
+In a separate Lean test scope, walkMatches and replaySlots accept
+both walks for 9. checkedStart begins the root call with value 9.
+Constructed snapshots of the recursive call exercise entering with
+value 8, preserving the suspended 9 and earlier output, recording a
+single read and trapping at the size or depth limit. Invalid target,
+argument, return type, read and arity fail at the limit. These
+snapshots do not claim reachability from the example. The three sums
+continue to fail whole-program export.
+
+Under /tmp/stronghold-arguments/calls, EntryProof has 116779 lines,
+1213 declarations and no axioms. Tower rejected all ten altered
+declarations at one and four workers. Fourteen integrated examples
+also exercise a unary identity, checked admission at depth 126,
+read before failure at depth 127, exhaustion of byte capacity,
+ambiguity, rejected callbacks, a missing operand, incorrect signatures
+and the difference between running out of translation fuel and
+exhausting the stack. Use Nat.eq_of_beq_eq_true explicitly. The
+generic equality instance pulled in propext, Classical.choice and
+Quot.sound.
+
+The isolated exporter built from entry.patch accepted
+--mutations scaffolding --replay-entry
+scaffolding/examples/stronghold_callback.tower. Lean 4.37.0 reported
+no axioms for program_slots. With LEAN_PATH=. leanexport Edited --
+program_slots the export has 401506 lines, 21039864 bytes and
+2267 declarations. Both TOWER_LEAN_JOBS=1 and 4 passed and both
+rejected substituting the type for the proof in each of 11
+declarations at the altered line, including siteExpansion, the two
+admission lemmas and the final program theorem. See Edited.sha256,
+entry.sha256, export-claims.log and exports-tampered.log.
+
+### Qualification of the preceding frame proof
+
+Tree 403e4037f93d7c4968c697da679d577e888374f4, base
+a43c863cdc8aa4549b1b43e6c2994890c9a382ba. The tracked git commit
+hook ran bash internal.sh on a clean checkout with 14 build jobs,
+LLVM 19, WASI SDK 34, Node 22.23.5 and six browser workers.
+The initial checkout took 11.97 s. The 900 s limit stopped the Wasm
+opcode tests after 239 browser passes. No receipt or commit. See
+/tmp/frames-qualify.log and /tmp/frames-checkpoints.log.
+Playwright took 738 s, Windows and Apple packaging 571 s, Node
+495 s, core 473 s, x86 459 s and bootstrap 426 s. The two slowest
+browser cases covered distinct behaviors, a refused import with
+coalesced stdin and drained graphics work across project changes.
+Kept both. The opcode target and package scripts hash all scaffolding
+inputs, including the altered proof emitter. The first run completed
+the inputs for x86 and packages. Reran the full recipe after fetching
+the same base, using the existing content verification to share setup.
+No test, target or failure mode was dropped.
+
+The second hook rebuilt the checkout in 11.77 s. It passed in
+837645 ms including packaging and archive verification. Core 313 s,
+x86 37 s, Wasm 295 s, packages 8 s, bootstrap 433 s, Node 488 s
+(555 passed and two skipped), Playwright 728 s (239 passed including
+16 Stronghold checks and one skip). See /tmp/frames-warm.log.
+The two packaged editable examples matched the source files.
+Checked the receipt, base, committed tree and site.tar.gz SHA-256
+db9d606a43c00791dfb7ffda0934add7261d266ea83011dddc06649d447340ac.
+Pre-push verified that exact result. Pushed 901c62f7b45b468583dfe7cc1649184124885146
+normally to main at 13:57:59 UTC.
+
+### Replay cleanup across all suspended frames
+
+The first complete proof run with call entry passed all 27 tests
+in 629.77 s. The callback took 52.01 s. Its generated Lean source
+matched Edited.lean exactly. See calls/target.build, target.log
+and target.time. Used ninja -C ~/.cache/tower/stronghold-step8/clean
+tower-proof-check tower-check-lean and ctest --test-dir there with
+-j 3 -R '^tower-proof-' --output-on-failure and the same pinned Arena.
+Mathlib is unset.
+
+Added a separate terminal operation, abortCall. Its only successful
+input is the stack guard failure of checkedStart. It records the reads
+before calling unwind on the current live list. The resulting state
+has the old output and appends the innermost retirements first.
+This is the proof model's logical cleanup. The interpreter restores
+its stack, frame, depth and slot count using defer in meaning_call.
+It clears initialization bits when reusing a frame. There is no
+claim that the interpreter clears physical bytes on a return.
+
+* unwindReplay takes any live prefix and proves both unwind and
+  replay of the complete slot identities lead to the same memory.
+  This includes arbitrary repetitions of a declaration id in
+  separate activations. Every retired byte becomes uninitialized.
+  No previously uninitialized byte becomes initialized. The caller's
+  suffix remains typed. Bytes and the remaining input stream agree.
+* prependReads checks operand reads in the typed caller including
+  dereferences and left-to-right binary operands. releaseOrder and
+  operandOrder prove the chronological order of the new history.
+  stackCleanup applies the entry theorem and proves replay from the
+  guard's caller to the final state with an empty live list.
+  appendReplay extends any prior replay reaching this caller.
+  The certificates for both targets now include StackCleanup.
+* An independent kernel experiment in calls/Full.ndjson checked
+  1249 declarations in 131612 lines with one and four workers.
+  The fullCleanup theorem has no axioms. At both worker counts, the
+  kernel rejected the substituted proof of each of nine declarations
+  at its own line. See cleanup-claims.log and cleanup-tampered.log.
+  In the two-slot example the inner value is 73 and the outer is 41.
+  Both widths and both limits retain the previous output of 17.
+  Swap the retirements, omit the last one or read 41 from the inner
+  slot and memory replay fails. An ordinary call with room cannot
+  report the terminal failure. The snapshots exercise the operation.
+  Reachability is a separate proof obligation.
+
+### Combined audit
+
+Rebuilt tower-proof-check and tower-check-lean with Ninja in
+~/.cache/tower/stronghold-step8/clean and ran ctest there with
+-j3 -R '^tower-proof-' --output-on-failure. The final run passed
+27 of 27 in 634.62 seconds. The pinned Arena took 160.24 seconds
+and the Stronghold callback took 52.85 seconds. The optional
+Mathlib export was unset. See complete.{build,log,time} under
+/tmp/stronghold-arguments/calls.
+
+The combined callback export matched the CTest export byte for byte.
+Lean 4.37.0 reported no axioms for the audited claims. Tower checked
+2,289 declarations in 411,233 lines at one and four workers. The
+SHA-256 of Combined.ndjson was
+6f1d06e74f7d32dcd5bc012e573c583f84810d7f28bfacef18e9c267f1c15dbc.
+Replacing the proof with its type in each of 18 records failed at
+the changed declaration for each worker count. See final-claims.log
+and final-tampered.log.
+
+### Jenkins for the frame proof
+
+Tower #793 on 901c62f7b45b468583dfe7cc1649184124885146 succeeded
+in 1,091,563 ms. Pipeline queue wait was 1 ms and executor wait
+was at most 19 seconds. Driver 82.75 s, core 341 s, Node 639 s
+(555 passed and two skipped), x86 584 s, Wasm 182 s, bootstrap
+562 s, Windows and Apple packages 762 s, browser 893 s (239
+passed including 16 Stronghold and one skipped). Stages overlap.
+Jenkins listed site.tar.gz and site.sha256. Both artifact routes
+returned HTTP 404 through the gateway. All ten public receipt
+probes through 14:19 UTC still named d9eec2ad2. Publication is
+unverified. Retained /tmp/frames793.* for comparison.
+
+### Next check
+
+Prove that successful entry extends the replay of the caller's
+history through the argument reads and parameter write. Use this
+to derive a history through repeated activations of a reusable
+body, including the return path. A one-step example does not prove
+reachability from a program root. Neither these proofs nor the
+backend tests establish safety for all profile builds.

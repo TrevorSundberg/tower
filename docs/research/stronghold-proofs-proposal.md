@@ -2365,10 +2365,21 @@ parameter preserves their bytes. Retirement restores their live
 list on both return and checked failure. Two activations of one
 definition can share a declaration identifier.
 
+The [call entry proof](../temporal-opcode-research-journal.md#2026-12-19--replay-scalar-call-entry-before-expanding-the-body)
+checks the operand in the caller for a direct unary scalar call.
+It proves that a prepared invocation from a typed frame history
+either reaches the stack limit before a write or starts a fresh
+frame with the argument value intact. It also identifies the slot,
+body and continuation used by the existing expansion when available.
+At the stack limit, `StackCleanup` proves the exact sequence of
+argument reads and retirements is legal and extends a replayed prefix
+to a typed memory with no live slots. This models the cleanup of a
+terminal failure separately from the pre-cleanup state.
+
 The build still accepts more programs than the proof covers. The
 recursive sum in the journal prints 45 on both targets. The next
-check is to justify a call to an active definition without expanding
-it indefinitely, including the checked failure at the depth limit.
+check is to execute a reusable body, connect each nested invocation
+to the next, and derive the full history on return or stack failure.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs

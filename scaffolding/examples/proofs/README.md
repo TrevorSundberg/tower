@@ -685,7 +685,30 @@ or reporting a checked error retires the parameter and restores the
 caller's live variables. The old bytes may remain in memory. The
 parameter loses both its live slot and its initialization marks.
 The rule allows repeated declaration identifiers in separate frames.
-The proof exporter still declines recursive calls.
+
+Consider `sum(n - 1)` when `n` is 9. The caller reads its own 9
+and computes 8. A direct call with one scalar argument can now be
+checked up to the first instruction in the body. `checkedStart_safe`
+proves that the new parameter contains 8 and the caller still has 9.
+If the stack is full, the caller has already read the argument.
+Its memory and output have not changed. A bad signature or missing
+operand fails the check even at the limit.
+
+This step requires a checked call site, typed memory and a valid
+frame history. When the body can be expanded, `SiteExpansion`
+connects its binding and argument reads to the reconstructed program.
+
+What happens when the stack is full? The entry step reports the
+limit. The next operation, `abortCall`, retires all live slots,
+starting with the innermost. `StackCleanup` proves that this leaves
+typed memory with no live slots. It preserves any output already
+printed. If the earlier history replays, adding the argument reads
+and the retirements gives a history that replays to that final memory.
+For example, two calls can both name parameter 0. Trying to retire
+the outer one first fails because its address differs.
+
+The step can enter the same function again. The proof exporter still
+declines whole programs that require recursive expansion.
 
 ### Save and call a function
 
