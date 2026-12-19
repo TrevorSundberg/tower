@@ -92,6 +92,47 @@ fn check_enable_scene(scene: u8, trace: ReferenceTrace*, input: bool): void {
     if !entity_store_dispose(store) { trap("retained hierarchy enable owner", 1); }
     crude_entity_store_dispose(&entities);
 }
+
+// A pinned prefix can contain different archetypes. A column can be shared
+// across neighboring owners in a table, but each read needs its current row.
+fn check_view_columns(): void {
+    var store = entity_store_create();
+    var extra = register_component(u8, store);
+    var first = register_component(i32, store);
+    var second = register_component(i32, store);
+    var nodes: Entity*[17];
+    var payload: i32*[countof(nodes)];
+    for (var i: usize = 0; i < countof(nodes); ++i) {
+        var node = entity_create(store);
+        nodes[i] = node;
+        if i >= 2 { add_sim_component(node, extra, convert(u8, i)); }
+        payload[i] = add_sim_component(node, first, convert(i32, i));
+        add_sim_component(node, second, -1 - convert(i32, i));
+    }
+    var late = register_component(i32, store);
+    var last = nodes[countof(nodes)-1];
+    var tail = add_sim_component(last, late, 91);
+    var pin = entity_view_open(first.entity);
+    if pin == null || late.entity.id < countof(last.table.early) { trap("expected a pinned late component", 1); }
+    var column: typed.ViewColumn = default;
+    for (var i: usize = 0; i < countof(nodes); ++i) {
+        if typed.view_component(&column, nodes[i], first) != payload[i] || column.table != nodes[i].table {
+            trap("component lookup followed a previous table or row", 1);
+        }
+    }
+    if *typed.view_component(&column, last, second) != -17 || typed.view_component(&column, last, late) != tail ||
+        typed.view_component(&column, nodes[0], first) != payload[0] {
+        trap("component lookup followed a previous kind", 1);
+    }
+    entity_view_close(pin);
+    foreach (var node in &nodes) { entity_release(node); }
+    entity_release(late.entity);
+    entity_release(second.entity);
+    entity_release(first.entity);
+    entity_release(extra.entity);
+    if !entity_store_dispose(store) { trap("view lookup retained a store", 1); }
+}
+check_view_columns();
 var trace = reference_trace("INTGINE_ENTITY_ENABLE_TRACE");
 var input = getenv("INTGINE_ENTITY_ENABLE_INPUT") != null;
 for (var scene: u8 = 0; scene < 32; ++scene) { check_enable_scene(scene, &trace, input); }

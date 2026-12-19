@@ -1,4 +1,5 @@
 import tower;
+import ....library.intgine.components as lookup;
 import ....library.intgine.diagnostics;
 import colliders;
 import point_queries;
@@ -75,13 +76,13 @@ fn valid_sweep_order(g: SweepGroup*): bool {
 // A bound transform store can use that node directly if its slot still
 // refers to this exact generation. Separate stores keep their own lookup.
 fn sweep_world_pose(transforms: CrudeTransformStore*, entities: CrudeEntityStore*, node: Entity*,
-    identity: ComponentKind(CrudeEntityHandle), key: CrudeEntityHandle*, id: CrudeEntityHandle): CrudeTransform {
+    identity: ComponentKind(CrudeEntityHandle), key: CrudeEntityHandle*, id: CrudeEntityHandle, column: lookup.ViewColumn*): CrudeTransform {
     var nodes = transforms.rows.nodes;
     if nodes == null || nodes.identity.entity != identity.entity || id.index >= nodes.slots.length ||
         nodes.slots.data[id.index] != node || key.index != id.index || key.generation != id.generation {
         return crude_transform_store_world(transforms, entities, id);
     }
-    var local = sim_component(node, transforms.rows.kind).value;
+    var local = lookup.view_component(column, node, transforms.rows.kind).value;
     var parent = crude_entity_store_parent(entities, id);
     if parent.index == 0 && parent.generation == 0 { return local; }
     return apply_parent_transforms(transforms, entities, parent, local);
@@ -107,13 +108,15 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
     group.response.length = 0;
     var response = collect_response && T != StaticCircleShape;
     if !reserve_sweep_rows(T, group, tag, n, collect_response) { return false; }
+    var ids: lookup.ViewColumn = default;
+    var poses: lookup.ViewColumn = default;
     for (var i: usize = 0; i < n; ++i) {
         var cell = entity_query_at(kind.row.entity, i);
         var node = entity_component_owner(cell);
         if node.stage != null { return false; }
         var row = bits(SwitchableValue(T)*, entity_component_data(cell));
         if !row.enabled { continue; }
-        var key = sim_component(node, identity);
+        var key = lookup.view_component(&ids, node, identity);
         var id = *key;
         if !crude_entity_store_is_valid(entities, id) { trap("stale swept collider", 1); }
         if !crude_entity_store_is_enabled(entities, id) { continue; }
@@ -125,7 +128,7 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
             if resolve == null { trap("missing swept circle filter resolver", 1); }
             filter = resolve(context, node, shape.flagged_circle);
         }
-        var pose = sweep_world_pose(transforms, entities, node, identity, key, id);
+        var pose = sweep_world_pose(transforms, entities, node, identity, key, id, &poses);
         var contacts = filter.contacts | filter.separates;
         var body: SweepBody = {center: pose.position, half_size: shape.half_size,
             rotation: fixed_q32_add(pose.rotation, shape.rotation), entity: short_id, layer: filter.layer,
@@ -251,15 +254,17 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
     if !vector_reserve(&world.points, n) { return false; }
     world.points.length = 0;
     var paths = world.groups[0].bounds;
+    var ids: lookup.ViewColumn = default;
+    var poses: lookup.ViewColumn = default;
     for (var i: usize = 0; i < n; ++i) {
         var cell = entity_query_at(kind.row.entity, i);
         var row = bits(SwitchableValue(SweptPointShape)*, entity_component_data(cell));
         var node = entity_component_owner(cell);
-        var key = sim_component(node, identity);
+        var key = lookup.view_component(&ids, node, identity);
         var id = *key;
         if !crude_entity_store_is_valid(entities, id) { trap("stale swept point", 1); }
         if !crude_entity_store_is_enabled(entities, id) { continue; }
-        var end = sweep_world_pose(transforms, entities, node, identity, key, id).position;
+        var end = sweep_world_pose(transforms, entities, node, identity, key, id, &poses).position;
         if row.value.has_previous == 0 { capture_sweep(&row.value, end); }
         include_collision_bounds(&paths, collision_path_bounds(row.value.previous, end));
         world.points.data[world.points.length] = {owner: id, point: &row.value, end: end};

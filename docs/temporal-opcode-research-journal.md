@@ -241937,3 +241937,70 @@ serialization. The build still admits programs outside this proof.
 Next extend coverage to further control flow and exported roots
 and require the proof at admission. Heap and concurrent programs,
 compiler self-hosting and backend correctness remain open.
+
+## 2026-12-19 — Reuse pinned ECS columns in projectile sweeps
+
+The single-lane 195-frame replay retained 27,372,912 visits including
+literals and roots. A private compiler labelled function origins just
+before mandatory inlining. Its unlabelled control had identical instruction
+numbers, LLVM opcodes and operand counts at all 630,459 static positions.
+An observer walked the actual guest's retained visits after prediction.
+It matched the entire output and all 390 recorder metric rows. The earlier
+observer added 16 bytes per session, so it was discarded.
+
+Of the retained visits, 8,473,930 came from `entity_component_get`. Of
+186,175 contiguous lookup groups, 186,075 could be matched unambiguously
+to recorded owner and kind fields. At the same instruction within a tick,
+180,929 repeated a type and table with a **different** owner. Counts
+measure frequency. They cannot establish time spent.
+
+The Intgine adapter now borrows a published component column for the
+current open view. The sweep keeps two local cursors for identity and
+transform. Recheck the table and kind before using the current owner's
+row. Fall back to ordinary lookup for staged kinds, absent columns,
+unpublished owners and kinds outside the table's early index. The
+enabled-prefix order, generation checks, separate transform stores and
+parent traversal stay intact. Discard the cursors before releasing the
+view. The shared ECS and the compiler's entity lookup are unchanged.
+
+### Comparison with `5b45c2f1a`
+
+Used the i7-12700KF and the same Linux x64 command line, inputs, CPU
+placement and timing method as the preceding recording entries. Rebuilt
+the standalone library and both executables with the repository compiler,
+Clang 19 and `INTGINE_EMIT_BITCODE=1`. Re-instrumented the interval entry,
+verified it with LLVM 19, then linked the same recorder and drivers.
+Results below include setup, nine independent 195-frame windows and
+teardown. Each cell is the median of four launches per build, eight
+for scheduled execution including the reverse-order series.
+
+| Mode | Wall s | Process CPU s | Peak KiB | Inner correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Batch, previous | 8.110 | 8.100 | 1,200,742 | 7.692 |
+| Batch, columns | 8.045 | 8.040 | 1,174,580 | 7.668 |
+| Separate, previous | 8.065 | 8.065 | 1,197,510 | 13.794 |
+| Separate, columns | 8.045 | 8.040 | 1,170,834 | 14.026 |
+| Scheduled four, previous | 13.785 | 18.370 | 1,285,698 | 9.411 |
+| Scheduled four, columns | 12.985 | 17.620 | 1,264,918 | 9.178 |
+
+All eight scheduled pairs improved, with additional background activity
+during some launches. Direct results were close and mixed. Separate
+correction time increased slightly. Earlier C# whole-process times of
+1.69 and 1.91 s on `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+still lead. This comparison establishes neither a general speedup nor
+worker overlap. The direct batch recorded 26,192,290 operations instead
+of 27,064,104 and retained 29,103,264 fewer bytes. Both versions
+dispatched 41,495 operations during correction.
+
+The 12 detailed replay combinations matched in full. All 60 recorded
+cases have matching receipts and accepted visits across 92,000 physical
+ticks and 19,190 ECS observations, including 7,190 repairs. One extra
+4 GiB virtual memory cap interrupted a four-worker, 194-frame delay.
+The ordinary settings passed. With the cap and 8 MiB stacks both builds
+stopped after 287 matching visits, then both passed with one allocator
+arena. No allocator or stack policy changed in Tower.
+
+Six replay streams and three directory inputs matched. Twelve focused
+fixtures matched their prior binaries under `--numeric-semantics
+deterministic`. The extended `entity_enable_check` caught four faults
+in table selection, type selection, row addressing and late-kind fallback.
