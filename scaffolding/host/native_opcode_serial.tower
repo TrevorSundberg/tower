@@ -723,6 +723,23 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var old: Visit* = null;
     var b = site_binding(s.lane,pc);
     if b == null { return 0; }
+    // Each phi reads exactly one definition on the incoming edge.
+    // An earlier phi in this block may already have rebound its site.
+    var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi;
+    if s.accepted == 0 && phi {
+        var src = compiled_phi_input(pc,s.lane.pred);
+        if src == 0 { fail(s,"Missing phi input"); return 0; }
+        var from = source_id(s,src,true);
+        if from == 0 { return 0; }
+        v.inputs[0] = from;
+        v.value = t.visits.data[from-1].value;
+        ++t.stats.edges;
+        ++t.stats.executed;
+        ++t.stats.occurrences;
+        record_visit(s,&v,b,false);
+        s.lane.pc = pc+1;
+        return v.value;
+    }
     // The guest already supplied the word. Loads also have to match
     // the recorded bytes and keep each reaching store as a dependency.
     if s.accepted == 0 && d.width <= 64 && (kind == NativeOpcode.Scalar ||
@@ -752,7 +769,6 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var reuse = old != null;
     var cold = s.accepted == 0;
     var next = pc+1;
-    var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi;
     var alternate: u32 = 0;
     var args: u64[3] = default;
     var count: usize = kind == NativeOpcode.Conditional || phi ? 1 : countof(args);

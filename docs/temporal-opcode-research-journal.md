@@ -242463,3 +242463,62 @@ browser passes when main advanced. Retained timings in
 /tmp/parcel-{qualify,warm}-checkpoints.log. Merged the independent
 Intgine journal entry on `6ee9a6fe2` and compared the other 15
 staged changes byte for byte before restarting the complete recipe.
+
+## 2026-12-19 — Record an incoming phi from its single predecessor
+
+Three CPU profiles of the 195-frame prediction and correction workload
+at `6ee9a6fe2` put 25.0–26.7% of samples in the serial recorder's
+instruction handler itself. An observer after worker completion counted
+3,824,831 ordinary phis, 320,842 join phis and 248,670 incoming phis
+among 24,582,990 prediction instructions. The observed build matched
+the unobserved output and all 390 frame measurements.
+
+A phi selects one source on the incoming edge. During initial recording
+resolve that source directly. Use the lane's definition before any
+simultaneous assignments, even when a later definition at the same site
+has an equal result. Keep the common visit writer, trace limit, counters
+and dependency IDs. Corrections continue through the shared comparison
+with previously accepted visits. An earlier trial also split the
+correction path. Four-worker correction medians increased by about
+0.15 ms in both series, so keep the smaller change.
+
+The `local_resize` receipt check takes a real edge from its recorded
+guest. A second definition shadows the selected source. Insert a visit
+before the source, preserve its value, then change it. Check the selected
+ID, control, result, next instruction, reuse and counts, and reject an
+unknown predecessor without advancing. Eight private mutations failed
+these checks. Run the serial and parallel receipts with the native opcode
+suite on Linux x64 and the serial receipt on Wasm. The x64 address and
+thread sanitizer trials covered both receipts, including a second link
+with individually intercepted heap blocks. The normal link used the
+Linux guest allocator, pthread workers and mutexes.
+
+All 60 recorded scenarios under a 4 GiB address-space limit matched
+the previous outputs and receipts. These cover 92,000 physical frames
+and 19,190 accepted observations. All 12 detailed replay combinations
+matched the prior observations and edit streams. Prediction capacity
+remained 859,033,720 bytes and correction dispatched 41,495 operations.
+
+On the same Linux x64 i7-12700KF, alternate four pairs per mode
+against `6ee9a6fe2`. Each process builds nine fresh 195-frame windows.
+Use CPU 8 directly or CPUs 0,2,4,6,8 for the scheduled four-worker run.
+Check load before and during each pair. All 24 processes matched their
+expected outputs. Report the median of four runs and the median of
+samples four through eight inside each run for corrections.
+
+| Mode | Elapsed s | Process CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Batch, previous | 7.410 | 7.400 | 898,300 | 6.983 |
+| Batch, direct phi | 7.155 | 7.145 | 897,918 | 6.360 |
+| Separate, previous | 7.430 | 7.425 | 894,838 | 13.816 |
+| Separate, direct phi | 7.225 | 7.215 | 894,736 | 13.980 |
+| Scheduled four, previous | 12.130 | 16.810 | 979,076 | 9.319 |
+| Scheduled four, direct phi | 11.665 | 16.320 | 982,038 | 9.018 |
+
+Whole processes finished sooner in eight of eight direct pairs
+and three of four scheduled pairs. Separate correction time and
+scheduled peak usage rose slightly on the medians. The preceding
+paired C# runs at `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+took 1.685 s batch and 1.920 s separate including FSI. The Tower
+runs include observation output. Prediction still dominates the
+complete replay, and the overall timing goal remains open.

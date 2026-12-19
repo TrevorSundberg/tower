@@ -42,6 +42,64 @@ fn check_sparse_bindings(): void {
 }
 
 
+// Use a real incoming edge without fixing the compiler's choice of site IDs.
+// An earlier phi in the block has already rebound this producer. Across
+// corrections its incoming visit moves, then the value itself changes.
+fn check_phi_visits(recorded: Serial*): void {
+    var s: Serial = {sites:recorded.sites,steps:recorded.steps,limit:6,..default};
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    var lane = &s.coordinator;
+    lane.owner = &s;
+    s.lane = lane;
+    for (var id: u32 = 1; id <= recorded.old.visits.length; ++id) {
+        var row = read_visit(&recorded.old,id);
+        if row.control == 0 || row.inputs[0] == 0 { continue; }
+        var tag = s.steps[row.site].tag;
+        if tag != convert(u32,NativeOpcode.Phi)+1 && tag != convert(u32,NativeOpcode.JoinPhi)+1 &&
+            tag != convert(u32,NativeOpcode.IncomingPhi)+1 { continue; }
+        var source = read_visit(&recorded.old,row.inputs[0]).site;
+        var pred = read_visit(&recorded.old,row.control).site;
+        if source == 0 || source == row.site { continue; }
+        for (var pass: u32 = 0; pass < 3; ++pass) {
+            require(open_lane(&s,lane) && validate_order(&s),"Missing phi bindings");
+            var b = site_binding(lane,source);
+            if pass != 0 { append(&s,{value:3,..default},null); }
+            var value: u64 = pass == 2 ? 23 : 17;
+            var chosen = append(&s,{site:source,value:value,..default},b);
+            lane.control = append(&s,{site:pred,..default},site_binding(lane,pred));
+            lane.phi = lane.control;
+            append(&s,{site:source,value:91,..default},b);
+            lane.pc = row.site;
+            var kind = bits(NativeOpcode,convert(u64,tag-1));
+            if pass == 0 {
+                lane.pred = s.sites;
+                visit(&s,kind,0);
+                require(s.problem != null && strcmp(s.problem,"Missing phi input") == 0 &&
+                    lane.pc == row.site && s.draft.visits.length == chosen+2,"Accepted a missing phi input");
+                s.problem = null;
+            }
+            lane.pred = pred;
+            var result = visit(&s,kind,0);
+            var t = &s.draft;
+            require(s.problem == null && result == value && lane.pc == row.site+1 &&
+                t.visits.length == chosen+3,"Phi read the later definition");
+            var saved = read_visit(t,chosen+3);
+            require(saved.inputs[0] == chosen && saved.control == lane.control && saved.value == value &&
+                t.stats.edges == 1 && t.stats.occurrences == 1 && t.stats.executed == (pass == 1 ? 0 : 1),
+                "Phi lost an edge or counted reuse incorrectly");
+            release_work(&s);
+            dispose(&s.old);
+            s.old = s.draft;
+            s.draft = default;
+            ++s.accepted;
+        }
+        return;
+    }
+    require(false,"Expected a phi with a nonliteral input");
+}
+
 // Equal results from different loop iterations must still identify the
 // current producers, even across a growth of the visit buffer.
 fn check_scalar_visits(): void {
@@ -437,6 +495,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         if typed { data[3] = 63; fill(&data[13],0,3); data[12] = convert(u8,i%2 == 0 ? 1 : 239); }
         if i == 0 {
             require(tw_native_record_next(null,s,&data[0],n,null,0),tw_native_problem(s) ?? "Cannot record");
+            if resize { check_phi_visits(s); }
         } else {
             var ticket = s.accepted+1;
             if pool && i == 1 {
