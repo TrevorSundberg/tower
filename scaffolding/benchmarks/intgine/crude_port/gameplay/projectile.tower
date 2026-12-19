@@ -46,9 +46,7 @@ fn projectile_update(W: type, sim: Simulation(W)*, transforms: CrudeTransformSto
     if swept.has_previous == 0 {
         capture_sweep_world(swept, transforms, &sim.entities, id);
     }
-    var local = crude_transform_store_get_local(transforms, id);
-    local.position = fixed_vec2_add(local.position, value.step);
-    crude_transform_store_set_local(transforms, id, local);
+    crude_transform_store_translate_local(transforms, id, value.step);
 }
 
 // The two checked conversions publish in source order. The ignore ID is

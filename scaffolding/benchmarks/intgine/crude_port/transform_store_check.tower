@@ -42,6 +42,11 @@ require(preserved.position.x.raw == 10 * FixedQ32Unit && preserved.position.y.ra
     "preserve world parent");
 crude_transform_store_set_enabled(&transforms, child, false);
 require(transforms.count == 2 && transforms.count_including_disabled == 3, "component disable packing");
+crude_transform_store_translate_local(&transforms, child, {x: {raw: 7}, y: {raw: -13}});
+var translated = crude_transform_store_get_local(&transforms, child);
+require(translated.position.x.raw == 10 * FixedQ32Unit + 7 && translated.position.y.raw == -2 * FixedQ32Unit - 13 &&
+    translated.rotation.raw == FixedHalfPiRaw && !crude_transform_store_enabled(&transforms, child),
+    "translation must preserve disabled membership and rotation");
 crude_transform_store_set_enabled(&transforms, child, true);
 require(transforms.count == 3 && transforms.count_including_disabled == 3, "component enable packing");
 crude_transform_store_remove(&transforms, leaf);

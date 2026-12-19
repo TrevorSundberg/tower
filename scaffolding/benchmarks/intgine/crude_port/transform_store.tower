@@ -212,6 +212,14 @@ fn crude_transform_store_set_local(value: CrudeTransformStore*, entity: CrudeEnt
     *row = transform;
 }
 
+// Borrow the current row only for the add. Like get_local and set_local,
+// this also accepts a disabled transform on a live entity.
+fn crude_transform_store_translate_local(value: CrudeTransformStore*, entity: CrudeEntityHandle, step: FixedVec2): void {
+    var row = local_transform_row(value, entity, false);
+    if row == null { trap("entity has no transform", 1); }
+    row.position = fixed_vec2_add(row.position, step);
+}
+
 fn crude_transform_rotate(position: FixedVec2, rotation: FixedQ32): FixedVec2 {
     var cosine = intgine_cos(rotation);
     var sine = intgine_sin(rotation);

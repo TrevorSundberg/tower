@@ -242179,3 +242179,73 @@ and publication of each select arm. The Linux x64 resize fixture also
 passed with LLVM 19 address and leak checks and separately with thread
 sanitization. Next, measure which guest operations still dominate the
 cost of recording a prediction.
+
+## 2026-12-19 — Translate a projectile through its current transform row
+
+A fresh post-recording count on the guest shipped with `0433404dd`
+found 5,592,110 visits inside `entity_component_get` during the 195
+predictions. The labelled and plain compiler inventories agreed on
+all 633,171 instruction numbers, opcodes and operand counts. The
+runtime descriptor table covers the first 633,167 plus literal slot
+zero. The observer matched all output and all 390 metric rows.
+
+Of 121,415 lookup groups, 48,600 followed `local_transform_row`.
+The nearby label is a clue to where to look. In `projectile_update`,
+the getter and setter each resolved the same generation and transform
+with only a fixed-point add between. Translate the position in one
+borrow of that row. Resolve it after expiry checks and optional
+sweep capture. Keep the same missing-transform trap and allow a
+disabled row. This works for typed ECS and standalone sparse storage
+and leaves rotation untouched.
+
+### Evidence
+
+Used Linux x64, the shipped compiler and Clang/LLVM 19. Rebuilt
+`crude_port/project.tower` with `INTGINE_EMIT_BITCODE=1`, then used
+the documented interval instrumentation and the same recorder,
+runtime and callers as the preceding comparison. All six replay
+streams, three directory inputs and twelve detailed replay combinations
+matched the previous output and edits. Under the 4 GiB address-space
+limit and normal 8 MiB stacks, all 60 scenarios matched each receipt
+and each of 19,190 ECS observations over 92,000 physical frames.
+
+The batch retained 859,033,720 bytes after prediction, down from
+902,638,880. It recorded 24,582,990 operations, down from 26,192,290.
+Correction dispatched 41,495 on both. The largest resident set across
+the 60 scenarios varied slightly upwards, from 3,035,696 to 3,046,172
+KiB. These are different measures.
+
+Twelve deterministic fixtures gave the same results. Four deliberate
+faults covered disabled access, axis, rotation and skipped motion.
+The transform, projectile, sweep query and sweep worker fixtures
+passed LLVM 19 address and leak checks and separate thread checks.
+The first private worker link omitted the `work_thread_entry` export.
+After confirming it was absent, relinking the same object with
+`-Wl,--export-dynamic-symbol=work_thread_entry` restored worker
+startup. Also cross-compiled all four with `--target
+aarch64-unknown-linux-gnu --sysroot /usr/aarch64-linux-gnu`.
+They matched x64 under `qemu-aarch64 -L /usr/aarch64-linux-gnu`.
+
+### Timing
+
+Used the preceding i7-12700KF protocol. Alternate order across four
+accepted pairs per mode, nine fresh histories per launch.
+
+| Mode | Wall s | Process CPU s | Peak KiB | Inner correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Batch, previous | 7.835 | 7.830 | 939,866 | 7.494 |
+| Batch, translate | 7.355 | 7.355 | 899,300 | 7.499 |
+| Separate, previous | 7.990 | 7.980 | 936,730 | 14.002 |
+| Separate, translate | 7.510 | 7.500 | 895,850 | 14.117 |
+| Scheduled four, previous | 12.665 | 17.315 | 1,023,896 | 8.753 |
+| Scheduled four, translate | 12.040 | 16.760 | 982,692 | 9.043 |
+
+Every paired whole process finished sooner with lower peak usage.
+The correction medians increased slightly. Individual scheduled
+corrections varied from 7.19 to 9.46 ms across the two versions.
+The preceding same-machine comparison against C#
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` took 1.710 s for batch
+and 1.905 s for separate submissions, including FSI. The Tower caller
+includes observation output. Whole-process time still trails C#.
+Next, check the cost of repeated identity and component lookups in
+sweep preparation, retaining generation and membership checks.
