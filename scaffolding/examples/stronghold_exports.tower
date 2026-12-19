@@ -21,8 +21,24 @@ export fn add_bonus(score: i32): i32 {
 }
 
 export fn announce(value: i32): void {
+    // A negative score ends this call. The caller can keep going.
+    if value < 0 { return; }
     print(value);
 }
 
+fn announce_bonus(value: i32): void {
+    announce(add_bonus(value));
+}
+
+// The caller chooses how to display each score.
+fn show_score(display: function(void, i32), score: i32): void {
+    display(score);
+}
+
+fn show_round(): void {
+    show_score(announce, 0 - 1);
+    show_score(announce_bonus, starting_score());
+}
+
 // The progress audit also checks the exports this line never calls.
-print(add_bonus(starting_score()));
+show_round(); // 42

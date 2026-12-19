@@ -254,6 +254,7 @@ fn lean_flow_rules(): void {
     puts("  | jump (leave : Bool)");
     puts("  | choose (c a b : Flow)");
     puts("  | skip");
+    puts("  | finish");
     puts("  | address (t : Slot)");
     puts("  | indirect (p t : Slot)");
     puts("  | readSlot (s : Slot)");
@@ -265,6 +266,7 @@ fn lean_flow_rules(): void {
     puts("  | seq (a b : Flow)");
     puts("  | branch (a b : Flow)");
     puts("  | call0 (body : Flow)");
+    puts("  | effect (call : Flow)");
     puts("  | emit (value : Flow)");
     puts("  | giveBack (value : Flow)");
     puts("  | loop (body : Flow)");
@@ -277,7 +279,7 @@ fn lean_flow_rules(): void {
     puts("  | .readSlot s => if s.pointers = 0 then some s.scalar else none");
     puts("  | .deref _ t => some t.scalar");
     puts("  | .seq f arg => if readsCode f then scalarKind arg else none");
-    puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("  | .jump _ | .skip | .finish | .address _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .effect _ | .emit _ | .giveBack _ | .loop _ => none");
     puts("def operands (op : ScalarOp) (arg result : Nat) (a b : Flow) :=");
     puts("  signature op arg result && decide (scalarKind a = some arg ∧ scalarKind b = some arg)");
     puts("abbrev CellValues := Slot → Nat");
@@ -291,7 +293,7 @@ fn lean_flow_rules(): void {
     puts("    | some x, some y => some (applyScalar op arg x y)");
     puts("    | none, _ | some _, none => none");
     puts("  | .seq f arg => if readsCode f then evalScalar v arg else none");
-    puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("  | .jump _ | .skip | .finish | .address _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .effect _ | .emit _ | .giveBack _ | .loop _ => none");
     puts("def Computes (f : Flow) (l : List Slot) :=");
     puts("  ∀ v, typedCells l v → ∀ t, (scalarTag t) → scalarKind f = some t →");
     puts("    ∃ x, evalScalar v f = some x ∧ fitsScalar t x = true");
@@ -302,7 +304,7 @@ fn lean_flow_rules(): void {
     puts("def assign (p : Option Slot) (t : Slot) (rhs : Flow) : Flow :=");
     puts("  .assignment (destination p t) rhs t");
     puts("def avoids (s : Slot) : Flow → Bool");
-    puts("  | .literal _ _ | .jump _ | .skip => true");
+    puts("  | .literal _ _ | .jump _ | .skip | .finish => true");
     puts("  | .address t | .readSlot t => apart s.region t.region");
     puts("  | .indirect p t | .deref p t => apart s.region p.region && apart s.region t.region");
     puts("  | .assignment d r t => apart s.region t.region && (avoids s d && avoids s r)");
@@ -310,11 +312,11 @@ fn lean_flow_rules(): void {
     puts("  | .bind t b => apart s.region t.region && avoids s b");
     puts("  | .choose c a b => avoids s c && (avoids s a && avoids s b)");
     puts("  | .binary _ _ _ a b | .seq a b | .branch a b => avoids s a && avoids s b");
-    puts("  | .call0 b | .emit b | .giveBack b | .loop b => avoids s b");
+    puts("  | .call0 b | .effect b | .emit b | .giveBack b | .loop b => avoids s b");
     puts("def checkFlow : Flow → List Slot → Bool");
     puts("  | .literal t x, _ => fitsScalar t x || decide (t = functionTag ∧ x > 1)");
     puts("  | .binary op arg res a b, l => operands op arg res a b && (checkFlow a l && checkFlow b l)");
-    puts("  | .jump _, _ | .skip, _ => true");
+    puts("  | .jump _, _ | .skip, _ | .finish, _ => true");
     puts("  | .address s, l | .readSlot s, l => lookupSlot s l");
     puts("  | .indirect p t, l | .deref p t, l => pointsTo p t && (lookupSlot p l && lookupSlot t l)");
     puts("  | .assignment d r t, l => checkFlow d l && (checkFlow r l && writable t l)");
@@ -323,14 +325,14 @@ fn lean_flow_rules(): void {
     puts("  | .seq a b, l => checkFlow a l && checkFlow b l");
     puts("  | .choose c a b, l => (checkFlow c l && decide (scalarKind c = some 2)) && (checkFlow a l && checkFlow b l)");
     puts("  | .branch a b, l => checkFlow a l && checkFlow b l");
-    puts("  | .call0 body, l | .emit body, l | .giveBack body, l | .loop body, l => checkFlow body l");
+    puts("  | .call0 body, l | .effect body, l | .emit body, l | .giveBack body, l | .loop body, l => checkFlow body l");
     puts("def TypeSafe : Flow → Prop");
-    puts("  | .literal _ _ | .jump _ | .skip | .address _ | .readSlot _ => True");
+    puts("  | .literal _ _ | .jump _ | .skip | .finish | .address _ | .readSlot _ => True");
     puts("  | .indirect p t | .deref p t => p.pointers = 1 ∧ t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width");
     puts("  | .assignment d r t => TypeSafe d ∧ TypeSafe r ∧ t.pointers = 0");
     puts("  | .choose c a b => TypeSafe c ∧ TypeSafe a ∧ TypeSafe b");
     puts("  | .binary _ _ _ r b | .converted _ r b | .declare _ r b | .seq r b | .branch r b => TypeSafe r ∧ TypeSafe b");
-    puts("  | .bind _ b | .call0 b | .emit b | .giveBack b | .loop b => TypeSafe b");
+    puts("  | .bind _ b | .call0 b | .effect b | .emit b | .giveBack b | .loop b => TypeSafe b");
     puts("theorem derefType {p t} (ok : pointsTo p t = true) :");
     puts("    p.pointers = 1 ∧ t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width := by");
     puts("  unfold pointsTo at ok");
@@ -397,11 +399,11 @@ fn lean_flow_rules(): void {
     puts("  | .bind s b, l => ValueSafe b (s :: l)");
     puts("  | .choose c a b, l => ValueSafe c l ∧ ValueSafe a l ∧ ValueSafe b l");
     puts("  | .assignment a b _, l | .seq a b, l | .branch a b, l => ValueSafe a l ∧ ValueSafe b l");
-    puts("  | .call0 b, l | .emit b, l | .giveBack b, l | .loop b, l => ValueSafe b l");
-    puts("  | .address _, _ | .indirect _ _, _ | .jump _, _ | .skip, _ => True");
+    puts("  | .call0 b, l | .effect b, l | .emit b, l | .giveBack b, l | .loop b, l => ValueSafe b l");
+    puts("  | .address _, _ | .indirect _ _, _ | .jump _, _ | .skip, _ | .finish, _ => True");
     puts("theorem valuesSafe {f l} (ok : checkFlow f l = true) : ValueSafe f l := by");
     puts("  induction f generalizing l with");
-    puts("  | jump | skip | address | indirect => trivial");
+    puts("  | jump | skip | finish | address | indirect => trivial");
     puts("  | literal | readSlot | deref => exact scalarProgress ok");
     puts("  | binary op arg res a b x y =>");
     puts("    have h := splitBool (checkFlow a l) (checkFlow b l) (splitBool (operands op arg res a b) _ ok).2");
@@ -415,7 +417,7 @@ fn lean_flow_rules(): void {
     puts("    have rest := splitBool (checkFlow r l) (checkFlow b (s :: l)) h.2");
     puts("    exact ⟨x rest.1, y rest.2⟩");
     puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
-    puts("  | call0 b ih | emit b ih | giveBack b ih | loop b ih => exact ih ok");
+    puts("  | call0 b ih | effect b ih | emit b ih | giveBack b ih | loop b ih => exact ih ok");
     puts("  | choose c a b z x y =>");
     puts("    have pair := splitBool (checkFlow c l && decide (scalarKind c = some 2))");
     puts("      (checkFlow a l && checkFlow b l) ok");
@@ -428,7 +430,7 @@ fn lean_flow_rules(): void {
     puts("  exact (writeAllowed ok).2.1");
     puts("theorem types {f l} (ok : checkFlow f l = true) : TypeSafe f := by");
     puts("  induction f generalizing l with");
-    puts("  | literal | jump | skip | address | readSlot => trivial");
+    puts("  | literal | jump | skip | finish | address | readSlot => trivial");
     puts("  | indirect p t | deref p t => exact derefType (splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok).1");
     puts("  | assignment d r t x y =>");
     puts("    have h := splitBool (checkFlow d l) (checkFlow r l && writable t l) ok");
@@ -440,7 +442,7 @@ fn lean_flow_rules(): void {
     puts("    have rest := splitBool (checkFlow r l) (checkFlow b (s :: l)) h.2");
     puts("    exact ⟨x rest.1, y rest.2⟩");
     puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
-    puts("  | call0 b ih | emit b ih | giveBack b ih | loop b ih => exact ih ok");
+    puts("  | call0 b ih | effect b ih | emit b ih | giveBack b ih | loop b ih => exact ih ok");
     puts("  | binary op arg res a b x y =>");
     puts("    have h := splitBool (checkFlow a l) (checkFlow b l) (splitBool (operands op arg res a b) _ ok).2");
     puts("    exact ⟨x h.1, y h.2⟩");
@@ -453,17 +455,17 @@ fn lean_flow_rules(): void {
     puts("    have h := splitBool (checkFlow a l) (checkFlow b l) ok");
     puts("    exact ⟨x h.1, y h.2⟩");
     puts("def Provenance : Flow → Prop");
-    puts("  | .literal _ _ | .jump _ | .skip | .address _ | .readSlot _ => True");
+    puts("  | .literal _ _ | .jump _ | .skip | .finish | .address _ | .readSlot _ => True");
     puts("  | .indirect p t | .deref p t => p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
     puts("      p.scalar = t.scalar ∧ p.width = t.width");
     puts("  | .assignment d r t => Provenance d ∧ Provenance r ∧ t.target = none ∧ t.pointers = 0");
     puts("  | .converted s r b | .declare s r b => avoids s r = true ∧ Provenance r ∧ Provenance b");
-    puts("  | .bind _ body | .call0 body | .emit body | .giveBack body | .loop body => Provenance body");
+    puts("  | .bind _ body | .call0 body | .effect body | .emit body | .giveBack body | .loop body => Provenance body");
     puts("  | .choose c a b => Provenance c ∧ Provenance a ∧ Provenance b");
     puts("  | .binary _ _ _ a b | .seq a b | .branch a b => Provenance a ∧ Provenance b");
     puts("theorem targets {f l} (ok : checkFlow f l = true) : Provenance f := by");
     puts("  induction f generalizing l with");
-    puts("  | literal | jump | skip | address | readSlot => trivial");
+    puts("  | literal | jump | skip | finish | address | readSlot => trivial");
     puts("  | indirect p t | deref p t =>");
     puts("    have h := splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok");
     puts("    unfold Provenance");
@@ -479,7 +481,7 @@ fn lean_flow_rules(): void {
     puts("    have rest := splitBool (checkFlow r l) (checkFlow b (s :: l)) h.2");
     puts("    exact ⟨guard.1, x rest.1, y rest.2⟩");
     puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
-    puts("  | call0 b ih | emit b ih | giveBack b ih | loop b ih => exact ih ok");
+    puts("  | call0 b ih | effect b ih | emit b ih | giveBack b ih | loop b ih => exact ih ok");
     puts("  | binary op arg res a b x y =>");
     puts("    have h := splitBool (checkFlow a l) (checkFlow b l) (splitBool (operands op arg res a b) _ ok).2");
     puts("    exact ⟨x h.1, y h.2⟩");
@@ -498,6 +500,7 @@ fn lean_flow_rules(): void {
     puts("  | yes : Path c xs → Path a ys → Path (.choose c a b) (xs ++ ys)");
     puts("  | no : Path c xs → Path b ys → Path (.choose c a b) (xs ++ ys)");
     puts("  | skip : Path .skip []");
+    puts("  | finish : Path .finish []");
     puts("  | address : Path (.address t) []");
     puts("  | indirect : Path (.indirect p t) [.use p]");
     puts("  | readSlot : Path (.readSlot s) [.use s]");
@@ -515,6 +518,7 @@ fn lean_flow_rules(): void {
     puts("  | left : Path a xs → Path (.branch a b) xs");
     puts("  | right : Path b ys → Path (.branch a b) ys");
     puts("  | call0 : Path b xs → Path (.call0 b) xs");
+    puts("  | effect : Path r xs → Path (.effect r) xs");
     puts("  | emit : Path r xs → Path (.emit r) xs");
     puts("  | giveBack : Path r xs → Path (.giveBack r) xs");
     puts("  | stop : Path (.loop body) []");
@@ -539,7 +543,7 @@ fn lean_flow_rules(): void {
     puts("    (tail : List Event) : runEvents (es ++ tail) l = runEvents tail l := by");
     puts("  have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
     puts("  induction p generalizing l tail with");
-    puts("  | literal | jump | skip | address | stop => rfl");
+    puts("  | literal | jump | skip | finish | address | stop => rfl");
     puts("  | readSlot =>");
     puts("    change (if lookupSlot _ l then runEvents tail l else none) = _");
     puts("    unfold checkFlow at ok; rw [ite_eq_left ok]");
@@ -599,7 +603,7 @@ fn lean_flow_rules(): void {
     puts("    exact x l (both (checkFlow a l) (checkFlow b l) ok).1 tail");
     puts("  | @right b _ a _ y =>");
     puts("    exact y l (both (checkFlow a l) (checkFlow b l) ok).2 tail");
-    puts("  | call0 _ ih | emit _ ih | giveBack _ ih => exact ih _ ok _");
+    puts("  | call0 _ ih | effect _ ih | emit _ ih | giveBack _ ih => exact ih _ ok _");
     puts("  | step _ _ x y => rw [joinAssoc, x _ ok, y _ ok]");
     puts("theorem commitPath {p t rhs xs ys} (dest : Path (destination p t) xs) (value : Path rhs ys) :");
     puts("    Path (assign p t rhs) (xs ++ (ys ++ [.write t])) :=");
@@ -1170,7 +1174,7 @@ fn lean_flow_rules(): void {
     puts("  | cons e xs ih => exact ⟨a.1, ih a.2⟩");
     puts("theorem isolated {s r es} (ok : avoids s r = true) (p : Path r es) : Separate s es := by");
     puts("  induction p with");
-    puts("  | literal | jump | skip | address | stop => trivial");
+    puts("  | literal | jump | skip | finish | address | stop => trivial");
     puts("  | @indirect p t =>");
     puts("    exact ⟨(splitBool (apart s.region p.region) (apart s.region t.region) ok).1, trivial⟩");
     puts("  | readSlot => exact ⟨ok, trivial⟩");
@@ -1202,7 +1206,7 @@ fn lean_flow_rules(): void {
     puts("    exact combine (z pair.1) (x (splitBool _ _ pair.2).2)");
     puts("  | @exit a _ b _ x | @left a _ b _ x => exact x (splitBool (avoids s a) (avoids s b) ok).1");
     puts("  | @right b _ a _ y => exact y (splitBool (avoids s a) (avoids s b) ok).2");
-    puts("  | call0 _ ih | emit _ ih | giveBack _ ih => exact ih ok");
+    puts("  | call0 _ ih | effect _ ih | emit _ ih | giveBack _ ih => exact ih ok");
     puts("  | step _ _ x y => exact combine (x ok) (y ok)");
     puts("theorem staysClear {s xs ys q mid} (sep : Separate s (xs ++ ys)) (run : executeMemory xs q = some mid)");
     puts("    (i : Nat) (hit : covers s i) (clear : q.bits i = false) :");
@@ -1501,7 +1505,7 @@ fn lean_flow_rules(): void {
     puts("  decide (scalarKind r = some s.scalar ∧ (scalarTag s.scalar))");
     puts("def namesTarget (t : Slot) : Flow → Bool");
     puts("  | .address s | .indirect _ s => lookupSlot t [s]");
-    puts("  | .jump _ | .skip | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => false");
+    puts("  | .jump _ | .skip | .finish | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .effect _ | .emit _ | .giveBack _ | .loop _ => false");
     puts("theorem destinationExact {t d} (ok : namesTarget t d = true) : ∃ p, d = destination p t := by");
     puts("  cases d with");
     puts("  | address s | indirect _ s =>");
@@ -1516,7 +1520,7 @@ fn lean_flow_rules(): void {
     puts("    | n+1 => q.values n}");
     puts("def addressSource : Flow → Option Slot");
     puts("  | .address t => some t");
-    puts("  | .jump _ | .skip | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("  | .jump _ | .skip | .finish | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .effect _ | .emit _ | .giveBack _ | .loop _ => none");
     puts("set_option backward.match.sparseCases false in");
     puts("def savedSource (s : Slot) (r : Flow) :=");
     puts("  match s.target with");
@@ -1661,7 +1665,7 @@ fn lean_flow_rules(): void {
     puts("    exact otherCellUnchanged _ _ (fun i hit overlap => disjoint free i overlap t mem hit)");
     puts("def parameterBody : Flow → Option (Slot × Flow)");
     puts("  | .bind p b => some (p,b)");
-    puts("  | .jump _ | .skip | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .address _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("  | .jump _ | .skip | .finish | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .address _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .effect _ | .emit _ | .giveBack _ | .loop _ => none");
     puts("set_option backward.match.sparseCases false in");
     puts("def pairBody : Flow → Option (Slot × Slot × Flow)");
     puts("  | .bind p (.bind t b) => some (p,t,b)");
@@ -1682,7 +1686,7 @@ fn lean_flow_rules(): void {
     puts("  | .call0 body => .nullary body");
     puts("  | .seq a (.seq x call) => .pair a x call");
     puts("  | .seq arg call => .unary arg call");
-    puts("  | .jump _ | .skip | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .address _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .emit _ | .giveBack _ | .loop _ => .value");
+    puts("  | .jump _ | .skip | .finish | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .address _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .effect _ | .emit _ | .giveBack _ | .loop _ => .value");
     puts("def unwind : List Slot → Memory → Option Memory");
     puts("  | [], q => some q");
     puts("  | t :: ts, q =>");
@@ -1750,16 +1754,16 @@ fn lean_flow_rules(): void {
     puts("    intro t mem");
     puts("    rw [others t mem,bytes]");
     puts("def checkedReturns (s : Slot) : Flow → Bool");
-    puts("  | .emit _ => true");
+    puts("  | .effect _ | .emit _ => true");
     puts("  | .giveBack r => returnSource s r");
     puts("  | .converted _ _ b | .declare _ _ b | .loop b => checkedReturns s b");
     puts("  | .choose _ a b => checkedReturns s a && checkedReturns s b");
     puts("  | .seq a b | .branch a b => checkedReturns s a && checkedReturns s b");
-    puts("  | .call0 _ | .bind _ _ => false");
+    puts("  | .finish | .call0 _ | .bind _ _ => false");
     puts("  | .jump _ | .skip | .literal _ _ | .binary _ _ _ _ _ | .readSlot _ | .address _ | .indirect _ _ | .deref _ _ | .assignment _ _ _ => true");
     puts("def coversFallthrough : Flow → Bool");
-    puts("  | .call0 _ | .emit _ => false");
-    puts("  | .giveBack _ => true");
+    puts("  | .call0 _ | .effect _ | .emit _ => false");
+    puts("  | .finish | .giveBack _ => true");
     puts("  | .converted _ _ b | .declare _ _ b => coversFallthrough b");
     puts("  | .seq a b => coversFallthrough a || coversFallthrough b");
     puts("  | .choose _ a b => coversFallthrough a && coversFallthrough b");
@@ -1767,13 +1771,13 @@ fn lean_flow_rules(): void {
     puts("  | .loop _ => false");
     puts("  | .bind _ _ | .jump _ | .skip | .literal _ _ | .binary _ _ _ _ _ | .readSlot _ | .address _ | .indirect _ _ | .deref _ _ | .assignment _ _ _ => false");
     puts("def ReturnsSafe (s : Slot) (caller : List Slot) : Flow → List Slot → Prop");
-    puts("  | .emit _, _ => True");
+    puts("  | .effect _, _ | .emit _, _ => True");
     puts("  | .giveBack r, frame => ReturnSafe s r frame caller");
     puts("  | .converted t _ b, frame | .declare t _ b, frame => ReturnsSafe s caller b (t :: frame)");
     puts("  | .loop b, frame => ReturnsSafe s caller b frame");
     puts("  | .choose _ a b, frame => ReturnsSafe s caller a frame ∧ ReturnsSafe s caller b frame");
     puts("  | .seq a b, frame | .branch a b, frame => ReturnsSafe s caller a frame ∧ ReturnsSafe s caller b frame");
-    puts("  | .call0 _, _ | .bind _ _, _ => False");
+    puts("  | .finish, _ | .call0 _, _ | .bind _ _, _ => False");
     puts("  | .jump _, _ | .skip, _ | .literal _ _, _ | .binary _ _ _ _ _, _ | .readSlot _, _ | .address _, _ | .indirect _ _, _ | .deref _ _, _ | .assignment _ _ _, _ => True");
     puts("theorem returnsAtSites {s caller b frame} (dest : fresh s caller = true)");
     puts("    (ok : checkFlow b (frame ++ caller) = true) (checked : checkedReturns s b = true) :");
@@ -1796,7 +1800,7 @@ fn lean_flow_rules(): void {
     puts("    have pair := splitBool (checkFlow a (frame ++ caller)) (checkFlow b (frame ++ caller)) ok");
     puts("    have both := splitBool (checkedReturns s a) (checkedReturns s b) checked");
     puts("    exact ⟨x pair.1 both.1, y pair.2 both.2⟩");
-    puts("  | call0 | bind => contradiction");
+    puts("  | finish | call0 | bind => contradiction");
     puts("  | _ => trivial");
     puts("def sourceChecked (s : Slot) (r : Flow) :=");
     puts("  match initializerOf r with");
@@ -1863,8 +1867,8 @@ fn lean_flow_rules(): void {
     puts("  | .declare s r b => sourceChecked s r && (checkedStores r && checkedStores b)");
     puts("  | .choose c a b => checkedStores c && (checkedStores a && checkedStores b)");
     puts("  | .binary _ _ _ a b | .seq a b | .branch a b => checkedStores a && checkedStores b");
-    puts("  | .bind _ b | .call0 b | .emit b | .giveBack b | .loop b => checkedStores b");
-    puts("  | .jump _ | .skip | .literal _ _ | .readSlot _ | .address _ | .indirect _ _ | .deref _ _ => true");
+    puts("  | .bind _ b | .call0 b | .effect b | .emit b | .giveBack b | .loop b => checkedStores b");
+    puts("  | .jump _ | .skip | .finish | .literal _ _ | .readSlot _ | .address _ | .indirect _ _ | .deref _ _ => true");
     puts("def computeWrite (q : Memory) (d r : Flow) (t : Slot) : Option Memory :=");
     puts("  if checkFlow (.assignment d r t) q.live && (namesTarget t d && matchesScalar t r) then");
     puts("    match evalScalar (decode q.bytes) r with");
@@ -1993,12 +1997,12 @@ fn lean_flow_rules(): void {
     puts("  | .jump _, inside => inside");
     puts("  | .loop body, _ => jumpsScoped body true");
     puts("  | .bind _ body, _ => jumpsScoped body false");
-    puts("  | .call0 r, _ | .emit r, _ | .giveBack r, _ => jumpsScoped r false");
+    puts("  | .call0 r, _ | .effect r, _ | .emit r, _ | .giveBack r, _ => jumpsScoped r false");
     puts("  | .choose c a b, inside => jumpsScoped c false && (jumpsScoped a inside && jumpsScoped b inside)");
     puts("  | .converted _ r b, inside | .declare _ r b, inside => jumpsScoped r false && jumpsScoped b inside");
     puts("  | .seq a b, inside | .branch a b, inside => jumpsScoped a inside && jumpsScoped b inside");
     puts("  | .binary _ _ _ a b, _ | .assignment a b _, _ => jumpsScoped a false && jumpsScoped b false");
-    puts("  | .skip, _ | .literal _ _, _ | .readSlot _, _ | .address _, _ | .indirect _ _, _ | .deref _ _, _ => true");
+    puts("  | .skip, _ | .finish, _ | .literal _ _, _ | .readSlot _, _ | .address _, _ | .indirect _ _, _ | .deref _ _, _ => true");
     puts("structure Boundary where");
     puts("  locals : List Slot");
     puts("  outer : List Slot");
@@ -2015,12 +2019,12 @@ fn lean_flow_rules(): void {
     puts("        TypedMemory rest ∧ rest.live = edge.outer ∧ rest.bytes = q.bytes ∧ rest.values = q.values");
     puts("  | .loop body, l, _ => LoopSafe body l (some ⟨[],l⟩)");
     puts("  | .bind p body, l, _ => LoopSafe body (p :: l) none");
-    puts("  | .call0 r, l, _ | .emit r, l, _ | .giveBack r, l, _ => LoopSafe r l none");
+    puts("  | .call0 r, l, _ | .effect r, l, _ | .emit r, l, _ | .giveBack r, l, _ => LoopSafe r l none");
     puts("  | .choose c a b, l, ctx => LoopSafe c l none ∧ LoopSafe a l ctx ∧ LoopSafe b l ctx");
     puts("  | .converted s r b, l, ctx | .declare s r b, l, ctx => LoopSafe r l none ∧ LoopSafe b (s :: l) (enterLocal s ctx)");
     puts("  | .seq a b, l, ctx | .branch a b, l, ctx => LoopSafe a l ctx ∧ LoopSafe b l ctx");
     puts("  | .binary _ _ _ a b, l, _ | .assignment a b _, l, _ => LoopSafe a l none ∧ LoopSafe b l none");
-    puts("  | .skip, _, _ | .literal _ _, _, _ | .readSlot _, _, _ | .address _, _, _ | .indirect _ _, _, _ | .deref _ _, _, _ => True");
+    puts("  | .skip, _, _ | .finish, _, _ | .literal _ _, _, _ | .readSlot _, _, _ | .address _, _, _ | .indirect _ _, _, _ | .deref _ _, _, _ => True");
     puts("theorem loopBoundaries {f l ctx} (stack : BoundaryOK l ctx)");
     puts("    (ok : jumpsScoped f ctx.isSome = true) : LoopSafe f l ctx := by");
     puts("  induction f generalizing l ctx with");
@@ -2030,7 +2034,7 @@ fn lean_flow_rules(): void {
     puts("    | some edge => exact ⟨edge,rfl,fun q => jumpProgress leave l edge.locals edge.outer q stack⟩");
     puts("  | loop b ih => exact ih (l := l) (ctx := some ⟨[],l⟩) rfl ok");
     puts("  | bind p b ih => exact ih (l := p :: l) (ctx := none) trivial ok");
-    puts("  | call0 r ih | emit r ih | giveBack r ih => exact ih (l := l) (ctx := none) trivial ok");
+    puts("  | call0 r ih | effect r ih | emit r ih | giveBack r ih => exact ih (l := l) (ctx := none) trivial ok");
     puts("  | choose c a b z x y =>");
     puts("    have pair := splitBool (jumpsScoped c false) (jumpsScoped a ctx.isSome && jumpsScoped b ctx.isSome) ok");
     puts("    have arms := splitBool _ _ pair.2");
@@ -2056,12 +2060,12 @@ fn lean_flow_rules(): void {
     puts("  | .bind s b, l => StoresSafe b (s :: l)");
     puts("  | .choose c a b, l => ChoiceSafe c a b l ∧ StoresSafe c l ∧ StoresSafe a l ∧ StoresSafe b l");
     puts("  | .binary _ _ _ a b, l | .seq a b, l | .branch a b, l => StoresSafe a l ∧ StoresSafe b l");
-    puts("  | .call0 b, l | .emit b, l | .giveBack b, l | .loop b, l => StoresSafe b l");
-    puts("  | .address _, _ | .indirect _ _, _ | .jump _, _ | .skip, _ | .literal _ _, _ | .readSlot _, _ | .deref _ _, _ => True");
+    puts("  | .call0 b, l | .effect b, l | .emit b, l | .giveBack b, l | .loop b, l => StoresSafe b l");
+    puts("  | .address _, _ | .indirect _ _, _ | .jump _, _ | .skip, _ | .finish, _ | .literal _ _, _ | .readSlot _, _ | .deref _ _, _ => True");
     puts("theorem storeValues {f l} (ok : checkFlow f l = true) (checked : checkedStores f = true) :");
     puts("    StoresSafe f l := by");
     puts("  induction f generalizing l with");
-    puts("  | jump | skip | address | indirect | literal | readSlot | deref => trivial");
+    puts("  | jump | skip | finish | address | indirect | literal | readSlot | deref => trivial");
     puts("  | binary op arg res a b x y =>");
     puts("    have h := splitBool (checkFlow a l) (checkFlow b l) (splitBool (operands op arg res a b) _ ok).2");
     puts("    have pair := splitBool (checkedStores a) (checkedStores b) checked");
@@ -2088,7 +2092,7 @@ fn lean_flow_rules(): void {
     puts("    have pair := splitBool (checkedStores r) (checkedStores b) inputs.2");
     puts("    exact ⟨sourceProgress h.1 rest.1 inputs.1, x rest.1 pair.1, y rest.2 pair.2⟩");
     puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2 checked");
-    puts("  | call0 b ih | emit b ih | giveBack b ih | loop b ih => exact ih ok checked");
+    puts("  | call0 b ih | effect b ih | emit b ih | giveBack b ih | loop b ih => exact ih ok checked");
     puts("  | choose c a b z x y =>");
     puts("    have pair := splitBool (checkFlow c l && decide (scalarKind c = some 2))");
     puts("      (checkFlow a l && checkFlow b l) ok");
@@ -2105,6 +2109,7 @@ fn lean_flow_rules(): void {
     puts("  | jump (leave : Bool)");
     puts("  | rangeError (src dst bits : Nat)");
     puts("  | returned (kind value : Nat)");
+    puts("  | finished");
     // The execution records typed slots. Keep this history in reverse
     // order so each operation takes constant time to append.
     puts("inductive Seen where");
@@ -2217,7 +2222,7 @@ fn lean_flow_rules(): void {
     puts("def onResult (record : BindingEvent) (s : Slot) (body : Action) : Signal → Action");
     puts("  | .rangeError a b x => keep (.rangeError a b x)");
     puts("  | .returned kind x => enterScope record s (fun q => startLocal q s (.literal kind x)) body");
-    puts("  | .normal | .jump _ => rejectRun");
+    puts("  | .normal | .finished | .jump _ => rejectRun");
     puts("-- stepInputs records both arguments against caller memory, left to right.");
     puts("-- Only the first binding uses the original memory. Capture the scalar");
     puts("-- before either write so the second binding never rereads a caller slot.");
@@ -2234,30 +2239,31 @@ fn lean_flow_rules(): void {
     puts("  split at step");
     puts("  · contradiction");
     puts("  · exact scopePreserves (localExtends _ _) (scopePreserves (localExtends _ _) safe) _ _ _ typed step");
-    puts("def declaration (sub : Flow → Action) (s : Slot) (r b : Flow) : Action :=");
+    puts("-- Only a scalar initializer has a destination. Both kinds of call");
+    puts("-- evaluate arguments and leave the callee before resuming the caller.");
+    puts("def onVoid : Signal → Action");
+    puts("  | .normal | .finished => keep .normal");
+    puts("  | .rangeError a b x => keep (.rangeError a b x)");
+    puts("  | .returned _ _ | .jump _ => rejectRun");
+    puts("def application (sub : Flow → Action) (r : Flow) (plain : Action) (receive : Signal → Action) : Action :=");
     puts("  match initializerOf r with");
-    puts("  | .value => enterScope Seen.init s (fun q => startLocal q s r) (sub b)");
-    puts("  | .nullary callee => chain (sub callee) (onResult Seen.init s (sub b))");
+    puts("  | .value => plain");
+    puts("  | .nullary callee => chain (sub callee) receive");
     puts("  | .unary arg call =>");
     puts("    match parameterBody call with");
     puts("    | none => rejectRun");
     puts("    | some (p,callee) =>");
-    puts("      chain (enterScope Seen.param p (fun q => startLocal q p arg) (sub callee)) (onResult Seen.init s (sub b))");
+    puts("      chain (enterScope Seen.param p (fun q => startLocal q p arg) (sub callee)) receive");
     puts("  | .pair a x call =>");
     puts("    match pairBody call with");
     puts("    | none => rejectRun");
-    puts("    | some (p,t,callee) => chain (enterPair a x p t (sub callee)) (onResult Seen.init s (sub b))");
-    puts("theorem declarationSafe {sub} (ih : ∀ f, Preserves (sub f)) (s r b) :");
-    puts("    Preserves (declaration sub s r b) := by");
-    puts("  have receive : ∀ sig, Preserves (onResult Seen.init s (sub b) sig) := by");
-    puts("    intro sig");
-    puts("    cases sig with");
-    puts("    | rangeError => exact keepSafe _");
-    puts("    | returned => exact scopePreserves (localExtends _ _) (ih b)");
-    puts("    | normal | jump => exact rejectSafe");
-    puts("  unfold declaration");
+    puts("    | some (p,t,callee) => chain (enterPair a x p t (sub callee)) receive");
+    puts("theorem applicationSafe {sub plain} {k : Signal → Action} (ih : ∀ f, Preserves (sub f)) (r)");
+    puts("    (fallback : Preserves plain) (receive : ∀ sig, Preserves (k sig)) :");
+    puts("    Preserves (application sub r plain k) := by");
+    puts("  unfold application");
     puts("  split");
-    puts("  · exact scopePreserves (localExtends _ _) (ih b)");
+    puts("  · exact fallback");
     puts("  · exact chainSafe (ih _) receive");
     puts("  · split");
     puts("    · exact rejectSafe");
@@ -2265,6 +2271,17 @@ fn lean_flow_rules(): void {
     puts("  · split");
     puts("    · exact rejectSafe");
     puts("    · exact chainSafe (pairPreserves (ih _) _ _ _ _) receive");
+    puts("def declaration (sub : Flow → Action) (s : Slot) (r b : Flow) : Action :=");
+    puts("  application sub r (enterScope Seen.init s (fun q => startLocal q s r) (sub b)) (onResult Seen.init s (sub b))");
+    puts("theorem declarationSafe {sub} (ih : ∀ f, Preserves (sub f)) (s r b) :");
+    puts("    Preserves (declaration sub s r b) := by");
+    puts("  have receive : ∀ sig, Preserves (onResult Seen.init s (sub b) sig) := by");
+    puts("    intro sig");
+    puts("    cases sig with");
+    puts("    | rangeError => exact keepSafe _");
+    puts("    | returned => exact scopePreserves (localExtends _ _) (ih b)");
+    puts("    | normal | finished | jump => exact rejectSafe");
+    puts("  exact applicationSafe ih r (scopePreserves (localExtends _ _) (ih b)) receive");
     puts("def convertLocal (s : Slot) (r : Flow) (body : Action) (q : State) : Execution :=");
     puts("  match scalarKind r, evalScalar (decode q.mem.bytes) r with");
     puts("  | some src, some x =>");
@@ -2296,11 +2313,13 @@ fn lean_flow_rules(): void {
     puts("  | .jump leave => keep (.jump leave)");
     puts("  | .rangeError a b x => keep (.rangeError a b x)");
     puts("  | .returned k x => keep (.returned k x)");
+    puts("  | .finished => keep .finished");
     puts("def afterIteration (again : Action) : Signal → Action");
     puts("  | .normal | .jump false => again");
     puts("  | .jump true => keep .normal");
     puts("  | .rangeError a b x => keep (.rangeError a b x)");
     puts("  | .returned k x => keep (.returned k x)");
+    puts("  | .finished => keep .finished");
     puts("def route (sub : Flow → Action) (c a b : Flow) (q : State) :=");
     puts("  match selectArm q.mem c a b with");
     puts("  | none => Execution.rejected");
@@ -2311,11 +2330,13 @@ fn lean_flow_rules(): void {
     puts("  | some m => .done (written q m t) .normal");
     puts("def dispatch (sub : Flow → Action) : Flow → Action");
     puts("  | .skip => keep .normal");
+    puts("  | .finish => keep .finished");
     puts("  | .jump leave => keep (.jump leave)");
     puts("  | .emit r => scalarAction r false true");
     puts("  | .giveBack r => scalarAction r true false");
     puts("  | .converted s r b => convertLocal s r (sub b)");
     puts("  | .declare s r b => declaration sub s r b");
+    puts("  | .effect r => application sub r rejectRun onVoid");
     puts("  | .assignment d r t => changeCell d r t");
     puts("  | .seq a b => chain (sub a) (afterStatement (sub b))");
     puts("  | .loop b => chain (sub b) (afterIteration (sub (.loop b)))");
@@ -2332,17 +2353,19 @@ fn lean_flow_rules(): void {
     puts("  | .readSlot s, xs | .indirect s _, xs => .read s (v s) :: xs");
     puts("  | .deref p t, xs => .read t (v t) :: .read p (v p) :: xs");
     puts("  | .binary _ _ _ a b, xs | .seq a b, xs => operandReads v b (operandReads v a xs)");
-    puts("  | .literal _ _, xs | .address _, xs | .skip, xs | .jump _, xs | .choose _ _ _, xs");
+    puts("  | .literal _ _, xs | .address _, xs | .skip, xs | .finish, xs | .jump _, xs | .choose _ _ _, xs");
     puts("  | .assignment _ _ _, xs | .converted _ _ _, xs | .declare _ _ _, xs | .bind _ _, xs");
-    puts("  | .branch _ _, xs | .call0 _, xs | .emit _, xs | .giveBack _, xs | .loop _, xs => xs");
+    puts("  | .branch _ _, xs | .call0 _, xs | .effect _, xs | .emit _, xs | .giveBack _, xs | .loop _, xs => xs");
+    puts("def argumentReads (v : CellValues) (xs : List Seen) (r : Flow) :=");
+    puts("  match initializerOf r with");
+    puts("  | .value => operandReads v r xs");
+    puts("  | .nullary _ => xs");
+    puts("  | .unary arg _ => operandReads v arg xs");
+    puts("  | .pair a x _ => operandReads v x (operandReads v a xs)");
     puts("def stepInputs (v : CellValues) (xs : List Seen) (f : Flow) : List Seen :=");
     puts("  match f with");
-    puts("  | .declare s r _ =>");
-    puts("    match initializerOf r with");
-    puts("    | .value => operandReads v r (.prepare s :: xs)");
-    puts("    | .nullary _ => .prepare s :: xs");
-    puts("    | .unary arg _ => operandReads v arg (.prepare s :: xs)");
-    puts("    | .pair a x _ => operandReads v x (operandReads v a (.prepare s :: xs))");
+    puts("  | .declare s r _ => argumentReads v (.prepare s :: xs) r");
+    puts("  | .effect r => argumentReads v xs r");
     puts("  | .converted s r _ => operandReads v r (.prepare s :: xs)");
     puts("  | .assignment d r _ => operandReads v r (operandReads v d xs)");
     puts("  | .emit r | .giveBack r => operandReads v r xs");
@@ -2351,7 +2374,7 @@ fn lean_flow_rules(): void {
     puts("    | none => xs");
     puts("    | some x => .test x :: operandReads v c xs");
     puts("  | .literal _ _ | .readSlot _ | .binary _ _ _ _ _ | .deref _ _ => operandReads v f xs");
-    puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .bind _ _ | .seq _ _ | .branch _ _ | .call0 _ | .loop _ => xs");
+    puts("  | .jump _ | .skip | .finish | .address _ | .indirect _ _ | .bind _ _ | .seq _ _ | .branch _ _ | .call0 _ | .loop _ => xs");
     puts("def withInputs (f : Flow) (body : Action) (q : State) : Execution :=");
     puts("  body {q with history := stepInputs (decode q.mem.bytes) q.history f}");
     puts("theorem inputsPreserve {body} (f : Flow) (ok : Preserves body) : Preserves (withInputs f body) := by");
@@ -2374,8 +2397,14 @@ fn lean_flow_rules(): void {
     puts("    rw [runFlow]");
     puts("    apply inputsPreserve");
     puts("    cases f with");
-    puts("    | skip | jump => exact keepSafe _");
+    puts("    | skip | finish | jump => exact keepSafe _");
     puts("    | call0 | bind | branch | address | indirect => exact rejectSafe");
+    puts("    | effect r =>");
+    puts("      refine applicationSafe ih r rejectSafe (k := onVoid) ?_");
+    puts("      intro sig");
+    puts("      cases sig with");
+    puts("      | normal | finished | rangeError => exact keepSafe _");
+    puts("      | returned | jump => exact rejectSafe");
     puts("    | giveBack | emit | literal | binary | readSlot | deref => exact scalarActionSafe _ _ _");
     puts("    | converted => exact conversionPreserves (ih _) _ _");
     puts("    | declare => exact declarationSafe ih _ _ _");
@@ -2384,13 +2413,13 @@ fn lean_flow_rules(): void {
     puts("      intro sig");
     puts("      cases sig with");
     puts("      | normal => exact ih b");
-    puts("      | rangeError | returned | jump => exact keepSafe _");
+    puts("      | rangeError | returned | finished | jump => exact keepSafe _");
     puts("    | loop b =>");
     puts("      apply chainSafe (ih b)");
     puts("      intro sig");
     puts("      cases sig with");
     puts("      | normal => exact ih (.loop b)");
-    puts("      | rangeError | returned => exact keepSafe _");
+    puts("      | rangeError | returned | finished => exact keepSafe _");
     puts("      | jump leave =>");
     puts("        cases leave with");
     puts("        | false => exact ih (.loop b)");
@@ -2547,12 +2576,14 @@ fn lean_flow_rules(): void {
     puts("  normal : Bool");
     puts("  jump : Bool");
     puts("  result : Option Nat");
+    puts("  canFinish : Bool");
     puts("def Allowed (e : Exits) : Signal → Prop");
     puts("  | .normal => e.normal = true");
     puts("  | .jump _ => e.jump = true");
     puts("  | .rangeError src dst x => wordTag src ∧ wordTag dst ∧ fitsScalar src x = true ∧");
     puts("      src ≠ dst ∧ 2147483648 ≤ x ∧ wordNumber src x ≠ wordNumber dst x");
     puts("  | .returned k x => e.result = some k ∧ fitsScalar k x = true");
+    puts("  | .finished => e.canFinish = true");
     puts("def Progress (l : List Slot) (e : Exits) (run : Action) :=");
     puts("  ∀ q : State, q.mem.live = l → TypedMemory q.mem →");
     puts("    (∃ snapshot, run q = .exhausted snapshot) ∨ ∃ next sig, run q = .done next sig ∧ Allowed e sig");
@@ -2620,10 +2651,10 @@ fn lean_flow_rules(): void {
     puts("  rfl");
     puts("theorem receiveProgress (record : BindingEvent) {s l e body} (ok : resultReady s l = true)");
     puts("    (safe : Preserves body) (inside : Progress (s :: l) e body) :");
-    puts("    ∀ sig, Allowed ⟨false,false,some s.scalar⟩ sig → Progress l e (onResult record s body sig) := by");
+    puts("    ∀ sig, Allowed ⟨false,false,some s.scalar,false⟩ sig → Progress l e (onResult record s body sig) := by");
     puts("  intro sig allowed");
     puts("  cases sig with");
-    puts("  | normal | jump => contradiction");
+    puts("  | normal | finished | jump => contradiction");
     puts("  | rangeError => exact keepProgress allowed");
     puts("  | returned k x =>");
     puts("    have eq := allowed.1");
@@ -2657,10 +2688,16 @@ fn lean_flow_rules(): void {
     puts("    | some k => decide (scalarTag k) && (if ret then decide (e.result = some k) else e.normal)");
     puts("def writeReady (d r : Flow) (t : Slot) (l : List Slot) :=");
     puts("  checkFlow (.assignment d r t) l && ((namesTarget t d && matchesScalar t r) && scalarLayout t)");
-    puts("def iteration (e : Exits) : Exits := ⟨true,true,e.result⟩");
+    puts("def iteration (e : Exits) : Exits := ⟨true,true,e.result,e.canFinish⟩");
+    puts("def exportExits (k : Option Nat) : Exits :=");
+    puts("  match k with");
+    puts("  | none => ⟨true,false,none,true⟩");
+    puts("  | some kind => ⟨false,false,some kind,false⟩");
     puts("set_option backward.match.sparseCases false in");
+    puts("mutual");
     puts("def executable : Flow → List Slot → Exits → Bool");
     puts("  | .skip, _, e => e.normal");
+    puts("  | .finish, _, e => e.canFinish");
     puts("  | .jump _, _, e => e.jump");
     puts("  | .giveBack r, l, e => scalarReady r l e true");
     puts("  | .emit r, l, e => scalarReady r l e false");
@@ -2670,21 +2707,30 @@ fn lean_flow_rules(): void {
     puts("  | .deref p t, l, e => scalarReady (.deref p t) l e false");
     puts("  | .assignment d r t, l, e => writeReady d r t l && e.normal");
     puts("  | .choose c a b, l, e => checkFlow (.choose c a b) l && (executable a l e && executable b l e)");
-    puts("  | .seq a b, l, e => if coversFallthrough a then executable a l {e with normal := false} else executable a l {e with normal := true} && executable b l e");
+    puts("  | .seq a b, l, e =>");
+    puts("    -- The tail may be unreachable, but its returns still belong to this");
+    puts("    -- function. Drop only the requirement to reach a return on that tail.");
+    puts("    if coversFallthrough a then");
+    puts("      executable a l {e with normal := false} && executable b l {e with normal := true}");
+    puts("    else executable a l {e with normal := true} && executable b l e");
     puts("  | .loop b, l, e => e.normal && executable b l (iteration e)");
     puts("  | .converted s r b, l, e =>");
     puts("    (resultReady s l && (checkFlow r l && wordSource s r)) && executable b (s :: l) e");
     puts("  | .declare s r b, l, e =>");
-    puts("    (match r with");
-    puts("     | .call0 callee => resultReady s l && executable callee l ⟨false,false,some s.scalar⟩");
-    puts("     | .seq arg (.bind p callee) =>");
-    puts("       resultReady s l && (localReady p arg l && executable callee (p :: l) ⟨false,false,some s.scalar⟩)");
-    puts("     | .seq a (.seq x (.bind p (.bind t callee))) =>");
-    puts("       resultReady s l && (pairReady a x p t l && executable callee (t :: p :: l) ⟨false,false,some s.scalar⟩)");
-    puts("     | .seq _ _ => false");
-    puts("     | .skip | .literal _ _ | .binary _ _ _ _ _ | .jump _ | .address _ | .indirect _ _ | .readSlot _ | .deref _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .branch _ _ | .choose _ _ _ | .giveBack _ | .emit _ | .loop _ => localReady s r l) && executable b (s :: l) e");
+    puts("    sourceReady r l (exportExits (some s.scalar)) (localReady s r l) (resultReady s l) && executable b (s :: l) e");
+    puts("  | .effect r, l, e => sourceReady r l (exportExits none) false e.normal");
     puts("  | .call0 _, _, _ | .branch _ _, _, _ | .bind _ _, _, _ | .address _, _, _ | .indirect _ _, _, _ => false");
     puts("termination_by structural f _ _ => f");
+    puts("def sourceReady : Flow → List Slot → Exits → Bool → Bool → Bool");
+    puts("  | .call0 body, l, e, _, call => call && executable body l e");
+    puts("  | .seq arg (.bind p body), l, e, _, call =>");
+    puts("    call && (localReady p arg l && executable body (p :: l) e)");
+    puts("  | .seq a (.seq x (.bind p (.bind t body))), l, e, _, call =>");
+    puts("    call && (pairReady a x p t l && executable body (t :: p :: l) e)");
+    puts("  | .seq .., _, _, _, _ => false");
+    puts("  | _, _, _, plain, _ => plain");
+    puts("termination_by structural r _ _ _ _ => r");
+    puts("end");
     puts("theorem scalarRuns {r l e ret} (showValue : Bool) (ok : scalarReady r l e ret = true) :");
     puts("    Progress l e (scalarAction r ret showValue) := by");
     puts("  intro q live safe");
@@ -2727,17 +2773,17 @@ fn lean_flow_rules(): void {
     puts("    Progress l e (chain (runFlow n a) (afterStatement (runFlow n b))) := by");
     puts("  rw [executable] at ok");
     puts("  split at ok");
-    puts("  · apply chainProgress (executionSafe n a) (ih _ _ _ ok)");
+    puts("  · apply chainProgress (executionSafe n a) (ih _ _ _ (splitBool _ _ ok).1)");
     puts("    intro sig allowed");
     puts("    cases sig with");
     puts("    | normal => contradiction");
-    puts("    | rangeError | returned | jump => exact keepProgress allowed");
+    puts("    | rangeError | returned | finished | jump => exact keepProgress allowed");
     puts("  · have h := splitBool _ _ ok");
     puts("    apply chainProgress (executionSafe n a) (ih _ _ _ h.1)");
     puts("    intro sig allowed");
     puts("    cases sig with");
     puts("    | normal => exact ih _ _ _ h.2");
-    puts("    | rangeError | returned | jump => exact keepProgress allowed");
+    puts("    | rangeError | returned | finished | jump => exact keepProgress allowed");
     puts("theorem loopRuns {n b l e} (ih : RunsAt n) (ok : executable (.loop b) l e = true) :");
     puts("    Progress l e (chain (runFlow n b) (afterIteration (runFlow n (.loop b)))) := by");
     puts("  have h := splitBool e.normal (executable b l (iteration e)) ok");
@@ -2745,7 +2791,7 @@ fn lean_flow_rules(): void {
     puts("  intro sig allowed");
     puts("  cases sig with");
     puts("  | normal => exact ih _ _ _ ok");
-    puts("  | rangeError | returned => exact keepProgress allowed");
+    puts("  | rangeError | returned | finished => exact keepProgress allowed");
     puts("  | jump leave =>");
     puts("    cases leave with");
     puts("    | false => exact ih _ _ _ ok");
@@ -2777,41 +2823,47 @@ fn lean_flow_rules(): void {
     puts("    | outOfRange =>");
     puts("      rw [outcome] at rule");
     puts("      exact .inr ⟨failedCast q k s.scalar x,.rangeError k s.scalar x,rfl,tags.1,tags.2.1,fit,rule⟩");
-    puts("theorem declRuns {n s r b l e} (ih : RunsAt n) (ok : executable (.declare s r b) l e = true) :");
-    puts("    Progress l e (declaration (runFlow n) s r b) := by");
-    puts("  rw [executable.eq_def] at ok");
-    puts("  have h := splitBool _ _ ok");
-    puts("  have inner := ih b _ _ h.2");
-    puts("  have source := h.1");
+    puts("theorem applicationRuns {n r l e exits plain callOK fallback} {k : Signal → Action} (ih : RunsAt n)");
+    puts("    (source : sourceReady r l exits plain callOK = true)");
+    puts("    (localRun : plain = true → Progress l e fallback)");
+    puts("    (receive : callOK = true → ∀ sig, Allowed exits sig → Progress l e (k sig)) :");
+    puts("    Progress l e (application (runFlow n) r fallback k) := by");
     puts("  cases r with");
     puts("  | call0 callee =>");
-    puts("    have parts := splitBool (resultReady s l) (executable callee l ⟨false,false,some s.scalar⟩) source");
+    puts("    have parts := splitBool callOK (executable callee l exits) source");
     puts("    exact chainProgress (executionSafe n callee) (ih _ _ _ parts.2)");
-    puts("      (receiveProgress Seen.init parts.1 (executionSafe n b) inner)");
+    puts("      (receive parts.1)");
     puts("  | seq arg call =>");
     puts("    cases call with");
     puts("    | bind p callee =>");
-    puts("      have gate := splitBool (resultReady s l) (localReady p arg l &&");
-    puts("        executable callee (p :: l) ⟨false,false,some s.scalar⟩) source");
+    puts("      have gate := splitBool callOK (localReady p arg l &&");
+    puts("        executable callee (p :: l) exits) source");
     puts("      have inputs := splitBool _ _ gate.2");
     puts("      exact chainProgress (scopePreserves (localExtends p arg) (executionSafe n callee))");
     puts("        (scopeProgress inputs.1 (executionSafe n callee) (ih _ _ _ inputs.2))");
-    puts("        (receiveProgress Seen.init gate.1 (executionSafe n b) inner)");
+    puts("        (receive gate.1)");
     puts("    | seq x rest =>");
     puts("      cases rest with");
     puts("      | bind p tail =>");
     puts("        cases tail with");
     puts("        | bind t callee =>");
-    puts("          have gate := splitBool (resultReady s l) (pairReady arg x p t l &&");
-    puts("            executable callee (t :: p :: l) ⟨false,false,some s.scalar⟩) source");
+    puts("          have gate := splitBool callOK (pairReady arg x p t l &&");
+    puts("            executable callee (t :: p :: l) exits) source");
     puts("          have inputs := splitBool _ _ gate.2");
     puts("          exact chainProgress (pairPreserves (executionSafe n callee) arg x p t)");
     puts("            (pairProgress inputs.1 (executionSafe n callee) (ih _ _ _ inputs.2))");
-    puts("            (receiveProgress Seen.init gate.1 (executionSafe n b) inner)");
+    puts("            (receive gate.1)");
     puts("        | _ => contradiction");
     puts("      | _ => contradiction");
     puts("    | _ => contradiction");
-    puts("  | _ => exact scopeProgress source (executionSafe n b) inner");
+    puts("  | _ => exact localRun source");
+    puts("theorem declRuns {n s r b l e} (ih : RunsAt n) (ok : executable (.declare s r b) l e = true) :");
+    puts("    Progress l e (declaration (runFlow n) s r b) := by");
+    puts("  rw [executable.eq_def] at ok");
+    puts("  have h := splitBool _ _ ok");
+    puts("  have inner := ih b _ _ h.2");
+    puts("  exact applicationRuns ih h.1 (fun ready => scopeProgress ready (executionSafe n b) inner)");
+    puts("    (fun ready => receiveProgress Seen.init ready (executionSafe n b) inner)");
     puts("theorem executionProgress (n : Nat) : RunsAt n := by");
     puts("  induction n with");
     puts("  | zero =>");
@@ -2823,6 +2875,7 @@ fn lean_flow_rules(): void {
     puts("    apply inputsProgress");
     puts("    cases f with");
     puts("    | skip => exact keepProgress (sig := .normal) ok");
+    puts("    | finish => exact keepProgress (sig := .finished) ok");
     puts("    | jump leave => exact keepProgress (sig := .jump leave) ok");
     puts("    | emit r => exact scalarRuns (r := r) (ret := false) true ok");
     puts("    | giveBack r => exact scalarRuns (r := r) (ret := true) false ok");
@@ -2835,6 +2888,15 @@ fn lean_flow_rules(): void {
     puts("      have h := splitBool (resultReady s l && (checkFlow r l && wordSource s r)) (executable b (s :: l) e) ok");
     puts("      exact conversionRuns h.1 (executionSafe n b) (ih _ _ _ h.2)");
     puts("    | declare => exact declRuns ih ok");
+    puts("    | effect r =>");
+    puts("      rw [executable.eq_def] at ok");
+    puts("      refine applicationRuns ih ok (by intro h; contradiction) (k := onVoid) ?_");
+    puts("      intro normal sig allowed");
+    puts("      cases sig with");
+    puts("      | normal | finished => exact keepProgress normal");
+    puts("      | returned => have impossible := allowed.1; contradiction");
+    puts("      | jump => contradiction");
+    puts("      | rangeError => exact keepProgress allowed");
     puts("    | seq => exact seqRuns ih ok");
     puts("    | loop => exact loopRuns ih ok");
     puts("    | call0 | branch | bind | address | indirect => contradiction");
@@ -2846,7 +2908,7 @@ fn lean_flow_rules(): void {
     puts("      cases chooseProgress h.1 q.mem live safe with");
     puts("      | inl no => rw [no.2.1]; exact ih _ _ _ arms.2 q live safe");
     puts("      | inr yes => rw [yes.2.1]; exact ih _ _ _ arms.1 q live safe");
-    puts("def entryExits : Exits := ⟨true,false,none⟩");
+    puts("def entryExits : Exits := ⟨true,false,none,false⟩");
     puts("def EntrySafe (f : Flow) :=");
     puts("  ∀ n bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
     puts("    (∃ snapshot, runFlow n f q = .exhausted snapshot) ∨ ∃ last sig, runFlow n f q = .done last sig ∧ Allowed entryExits sig ∧");
@@ -2864,10 +2926,6 @@ fn lean_flow_rules(): void {
     puts("structure ExportType where");
     puts("  arity : Nat");
     puts("  result : Option Nat");
-    puts("def exportExits (k : Option Nat) : Exits :=");
-    puts("  match k with");
-    puts("  | none => entryExits");
-    puts("  | some kind => ⟨false,false,some kind⟩");
     puts("abbrev Arguments := List (Nat × Nat)");
     puts("def argumentsFit : Nat → Flow → Arguments → Bool");
     puts("  | 0, _, args => args.isEmpty");
@@ -2994,7 +3052,7 @@ fn lean_flow_rules(): void {
     puts("      exact .inr ⟨last,signal,run,allowed,invokeSafe _ _ _ _ q last signal typed run⟩");
     puts("def splitRoot : Flow → Option (Flow × Flow)");
     puts("  | .branch f rest => some (f,rest)");
-    puts("  | .bind _ _ | .choose _ _ _ | .jump _ | .skip | .literal _ _ | .binary _ _ _ _ _ | .readSlot _ | .address _ | .indirect _ _ | .deref _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .seq _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("  | .bind _ _ | .choose _ _ _ | .jump _ | .skip | .finish | .literal _ _ | .binary _ _ _ _ _ | .readSlot _ | .address _ | .indirect _ _ | .deref _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .seq _ _ | .call0 _ | .effect _ | .emit _ | .giveBack _ | .loop _ => none");
     puts("def moduleReady : List ExportType → Flow → Bool");
     puts("  | [], main => executable main [] entryExits");
     puts("  | sig :: more, root =>");
@@ -3137,6 +3195,7 @@ struct TraceCursor {
     stack: usize;
     control: MeaningControl;
     range_error: bool;
+    void_frame: bool;
 }
 
 fn record_event(m: Meaning*, node: void*, action: TraceAction, address: u64, size: usize, value: u64): void {
@@ -3293,7 +3352,10 @@ fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
     var previous = c.callback;
     var next = callback_argument(call, callee, previous);
     if next.parameter != null && (next.target == null || args.data[0] != convert(u64, next.target.index) + 1) { return false; }
-    defer { c.stack = c.frame; c.frame = caller; c.callback = previous; }
+    var was_void = c.void_frame;
+    defer { c.void_frame = was_void; c.stack = c.frame; c.frame = caller; c.callback = previous; }
+    c.void_frame = callee.type.scalar == SVoid;
+    if call.type.scalar != callee.type.scalar { return false; }
     c.callback = next;
     c.frame = c.stack;
     var size = meaning_align(callee.frame_size);
@@ -3306,7 +3368,8 @@ fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
         cell.value = args.data[i];
         if !trace_storage(c, callee.parameters.data[i], &cell) || !trace_bind(c, cell) { return false; }
     }
-    if !trace_node(c, callee.body) || c.control != MeaningControl.Return { return false; }
+    if !trace_node(c, callee.body) { return false; }
+    if c.control != MeaningControl.Return && !(c.void_frame && c.control == MeaningControl.Next) { return false; }
     c.control = MeaningControl.Next;
     return true;
 }
@@ -3415,7 +3478,7 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
         }
     }
     if k == KReturn {
-        if n.value == null || !trace_node(c, n.value) { return false; }
+        if (n.value == null) != c.void_frame || n.value != null && !trace_node(c, n.value) { return false; }
         c.control = MeaningControl.Return;
         return true;
     }
@@ -3432,7 +3495,7 @@ fn trace_check(events: vector(TraceEvent)*, root: void*, expect_range: bool, log
     defer c.cells.dispose();
     var complete = trace_node(&c, root);
     if c.failed || c.index != events.length || c.cells.length != 0 || c.frame != MeaningBase
-        || c.callback.parameter != null || c.callback.target != null
+        || c.void_frame || c.callback.parameter != null || c.callback.target != null
         || c.stack != MeaningBase + meaning_align(sem_get(root).frame_size) { return false; }
     if expect_range { return !complete && c.range_error; }
     return complete && !c.range_error && (c.control == MeaningControl.Next || c.control == MeaningControl.Return);
@@ -4170,6 +4233,9 @@ fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
 fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
     var callee = projected_callee(call, out.frame.callback);
     if callee == null || callee.body == null || callee.parameters.length != call.items.length { return false; }
+    var effect = call.type.scalar == SVoid;
+    if call.value != null && call.items.length != 1 { return false; }
+    if effect { lean_text("(.effect "); }
     // A nullary body has no parameter binding to delimit the call.
     // Preserve the boundary even when the body is just a return.
     if call.items.length == 0 { lean_text("(.call0 "); }
@@ -4188,6 +4254,7 @@ fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
     if !flow_function(out, callee, call) { return false; }
     if call.items.length == 0 { lean_text(")"); }
     foreach (var arg in &call.items) { lean_text(")"); }
+    if effect { lean_text(")"); }
     return true;
 }
 
@@ -4239,8 +4306,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     if k == KBreak { lean_text("(.jump true)"); return true; }
     if k == KContinue { lean_text("(.jump false)"); return true; }
     if k == KReturn && n.value == null {
-        if out.progress { return false; }
-        lean_text(".skip");
+        lean_text(".finish");
         return true;
     }
     if k == KLoad {

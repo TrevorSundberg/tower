@@ -6,9 +6,14 @@ export fn unsigned_count(count: i32): u32 {
     return convert(u32, count);
 }
 
+fn print_count(count: i32): void {
+    print(unsigned_count(count));
+}
+
 var count = 1;
 count = count - 2;
 print(count);
 print(count < 0);
-print(unsigned_count(count));
+var display: function(void, i32) = print_count;
+display(count);
 print(99);

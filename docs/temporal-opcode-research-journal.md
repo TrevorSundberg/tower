@@ -238209,3 +238209,228 @@ alias answer to 19 and redirecting the descriptor to score.tower in the
 isolated copy still failed the original two assertions. No injected delays,
 fixture changes or retries are part of the release suite. Full recipe logs
 and exact tree records belong to the President's incident-tower783 receipt.
+
+## 2026-12-19 — Return from a void helper
+
+Stronghold safety check 2. On 16c837bae an admitted call to
+`fn announce(x: i32): void { print(x); return; }` could print 42 and
+resume the caller but could not be reconstructed by the proof exporter.
+A function ending without a return also failed the trace check. This
+change extends the independent proof audit. The compiler's admission
+policy and ordinary Tower grammar are unchanged.
+
+### Control and storage
+
+An empty return must leave the function, including from inside a loop.
+It must not fall through to the next statement in the function. The
+executable model distinguishes `finished` from normal flow, a returned
+scalar, a loop jump and a checked range failure. Only a void function
+allows `finished`. At a call boundary `onVoid` resumes the caller on
+normal completion or an empty return and propagates the original
+range error. It refuses a scalar result or a jump into the caller.
+
+The Tower exporter now walks a standalone call and its arguments. Lean
+reconstructs the application from the admission visits. A call used for
+its effects has no destination, prepare event or invented return value.
+Both sorts of call use the same argument evaluation, parameter writes,
+scope exits and failure propagation. Direct calls cover zero, one and
+two arguments. An indirect call reads the saved code word and then one
+scalar argument. `DispatchSafe` checks the stored word, parameter and
+result against the resolved definition. A void signature is legal here
+only when the invocation has no result slot. A private helper can take
+a callback followed by a score and use a copy of that callback.
+
+The proofs cover preservation, progress up to a checked failure or the
+evaluation depth bound, the exact history and retention of live storage
+at that bound. For example the interrupted two-parameter call in
+`proof_lean_snapshot.tower` has both slots live at depth one. At depth
+two it finishes. The loop in `proof_lean_history.tower` returns before
+a print of 99, retires its argument and resumes the caller at a print
+of 7. A failed conversion instead leaves earlier output intact and
+retires initialized slots without committing the pending result.
+
+Two test failures mattered. A draft checked the first statement of a
+sequence with an unconditional return and skipped checking its tail.
+The expected rejection of `.block [.finish,.giveBack (.literal 0 42)]`
+failed. The new rule checks the tail with normal fallthrough permitted
+and all other exit restrictions intact. A dead print still checks. Also,
+a call's first use can be its argument or the saved function itself.
+The mutation test used to look only at initializers and reported a
+spurious failure for `var score = 42; announce(score);`. It now finds
+the parent and role by node identity in the recorded walk, requires the
+specific diagnostic and rechecks the restored program. A saved printer
+whose body ignores its parameter exercises the callee as the first use.
+
+### Reproduction and observations
+
+Use Linux x64 RelWithDebInfo with Lean 4.37.0, lean4export 3.1.0,
+TOWER_LEAN_KERNEL=ON and the offline arena. Build tower-proof-check,
+tower-check-lean and tower-lean-mutation. Run
+`ctest --test-dir build/proofs -R '^tower-proof-' -j4 --no-tests=error --output-on-failure`.
+The tests use cmake/TowerLeanAudit.cmake with THEOREM=program_slots.
+To reproduce a single export, use the commands under
+[Save and call a function](../scaffolding/examples/proofs/README.md#save-and-call-a-function)
+on the indicated example. Use its module name below for the Lean file,
+compile with `lean -o MODULE.olean MODULE.lean` and export with
+`LEAN_PATH=. leanexport MODULE -- program_slots > MODULE.ndjson`.
+Feed this file to tower-check-lean via IN with TOWER_LEAN_JOBS=1 and 4.
+
+| Module | Observations per width | Lean bytes | NDJSON records | NDJSON bytes |
+| --- | ---: | ---: | ---: | ---: |
+| export_stronghold_exports | 104 | 348548 | 288775 | 15190615 |
+| export_stronghold_partial_output | 59 | 331793 | 287275 | 15121930 |
+
+Both Lean axiom reports were empty. Both worker counts agreed on each
+acceptance after 1993 declarations. In the first example the same slots
+hold two different functions. A negative score returns without printing,
+then the second callback adds two to 40 and prints 42. In the second
+example the saved printer outputs nothing on failure. The caller already
+printed -1 and true. Conversion of the bits 4294967295 from i32 to u32
+fails before the final print. Changing the count to 3 yields 1, false,
+1 and 99. Other edits tested with both interpreters and Lean include
+changing the first score to 7 and the rounds to 3 (7, 32), displaying
+the second score without the bonus (40), and replacing the entry with
+`announce(choose_value(positive(7), 7));` (7). The existing browser
+test edits the new entry to make the same check. Passing add_bonus
+instead of announce_bonus fails at 40:16. Returning a value in announce
+fails at 25:20.
+
+Make each of these changes separately in the generated Lean files.
+Six failed the specified entry check. Two failed the required equality
+between the reconstructed image and the separate projection.
+
+| Example | Lines | Edit | Rejection |
+| --- | --- | --- | --- |
+| exports | 6448 | Change test 1 to test 0 | 32-bit entry |
+| exports | 6739 | Delete retirement of parameter 0 | 64-bit entry |
+| partial_output | 6473 | Delete retirement of parameter 10 on failure | 32-bit entry |
+| partial_output | 6640 | Insert print 0 99 after fault | 64-bit entry |
+| exports | 6537 | Change invoke 20 0 3 to invoke 20 0 0 | 32-bit reconstruction |
+| exports | 6823 | Replace finish with giveBack of literal 0 42 | 64-bit reconstruction |
+| exports | 6470–6478 | Replace code word 9 by 8 on both writes and both reads | 32-bit entry |
+| exports | 6766–6767 | Swap the callback and score reads | 64-bit entry |
+
+In separate copies of export_stronghold_exports.ndjson replace each
+theorem's value index with its type index. All 22 runs exited 1 at the
+changed line with identical declaration type mismatches for one and
+four workers.
+
+| Theorem | Line | Original | Replacement |
+| --- | ---: | ---: | ---: |
+| applicationGrows | 99520 | 85283 | 84611 |
+| applicationSafe | 135821 | 119213 | 118853 |
+| applicationRuns | 200763 | 180668 | 177518 |
+| seqRuns | 201501 | 181350 | 180908 |
+| retainApplication | 214509 | 193318 | 192966 |
+| recordApplication | 219623 | 197815 | 197563 |
+| stopApplication | 241157 | 217359 | 212364 |
+| followsApplication | 250567 | 226235 | 222565 |
+| dispatchSafe | 272998 | 247075 | 245026 |
+| dispatchRuns | 286200 | 259448 | 257973 |
+| checkImage_safe | 288437 | 261640 | 259462 |
+
+### Compiler comparison
+
+Use towerc on each example with and without --profile stronghold, with
+--jobs 1 and 4, --target x86_64-unknown-linux-gnu and wasm32-unknown-unknown,
+--interpret and --interpret-fast. Run the source and the output of
+--emit foundation. All 64 runs agreed on the expected output and status.
+The Foundation files were byte identical across configurations, 2776
+and 1863 bytes respectively. Insert `return 123;` after `return;` in
+the first Foundation file. All 12 checked runs (emission and both
+interpreters across targets and worker counts) stopped at 85:9 with
+“A void function cannot return a value”, status 1, no stdout or
+emitted artifact. This is a frontend rejection.
+
+On x86-64 Linux, eight optimized --emit exe runs gave matching output
+and status. Within each mode the executables matched across worker
+counts. Across modes the public name prefix tower_stronghold_v1_
+adds 100 and 20 bytes respectively to .dynstr and moves linked code.
+Removing that prefix for the comparison gave identical --optimized-ir
+output. The unlinked .text extracted with LLVM 19 llvm-objcopy
+from --emit object was byte identical across modes (115 and 89 bytes).
+The disassembly with relocations agreed after normalizing public names.
+These are backend observations on two small programs.
+
+### Preceding commit and publication
+
+16c837bae5b0e647d904637ba7c1476572b37ba7 has tree
+4690caef1d7fb322f9ef2922f7fda83c4a9d8de7 on f22e76a48.
+The full local hook timed out at 900 s in /tmp/pair-retry.log with
+core checks complete at 698 s and 231 browser checks done. The slowest
+were overlapping edits at 55.3 s and graphics at 54.2 s. Repeating the
+whole recipe with the hook's retained verified inputs on that exact
+tree passed in 857565 ms. /tmp/pair-warm.log recorded native and
+sanitizers in 320 s, bootstrap comparison in 441 s, Node in 509 s
+(555 passed, two skipped) and Playwright in 746 s (239 passed, one
+skipped). Verified local site archive
+294e89d75ec1bf13ba2a7c01e691b89ddf7d0594cee9ee1710e71e09f84a573d,
+packaged callback source, base and tree before the normal push.
+
+Jenkins tower 784 ran that revision. Queue item 3731 waited 1 ms and
+executor request 3732 was allocated immediately. Success in 1103642 ms,
+including native and sanitizers in 337 s, Node in 652 s and Playwright in
+905 s with the same counts. /tmp/pair784.console ends in archive success.
+The job lists site.sha256 and site.tar.gz. Both artifact requests through
+kinmen-team returned HTTP 404 “Unknown Jenkins job or queue operation”.
+Ten reads of the live receipt and a separate build-specific query still
+showed d9eec2ad2 and the public catalog lacked stronghold_callback.
+Publication of the new example could not be verified.
+
+### Proof costs
+
+The direct-call suite passed 27/27 in 501.96 s and again in 525.66 s
+after the operand test changed. After adding indirect void calls,
+27/27 passed in 520.26 s including the arena (179.48 s), exports
+(31.99 s) and partial output (29.80 s). /usr/bin/time recorded 520.27 s
+wall, 755.06 s user, 31.44 s system and 3910340 KiB maximum RSS.
+Both final Lean and NDJSON pairs matched the separately checked files
+byte for byte. Supplemental checks overlapped the suite. Timings and
+rejection logs are under /tmp/stronghold-arguments/next.
+
+Separately, with the machine idle, freeze stronghold_exports.tower at
+b0683b365. Build both proof tools with that bootstrap, the same objects
+and --jobs 1. Use --mutations --replay-entry and the module name Old.
+On this Linux x64 Xeon E5-2697A v4, alternate versions for one warmup
+and three timed processes each. /usr/bin/time medians below include
+system time in CPU. The wall ranges show the three samples in seconds.
+
+| Stage | Old wall | New wall | CPU old / new | Median peak KiB old / new |
+| --- | --- | --- | --- | --- |
+| Export | 1.74 (1.71–1.75) | 1.73 (1.70–1.75) | 1.74 / 1.73 | 52680 / 52816 |
+| Tower replay 1 | 1.25 (1.21–1.29) | 1.24 (1.20–1.25) | 1.24 / 1.24 | 143524 / 141960 |
+| Tower replay 4 | 0.64 (0.62–0.64) | 0.58 (0.58–0.60) | 1.66 / 1.62 | 109712 / 112264 |
+
+Repeated exports matched exactly within each version. Lean source grew
+from 318438 to 331350 bytes. The shared proofs took 286823 export records
+(15091322 bytes) compared with 307465 (16319619 bytes) before. The
+kernels checked 1993 and 1972 declarations respectively. These small
+samples measure proof processing only.
+
+### Limits and next check
+
+The proof covers reconstructed programs, their possible entry and
+export invocations in the model and the recorded execution where
+requested. It trusts extraction of the typed Foundation graph, frame
+layout, visits and observations. A successful compiler invocation does
+not yet require this certificate. Neither does writing a Lean file
+establish its theorem. For instance both interpreters print 42 under
+the profile for this program on the current tree.
+
+```tower
+import tower;
+fn announce(x: i32): void { print(x); }
+fn show(display: function(void, i32), points: i32): void { display(points); }
+fn forward(display: function(void, i32), points: i32): void { show(display, points); }
+forward(announce, 42);
+```
+
+The exporter emits a candidate. Lean refuses the reconstruction equality
+because the first helper passes the copy on without invoking it directly.
+Check the transfer through the second helper and require an actual
+invocation with the selected target and signature. Include a checked
+failure after forwarding. Similarly `var x: u8 = 42; print(x);` runs
+under the profile but fails the Lean image and entry checks. A recursive
+countdown from 2 prints 2 and 1 and reaches the projection limit during
+export. The every-program theorem, general allocation, race freedom and
+backend correctness remain open.

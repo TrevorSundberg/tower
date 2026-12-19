@@ -2307,9 +2307,17 @@ including when the same addresses held different values on an earlier
 call. The execution history records both reads before either write and
 retires the parameters in reverse order on return or a checked failure.
 
-The build still accepts more programs than the proof covers. Next,
-handle a call used for its effects, with no result slot. Check the
-empty return and the failure path before resuming the caller. We need a
-checked correspondence for every admitted program and build enforcement
-of that result. The proof assumes faithful extraction and says nothing
-about generated machine code, general heap ownership or concurrent jobs.
+The [void call experiment](../temporal-opcode-research-journal.md#2026-12-19--return-from-a-void-helper)
+checks the caller resumes after an empty return or normal completion,
+but stops on a checked failure. Direct calls and calls through a saved
+function share the same scope and history proofs. Neither creates a
+destination for a void result. The experiment also records why even an
+unreachable return needs its type checked.
+
+The build still accepts more programs than the proof covers. For
+example, a helper can pass a callback to a second helper without calling
+it directly. Next, track the target through that transfer, including a
+call that fails. We still need checked correspondence for every admitted
+program and build enforcement of the result. The proof assumes faithful
+extraction. Generated machine code, general heap ownership and concurrent
+jobs remain outside its scope.

@@ -404,10 +404,11 @@ They also check that the saved pointer goes out of scope on either exit.
 
 The Lean interpreter runFlow follows the selected arm and propagates
 break, continue and return through nested scopes. Each declaration
-retires its slot before passing control outward. Both forms of call
-execute the body and use the returned scalar to initialize the result.
-If a conversion fails, the caller propagates the failure with any earlier
-output and leaves the result uninitialized. Only an explicit print
+retires its slot before passing control outward. A call with a result
+uses the returned scalar to initialize the destination. A void call can
+return early or finish normally. A failed conversion stops either call,
+preserving earlier output and leaving any pending destination
+uninitialized. Only an explicit print
 adds to the output log, which stores each scalar type and bit pattern,
 most recent first.
 
@@ -475,7 +476,9 @@ audit still covers a subset of programs admitted by the compiler.
 
 [Output before failure](../stronghold_partial_output.tower) prints
 `-1` and `true`. Converting that negative count to u32 stops execution.
-Change the starting count to 3 to reach the final print.
+The program saves `print_count` in `display`. The helper has no result.
+Its caller still has to stop when the conversion inside `unsigned_count`
+fails. Change the starting count to 3 to see `1`, `false`, `1` and `99`.
 
 ```sh
 build/proofs/tower-proof-check "$PWD/scaffolding" --replay-entry \
@@ -522,8 +525,8 @@ It does not verify text formatting, native code generation or all builds
 accepted by the CLI.
 
 The execution check tracks which exits a statement may take. A loop
-can consume a break or continue. A function body must return the
-expected scalar kind on success. A top-level program can finish normally
+can consume a break or continue. A function with a result must return
+the expected scalar kind on success. A top-level program can finish normally
 or report a checked conversion failure. The check also verifies slot sizes.
 Lean proves that every valid Boolean fits a byte and every 32-bit
 integer bit pattern fits four bytes, including the largest value.
@@ -539,14 +542,17 @@ of generated machine code.
 ### Checking independent exports
 
 Try [Stronghold exports](../stronghold_exports.tower) in the Playground.
-The entry calls `starting_score()` and passes its result to `add_bonus`.
-The local `rounds` goes out of scope before the bonus is added. Change
-the number of rounds from 4 to 3 to see the score drop from 42 to 32.
+The entry calls `show_round()`, which chooses how to display each score.
+The first score is negative, so `announce` returns without printing.
+The second call uses `announce_bonus` and prints 42. Change `0 - 1`
+to `7` to print both scores.
+Change `rounds` from 4 to 3 to see the second score drop to 32.
+Try changing `return;` to `return value;`. The function promises
+no result, so the compiler rejects the extra value.
+
 Replace the last line with `announce(choose_value(positive(7), 7));`.
-The three functions together print 7. This edit exercises ordinary
-Tower in the Playground. The progress proof for internal calls currently
-covers direct scalar initializers with up to two arguments. To audit
-the original example, use its path with `--replay-entry` above.
+The three functions together print 7. To audit the original example,
+use its path with `--replay-entry` above.
 The audit also covers the
 [standalone increment function](../stronghold_units/numbers.tower).
 
@@ -576,10 +582,15 @@ argument list and evaluation depth. Lookup fails exactly for absent
 names. The module entry also belongs to the checked executions, even
 if there are no exports.
 
-The model covers i32, u32 and Boolean parameters and results, plus void
-functions that finish by falling through. Explicit empty returns are
-unsupported because the flow projection cannot yet represent their
-early exit. The proof covers lookup in the model. The host calling
+The model covers i32, u32 and Boolean parameters and results. Direct
+calls to void functions support zero, one or two arguments. A void
+function can reach the end of its body or use `return;`, including
+inside a loop. Either way, the call retires its locals and parameters
+and the caller continues without allocating a result slot. A checked
+conversion failure unwinds through the caller. The checker still checks
+the types of statements following a return, even when they cannot run.
+
+The proof covers lookup in the model. The host calling
 convention, cross-unit resolution and native linking remain outside it.
 
 ### Reconstructing the checked program
@@ -669,11 +680,17 @@ The test swaps adjacent argument reads and parameter writes and tries
 reusing an old function or point total at the same address, changing
 the next read to agree. Replay must reject each change.
 
+In [Stronghold exports](../stronghold_exports.tower), `show_score`
+accepts a `function(void, i32)`. The function takes an integer and
+has no result. Try replacing `announce_bonus` in the second call with
+`announce` to print 40, or with `add_bonus` to see why an integer
+result cannot stand in for `void`.
+
 The compiler CLI does not require this audit. It accepts a larger
 language. The audit supports direct calls with up to two scalar arguments
 and a local initialized from a named function with one scalar argument
-and a scalar result. Use that local in the same block to initialize
-a variable by calling it or passing it to a private helper. The helper
+and a scalar or void result. Use that local in the same block to make
+a call or pass it to a private helper. The helper
 must take the callback first, optionally followed by one scalar, and
 invoke a copy of it in its outer block. Callbacks with several parameters,
 additional helper arguments, arbitrary chains of copies and recursive

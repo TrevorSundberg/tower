@@ -117,7 +117,7 @@ test('Stronghold exports run independently of the module entry', async ({page}) 
   await expect(page.locator('#filename')).toHaveText('stronghold_exports.tower');
   await executeProject(page, '42\n');
   const source = await outputText(page, 'editor');
-  await edit(page, source.replace('print(add_bonus(starting_score()));', 'announce(choose_value(positive(7), 7));'));
+  await edit(page, source.replace('show_round();', 'announce(choose_value(positive(7), 7));'));
   await executeProject(page, '7\n');
 });
 async function openReturningFareWorkspace(page, request) {

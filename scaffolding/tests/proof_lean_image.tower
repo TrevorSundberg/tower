@@ -34,7 +34,7 @@ fn lean_image_rules(): void {
     puts("  | block (items : List Instruction)");
     puts("  | test (condition yes no : Instruction)");
     puts("  | loop (body : Instruction)");
-    puts("  | stop | again");
+    puts("  | stop | again | finish");
     puts("  | output (value : Instruction)");
     puts("  | giveBack (value : Instruction)");
 
@@ -154,7 +154,7 @@ fn lean_image_rules(): void {
     puts("  | none => none");
     puts("  | some f => match formal r f with");
     puts("    | none => none");
-    puts("    | some s => if f.result = result ∧ scalarTag result ∧ scalarTag arg ∧");
+    puts("    | some s => if f.result = result ∧ (scalarTag result ∨ result = 3) ∧ scalarTag arg ∧");
     puts("        s.pointers = 0 ∧ s.scalar = arg then some f else none");
     puts("");
     puts("def resolveCode (r : Reconstruction) (s : Slot) (arg result : Nat) : Option Definition :=");
@@ -166,7 +166,7 @@ fn lean_image_rules(): void {
     puts("def DispatchSafe (r : Reconstruction) := ∀ (s : Slot) arg result f, resolveCode r s arg result = some f →");
     puts("  ∀ q : Memory, TypedMemory q → s ∈ q.live → Readable s q.live ∧");
     puts("    decode q.bytes s = f.index+1 ∧ dispatchCode r (decode q.bytes s) arg result = some f ∧");
-    puts("    f.result = result ∧ scalarTag result ∧ scalarTag arg ∧");
+    puts("    f.result = result ∧ (scalarTag result ∨ result = 3) ∧ scalarTag arg ∧");
     puts("    ∃ t, formal r f = some t ∧ t.pointers = 0 ∧ t.scalar = arg");
     puts("");
     puts("theorem dispatchSafe (r) : DispatchSafe r := by");
@@ -283,8 +283,8 @@ fn lean_image_rules(): void {
     puts("  | .binary _ _ _ a b | .seq a b | .branch a b | .assignment a b _");
     puts("  | .declare _ a b | .converted _ a b => checkReads r a && checkReads r b");
     puts("  | .choose c a b => checkReads r c && (checkReads r a && checkReads r b)");
-    puts("  | .loop a | .bind _ a | .giveBack a | .emit a | .call0 a => checkReads r a");
-    puts("  | .literal .. | .skip | .address _ | .jump _ => true");
+    puts("  | .loop a | .bind _ a | .giveBack a | .emit a | .call0 a | .effect a => checkReads r a");
+    puts("  | .literal .. | .skip | .finish | .address _ | .jump _ => true");
     puts("");
     puts("def CodeUses (r : Reconstruction) : List Event → Prop");
     puts("  | [] => True");
@@ -302,7 +302,7 @@ fn lean_image_rules(): void {
     puts("");
     puts("theorem pathReads {r f es} (ok : checkReads r f = true) (p : Path f es) : CodeUses r es := by");
     puts("  induction p with");
-    puts("  | literal | jump | skip | address | stop => trivial");
+    puts("  | literal | jump | skip | finish | address | stop => trivial");
     puts("  | readSlot => exact ⟨ok,trivial⟩");
     puts("  | @indirect p t => exact ⟨(splitBool (checkCode r p) (checkCode r t) ok).1,trivial⟩");
     puts("  | @deref p t =>");
@@ -328,7 +328,7 @@ fn lean_image_rules(): void {
     puts("    exact (z h.1).join (x (splitBool _ _ h.2).2)");
     puts("  | @exit a _ b _ x | @left a _ b _ x => exact x (splitBool (checkReads r a) (checkReads r b) ok).1");
     puts("  | @right b _ a _ y => exact y (splitBool (checkReads r a) (checkReads r b) ok).2");
-    puts("  | call0 _ x | emit _ x | giveBack _ x => exact x ok");
+    puts("  | call0 _ x | effect _ x | emit _ x | giveBack _ x => exact x ok");
     puts("  | step _ _ x y => exact (x ok).join (y ok)");
     puts("");
     puts("def checkRead (r : Reconstruction) : Seen → Bool");
@@ -444,12 +444,12 @@ fn lean_image_rules(): void {
     puts("-- receiver must copy its parameter and invoke that very copy.");
     puts("def invokes (items : List Instruction) (id : Nat) : Bool :=");
     puts("  items.any fun");
-    puts("    | .declare _ (.invoke j ..) => id == j");
+    puts("    | .declare _ (.invoke j ..) | .invoke j _ 3 _ => id == j");
     puts("    | _ => false");
     puts("");
     puts("def consumed (items : List Instruction) : Instruction → Bool");
     puts("  | .declare i (.reference ..) => invokes items i || items.any fun");
-    puts("    | .declare _ (.call _ _ (.callback j .. :: _)) => i == j");
+    puts("    | .declare _ (.call _ _ (.callback j .. :: _)) | .call _ 3 (.callback j .. :: _) => i == j");
     puts("    | _ => false");
     puts("  | _ => true");
     puts("");
@@ -484,8 +484,11 @@ fn lean_image_rules(): void {
     puts("    return .converted s (← child x) tail");
     puts("  | .declare i (.call j t args) =>");
     puts("    let s ← slot i");
-    puts("    guard (s.scalar = t ∧ s.pointers = 0)");
+    puts("    guard (scalarTag t ∧ s.scalar = t ∧ s.pointers = 0)");
     puts("    return .declare s (← child (.call j t args)) tail");
+    puts("  | .call j t args =>");
+    puts("    guard (t = 3)");
+    puts("    return .seq (.effect (← child (.call j t args))) tail");
     puts("  | .declare i (.reference j k t) =>");
     puts("    let s ← slot i");
     puts("    guard (s.scalar = functionTag ∧ s.target = some (j,j+1))");
@@ -499,8 +502,11 @@ fn lean_image_rules(): void {
     puts("    return .declare s src tail");
     puts("  | .declare i (.invoke j k t x) =>");
     puts("    let s ← slot i");
-    puts("    guard (s.scalar = t ∧ s.pointers = 0)");
+    puts("    guard (scalarTag t ∧ s.scalar = t ∧ s.pointers = 0)");
     puts("    return .declare s (← child (.invoke j k t x)) tail");
+    puts("  | .invoke j k t x =>");
+    puts("    guard (t = 3)");
+    puts("    return .seq (.effect (← child (.invoke j k t x))) tail");
     puts("  | .declare i x =>");
     puts("    let s ← slot i");
     puts("    guard (s.scalar ≠ functionTag)");
@@ -573,6 +579,7 @@ fn lean_image_rules(): void {
     puts("    | .loop b => return .loop (← go b)");
     puts("    | .stop => return .jump true");
     puts("    | .again => return .jump false");
+    puts("    | .finish => return .finish");
     puts("    | .output x => return .emit (← go x)");
     puts("    | .giveBack x => return .giveBack (← go x)");
     puts("    | .declare .. | .convert .. => none");
@@ -633,7 +640,7 @@ fn lean_image_rules(): void {
     puts("    let visit := inspectCode p fuel");
     puts("    let sequence := fun (items : List Instruction) => items.foldl (fun rest stmt => visit stmt rest) q");
     puts("    match item with");
-    puts("    | .literal .. | .stop | .again => q");
+    puts("    | .literal .. | .stop | .again | .finish => q");
     puts("    | .read i | .callback i .. | .address i | .load i _ => visitUse i q");
     puts("    | .binary _ _ _ x y | .store x y => visit y (visit x q)");
     puts("    | .invoke j _ _ x => visitUse j (visit x q)");
@@ -731,6 +738,17 @@ fn lean_image_tests(): void {
     puts("  change some (constantProgram 0) = some (constantProgram 123) at h");
     puts("  cases h");
 
+    puts("def voidImage (result : Nat) (body : Instruction) : Image :=");
+    puts("  ⟨[],[⟨1,[],0,[],none,result,.block [body]⟩],0,.block [.call 1 3 []]⟩");
+    puts("example : checkImage 4 (voidImage 3 .finish) [] =");
+    puts("    some ([],[],.seq (.effect (.call0 (.seq .finish .skip))) .skip) := rfl");
+    puts("example : (checkImage 8 (voidImage 3 (.output (.literal 0 42))) []).isSome = true := by decide");
+    puts("example : checkImage 4 (voidImage 0 .finish) [] = none := rfl");
+    puts("example : checkImage 4 (voidImage 3 (.giveBack (.literal 0 42))) [] = none := rfl");
+    puts("example : checkImage 4 (voidImage 3 (.block [.finish,.giveBack (.literal 0 42)])) [] = none := rfl");
+    puts("example : checkImage 4 (voidImage 3 (.block [.finish,.output (.literal 0 42)])) [] =");
+    puts("    some ([],[],.seq (.effect (.call0 (.seq (.seq .finish (.seq (.emit (.literal 0 42)) .skip)) .skip))) .skip) := rfl");
+    puts("example : checkImage 4 {voidImage 3 .finish with entry := .block [.call 1 0 []]} [] = none := rfl");
     puts("def smallCall (i : Nat) : Image :=");
     puts("  ⟨[0],[{constantDefinition 42 with symbol := []}],4,.block [.declare 0 (.call i 0 []),.output (.read 0)]⟩");
     puts("def relativeWord : Slot := {firstCell with region := ⟨0,0,4,4,4⟩}");
@@ -785,6 +803,20 @@ fn lean_image_tests(): void {
     puts("example : checkImage 4 identityCall (callbackEvents callbackSlot []) = none := rfl");
     puts("example : checkImage 4 identityCall (callbackEvents callbackSlot [.use relativeWord]) = none := rfl");
     puts("def otherCode : Slot := {callbackSlot with target := some (2,3)}");
+    puts("def printerTrace : List Event :=");
+    puts("  callSteps ++ [.init callbackSlot,.use callbackSlot,.retire 1]");
+    puts("def printerImage (declared saved invoked : Nat) : Image :=");
+    puts("  ⟨[1,0],[⟨1,[],4,[0],none,declared,.block [.output (.read 0),.finish]⟩],8,.block [");
+    puts("    .declare 1 (.reference 1 0 saved),.invoke 1 0 invoked (.literal 0 21)]⟩");
+    puts("example : (checkImage 4 (printerImage 3 3 3) printerTrace).isSome = true := by decide");
+    puts("example : checkImage 4 (printerImage 0 3 3) printerTrace = none := rfl");
+    puts("example : checkImage 4 (printerImage 3 0 3) printerTrace = none := rfl");
+    puts("example : checkImage 4 (printerImage 3 3 0) printerTrace = none := rfl");
+    puts("example : checkImage 4 (printerImage 0 0 0) printerTrace = none := rfl");
+    puts("example : checkImage 4 (printerImage 3 3 3) (callSteps ++ [.init callbackSlot,.retire 1]) = none := rfl");
+    puts("example : checkImage 4 {(printerImage 3 3 3) with owners := [1,0,0], entry := .block [");
+    puts("    .declare 1 (.reference 1 0 3),.declare 2 (.invoke 1 0 3 (.literal 0 21)),.output (.read 2)]}");
+    puts("    callbackTrace = none := rfl");
     puts("example : checkImage 4 identityCall (callbackEvents otherCode [.use otherCode]) = none := rfl");
     puts("example : writable callbackSlot [callbackSlot] = false := by decide");
     puts("example : encodable {callbackSlot with target := some (1,0)} = false := by decide");
@@ -921,6 +953,7 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
     }
     if k == KBreak { lean_text(".stop"); return true; }
     if k == KContinue { lean_text(".again"); return true; }
+    if k == KReturn && n.value == null { lean_text(".finish"); return true; }
     if k == KProgram || k == KBlock || k == KCall {
         if k == KCall {
             if n.binding == null || n.value != null { return false; }
