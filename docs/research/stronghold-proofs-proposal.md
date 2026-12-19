@@ -2281,3 +2281,23 @@ also list 30 cases allowing either outcome and ten large inputs
 outside the bundle. Of the ten, we ran Mathlib, Init, Std and two
 string-table tests. These measurements are local and establish
 agreement on the tested files. They do not establish general soundness.
+
+### 2026-12-19 — From the kernel tests to checked programs
+
+The [safety and self-hosting goal](stronghold-safety-goal.md) gives the
+acceptance order after the original roadmap. The current work is its
+second check. Stronghold admission sees the expanded Foundation graph.
+The independent audit now reconstructs the entry and exports from the
+same visits and requires equality with a separate projection. The
+[reconstruction experiment](../temporal-opcode-research-journal.md#2026-12-19--reconstruct-stronghold-bodies-from-admission-visits)
+shows why checking the public signatures alone missed a changed body.
+
+The [callback experiment](../temporal-opcode-research-journal.md#2026-12-19--checked-dispatch-through-a-saved-function)
+connects one class of indirect calls to that model. It checks a fixed
+local function reference and the target selected by its stored bytes
+on every recorded read. The build still accepts more programs than the
+proof covers. The next step is to handle a callback passed as an
+argument, retaining its target across the new frame. We still need a
+checked correspondence for every admitted program and build enforcement
+of that result. The proof assumes faithful extraction and says nothing
+about generated machine code, general heap ownership or concurrent jobs.

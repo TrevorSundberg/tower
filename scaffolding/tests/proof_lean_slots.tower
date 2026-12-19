@@ -432,7 +432,7 @@ fn lean_reject_public(program: SemanticProgram*, budget: WorkBudget*): bool {
     return false;
 }
 
-// Keep callbacks outside the progress projection until it models indirect calls.
+// Separately exercise multi-argument callbacks at the build policy boundary.
 fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): bool {
     var source = "import tower; fn add(x:i32,y:i32):i32{return x+y;} export fn run_twice(input:i32):i32 { var f:function(i32,i32,i32)=add; var answer=f(input,input); return answer; } export fn choose(flag:bool,x:i32):i32 { if flag {return x;} return 0; } export fn finish(x:i32):void {print(x); return;} export fn calculate(x:i32):u32 {var sum=x+1; var low=sum<42; var answer=convert(u32,sum); if low {return 0;} return answer;}";
     var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);

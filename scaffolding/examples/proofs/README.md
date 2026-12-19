@@ -617,10 +617,36 @@ separately projected code. Changing the fallback literal in the
 projected export alone now fails even though the signature still fits
 and the entry still prints 42.
 
+### Save and call a function
+
+[Stronghold callback](../stronghold_callback.tower) saves
+`double_points` as `bonus` and calls it with 21. Try changing the
+first `i32` in `function(i32, i32)` to `bool`. The first type is the
+result. The frontend rejects the mismatch. Separately, leave the
+signature intact and try reading an uninitialized variable inside
+`double_points`. The profile checks that body when it sees the reference.
+
+```sh
+build/proofs/tower-proof-check --mutations "$PWD/scaffolding" --replay-entry \
+  "$PWD/scaffolding/examples/stronghold_callback.tower" > build/proofs/Callback.lean &&
+lean build/proofs/Callback.lean
+```
+
+The audit checks that the saved function fits the target width, has a
+matching parameter and result, and cannot be overwritten. It checks
+the read of the saved function before evaluating the argument. For
+every modeled entry and export invocation, `DispatchRuns` proves that
+each recorded callback read has a target and that dispatch using the
+recorded bytes selects the same definition as the static lookup. This
+holds for completed runs and for every finite depth cutoff.
+
 The compiler CLI does not require this audit. It accepts a larger
-language. This reconstruction currently handles direct calls with
-zero or one argument in the supported scalar model. It rejects indirect
-calls and recursive expansion. The limits of 10,000 projected nodes,
+language. The audit supports direct calls with zero or one argument
+and a local initialized from a named function with one scalar argument
+and a scalar result. Use that local in a call that initializes a variable
+in the same block. Passing callbacks as parameters, copying a saved
+reference and recursive expansion remain outside this proof. The
+limits of 10,000 projected nodes,
 128 levels of Tower projection and 256 levels of reconstruction are
 audit limits, separate from execution depth.
 

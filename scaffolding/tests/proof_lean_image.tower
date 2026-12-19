@@ -26,6 +26,8 @@ fn lean_image_rules(): void {
     puts("  | binary (op arg result : Nat) (a b : Instruction)");
     puts("  | convert (result : Nat) (arg : Instruction)");
     puts("  | call (index result : Nat) (args : List Instruction)");
+    puts("  | reference (index param result : Nat)");
+    puts("  | invoke (slot param result : Nat) (arg : Instruction)");
     puts("  | declare (id : Nat) (value : Instruction)");
     puts("  | store (value target : Instruction)");
     puts("  | block (items : List Instruction)");
@@ -83,6 +85,10 @@ fn lean_image_rules(): void {
     puts("  let frame ← ownerFrame r a id");
     puts("  let s ← getItem r.slots id");
     puts("  guard (s.id = id ∧ s.width = r.width ∧ s.region.base = 0 ∧ s.region.frameSize = frame.size)");
+    puts("  if s.scalar = functionTag then");
+    puts("    guard (s.pointers = 0 ∧ s.region.size = r.width ∧ s.region.alignment = r.width)");
+    puts("    guard (encodable s)");
+    puts("    return {s with region := {s.region with base := frame.base}}");
     puts("  let size := if s.pointers = 1 then r.width else if s.scalar = 2 then 1 else 4");
     puts("  guard (scalarTag s.scalar ∧ s.region.size = size ∧ s.region.alignment = size)");
     puts("  let origin ← match s.target with");
@@ -116,9 +122,270 @@ fn lean_image_rules(): void {
     puts("  | 13 => some .ge");
     puts("  | _ => none");
 
+    puts("-- One immutable local stores a unary callback. Recheck the signature");
+    puts("-- at reference creation and at use. Dispatch by the decoded code word.");
+    puts("def formal (r : Reconstruction) (f : Definition) : Option Slot :=");
+    puts("  match f.params with");
+    puts("  | [id] => declaredSlot r (enterFrame (rootFrame r.image) f) id");
+    puts("  | _ => none");
+    puts("");
+    puts("def byCode (word : Nat) : List Definition → Option Definition");
+    puts("  | [] => none");
+    puts("  | f :: fs => if f.index+1 = word then some f else byCode word fs");
+    puts("");
+    puts("theorem byCodeIndex {word fs f} (ok : byCode word fs = some f) : f.index+1 = word := by");
+    puts("  induction fs with");
+    puts("  | nil => contradiction");
+    puts("  | cons g gs ih =>");
+    puts("    rw [byCode] at ok");
+    puts("    split at ok");
+    puts("    · cases ok; assumption");
+    puts("    · exact ih ok");
+    puts("");
+    puts("def dispatchCode (r : Reconstruction) (word arg result : Nat) : Option Definition :=");
+    puts("  match byCode word r.image.functions with");
+    puts("  | none => none");
+    puts("  | some f => match formal r f with");
+    puts("    | none => none");
+    puts("    | some s => if f.result = result ∧ scalarTag result ∧ scalarTag arg ∧");
+    puts("        s.pointers = 0 ∧ s.scalar = arg then some f else none");
+    puts("");
+    puts("def resolveCode (r : Reconstruction) (s : Slot) (arg result : Nat) : Option Definition :=");
+    puts("  match s.target with");
+    puts("  | none => none");
+    puts("  | some (i,a) => if s.scalar = functionTag ∧ s.pointers = 0 ∧ a = i+1 then");
+    puts("      dispatchCode r a arg result else none");
+    puts("");
+    puts("def DispatchSafe (r : Reconstruction) := ∀ (s : Slot) arg result f, resolveCode r s arg result = some f →");
+    puts("  ∀ q : Memory, TypedMemory q → s ∈ q.live → Readable s q.live ∧");
+    puts("    decode q.bytes s = f.index+1 ∧ dispatchCode r (decode q.bytes s) arg result = some f ∧");
+    puts("    f.result = result ∧ scalarTag result ∧ scalarTag arg ∧");
+    puts("    ∃ t, formal r f = some t ∧ t.pointers = 0 ∧ t.scalar = arg");
+    puts("");
+    puts("theorem dispatchSafe (r) : DispatchSafe r := by");
+    puts("  intro s arg result f hit q typed mem");
+    puts("  unfold resolveCode at hit");
+    puts("  split at hit");
+    puts("  · contradiction");
+    puts("  · rename_i i a target");
+    puts("    split at hit");
+    puts("    · have stored : decode q.bytes s = a := typed.1.2.2 s mem i a target");
+    puts("      rw [stored]");
+    puts("      have run := hit");
+    puts("      unfold dispatchCode at hit");
+    puts("      split at hit");
+    puts("      · contradiction");
+    puts("      · rename_i g found");
+    puts("        split at hit");
+    puts("        · contradiction");
+    puts("        · rename_i t param");
+    puts("          split at hit");
+    puts("          · rename_i ok");
+    puts("            cases hit");
+    puts("            exact ⟨readable typed.1.1 mem,(byCodeIndex found).symm,run,");
+    puts("              ok.1,ok.2.1,ok.2.2.1,t,param,ok.2.2.2⟩");
+    puts("          · contradiction");
+    puts("    · contradiction");
+    puts("");
+    puts("-- Check every potential read, including unreachable arms. In particular");
+    puts("-- a missing function cannot make the lookup implication vacuous.");
+    puts("def checkCode (r : Reconstruction) (s : Slot) : Bool :=");
+    puts("  if s.scalar = functionTag then");
+    puts("    match s.target with");
+    puts("    | none => false");
+    puts("    | some (_,a) => match byCode a r.image.functions with");
+    puts("      | none => false");
+    puts("      | some f => match formal r f with");
+    puts("        | none => false");
+    puts("        | some t => (resolveCode r s t.scalar f.result).isSome");
+    puts("  else true");
+    puts("");
+    puts("theorem codeExists {r s} (ok : checkCode r s = true) (tag : s.scalar = functionTag) :");
+    puts("    ∃ arg result f, resolveCode r s arg result = some f := by");
+    puts("  rw [checkCode,ite_eq_left tag] at ok");
+    puts("  repeat' first | contradiction | split at ok");
+    puts("  have witness : ∀ a b, (resolveCode r s a b).isSome = true →");
+    puts("      ∃ arg result f, resolveCode r s arg result = some f := by");
+    puts("    intro a b hit");
+    puts("    cases h : resolveCode r s a b with");
+    puts("    | none => rw [h] at hit; contradiction");
+    puts("    | some f => exact ⟨a,b,f,h⟩");
+    puts("  exact witness _ _ ok");
+    puts("");
+    puts("def checkReads (r : Reconstruction) : Flow → Bool");
+    puts("  | .readSlot s => checkCode r s");
+    puts("  | .indirect p t | .deref p t => checkCode r p && checkCode r t");
+    puts("  | .binary _ _ _ a b | .seq a b | .branch a b | .assignment a b _");
+    puts("  | .declare _ a b | .converted _ a b => checkReads r a && checkReads r b");
+    puts("  | .choose c a b => checkReads r c && (checkReads r a && checkReads r b)");
+    puts("  | .loop a | .bind _ a | .giveBack a | .emit a | .call0 a => checkReads r a");
+    puts("  | .literal .. | .skip | .address _ | .jump _ => true");
+    puts("");
+    puts("def CodeUses (r : Reconstruction) : List Event → Prop");
+    puts("  | [] => True");
+    puts("  | .use s :: xs => checkCode r s = true ∧ CodeUses r xs");
+    puts("  | _ :: xs => CodeUses r xs");
+    puts("");
+    puts("theorem CodeUses.join {r xs ys} (a : CodeUses r xs) (b : CodeUses r ys) :");
+    puts("    CodeUses r (xs ++ ys) := by");
+    puts("  induction xs with");
+    puts("  | nil => exact b");
+    puts("  | cons e xs ih =>");
+    puts("    cases e with");
+    puts("    | use => exact ⟨a.1,ih a.2⟩");
+    puts("    | _ => exact ih a");
+    puts("");
+    puts("theorem pathReads {r f es} (ok : checkReads r f = true) (p : Path f es) : CodeUses r es := by");
+    puts("  induction p with");
+    puts("  | literal | jump | skip | address | stop => trivial");
+    puts("  | readSlot => exact ⟨ok,trivial⟩");
+    puts("  | @indirect p t => exact ⟨(splitBool (checkCode r p) (checkCode r t) ok).1,trivial⟩");
+    puts("  | @deref p t =>");
+    puts("    have h := splitBool (checkCode r p) (checkCode r t) ok");
+    puts("    exact ⟨h.1,h.2,trivial⟩");
+    puts("  | @assignment d _ a _ _ _ _ x y =>");
+    puts("    have h := splitBool (checkReads r d) (checkReads r a) ok");
+    puts("    exact (x h.1).join ((y h.2).join (ys := [.write _]) trivial)");
+    puts("  | @rangeExit a _ _ b _ x | @initializerExit a _ _ b _ x =>");
+    puts("    exact x (splitBool (checkReads r a) (checkReads r b) ok).1");
+    puts("  | @converted a _ b _ s _ _ x y | @declare a _ b _ s _ _ x y =>");
+    puts("    have h := splitBool (checkReads r a) (checkReads r b) ok");
+    puts("    exact (x h.1).join (ys := .init s :: _) ((y h.2).join (ys := [.retire s.id]) trivial)");
+    puts("  | @bind b _ s _ x => exact (x ok).join (ys := [.retire s.id]) trivial");
+    puts("  | @binary a _ b _ _ _ _ _ _ x y | @seq a _ b _ _ _ x y =>");
+    puts("    have h := splitBool (checkReads r a) (checkReads r b) ok");
+    puts("    exact (x h.1).join (y h.2)");
+    puts("  | @yes c _ a _ b _ _ z x =>");
+    puts("    have h := splitBool (checkReads r c) (checkReads r a && checkReads r b) ok");
+    puts("    exact (z h.1).join (x (splitBool _ _ h.2).1)");
+    puts("  | @no c _ b _ a _ _ z x =>");
+    puts("    have h := splitBool (checkReads r c) (checkReads r a && checkReads r b) ok");
+    puts("    exact (z h.1).join (x (splitBool _ _ h.2).2)");
+    puts("  | @exit a _ b _ x | @left a _ b _ x => exact x (splitBool (checkReads r a) (checkReads r b) ok).1");
+    puts("  | @right b _ a _ y => exact y (splitBool (checkReads r a) (checkReads r b) ok).2");
+    puts("  | call0 _ x | emit _ x | giveBack _ x => exact x ok");
+    puts("  | step _ _ x y => exact (x ok).join (y ok)");
+    puts("");
+    puts("def checkRead (r : Reconstruction) : Seen → Bool");
+    puts("  | .read s _ => checkCode r s");
+    puts("  | _ => true");
+    puts("def ReadList (r : Reconstruction) (xs : List Seen) := ∀ op ∈ xs, checkRead r op = true");
+    puts("theorem readListReverse {r xs} (ok : ReadList r xs) : ReadList r xs.reverse := by");
+    puts("  have aux : ∀ xs ys, ReadList r xs → ReadList r ys → ReadList r (List.reverseAux xs ys) := by");
+    puts("    intro as");
+    puts("    induction as with");
+    puts("    | nil => exact fun _ _ right => right");
+    puts("    | cons a as ih =>");
+    puts("      intro ys left right");
+    puts("      apply ih _ (fun op m => left op (.tail _ m))");
+    puts("      intro op mem");
+    puts("      cases mem with");
+    puts("      | head => exact left _ (.head _)");
+    puts("      | tail _ m => exact right op m");
+    puts("  exact aux xs [] ok (by intro op h; cases h)");
+    puts("");
+    puts("theorem traceReads {r xs tail} (ok : CodeUses r (storageEvents xs tail)) :");
+    puts("    ReadList r xs ∧ CodeUses r tail := by");
+    puts("  induction xs generalizing tail with");
+    puts("  | nil => exact ⟨(by intro op h; cases h),ok⟩");
+    puts("  | cons e xs ih =>");
+    puts("    have part : ReadList r xs ∧ checkRead r e = true ∧ CodeUses r tail := by");
+    puts("      cases e with");
+    puts("      | read s _ => exact ih (tail := .use s :: tail) ok");
+    puts("      | prepare s =>");
+    puts("        have h := ih (tail := .prepare s :: tail) ok");
+    puts("        exact ⟨h.1,rfl,h.2⟩");
+    puts("      | init s _ | param s _ =>");
+    puts("        have h := ih (tail := .init s :: tail) ok");
+    puts("        exact ⟨h.1,rfl,h.2⟩");
+    puts("      | write s _ =>");
+    puts("        have h := ih (tail := .write s :: tail) ok");
+    puts("        exact ⟨h.1,rfl,h.2⟩");
+    puts("      | retire s =>");
+    puts("        have h := ih (tail := .retire s.id :: tail) ok");
+    puts("        exact ⟨h.1,rfl,h.2⟩");
+    puts("      | test | print | fault => exact ⟨(ih ok).1,rfl,(ih ok).2⟩");
+    puts("    refine ⟨?_,part.2.2⟩");
+    puts("    intro op mem");
+    puts("    cases mem with");
+    puts("    | head => exact part.2.1");
+    puts("    | tail _ m => exact part.1 op m");
+    puts("");
+    puts("-- Relate actual read events to the table lookup used to expand the call.");
+    puts("def DispatchRead (r : Reconstruction) : Seen → Prop");
+    puts("  | .read s word => s.scalar = functionTag →");
+    puts("      (∃ arg result f, resolveCode r s arg result = some f) ∧");
+    puts("      ∀ arg result f, resolveCode r s arg result = some f →");
+    puts("        word = f.index+1 ∧ dispatchCode r word arg result = some f");
+    puts("  | _ => True");
+    puts("");
+    puts("theorem dispatchRead {r m op} (safe : DispatchSafe r) (typed : TypedMemory m)");
+    puts("    (legal : Legal m op) (seen : checkRead r op = true) : DispatchRead r op := by");
+    puts("  cases op with");
+    puts("  | read s word =>");
+    puts("    change LiveAccess m s ∧ decode m.bytes s = word at legal");
+    puts("    intro tag");
+    puts("    refine ⟨codeExists seen tag,?_⟩");
+    puts("    intro arg result f hit");
+    puts("    have item := safe s arg result f hit m typed legal.1.1");
+    puts("    rw [← legal.2]");
+    puts("    exact ⟨item.2.1,item.2.2.1⟩");
+    puts("  | _ => trivial");
+    puts("");
+    puts("def DispatchTrace (r : Reconstruction) (xs : List Seen) :=");
+    puts("  ∀ op ∈ xs, DispatchRead r op");
+    puts("");
+    puts("theorem dispatchPrefix {r m xs last} (safe : DispatchSafe r)");
+    puts("    (run : CheckedPrefix m xs last) : ReadList r xs → DispatchTrace r xs := by");
+    puts("  induction run with");
+    puts("  | pause => intro _ op mem; cases mem");
+    puts("  | step typed _ legal _ _ ih =>");
+    puts("    intro reads op mem");
+    puts("    cases mem with");
+    puts("    | head => exact dispatchRead safe typed legal (reads _ (.head _))");
+    puts("    | tail _ mem => exact ih (fun e h => reads e (.tail _ h)) op mem");
+    puts("");
+    puts("theorem dispatchHistory {r m xs} (safe : DispatchSafe r)");
+    puts("    (run : CheckedHistory m xs) : ReadList r xs → DispatchTrace r xs := by");
+    puts("  induction run with");
+    puts("  | stop => intro _ op mem; cases mem");
+    puts("  | step typed _ legal _ _ ih =>");
+    puts("    intro reads op mem");
+    puts("    cases mem with");
+    puts("    | head => exact dispatchRead safe typed legal (reads _ (.head _))");
+    puts("    | tail _ mem => exact ih (fun e h => reads e (.tail _ h)) op mem");
+    puts("");
+    puts("def DispatchRuns (r : Reconstruction) (types : List ExportType) (root : Flow) :=");
+    puts("  ∀ e act, ModuleRun types root e act → ∀ bytes values,");
+    puts("    let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
+    puts("    (∃ snapshot, act q = .exhausted snapshot ∧ DispatchTrace r snapshot.history.reverse) ∨");
+    puts("    ∃ last sig, act q = .done last sig ∧ DispatchTrace r last.history.reverse");
+    puts("");
+    puts("theorem dispatchRuns {r types root} (safe : DispatchSafe r) (yes : checkReads r root = true)");
+    puts("    (ok : RunsSafely types root) :");
+    puts("    DispatchRuns r types root := by");
+    puts("  intro e act member bytes values q");
+    puts("  cases ok e act member bytes values with");
+    puts("  | inl pause =>");
+    puts("    obtain ⟨snapshot,step,_,_,_,⟨m,checked,_⟩,tail,path,_⟩ := pause");
+    puts("    have reads := readListReverse (traceReads (pathReads yes path)).1");
+    puts("    exact .inl ⟨snapshot,step,dispatchPrefix safe checked reads⟩");
+    puts("  | inr done =>");
+    puts("    obtain ⟨last,sig,step,_,_,_,_,_,checked,_,path,_⟩ := done");
+    puts("    have reads := readListReverse (traceReads (pathReads yes path)).1");
+    puts("    exact .inr ⟨last,sig,step,dispatchHistory safe checked reads⟩");
+    puts("");
+    puts("-- A reference alone is insufficient. Demand an invocation in the same");
+    puts("-- block so that reconstructFunction also checks the referenced body.");
+    puts("def consumed (items : List Instruction) : Instruction → Bool");
+    puts("  | .declare i (.reference ..) => items.any fun");
+    puts("    | .declare _ (.invoke j ..) => i == j");
+    puts("    | _ => false");
+    puts("  | _ => true");
+    puts("");
     puts("abbrev Translate := Activation → Instruction → Option Flow");
 
-    puts("def addStatement (slot : Nat → Option Slot) (child : Instruction → Option Flow)");
+    puts("def addStatement (r : Reconstruction) (slot : Nat → Option Slot) (child : Instruction → Option Flow)");
     puts("    (item : Instruction) (rest : Option Flow) : Option Flow := do");
     puts("  let tail ← rest");
     puts("  match item with");
@@ -130,7 +397,19 @@ fn lean_image_rules(): void {
     puts("    let s ← slot i");
     puts("    guard (s.scalar = t ∧ s.pointers = 0)");
     puts("    return .declare s (← child (.call j t args)) tail");
-    puts("  | .declare i x => return .declare (← slot i) (← child x) tail");
+    puts("  | .declare i (.reference j k t) =>");
+    puts("    let s ← slot i");
+    puts("    guard (s.scalar = functionTag ∧ s.target = some (j,j+1))");
+    puts("    let _ ← resolveCode r s k t");
+    puts("    return .declare s (.literal functionTag (j+1)) tail");
+    puts("  | .declare i (.invoke j k t x) =>");
+    puts("    let s ← slot i");
+    puts("    guard (s.scalar = t ∧ s.pointers = 0)");
+    puts("    return .declare s (← child (.invoke j k t x)) tail");
+    puts("  | .declare i x =>");
+    puts("    let s ← slot i");
+    puts("    guard (s.scalar ≠ functionTag)");
+    puts("    return .declare s (← child x) tail");
     puts("  | x => return .seq (← child x) tail");
 
     puts("def reconstructFunction (r : Reconstruction) (child : Translate)");
@@ -146,7 +425,17 @@ fn lean_image_rules(): void {
     puts("    let go := translate r fuel a");
     puts("    let slot := relocate r a");
     puts("    match item with");
-    puts("    | .literal t x => return .literal t x");
+    puts("    | .literal t x =>");
+    puts("      guard (scalarTag t)");
+    puts("      return .literal t x");
+    puts("    | .reference .. => none");
+    puts("    | .invoke j k t x =>");
+    puts("      let s ← slot j");
+    puts("      let f ← resolveCode r s k t");
+    puts("      let arg ← go x");
+    puts("      guard (scalarKind arg = some k)");
+    puts("      let body ← reconstructFunction r (translate r fuel) a f");
+    puts("      return .seq (.seq (.readSlot s) arg) body");
     puts("    | .read i => return .readSlot (← slot i)");
     puts("    | .address i => return .address (← slot i)");
     puts("    | .load p i => return .deref (← slot p) (← slot i)");
@@ -164,7 +453,9 @@ fn lean_image_rules(): void {
     puts("      | .load p i => return .assignment (.indirect (← slot p) (← slot i)) (← go val) (← slot i)");
     puts("      | .read i => return .assignment (.address (← slot i)) (← go val) (← slot i)");
     puts("      | _ => none");
-    puts("    | .block items => items.foldr (addStatement (declaredSlot r a) go) (some .skip)");
+    puts("    | .block items =>");
+    puts("      guard (items.all (consumed items))");
+    puts("      items.foldr (addStatement r (declaredSlot r a) go) (some .skip)");
     puts("    | .test c yes no => return .choose (← go c) (← go yes) (← go no)");
     puts("    | .loop b => return .loop (← go b)");
     puts("    | .stop => return .jump true");
@@ -232,6 +523,11 @@ fn lean_image_rules(): void {
     puts("    | .literal .. | .stop | .again => q");
     puts("    | .read i | .address i | .load i _ => visitUse i q");
     puts("    | .binary _ _ _ x y | .store x y => visit y (visit x q)");
+    puts("    | .invoke j _ _ x => visitUse j (visit x q)");
+    puts("    | .reference i _ _ =>");
+    puts("      match p.functions.find? (fun f => f.index == i) with");
+    puts("      | some f => walkDefinition visit f q");
+    puts("      | none => none");
     puts("    | .call i _ args =>");
     puts("      match p.functions.find? (fun f => f.index == i) with");
     puts("      | some f => walkDefinition visit f (sequence args)");
@@ -249,16 +545,17 @@ fn lean_image_rules(): void {
     puts("  | some ⟨[],seen⟩ => seen.length == p.functions.length");
     puts("  | _ => false");
 
-    puts("def checksPass (p : Image) (es : List Event) (hs : List PublicDecl) (bs : List PublicBody)");
+    puts("def checksPass (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl) (bs : List PublicBody)");
     puts("    (main : Flow) : Bool :=");
     puts("  let code := publicFlow bs main");
     puts("  ((walkMatches p es && replaySlots es []) && (checkFlow code [] && checkedStores code)) &&");
-    puts("    (jumpsScoped code false && (publicReady hs bs && moduleReady (publicTypes hs) code))");
+    puts("    (jumpsScoped code false && ((publicReady hs bs && moduleReady (publicTypes hs) code) &&");
+    puts("      checkReads ⟨p,w,initSlots es⟩ code))");
 
     puts("def checkImage (w : Nat) (p : Image) (es : List Event) :");
     puts("    Option (List PublicDecl × List PublicBody × Flow) :=");
     puts("  match rebuild w p es with");
-    puts("  | some (hs,bs,main) => if checksPass p es hs bs main then some (hs,bs,main) else none");
+    puts("  | some (hs,bs,main) => if checksPass w p es hs bs main then some (hs,bs,main) else none");
     puts("  | none => none");
 
     puts("def CertifiedImage (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl)");
@@ -266,7 +563,9 @@ fn lean_image_rules(): void {
     puts("  checkImage w p es = some (hs,bs,main) ∧");
     puts("  rebuild w p es = some (hs,bs,main) ∧ walkMatches p es = true ∧ Scoped [] es ∧");
     puts("  AllPaths (publicFlow bs main) ∧ ModuleSafe (publicTypes hs) (publicFlow bs main) ∧");
-    puts("  PublicSafe hs bs main ∧ RunsSafely (publicTypes hs) (publicFlow bs main)");
+    puts("  PublicSafe hs bs main ∧ RunsSafely (publicTypes hs) (publicFlow bs main) ∧");
+    puts("  DispatchSafe ⟨p,w,initSlots es⟩ ∧");
+    puts("  DispatchRuns ⟨p,w,initSlots es⟩ (publicTypes hs) (publicFlow bs main)");
 
     puts("theorem checkImage_safe {w p es hs bs main}");
     puts("    (ok : checkImage w p es = some (hs,bs,main)) : CertifiedImage w p es hs bs main := by");
@@ -286,14 +585,17 @@ fn lean_image_rules(): void {
     puts("      have checked := splitBool _ _ left.1");
     puts("      have flow := splitBool _ _ left.2");
     puts("      have right := splitBool _ _ both.2");
-    puts("      have ready := splitBool _ _ right.2");
+    puts("      have rest := splitBool _ _ right.2");
+    puts("      have ready := splitBool _ _ rest.1");
     puts("      have all := paths flow.1 flow.2 right.1");
     puts("      have m := moduleProgress ready.2");
-    puts("      exact ⟨rfl,checked.1,slots_safe _ _ checked.2,all,m,publicSafety ready.1 m,runsSafely all m⟩");
+    puts("      have runs := runsSafely all m");
+    puts("      have safe := dispatchSafe ⟨p,w,initSlots es⟩");
+    puts("      exact ⟨rfl,checked.1,slots_safe _ _ checked.2,all,m,publicSafety ready.1 m,runs,safe,dispatchRuns safe rest.2 runs⟩");
     puts("    · contradiction");
 
     puts("theorem confirmImage {w p es hs bs main}");
-    puts("    (same : rebuild w p es = some (hs,bs,main)) (ok : checksPass p es hs bs main = true) :");
+    puts("    (same : rebuild w p es = some (hs,bs,main)) (ok : checksPass w p es hs bs main = true) :");
     puts("    CertifiedImage w p es hs bs main := by");
     puts("  apply checkImage_safe");
     puts("  rw [checkImage,same]");
@@ -343,6 +645,43 @@ fn lean_image_tests(): void {
     puts("def unsignedHelper : Image := ⟨[0],[{constantDefinition 42 with symbol := [],result := 1}],4,");
     puts("    .block [.declare 0 (.call 1 1 []),.output (.read 0)]⟩");
     puts("example : checkImage 4 unsignedHelper callSteps = none := rfl");
+    puts("");
+    puts("def callbackSlot : Slot := ⟨1,15,0,4,⟨0,0,4,4,8⟩,some (1,2)⟩");
+    puts("def callbackResult : Slot := ⟨2,0,0,4,⟨0,4,4,4,8⟩,none⟩");
+    puts("def callbackEvents (s : Slot) (reads : List Event) : List Event :=");
+    puts("  [.init relativeWord,.use relativeWord,.retire 0,.init s] ++ reads ++");
+    puts("    [.init callbackResult,.use callbackResult,.retire 2,.retire 1]");
+    puts("def callbackTrace := callbackEvents callbackSlot [.use callbackSlot]");
+    puts("def callbackImage (target signature arg result : Nat) : Image :=");
+    puts("  ⟨[1,0,0],[⟨1,[],4,[0],0,.block [.giveBack (.read 0)]⟩],8,.block [");
+    puts("    .declare 1 (.reference target signature 0),");
+    puts("    .declare 2 (.invoke 1 arg result (.literal 0 21)), .output (.read 2)]⟩");
+    puts("def identityCall := callbackImage 1 0 0 0");
+    puts("def callbackTable : Reconstruction := ⟨identityCall,4,initSlots callbackTrace⟩");
+    puts("example : checkReads callbackTable (.readSlot callbackSlot) = true := by decide");
+    puts("example : checkReads {callbackTable with image := {identityCall with functions := []}}");
+    puts("    (.choose (.literal 2 1) .skip (.readSlot callbackSlot)) = false := by decide");
+    puts("example : checkImage 4 {identityCall with entry := .block [.declare 1 (.reference 1 0 0)]}");
+    puts("    [.init relativeWord,.use relativeWord,.retire 0,.init callbackSlot,.retire 1] = none := rfl");
+    puts("example : (checkImage 4 identityCall callbackTrace).isSome = true := by decide");
+    puts("example : checkImage 4 (callbackImage 2 0 0 0) callbackTrace = none := rfl");
+    puts("example : checkImage 4 (callbackImage 1 1 0 0) callbackTrace = none := rfl");
+    puts("example : checkImage 4 (callbackImage 1 0 1 0) callbackTrace = none := rfl");
+    puts("example : checkImage 4 (callbackImage 1 0 0 1) callbackTrace = none := rfl");
+    puts("example : checkImage 4 identityCall (callbackEvents callbackSlot []) = none := rfl");
+    puts("example : checkImage 4 identityCall (callbackEvents callbackSlot [.use relativeWord]) = none := rfl");
+    puts("def otherCode : Slot := {callbackSlot with target := some (2,3)}");
+    puts("example : checkImage 4 identityCall (callbackEvents otherCode [.use otherCode]) = none := rfl");
+    puts("example : writable callbackSlot [callbackSlot] = false := by decide");
+    puts("example : encodable {callbackSlot with target := some (1,0)} = false := by decide");
+    puts("example : encodable {callbackSlot with target := some (4294967295,4294967296)} = false := by decide");
+    puts("example : localSource callbackSlot (.literal 0 2) = false := by decide");
+    puts("def codeMemory (word : Nat) : Memory :=");
+    puts("  ⟨[callbackSlot],fun _ => true,store (fun _ => 0) callbackSlot word,fun _ => 0⟩");
+    puts("def callbackArgument := Flow.seq (.readSlot callbackSlot) (.literal 0 21)");
+    puts("example : evalLocal (codeMemory 2) callbackArgument = some 21 := rfl");
+    puts("example : evalLocal (codeMemory 3) callbackArgument = none := rfl");
+    puts("example : evalLocal (codeMemory 0) callbackArgument = none := rfl");
 }
 
 // Link visits in frame order. A first call can interleave a whole private
@@ -390,6 +729,18 @@ fn image_id(image: WalkImage*, binding: void*): bool {
     return false;
 }
 
+fn image_signature(value: FoundationNode*): bool {
+    var signature = stronghold_signature(value);
+    if signature == null || signature.parameters.length != 1 { return false; }
+    var formal = &sem_get(signature.parameters.data[0]).type;
+    var result = &signature.element;
+    if formal.pointers != 0 || formal.record != null || formal.denied_arithmetic != 0
+        || result.pointers != 0 || result.record != null || result.denied_arithmetic != 0 { return false; }
+    lean_text(" "); lean_index(convert(usize, formal.scalar));
+    lean_text(" "); lean_index(convert(usize, result.scalar));
+    return true;
+}
+
 // Preserve child order from stronghold_walk, including value before
 // target in its work list. Lean restores the destination-first execution
 // order of Foundation assignment. KLoad was checked as one operation.
@@ -397,7 +748,25 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
     if depth >= 256 || !image_take(image, cursor, node) { return false; }
     var n = sem_get(node);
     var k = n.kind;
-    if n.type.record != null || n.type.denied_arithmetic != 0 { return false; }
+    if n.type.denied_arithmetic != 0 { return false; }
+    if n.type.record != null && !(n.type.scalar == SFunction && (k == KDeclare || k == KFunctionReference)) { return false; }
+    if k == KFunctionReference {
+        lean_text("(.reference "); lean_index(sem_get(n.binding).index);
+        if !image_signature(n) { return false; }
+        lean_text(")");
+        return true;
+    }
+    if k == KCall && n.value != null {
+        var operand = sem_get(n.value);
+        if operand.kind != KOperand || operand.constant || n.items.length != 1
+            || operand.type.record == null || n.type.scalar != sem_get(operand.type.record).element.scalar { return false; }
+        lean_text("(.invoke ");
+        if !image_id(image, operand.binding) || !image_signature(operand) { return false; }
+        lean_text(" ");
+        if !image_instruction(image, cursor, n.items.data[0], depth + 1) || !image_take(image, cursor, n.value) { return false; }
+        lean_text(")");
+        return true;
+    }
     if k == KBreak { lean_text(".stop"); return true; }
     if k == KContinue { lean_text(".again"); return true; }
     if k == KProgram || k == KBlock || k == KCall {

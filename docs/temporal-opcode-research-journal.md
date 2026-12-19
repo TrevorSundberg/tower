@@ -237478,3 +237478,168 @@ overlapped. Four-worker export replay rose about 17% (0.47–0.51 to
 The driver object grew from 339608 to 339992 bytes, tower-proof-check
 from 2836432 to 2862648. No scheduling change, allocator or idle-time
 breakdown, or application runtime claim.
+
+## 2026-12-19 — Checked dispatch through a saved function
+
+### Previous verification
+
+The first full hook run for the reconstruction change timed out at
+900 s during Playwright. The unchanged retry passed in 839087 ms
+on tree e603bf4c274461652ff1d9db84058f850162ebc6 against
+d9eec2ad215981b8ccb387fd3d052c25579b784e. Native, ASan and TSan
+took 313 s, bootstrap comparison 436 s, Node 493 s and Playwright
+731 s. These stages overlap. Local archive SHA-256 was
+c36fed38c604a57172085fc637e0070567eb5c6a15f9d8051d78634c445f06df.
+
+Jenkins tower 780 passed for 2dfe5052d2465a4e9d1859cdd4fd258f86823567.
+Queue 3659 entered 2 ms before pipeline start. The pipeline then
+waited for an executor. From pipeline start to the first timed phase
+was about 112 s including checkout. The console gives no separate
+allocation timestamp. Total duration including the wait was 1272782 ms.
+The 20 minute timeout after allocation did not fire. Native with
+sanitizers took 351 s, bootstrap comparison 629 s, Node 683 s and
+Playwright 980 s. Both local and Jenkins passed 555 Node tests with
+two optional skips and 239 browser tests with one mobile rebuild
+skip. The slowest browser files were the mobile and desktop graphics
+projects. Keep sharing their setup and preserving distinct platform
+checks when reducing redundant work. No test was removed.
+
+The proxy returned 404 for both listed artifacts. A fresh live receipt
+at 03:25 UTC still showed d9eec2ad2. Publication of 2dfe5052d and its
+archive digest remain unconfirmed. Local evidence is in
+/tmp/image-qualify.log, /tmp/image-retry.log, /tmp/image.tree and
+/tmp/image780{.console,.json,-queue.json,-receipt.json}.
+
+### What changed
+
+The driver already admitted a function saved in a local and later
+called. Before this change the proof exporter stopped at the reference
+with an incomplete export. The [callback](../../scaffolding/examples/stronghold_callback.tower)
+is now an editable Playground example and an audit fixture. It saves
+double_points in score, enters score with 21 and prints 42. The driver
+and its admission rules are unchanged.
+
+Foundation meaning stores a function table index plus one in little
+endian order. It reads the callee before evaluating the argument.
+The admission work list visits arguments before the callee. The proof
+checks both orders separately. In the admission image each reference
+names the checked function and supplies the formal and result tags.
+An indirect call names the saved slot. Reconstruction checks both
+signatures against the same definition and verifies the argument type.
+The separate flow exporter follows the immutable initializer and
+projects a read, argument, parameter binding and body. The concrete
+entry replay compares the full Foundation history at both widths.
+
+Code words use scalar tag 15, no data pointer depth, a nonzero index
+and the corresponding encoded word. The slot must have target size and
+alignment and its word must fit. No integer-to-function conversion,
+data dereference or assignment can create another target in this
+fragment. The stable memory invariant preserves the word across other
+stores. The executable local initializer checks the saved bytes before
+entering the callee. `dispatchSafe` proves that a live slot in typed
+memory yields the same definition via table lookup as via the checked
+target. It also establishes readability, the index equation and the
+formal and result types.
+
+A conditional lookup lemma alone leaves the case of a missing target
+unsettled. `checkReads` checks every potential read in the reconstructed
+flow, including untaken arms. `pathReads` transports that check through
+paths. `traceReads` transfers it to the recorded reads, including a
+prefix whose remaining events may never run. `DispatchRuns` now requires
+every recorded function read to resolve, and any successful static
+lookup to match dispatch using the observed word. `checkImage_safe`
+includes this property for every modeled entry and admissible export
+invocation, on completion and at every evaluation depth cutoff.
+
+Sparse match compilation and the library lemma for List.find? initially
+introduced logical dependencies. Local full match elimination and
+structural lookup with an index proof restored the empty axiom report.
+The callback tests include wrong parameter and result types, missing
+and different targets, a missing read, a read of the wrong slot,
+overwriting a saved reference, a forged scalar, zero, overflow at
+four bytes, stale bytes, an unused reference and a missing definition
+in an untaken arm.
+
+### Scope and reproduction
+
+One immutable local initialized from a named unary function, used in
+a scalar initializer in the same block. Requiring a use ensures that
+reconstruction checks the referenced body. Audit failures discard
+partial output. This model still trusts extraction from the immutable
+typed program. It does not authenticate source identity or prove the
+backend, linker, dynamic registration table, heap or concurrent jobs.
+The compiler admits more programs than this separate proof covers.
+Next handle a callback passed into a function and preserve its target
+across the parameter binding. Then account for the remaining admitted
+forms and require correspondence at the build boundary.
+
+On Linux x64 with LLVM 19, use towerc on the example with --target
+wasm32-unknown-unknown and x86_64-unknown-linux-gnu, --jobs 1 and 4,
+each with and without --profile stronghold. For all four combinations
+--emit foundation matched ordinary Tower byte for byte (1726 bytes),
+and --interpret and --interpret-fast printed 42 in both modes.
+Changing the first type in function(i32, i32) to bool failed frontend
+typing at 10:38. Replacing the body of double_points with
+`var missing: i32; return missing;` failed Stronghold at 4:5.
+Both exited 1 without output in all four checked builds. Diagnostics
+matched across worker counts. Both also failed --mutations with
+--replay-entry before the program_slots theorem.
+
+Set TOWER_LEAN_EXECUTABLE to Lean 4.37.0, build tower-proof-check,
+then run CTest with `-R '^tower-proof-' -j4 --no-tests=error --output-on-failure`.
+All 24 tests passed in 242.96 s, including the callback audit in
+21.20 s. The configuration without Lean has a callback export test.
+It exercises the two layouts, concrete replay and mutation checks.
+Only the separate audit checks the proof.
+
+For the callback use cmake/TowerLeanAudit.cmake with THEOREM set to
+program_slots, EXPORT_NAME stronghold_callback, EXPORT_SOURCE the
+absolute example path, EXPORTER lean4export 3.1.0 and REPLAY the
+Linux x64 tower-check-lean. The Lean axiom report was empty. Tower
+accepted through line 276677 after 1923 declarations with identical
+reports at one and four workers.
+
+In export_stronghold_callback.lean change only one item at a time.
+On line 5850 change `.literal 15 4` to `.literal 15 5` in flow32Bodies.
+On line 5902 change `.invoke 5 0 0` to `.invoke 5 1 0` in the image.
+Both failed the 32-bit reconstruction equality at 6106. On line 5988
+change the last number of `.read 5 64 8 4` to zero. The 64-bit entry
+replay then failed at 6105.
+
+In the corresponding NDJSON export, replace each theorem's value
+field with its type field, one at a time. Run tower-check-lean with
+IN naming the modified file and TOWER_LEAN_JOBS set to 1 and 4.
+Each run exited 1 with a declaration type mismatch at the changed
+line. Serial and parallel reports matched for every edit.
+
+| Theorem | Line | Original value | Substitution |
+| --- | --- | --- | --- |
+| pathReads | 270728 | 246745 | 246178 |
+| codeExists | 271508 | 247461 | 246771 |
+| dispatchRead | 271938 | 247843 | 247477 |
+| dispatchRuns | 274175 | 249902 | 248426 |
+| checkImage_safe | 276339 | 252020 | 249916 |
+
+All eleven program_slots audits passed at both worker counts with
+empty axiom reports. Counter and control checked 1732 declarations
+each. The other nine checked 1923 each. The test suite plus the eleven
+audits took 530.58 s wall and 997.94 s CPU with 1123820 KiB peak RSS.
+The separate negative runs overlapped part of this interval.
+
+For replay alone, after the other checks finished, use /usr/bin/time
+on the Xeon E5-2697A v4 with warm files and a fresh process per sample.
+Discard one warmup per configuration. Medians of five samples follow.
+Every replay report matched the original. Logs and samples are under
+/tmp/stronghold-callback-proof in tests.log, matrix.log, mutations.log,
+combined.time and kernel.samples.
+
+| Proof | Bytes | Workers | Wall s | CPU s | Peak KiB |
+| --- | --- | --- | --- | --- | --- |
+| Callback | 14597747 | 1 | 1.17 | 1.17 | 141188 |
+| Callback | 14597747 | 4 | 0.55 | 1.51 | 110968 |
+| Exports | 14599424 | 1 | 1.14 | 1.14 | 141136 |
+| Exports | 14599424 | 4 | 0.55 | 1.54 | 111728 |
+
+The previous exports proof was 13717137 bytes. The additional checks
+grew this proof by about 6.4%. These are kernel costs. They do not
+measure application runtime or establish backend safety.

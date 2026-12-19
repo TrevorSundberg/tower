@@ -167,7 +167,7 @@ fn lean_depth_dispatch(): void {
     puts("    · exact ih _ q");
     puts("theorem earlierReads (v r xs) : Earlier xs (operandReads v r xs) := by");
     puts("  induction r generalizing xs with");
-    puts("  | binary _ _ _ _ _ a b => exact (a xs).trans (b _)");
+    puts("  | binary _ _ _ _ _ a b | seq _ _ a b => exact (a xs).trans (b _)");
     puts("  | readSlot | indirect => exact .push .refl");
     puts("  | deref => exact .push (.push .refl)");
     puts("  | _ => exact .refl");

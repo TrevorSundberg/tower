@@ -77,10 +77,16 @@ fn lean_flow_rules(): void {
     puts("    rw [getLE, putLE, ih _ _ _ h.2, untouched _ _ _ _ _ (.inl (Nat.lt_succ_self a))]");
     puts("    rw [ite_eq_left rfl]");
     puts("    exact of_decide_eq_true h.1");
+    puts("-- Foundation saves a function index plus one, never a stack address.");
+    puts("abbrev functionTag : Nat := 15");
+    puts("def codeTarget (s : Slot) (i v : Nat) :=");
+    puts("  s.scalar = functionTag ∧ s.pointers = 0 ∧ i ≠ 0 ∧ v = i+1");
     puts("def encodable (s : Slot) : Bool :=");
     puts("  match s.target with");
-    puts("  | none => decide (s.pointers = 0)");
-    puts("  | some (_, a) => decide (s.pointers = 1 ∧ a < stackLimit ∧ s.region.size = s.width ∧ (s.width = 4 ∨ s.width = 8)) && encodes s.region.size a");
+    puts("  | none => decide (s.pointers = 0 ∧ s.scalar ≠ functionTag)");
+    puts("  | some (i, a) => decide (((s.pointers = 1 ∧ s.scalar ≠ functionTag ∧ a < stackLimit) ∨");
+    puts("      (s.scalar = functionTag ∧ s.pointers = 0 ∧ i ≠ 0 ∧ a = i+1)) ∧");
+    puts("      s.region.size = s.width ∧ (s.width = 4 ∨ s.width = 8)) && encodes s.region.size a");
     puts("def pointsTo (p t : Slot) := decide (p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧");
     puts("  t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width)");
     puts("def hasTarget (p : Slot) : List Slot → Bool");
@@ -89,7 +95,7 @@ fn lean_flow_rules(): void {
     puts("def linked (p : Slot) (l : List Slot) :=");
     puts("  match p.target with");
     puts("  | none => true");
-    puts("  | some _ => hasTarget p l");
+    puts("  | some _ => if p.scalar = functionTag then true else hasTarget p l");
     puts("theorem resolveTarget {p l} (ok : hasTarget p l = true) : ∃ t ∈ l, pointsTo p t = true := by");
     puts("  induction l with");
     puts("  | nil => contradiction");
@@ -262,11 +268,16 @@ fn lean_flow_rules(): void {
     puts("  | emit (value : Flow)");
     puts("  | giveBack (value : Flow)");
     puts("  | loop (body : Flow)");
+    puts("set_option backward.match.sparseCases false in");
+    puts("def readsCode : Flow → Bool");
+    puts("  | .readSlot s => decide (s.scalar = functionTag ∧ s.pointers = 0) && s.target.isSome");
+    puts("  | _ => false");
     puts("def scalarKind : Flow → Option Nat");
     puts("  | .literal t _ | .binary _ _ t _ _ => some t");
     puts("  | .readSlot s => if s.pointers = 0 then some s.scalar else none");
     puts("  | .deref _ t => some t.scalar");
-    puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("  | .seq f arg => if readsCode f then scalarKind arg else none");
+    puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
     puts("def operands (op : ScalarOp) (arg result : Nat) (a b : Flow) :=");
     puts("  signature op arg result && decide (scalarKind a = some arg ∧ scalarKind b = some arg)");
     puts("abbrev CellValues := Slot → Nat");
@@ -279,7 +290,8 @@ fn lean_flow_rules(): void {
     puts("    match evalScalar v a, evalScalar v b with");
     puts("    | some x, some y => some (applyScalar op arg x y)");
     puts("    | none, _ | some _, none => none");
-    puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("  | .seq f arg => if readsCode f then evalScalar v arg else none");
+    puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
     puts("def Computes (f : Flow) (l : List Slot) :=");
     puts("  ∀ v, typedCells l v → ∀ t, (scalarTag t) → scalarKind f = some t →");
     puts("    ∃ x, evalScalar v f = some x ∧ fitsScalar t x = true");
@@ -300,7 +312,7 @@ fn lean_flow_rules(): void {
     puts("  | .binary _ _ _ a b | .seq a b | .branch a b => avoids s a && avoids s b");
     puts("  | .call0 b | .emit b | .giveBack b | .loop b => avoids s b");
     puts("def checkFlow : Flow → List Slot → Bool");
-    puts("  | .literal t x, _ => fitsScalar t x");
+    puts("  | .literal t x, _ => fitsScalar t x || decide (t = functionTag ∧ x > 1)");
     puts("  | .binary op arg res a b, l => operands op arg res a b && (checkFlow a l && checkFlow b l)");
     puts("  | .jump _, _ | .skip, _ => true");
     puts("  | .address s, l | .readSlot s, l => lookupSlot s l");
@@ -327,9 +339,14 @@ fn lean_flow_rules(): void {
     puts("theorem scalarProgress {f l} (ok : checkFlow f l = true) : Computes f l := by");
     puts("  induction f generalizing l with");
     puts("  | literal k x =>");
-    puts("    intro v _ t _ tag");
+    puts("    intro v _ t kind tag");
     puts("    change some k = some t at tag");
     puts("    cases tag");
+    puts("    have notCode : k ≠ functionTag := by");
+    puts("      intro eq");
+    puts("      rw [eq] at kind");
+    puts("      exact (by decide : ¬scalarTag functionTag) kind");
+    puts("    rw [checkFlow,decide_eq_false (fun h => notCode h.1),Bool.or_false] at ok");
     puts("    exact ⟨x, rfl, ok⟩");
     puts("  | readSlot s =>");
     puts("    intro v cells t kind tag");
@@ -361,6 +378,15 @@ fn lean_flow_rules(): void {
     puts("    obtain ⟨w,hb,_⟩ := y pair.2 v cells arg allowed kinds.2");
     puts("    refine ⟨applyScalar op arg u w, ?_, applyFits sig.1 u w⟩");
     puts("    rw [evalScalar, ha, hb]");
+    puts("  | seq f arg _ ih =>");
+    puts("    intro v cells t kind tag");
+    puts("    rw [scalarKind] at tag");
+    puts("    rw [evalScalar]");
+    puts("    cases h : readsCode f with");
+    puts("    | false => rw [h] at tag; contradiction");
+    puts("    | true =>");
+    puts("      rw [h] at tag");
+    puts("      exact ih (splitBool (checkFlow f l) (checkFlow arg l) ok).2 v cells t kind tag");
     puts("  | _ => intro v cells t kind tag; contradiction");
     puts("def ValueSafe : Flow → List Slot → Prop");
     puts("  | .binary op arg res a b, l => Computes (.binary op arg res a b) l ∧ ValueSafe a l ∧ ValueSafe b l");
@@ -988,27 +1014,42 @@ fn lean_flow_rules(): void {
     puts("      rw [h] at exec");
     puts("      exact ih (stepPreserves sound h) exec");
     puts("theorem liveTarget {p l id a} (layout : Layout l) (mem : p ∈ l) (ref : p.target = some (id, a)) :");
-    puts("    ∃ t ∈ l, pointsTo p t = true := by");
+    puts("    codeTarget p id a ∨ ∃ t ∈ l, pointsTo p t = true := by");
     puts("  induction layout with");
     puts("  | empty => cases mem");
     puts("  | @push s rest ok _ ih =>");
     puts("    cases mem with");
     puts("    | head =>");
-    puts("      have link := (splitBool (encodable p) (linked p rest) (splitBool _ _ ok).1).2");
-    puts("      unfold linked at link");
-    puts("      rw [ref] at link");
-    puts("      obtain ⟨t, old, hit⟩ := resolveTarget link");
-    puts("      exact ⟨t, .tail _ old, hit⟩");
+    puts("      have pair := splitBool (encodable p) (linked p rest) (splitBool _ _ ok).1");
+    puts("      have enc := pair.1");
+    puts("      unfold encodable at enc");
+    puts("      rw [ref] at enc");
+    puts("      cases (of_decide_eq_true (splitBool _ _ enc).1).1 with");
+    puts("      | inr code => exact .inl code");
+    puts("      | inl data =>");
+    puts("        have link := pair.2");
+    puts("        unfold linked at link");
+    puts("        rw [ref] at link");
+    puts("        change (if p.scalar = functionTag then true else hasTarget p rest) = true at link");
+    puts("        rw [ite_eq_right data.2.1] at link");
+    puts("        obtain ⟨t, old, hit⟩ := resolveTarget link");
+    puts("        exact .inr ⟨t, .tail _ old, hit⟩");
     puts("    | tail _ old =>");
-    puts("      obtain ⟨t, member, hit⟩ := ih old");
-    puts("      exact ⟨t, .tail _ member, hit⟩");
+    puts("      cases ih old with");
+    puts("      | inl code => exact .inl code");
+    puts("      | inr data =>");
+    puts("        obtain ⟨t, member, hit⟩ := data");
+    puts("        exact .inr ⟨t, .tail _ member, hit⟩");
     puts("def Resolved (q : Memory) := ∀ p ∈ q.live, ∀ id a, p.target = some (id, a) →");
+    puts("  (codeTarget p id a ∧ Readable p q.live ∧ getLE q.bytes (addr p.region) p.region.size = id+1) ∨");
     puts("  ∃ t ∈ q.live, t.id = id ∧ addr t.region = a ∧ Readable t q.live ∧");
     puts("    getLE q.bytes (addr p.region) p.region.size = addr t.region ∧");
     puts("    p.pointers = 1 ∧ t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width");
     puts("theorem resolved {q} (sound : SoundMemory q) : Resolved q := by");
     puts("  intro p mem id a ref");
-    puts("  obtain ⟨t, member, hit⟩ := liveTarget sound.1 mem ref");
+    puts("  rcases liveTarget sound.1 mem ref with code | ⟨t, member, hit⟩");
+    puts("  · exact .inl ⟨code, readable sound.1 mem, (sound.2.2 p mem id a ref).trans code.2.2.2⟩");
+    puts("  apply Or.inr");
     puts("  unfold pointsTo at hit");
     puts("  have target := of_decide_eq_true hit");
     puts("  have same := ref.symm.trans target.1");
@@ -1289,9 +1330,11 @@ fn lean_flow_rules(): void {
     puts("          have enc := (splitBool (encodable s) (linked s q.live) (splitBool _ _ ok).1).1");
     puts("          unfold encodable at enc");
     puts("          rw [target] at enc");
-    puts("          have one : s.pointers = 1 := (of_decide_eq_true (splitBool _ _ enc).1).1");
-    puts("          rw [zero] at one");
-    puts("          contradiction");
+    puts("          cases (of_decide_eq_true (splitBool _ _ enc).1).1 with");
+    puts("          | inl data => exact False.elim (Nat.zero_ne_one (zero.symm.trans data.1))");
+    puts("          | inr code =>");
+    puts("            rw [code.1] at kind");
+    puts("            exact False.elim ((by decide : ¬scalarTag functionTag) kind)");
     puts("      | tail _ old =>");
     puts("        rw [otherCellUnchanged _ _ (fun i hit overlap => disjoint free i overlap t old hit)]");
     puts("        exact cells t old zero kind");
@@ -1474,14 +1517,39 @@ fn lean_flow_rules(): void {
     puts("def addressSource : Flow → Option Slot");
     puts("  | .address t => some t");
     puts("  | .jump _ | .skip | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("set_option backward.match.sparseCases false in");
+    puts("def savedSource (s : Slot) (r : Flow) :=");
+    puts("  match s.target with");
+    puts("  | none => matchesScalar s r");
+    puts("  | some (i,a) => match r with");
+    puts("    | .literal k x => decide (s.scalar = functionTag ∧ k = functionTag ∧ x = a ∧ a = i+1)");
+    puts("    | _ => false");
     puts("def localSource (s : Slot) (r : Flow) :=");
     puts("  match addressSource r with");
     puts("  | some t => pointsTo s t");
-    puts("  | none => decide (s.target = none) && matchesScalar s r");
+    puts("  | none => savedSource s r");
+    puts("-- In a unary call the argument can start with a read of the fixed");
+    puts("-- callee. Check the bytes before entering the selected body.");
+    puts("set_option backward.match.sparseCases false in");
+    puts("def codeAgrees (q : Memory) : Flow → Bool");
+    puts("  | .seq (.readSlot s) _ => agrees q.bytes s");
+    puts("  | _ => true");
+    puts("theorem codeAgrees_ok {q : Memory} {r} (ok : checkFlow r q.live = true)");
+    puts("    (safe : TypedMemory q) : codeAgrees q r = true := by");
+    puts("  cases r with");
+    puts("  | seq f arg =>");
+    puts("    cases f with");
+    puts("    | readSlot s =>");
+    puts("      have hit := (splitBool (checkFlow (.readSlot s) q.live) (checkFlow arg q.live) ok).1");
+    puts("      exact agrees_ok (safe.1.2.2 s (found s q.live hit))");
+    puts("    | _ => rfl");
+    puts("  | _ => rfl");
     puts("def evalLocal (q : Memory) (r : Flow) :=");
-    puts("  match addressSource r with");
-    puts("  | some t => some (addr t.region)");
-    puts("  | none => evalScalar (decode q.bytes) r");
+    puts("  if codeAgrees q r then");
+    puts("    match addressSource r with");
+    puts("    | some t => some (addr t.region)");
+    puts("    | none => evalScalar (decode q.bytes) r");
+    puts("  else none");
     puts("def startLocal (q : Memory) (s : Slot) (r : Flow) : Option Memory :=");
     puts("  if (fresh s q.live && checkFlow r q.live) && localSource s r then");
     puts("    match evalLocal q r with");
@@ -1492,7 +1560,8 @@ fn lean_flow_rules(): void {
     puts("    (source : localSource s r = true) (safe : TypedMemory q) :");
     puts("    ∃ x, evalLocal q r = some x ∧ initialValue s x = x := by");
     puts("  unfold localSource at source");
-    puts("  unfold evalLocal initialValue");
+    puts("  rw [evalLocal,ite_eq_left (codeAgrees_ok ok safe)]");
+    puts("  unfold initialValue");
     puts("  cases h : addressSource r with");
     puts("  | some t =>");
     puts("    rw [h] at source");
@@ -1501,11 +1570,23 @@ fn lean_flow_rules(): void {
     puts("    exact ⟨_,rfl,rfl⟩");
     puts("  | none =>");
     puts("    rw [h] at source");
-    puts("    have pair := splitBool (decide (s.target = none)) (matchesScalar s r) source");
-    puts("    have kinds := of_decide_eq_true pair.2");
-    puts("    obtain ⟨x,run,_⟩ := scalarProgress ok _ safe.2 _ kinds.2 kinds.1");
-    puts("    rw [of_decide_eq_true pair.1]");
-    puts("    exact ⟨x,run,rfl⟩");
+    puts("    change savedSource s r = true at source");
+    puts("    unfold savedSource at source");
+    puts("    cases tag : s.target with");
+    puts("    | none =>");
+    puts("      rw [tag] at source");
+    puts("      have kinds := of_decide_eq_true (show matchesScalar s r = true from source)");
+    puts("      obtain ⟨x,run,_⟩ := scalarProgress ok _ safe.2 _ kinds.2 kinds.1");
+    puts("      exact ⟨x,run,rfl⟩");
+    puts("    | some pair =>");
+    puts("      obtain ⟨i,a⟩ := pair");
+    puts("      rw [tag] at source");
+    puts("      cases r with");
+    puts("      | literal k x =>");
+    puts("        have hit : x = a := (of_decide_eq_true (show");
+    puts("          decide (s.scalar = functionTag ∧ k = functionTag ∧ x = a ∧ a = i+1) = true from source)).2.2.1");
+    puts("        exact ⟨x,rfl,hit.symm⟩");
+    puts("      | _ => contradiction");
     puts("theorem initDecodes {s x} (m : Bytes) (ok : inputOK (.init s) x = true) :");
     puts("    decode (store m s (initialValue s x)) s = x := by");
     puts("  rw [inputOK] at ok");
@@ -1631,10 +1712,11 @@ fn lean_flow_rules(): void {
     puts("  obtain ⟨x,eval,fit⟩ := scalarProgress ok _ safe.2 _ kinds.2 kinds.1");
     puts("  obtain ⟨rest,done,typed,scope,bytes,stream⟩ := unwindSafe frame live safe");
     puts("  have source : localSource s (.literal s.scalar x) = true := by");
-    puts("    change (decide (s.target = none) && matchesScalar s (.literal s.scalar x)) = true");
-    puts("    rw [guard.1]");
+    puts("    change savedSource s (.literal s.scalar x) = true");
+    puts("    rw [savedSource,of_decide_eq_true guard.1]");
     puts("    exact decide_eq_true (And.intro rfl kinds.2)");
-    puts("  obtain ⟨y,value,_,result⟩ := localProgress (r := .literal s.scalar x) dest fit source rest scope typed");
+    puts("  have checked : checkFlow (.literal s.scalar x) caller = true := by rw [checkFlow,fit]; rfl");
+    puts("  obtain ⟨y,value,_,result⟩ := localProgress (r := .literal s.scalar x) dest checked source rest scope typed");
     puts("  change some x = some y at value");
     puts("  cases value");
     puts("  refine ⟨x,eval,fit,?_⟩");
@@ -2179,10 +2261,10 @@ fn lean_flow_rules(): void {
     puts("def operandReads (v : CellValues) : Flow → List Seen → List Seen");
     puts("  | .readSlot s, xs | .indirect s _, xs => .read s (v s) :: xs");
     puts("  | .deref p t, xs => .read t (v t) :: .read p (v p) :: xs");
-    puts("  | .binary _ _ _ a b, xs => operandReads v b (operandReads v a xs)");
+    puts("  | .binary _ _ _ a b, xs | .seq a b, xs => operandReads v b (operandReads v a xs)");
     puts("  | .literal _ _, xs | .address _, xs | .skip, xs | .jump _, xs | .choose _ _ _, xs");
     puts("  | .assignment _ _ _, xs | .converted _ _ _, xs | .declare _ _ _, xs | .bind _ _, xs");
-    puts("  | .seq _ _, xs | .branch _ _, xs | .call0 _, xs | .emit _, xs | .giveBack _, xs | .loop _, xs => xs");
+    puts("  | .branch _ _, xs | .call0 _, xs | .emit _, xs | .giveBack _, xs | .loop _, xs => xs");
     puts("def stepInputs (v : CellValues) (xs : List Seen) (f : Flow) : List Seen :=");
     puts("  match f with");
     puts("  | .declare s r _ =>");
@@ -2368,7 +2450,7 @@ fn lean_flow_rules(): void {
     puts("          cases e : scalarLayout s with");
     puts("          | true => rfl");
     puts("          | false => rw [e] at layout; contradiction");
-    puts("        unfold evalLocal at eval");
+    puts("        rw [evalLocal,ite_eq_left (codeAgrees_ok a.2 safe)] at eval");
     puts("        have src := b.1");
     puts("        unfold localSource at src");
     puts("        cases addr : addressSource r with");
@@ -2379,7 +2461,9 @@ fn lean_flow_rules(): void {
     puts("          contradiction");
     puts("        | none =>");
     puts("          rw [addr] at src eval");
-    puts("          have kind := of_decide_eq_true (splitBool (decide (s.target = none)) (matchesScalar s r) src).2");
+    puts("          change savedSource s r = true at src");
+    puts("          rw [savedSource,target] at src");
+    puts("          have kind := of_decide_eq_true (show matchesScalar s r = true from src)");
     puts("          obtain ⟨y,run,fit⟩ := scalarProgress a.2 _ safe.2 _ kind.2 kind.1");
     puts("          change evalScalar (decode q.bytes) r = some x at eval");
     puts("          rw [run] at eval");
@@ -2464,8 +2548,8 @@ fn lean_flow_rules(): void {
     puts("        cases layout.2.2 with");
     puts("        | inl h => exact .inl h.1");
     puts("        | inr h => exact .inr h.1");
-    puts("      change (decide (s.target = none) && matchesScalar s (.literal s.scalar x)) = true");
-    puts("      rw [decide_eq_true layout.1]");
+    puts("      change savedSource s (.literal s.scalar x) = true");
+    puts("      rw [savedSource,layout.1]");
     puts("      exact decide_eq_true (And.intro rfl kind)");
     puts("    apply scopeProgress _ safe inside");
     puts("    unfold localReady");
@@ -3032,9 +3116,30 @@ fn trace_binary(c: TraceCursor*, n: FoundationNode*): bool {
     return true;
 }
 
+// A single immutable local initialized directly from a checked function.
+// A parameter, computed reference or copy needs separate evidence.
+fn fixed_reference(binding: void*): FoundationNode* {
+    if binding == null { return null; }
+    var slot = sem_get(binding);
+    if slot.kind != KDeclare || slot.type.scalar != SFunction || slot.value == null { return null; }
+    var ref = sem_get(slot.value);
+    if ref.kind != KFunctionReference || ref.binding == null { return null; }
+    var target = sem_get(ref.binding);
+    if target.index == 0 || target.index == maxof(usize) || target.parameters.length != 1 { return null; }
+    return target;
+}
+
+fn projected_callee(call: FoundationNode*): FoundationNode* {
+    if call.value == null { return call.binding == null ? null : sem_get(call.binding); }
+    var operand = sem_get(call.value);
+    if call.binding != null || operand.kind != KOperand || operand.constant { return null; }
+    return fixed_reference(operand.binding);
+}
+
 fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
-    if call.binding == null || call.value != null { return false; }
-    var callee = sem_get(call.binding);
+    var callee = projected_callee(call);
+    if callee == null { return false; }
+    if call.value != null && (!trace_node(c, call.value) || c.value != convert(u64, callee.index) + 1) { return false; }
     var args: vector(u64) = default;
     defer args.dispose();
     if callee.parameters.length != call.items.length { return false; }
@@ -3125,6 +3230,7 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
         c.value = c.cells.data[index].address;
         return true;
     }
+    if k == KFunctionReference { c.value = convert(u64, sem_get(n.binding).index) + 1; return true; }
     if k == KOperand && n.constant { c.value = n.bits; return true; }
     if k == KOperand || k == KLoad {
         if !trace_place(c, node, &index) { return false; }
@@ -3740,6 +3846,12 @@ fn lean_memory_case(width: usize, value: u64, fixture: bool): bool {
 // dereference operand. A saved pointer may only name an earlier slot.
 fn lean_target(ids: vector(void*)*, binding: void*, frame_base: usize, global_base: usize): bool {
     var slot = sem_get(binding);
+    if slot.type.scalar == SFunction {
+        var f = fixed_reference(binding);
+        if f == null { return false; }
+        lean_text(", some ("); lean_index(f.index); lean_text(", "); lean_index(f.index + 1); lean_text(")");
+        return true;
+    }
     if slot.type.pointers == 0 { lean_text(", none"); return true; }
     if slot.kind != KDeclare || slot.value == null { return false; }
     var address = sem_get(slot.value);
@@ -3814,15 +3926,21 @@ fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
 }
 
 fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
-    if call.value != null || call.binding == null { return false; }
-    var callee = sem_get(call.binding);
-    if callee.body == null || callee.parameters.length != call.items.length { return false; }
+    var callee = projected_callee(call);
+    if callee == null || callee.body == null || callee.parameters.length != call.items.length { return false; }
     // A nullary body has no parameter binding to delimit the call.
     // Preserve the boundary even when the body is just a return.
     if call.items.length == 0 { lean_text("(.call0 "); }
     foreach (var arg in &call.items) {
         lean_text("(.seq ");
+        // Foundation reads the saved code word before evaluating the argument.
+        if call.value != null {
+            lean_text("(.seq ");
+            if !flow_node(out, call.value) { return false; }
+            lean_text(" ");
+        }
         if !flow_node(out, arg) { return false; }
+        if call.value != null { lean_text(")"); }
         lean_text(" ");
     }
     if !flow_function(out, callee) { return false; }
@@ -3857,6 +3975,11 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     var k = n.kind;
     if k == KProgram || k == KBlock { return flow_block(out, n); }
     if k == KCall { return flow_call(out, n); }
+    if k == KFunctionReference {
+        lean_text("(.literal "); lean_index(convert(usize, n.type.scalar));
+        lean_text(" "); lean_index(sem_get(n.binding).index + 1); lean_text(")");
+        return true;
+    }
     if k == KOperand && !n.constant {
         if !project_access(out, &out.audit.reads, node, n.binding, &n.type) { return false; }
         lean_text("(.readSlot ");

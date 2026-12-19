@@ -66,6 +66,12 @@ tower_proof_rejection(stale_request "7:9" "Could not establish the temporal inva
 # The ordinary native suite needs no network or Lean installation. When an
 # auditor is requested, a missing binary or a failed recheck is a test failure.
 set(TOWER_LEAN_EXECUTABLE "" CACHE FILEPATH "Lean 4 executable for the independent proof audit")
+if(NOT TOWER_LEAN_EXECUTABLE)
+  # Exercise both target layouts in the Foundation interpreter and the proof
+  # export in the normal recipe. Only the Lean configuration checks the theorem.
+  add_test(NAME tower-proof-callback-export COMMAND tower-proof-check --mutations
+    "${proof_root}" --replay-entry "${proof_root}/examples/stronghold_callback.tower")
+endif()
 option(TOWER_LEAN_KERNEL "Build the independent Lean export reader and checker on Linux x64" OFF)
 set(TOWER_LEAN_ARENA "" CACHE FILEPATH "Pinned lean-arena-tests.tar.gz for offline replay")
 set(TOWER_LEAN_MATHLIB "" CACHE FILEPATH "Pinned complete Mathlib.ndjson for offline replay")
@@ -118,7 +124,7 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated)
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

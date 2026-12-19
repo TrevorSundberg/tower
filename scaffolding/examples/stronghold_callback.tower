@@ -1,0 +1,15 @@
+import tower;
+
+fn double_points(points: i32): i32 {
+    return points + points;
+}
+
+// A callback is a function saved for later. Try changing the first
+// i32 to bool. The result type must match double_points.
+export fn score(points: i32): i32 {
+    var bonus: function(i32, i32) = double_points;
+    var total = bonus(points);
+    return total;
+}
+
+print(score(21));
