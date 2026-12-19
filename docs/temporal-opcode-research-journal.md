@@ -238174,3 +238174,38 @@ at line 360 (55.8 s) and graphics-projects at line 543 (55.3 s).
 Language, linker and wasm differential work was still running.
 Reconcile f22e76a48 and repeat the entire recipe retaining the hook's
 verified build caches. No checks, platforms or time limits changed.
+
+### 2026-12-19 · President · Tower #783 desktop archive checks
+
+Kinmen Cloud built f22e76a488dd58d9fd2ca2a25a0b9c21e333fc4d on
+linux-1-vast-63734501. The two failures in the six-worker Playwright lane
+came from reading the imported workspace before its workers finished.
+At console line 3685 the editor was still parsing the script descriptors.
+At line 3707 the Graph and LLVM panes already held 20 and 22 when the
+failure snapshot ran after the ten-second assertion. Neither page had a
+browser error. The same two tests passed on #780 through #782. No browser
+source changed between #782 and #783.
+
+In app.mjs, selectProject replaces the file tree before perform publishes
+the checked script roots. Enabling automatic execution starts another
+asynchronous step. The script check now confirms the selected ZIP and
+completed parse before inspecting its positive and negative badges.
+Both module import cases use their existing archive helper to enable
+execution and await backend agreement before checking exact outputs.
+The existing test deadlines, editing checks and diagnostics stay in place.
+
+I ran bash playground/scripts/check-release-browser.sh --project=desktop
+--workers=2 --reporter=list with the affected cases selected, Node 22.23.5
+and seed 24296 against the checksum-verified Jenkins #782 archive. The
+original pair passed in 8.0 seconds without a delay. In an isolated copy
+I delayed the real worker.js request in the script test and execution-worker.js
+requests in the alias test by 12 seconds through Playwright. A first
+control intercepted only the first parser request, which project selection
+can cancel. A request-count-limited execution intercept also hit a route
+handler error. Uncapped per-test interception reproduced both original
+locator failures. With the waits, both delayed cases passed in 19.5 seconds.
+The normal pair plus dotted imports passed in 9.4 seconds. Changing the
+alias answer to 19 and redirecting the descriptor to score.tower in the
+isolated copy still failed the original two assertions. No injected delays,
+fixture changes or retries are part of the release suite. Full recipe logs
+and exact tree records belong to the President's incident-tower783 receipt.

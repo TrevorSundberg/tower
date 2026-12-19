@@ -635,6 +635,8 @@ async function openImportProject(page, name, files) {
   await page.locator('#file').setInputFiles({name:name + '.zip', mimeType:'application/zip',
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText(name);
+  await page.locator('#auto-execute').check();
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
 }
 
 test('duplicate dotted imports execute once and track dependency edits from an import-only entry', {tag:'@module-resolution'}, async({page}) => {
@@ -642,7 +644,6 @@ test('duplicate dotted imports execute once and track dependency edits from an i
     {path:'main.tower', text:'import tower; import math.answer; import math.answer;'},
     {path:'math/answer.tower', text:'import tower; print(7); fn answer(): i32 { return 42; }'},
   ]);
-  await page.locator('#auto-execute').check();
   await expect(page.locator('#execution-output')).toHaveText('7\n');
   await expect(page.locator('#llvm-output')).toHaveText('7\n');
   const source = page.locator('#editor .cm-content');
@@ -678,7 +679,6 @@ test('module aliases isolate names and dependency edits update both backends', {
     {path:'left/tools.tower', text:'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 20; }'},
     {path:'right/tools.tower', text:'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 22; }'},
   ]);
-  await page.locator('#auto-execute').check();
   await expect(page.locator('#execution-output')).toHaveText('20\n22\n');
   await expect(page.locator('#llvm-output')).toHaveText('20\n22\n');
   await expect(page.locator('#editor .tw-keyword').filter({hasText:/^as$/})).toHaveCount(2);

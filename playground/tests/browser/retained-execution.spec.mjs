@@ -104,6 +104,9 @@ test('file tree marks only targets of checked script descriptors', {tag:'@deskto
   ]);
   await page.locator('#file').setInputFiles({name:'script.zip',mimeType:'application/zip',
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  // The previous project can still be complete while the ZIP is opening.
+  await expect(page.locator('#project-kind option:checked')).toHaveText(project.name);
+  await expect(page.locator('#status')).toContainText('Complete', {timeout:30000});
   const badge = path => page.locator('#file-tree button[data-path="' + path + '"] span');
   await expect(badge('scripts/score.tower')).toHaveText('script');
   await expect(badge('score.tower')).toHaveCount(0);
