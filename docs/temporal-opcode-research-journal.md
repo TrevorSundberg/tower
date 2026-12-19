@@ -242004,3 +242004,106 @@ Six replay streams and three directory inputs matched. Twelve focused
 fixtures matched their prior binaries under `--numeric-semantics
 deterministic`. The extended `entity_enable_check` caught four faults
 in table selection, type selection, row addressing and late-kind fallback.
+
+## 2026-12-19 — Check each public call from lookup through cleanup
+
+The block cleanup change 1effc3ac0 on 5b45c2f1a qualified tree
+5a7e2a6d35dade6d555b180f89dd845422f2fbb4. The first local recipe
+timed out at 900 s with 226 browser passes. Keeping all cases and
+reusing verified inputs, the tracked hook passed in 810.507 s.
+Native passed 98 tests, Node passed 555 with two skips and Playwright
+passed 227 with one skip. All 31 separate proof tests passed in
+759.91 s, reproducing 16 hashes covering four programs. Jenkins
+#804 selected the pushed revision after a 1 ms pipeline queue wait
+and succeeded in 1,144.474 s including checkout and archiving.
+Both artifacts were listed. The gateway returned HTTP 404 for each.
+All ten live receipts through 21:19 UTC still named d9eec2ad2.
+Publication remains unverified.
+Timings in /tmp/joins-{qualify,warm}-checkpoints.log and
+/tmp/joins804.checkpoints. No manual publication.
+
+### What the entry proof missed
+
+In [Box office](../scaffolding/examples/stronghold_box_office.tower)
+the entry calls `total_price` but never calls `is_free`. Proving
+safety of the entry alone gives no guarantee to someone calling
+`is_free`. The closed proof still rejects both exports. The new
+[`--all-roots` mode](../scaffolding/examples/proofs/README.md#check-the-entry-and-each-public-function)
+uses the same entry scan and the public list recorded by
+`stronghold_walk` before visiting the bodies. The optional audit
+still requires Lean and independent replay. Producing the proof text
+alone does not establish any theorem.
+
+* `checkProgram` covers the entry and all scanned definitions.
+  `checkEntry` still requires no named bodies. `checkAll` instead
+  matches declarations in index order to every named definition.
+  It checks nonempty byte names, distinct names and indices, the
+  exact scalar result and the parameter's slot, owner and layout.
+  `eachHeader` and `coveredRoot` give both directions.
+  `runtimeBody` uses uniqueness from the checked function table to
+  prove that looking up the index selects exactly the body found by
+  name. An early proof using `Nat.beq_refl` depended on `propext`.
+  Direct induction and successor injectivity kept the final proof
+  axiom-free.
+* The model gives each invocation a fresh eight-byte root frame and
+  one typed result slot. It extends the slot and owner lists without
+  changing the definitions. It checks the extended table and scans a
+  single call with a zero input. `changeInput` and `rescanCall` prove
+  that replacing zero by any fitting bit pattern preserves that scan.
+  No enumeration of inputs or call depths enters the safety proof.
+  Rechecking the extended table for each export can be costly for
+  large modules. Sharing that check by result layout is future work.
+* `dispatchRoots` proves that `launch` refuses exactly the requests
+  without a matching declaration and fitting arguments. A successful
+  launch establishes target-correct inputs and `SafeAt` at every
+  reachable instruction. The waiting host remains at the bottom
+  through nested calls. An ordinary exit must leave a readable,
+  initialized, correctly typed value in the host's result slot
+  immediately before cleanup. Popping that slot clears initialization
+  and preserves output. A checked failure is confined to the
+  evaluator's stack limit. Both outcomes require an empty live set
+  and a legal history. The proof does not establish termination.
+
+### Checks on the generated programs
+
+Rebuilt `tower-proof-check` and `tower-check-lean` in the pinned
+Lean 4.37.0 build. Ran
+`ctest -R '^tower-proof-lean-export-stronghold_(box_office|recursive|routes|calls|receipt)$' --output-on-failure`.
+Five passed in 164.12 s, each with no reported axioms and matching
+one and four worker replays. The general box office command checked
+1,735 declarations. The registered `--mutations` fixture checked
+1,745 including the following controls in `program_slots`.
+
+* At each target width, reject 17 altered declaration lists and
+  images. These include correcting the header to match a duplicate
+  name or index, hiding a body, and changing the uncalled result to
+  either the wrong type or a read of a dead slot. Refuse eight host
+  requests, including a trailing zero byte, extra and missing
+  arguments, wrong tags and a value beyond 32 bits. Run four calls
+  through name lookup, observing results 0, 6, true and false and
+  an empty live set.
+* Replace each of 27 elaborated proof values independently with its
+  type ID in the registered records. Tower rejected all 54 attempts
+  at the edited declaration with one and four workers. A repeated
+  export of the same module matched byte for byte. Naming the module
+  `Box` instead changes Lean's generated name records.
+* Compared ordinary and Stronghold runs on the source and emitted
+  Foundation at one and four jobs in both interpreters. The 16 runs
+  and four linked x86-64 executables printed 6. The four optimized
+  LLVM listings and object disassemblies matched after omitting the
+  object filename and normalizing the checked export prefix.
+  Linked addresses differed. The compiler rejected the wrong
+  return type in source, a mistyped raw initializer and a missing
+  raw initializer without creating output. A two-argument export
+  stopped the recursive audit at its declaration.
+
+Local evidence in /tmp/stronghold-arguments/public includes
+focused.log, proofs.sha256, refusal.log, negative.log, samples.log
+and native.sha256. These backend comparisons are tests. The theorem
+assumes faithful projection and serialization from the same typed
+Foundation graph, fresh independent host storage and an accurate
+model of scalar words, calls and stack checks. It covers only
+one-argument scalar calls and the current reentrant instructions.
+The native ABI, shared state, heap, threading, other call shapes,
+loops and the general admission theorem remain open. Next extend
+the checked control flow and require proof coverage at admission.

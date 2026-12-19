@@ -814,6 +814,40 @@ expression. This is an optional Foundation proof, independent of the
 broader build profile. It assumes faithful extraction and does not
 certify native code.
 
+### Check the entry and each public function
+
+[Box office](../stronghold_box_office.tower) prints 6 for three tickets.
+Change the last argument to 5 to get 10. Another program can call
+`is_free` even though the example never does. Try changing its return
+statement to `return price;`. The function promises a Boolean, so
+return the comparison `price == 0` to fix it.
+
+With the same proof build and tools as above, run
+
+```sh
+build/proofs/tower-proof-check "$PWD/scaffolding" --all-roots \
+  "$PWD/scaffolding/examples/stronghold_box_office.tower" > build/proofs/Office.lean &&
+(cd build/proofs &&
+  lean -o Office.olean Office.lean &&
+  LEAN_PATH=. leanexport Office -- program_slots > Office.ndjson &&
+  IN=Office.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean &&
+  IN=Office.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean)
+```
+
+Check the axiom report and both replay results. The proof covers the
+same instructions as `--closed-entry` and adds public functions with
+one scalar argument and a scalar result. It checks both target layouts.
+The extra controls in `tower-proof-lean-export-stronghold_box_office`
+depend on the original example. The command above works on edits.
+
+The model starts each call with fresh storage. It looks up the name
+and checks the number, type and range of the arguments before running
+the function. The proof covers every input that fits the declared
+type, including calls that reach the stack limit. On success, the
+caller can read the typed result before its storage is released.
+This optional audit assumes accurate extraction from Foundation.
+It does not verify the native calling convention or the host.
+
 ### Save and call a function
 
 [Stronghold callback](../stronghold_callback.tower) saves

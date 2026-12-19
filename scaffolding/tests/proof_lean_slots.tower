@@ -9,6 +9,7 @@ import proof_lean_image;
 import proof_lean_recursive;
 import proof_lean_progress;
 import proof_lean_reachable;
+import proof_lean_external;
 import .stronghold.profile;
 import .compiler.foundation_tags;
 import .compiler.foundation_memory;
@@ -655,8 +656,8 @@ fn lean_record_slot(context: void*, budget: WorkBudget*, event: StrongholdEvent*
 
 // Give the reader a source location for common unsupported forms.
 // These diagnostics have no authority to certify an image. The exported
-// theorem still has to establish checkEntry independently for both widths.
-fn closed_entry_problem(n: FoundationNode*, at: usize*): u8* {
+// theorem still has to establish checkProgram independently for both widths.
+fn reentrant_problem(n: FoundationNode*, at: usize*): u8* {
     *at = n.start;
     var kind = n.kind;
     if kind == KBlock || kind == KProgram {
@@ -671,7 +672,7 @@ fn closed_entry_problem(n: FoundationNode*, at: usize*): u8* {
                 var no = sem_get(child.otherwise);
                 if yes == null || yes.kind != KBlock || (no != null && no.kind != KBlock) {
                     *at = child.start;
-                    return "The closed entry proof needs blocks for both branches. Put each branch inside braces.";
+                    return "The recursive proof needs blocks for both branches. Put each branch inside braces.";
                 }
                 if later && no != null && no.items.length != 0 && yes.items.length != 0
                     && sem_get(yes.items.data[yes.items.length - 1]).kind == KReturn
@@ -684,17 +685,17 @@ fn closed_entry_problem(n: FoundationNode*, at: usize*): u8* {
         }
     }
     if kind == KLoop || kind == KBreak || kind == KContinue {
-        return "The closed entry proof follows calls and conditional returns. Use --progress for loops.";
+        return "The recursive proof follows calls and conditional returns. Use --progress for loops.";
     }
     if kind == KAssign || kind == KConvert || kind == KAddress || kind == KLoad || n.type.pointers != 0 {
-        return "The closed entry proof needs immutable scalar locals. Try --progress for writes, conversions or pointers.";
+        return "The recursive proof needs immutable scalar locals. Try --progress for writes, conversions or pointers.";
     }
     if kind == KFunctionReference || n.type.scalar == SFunction || (kind == KCall && n.value != null) {
-        return "The closed entry proof needs direct calls. Use --progress for callbacks.";
+        return "The recursive proof needs direct calls. Use --progress for callbacks.";
     }
     if (kind == KFunction && n.parameters.length != 1) || (kind == KCall && n.items.length != 1)
         || ((kind == KFunction || kind == KCall) && n.type.scalar == SVoid) {
-        return "The closed entry proof needs one scalar argument and a result. Try --progress for other signatures.";
+        return "The recursive proof needs one scalar argument and a result. Try --progress for other signatures.";
     }
     return null;
 }
@@ -715,14 +716,14 @@ fn lean_reject_dead_tail(image: WalkImage*, modules: void*): bool {
             var at: usize = 0;
             var original = branch.otherwise;
             branch.otherwise = branch.body;
-            var error = closed_entry_problem(block, &at);
+            var error = reentrant_problem(block, &at);
             branch.otherwise = original;
             if error == null || at != branch.start || at == block.start { return false; }
             var line: usize = 0;
             var column: usize = 0;
             var file = frontend_modules_location(modules, at, &line, &column);
             return file != null && file[0] != 0 && line != 0 && column != 0
-                && closed_entry_problem(block, &at) == null;
+                && reentrant_problem(block, &at) == null;
         }
     }
     return false;
@@ -730,9 +731,11 @@ fn lean_reject_dead_tail(image: WalkImage*, modules: void*): bool {
 
 fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
-    var closed = recursive_sum || fixture == WriteFixture.ClosedEntry;
-    if closed && !progress { return false; }
-    if recursive_sum && !mutate { return false; }
+    var box_office = fixture == WriteFixture.BoxOffice;
+    var all_roots = box_office || fixture == WriteFixture.AllRoots;
+    var reentrant = recursive_sum || fixture == WriteFixture.ClosedEntry || all_roots;
+    if reentrant && !progress { return false; }
+    if (recursive_sum || box_office) && !mutate { return false; }
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     var source: ByteBuffer = default;
@@ -1032,17 +1035,19 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         if error != null { puts(error); return false; }
         if !progress { image.ids.length = 0; }
         var name = width == 4 ? "flow32" : "flow64";
-        if closed {
-            // The recursive evaluator follows the image directly. A closed
-            // entry proof cannot account for invocations of other roots.
-            if declarations.length != 0 {
-                puts("This proof needs a closed entry without public functions. Use --progress to include exports.");
+        if reentrant {
+            // Keep entry-only proofs closed. With --all-roots, serialize each
+            // declaration for comparison with the projected functions.
+            if all_roots {
+                if !lean_public_declarations(&declarations, name) { puts("Unsupported Stronghold export signature"); return false; }
+            } else if declarations.length != 0 {
+                puts("This proof needs a closed entry without public functions. Try --all-roots to include exports.");
                 return false;
             }
             var modules = frontend_units_environment(batch, 1);
             foreach (var &step in &image.steps) {
                 var node = sem_get(step.node);
-                var problem = closed_entry_problem(node, &at);
+                var problem = reentrant_problem(node, &at);
                 if problem != null {
                     var line: usize = 0;
                     var column: usize = 0;
@@ -1070,13 +1075,13 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
-        if mutate && !lean_reject_retyped(program, budget, &image, fixture == WriteFixture.Callback || recursive_sum) {
+        if mutate && !lean_reject_retyped(program, budget, &image, fixture == WriteFixture.Callback || recursive_sum || box_office) {
             puts("Expected the changed operand to fail its binding or argument type check.");
             return false;
         }
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
     }
-    if closed {
+    if reentrant {
         lean_invocation_trace();
         lean_reentrant_body();
         lean_reentrant_stack();
@@ -1086,6 +1091,8 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         lean_suspended_frames();
         lean_preserve_scan();
         lean_reachable_states();
+        if all_roots { lean_external_rules(box_office); return true; }
+        lean_closed_entry();
         if !recursive_sum { lean_closed_result(); return true; }
         lean_reentrant_controls();
         lean_nested_controls();

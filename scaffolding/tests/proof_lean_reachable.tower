@@ -534,16 +534,14 @@ fn lean_reachable_states(): void {
     puts("");
     puts("-- Use the same program, slot events and target as drive. The");
     puts("-- budget is used only by the static check.");
-    puts("def checkEntry (p : Image) (w : Nat) (es : List Event) (budget : Nat) : Option Unit := do");
-    puts("  guard (p.functions.all fun f => f.symbol.isEmpty)");
+    puts("def checkProgram (p : Image) (w : Nat) (es : List Event) (budget : Nat) : Option Unit := do");
     puts("  guard (frameTop (rootFrame p) ≤ stackLimit)");
     puts("  guard (walkMatches p es && replaySlots es [] && targetTags w (imageTags w p es))");
     puts("  guard (checkTable ⟨p,w,initSlots es⟩ budget)");
     puts("  scanEntry p w es budget");
     puts("");
-    puts("def EntrySafety (p : Image) (w : Nat) (es : List Event) :=");
+    puts("def ProgramSafety (p : Image) (w : Nat) (es : List Event) :=");
     puts("  let r : Reconstruction := ⟨p,w,initSlots es⟩");
-    puts("  p.functions.all (fun f => f.symbol.isEmpty) = true ∧");
     puts("  (w = 4 ∨ w = 8) ∧ walkMatches p es = true ∧ Scoped [] es ∧");
     puts("  (∀ t ∈ imageTags w p es, TargetTag w t) ∧");
     puts("  (∃ budget, checkTable r budget = true) ∧");
@@ -553,10 +551,9 @@ fn lean_reachable_states(): void {
     puts("    (∀ fuel, drive w p es fuel = steps r fuel start) ∧");
     puts("    ∀ now, Reachable r start now → SafeAt r now");
     puts("");
-    puts("theorem checkedEntrySafe {p w es budget}");
-    puts("    (ok : checkEntry p w es budget = some ()) : EntrySafety p w es := by");
-    puts("  unfold checkEntry at ok");
-    puts("  obtain ⟨closed,ok⟩ := guarded ok");
+    puts("theorem checkedProgramSafe {p w es budget}");
+    puts("    (ok : checkProgram p w es budget = some ()) : ProgramSafety p w es := by");
+    puts("  unfold checkProgram at ok");
     puts("  obtain ⟨root,ok⟩ := guarded ok");
     puts("  obtain ⟨layout,ok⟩ := guarded ok");
     puts("  obtain ⟨table,ok⟩ := guarded ok");
@@ -567,7 +564,7 @@ fn lean_reachable_states(): void {
     puts("  let r : Reconstruction := ⟨p,w,initSlots es⟩");
     puts("  obtain ⟨body,entry,code⟩ := blockCase (i := p.entry)");
     puts("    (k := fun body => scan r budget (rootFrame p) [] [] body) ok");
-    puts("  refine ⟨closed,width,paths.1,slots_safe es [] paths.2,targetTags_safe bounds.2,");
+    puts("  refine ⟨width,paths.1,slots_safe es [] paths.2,targetTags_safe bounds.2,");
     puts("    ⟨budget,table⟩,relocationSafe r,frameBounds root,stackCleanup (checkedStart_safe root),");
     puts("    body,entry,?_,allSteps (r := r) table root ⟨startActive r body,.root,budget,code⟩⟩");
     puts("  intro fuel");
@@ -578,6 +575,22 @@ fn lean_reachable_states(): void {
     puts("  rw [allows layout]");
     puts("  dsimp only [Bind.bind,Option.bind]");
     puts("  rw [entry]");
+    puts("");
+}
+
+fn lean_closed_entry(): void {
+    puts("def checkEntry (p : Image) (w : Nat) (es : List Event) (budget : Nat) : Option Unit := do");
+    puts("  guard (p.functions.all fun f => f.symbol.isEmpty)");
+    puts("  checkProgram p w es budget");
+    puts("");
+    puts("def EntrySafety (p : Image) (w : Nat) (es : List Event) :=");
+    puts("  p.functions.all (fun f => f.symbol.isEmpty) = true ∧ ProgramSafety p w es");
+    puts("");
+    puts("theorem checkedEntrySafe {p w es budget}");
+    puts("    (ok : checkEntry p w es budget = some ()) : EntrySafety p w es := by");
+    puts("  unfold checkEntry at ok");
+    puts("  obtain ⟨closed,ok⟩ := guarded ok");
+    puts("  exact ⟨closed,checkedProgramSafe ok⟩");
     puts("");
     puts("theorem entry32 : checkEntry flow32Image 4 slots32 1024 = some () := by decide +kernel");
     puts("theorem entry64 : checkEntry flow64Image 8 slots64 1024 = some () := by decide +kernel");

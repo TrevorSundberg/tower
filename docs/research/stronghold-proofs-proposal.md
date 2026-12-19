@@ -2425,6 +2425,18 @@ continuation from each path that can reach it. An early return still
 exits the whole activation. [Ticket receipt](../../scaffolding/examples/stronghold_receipt.tower)
 uses both outcomes and prints a value from the enclosing block.
 
+The [public call proof](../temporal-opcode-research-journal.md#2026-12-19--check-each-public-call-from-lookup-through-cleanup)
+adds [`--all-roots`](../../scaffolding/examples/proofs/README.md#check-the-entry-and-each-public-function).
+It matches the public declarations from the Stronghold walk to all
+named definitions in the image, in both directions. A symbolic
+caller supplies one scalar and receives one scalar. Every successful
+lookup selects the same definition by name and by the runtime index.
+The proof covers every fitting input and every reachable state, even
+for an export that the entry never invokes. An ordinary return
+delivers a typed value in initialized storage before cleanup.
+The host supplies a fresh frame per invocation. Native ABI compliance
+and callers sharing state remain outside this model.
+
 The next check is to cover the other controls and roots admitted by the build.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.

@@ -26,6 +26,8 @@ if(EXPORT_SOURCE)
     list(APPEND inputs callback)
   elseif(EXPORT_NAME STREQUAL "stronghold_recursive")
     list(APPEND inputs recursive-sum)
+  elseif(EXPORT_NAME STREQUAL "stronghold_box_office")
+    set(inputs --all-roots "${EXPORT_SOURCE}" box-office)
   elseif(EXPORT_NAME STREQUAL "stronghold_calls" OR EXPORT_NAME STREQUAL "stronghold_routes"
       OR EXPORT_NAME STREQUAL "stronghold_receipt")
     set(mutations)

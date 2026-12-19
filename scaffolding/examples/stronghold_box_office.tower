@@ -1,0 +1,16 @@
+import tower;
+
+// Tickets cost two credits each. Try changing 3 to 5 in the last line.
+export fn total_price(tickets: i32): i32 {
+    if tickets <= 0 { return 0; }
+    var subtotal = total_price(tickets - 1);
+    return subtotal + 2;
+}
+
+// Other callers can use this function even though the example never calls it.
+// Try returning price here. A number cannot stand in for a yes or no answer.
+export fn is_free(price: i32): bool {
+    return price == 0;
+}
+
+print(total_price(3)); // 6
