@@ -314,6 +314,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 5 && mutate && argv[2] == "--all-roots" && argv[4] == "seats" {
         return lean_slots(argv[1], argv[3], true, WriteFixture.Seats, true) ? 0 : 1;
     }
+    if argc == 5 && mutate && argv[2] == "--all-roots" && argv[4] == "fees" {
+        return lean_slots(argv[1], argv[3], true, WriteFixture.Fees, true) ? 0 : 1;
+    }
     if argc == 5 && mutate && argv[2] == "--all-roots" && argv[4] == "tickets" {
         return lean_slots(argv[1], argv[3], true, WriteFixture.Tickets, true) ? 0 : 1;
     }
@@ -327,7 +330,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         return lean_slots(argv[1], argv[3], true, WriteFixture.BoxOffice, true) ? 0 : 1;
     }
     if argc == 4 && argv[2] == "--all-roots" {
-        if mutate { puts("Use --all-roots without --mutations or select the box-office, rides, seats, tickets or parcel test."); return 2; }
+        if mutate { puts("Use --all-roots without --mutations or select the box-office, rides, seats, tickets, fees or parcel test."); return 2; }
         return lean_slots(argv[1], argv[3], false, WriteFixture.AllRoots, true) ? 0 : 1;
     }
     if argc == 5 && mutate && argv[2] == "--closed-entry" && argv[4] == "counter" {

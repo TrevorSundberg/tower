@@ -152,7 +152,7 @@ fn lean_scan(): void {
     puts("        cases mem with");
     puts("        | head =>");
     puts("          rw [declaredId decl]");
-    puts("          exact ⟨decl,.inr (derefType (addrChecks ready).1).1⟩");
+    puts("          exact ⟨decl,.inr (.inl (derefType (addrChecks ready).1).1)⟩");
     puts("        | tail _ h => exact live t h");
     puts("      exact ih next code");
     puts("    | @leave ids tail owned kept hit =>");

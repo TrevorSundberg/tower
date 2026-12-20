@@ -2490,8 +2490,17 @@ parameter after the entire list has been initialized. `SafeDispatch`
 also connects a successful public call to the exact list supplied
 by its caller. Try [ticket prices](../../scaffolding/examples/proofs/README.md#price-tickets-for-a-group).
 
-The next check is to include callbacks and calls returning void
-in the same reachability proof.
+The [fixed callback proof](../temporal-opcode-research-journal.md#2026-12-20--keep-a-named-callback-live-across-recursive-calls)
+covers local references to named functions with scalar inputs and a
+scalar result. It checks the slot in its own frame, keeps the function
+index unchanged as that frame moves, and connects the bytes read at
+each reachable dispatch to the selected body and ordered signature.
+Try [library fees](../../scaffolding/examples/proofs/README.md#calculate-library-fees-with-a-saved-function)
+to keep a saved function live across a recursive call.
+
+The next check is to cover private callback parameters and their
+copies, including forwarding during recursion, then calls returning
+void in the same reachability proof.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs

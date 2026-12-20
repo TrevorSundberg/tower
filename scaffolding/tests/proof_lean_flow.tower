@@ -3328,7 +3328,7 @@ struct ProjectedAccess {
     address: u64;
     size: usize;
 }
-enum WriteFixture: u8 { None, Counter, Control, RangeError, Entry, Callback, RecursiveSum, ClosedEntry, AllRoots, BoxOffice, Rides, Parcel, LoopCounter, Seats, Tickets }
+enum WriteFixture: u8 { None, Counter, Control, RangeError, Entry, Callback, RecursiveSum, ClosedEntry, AllRoots, BoxOffice, Rides, Parcel, LoopCounter, Seats, Tickets, Fees }
 struct AccessAudit {
     derive_writes: bool;
     events: vector(TraceEvent);
@@ -3556,7 +3556,7 @@ fn callback_target(binding: void*, active: CallbackArgument): FoundationNode* {
     var ref = sem_get(slot.value);
     if ref.kind != KFunctionReference || ref.binding == null { return null; }
     var target = sem_get(ref.binding);
-    if target.index == 0 || target.index == maxof(usize) || target.parameters.length > 2 { return null; }
+    if target.index == 0 || target.index == maxof(usize) { return null; }
     return target;
 }
 

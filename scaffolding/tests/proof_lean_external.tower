@@ -14,7 +14,8 @@ fn lean_external_rules(fixture: WriteFixture): void {
     lean_external_lookup();
     lean_external_dispatch();
     lean_external_result();
-    if fixture == WriteFixture.Tickets { lean_ticket_controls(); }
+    if fixture == WriteFixture.Fees { lean_fee_controls(); }
+    else if fixture == WriteFixture.Tickets { lean_ticket_controls(); }
     else if fixture == WriteFixture.Seats { lean_seat_controls(); }
     else if fixture == WriteFixture.Parcel { lean_parcel_controls(); }
     else if fixture == WriteFixture.Rides { lean_ride_controls(); }
@@ -211,6 +212,7 @@ fn lean_external_loops(): void {
     puts("    (h₁ : ∀ tail, s.now.body = Instruction.stop :: tail → False)");
     puts("    (h₂ : ∀ tail, s.now.body = Instruction.again :: tail → False)");
     puts("    (ordinary : ∀ i d t args tail, s.now.body = Instruction.declare i (.call d t args) :: tail → False)");
+    puts("    (noRef : NoReference s.now.body) (noInvoke : NoInvoke s.now.body)");
     puts("    (run : loopStep r s = some tick) : Follows r s tick := by");
     puts("  rw [loopStep] at run");
     puts("  generalize eq : s.now.body = body at run");
@@ -230,6 +232,8 @@ fn lean_external_loops(): void {
     puts("      | declare i x =>");
     puts("        cases x with");
     puts("        | call => exact (ordinary _ _ _ _ _ eq).elim");
+    puts("        | reference => exact (noRef _ _ _ _ _ eq).elim");
+    puts("        | invoke => exact (noInvoke _ _ _ _ _ _ eq).elim");
     puts("        | _ => contradiction");
     puts("      | _ => contradiction");
     puts("  | some t =>");
@@ -250,6 +254,8 @@ fn lean_external_loops(): void {
     puts("      | declare i x =>");
     puts("        cases x with");
     puts("        | call => exact (ordinary _ _ _ _ _ eq).elim");
+    puts("        | reference => exact (noRef _ _ _ _ _ eq).elim");
+    puts("        | invoke => exact (noInvoke _ _ _ _ _ _ eq).elim");
     puts("        | _ => cases t <;> cases run <;> exact done");
     puts("      | loop item =>");
     puts("        cases item with");
@@ -283,7 +289,19 @@ fn lean_external_loops(): void {
     puts("      cases run");
     puts("      obtain ⟨_,_,wait⟩ := directStack done");
     puts("      exact .inr (.inr ⟨_,wait⟩)");
-    puts("  exact .inl (followsStep normal h₁ h₂ ordinary run)");
+    puts("  rcases classifyCode s.now.body with ⟨i,d,ks,k,tail,ref⟩ | ⟨i,j,ks,k,args,tail,call⟩ | ⟨noRef,noInvoke⟩");
+    puts("  · rw [loopStep,ref] at run");
+    puts("    dsimp only at run");
+    puts("    obtain ⟨_,_,run⟩ := bound run");
+    puts("    obtain ⟨_,_,run⟩ := bound run");
+    puts("    cases run");
+    puts("    exact .inr (.inl rfl)");
+    puts("  · rw [loopStep,call] at run");
+    puts("    dsimp only at run");
+    puts("    obtain ⟨⟨_,_⟩,_,run⟩ := bound run");
+    puts("    cases run");
+    puts("    exact .inr (.inl rfl)");
+    puts("  exact .inl (followsStep normal h₁ h₂ ordinary noRef noInvoke run)");
     puts("");
     puts("theorem hostStarts {r s dst d t xs next}");
     puts("    (decl : declaredSlot r (rootFrame r.image) dst = some s)");
@@ -457,16 +475,21 @@ fn lean_external_delivery(): void {
     puts("      have bad : false = true := directStack step");
     puts("      contradiction");
     puts("    | run => cases done");
+    puts("  rcases classifyCode a.now.body with ⟨i,d,ks,t,tail,ref⟩ | ⟨i,j,ks,t,args,tail,call⟩ | ⟨noRef,noInvoke⟩");
+    puts("  · obtain ⟨_,_,_,_,_,taken,_⟩ := referenceStep root valid ref");
+    puts("    cases taken.symm.trans done");
+    puts("  · obtain ⟨_,_,_,_,taken,_⟩ := invokeStep valid call");
+    puts("    cases taken.symm.trans done");
     puts("  obtain ⟨held,_,n,code⟩ := valid");
     puts("  cases n with");
     puts("  | zero => contradiction");
     puts("  | succ n =>");
     puts("    rw [scanLoop] at code");
-    puts("    all_goals first | exact normal | exact h₁ | exact h₂ | exact ordinary | skip");
+    puts("    all_goals first | exact normal | exact h₁ | exact h₂ | exact ordinary | exact noRef | exact noInvoke | skip");
     puts("    obtain ⟨_,_,code⟩ := bound code");
     puts("    obtain ⟨_,ok,_⟩ := bound code");
     puts("    have head := inspectBelow (frameBounds root) held ok");
-    puts("    exact normalDone held head (followsStep normal h₁ h₂ ordinary done)");
+    puts("    exact normalDone held head (followsStep normal h₁ h₂ ordinary noRef noInvoke done)");
     puts("");
     puts("theorem deliverHost {r s dst d t xs}");
     puts("    (root : frameTop (rootFrame r.image) ≤ stackLimit)");
@@ -676,11 +699,6 @@ fn lean_external_coverage(): void {
 
 fn lean_external_lookup(): void {
     puts("-- A public name and the runtime index must select exactly the same body.");
-    puts("theorem indexRefl (x : Nat) : (x == x) = true := by");
-    puts("  induction x with");
-    puts("  | zero => rfl");
-    puts("  | succ x ih => exact ih");
-    puts("");
     puts("theorem indexPresent {fs : List Definition} {f : Definition}");
     puts("    (mem : f ∈ fs) :");
     puts("    ∃ n, (fs.filter fun g => g.index == f.index).length = Nat.succ n := by");
@@ -906,7 +924,7 @@ fn lean_external_dispatch(): void {
     puts("        refine ⟨argsTyped,h,mem,f,s,rfl,found,located,idx,result,rfl,decl,kind,?_,?_⟩");
     puts("        · intro next enter");
     puts("          have first := (steps args legal _ .entry).1");
-    puts("          exact hostBindings (r := host) (d := f.index) (runtimeBody (r := r) pass found) first.2.2.2.2.2.1 enter");
+    puts("          exact hostBindings (r := host) (d := f.index) (runtimeBody (r := r) pass found) first.2.2.2.2.2.1.1 enter");
     puts("        suffices complete : HostCall r.width f.result s host (hostStart host r.slots.length f.index f.result args) from");
     puts("          ⟨complete, runHost complete⟩");
     puts("        intro now path");
@@ -947,6 +965,81 @@ fn lean_external_program(): void {
 
 // The examples below use specific function names and concrete results.
 // Include all negative controls in the exported theorem for independent replay.
+fn lean_fee_controls(): void {
+    puts("-- Change the signature without changing any slot in the walk.");
+    puts("def wrongSignature (saved : Bool) (op : Instruction) : Instruction :=");
+    puts("  match op with");
+    puts("  | .declare i (.reference d _ t) =>");
+    puts("    if saved then .declare i (.reference d [0,0,2] t) else op");
+    puts("  | .declare i (.invoke j _ t args) =>");
+    puts("    if saved then op else .declare i (.invoke j [0,0,2] t args)");
+    puts("  | _ => op");
+    puts("");
+    puts("def staleChoice (r : Reconstruction) (es : List Event) (saved : Bool) : Bool :=");
+    puts("  let fs := r.image.functions.map fun f => match f.body with");
+    puts("    | .block items => {f with body := .block (items.map (wrongSignature saved))}");
+    puts("    | _ => f");
+    puts("  let p := {r.image with functions := fs}");
+    puts("  walkMatches p es && !checkTable {r with image := p} 1024");
+    puts("");
+    puts("-- Removing a fixed target may not fall back to the current frame's");
+    puts("-- argument. Substituting another valid function index must also fail.");
+    puts("def badCode (r : Reconstruction) (choice : Option (Nat × Nat)) : Bool :=");
+    puts("  let changed := r.slots.map fun s =>");
+    puts("    if s.scalar = functionTag then {s with target := choice} else s");
+    puts("  !checkTable {r with slots := changed} 1024");
+    puts("");
+    puts("-- Compare actual addresses at initialization, dispatch and retirement.");
+    puts("-- The outer slot stays live while the recursive call uses its own.");
+    puts("def feeEvents (q : State) :=");
+    puts("  q.history.reverse.filterMap (fun event => match event with");
+    puts("    | .init s x => if s.scalar = functionTag then some (0,addr s.region,x) else none");
+    puts("    | .read s x => if s.scalar = functionTag then some (1,addr s.region,x) else none");
+    puts("    | .retire s => if s.scalar = functionTag then some (2,addr s.region,0) else none");
+    puts("    | _ => none)");
+    puts("");
+    puts("def feeChecks (w : Nat) (p : Image) (es : List Event) (hs : List PublicDecl) : Bool :=");
+    puts("  let r := Reconstruction.mk p w (initSlots es)");
+    puts("  let order := match driveLoop w p es 256 with");
+    puts("    | some (.stopped false q) => q.mem.live.isEmpty && (match q.output,feeEvents q with");
+    puts("      | [(0,18)],[(0,a,x),(1,b,y),(0,c,z),(1,d,u),(0,e,v),(1,f,s),");
+    puts("            (2,g,0),(2,h,0),(0,i,j),(1,k,l),(2,m,0),(2,n,0)] =>");
+    puts("        decide (a = b ∧ a = n ∧ c = d ∧ c = h ∧ e = f ∧ e = g ∧ i = k ∧ i = m ∧");
+    puts("          a < i ∧ i < c ∧ c < e ∧ 1 < x ∧ x = y ∧ x = z ∧ x = u ∧ x = v ∧ x = s ∧ x = j ∧ x = l)");
+    puts("      | _,_ => false)");
+    puts("    | _ => false");
+    puts("  let result := match launch r hs [108,97,116,101,95,102,101,101,115] [(0,4),(0,1)] with");
+    puts("    | some (table,start) =>");
+    puts("      match runLoop table 128 start with");
+    puts("      | some (.stopped false q) =>");
+    puts("        match q.history with");
+    puts("        | .retire last :: .init out 12 :: _ => q.mem.live.isEmpty && last.id == r.slots.length && out.id == last.id");
+    puts("        | _ => false");
+    puts("      | _ => false");
+    puts("    | _ => false");
+    puts("  order && result && staleChoice r es true && staleChoice r es false &&");
+    puts("    badCode r none && badCode r (some (4,5))");
+    puts("");
+    puts("theorem feesControl :");
+    puts("    feeChecks 4 flow32Image slots32 flow32Decls = true ∧");
+    puts("    feeChecks 8 flow64Image slots64 flow64Decls = true :=");
+    puts("  ⟨by decide +kernel,by decide +kernel⟩");
+    puts("");
+    puts("end Reentrant");
+    puts("end");
+    puts("open Reentrant");
+    puts("theorem feesProgram :");
+    puts("    CoversProgram 4 flow32Image slots32 flow32Decls ∧");
+    puts("    CoversProgram 8 flow64Image slots64 flow64Decls :=");
+    puts("  ⟨allRootsSafe (n := 1024) (by decide +kernel),allRootsSafe (n := 1024) (by decide +kernel)⟩");
+    puts("theorem program_slots :");
+    puts("    (CoversProgram 4 flow32Image slots32 flow32Decls ∧ CoversProgram 8 flow64Image slots64 flow64Decls) ∧");
+    puts("    feeChecks 4 flow32Image slots32 flow32Decls = true ∧");
+    puts("    feeChecks 8 flow64Image slots64 flow64Decls = true :=");
+    puts("  ⟨feesProgram,feesControl⟩");
+    puts("#print axioms program_slots");
+}
+
 fn lean_ticket_controls(): void {
     puts("-- A public call with no arguments creates no live parameter slots.");
     puts("-- The three-argument call permutes kinds when it recurses through price.");

@@ -243041,3 +243041,209 @@ CPU time rose by 0.23 s on the median. The separate paired C# comparison
 at the pin above took 1.675 s batch and 1.900 s separate including FSI.
 The Tower runs include guest observations. Initial recording still
 dominates elapsed time and complete replay remains slower than C#.
+
+### Qualification of ordered arguments
+
+For `26ceb872d` on `ebcf5aed8` the tested tree was
+`512f1feecfe0b1c1f6d544526d17161e8918d764`. I stopped the earlier
+attempt on `6de41c5ad` when main advanced and joined both journal
+entries without changing the code diff. The new base's first full
+run timed out at 900 seconds with 219 browser passes. The desktop
+shader and comment edits and mobile compiler operation edit were
+the longest browser checks. All three stayed in the suite.
+
+The tracked commit hook repeated the whole Linux Jenkins recipe
+with verified build inputs. It passed in 857.306 seconds. Core
+checks including both sanitizers passed in 323 seconds with 104
+native tests. The ticket export took 3.32 seconds. The x86 and Wasm
+differential suites took 506 and 229 seconds, bootstrap 454 seconds,
+Node 530 seconds (555 passed, two skipped), Playwright 721 seconds
+(227 passed, one skipped) and platform handoffs eight seconds.
+Packaging, linker handoffs and local deployment verification passed.
+I checked the parent, committed tree, qualification receipt, fetched
+main, all twelve packaged Stronghold example texts and the archive
+SHA-256 `2c37b2f6db37d6e712ae71b0fcb3c13630a08e66a3a32480b7e0de753bc61eab`
+before pushing. Logs are in `/tmp/tickets-{qualify,rebased,warm}.log`
+with the corresponding `-checkpoints.log` files.
+
+All 38 optional proof tests passed in 1,149.32 seconds using
+`ctest --test-dir ~/.cache/tower/stronghold-step8/clean -j3 -R '^tower-proof-' --output-on-failure`.
+All 40 hashes for the ten affected exports matched again. See
+`/tmp/stronghold-arguments/public/parameters/complete.log`. This
+separate proof run shared the machine with the next proof experiment.
+
+Jenkins #814 selected `26ceb872d` and reported success, including
+the archive step inside its 20-minute executor timeout. The controller
+wait was 2 ms. The pipeline took 1,218.645 seconds **including**
+the node queue. Queue item 3919 was still waiting 16 seconds after
+enqueue and had left by 53 seconds. The exact allocation timestamp
+is unavailable. The first WASI stage began at 02:10:07 UTC and the
+last Wasm comparison finished at 02:29:01 UTC. The native language
+lane took 328 seconds, the combined core 834, x86 differential tests
+656, Wasm 180, Node 680 (555 passes and two skips), bootstrap 600,
+platform handoffs 849 and Playwright 928 (227 passes and one skip).
+All four Stronghold desktop and mobile groups passed. See
+`/tmp/tickets814.{queue3918,queue3919,allocated,console,json,checkpoints}`.
+
+Jenkins listed `site.sha256` and `site.tar.gz`. The gateway returned
+HTTP 404 for both downloads. All ten cache-bypassed requests to
+`https://tower-lang.org/kinmen-build.json` returned `d9eec2ad2`.
+Publication and the remote archive digest remain unverified.
+See `/tmp/tickets814.receipts`.
+
+## 2026-12-20 — Keep a named callback live across recursive calls
+
+The optional `--all-roots` and `--closed-entry` proofs now include
+local references to named functions with scalar inputs and a scalar
+result. The same executable reachability check handles direct and
+indirect calls. A callback can run in a recursive function. The
+ordinary Tower grammar and Stronghold build decisions are unchanged.
+
+### Decision and proof
+
+The bit pattern identifying a function must survive relocation.
+`moveSlot` adjusts a data address only when the slot holds a pointer.
+`fixedSlot` requires a target already present in the relative input
+slot, a matching declaration in this frame and zero data pointer
+depth. The definition and its ordered signature are checked at both
+initialization and invocation. A missing target cannot borrow the
+activation's incoming argument. `pointedData` uses the placed pointer's
+encoding to exclude reading a code slot through a data pointer.
+
+`storeReference` checks available storage including suspended
+callers, records initialization, proves the exact stored value and
+preserves earlier live values. `dispatchLocalSafe` starts from the
+actual decoded bytes of a readable slot. It proves that dispatch
+selects the function and signature found by the table check. The
+first proof of index equality used library results that brought
+in propositional extensionality, choice and quotient soundness.
+Induction on natural numbers removed these dependencies.
+
+`CallbacksAt` is part of `SafeLoopAt` at every reachable step.
+The invocation records a read and continues with the selected
+direct call, including its original argument list, destination,
+result type and continuation. The extra transition costs one static
+scan step and one evaluator step. `CallsAt` for that continuation
+supplies ordered parameter binding, a new activation or the checked
+stack failure. A limit on the static scan does not limit the number
+of dynamic invocations. The signature and slot exporters now carry
+all scalar inputs to these checks. Callback parameters, forwarding,
+copies and void calls still need their own connection to this
+machine. The older replay audit has separate restrictions.
+
+### Reproduction
+
+Use the [library fees example](../scaffolding/examples/proofs/README.md#calculate-library-fees-with-a-saved-function).
+From the repository root, with the pinned Lean toolchain on PATH and
+the proof targets built, run
+
+```sh
+build/proofs/tower-proof-check --mutations "$PWD/scaffolding" \
+  --all-roots "$PWD/scaffolding/examples/stronghold_fees.tower" fees > build/proofs/FeeTest.lean
+(cd build/proofs &&
+  lean -o FeeTest.olean FeeTest.lean &&
+  LEAN_PATH=. leanexport FeeTest -- program_slots > FeeTest.ndjson &&
+  IN=FeeTest.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean &&
+  IN=FeeTest.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean)
+```
+* The full example passed the axiom audit and both independent checks
+  through 2,020 declarations and record 574,231. Each target projection
+  has two distinct callback declarations despite the single local
+  name in source. Altering the signature at storage or invocation
+  keeps the walk intact but fails the table check. Missing code and
+  a different function index fail as well. The Tower driver rechecks
+  the callback operand, each of three inputs and arity at both sites.
+* In the executable model the entry printed 18 and replayed 299
+  events with empty live storage on both targets. The first outer
+  slot stayed live at address 100 on wasm32 and 112 on x64 while
+  the inner slots were initialized, used and released. Each read
+  decoded 4, selecting function index 3. Each public call at three
+  days and 0, 1, 2, 3 or 10 pairs returned 0, 9, 18, 27 or 90.
+* The first smaller example called the saved function only after
+  the recursive call. Lowering delayed initialization until then.
+  Its proof passed both checks at 2,002 declarations. Both worker
+  settings rejected all 35 replaced proof terms. Adding the earlier
+  call and a Boolean input exercises suspension and signature order.
+* In the final proof the independent checker rejected 37 individually
+  replaced terms with one worker and with four. For each theorem I
+  replaced its proof index with its type index, leaving the rest of
+  the export unchanged. All 74 runs stopped at the altered record
+  with a declaration type mismatch. They include the storage, dispatch,
+  relocation, step, host and whole-program theorems.
+* A private variation used saved functions taking zero, one and four
+  arguments in succession. The fast interpreter printed 12. Running
+  the same proof commands with `--closed-entry ClosedFee.tower` in
+  place of the mutation and public entry options gave 1,892 declarations
+  through record 479,236 with no axioms. Both worker counts agreed.
+  The body of `ClosedFee.tower` was
+
+```tower
+import tower;
+
+fn base(): i32 { return 3; }
+fn twice(n: i32): i32 { return n + n; }
+fn choose(n: i32, apply: bool, left: i32, right: u16): i32 {
+    if apply { return n + left + convert(i32, right); }
+    return n;
+}
+
+fn cost(count: i32): i32 {
+    var start: function(i32) = base;
+    var fee = start();
+    var double: function(i32, i32) = twice;
+    var regular = double(fee);
+    var add: function(i32, i32, bool, i32, u16) = choose;
+    var total = add(regular, true, count, 2);
+    return total;
+}
+
+print(cost(4));
+```
+
+### Backend observations and limits
+
+On the three-input example the two interpreters, both target widths,
+one and four jobs, source and emitted Foundation, ordinary Tower and
+Stronghold gave 32 matching runs. Four native builds also printed 18.
+Changing the day count to four printed 24. Giving the adults the child
+rate printed 12. Four invalid sources and five invalid Foundation
+inputs each failed on both targets in both interpreters and object
+emission, with no output or object (54 refusals). They cover arity,
+argument order, an incompatible function type, reassignment, a
+missing initializer and the wrong result type.
+
+After normalizing the Stronghold export prefix, optimized LLVM and
+object disassembly including relocations matched for both job counts.
+The latter SHA-256 was
+`e4bf87f664ada1c16013fb9c8172abee57d590bd214c76561c7bbdf6033c4946`.
+LLVM reduced the fee calculation to arithmetic. This comparison
+cannot measure indirect dispatch overhead or prove backend correctness.
+Local evidence under `/tmp/stronghold-arguments/public/fixed` includes
+`FeeTest.sha256`, `TraceFees.log`, `runs/outcomes.log`,
+`runs/negative.out`, `runs/objects.sha256` and `reject-library.log`.
+
+The theorem still assumes faithful extraction, serialization and
+the audited kernels. The general build does not yet require this
+evidence. Heap ownership and concurrent access remain open.
+
+### Coverage beyond this example
+
+The ordinary parser build passed `tower-proof-fees-export` in 1.94
+seconds. I ran the 13 affected examples through
+`cmake/TowerLeanAudit.cmake` on a separate input copy. The calls,
+routes, receipt, callback, recursive, box office, rides, parcel, seats,
+tickets, counter, control and fee proofs passed. The sum of the
+individual wall times was 616 seconds with concurrent verification.
+The fee proof's source and both checker reports matched the original
+run byte for byte. The export records matched after replacing just
+the originating module name. The source and result manifests are in
+`/tmp/stronghold-arguments/public/fixed/verified/{input,output}.sha256`.
+
+The checkout on `26ceb872d` regenerated the same 13 exports in
+596.83 seconds. All 52 digests matched, including source, records
+and one and four worker reports. The fee audit took 54.43 seconds.
+Use the pinned build and
+`ctest -j3 -R '^tower-proof-lean-export-stronghold_(fees|callback|recursive|box_office|rides|parcel|counter|control|seats|tickets|calls|routes|receipt)$' --output-on-failure`.
+See `focused.log` in the fixed callback directory. Main then advanced
+to `410d72238`. The new serial backend changes shared only the journal
+with this patch. I retained both entries before qualifying.

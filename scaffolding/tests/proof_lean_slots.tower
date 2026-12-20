@@ -353,6 +353,32 @@ fn lean_reject_expressions(program: SemanticProgram*, budget: WorkBudget*): bool
     return arithmetic && comparison && conversion && condition && output && stronghold_check(program, budget, &at) == null;
 }
 
+// Two calls through one local function become distinct Foundation
+// declarations. Check the callee, all operands and arity at both sites.
+fn lean_check_fee_calls(program: SemanticProgram*, budget: WorkBudget*, image: WalkImage*): bool {
+    var count: usize = 0;
+    var at: usize = 0;
+    var first: void* = null;
+    foreach (var &step in &image.steps) {
+        var call = sem_get(step.node);
+        if call.kind != KCall || call.value == null { continue; }
+        var source = sem_get(call.value);
+        if call.items.length != 3 || source.kind != KOperand || source.binding == null
+            || !lean_reject_operand(program, budget, source, call) { return false; }
+        if count == 0 { first = source.binding; }
+        else if first == source.binding { return false; }
+        foreach (var arg in &call.items) {
+            if !lean_reject_operand(program, budget, sem_get(arg), call) { return false; }
+        }
+        call.items.length--;
+        var short = stronghold_check(program, budget, &at);
+        call.items.length++;
+        if at != call.start || short != "Stronghold found the wrong number of arguments. Supply one value for each parameter." { return false; }
+        count++;
+    }
+    return count == 2 && stronghold_check(program, budget, &at) == null;
+}
+
 // In the ticket example, both price and group_cost have two i32
 // parameters. Swapping the inputs is a valid program. Swapping just
 // the formal bindings breaks the agreement with the function frame.
@@ -733,8 +759,14 @@ fn reentrant_problem(n: FoundationNode*, at: usize*, general: bool): u8* {
     if n.type.pointers != 0 && kind != KDeclare && kind != KAddress {
         return "Keep the saved address in this frame. Pass the value to the function instead.";
     }
-    if kind == KFunctionReference || n.type.scalar == SFunction || (kind == KCall && n.value != null) {
-        return "The recursive proof needs direct calls. Use --progress for callbacks.";
+    if !general && (kind == KFunctionReference || n.type.scalar == SFunction || (kind == KCall && n.value != null)) {
+        return "Use --closed-entry or --all-roots for local callbacks.";
+    }
+    if general && n.type.scalar == SFunction && kind != KFunctionReference {
+        var decl = kind == KOperand ? sem_get(n.binding) : n;
+        if decl == null || decl.kind != KDeclare || decl.value == null || sem_get(decl.value).kind != KFunctionReference {
+            return "Initialize this local with a named function. Use --replay-entry for callback parameters or copies.";
+        }
     }
     if (kind == KFunction || kind == KCall) && n.type.scalar == SVoid {
         return "This proof needs a scalar result. Try --progress for functions returning void.";
@@ -798,7 +830,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     var loop_test = fixture == WriteFixture.LoopCounter;
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
     var seats = fixture == WriteFixture.Seats;
-    var public_test = seats || fixture == WriteFixture.Tickets || fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
+    var public_test = seats || fixture == WriteFixture.Fees || fixture == WriteFixture.Tickets || fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
     var all_roots = public_test || fixture == WriteFixture.AllRoots;
     var reentrant = loop_test || recursive_sum || fixture == WriteFixture.ClosedEntry || all_roots;
     if reentrant && !progress { return false; }
@@ -1143,6 +1175,10 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             return false;
         }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        if fixture == WriteFixture.Fees && !lean_check_fee_calls(program, budget, &image) {
+            puts("Expected complete callback checks at both late fee calls.");
+            return false;
+        }
         if fixture == WriteFixture.Tickets && !lean_check_ticket_calls(program, budget, &image) {
             puts("Expected argument and frame checks on every call in the ticket example.");
             return false;

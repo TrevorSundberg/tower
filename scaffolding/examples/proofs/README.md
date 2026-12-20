@@ -798,7 +798,8 @@ to compute the child price. It closes the outer block before computing
 the pair. A new variable can safely reuse those bytes.
 
 This mode covers a single entry, scalar locals and assignments, direct
-calls with zero or more scalar arguments and a scalar result, nested loops,
+calls and calls through a locally saved named function with zero or
+more scalar arguments and a scalar result, nested loops,
 `if` and `else` blocks, returns and output. It checks the fully lowered shapes.
 Either branch may return early or continue after the conditional.
 When both branches end in a return, remove any statements after the
@@ -806,7 +807,7 @@ conditional in the same block.
 It rejects exports, unsupported instructions and exhausted static
 budgets. The scan allows 1,024 steps per path in the entry and separately
 in each function. Closing a block with locals before a continuation
-costs one step. Calls check the remaining
+costs one step. Resolving a saved function costs one more step. Calls check the remaining
 caller instructions with the result initialized. Scalar expressions
 can contain constants, local reads, reads through a saved local
 address and binary operations. The checker also handles calls and
@@ -877,6 +878,31 @@ type, including calls that reach the stack limit. On success, the
 caller can read the typed result before its storage is released.
 This optional audit assumes accurate extraction from Foundation.
 It does not verify the native calling convention or the host.
+
+### Calculate library fees with a saved function
+
+Open [Stronghold library fees](../stronghold_fees.tower). Two adults
+and two children return their books three days late. Adults pay two
+credits a day and children pay one. The total is 18. Try changing
+`late_fees(3, 2)` to `late_fees(4, 2)`. The total becomes 24.
+
+The variable `fine` holds the function `charge`. Its type starts
+with the result, followed by the three inputs in order. Try changing
+`bool` in that type to `i32`. The checker rejects the mismatch.
+Restore `bool` and change the adult call to `fine(days, true, 2)`
+to give everyone the lower rate. The original group then owes 12.
+
+Use the [public function command](#check-the-entry-and-each-public-function)
+with `stronghold_fees.tower` to check your edits. The registered
+`tower-proof-lean-export-stronghold_fees` test also checks when
+each saved function in the original example is read and released.
+Tower gives the two calls separate slots in Foundation. A recursive
+call has its own slots. Each stores the same function number.
+
+This audit requires a local initialized from a named function and
+a scalar result. To pass a function as a parameter or copy it, see
+the [callback example](../stronghold_callback.tower) and its separate
+`--replay-entry` audit.
 
 ### Price tickets for a group
 

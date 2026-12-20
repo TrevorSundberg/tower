@@ -2,6 +2,7 @@ import tower;
 import utility_checks;
 import proof_lean_reachable;
 import proof_lean_arguments;
+import proof_lean_fixed;
 
 // Extend the activation machine with loop control. The static scan and
 // the interpreter each use the caller’s original continuation.
@@ -147,6 +148,12 @@ fn lean_loop_scan(): void {
     puts("    | .declare i (.call d t args) :: tail =>");
     puts("      let dst ← scanDirect r a locals i d t args");
     puts("      scanLoop r a stack n 0 cycle (dst :: locals) tail");
+    puts("    | .declare i (.reference d ks t) :: tail =>");
+    puts("      let slot ← scanReference r a locals i d ks t");
+    puts("      scanLoop r a stack n 0 cycle (slot :: locals) tail");
+    puts("    | .declare i (.invoke j ks t args) :: tail =>");
+    puts("      let f ← scanInvoke r a locals j ks t");
+    puts("      scanLoop r a stack n 0 cycle locals (.declare i (.call f.index t args) :: tail)");
     puts("    | _ =>");
     puts("      let _ ← simpleHead body");
     puts("      let _ ← inspectHead r a locals stack locals body");
@@ -215,6 +222,13 @@ fn lean_loop_machine(): void {
     puts("    match ← startDirect r s.now i d t args tail with");
     puts("    | .run next => return .run ⟨next,[],s.here :: s.below⟩");
     puts("    | .stopped failed q => return .stopped failed q");
+    puts("  | .declare i (.reference d _ _) :: tail =>");
+    puts("    let slot ← declaredSlot r s.now.frame i");
+    puts("    let m ← startLocal s.now.q.mem slot (.literal functionTag (d+1))");
+    puts("    return .run ⟨{s.now with locals := slot :: s.now.locals,body := tail,q := entered Seen.init s.now.q m slot},s.here,s.below⟩");
+    puts("  | .declare i (.invoke j ks t args) :: tail =>");
+    puts("    let (f,seen) ← dispatchLocal r s.now j ks t");
+    puts("    return .run ⟨{s.now with body := .declare i (.call f.index t args) :: tail,q := seen},s.here,s.below⟩");
     puts("  | body =>");
     puts("    match ← step r s.now with");
     puts("    | .stopped failed q => return .stopped failed q");
@@ -487,8 +501,20 @@ fn lean_loop_calls(): void {
     puts("        obtain ⟨moved,frame⟩ := directMoves shift live ok");
     puts("        rw [moved]");
     puts("        exact ih frame more");
+    puts("      rcases classifyCode body with ⟨i,d,ks,t,tail,rfl⟩ | ⟨i,j,ks,t,args,tail,rfl⟩ | ⟨noRef,noInvoke⟩");
+    puts("      · rw [scanLoop] at code ⊢");
+    puts("        all_goals try (intros; rename_i e; cases e)");
+    puts("        obtain ⟨s,ok,more⟩ := bound code");
+    puts("        obtain ⟨moved,frame⟩ := referenceMoves shift live ok");
+    puts("        rw [moved]");
+    puts("        exact ih frame more");
+    puts("      · rw [scanLoop] at code ⊢");
+    puts("        all_goals try (intros; rename_i e; cases e)");
+    puts("        obtain ⟨f,ok,more⟩ := bound code");
+    puts("        rw [invokeMoves shift ok]");
+    puts("        exact ih live more");
     puts("      rw [scanLoop] at code ⊢");
-    puts("      all_goals first | exact h₁ | exact h₂ | exact h₃ | exact notDirect | skip");
+    puts("      all_goals first | exact h₁ | exact h₂ | exact h₃ | exact notDirect | exact noRef | exact noInvoke | skip");
     puts("      obtain ⟨⟨⟩,form,code⟩ := bound code");
     puts("      obtain ⟨⟨⟩,ok,code⟩ := bound code");
     puts("      have head := headReady ok");
@@ -538,7 +564,7 @@ fn lean_loop_calls(): void {
     puts("          cases mem with");
     puts("          | head =>");
     puts("            rw [declaredId decl]");
-    puts("            exact ⟨decl,.inr (derefType (addrChecks ready).1).1⟩");
+    puts("            exact ⟨decl,.inr (.inl (derefType (addrChecks ready).1).1)⟩");
     puts("          | tail _ h => exact live t h");
     puts("        exact ih next code");
     puts("      | @leave ids tail owned kept hit =>");
@@ -592,6 +618,7 @@ fn lean_loop_table(): void {
 }
 
 fn lean_loop_invocation(): void {
+    lean_fixed_steps();
     puts("def checkProgram (p : Image) (w : Nat) (es : List Event) (budget : Nat) : Option Unit := do");
     puts("  guard (frameTop (rootFrame p) ≤ stackLimit)");
     puts("  guard (walkMatches p es && replaySlots es [] && targetTags w (imageTags w p es))");
@@ -649,6 +676,7 @@ fn lean_loop_progress(): void {
     puts("theorem continueInFrame {r s tick}");
     puts("    (done : step r s.now = some tick)");
     puts("    (noCall : ∀ i d k args rest, s.now.body = .declare i (.call d k args) :: rest → False)");
+    puts("    (noRef : NoReference s.now.body) (noInvoke : NoInvoke s.now.body)");
     puts("    (noRet : ∀ v rest, s.now.body = .giveBack v :: rest → False)");
     puts("    (noLoop : ∀ items tail, s.now.body = .loop (.block items) :: tail → False)");
     puts("    (noStop : ∀ tail, s.now.body = .stop :: tail → False)");
@@ -663,6 +691,8 @@ fn lean_loop_progress(): void {
     puts("    | declare i x =>");
     puts("      cases x with");
     puts("      | call d k args => exact (noCall i d k args tail eq).elim");
+    puts("      | reference => exact (noRef _ _ _ _ _ eq).elim");
+    puts("      | invoke => exact (noInvoke _ _ _ _ _ _ eq).elim");
     puts("      | _ => cases tick <;> rfl");
     puts("    | giveBack v => exact (noRet v tail eq).elim");
     puts("    | loop item =>");
@@ -701,19 +731,24 @@ fn lean_loop_progress(): void {
     puts("    exact ⟨.run t,taken,active,by rw [below,stack]; exact valid.2⟩");
     puts("  rcases classifyCall s.now.body with ⟨i,d,t,args,tail,called⟩ | plainCall");
     puts("  · exact beginCall table root valid called");
+    puts("  rcases classifyCode s.now.body with ⟨i,d,ks,t,tail,ref⟩ | ⟨i,j,ks,t,args,tail,call⟩ | ⟨noRef,noInvoke⟩");
+    puts("  · obtain ⟨_,_,_,_,_,taken,active⟩ := referenceStep root valid.1 ref");
+    puts("    exact ⟨.run _,taken,active,valid.2⟩");
+    puts("  · obtain ⟨_,_,_,_,taken,active⟩ := invokeStep valid.1 call");
+    puts("    exact ⟨.run _,taken,active,valid.2⟩");
     puts("  obtain ⟨⟨held,known,n,code⟩,pending⟩ := valid");
     puts("  have valid : CompleteLoop r s := ⟨⟨held,known,n,code⟩,pending⟩");
     puts("  cases n with");
     puts("  | zero => contradiction");
     puts("  | succ n =>");
     puts("    rw [scanLoop] at code");
-    puts("    all_goals first | exact normal | exact h₁ | exact h₂ | exact plainCall | skip");
+    puts("    all_goals first | exact normal | exact h₁ | exact h₂ | exact plainCall | exact noRef | exact noInvoke | skip");
     puts("    obtain ⟨⟨⟩,_,code⟩ := bound code");
     puts("    obtain ⟨⟨⟩,ok,code⟩ := bound code");
     puts("    dsimp only at code");
     puts("    obtain ⟨tick,taken,after⟩ := readyStep root held (inspectBelow (frameBounds root) held ok)");
     puts("    have head := headReady ok");
-    puts("    have usual := continueInFrame (s := s) taken (noLoop := normal) (noStop := h₁) (noNext := h₂)");
+    puts("    have usual := continueInFrame (s := s) taken (noRef := noRef) (noInvoke := noInvoke) (noLoop := normal) (noStop := h₁) (noNext := h₂)");
     puts("    have done := taken");
     puts("    rw [step] at done");
     puts("    dsimp only at done");
@@ -851,10 +886,32 @@ fn lean_loop_result(): void {
     puts("    rw [run] at step");
     puts("    cases tick <;> cases step <;> exact safe");
     puts("");
+    puts("def CallbacksAt (r : Reconstruction) (s : LoopState) :=");
+    puts("  (∀ i d ks t tail, s.now.body = .declare i (.reference d ks t) :: tail →");
+    puts("    ∃ (slot : Slot) (m : Memory), scanReference r s.now.frame s.now.locals i d ks t = some slot ∧");
+    puts("      decode m.bytes slot = d+1 ∧");
+    puts("      (∀ u ∈ s.now.q.mem.live, decode m.bytes u = decode s.now.q.mem.bytes u) ∧");
+    puts("      loopStep r s = some (.run ⟨{s.now with locals := slot :: s.now.locals,body := tail,q := entered Seen.init s.now.q m slot},s.here,s.below⟩)) ∧");
+    puts("  ∀ i j ks t args tail, s.now.body = .declare i (.invoke j ks t args) :: tail →");
+    puts("    ∃ f seen, scanInvoke r s.now.frame s.now.locals j ks t = some f ∧");
+    puts("      LocalChoice r s.now j ks t f seen ∧");
+    puts("      let next : LoopState := ⟨{s.now with body := .declare i (.call f.index t args) :: tail,q := seen},s.here,s.below⟩");
+    puts("      loopStep r s = some (.run next) ∧ CallsAt r next");
+    puts("");
+    puts("theorem callbacksAt {r s} (root : frameTop (rootFrame r.image) ≤ stackLimit)");
+    puts("    (valid : InLoop r s) : CallbacksAt r s := by");
+    puts("  constructor");
+    puts("  · intro i d ks t tail head");
+    puts("    obtain ⟨slot,m,ok,value,before,step,_⟩ := referenceStep root valid head");
+    puts("    exact ⟨slot,m,ok,value,before,step⟩");
+    puts("  · intro i j ks t args tail head");
+    puts("    obtain ⟨f,seen,ok,which,step,next⟩ := invokeStep valid head");
+    puts("    exact ⟨f,seen,ok,which,step,callsAt root next⟩");
+    puts("");
     puts("def SafeLoopAt (r : Reconstruction) (s : LoopState) :=");
     puts("  TypedMemory s.now.q.mem ∧ Resolved s.now.q.mem ∧");
     puts("    (∃ m, CheckedPrefix emptyState.mem s.now.q.history.reverse m ∧ SameStore m s.now.q.mem) ∧");
-    puts("    (∃ tick, loopStep r s = some tick) ∧ CastsAt r s.now ∧ CallsAt r s ∧");
+    puts("    (∃ tick, loopStep r s = some tick) ∧ CastsAt r s.now ∧ (CallsAt r s ∧ CallbacksAt r s) ∧");
     puts("    ∀ tick, loopStep r s = some tick → LoopAfter r s tick");
     puts("");
     puts("theorem allLoopSteps {r start budget} (table : checkTable r budget = true)");
@@ -873,7 +930,7 @@ fn lean_loop_result(): void {
     puts("  obtain ⟨_,typed,m,replay,_,equal⟩ := ok.1.1.1");
     puts("  obtain ⟨tick,step,after⟩ := loopProgress table root ok");
     puts("  refine ⟨typed,resolved typed.1,⟨m,replay.checked typedEmpty,equal⟩,⟨tick,step⟩,");
-    puts("    castsAt ok.1.1,callsAt root ok.1,?_⟩");
+    puts("    castsAt ok.1.1,⟨callsAt root ok.1,callbacksAt root ok.1⟩,?_⟩");
     puts("  intro out eq");
     puts("  cases step.symm.trans eq");
     puts("  exact after");
@@ -1102,6 +1159,9 @@ fn lean_loop_rules(): void {
     lean_failure_rules();
     lean_cast_rules();
     lean_direct_calls();
+    lean_fixed_slot();
+    lean_fixed_scan();
+    lean_fixed_dispatch();
     lean_iteration_cleanup();
     lean_loop_scan();
     lean_loop_machine();

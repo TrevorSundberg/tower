@@ -2785,7 +2785,7 @@ fn lean_scalar(t: FoundationType*): usize {
 
 fn image_signature(value: FoundationNode*): bool {
     var signature = stronghold_signature(value);
-    if signature == null || signature.parameters.length > 2 { return false; }
+    if signature == null { return false; }
     var result = &signature.element;
     if result.pointers != 0 || result.record != null || result.denied_arithmetic != 0 { return false; }
     lean_text(" [");

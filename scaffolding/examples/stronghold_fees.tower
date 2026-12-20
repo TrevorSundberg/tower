@@ -1,0 +1,25 @@
+import tower;
+
+// Each overdue book costs two credits a day. A child pays half.
+fn charge(days: i32, child: bool, rate: i32): i32 {
+    if child { return days; }
+    return days * rate;
+}
+
+fn total(days: i32, pairs: i32): i32 {
+    if pairs < 1 { return 0; }
+    // Save a function and call it on both sides of a recursive call.
+    // Try changing bool to i32. The type must match charge.
+    var fine: function(i32, i32, bool, i32) = charge;
+    var adult = fine(days, false, 2);
+    var others = total(days, pairs - 1);
+    var child = fine(days, true, 2);
+    return adult + child + others;
+}
+
+export fn late_fees(days: i32, pairs: i32): i32 {
+    return total(days, pairs);
+}
+
+// Two adults and two children each return one book three days late.
+print(late_fees(3, 2));
