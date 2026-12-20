@@ -63,7 +63,7 @@ elseif(HEAP_SOURCE)
   set(module "heap")
   set(inputs --heap "${HEAP_SOURCE}")
   set(mutations --mutations)
-  set(expected "'heapSafety' does not depend on any axioms\n'heapTransition' does not depend on any axioms")
+  set(expected "'heapSafety' does not depend on any axioms\n'heapTransition' does not depend on any axioms\n'eventStepValid' depends on axioms: [propext]\n'replayValid' depends on axioms: [propext]")
 endif()
 set(output "${CMAKE_CURRENT_BINARY_DIR}/${module}.lean")
 execute_process(COMMAND "${CHECKER}" ${mutations} "${ROOT}" ${inputs}

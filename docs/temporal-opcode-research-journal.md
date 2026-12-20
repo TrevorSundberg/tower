@@ -250322,3 +250322,22 @@ Keep the column change for its lower native lookup cost, smaller
 history and shorter complete windows. The isolated batch correction
 regression remains open alongside the total cost of constructing new
 history.
+## 2026-12-20 — Heap transition preservation
+
+The heap exporter now defines a separate `publish` function and a
+kernel-friendly `eventStepCore`. `eventStepValid` proves for arbitrary state,
+event and result that every successful allocation, identity renewal or release
+has a valid post-state. `replayValid` then performs induction over an arbitrary
+event list and carries the valid-state predicate through each successful bind.
+Both proofs compiled in the pinned Lean 4.37 environment. The generic reports
+contain only `propext`. The concrete production certificate and transition
+theorems still report no axioms.
+
+The focused native checker, mutation path, independent current-tree Lean
+compile and CMake audit passed. This is a metadata-transition preservation
+theorem for the model exported here. It does not yet derive event premises from
+all Foundation operations or prove raw byte transfers, extraction and ABI
+faithfulness, generated code, concurrency, termination or all Stronghold
+programs. The next formal gap is connecting the model's transition premises to
+the executable Foundation heap operations, then extending the proof boundary
+to the remaining memory and concurrency semantics.

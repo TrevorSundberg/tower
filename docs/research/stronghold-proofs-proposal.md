@@ -2668,3 +2668,24 @@ about arbitrary event lists. In particular, the executable replay still does
 not prove preservation for every possible allocation layout, byte transfer,
 borrow lifetime or generated instruction, and it does not cover ABI behavior,
 concurrency, termination or every Stronghold-admitted program.
+
+### Heap transition preservation — focused check passed locally
+
+The exporter now separates `publish` from the event cases and proves
+`eventStepValid` for arbitrary `HeapState`, `HeapEvent` and returned state.
+The theorem follows the actual option binds for allocation, renewal and
+release, rejects the unknown event kind, and does not inspect the concrete
+production literals. A second theorem, `replayValid`, inducts over an
+arbitrary event list and carries a valid-state predicate through every
+successful recursive replay. The pinned Lean 4.37 kernel accepts both proofs.
+The two generic theorems report only Lean's standard `propext` dependency.
+
+The native heap test, mutated export, current-tree exporter, independent Lean
+compile and CMake audit all passed. The concrete `heapSafety` and
+`heapTransition` theorems remain axiom-free. This closes preservation for the
+metadata event relation as defined by this finite model, while its premises
+still describe only allocation identity, extents, logical length and borrow
+metadata. It does not establish the premises from arbitrary Foundation
+instructions, raw-byte behavior, extraction or ABI faithfulness, generated
+machine code, concurrency, termination, or every program admitted by
+`--profile stronghold`.
