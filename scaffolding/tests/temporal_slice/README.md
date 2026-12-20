@@ -1374,9 +1374,36 @@ terminal, checking the recorded fill, complete stores and proposed
 positions up to the first vacancy. A partial overwrite cuts off this
 proof. `--check-memory` exercises each case with and without wraparound.
 
+Inside a scan, enable `SLICE_SCANS=1 SLICE_COMMUTE=1 SLICE_PROBE_GROUPS=1`
+as well. A fixed start can still have a moving exit. For each occupied
+word the recorder checks that its complete nonzero store came from an
+earlier visit in the same scan. At the first vacancy it records the
+start, the fill and the earlier writers with their source positions.
+Replay walks these positions in the proposed revision. A writer that
+now runs too late cannot establish occupancy. An incomplete prefix
+keeps its ordinary read dependencies. The store at the new exit still
+needs a disjoint destination.
+
+The inspector labels this check **Follow probe from fixed slot**.
+Set `SLICE_SCAN_FIXED_START=move.html SLICE_SCAN_FIXED_REFUSAL=order.html`
+when running `session --check-memory` to compare a moved exit with a
+refused crossing. The tests also move each of two occupied words in
+turn, wrap through offset zero and repeat the last published proposal
+after rejection.
+
 ### Compact compiler history
 
-For 65,536 through 174,762 rows, the frozen trace can use seven bytes per
+For traces with fewer than 262,144 rows and 1,048,576 edges, the
+recorder can pack a dependency into six bytes plus a shared table.
+Each group of 64 edges gets a 32-bit consumer base. A 22-bit operand
+includes the producer and lane. The next link takes 19 bits below
+524,288 edges and 20 bits from that limit onward, leaving seven or six bits
+for the consumer's distance from the base. Groups with a larger span
+store their full consumer IDs separately. The recorder counts these
+IDs, bases, padding and the spare record before selecting the smaller
+layout. The inspector includes the same costs in retained bytes.
+
+For 65,536 through 174,762 rows, the frozen trace can also use seven bytes per
 dependency up to 524,287 edges. The dense layout uses the fact that each
 producer precedes its consumer. Reflecting both IDs for producers above
 87,381 reverses their order and frees one bit for the mutable next link.
@@ -1407,9 +1434,23 @@ nonzero writes. It stops at the first proven empty word. The destination
 guards and final collision checks still apply.
 
 Only a preceding visit in the same traversal and source allocation can
-supply a crossed write. Equality or reversal of the positions, a fixed
-word without an order proof, two writers or an unknown word prevent
-reuse. Each eligible scan route takes one pair for the current visit
+supply a crossed write. The recorder groups up to 128 consecutive
+visits when each probe has just its terminal read and nonzero store
+as consumers. All starts must be available before any outside reader
+can observe a store. The last probe's dependency list identifies the
+group without another retained array.
+
+An edit can change the order inside such a group. Repair sorts the
+current source offsets in scratch space and checks the old and new
+prefixes. A store that leaves a path can matter as much as one that
+enters it. A probe with the same start and an unaffected path stays
+idle. If its exit converges, neither the terminal read nor the store
+has to run. The inspector links the slot to the supplying occurrence
+even if the store originally ran later.
+
+Equal positions, an unproved crossing outside the group, a fixed
+word without an order proof, two writers at one slot or an unknown
+word prevent reuse. Each eligible scan route takes one pair for the current visit
 and one pair for each earlier writer. An ordinary route needs only one
 position per writer. The recorder verifies the base of each writer
 before emitting any of these edges and retains the original guard if
@@ -1424,6 +1465,13 @@ SLICE_ROUTE_REPORT="$p/visit.html" SLICE_ROUTE_STOP_REPORT="$p/late.html" \
 SLICE_FIXED_ORDER="$p/fixed.html" SLICE_FIXED_STOP="$p/refused.html" \
   "$p/session" --check-memory
 ```
+
+The `scan_reorder` check includes 1,024 changes and repeats with 128
+cancellations. One key becomes available after the first store.
+It checks collisions that wrap to zero and moves across a disjoint
+probe that must stay idle. An intervening observer prevents grouping.
+Two identical source positions must refuse, and repeating the accepted
+input afterwards must dispatch zero operations.
 
 In `fixed.html` the destination stays at byte 48. Store 4 supplies its
 source at byte 8, before the probing visit at byte 24. Changing that

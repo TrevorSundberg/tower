@@ -77,10 +77,71 @@ fn use_size(f: Frozen*): usize {
     if f.compact != 0 { return f.compact; }
     return f.short_uses == null ? sizeof(FrozenUse) : (f.medium ? 9 : 8);
 }
+// Operand slices are in occurrence order. For each 64 edges use the
+// first consumer as a base, allowing 127 further rows (63 when links
+// need a twentieth bit). Wider gaps use full IDs for that group.
+fn local_consumers(h: TemporalOpcodeHistory*, start: usize, uses: usize): bool {
+    var base = h.edges.data[start].consumer;
+    var span: usize = uses < (1 << 19) ? 128 : 64;
+    for (var j = start+1; j < start+64 && j < h.edges.length; j++) {
+        var id = h.edges.data[j].consumer;
+        if id < base || id-base >= span { return false; }
+    }
+    return true;
+}
+fn consumer_start(uses: usize): usize { return (6*(uses+1)+3) & ~convert(usize,3); }
+fn consumer_bases(f: Frozen*): u32* { return bits(u32*,bits(u8*,f.short_uses)+consumer_start(f.uses)); }
+fn use_bytes(f: Frozen*): usize {
+    if f.compact == 6 { return consumer_start(f.uses)+(((f.uses+63) >> 6)+f.wide_ids)*sizeof(u32); }
+    return (f.uses+1)*use_size(f);
+}
+fn plan_consumers(f: Frozen*, h: TemporalOpcodeHistory*): void {
+    if f.compact == 4 || OpcodeLaneBits != 4 || f.length >= (1 << 18) || f.uses < 64 || f.uses >= (1 << 20) { return; }
+    var wide: u32 = 0;
+    for (var i: usize = 0; i < f.uses; i += 64) {
+        if !local_consumers(h,i,f.uses) { wide += 64; }
+    }
+    var width = f.compact;
+    var limit = (f.uses+1)*(width == 7 ? 7 : 8);
+    f.wide_ids = wide;
+    f.compact = 6;
+    if use_bytes(f) >= limit { f.compact = width; f.wide_ids = 0; }
+}
+fn save_consumers(f: Frozen*, h: TemporalOpcodeHistory*): void {
+    var bases = consumer_bases(f);
+    var pos = (f.uses+63) >> 6;
+    for (var j: usize = 0; j < f.uses; j += 64) {
+        if local_consumers(h,j,f.uses) { bases[j >> 6] = convert(u32,h.edges.data[j].consumer); }
+        else {
+            bases[j >> 6] = convert(u32,pos) | 0x80000000;
+            for (var k: usize = 0; k < 64 && j+k < f.uses; k++) { bases[pos+k] = convert(u32,h.edges.data[j+k].consumer); }
+            pos += 64;
+        }
+    }
+    assert(pos == ((f.uses+63) >> 6)+f.wide_ids);
+    fill(bits(u8*,f.short_uses)+6*f.uses,0,2);
+}
+fn consumer_base(f: Frozen*, at: usize): u32 {
+    var bases = consumer_bases(f);
+    var entry = bases[at >> 6];
+    if (entry & 0x80000000) == 0 { return entry; }
+    return bases[convert(usize,entry & 0x7fffffff)+(at & 63)];
+}
 fn put_use(f: Frozen*, at: usize, edge: FrozenUse): void {
     if f.compact == 4 {
         assert(edge.operand < 8192 && edge.consumer < 512 && edge.next < 1024);
         bits(u32*,f.short_uses)[at] = edge.operand | (edge.consumer << 13) | (edge.next << 22);
+        return;
+    }
+    if f.compact == 6 {
+        var base = consumer_base(f,at);
+        var wide = f.uses >= (1 << 19);
+        assert(edge.operand < (1 << 22) && edge.consumer >= base);
+        assert(wide ? edge.consumer-base < 64 && edge.next < (1 << 20) :
+            edge.consumer-base < 128 && edge.next < (1 << 19));
+        var word = convert(u64,edge.operand) | (convert(u64,edge.consumer-base) << 22) |
+            (wide ? convert(u64,edge.next) << 28 : convert(u64,edge.next) << 29);
+        copy(bits(u8*,f.short_uses)+6*at,&word,6);
         return;
     }
     if f.compact == 7 {
@@ -130,6 +191,16 @@ fn frozen_use(f: Frozen*, at: usize): FrozenUse {
         var packed = bits(u32*,f.short_uses)[at];
         return {operand:packed & 8191,consumer:(packed >> 13) & 511,next:packed >> 22};
     }
+    if f.compact == 6 {
+        var packed: u64 = 0;
+        copy(&packed,bits(u8*,f.short_uses)+6*at,8);
+        if f.uses >= (1 << 19) {
+            return {operand:convert(u32,packed & 4194303),consumer:consumer_base(f,at)+convert(u32,(packed >> 22) & 63),
+                next:convert(u32,(packed >> 28) & 1048575)};
+        }
+        return {operand:convert(u32,packed & 4194303),consumer:consumer_base(f,at)+convert(u32,(packed >> 22) & 127),
+            next:convert(u32,(packed >> 29) & 524287)};
+    }
     if f.compact == 7 {
         // Every array has one spare record. The unaligned read includes
         // a byte of its successor which is always masked out.
@@ -169,7 +240,85 @@ fn frozen_use(f: Frozen*, at: usize): FrozenUse {
     }
     return {operand:convert(u32,word & 16777215),consumer:convert(u32,(word >> 24) & 1048575),next:convert(u32,word >> 44)};
 }
+fn check_consumer_layout(count: usize, gap_at: usize, extra: usize, width: u8, wide: u32): void {
+    var h: TemporalOpcodeHistory = default;
+    defer opcode_history_close(&h);
+    h.limit = count+extra+401;
+    var source = opcode_row(&h,TemporalOpcode.InputByte,null,0,0);
+    for (var i: usize = 0; i < count; i++) {
+        // The first edge of a new group can jump any distance.
+        var gap: usize = i == gap_at ? extra : (i == 64 ? 400 : 0);
+        for (var j: usize = 0; j < gap; j++) { opcode_row(&h,TemporalOpcode.Constant,null,0,0); }
+        var id = opcode_row(&h,TemporalOpcode.Load,null,0,0);
+        opcode_edge(&h,id,init(TemporalOperand){producer:source,lane:convert(u32,i%9)});
+    }
+    assert(!h.failed && h.edges.length == count);
+    var start = gap_at & ~convert(usize,63);
+    assert(local_consumers(&h,start,count) == (gap_at-start+extra < 128));
+    assert(local_consumers(&h,start,524288) == (gap_at-start+extra < 64));
+    var f: Frozen = default;
+    freeze_trace(&f,&h);
+    defer release_frozen(&f);
+    assert(f.compact == width && f.wide_ids == wide);
+    if count == 65 && width == 6 { assert(use_bytes(&f) == 404); }
+    if wide != 0 {
+        assert((consumer_bases(&f)[start >> 6] & 0x80000000) != 0);
+        assert(use_bytes(&f) < 7*(count+1));
+    }
+    for (var j: usize = 0; j < count; j++) {
+        var edge = frozen_use(&f,j);
+        assert(edge.consumer == h.edges.data[j].consumer && edge.operand == h.edges.data[j].packed_operand);
+        assert(edge.next == h.edges.data[j].next);
+    }
+    if width != 6 { return; }
+    // Rewriting a link at either end must preserve its neighbours and
+    // the consumer table after the final record.
+    for (var at = start; at <= gap_at; at++) {
+        var edge = frozen_use(&f,at);
+        edge.next = 524287;
+        edge.operand = (262142 << 4) | 8;
+        put_use(&f,at,edge);
+        var changed = frozen_use(&f,at);
+        assert(changed.next == edge.next && changed.consumer == edge.consumer && changed.operand == edge.operand);
+        if at != 0 { assert(frozen_use(&f,at-1).next == (at == start ? h.edges.data[at-1].next : 524287)); }
+        if at+1 < count { assert(frozen_use(&f,at+1).operand == h.edges.data[at+1].packed_operand); }
+    }
+}
+fn verify_consumer_blocks(): void {
+    // The inclusive limit is 127. With 65 edges even one full group
+    // of wide IDs would cost more than the previous packed layout.
+    check_consumer_layout(65,63,64,6,0);
+    check_consumer_layout(65,63,65,7,0);
+    check_consumer_layout(322,127,65,6,64);
+    check_consumer_layout(322,321,127,6,64);
+    check_consumer_layout(129,63,0,6,0);
+    check_consumer_layout(129,63,1,6,0);
+    var h: TemporalOpcodeHistory = default;
+    var f: Frozen = {length:262144,uses:64,..default};
+    plan_consumers(&f,&h);
+    assert(f.compact == 0);
+    f.length = 262143;
+    f.uses = 1048576;
+    plan_consumers(&f,&h);
+    assert(f.compact == 0);
+    // An aligned base table follows the final six-byte record. The
+    // twentieth link bit and the sixth offset bit must both survive.
+    f.uses = 524289;
+    f.compact = 6;
+    f.short_uses = bits(u64*,alloc(u8,use_bytes(&f)));
+    assert(f.short_uses != null);
+    defer release_frozen(&f);
+    var bases = consumer_bases(&f);
+    bases[0] = 1;
+    bases[f.uses >> 6] = 262080;
+    var edge: FrozenUse = {operand:(262142 << 4) | 8,consumer:262143,next:1048575};
+    put_use(&f,f.uses-1,edge);
+    var last = frozen_use(&f,f.uses-1);
+    assert(last.operand == edge.operand && last.consumer == edge.consumer && last.next == edge.next);
+    assert(bases[0] == 1 && bases[f.uses >> 6] == 262080);
+}
 fn verify_short_uses(): void {
+    verify_consumer_blocks();
     assert(compact_width(511,1023) == 4 && compact_width(512,0) == 7 && compact_width(1,1024) == 7);
     assert(compact_width(65535,1048575) == 7 && compact_width(65536,1) == 7 && compact_width(1,1048576) == 0);
     assert(compact_width(131071,262143) == 7 && compact_width(131072,1) == 7 && compact_width(65536,262144) == 7);
@@ -303,6 +452,7 @@ struct Frozen {
     medium: bool;
     eager_positions: bool;
     compact: u8;
+    wide_ids: u32;
     length: usize;
     uses: usize;
     chains: usize;
@@ -439,7 +589,8 @@ fn freeze_uses(f: Frozen*, h: TemporalOpcodeHistory*, pack_tall: bool): void {
     f.rows = alloc(FrozenRow,f.length+1);
     f.compact = compact_width(f.length,f.uses);
     if !pack_tall && (f.length >= (1 << 17) || ordered_uses(f)) { f.compact = 0; }
-    if f.compact != 0 { f.short_uses = bits(u64*,alloc(u8,use_size(f)*(f.uses+1))); }
+    if pack_tall { plan_consumers(f,h); }
+    if f.compact != 0 { f.short_uses = bits(u64*,alloc(u8,use_bytes(f))); }
     else if fits_short_uses(f.length,f.uses) { f.short_uses = alloc(u64,f.uses+1); }
     else if fits_medium_uses(f.length,f.uses) {
         f.medium = true;
@@ -448,6 +599,7 @@ fn freeze_uses(f: Frozen*, h: TemporalOpcodeHistory*, pack_tall: bool): void {
     else { f.edges = alloc(FrozenUse,f.uses+1); }
     assert(f.rows != null && (f.edges != null || f.short_uses != null));
     f.rows[f.length] = {first:convert(u32,f.uses),..default};
+    if f.compact == 6 { save_consumers(f,h); }
     if f.compact == 7 { bits(u8*,f.short_uses)[7*f.uses] = 0; }
     var audit = getenv("SLICE_AUDIT") != null;
     for (var j: usize = 0; j < f.uses; j++) {
@@ -491,7 +643,7 @@ fn freeze_uses(f: Frozen*, h: TemporalOpcodeHistory*, pack_tall: bool): void {
     }
 }
 fn frozen_bytes(f: Frozen*): usize {
-    return f.sites.capacity*sizeof(FrozenSite)+(f.length+1)*sizeof(FrozenRow)+(f.uses+1)*use_size(f);
+    return f.sites.capacity*sizeof(FrozenSite)+(f.length+1)*sizeof(FrozenRow)+use_bytes(f);
 }
 fn frozen_operand(f: Frozen*, r: TemporalOpcodeRepair*, at: usize): u64 {
     var op = opcode_unpack_operand(convert(usize,frozen_use(f,at).operand));
@@ -501,8 +653,65 @@ fn frozen_operand(f: Frozen*, r: TemporalOpcodeRepair*, at: usize): u64 {
 }
 // Report the exact stopping condition using the same operands as repair.
 // A slot where the proof stopped is not evidence of a vacancy.
-enum RouteStop: u8 { None, Bounds, Unknown, Fixed, Order, Collision, Value, Full }
+struct ScanStep {
+    id: usize;
+    writer: usize;
+    before: u64;
+    after: u64;
+    first: usize;
+}
+fn scan_argument(f: Frozen*, at: usize): usize {
+    return opcode_unpack_operand(convert(usize,frozen_use(f,at).operand)).producer;
+}
+fn scan_word(f: Frozen*, r: TemporalOpcodeRepair*, id: usize): u64 {
+    var changed = opcode_edit_find(&r.edits,id);
+    if changed != null && changed.changed { return changed.value; }
+    return f.rows[id-1].value;
+}
+// Materialize the order only in repair scratch. The original occurrence
+// IDs and writer edges remain stable across edits, undo and cancellation.
+fn scan_steps(f: Frozen*, r: TemporalOpcodeRepair*, last: usize, steps: ScanStep*): usize {
+    var tail = &f.rows[last-1];
+    var block = bits(ProbeRoute*,f.sites.data[tail.meta].table);
+    var count = convert(usize,block.members);
+    assert(last == block.barrier && count >= 2 && count <= 128);
+    // Walk the writer chain oldest first so unchanged order needs no shifts.
+    for (var n: usize = 0; n < count; n++) {
+        var k = count-1-n;
+        var id = last;
+        if k != 0 {
+            var writer = scan_argument(f,convert(usize,tail.first)+2*k);
+            id = scan_argument(f,f.rows[writer-1].first);
+        }
+        var row = &f.rows[id-1];
+        var at = row.users;
+        var output = convert(usize,frozen_use(f,at-1).consumer);
+        if f.sites.data[f.rows[output-1].meta].detail == 129 {
+            output = frozen_use(f,frozen_use(f,at-1).next-1).consumer;
+        }
+        var source = scan_argument(f,convert(usize,row.first)+1);
+        var pos = scan_word(f,r,source);
+        var j = n;
+        while j != 0 && steps[j-1].after > pos { steps[j] = steps[j-1]; j--; }
+        steps[j] = {id:id,writer:output,before:f.rows[source-1].value,after:pos,
+            first:convert(usize,row.first)+2*(count-k)};
+    }
+    return count;
+}
+enum RouteStop: u8 { None, Bounds, Unknown, Fixed, Order, Collision, Value, Full, Duplicate }
 fn check_route(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, start: u64, value: u64*, contact: usize*): RouteStop {
+    var route = bits(ProbeRoute*,f.sites.data[row.meta].table);
+    if route.barrier == 0 { return route_prefix(f,r,row,start,value,contact,null,0); }
+    var steps: ScanStep[128];
+    var count = scan_steps(f,r,route.barrier,&steps[0]);
+    for (var j: usize = 0; j < count; j++) {
+        if &f.rows[steps[j].id-1] == row { return route_prefix(f,r,row,start,value,contact,&steps[0],j); }
+    }
+    assert(false);
+    return RouteStop.Unknown;
+}
+fn route_prefix(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, start: u64, value: u64*,
+    contact: usize*, steps: ScanStep*, index: usize): RouteStop {
     var route = bits(ProbeRoute*,f.sites.data[row.meta].table);
     var first = convert(usize,row.first);
     if route.terminal != 0 {
@@ -512,13 +721,28 @@ fn check_route(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, start: u64
     if (start & 7) != 0 || start >= route.capacity*8 { return RouteStop.Bounds; }
     var slot = convert(usize,start >> 3);
     var stride = route_stride(route);
+    var outside = stride;
+    if steps != null {
+        if index != 0 && steps[index-1].after == steps[index].after {
+            *value = steps[index].after;
+            return RouteStop.Duplicate;
+        }
+        outside = steps[index].first-first;
+    }
     for (var j: usize = 0; j < route.capacity; j++) {
         *value = convert(u64,8*slot);
         var state = route_state(route,slot);
         if state == 0 { return RouteStop.Unknown; }
         var occupied = state == RouteSolid;
         if route.scan && occupied { return RouteStop.Fixed; }
-        for (var k = stride; k < arity(row); k += stride) {
+        // Only the run's contiguous prefix changes order. Independent
+        // writers keep the full original value, lifetime and order tests.
+        for (var before: usize = 0; before < index; before++) {
+            if scan_word(f,r,steps[before].writer) != *value { continue; }
+            if occupied || state != RouteTracked { return RouteStop.Collision; }
+            occupied = true;
+        }
+        for (var k = outside; k < arity(row); k += stride) {
             if frozen_operand(f,r,first+k) != *value { continue; }
             if route.scan && frozen_operand(f,r,first+k+1) >= frozen_operand(f,r,first+1) {
                 if contact != null { *contact = first+k; }
@@ -714,6 +938,14 @@ fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, in
             }
             if user.kind == TemporalOpcode.Guard {
                 var site = &f.sites.data[user.meta];
+                if site.detail == RouteExit && bits(ProbeRoute*,site.table).barrier != 0 {
+                    // Even a previously empty probe can now be preceded
+                    // by a visit recorded later. Wait for every start
+                    // before testing which occupied prefixes changed.
+                    opcode_queue(r,bits(ProbeRoute*,site.table).barrier);
+                    next = edge.next;
+                    continue;
+                }
                 if site.detail == RouteExit && next-1 != user.first {
                     // Only positions consumed before the accepted exit
                     // can matter. A changed start wakes the row separately.

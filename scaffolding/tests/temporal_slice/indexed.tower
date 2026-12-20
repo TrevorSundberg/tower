@@ -31,7 +31,14 @@ var RouteOrdered: u64 = 3;
 // A route in a reorderable scan pairs each destination with the source
 // position of the visit that writes it. Its first pair is the probe start
 // and the probing visit's source position.
-struct ProbeRoute { next: ProbeRoute*; capacity: usize; words: u64*; terminal: usize; scan: bool; }
+// A confirmed scan run has one scheduling point. Existing operand pairs on
+// its last probe identify the earlier destination and source occurrences.
+struct ProbeRoute {
+    next: ProbeRoute*; capacity: usize; words: u64*; terminal: usize;
+    scan: bool;
+    members: u16;
+    barrier: u32;
+}
 fn route_stride(route: ProbeRoute*): usize { return route.scan ? 2 : 1; }
 fn route_state(route: ProbeRoute*, slot: usize): u64 {
     return (route.words[slot >> 5] >> (2*(slot & 31))) & 3;

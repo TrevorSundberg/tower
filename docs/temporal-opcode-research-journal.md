@@ -249296,3 +249296,145 @@ runtime. No commit was created and no build process remained. The full log is
 branch remained unchanged, so the required retry uses the same proof source and
 warm verified build inputs. This timeout is a qualification blocker, not a test
 failure.
+
+### 2026-12-20 · Fixed probes during an ordered scan
+
+The previous change shipped as 569c13f24. On 3ce68a0e8 the first
+full local hook on d17708feaf07418fcf66b71663d87e8c0751a733 timed out.
+The unchanged warm tree passed in 881 s and the enabled pre-push
+hook verified it in time for a fast-forward push at 889 s total.
+Linux x64, LLVM 19, Node 22.23.5 for the browser and 14 build jobs.
+The command was taskset -c 3,5,9,10,11,13,14,16,18,19,21,23,25,27,29,31
+git commit followed by git push origin HEAD:main. Timings are in
+build/logs/temporal-publish/hook-d17708feaf-083746.checkpoints.
+Core 373 s, x64 and wasm32 differentials 43 and 54 s, Node 612 s
+(555 passed, two skipped), Playwright 765 s (227 passed, one skipped).
+Jenkins queued revision 569c13f24 as 827. Archive verification pending.
+
+A probe with an invariant initial position can still observe a changed
+destination. The previous recorder held those reads fixed during a scan.
+The session now tracks consecutive complete nonzero stores from earlier
+source visits. It verifies the fill, address, visit order and terminal
+zero before recording an exit from the original start. An unsupported
+prefix keeps the full read dependencies. Replay checks each candidate
+against the earlier writers' proposed addresses and source positions.
+Even a successful exit must pass the separate store and collision guards.
+
+Widening the fixed probe to 1,024 earlier writers alone recovered
+74 proposals but lost 47 from the previous run. An unrestricted exit
+mask exaggerated how far the resulting store could reach. Walk the
+fixed path, counting each potentially occupying writer at most once.
+Once a tracked word must remain empty, no later word can be the exit.
+With those bounds the sweep covered all previous proposals plus 132.
+A further 42 passed when the occupied prefix could also move.
+
+Use the Linux x64 message command under Rejoining a later visit of a
+lookup in scaffolding/tests/temporal_slice/README.md. Guest and ordinary
+compiler inputs were held fixed. SLICE_SEAL=1 SLICE_AUDIT=1 check the
+sealed graph against the original for every proposal, including
+refusals. Recording started at field 55296, SLICE_START=20000,
+decimal 2048. Evidence is in build/lookup-repair/hit. The native
+verification uses check_messages with 12 workers after recording.
+
+The narrow1 run covered 1,684 proposals including 154 cancelled.
+scanPrefix2 and scanPrefix4 each covered 1,726 with none lost.
+Every one of those 1,726 candidates matched clean Foundation. In
+narrow1 and scanPrefix4 each supported candidate also passed fresh
+native Linux executable and exact stdout checks, including cancellation.
+scanPrefix4 published 1,567 and cancelled 159. Of 322 refusals,
+195 stopped at the order check in sem_entry_arena, 41 at its store,
+54 at a sem_insert store and 32 in sem_find. The order check links
+the candidate writer to the read in the inspector for proposal 8.
+Do not relax it without establishing the earlier store's dependencies
+when visits reverse. A complete incremental backend is still open.
+
+The extra routes raised the sealed graph to 612,910 edges. With the
+old packing threshold that required eight bytes per edge. Encode
+consumers relative to the first ID in each group of 64, spilling a
+group when the offset is too wide. Six bytes suffice with a 22-bit
+operand and 19 or 20 link bits. The footprint comparison includes
+spills and alignment. All 2,048 choices, dispatches, block counts
+and changed byte counts agreed between scanPrefix2 and scanPrefix4.
+The latter held 11,095,816 bytes instead of 12,272,576 at equal
+coverage. It still costs 1,023,248 bytes over 569c13f24's smaller
+graph. Recording took 25.19 s and the audited sweep peaked at 249,900
+KiB. The median supported Foundation repair was 210.16 µs vs 158.42 µs
+on the previous supported set. This comparison changes the case mix.
+The 188,452 operations included 65,787 in generated helpers. Total
+dispatches were 135,328 blocks. Native generation ran separately.
+
+New tests caught two fixture errors. A short zero write did not start
+a fresh fill and a tiny edge test selected the four-byte layout.
+Use a full 128-byte fill and enough rows to cross the small layout
+threshold. The pair1 memory check passed 1,024 proposals each at one
+and two occupied slots with and without wraparound. It checks the
+first or second vacancy, order refusal, cancellation, undo, and a
+zero-dispatch repeat. Incompatible writers restore the read dependency.
+Six binary corpora passed 2,715 proposals each in single-step and
+generated mode. Chromium followed 90,315 links across 64 reports.
+
+### December 20 · Reordering visits when a scan scatters nonzero words
+
+The earlier run refused message 8 at a probe in the growing table. A
+writer recorded later moved from destination byte 1,216 to 616. Its
+source now precedes the probe's source at 648. Checking the immutable
+writer list in recording order could neither prove this occupancy
+nor establish that 624 was the next vacancy.
+
+The compiler session now schedules up to 128 compatible probes together.
+The recorder verifies the allocation and base, traversal group, capacity,
+nonzero values and the two terminal users of each exit. An earlier store
+must have no outside consumer before the last probe. All key computations
+can therefore finish before the first deferred destination is needed.
+The tail's existing writer and origin pairs identify the earlier visits.
+The group length and scheduling point fit in the route's tail padding.
+
+A changed input queues that point once. Scratch order comes from the
+candidate source positions. Check both departures and arrivals on the
+previous path. Follow the new prefix only when a start or relevant slot
+changes. Equal exits stop before the indexed read and store. Keep
+the lifetime, address and collision checks at publication. A trial
+that widened a fixed word's mask incorrectly allowed a wraparound
+position. The final code preserves the original bounds. The inspector
+uses the same vacancy test, shows visit rank and links changed operands
+to both displaced and incoming producers.
+
+In build/lookup-repair/hit/foldFinal2 on Linux x64 with LLVM 19, the
+Tower session's --check-memory covered 1,024 proposals, 128 cancellations,
+an observer between stores, a duplicate source position and a clean
+repeat after refusal. The first standalone binary invocation lacked
+the .reject fixture files. Relinking check_binary.tower and supplying
+all cold, binary and rejection fixtures passed 2,715 proposals each for
+branches, contacts, occupied branches, occupied contacts, displaced
+and routes. Single-step and generated repair agreed on all 315,610
+operations and 32,751 write events. Grouping took 156,958 blocks.
+Chromium checked 114,095 references across 65 reports, including the
+history, proposal and changed-operand links for edit 8.
+
+Run the README message sweep with SLICE_START=20000, SLICE_FIELD=55296,
+SLICE_SCANS, SLICE_COMMUTE, SLICE_PROBE_GROUPS,
+SLICE_ROUTES, SLICE_FIXED_PROBES, SLICE_FIXED_EXTEND, SLICE_BRANCHES,
+SLICE_CONTACTS, SLICE_SEAL and SLICE_AUDIT enabled. The 2,048 proposals
+gave 1,710 publications, 174 checked cancellations and 164 refusals.
+The supported set includes all 1,726 prior candidates. The trial used
+218,689 operations in 156,430 blocks, including 66,188 generated
+operations. Edit 8 changed one byte in 112 operations and 79 blocks.
+Every source and repaired Foundation image matched the foldRun3 run
+checked with check_messages and 12 workers (561.82 s), including clean
+Foundation, executable bytes and exact stdout. This is differential
+evidence. Native code generation and linking still run in full.
+
+The final audited run retained 11,109,676 of 43,450,580 estimated
+recording bytes after sealing 41,468 of 655,131 edges. Peak process
+memory was 248,440 KiB. Recording took 28.27 s. Median supported
+repair took 269.82 microseconds. The previous 210.16 microseconds
+covered fewer cases under a different load. No latency gain claimed.
+Remaining refusals include 76 in the scan, 54 at insertion and 34
+at lookup. Preserve the order check for writers outside a group.
+
+Local release attempts on the earlier change retained their partial
+checkpoints under build/logs/temporal-publish. Trees 65e098733c and
+78971727ab each hit 900 s cold. Upstream changes superseded their
+warm retries at 738 and 839 s respectively. No commit from those
+attempts. Browser compiler first edits dominated. The three cases
+test distinct faults and all remain enabled.

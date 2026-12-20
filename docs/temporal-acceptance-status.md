@@ -5,6 +5,44 @@ remaining gaps. Dates refer to local runs on this machine. The
 [research journal](temporal-opcode-research-journal.md) records the
 measurements.
 
+### December 20 · Repair in edited scan order
+
+The [scan test](../scaffolding/tests/temporal_slice/README.md#checking-the-order-of-two-scan-visits)
+now handles a writer moving ahead of a previously earlier visit.
+The compiler repaired 1,884 of 2,048 fixed-width message proposals,
+including 174 checked and cancelled before publication. All matched
+clean Foundation, Linux x64 executable bytes and stdout. There were
+158 newly supported proposals and no losses. The other 164 stopped
+at a memory, order or lookup check. Native generation and linking
+still ran in full. This test covers repair through Foundation.
+
+Edit 8 changed one output byte in 112 operations across 79 blocks.
+The probe at byte 616 now sees a store from source byte 616 before
+source byte 648 and stops at byte 624. Follow the store in the
+inspector to see its destination move from 1,216 to 616. Frozen
+history used 11,109,676 of the estimated 43,450,580 recording bytes
+(74.4% less). The audited process peaked at 248,440 KiB.
+
+### December 20 · Earlier vacancies during a scan
+
+The [compiler message sweep](../scaffolding/tests/temporal_slice/README.md#rejoining-a-later-visit-of-a-lookup)
+repaired 1,726 of 2,048 proposals, including 159 cancelled before
+publication. All 1,726 matched clean Foundation, native Linux x64
+executable bytes and stdout. This run kept all 1,552 previously
+supported proposals.
+The 322 refusals include 195 cases where a writer would have to run
+before an earlier visit. The inspector identifies the affected slot
+and links the two source positions. None of the refusals count as
+successful rebuilds.
+
+The 612,910 retained edges used six bytes each plus 49,062 bytes
+of tables and padding and one spare record. Frozen history fell from
+12,272,576 to 11,095,816 bytes on the same dependency graph. This is
+74.4% below the 43,409,228-byte recording and 1,023,248 bytes more
+than the preceding 1,552-proposal run. Median successful repair through
+Foundation was 210.16 µs. The initial recording took 25.19 s. Native
+generation and linking still require full runs.
+
 ### December 20 · Repair a lookup that still returns null
 
 The [message sweep](../scaffolding/tests/temporal_slice/README.md#rejoining-a-later-visit-of-a-lookup)

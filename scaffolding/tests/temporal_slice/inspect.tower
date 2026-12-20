@@ -236,7 +236,7 @@ fn memory_bar(doc: ByteBuffer*, label: u8*, bytes: usize, total: usize): void {
 fn retained_view(doc: ByteBuffer*, f: Frozen*, retained: usize, original: usize, shared: usize, proofs: Zeros*, calls: CallHistory*): void {
     html(doc,"<details><summary>Memory by component</summary>");
     var rows = (f.length+1)*sizeof(FrozenRow);
-    var edges = (f.uses+1)*use_size(f);
+    var edges = use_bytes(f);
     var sites = f.sites.capacity*sizeof(FrozenSite);
     assert(rows+edges+sites <= retained);
     memory_bar(doc,"Instruction metadata",sites,retained);
@@ -247,13 +247,22 @@ fn retained_view(doc: ByteBuffer*, f: Frozen*, retained: usize, original: usize,
         html(doc," bytes of occurrence rows. Each use keeps its own dependency.</p>");
     }
     memory_bar(doc,"Dependencies",edges,retained);
-    html(doc,"<p>Each dependency uses "); html_number(doc,use_size(f));
+    html(doc,"<p>Each dependency record uses "); html_number(doc,use_size(f));
     html(doc,f.short_uses == null ? " bytes with full indices.</p>" : " bytes with packed indices.</p>");
     if f.short_uses != null {
         html(doc,"<p>Compared with full indices, packing saves ");
         html_number(doc,(f.uses+1)*sizeof(FrozenUse)-edges);
         html(doc," bytes across "); html_number(doc,f.uses); html(doc," dependencies.");
         if f.compact == 4 { html(doc," One 32-bit word holds the lane, producer, consumer and next link."); }
+        if f.compact == 6 {
+            html(doc,f.uses >= (1 << 19)
+                ? " A 22-bit operand and 20-bit link leave 6 bits for the consumer offset. The total includes "
+                : " A 22-bit operand and 19-bit link leave 7 bits for the consumer offset. The total includes ");
+            html_number(doc,edges-6*(f.uses+1));
+            html(doc," bytes for consumer bases, alignment and full consumer IDs in ");
+            html_number(doc,convert(usize,f.wide_ids)/64);
+            html(doc," groups with wide gaps.");
+        }
         if f.compact == 7 {
             html(doc,ordered_uses(f) ? " Ordered endpoints and the lane share 37 bits. The next link uses 19 bits."
                 : f.length >= (1 << 17) ? " The producer, consumer and lane share 38 bits. The next link uses 18 bits."
@@ -318,7 +327,28 @@ fn history_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped:
     assert(seen != null);
     defer free(seen);
     fill(seen,0,f.length+1);
-    foreach (var id in &r.dispatched) { seen[id] = 1; }
+    foreach (var id in &r.dispatched) {
+        seen[id] = 1;
+        if !partial { continue; }
+        // A writer that supplied an occupied probe can have a later
+        // recording ID. Include it before the reverse history traversal.
+        var row = &f.rows[id-1];
+        if row.kind != TemporalOpcode.Guard { continue; }
+        var site = frozen_site(f,row);
+        if site.detail != RouteExit { continue; }
+        var block = bits(ProbeRoute*,site.table);
+        if block.barrier == 0 { continue; }
+        var steps: ScanStep[128];
+        var count = scan_steps(f,r,block.barrier,&steps[0]);
+        var start = convert(usize,frozen_operand(f,r,row.first) >> 3);
+        var exit = scan_word(f,r,id);
+        for (var j: usize = 0; j < count && steps[j].id != id; j++) {
+            var writer = steps[j].writer;
+            if seen[writer] == 0 && on_probe_path(block.capacity,start,exit,scan_word(f,r,writer)) {
+                seen[writer] = 2;
+            }
+        }
+    }
     if stopped != 0 { seen[stopped] = 1; }
     if peer != 0 && seen[peer] == 0 { seen[peer] = 2; }
     // A read may observe a later insert. Include that producer before
@@ -428,7 +458,11 @@ fn kind(f: Frozen*, row: FrozenRow*): u8* {
         if site.detail == 147 { return "Test slot after writer moves"; }
         if site.detail == 148 { return "Select first empty slot"; }
         if site.detail == 149 { return "Find empty slot after insertion"; }
-        if site.detail == RouteExit { return bits(ProbeRoute*,site.table).terminal != 0 ? "Resume after occupied prefix" : "Follow probe from changed input"; }
+        if site.detail == RouteExit {
+            if bits(ProbeRoute*,site.table).terminal != 0 { return "Resume after occupied prefix"; }
+            var start = opcode_unpack_operand(convert(usize,frozen_use(f,row.first).operand)).producer;
+            return f.rows[start-1].kind == TemporalOpcode.Constant ? "Follow probe from fixed slot" : "Follow probe from changed input";
+        }
         if arity(row) == 0 && site.detail == BranchOccupied { return "No movable writer can affect this read"; }
         if arity(row) == 0 && (site.detail == BranchRejoin || site.detail == BranchHit) { return "Writer cannot reach this alternative"; }
         if site.detail == BranchOccupied { return "Secondary read occupancy"; }
@@ -469,6 +503,48 @@ fn kind(f: Frozen*, row: FrozenRow*): u8* {
     if op >= 96 { return "Compare"; }
     if op >= 30 { return "Convert"; }
     return "Scalar";
+}
+fn changed_operand(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, op: TemporalOperand): void {
+    var site = frozen_site(f,row);
+    var source = opcode_edit_find(&r.edits,op.producer);
+    if source == null || !source.changed { return; }
+    var old = f.rows[op.producer-1].value;
+    var proposed = source.value;
+    if row.kind == TemporalOpcode.Load && site.detail != 0 {
+        old = load_slice(old,site.detail);
+        proposed = load_slice(proposed,site.detail);
+    }
+    if opcode_projection(old,op.lane) == opcode_projection(proposed,op.lane) { return; }
+    html(doc,"<a href=#r"); html_number(doc,op.producer); html(doc,">#"); html_number(doc,op.producer);
+    if op.lane != TemporalWholeWord { html(doc,"["); html_number(doc,op.lane); html(doc,"]"); }
+    load_range(doc,f,row);
+    html(doc,"</a> ");
+    html_number(doc,convert(usize,opcode_projection(old,op.lane)));
+    html(doc," → "); html_number(doc,convert(usize,opcode_projection(proposed,op.lane))); html(doc,"  ");
+}
+// A visit may gain a producer with a later recording ID, or lose a
+// producer that used to be on its path. Include changes from either
+// prefix. Skip the obsolete writer pairs in the static operand list.
+fn scan_changes(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize, route: ProbeRoute*, now: u64): usize {
+    var row = &f.rows[id-1];
+    var steps: ScanStep[128];
+    var count = scan_steps(f,r,route.barrier,&steps[0]);
+    var rank: usize = 0;
+    while rank < count && steps[rank].id != id { rank++; }
+    assert(rank < count);
+    var old_start = convert(usize,f.rows[scan_argument(f,row.first)-1].value >> 3);
+    var start = convert(usize,frozen_operand(f,r,row.first) >> 3);
+    for (var j: usize = 0; j < count; j++) {
+        var peer = &steps[j];
+        var old = f.rows[peer.writer-1].value;
+        var before = peer.before < steps[rank].before && on_probe_path(route.capacity,old_start,row.value,old);
+        var after = j < rank && on_probe_path(route.capacity,start,now,scan_word(f,r,peer.writer));
+        if !before && !after { continue; }
+        changed_operand(doc,f,r,row,{producer:peer.writer,lane:TemporalWholeWord});
+        var source = scan_argument(f,convert(usize,f.rows[peer.id-1].first)+1);
+        changed_operand(doc,f,r,row,{producer:source,lane:TemporalWholeWord});
+    }
+    return steps[rank].first-row.first;
 }
 fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize, stopped: usize, proposed: u64, files: ModuleSet*, calls: CallHistory*): void {
     var row = &f.rows[id-1];
@@ -580,12 +656,30 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
         }
         var passed = (convert(usize,now >> 3)+route.capacity-start)%route.capacity;
         html(doc,"Start at byte "); html_number(doc,start*8);
+        var steps: ScanStep[128];
+        var rank: usize = 0;
+        var outside = route_stride(route);
+        if route.barrier != 0 {
+            var count = scan_steps(f,r,route.barrier,&steps[0]);
+            while rank < count && steps[rank].id != id { rank++; }
+            assert(rank < count);
+            outside = steps[rank].first-row.first;
+            html(doc," · Source byte "); html_number(doc,convert(usize,steps[rank].after));
+            html(doc," · Visit "); html_number(doc,rank+1); html(doc," of "); html_number(doc,count);
+        }
         for (var j: usize = 0; j < passed && j < 16; j++) {
             var slot = (start+j)%route.capacity;
             html(doc," · "); html_number(doc,slot*8); html(doc,": ");
             if route_state(route,slot) == RouteSolid { html(doc,"fixed nonzero word"); continue; }
             var stride = route_stride(route);
-            for (var k = stride; k < arity(row); k += stride) {
+            for (var before: usize = 0; before < rank; before++) {
+                var writer = steps[before].writer;
+                if scan_word(f,r,writer) != slot*8 { continue; }
+                writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
+                html(doc," from source byte "); html_number(doc,convert(usize,steps[before].after));
+                html(doc," before byte "); html_number(doc,convert(usize,steps[rank].after));
+            }
+            for (var k = outside; k < arity(row); k += stride) {
                 var at = convert(usize,row.first)+k;
                 if frozen_operand(f,r,at) == slot*8 {
                     route_writer_link(doc,f,at);
@@ -686,26 +780,18 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
     else if row.kind == TemporalOpcode.Write { html(doc,stopped == 0 ? "New byte" : "Discarded byte"); }
     else { html(doc,"Changed"); }
     html(doc,"<td>");
+    var outside: usize = 0;
+    if row.kind == TemporalOpcode.Guard && site.detail == RouteExit {
+        var route = bits(ProbeRoute*,site.table);
+        if route.barrier != 0 { outside = scan_changes(doc,f,r,id,route,now); }
+    }
     for (var k: usize = 0; k < arity(row); k++) {
+        if k >= 2 && k < outside { continue; }
         if row.kind == TemporalOpcode.Guard && site.detail == 141 && k != 0
             && (id == stopped || k != 1+convert(usize,frozen_operand(f,r,row.first) >> 2)) { continue; }
         if row.kind == TemporalOpcode.Select && k != 0 && k != (frozen_operand(f,r,row.first) == 1 ? 1 : 2) { continue; }
         var op = opcode_unpack_operand(convert(usize,frozen_use(f,convert(usize,row.first)+k).operand));
-        var source = opcode_edit_find(&r.edits,op.producer);
-        if source == null || !source.changed { continue; }
-        var old = f.rows[op.producer-1].value;
-        var proposed = source.value;
-        if row.kind == TemporalOpcode.Load && site.detail != 0 {
-            old = load_slice(old,site.detail);
-            proposed = load_slice(proposed,site.detail);
-        }
-        if opcode_projection(old,op.lane) == opcode_projection(proposed,op.lane) { continue; }
-        html(doc,"<a href=#r"); html_number(doc,op.producer); html(doc,">#"); html_number(doc,op.producer);
-        if op.lane != TemporalWholeWord { html(doc,"["); html_number(doc,op.lane); html(doc,"]"); }
-        load_range(doc,f,row);
-        html(doc,"</a> ");
-        html_number(doc,convert(usize,opcode_projection(old,op.lane)));
-        html(doc," → "); html_number(doc,convert(usize,opcode_projection(proposed,op.lane))); html(doc,"  ");
+        changed_operand(doc,f,r,row,op);
     }
     html(doc,"</tr>\n");
 }
@@ -917,6 +1003,11 @@ fn guard_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize,
         var contact: usize = 0;
         var stop = check_route(f,r,row,start,&last,&contact);
         assert(stop != RouteStop.None && last == proposed);
+        if stop == RouteStop.Duplicate {
+            html(doc,"<aside>Two visits propose the same source byte ");
+            html_number(doc,convert(usize,last)); html(doc,".</aside>");
+            return;
+        }
         html(doc,"<aside>Probe stopped at byte "); html_number(doc,convert(usize,last)); html(doc,". ");
         if stop == RouteStop.Order {
             route_writer_link(doc,f,contact);

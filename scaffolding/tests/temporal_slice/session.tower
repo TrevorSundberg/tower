@@ -89,6 +89,8 @@ struct Slice {
     fixed_probes: bool;
     fixed_extend: bool;
     fixed_visit: bool;
+    fixed_scan: bool;
+    scan_prefix: ScanPrefix;
     fixed_cap: usize;
     fixed_exit: usize;
     fixed_choice: usize;
@@ -266,8 +268,12 @@ export fn slice_probe(key: usize, modulus: usize, cap: usize, name: usize, site:
     if s == null || !s.probes || s.published || modulus != 0 || cap == 0 || cap > 65535 { return key; }
     if key == 0 {
         // The index need not depend on input for the stopping point to move.
-        // A reorderable scatter body has separate ordering constraints.
-        s.fixed_visit = s.fixed_probes && !s.zeros.visit.active && s.probe_id == 0 &&
+        // A fixed start can cross a chain of earlier nonzero writers.
+        // Keep the prefix provisional until its terminal word is known.
+        var v = &s.zeros.visit;
+        s.fixed_scan = v.active && v.dependencies == s.scan_prefix.count && v.read == 0 && !v.written &&
+            s.routes && s.fixed_extend && s.zeros.scan.pending != null;
+        s.fixed_visit = s.fixed_probes && (!v.active || s.fixed_scan) && s.probe_id == 0 &&
             s.count != 0 && s.zeros.times != null;
         s.fixed_cap = s.fixed_visit && s.fixed_extend ? cap : 0;
         return 0;
@@ -897,8 +903,12 @@ fn finish_recording(s: Slice*): void {
     assert(s.probe_id == 0);
     assert(s.routed_exit == 0);
     assert(!s.fixed_visit && s.fixed_choice == 0 && s.fixed_exit == 0);
+    assert(s.scan_prefix.count == 0);
     assert(s.pending_search == 0);
     close_zeros(&s.zeros);
+    if s.routes && s.zeros.commute && !s.history.failed {
+        plan_scan_runs(s);
+    }
     if s.pages != null {
         for (var i: usize = 0; i < PageBuckets; i++) {
             var p = s.pages[i];
@@ -1082,6 +1092,63 @@ export fn slice_zeroed(to: usize, length: usize, byte: usize): usize {
     }
     return 0;
 }
+// Once a fixed-start probe has crossed more tracked words than it has
+// distinct possible writers, the remaining offsets cannot be exits.
+// Count a writer only once even if many positions are still possible.
+// Preserve all earlier stopping points from the occupied prefix.
+fn bound_route(h: TemporalOpcodeHistory*, row: TemporalOccurrence*, p: Proof*): void {
+    var route = bits(ProbeRoute*,row.extent);
+    var source = opcode_edge_operand(h,convert(usize,row.first)).producer;
+    var start = route.terminal;
+    if start == 0 {
+        if h.rows.data[source-1].kind != TemporalOpcode.Constant { return; }
+        start = convert(usize,h.rows.data[source-1].value)+1;
+    }
+    var cap = route.capacity;
+    if cap > 1024 || start == 0 || start > 8*cap || ((start-1) & 7) != 0 { return; }
+    var possible: u64[16] = default;
+    if route.terminal != 0 {
+        loop {
+            var choice = &h.rows.data[source-1];
+            if choice.kind != TemporalOpcode.Guard || choice.detail != 147 { return; }
+            var slot = choice.extent >> 3;
+            if slot >= cap { return; }
+            possible[slot >> 6] |= convert(u64,1) << (slot & 63);
+            if (choice.extent & 1) == 0 { break; }
+            source = opcode_edge_operand(h,convert(usize,choice.first)).producer;
+        }
+    }
+    var step = route_stride(route);
+    var seen: u64[16] = default;
+    var available: usize = 0;
+    var slot = (start-1) >> 3;
+    for (var j: usize = 0; j < cap; j++) {
+        var state = route_state(route,slot);
+        if state == 0 { break; }
+        if state == RouteTracked {
+            possible[slot >> 6] |= convert(u64,1) << (slot & 63);
+            var index: usize = 0;
+            for (var k = step; k < row.count; k += step) {
+                var op = opcode_edge_operand(h,convert(usize,row.first)+k);
+                var writer = &h.rows.data[op.producer-1];
+                if writer.kind == TemporalOpcode.Constant { continue; }
+                assert(writer.kind == TemporalOpcode.Guard && writer.detail == 130 && index < 1024);
+                var peer = bits(Proof*,writer.extent);
+                var bit = convert(u64,1) << (index & 63);
+                if (seen[index >> 6] & bit) == 0 && (peer.recorded == 8*slot || proves_zero(peer,8*slot)) {
+                    seen[index >> 6] |= bit;
+                    available++;
+                }
+                index++;
+            }
+            if available == 0 { break; }
+            available--;
+        }
+        slot = (slot+1)%cap;
+    }
+    if (possible[p.recorded >> 9] & (convert(u64,1) << ((p.recorded >> 3) & 63))) == 0 { return; }
+    for (var j: usize = 0; j < p.slot_words; j++) { p.slots[j] &= possible[j]; }
+}
 fn indexed_guard(s: Slice*, base: usize, key: usize, address: usize, name: usize, site: usize, store: bool): Proof* {
     if key == 0 { return null; }
     var h = s.history;
@@ -1095,6 +1162,7 @@ fn indexed_guard(s: Slice*, base: usize, key: usize, address: usize, name: usize
     if !store || origin.kind == TemporalOpcode.Guard && (origin.detail == 148 || origin.detail == 149 || origin.detail == RouteExit) {
         include_vacated_slots(&s.zeros,proof);
     }
+    if store && origin.kind == TemporalOpcode.Guard && origin.detail == RouteExit { bound_route(h,origin,proof); }
     s.tests++;
     var id = opcode_row(h,TemporalOpcode.Guard,bits(void*,name),offset,store ? 130 : 129);
     location(h,id,site).extent = bits(usize,proof);
@@ -1266,12 +1334,14 @@ fn fixed_probe_visit(s: Slice*, base: usize, address: usize, name: usize, site: 
     // A different insert may keep the word occupied. Track all stores
     // that can target this slot, including later inserts with an earlier
     // exit. Missing evidence falls back to the ordinary fixed read.
-    var ids: usize[62];
+    // Validate before adding a row. A wide operand list may include a
+    // preceding vacancy and every candidate writer in the same fill.
+    var writers = store.region.writer;
     var count: usize = 0;
-    for (var p = store.region.writer; p != null; p = p.writer) {
+    for (var p = writers; p != null; p = p.writer) {
         if p != store && (address < p.base || !proves_zero(p,convert(u64,address-p.base))) { continue; }
-        if p.base != base || !p.constant_nonzero || count == 62 { return false; }
-        ids[count++] = p.row;
+        if p.base != base || !p.constant_nonzero || count == 1024 { return false; }
+        count++;
     }
     var h = s.history;
     var id = opcode_row(h,TemporalOpcode.Guard,bits(void*,name),0,147);
@@ -1280,7 +1350,9 @@ fn fixed_probe_visit(s: Slice*, base: usize, address: usize, name: usize, site: 
     // result is a one-based byte offset (including after wraparound).
     location(h,id,site).extent = (address-base) | convert(usize,s.fixed_choice != 0);
     if s.fixed_choice != 0 { opcode_arg(h,id,s.fixed_choice); }
-    for (var i: usize = 0; i < count; i++) { opcode_arg(h,id,ids[i]); }
+    for (var p = writers; p != null; p = p.writer) {
+        if p == store || (p.base == base && proves_zero(p,convert(u64,address-base))) { opcode_arg(h,id,p.row); }
+    }
     s.fixed_choice = id;
     s.fixed_tests++;
     s.tests++;
@@ -1328,6 +1400,114 @@ fn prior_visit(h: TemporalOpcodeHistory*, origin: Proof*, source: u32): usize {
     }
     return origin.row;
 }
+// A probe may wait until the last start is available only if its two
+// users are the terminal read and store, with no intervening observer.
+fn scan_member(h: TemporalOpcodeHistory*, p: Proof*, last: usize): usize {
+    if p == null || !p.constant_nonzero || p.origin == 0 || p.stamp == 0 { return 0; }
+    var store = &h.rows.data[p.row-1];
+    if store.kind != TemporalOpcode.Guard || store.detail != 130 || store.count != 1 { return 0; }
+    var key = opcode_edge_operand(h,store.first).producer;
+    var row = &h.rows.data[key-1];
+    if row.kind != TemporalOpcode.Guard || row.detail != RouteExit || row.count < 2 ||
+        opcode_edge_operand(h,convert(usize,row.first)+1).producer != p.origin { return 0; }
+    var route = bits(ProbeRoute*,row.extent);
+    if !route.scan || route.terminal != 0 || route.barrier != 0 { return 0; }
+    var read: usize = 0;
+    for (var at = row.users; at != 0; at = h.edges.data[at-1].next) {
+        var user = h.edges.data[at-1].consumer;
+        if user == p.row { continue; }
+        var op = &h.rows.data[user-1];
+        if read != 0 || op.kind != TemporalOpcode.Guard || op.detail != 129 || op.count != 1 ||
+            op.users != 0 || user >= p.row { return 0; }
+        var seen = bits(Proof*,op.extent);
+        if seen.base != p.base || seen.region != p.region || seen.recorded != p.recorded ||
+            seen.writer != p.writer { return 0; }
+        read = user;
+    }
+    if read == 0 { return 0; }
+    for (var at = store.users; at != 0; at = h.edges.data[at-1].next) {
+        var user = h.edges.data[at-1].consumer;
+        if user > last { continue; }
+        var op = &h.rows.data[user-1];
+        if op.kind != TemporalOpcode.Guard || op.detail != RouteExit { return 0; }
+        var peer = bits(ProbeRoute*,op.extent);
+        if peer.barrier != last { return 0; }
+    }
+    return key;
+}
+fn plan_scan_runs(s: Slice*): void {
+    var h = s.history;
+    for (var p = s.zeros.proofs; p != null; p = p.next) {
+        var id = scan_member(h,p,0);
+        if id == 0 { continue; }
+        var source = bits(Proof*,h.rows.data[p.origin-1].extent);
+        if source.scan == 0 || source.group == 0 { continue; }
+        var row = &h.rows.data[id-1];
+        var route = bits(ProbeRoute*,row.extent);
+        var count: usize = 1;
+        route.barrier = convert(u32,id);
+        var next = id;
+        var position = source.recorded;
+        for (var earlier = p.writer; earlier != null && count < 128; earlier = earlier.writer) {
+            if earlier.base != p.base || earlier.region != p.region || earlier.row >= next ||
+                earlier.origin == 0 || 2*count+1 >= row.count ||
+                opcode_edge_operand(h,convert(usize,row.first)+2*count).producer != earlier.row ||
+                opcode_edge_operand(h,convert(usize,row.first)+2*count+1).producer != earlier.origin { break; }
+            var prior = bits(Proof*,h.rows.data[earlier.origin-1].extent);
+            if prior.scan != source.scan || prior.group != source.group || prior.region != source.region ||
+                prior.base != source.base || prior.recorded >= position { break; }
+            next = scan_member(h,earlier,id);
+            if next == 0 { break; }
+            var other = bits(ProbeRoute*,h.rows.data[next-1].extent);
+            if other.capacity != route.capacity { break; }
+            other.barrier = convert(u32,id);
+            position = prior.recorded;
+            count++;
+        }
+        if count == 1 { route.barrier = 0; }
+        else { route.members = convert(u16,count); }
+    }
+}
+// The transform admits only a probe with an invariant base, fixed step,
+// a null test and a single exit. There are no intervening guest stores.
+// Until the exit is known, remember the occupied span in recorder scratch.
+struct ScanPrefix {
+    base: usize;
+    start: usize;
+    count: usize;
+    capacity: usize;
+    site: usize;
+    tag: u32;
+}
+fn prefix_next(p: ScanPrefix*): usize {
+    return p.base+8*((p.start+p.count)%p.capacity);
+}
+fn pin_prefix(s: Slice*): void {
+    var p = &s.scan_prefix;
+    for (var i: usize = 0; i < p.count; i++) {
+        observe(&s.zeros,p.base+8*((p.start+i)%p.capacity),8,p.site);
+    }
+    *p = default;
+}
+fn scan_occupied(s: Slice*, base: usize, address: usize, site: usize): bool {
+    var p = &s.scan_prefix;
+    var cap = s.fixed_cap;
+    if !s.zeros.probe_groups || s.rebind || cap < 2 || cap > 1024 || base == 0 ||
+        base > maxof(usize)-8*cap || address < base || address >= base+8*cap ||
+        ((base | address) & 7) != 0 || p.count+1 >= cap { return false; }
+    var page = watches(&s.zeros,address,false);
+    if page == null { return false; }
+    var store = page.reaching[(address >> 3) & 511];
+    var origin = s.zeros.scan.pending;
+    if store == null || !store.constant_nonzero || store.base != base || origin == null ||
+        prior_visit(s.history,origin,store.origin) == origin.row { return false; }
+    if p.count == 0 {
+        *p = {base:base,start:(address-base) >> 3,capacity:cap,tag:store.region.serial,site:site,..default};
+    } else if p.base != base || p.capacity != cap || p.site != site ||
+        p.tag != store.region.serial || prefix_next(p) != address { return false; }
+    p.count++;
+    return true;
+}
 // The terminal load was empty. Any new iterations must be checked
 // against the word versions at that load, not against the end of the
 // recording. The terminal read and the subsequent store still have
@@ -1336,7 +1516,7 @@ fn record_route(s: Slice*, base: usize, key: usize, address: usize, name: usize,
     var z = &s.zeros;
     if z.pages == null || base == 0 || ((base | address) & 7) != 0 || address < base { return 0; }
     var origin = z.visit.active ? z.scan.pending : null;
-    if z.visit.active && (!z.probe_groups || s.rebind || key == 0 || !z.scan.active ||
+    if z.visit.active && (!z.probe_groups || s.rebind || (key == 0 && !s.fixed_scan) || !z.scan.active ||
         z.visit.read != 0 || z.visit.written || origin == null || origin.scan != z.scan.number) { return 0; }
     var h = s.history;
     var cap = s.fixed_cap;
@@ -1349,6 +1529,10 @@ fn record_route(s: Slice*, base: usize, key: usize, address: usize, name: usize,
     if cap < 2 || cap > 1024 || base > maxof(usize)-8*cap || address-base >= cap*8 { return 0; }
     var tag = zero_tag(z,address);
     if tag == 0 { return 0; }
+    var prefix = &s.scan_prefix;
+    if prefix.count != 0 && (origin == null || key != 0 || s.fixed_choice != 0 ||
+        prefix.base != base || prefix.capacity != cap || prefix.tag != tag ||
+        prefix.site != site || prefix_next(prefix) != address) { return 0; }
     var region = z.regions;
     while region != null && region.serial != tag { region = region.next; }
     // Walk the immutable prefix twice. Reject incompatible bases before
@@ -1379,7 +1563,10 @@ fn record_route(s: Slice*, base: usize, key: usize, address: usize, name: usize,
         }
     }
     var index = key;
-    if key == 0 && s.fixed_choice != 0 {
+    if prefix.count != 0 {
+        index = producer(h,8*prefix.start,0);
+        *prefix = default;
+    } else if key == 0 && s.fixed_choice != 0 {
         index = s.fixed_choice;
         s.fixed_choice = 0;
         route.terminal = address-base+1;
@@ -1860,10 +2047,18 @@ export fn slice_indexed(base: usize, key: usize, address: usize, value: usize, n
         defer_lookup(&s.zeros,base,address,name,site) {
         return record_load(s,address,8,value,name,site);
     }
+    if s.fixed_visit && s.fixed_scan && value != 0 && key == 0 && s.zeros.visit.active &&
+        scan_occupied(s,base,address,site) {
+        visit_probe(&s.zeros.visit,true,base,0,address,value);
+        return record_load(s,address,8,value,name,site);
+    }
+    if s.fixed_visit && s.fixed_scan && (value != 0 || !s.zeros.visit.active) { s.fixed_visit = false; }
     if s.routes && value == 0 && (s.fixed_visit || s.terminal_row != 0) {
         var exit = record_route(s,base,key,address,name,site);
         if exit != 0 { key = exit; }
+        else if s.fixed_visit && s.fixed_scan { s.fixed_visit = false; }
     }
+    if s.scan_prefix.count != 0 { pin_prefix(s); }
     if s.fixed_visit && key == 0 && value == 0 && s.fixed_cap != 0 {
         key = fixed_suffix(s,base,address,name,site);
         if key != 0 { s.fixed_choice = 0; s.fixed_exit = key; }
@@ -2929,7 +3124,8 @@ fn verify_fixed_probe(mode: usize): void {
     defer release_frozen(&s.frozen);
     open_pages(&s,mode%2 == 0);
     var h = s.history;
-    h.limit = 160;
+    var wide = mode == 7;
+    h.limit = wide ? 512 : 160;
     var base: usize = 4096-16;
     var accepted: u8 = 24;
     s.output = &accepted;
@@ -2940,7 +3136,15 @@ fn verify_fixed_probe(mode: usize): void {
     }
     bind(&s,8192,8);
     if mode == 5 { slice_resize(0,base,128); }
-    slice_zeroed(base,128,0);
+    slice_zeroed(base,wide ? 2048 : 128,0);
+    if wide {
+        // All of these stores can reach the first and second slots.
+        for (var j: usize = 0; j < 96; j++) {
+            var at = 64+8*j;
+            var key = opcode_row(h,TemporalOpcode.Constant,null,at,0);
+            slice_writer(base,key,base+at,0,0,1,42);
+        }
+    }
     slice_writer(base,1,base+40,0,0,1,13);
     slice_writer(base,2,base+8,mode == 4 ? 2 : 0,0,2,8);
     slice_writer(base,3,base+16,0,0,3,17);
@@ -2956,7 +3160,7 @@ fn verify_fixed_probe(mode: usize): void {
     var result: usize = 0;
     for (var j: usize = 1; j <= 3; j++) {
         var word: usize = j == 1 ? 8 : (j == 2 ? 17 : 0);
-        assert(slice_probe(0,0,7,0,5) == 0);
+        assert(slice_probe(0,0,wide ? 256 : 7,0,5) == 0);
         slice_probe_end(word);
         var load = slice_indexed(base,0,base+8*j,word,0,6);
         var empty = slice_scalar(load,0,word,0,convert(usize,word == 0),96 | (64 << 8) | (1 << 16),0,7);
@@ -2972,7 +3176,17 @@ fn verify_fixed_probe(mode: usize): void {
     share_slots(&s.zeros);
     freeze_trace(&s.frozen,h);
     close_recording(&s);
-    if mode == 1 { assert(s.fixed_tests == 2); }
+    if mode == 1 || wide { assert(s.fixed_tests == 2); }
+    if wide {
+        var checks: usize = 0;
+        for (var i: usize = 0; i < s.frozen.length; i++) {
+            var row = &s.frozen.rows[i];
+            if row.kind != TemporalOpcode.Guard || frozen_site(&s.frozen,row).detail != 147 { continue; }
+            assert(arity(row) == (checks == 0 ? 98 : 100));
+            checks++;
+        }
+        assert(checks == 2);
+    }
     if mode == 0 || mode == 5 { assert(s.fixed_tests == 0); }
     var allowed: usize = 0;
     for (var j: usize = 0; j < 1024; j++) {
@@ -2990,7 +3204,7 @@ fn verify_fixed_probe(mode: usize): void {
         var out: u8 = 0;
         var ok = attempt(&s,&candidate,&r,&out,false,j%2 == 0);
         var expect = j%8 == 4;
-        if mode == 1 { expect = j%8 <= 4 || j%8 == 6; }
+        if mode == 1 || wide { expect = j%8 <= 4 || j%8 == 6; }
         if mode == 2 || mode == 3 || mode == 6 { expect ||= j%8 == 2; }
         if mode == 5 { expect = j%8 != 5 && j%8 != 7; }
         if ok != expect { printf("mode=%zu step=%zu ready=%zu stop=%zu peer=%zu\n",mode,j,convert(usize,ok),s.stops,s.conflict.peer,0); }
@@ -3062,6 +3276,13 @@ fn verify_fixed_suffix(mode: usize): void {
     var empty = slice_scalar(load,0,0,0,1,96 | (64 << 8) | (1 << 16),0,5);
     var exit = slice_probe_exit(empty,0,0,6);
     slice_writer(base,exit,base+48,0,0,7,99);
+    if mode == 6 {
+        // Prefix slot 5, recorded terminal 6, fixed slot 0, three
+        // movable writers. No route from 6 can reach slot 4.
+        var store = s.zeros.regions.writer;
+        assert(store.recorded == 48 && proves_zero(store,40) && proves_zero(store,8));
+        assert(!proves_zero(store,32));
+    }
     if mode == 5 { slice_load(base+52,1,0,0,8); }
     var source = producer(h,48,exit);
     opcode_arg(h,opcode_row(h,TemporalOpcode.Write,null,48,0),source);
@@ -3297,6 +3518,11 @@ fn verify_wide_route(count: usize): void {
     var exit = slice_probe_exit(0,0,0,6);
     assert(exit != 0 && h.rows.data[exit-1].detail == RouteExit);
     slice_writer(base,exit,base,0,0,7,99);
+    // Each writer is eligible for several empty words. Crossing a word
+    // consumes a distinct writer, even across the 64-bit mask boundary.
+    var last_store = s.zeros.regions.writer;
+    assert(last_store.recorded == 0 && proves_zero(last_store,count*8));
+    assert(!proves_zero(last_store,(count+1)*8));
     opcode_arg(h,opcode_row(h,TemporalOpcode.Write,null,0,0),exit);
     // Another wide row ends exactly at the final edge. It has no user.
     var tail = opcode_row(h,TemporalOpcode.Guard,null,0,BranchOccupied);
@@ -3523,9 +3749,13 @@ fn verify_miss_prefix(mode: usize): void {
 // Reversing only the input scan order invalidates that dependency even
 // when both destination addresses and the start are otherwise identical.
 fn verify_scatter_route(mode: usize): void {
-    var fixed = mode != 0;
+    var occupied = mode >= 6;
+    var pair = mode >= 9;
+    var wrap = mode == 7 || mode == 10;
+    var fixed_start = mode >= 5;
+    var fixed = mode != 0 && !fixed_start;
     var s: Slice = {inputs:3,size:1,track_zeros:true,track_scans:true,audit:true,probes:true,
-        early_exit:true,extend:true,routes:true,..default};
+        early_exit:true,extend:true,routes:true,fixed_probes:fixed_start,fixed_extend:fixed_start,..default};
     open_recording(&s);
     defer close_recording(&s);
     defer close_proofs(&s.zeros);
@@ -3537,17 +3767,22 @@ fn verify_scatter_route(mode: usize): void {
     h.limit = 128;
     var source: usize = 16384;
     var dest: usize = 32768;
-    var accepted: u8 = 40;
+    var terminal: usize = wrap ? 0 : 40;
+    var start: usize = wrap ? 48 : (occupied ? 32 : 40);
+    if pair { start -= 8; s.inputs = 4; }
+    var accepted = convert(u8,terminal);
     s.output = &accepted;
     active = &s;
-    var initial: u8[3] = {8,24,5};
-    for (var j: usize = 0; j < 3; j++) {
+    var initial: u8[4] = {8,24,5,convert(u8,start+8)};
+    if fixed_start { initial[2] = occupied ? convert(u8,start) : 48; }
+    for (var j: usize = 0; j < s.inputs; j++) {
         assert(opcode_row(h,TemporalOpcode.InputByte,null,initial[j],j) == j+1);
     }
     bind(&s,8192,8);
     slice_zeroed(source,128,0);
     slice_zeroed(dest,128,0);
     slice_writer(source,1,source+8,0,0,1,11);
+    if pair { slice_writer(source,opcode_row(h,TemporalOpcode.Constant,null,16,0),source+16,0,0,2,33); }
     var second = mode == 4 ? source+32768 : source;
     if second != source { slice_zeroed(second,128,0); }
     slice_writer(second,2,second+24,0,0,2,22);
@@ -3559,11 +3794,19 @@ fn verify_scatter_route(mode: usize): void {
             slice_scan_load(source,0,source+8,0,0,(1 << 62) | 3,6000,6008);
         }
         var word: usize = j == 1 ? 11 : (j == 3 ? 22 : 0);
+        if pair && j == 2 { word = 33; }
         slice_scan_load(source,0,source+8*j,word,0,(1 << 62) | 3,6000,6008);
         if j == 1 {
             var key = fixed ? 0 : opcode_row(h,TemporalOpcode.Constant,null,48,0);
-            assert(slice_indexed(dest,key,dest+48,0,0,4) == 0);
-            slice_writer(dest,key,dest+48,0,0,5,word);
+            if fixed_start { key = 3; }
+            var at = occupied ? start : 48;
+            assert(slice_indexed(dest,key,dest+at,0,0,4) == 0);
+            slice_writer(dest,key,dest+at,0,0,5,word);
+        }
+        if j == 2 && pair {
+            var key: usize = mode == 11 ? 0 : 4;
+            assert(slice_indexed(dest,key,dest+start+8,0,0,4) == 0);
+            slice_writer(dest,key,dest+start+8,0,0,5,word);
         }
         if j == 2 && mode == 2 { slice_store(dest+49,1,0); }
         if j == 2 && mode == 3 {
@@ -3571,23 +3814,87 @@ fn verify_scatter_route(mode: usize): void {
             slice_writer(dest,0,dest+48,0,0,5,11);
         }
         if j == 3 {
-            var first = slice_probe(3,0,7,0,6);
-            var offset = slice_scalar(first,0,5,3,40,20 | (64 << 8) | (64 << 16),0,7);
+            if occupied {
+                if mode == 8 { slice_zeroed(dest+terminal,128,0); }
+                assert(slice_probe(0,0,7,0,6) == 0);
+                slice_probe_end(11);
+                assert(slice_indexed(dest,0,dest+start,11,0,8) == 0);
+                assert(slice_probe_exit(0,0,0,9) == 0 && s.scan_prefix.count == 1);
+                if pair {
+                    assert(slice_probe(0,0,7,0,6) == 0);
+                    slice_probe_end(33);
+                    assert(slice_indexed(dest,0,dest+start+8,33,0,8) == 0);
+                    assert(slice_probe_exit(0,0,0,9) == 0);
+                    if mode == 11 {
+                        // A fixed store breaks the run. Restore the ordinary
+                        // read dependency on every provisional word.
+                        assert(s.scan_prefix.count == 0 && blocking_read(&s.zeros,dest+start,s.zeros.stamp) == 8);
+                        active = null;
+                        finish_recording(&s);
+                        return;
+                    }
+                    assert(s.scan_prefix.count == 2);
+                }
+            }
+            var first = slice_probe(fixed_start ? 0 : 3,0,7,0,6);
+            var offset = fixed_start ? 0 : slice_scalar(first,0,5,3,40,20 | (64 << 8) | (64 << 16),0,7);
             slice_probe_end(0);
-            assert(slice_indexed(dest,offset,dest+40,0,0,8) == 0);
+            assert(slice_indexed(dest,offset,dest+terminal,0,0,8) == 0);
             exit = slice_probe_exit(0,offset,0,9);
-            slice_writer(dest,exit,dest+40,0,0,10,word);
+            assert(s.scan_prefix.count == 0);
+            if mode == 8 {
+                assert(exit == 0 && blocking_read(&s.zeros,dest+start,s.zeros.stamp) == 8);
+                active = null;
+                finish_recording(&s);
+                return;
+            }
+            slice_writer(dest,exit,dest+terminal,0,0,10,word);
+            if occupied {
+                var store = s.zeros.regions.writer;
+                assert(store.recorded == terminal && proves_zero(store,start));
+                assert(!proves_zero(store,8));
+            } else if fixed_start {
+                var store = s.zeros.regions.writer;
+                assert(store.recorded == 40 && proves_zero(store,48));
+                assert(!proves_zero(store,0));
+            }
         }
     }
     assert(exit != 0 && h.rows.data[exit-1].detail == RouteExit);
-    opcode_arg(h,opcode_row(h,TemporalOpcode.Write,null,40,0),exit);
+    opcode_arg(h,opcode_row(h,TemporalOpcode.Write,null,convert(u64,terminal),0),exit);
     active = null;
     finish_recording(&s);
     share_slots(&s.zeros);
     var original = sizeof(TemporalOpcodeHistory)+opcode_index_bytes(h)+sizeof(Slice)+s.zeros.bytes+1;
     freeze_trace(&s.frozen,h);
     close_recording(&s);
-    if mode >= 2 {
+    if occupied {
+        for (var j: usize = 0; j < 1024; j++) {
+            var step = j%8;
+            var data = initial;
+            var move_second = pair && (j & 8) != 0;
+            if step <= 3 {
+                if move_second { data[3] = 8; }
+                else { data[2] = 16; }
+            }
+            if step == 6 { data[0] = 40; }
+            var candidate: ByteBuffer = {data:&data[0],length:s.inputs,..default};
+            var r: TemporalOpcodeRepair = default;
+            defer opcode_repair_close(&r);
+            var out: u8 = 0;
+            var before = accepted;
+            var ok = attempt(&s,&candidate,&r,&out,false,true);
+            assert(accepted == before);
+            if step == 6 { assert(!ok && s.stops == exit); continue; }
+            var vacancy = move_second ? start+8 : start;
+            assert(ok && out == (step <= 3 ? vacancy : terminal));
+            if step == 2 || step == 5 || step == 7 { assert(r.dispatched.length == 0); }
+            if step != 0 { publish(&s,&r,&out); }
+        }
+        printf("occupied_prefix=1024 cancelled=128 refused=128 start=%zu terminal=%zu\n",start,terminal,0,0,0,0);
+        return;
+    }
+    if mode >= 2 && !fixed_start {
         // A partial overwrite, identical bits from a new fill, or a
         // different source scan must not borrow the old visit's edge.
         var data: u8[3] = {8,24,6};
@@ -3607,16 +3914,19 @@ fn verify_scatter_route(mode: usize): void {
         if step == 2 || step == 4 || step == 5 { data[0] = 40; }
         if step == 4 || step == 7 { data[2] = 5; }
         if step == 6 { data[1] = 0; }
+        if fixed_start { data[2] = data[2] == 5 ? 48 : 40; }
         var candidate: ByteBuffer = {data:&data[0],length:3,..default};
         var r: TemporalOpcodeRepair = default;
         defer opcode_repair_close(&r);
         var out: u8 = 0;
         var before = accepted;
         var ok = attempt(&s,&candidate,&r,&out,false,true);
-        var allowed = data[2] == 5 || data[0] < data[1];
+        var clear = data[2] == (fixed_start ? 48 : 5);
+        var allowed = clear || data[0] < data[1];
         assert(ok == allowed && accepted == before,"A crossed probe requires an earlier visit");
         if j == 1 || j == 2 {
-            var report = fixed ? getenv(j == 1 ? "SLICE_FIXED_ORDER" : "SLICE_FIXED_STOP") :
+            var report = fixed_start ? getenv(j == 1 ? "SLICE_SCAN_FIXED_START" : "SLICE_SCAN_FIXED_REFUSAL") :
+                fixed ? getenv(j == 1 ? "SLICE_FIXED_ORDER" : "SLICE_FIXED_STOP") :
                 getenv(j == 1 ? "SLICE_ROUTE_REPORT" : "SLICE_ROUTE_STOP_REPORT");
             if report != null {
                 var retained = frozen_bytes(&s.frozen)+sizeof(Slice)+s.zeros.bytes+1;
@@ -3628,15 +3938,120 @@ fn verify_scatter_route(mode: usize): void {
             var row = &s.frozen.rows[exit-1];
             var slot: usize = 0;
             var last: u64 = 0;
-            assert(check_route(&s.frozen,&r,row,48,&last,&slot) == RouteStop.Order && last == 48);
+            var probe: usize = fixed_start ? 40 : 48;
+            assert(check_route(&s.frozen,&r,row,probe,&last,&slot) == RouteStop.Order && last == probe);
             assert(frozen_operand(&s.frozen,&r,slot+1) == data[0]);
             continue;
         }
-        assert(out == (data[2] == 5 ? 40 : 0));
+        assert(out == (clear ? 40 : (fixed_start ? 48 : 0)));
         if step == 3 { assert(r.dispatched.length == 0); }
         if step != 0 { publish(&s,&r,&out); }
     }
-    printf("scatter_route=1024 cancelled=128 refused=384 fixed=%zu\n",convert(usize,fixed),0,0,0,0,0);
+    printf("scatter_route=1024 cancelled=128 refused=384 fixed=%zu fixed_start=%zu\n",convert(usize,fixed),convert(usize,fixed_start),0,0,0,0);
+}
+// Recompute the two visits directly in source order. The second key is
+// produced after the first store. A losing probe wraps to byte zero.
+fn verify_scan_order(observer: bool): void {
+    var s: Slice = {inputs:4,size:2,track_zeros:true,track_scans:true,audit:true,
+        probes:true,early_exit:true,extend:true,routes:true,..default};
+    open_recording(&s);
+    defer close_recording(&s);
+    defer close_proofs(&s.zeros);
+    defer release_frozen(&s.frozen);
+    open_pages(&s,true);
+    s.zeros.commute = true;
+    s.zeros.probe_groups = true;
+    var h = s.history;
+    h.limit = 128;
+    var source: usize = 16384;
+    var dest: usize = 32768;
+    var output: u8[2] = {48,32};
+    s.output = &output[0];
+    active = &s;
+    var data: u8[4] = {8,24,6,4};
+    for (var i: usize = 0; i < 4; i++) {
+        assert(opcode_row(h,TemporalOpcode.InputByte,null,data[i],i) == i+1);
+    }
+    bind(&s,8192,8);
+    slice_zeroed(source,128,0);
+    slice_zeroed(dest,128,0);
+    slice_writer(source,1,source+8,0,0,1,11);
+    slice_writer(source,2,source+24,0,0,2,22);
+    var visits: usize[2];
+    var writers: usize[2];
+    for (var j: usize = 0; j < 8; j++) {
+        var word: usize = j == 1 ? 11 : (j == 3 ? 22 : 0);
+        slice_scan_load(source,0,source+8*j,word,0,(1 << 62) | 3,6000,6008);
+        if word == 0 { continue; }
+        var i = j >> 1;
+        var first = slice_probe(3+i,0,7,0,6);
+        var offset = slice_scalar(first,0,data[2+i],3,output[i],20 | (64 << 8) | (64 << 16),0,7);
+        slice_probe_end(0);
+        assert(slice_indexed(dest,offset,dest+output[i],0,0,8) == 0);
+        var exit = slice_probe_exit(0,offset,0,9);
+        assert(exit != 0 && h.rows.data[exit-1].detail == RouteExit);
+        visits[i] = exit;
+        slice_writer(dest,exit,dest+output[i],0,0,10,word);
+        writers[i] = s.zeros.regions.writer.row;
+        if observer && i == 0 {
+            // Even a single intervening observer prevents deferral.
+            opcode_arg(h,opcode_row(h,TemporalOpcode.Write,null,output[i],i),writers[i]);
+        }
+    }
+    for (var i: usize = 0; i < 2; i++) {
+        opcode_arg(h,opcode_row(h,TemporalOpcode.Write,null,output[i],i),writers[i]);
+    }
+    active = null;
+    finish_recording(&s);
+    var tail = bits(ProbeRoute*,h.rows.data[visits[1]-1].extent);
+    if observer {
+        assert(tail.barrier == 0 && tail.members == 0);
+        return;
+    }
+    assert(tail.members == 2 && tail.barrier == visits[1]);
+    share_slots(&s.zeros);
+    freeze_trace(&s.frozen,h);
+    close_recording(&s);
+    for (var j: usize = 0; j < 1024; j++) {
+        var part = j%8;
+        var slot = (j/8)%7;
+        data[0] = part == 2 || part == 3 || part == 4 || part == 6 ? 40 : 8;
+        data[1] = part == 5 ? 40 : 24;
+        data[2] = convert(u8,slot);
+        data[3] = convert(u8,part == 6 || part == 7 ? (slot+2)%7 : slot);
+        var input: ByteBuffer = {data:&data[0],length:4,..default};
+        var r: TemporalOpcodeRepair = default;
+        defer opcode_repair_close(&r);
+        var out: u8[2];
+        var a = output[0];
+        var b = output[1];
+        assert(attempt(&s,&input,&r,&out[0],false,j%3 != 0));
+        assert(output[0] == a && output[1] == b);
+        var last: usize = data[0] < data[1] ? 1 : 0;
+        for (var i: usize = 0; i < 2; i++) {
+            var follow = i == last && data[2] == data[3];
+            var want = follow ? (slot+1)%7 : data[i+2];
+            assert(convert(usize,out[i]) == 8*want && scan_word(&s.frozen,&r,writers[i]) == 8*want);
+        }
+        if part == 4 { assert(r.dispatched.length == 0); }
+        // Only the source store moves. The probes use disjoint slots.
+        if part == 7 { assert(r.dispatched.length == 1); }
+        if part != 2 { publish(&s,&r,&out[0]); }
+    }
+    // There is no unique visit order when both writers claim one source.
+    data[0] = data[1];
+    var duplicate: ByteBuffer = {data:&data[0],length:4,..default};
+    var failed: TemporalOpcodeRepair = default;
+    defer opcode_repair_close(&failed);
+    var discarded: u8[2];
+    assert(!attempt(&s,&duplicate,&failed,&discarded[0],false,true));
+    assert(s.stops == visits[1] && s.proposed == data[1]);
+    data[0] = 8;
+    var retry: TemporalOpcodeRepair = default;
+    defer opcode_repair_close(&retry);
+    assert(attempt(&s,&duplicate,&retry,&discarded[0],false,true));
+    assert(retry.dispatched.length == 0 && discarded[0] == output[0] && discarded[1] == output[1]);
+    printf("scan_reorder=1024 cancelled=128 duplicate=refused observer=excluded\n",0,0,0,0,0,0);
 }
 // Two nonempty visits scatter into a second array. The first visit can
 // cross the second only if neither observes the other's writes.
@@ -4441,6 +4856,77 @@ fn verify_groups(with_load: bool, with_mask: bool, select_head: bool): void {
     if with_mask && !select_head { assert(executed < width*calls); }
     printf("group_proposals=4096 grouped_calls=%zu grouped_ops=%zu\n",calls,executed,0,0,0,0);
 }
+// The old prefix stays reusable when neither an incoming nor a departing
+// producer can touch it. Compare source positions on both revisions.
+fn scan_dirty(f: Frozen*, r: TemporalOpcodeRepair*, steps: ScanStep*, count: usize, step: ScanStep*): bool {
+    var row = &f.rows[step.id-1];
+    var start = f.rows[scan_argument(f,row.first)-1].value;
+    if start != frozen_operand(f,r,row.first) { return true; }
+    var cap = bits(ProbeRoute*,f.sites.data[row.meta].table).capacity;
+    for (var j: usize = 0; j < count; j++) {
+        var peer = &steps[j];
+        if peer.id == step.id { continue; }
+        var prior = peer.before < step.before;
+        var next = peer.after < step.after;
+        if !prior && !next { continue; }
+        var old = f.rows[peer.writer-1].value;
+        var now = scan_word(f,r,peer.writer);
+        if prior == next && old == now { continue; }
+        if prior && on_probe_path(cap,convert(usize,start >> 3),row.value,old) ||
+            next && on_probe_path(cap,convert(usize,start >> 3),row.value,now) { return true; }
+    }
+    // Writers preceding the run remain ordered as in the scalar guard.
+    for (var at = step.first; at < convert(usize,row.first)+arity(row); at += 2) {
+        var writer = scan_argument(f,at);
+        var source = scan_argument(f,at+1);
+        var old = f.rows[writer-1].value;
+        var now = scan_word(f,r,writer);
+        if old == now && (f.rows[source-1].value < step.before) == (scan_word(f,r,source) < step.after) { continue; }
+        if on_probe_path(cap,convert(usize,start >> 3),row.value,old) ||
+            on_probe_path(cap,convert(usize,start >> 3),row.value,now) { return true; }
+    }
+    return false;
+}
+fn repair_scan_run(s: Slice*, r: TemporalOpcodeRepair*, last: usize): bool {
+    var f = &s.frozen;
+    var steps: ScanStep[128];
+    var count = scan_steps(f,r,last,&steps[0]);
+    for (var j: usize = 1; j < count; j++) {
+        if steps[j-1].after == steps[j].after {
+            s.stops = steps[j].id;
+            s.proposed = steps[j].after;
+            return false;
+        }
+    }
+    for (var j: usize = 0; j < count; j++) {
+        var step = &steps[j];
+        if !scan_dirty(f,r,&steps[0],count,step) { continue; }
+        var row = &f.rows[step.id-1];
+        var start = frozen_operand(f,r,row.first);
+        var value = start;
+        if route_prefix(f,r,row,start,&value,null,&steps[0],j) != RouteStop.None {
+            s.stops = step.id; s.proposed = value; return false;
+        }
+        if !r.dispatched.push(null,step.id) { return false; }
+        if row.value == value { continue; }
+        var edit = opcode_edit_touch(&r.edits,step.id);
+        if edit == null { return false; }
+        assert(!edit.changed);
+        edit.changed = true;
+        edit.value = value;
+        var link = frozen_use(f,row.users-1);
+        var read = convert(usize,link.consumer);
+        if read == step.writer { read = frozen_use(f,link.next-1).consumer; }
+        for (var side: usize = 0; side < 2; side++) {
+            var target = side == 0 ? read : step.writer;
+            var actual: u64 = 0;
+            if !dispatch(f,r,target,&actual) { s.stops = target; s.proposed = actual; return false; }
+            if !r.dispatched.push(null,target) { return false; }
+            frozen_change(f,r,target,actual,false);
+        }
+    }
+    return true;
+}
 fn attempt(s: Slice*, next: ByteBuffer*, r: TemporalOpcodeRepair*, output: u8*, verbose: bool, inline_next: bool): bool {
     return repair_image(s,next,r,output,verbose,inline_next,null,0,null);
 }
@@ -4486,6 +4972,11 @@ fn repair_image(s: Slice*, next: ByteBuffer*, r: TemporalOpcodeRepair*, output: 
         s.blocks++;
         while id != 0 {
             var row = &f.rows[id-1];
+            if row.kind == TemporalOpcode.Guard && f.sites.data[row.meta].detail == RouteExit &&
+                bits(ProbeRoute*,f.sites.data[row.meta].table).barrier == id {
+                if !repair_scan_run(s,r,id) { return false; }
+                break;
+            }
             if inline_next && !verbose && row.helper != 0 && row.helper != maxof(u16) {
                 var values: ChainOutput;
                 if (s.generated.entries.data[row.helper-1].shape.tags[0] & (1 << 29)) != 0 {
@@ -5486,7 +5977,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         verify_memory(false);
         verify_memory(true);
         for (var mode: usize = 0; mode < 7; mode++) { verify_vacancy(mode); }
-        for (var mode: usize = 0; mode < 7; mode++) { verify_fixed_probe(mode); }
+        for (var mode: usize = 0; mode < 8; mode++) { verify_fixed_probe(mode); }
         verify_observations();
         for (var mode: usize = 0; mode < 7; mode++) { verify_route(mode); }
         verify_wide_route(61);
@@ -5498,7 +5989,9 @@ export fn main(argc: i32, argv: u8**): i32 {
         for (var mode: usize = 0; mode < 5; mode++) { verify_probe_walk(mode); }
         for (var mode: usize = 0; mode < 11; mode++) { verify_null_exit(mode); }
         verify_visit_limits();
-        for (var mode: usize = 0; mode < 5; mode++) { verify_scatter_route(mode); }
+        for (var mode: usize = 0; mode < 12; mode++) { verify_scatter_route(mode); }
+        verify_scan_order(false);
+        verify_scan_order(true);
         for (var mode: usize = 0; mode < 16; mode++) { verify_scatter(mode); }
         return 0;
     }
