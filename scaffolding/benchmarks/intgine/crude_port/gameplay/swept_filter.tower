@@ -2,18 +2,20 @@ import tower;
 import projectile;
 import collision_layers;
 import .physics.colliders;
+import .switchable_components;
+import ....library.intgine.entity_nodes;
 import ....library.intgine.simulation_entities;
 
 struct SweepGameplayPolicy { filter: ShapeFilter; passes_friends: bool; shooter: i32; }
 
 // Look up component presence, including disabled projectile payloads. The
 // first attached component owns the source even if its player is unassigned.
-fn sweep_projectile_source(C: type, entities: CrudeEntityStore*, entity: CrudeEntityHandle,
-    context: C*, lookup: function(Projectile*, C*, CrudeEntityHandle)): Projectile* {
+fn sweep_projectile_source(entities: CrudeEntityStore*, entity: CrudeEntityHandle,
+    nodes: SimulationNodes*, projectiles: SwitchableKind(Projectile)*): Projectile* {
     var current = entity;
     for (var depth: usize = 0; current.generation != 0; ++depth) {
         if depth >= entities.capacity || !crude_entity_store_is_valid(entities, current) { trap("invalid projectile hierarchy", 1); }
-        var source = lookup(context, current);
+        var source = attached_component(simulation_node(nodes, current), *projectiles);
         if source != null { return source; }
         current = crude_entity_store_parent(entities, current);
     }
@@ -35,4 +37,33 @@ fn swept_gameplay_policy(point: SweptPointShape*, source: Projectile*, friends_b
         policy.filter = {layer: projectile_layer(policy.shooter, true), contacts: contacts, collides: contacts, ..default};
     }
     return policy;
+}
+
+// Only ghost masks depend on the shooter. An ordinary cast needs its
+// projectile ancestor only if a candidate reaches the team check.
+// This state belongs to one cast in the frozen collision view.
+struct SweepShooter { pending: CrudeEntityHandle; player: i32; }
+fn prepare_sweep_shooter(entities: CrudeEntityStore*, entity: CrudeEntityHandle, point: SweptPointShape*,
+    friends_block: bool, nodes: SimulationNodes*, projectiles: SwitchableKind(Projectile)*, filter: ShapeFilter*): SweepShooter {
+    var shooter: SweepShooter = {player: -1, ..default};
+    if point.flags == 0 {
+        *filter = swept_gameplay_policy(point, null, friends_block).filter;
+        if !friends_block { shooter.pending = entity; }
+        return shooter;
+    }
+    var source = sweep_projectile_source(entities, entity, nodes, projectiles);
+    var policy = swept_gameplay_policy(point, source, friends_block);
+    *filter = policy.filter;
+    if policy.passes_friends { shooter.player = policy.shooter; }
+    return shooter;
+}
+
+fn sweep_shooter_player(shooter: SweepShooter*, entities: CrudeEntityStore*,
+    nodes: SimulationNodes*, projectiles: SwitchableKind(Projectile)*): i32 {
+    if shooter.pending.generation != 0 {
+        var source = sweep_projectile_source(entities, shooter.pending, nodes, projectiles);
+        if source != null { shooter.player = convert(i32, source.source_player); }
+        shooter.pending = default;
+    }
+    return shooter.player;
 }

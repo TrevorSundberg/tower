@@ -11,33 +11,26 @@ import physics.swept_system;
 import physics.sweep_motion;
 import transform_store;
 import ...library.intgine.physics.sweep_query;
+import ...library.intgine.entity_nodes;
 import .fixed_point.fixed_q32;
 import ...library.entities;
 import ...library.entity_types;
 import ...host.memory;
 import ...host.work_portable;
 
-struct SourceFixture { nodes: Entity*[4]; projectiles: SwitchableKind(Projectile); }
-fn fixture_projectile(fixture: SourceFixture*, handle: CrudeEntityHandle): Projectile* {
-    if handle.index >= countof(fixture.nodes) { trap("sweep source outside fixture", 1); }
-    var cell = entity_component_get(fixture.nodes[handle.index], fixture.projectiles.row.entity);
-    if cell == null { return null; }
-    return &bits(SwitchableValue(Projectile)*, entity_component_data(cell)).value;
-}
-
 var scene: CircleScene = default;
 open_scene(&scene, 16);
-var fixture: SourceFixture = {projectiles: register_projectiles(scene.store), ..default};
-var members: Member[countof(fixture.nodes)];
+var projectiles = register_projectiles(scene.store);
+var nodes = &scene.sim.world.nodes;
+var members: Member[4];
 for (var i: usize = 0; i < countof(members); ++i) {
     members[i] = add_member(&scene, default);
-    fixture.nodes[members[i].id.index] = members[i].node;
 }
 var entities = &scene.sim.entities;
 crude_entity_store_set_parent(entities, members[2].id, members[1].id);
 crude_entity_store_set_parent(entities, members[3].id, members[2].id);
-var parent = add_switchable(members[1].node, fixture.projectiles, default, true);
-var child = add_switchable(members[3].node, fixture.projectiles, default, false);
+var parent = add_switchable(members[1].node, projectiles, default, true);
+var child = add_switchable(members[3].node, projectiles, default, false);
 var cases = reference_trace("INTGINE_SWEEP_POLICY_INPUTS");
 var output = reference_trace("INTGINE_SWEEP_POLICY_TRACE");
 var hits = reference_trace("INTGINE_SWEEP_POLICY_HITS");
@@ -69,7 +62,7 @@ for (var f: usize = 0; f < countof(flags); ++f) {
         for (var s: usize = 0; s < countof(owners); ++s) {
             parent.source_player = owners[s];
             child.source_player = owners[(s + 1) % countof(owners)];
-            var source = sweep_projectile_source(entities, members[i].id, &fixture, fixture_projectile);
+            var source = sweep_projectile_source(entities, members[i].id, nodes, &projectiles);
             var wanted = i == 0 ? null : (i == 3 ? child : parent);
             if source != wanted { trap("wrong projectile ancestor", 1); }
             for (var b: i32 = 0; b < 2; ++b) {
@@ -84,6 +77,21 @@ for (var f: usize = 0; f < countof(flags); ++f) {
                 *point = {layer: 64, collides: 128, contacts: 1, flags: flags[f], ..default};
                 var policy = swept_gameplay_policy(point, source, b != 0);
                 var shooter = policy.passes_friends ? policy.shooter : -1;
+                var deferred = point.flags == 0 && b == 0;
+                var filter: ShapeFilter;
+                var selection = prepare_sweep_shooter(entities, members[i].id, point, b != 0, nodes, &projectiles, &filter);
+                if filter.layer != policy.filter.layer || filter.contacts != policy.filter.contacts ||
+                    filter.collides != policy.filter.collides || filter.separates != policy.filter.separates ||
+                    (selection.pending.generation != 0) != deferred || (deferred && selection.player != -1) {
+                    trap("sweep mask or pending shooter differs", 1);
+                }
+                if sweep_shooter_player(&selection, entities, nodes, &projectiles) != shooter ||
+                    selection.pending.generation != 0 { trap("wrong first sweep shooter", 1); }
+                // A later hit in the same cast uses the value, even when there was no projectile.
+                var empty: SimulationNodes = default;
+                if sweep_shooter_player(&selection, entities, &empty, &projectiles) != shooter {
+                    trap("sweep repeated its shooter lookup", 1);
+                }
                 observe(&output, &policy.filter.layer); observe(&output, &policy.filter.collides);
                 observe(&output, &policy.filter.contacts); observe(&output, &policy.passes_friends); observe(&output, &shooter);
                 var transforms = &scene.sim.world.transforms;
@@ -130,7 +138,7 @@ if (moved.position.x.raw == rider_point.previous.x.raw && moved.position.y.raw =
     rider_point.previous.x.raw != actual.position.x.raw || rider_point.previous.y.raw != actual.position.y.raw {
     trap("movement lost the post-teleport segment", 1);
 }
-release_switchable(&point_kind); release_switchable(&boxes); release_switchable(&fixture.projectiles); close_scene(&scene);
+release_switchable(&point_kind); release_switchable(&boxes); release_switchable(&projectiles); close_scene(&scene);
 if !cases.write {
     if output.checksum != 2742932892 || hits.checksum != 1424016810 { trap("swept gameplay policy differs from standalone Intgine", 1); }
     if !output.write && !hits.write { print(output.checksum); }

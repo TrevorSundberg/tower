@@ -453,7 +453,36 @@ fn chain_refusals(far:usize, mode:u8):void {
         settle_tail(&l,2,&want[0]);
     }
 }
+
+// Growing a table of saved bytes and reindexing all of its entries
+// should be separate steps. The indices are also used by pending edits.
+fn line_growth(): void {
+    var pages: PageMap = default;
+    defer clear_map(&pages);
+    var owner: usize = 4096;
+    var moves: usize = 0;
+    var rebuilds: usize = 0;
+    for (var i: usize = 0; i < 832; ++i) {
+        var before = pages.lines.capacity;
+        var slots = pages.slots.length;
+        var line = get_line(&pages,owner+(i/2)*LineSize,owner,convert(u32,i%2));
+        require(line != null && pages.lines.length == i+1,"Missing generation in page map");
+        line.after[0] = convert(u8,i%251);
+        if slots != 0 && slots != pages.slots.length {
+            ++rebuilds;
+            require(before == pages.lines.capacity,"Line growth coincided with reindex");
+        }
+        if before != 0 && before != pages.lines.capacity { ++moves; }
+    }
+    require(rebuilds >= 2 && moves >= 2,"Missing page growth coverage");
+    for (var i: usize = 0; i < pages.lines.length; ++i) {
+        var line = find_line(&pages,owner+(i/2)*LineSize,owner,convert(u32,i%2));
+        require(line == &pages.lines.data[i] && line.after[0] == convert(u8,i%251),"Lost indexed line");
+    }
+}
+
 export fn main(argc:i32,argv:u8**):i32 {
+    line_growth();
     single();
     preview_then_ordinary(1,18);
     preview_then_ordinary(0,18);

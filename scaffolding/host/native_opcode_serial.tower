@@ -211,7 +211,11 @@ fn get_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
     }
     var slot = &p.slots.data[line_slot(p,base,owner,generation)];
     if *slot == 0 {
-        if p.lines.length == convert(usize,~convert(u32,0)) || !vector_reserve(&p.lines,p.lines.length+1) { return null; }
+        // The slot count doubles at powers of two. Start the line vector
+        // halfway between two such sizes so the same insertion never has
+        // to move the saved bytes and rebuild the index after setup.
+        var needed = p.lines.length == 0 ? 12 : p.lines.length+1;
+        if p.lines.length == convert(usize,~convert(u32,0)) || !vector_reserve(&p.lines,needed) { return null; }
         p.lines.data[p.lines.length++] = {base:base,owner:owner,generation:generation,..default};
         *slot = convert(u32,p.lines.length);
     }

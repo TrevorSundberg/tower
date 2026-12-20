@@ -59,9 +59,6 @@ export fn intgine_physics_teleport_swept_point(sim: Simulation(GameplayWorld)*, 
 fn disable_gameplay_projectile(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle): void {
     crude_entity_store_set_enabled_with(&sim.entities, id, false, &sim.world, change_gameplay_membership);
 }
-fn find_gameplay_projectile(world: GameplayWorld*, id: CrudeEntityHandle): Projectile* {
-    return attached_component(simulation_node(&world.nodes, id), world.projectiles);
-}
 fn physical_node(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle): Entity* { return simulation_node(&sim.world.nodes, id); }
 fn circle_gameplay_mask(sim: Simulation(GameplayWorld)*, node: Entity*, shape: CircleShape*): ShapeFilter {
     var world = &sim.world;
@@ -69,20 +66,21 @@ fn circle_gameplay_mask(sim: Simulation(GameplayWorld)*, node: Entity*, shape: C
     return gameplay_circle_filter(&sim.entities, *sim_component(node, world.nodes.identity), shape, kinds, sim, physical_node);
 }
 
-struct GameplaySweep { sim: Simulation(GameplayWorld)*; policy: SweepGameplayPolicy; }
+struct GameplaySweep { sim: Simulation(GameplayWorld)*; shooter: SweepShooter; }
 fn prepare_gameplay_sweep(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle, shape: SweptPointShape*, filter: ShapeFilter*): GameplaySweep {
-    var source = sweep_projectile_source(&sim.entities, id, &sim.world, find_gameplay_projectile);
-    var policy = swept_gameplay_policy(shape, source, crude_customizations_friends_block_bullets(sim.start.customizations));
-    *filter = policy.filter;
-    return {sim: sim, policy: policy};
+    var shooter = prepare_sweep_shooter(&sim.entities, id, shape, crude_customizations_friends_block_bullets(sim.start.customizations),
+        &sim.world.nodes, &sim.world.projectiles, filter);
+    return {sim: sim, shooter: shooter};
 }
 fn reject_friendly_sweep(sweep: GameplaySweep*, candidate: i32): bool {
-    if !sweep.policy.passes_friends || candidate < 0 { return false; }
+    if candidate < 0 { return false; }
     var sim = sweep.sim;
     var slot = convert(usize, candidate);
     if slot >= sim.entities.allocated_slots || !sim.entities.alive[slot] { return false; }
+    var player = sweep_shooter_player(&sweep.shooter, &sim.entities, &sim.world.nodes, &sim.world.projectiles);
+    if player < 0 { return false; }
     var node = physical_node(sim, {index: slot, generation: sim.entities.generations[slot]});
-    return projectile_friendly(&sim.start, sweep.policy.shooter, enabled_component(node, sim.world.contacts.pickups.owners));
+    return projectile_friendly(&sim.start, player, enabled_component(node, sim.world.contacts.pickups.owners));
 }
 
 export fn intgine_physics_step(sim: Simulation(GameplayWorld)*): bool {

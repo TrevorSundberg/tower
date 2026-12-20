@@ -249019,3 +249019,116 @@ starts in manual mode for infinite-loop cancellation, compile and runtime
 errors, and the compute archive check. All eight focused Playwright cases
 passed in 25.7 s, including both navigation profiles, loading cancellation
 and saved auto-execute. No tests, platforms or assertions were removed.
+
+## 2026-12-20 — Resolve a projectile owner when a sweep needs it
+
+In the 195-frame prediction on `3ce68a0e8`, the recorder counted
+12,100 ordinary swept-point filters. No candidate reached the team
+predicate. Each cast searched for a projectile through the entity's
+ancestors before testing the collision masks.
+
+Ordinary swept points get their masks from their own shape. Save the
+generation-checked handle until the first eligible candidate, and skip the
+lookup when friends block shots. Ghost masks depend on the shooter, so
+resolve those before querying. Keep the player number for later candidates
+in the same cast. No ECS component pointer crosses a callback. The first
+attached projectile still determines ownership, including disabled
+components and an unassigned player. The implementation and test use the
+same simulation node index and registered projectile kind.
+
+### Checks
+
+Use the Linux x64 bootstrap compiler with Clang 19. The first private
+version added two generic wrappers around an existing generic lookup.
+The standalone library compiled, but a hill workload capture exceeded
+the compiler's cumulative generic expansion limit. Using the ECS types
+directly removed those wrappers and the test-only component map.
+The compiler limit is unchanged.
+
+The policy check compares masks, pending handles and the first and second
+player lookups against the immediate policy for ordinary and ghost shapes,
+both friendly-fire settings and multiple levels of ancestry. It caught
+five deliberate faults covering early lookup, deferred ghost handling,
+reversed blocking, repeated resolution and dropping the player. All 12
+focused programs passed under deterministic numeric semantics. Policy
+and worker tests passed on QEMU AArch64, under address and leak sanitizers,
+and under the thread sanitizer. Both standalone programs, the library and
+three verified LLVM modules built with `INTGINE_EMIT_BITCODE=1`. All 301
+native Intgine symbol names matched. So did six inline and three directory
+replays, all 20,732,304 captured performance fixture bytes and the three
+navigation probe outputs.
+
+### Recorder storage
+
+Removing the unnecessary lookups shifted several histories just below
+a growth boundary. The original line vector doubled from eight entries.
+At 2,048 entries a single incoming edit could grow that vector and
+rebuild the half-full index in the same call. In a diagnostic run over
+nine new 195-frame histories, 825 of 1,755 intervals grew the line
+vector during correction. No interval required a full validation.
+The worst window incurred 10,020 minor page faults during repair.
+
+Start the vector at 12 lines. Its doubling points now fall between the
+index rebuilds. Keep the existing index load factor. A trial that also
+raised that factor to five eighths took longer on batch corrections.
+The `serial_preview` test now exercises multiple resizes, including
+distinct generations sharing an address. It fails with the original
+growth schedule and verifies that all saved indices survive reindexing.
+
+Using the revised host on the same input, none of the 1,755 intervals
+grew that vector during correction. The index still grew in 278 intervals.
+The worst window incurred 1,864 minor faults. These counts depend on
+allocation layout. The new initial reserve adds four slots to the
+smallest nonempty map and can use more or less space at other sizes.
+
+In the one-lane 195-frame prediction, recorded instructions fell from
+23,135,928 to 21,950,249 and retained capacity fell from 821,242,656 to
+761,317,368 bytes. Batch repair executed 41,495 instructions on both
+builds. The three edits together produced the same 317,850 changed
+bytes across all 195 revisions.
+
+Instrument the interval entry on both builds with the same settings,
+including `--serial` and `llc-19 -O1`. All 12 detailed direct and scheduled
+modes passed. The 60 recorded cases at two and four workers produced
+identical observations and receipts to the comparisons with C#
+`5dee413fc`. They covered 92,000 physical frames, 19,190 accepted visits
+and 7,190 corrections under a 4 GiB address space limit.
+
+### Paired measurements
+
+On an i7-12700KF, alternate binaries for four accepted pairs per mode.
+Pin one lane to CPU 8 and use CPUs 0, 2, 4, 6 and 8 for four scheduled
+workers and the coordinator. Each launch creates nine histories.
+Report the median elapsed time and peak resident size per launch.
+For corrections, use the median of samples four through eight per
+launch, then the median of those four values. Exclude an entire pair if
+either side exceeds the background load threshold. One initial batch
+pair hit CPU throttling and the comparison was restarted.
+
+| Mode | Nine windows, s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch, previous | 5.175 | 5.175 | 857438 | 5.309 |
+| Direct batch, revised | 4.940 | 4.935 | 799780 | 6.705 |
+| Direct separate, previous | 5.225 | 5.225 | 854630 | 12.662 |
+| Direct separate, revised | 4.985 | 4.980 | 796570 | 14.456 |
+| Scheduled batch, previous | 10.165 | 14.745 | 938570 | 7.731 |
+| Scheduled batch, revised | 9.510 | 14.045 | 881274 | 7.031 |
+
+The same nine-window comparison against .NET 8 FSI on CPU 8 used the
+pinned reference with tiered compilation off. Both sides created and
+disposed a fresh world per window. The correction timer starts after
+prediction. The elapsed column includes startup, prediction and teardown.
+One additional batch pair exceeded the background load threshold.
+
+| Mode | Nine windows, s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: |
+| C# batch | 1.660 | 1023748 | 12.257 |
+| Tower batch | 4.930 | 799836 | 6.526 |
+| C# separate | 1.890 | 960766 | 36.473 |
+| Tower separate | 4.970 | 796564 | 14.380 |
+
+All twelve accepted pairs against the previous Tower build used less
+peak memory and finished sooner. One-lane corrections alone were slower
+than before. Four-worker corrections improved. Both direct correction
+modes still beat the managed reference, which remains faster when
+building the full history is included.
