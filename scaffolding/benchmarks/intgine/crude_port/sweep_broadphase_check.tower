@@ -264,6 +264,33 @@ fn check_swept_scene(reordered: bool): void {
     for (var k: usize=0; k<countof(reserved); ++k) {
         require(world.groups[k].columns.storage==reserved[k], "gather replaced setup storage");
     }
+    close_sweep_world(&world);
+    // Only the last group remains. A distant wall drops out of the query,
+    // but every enabled point must still run its policy and advance.
+    for (var i: usize = 0; i < countof(xs); ++i) {
+        require(set_component_enabled(bodies[i].node, kinds.circles.mobile, false), "disable mobile circle");
+    }
+    require(set_component_enabled(bodies[4].node, kinds.circles.obstacle, false) &&
+        set_component_enabled(bodies[5].node, kinds.rectangles, false), "disable earlier groups");
+    enabled_component(bodies[6].node, kinds.static_rectangles).half_width.raw = u;
+    crude_transform_store_set_local(transforms, bodies[6].id, {position: {y: {raw: 20*u}, ..default}, ..default});
+    crude_transform_store_set_local(transforms, shots[0].id, {position: {x: {raw: -4*u}, ..default}, ..default});
+    shot_rows[0].contacts = 32;
+    policies = 0;
+    require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+        update_world_swept_points(i32, i32, &world, point_kind, kinds.circles.identity, entities, transforms,
+            &policies, point_filter, null, &totals) && totals.static_rectangles == 0 && totals.pairs == 0 &&
+        policies == 3 && shot_rows[0].previous.x.raw == -4*u && shot_rows[0].hit.count == 0 &&
+        shot_rows[2].hit.count == 0, "empty sweep kept old contacts or skipped an endpoint");
+    close_sweep_world(&world);
+    crude_transform_store_set_local(transforms, bodies[6].id, default);
+    crude_transform_store_set_local(transforms, shots[0].id, {position: {x: {raw: 4*u}, ..default}, ..default});
+    require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+        update_world_swept_points(i32, i32, &world, point_kind, kinds.circles.identity, entities, transforms,
+            &policies, point_filter, null, &totals) && totals.static_rectangles == 1 && totals.hits == 1 &&
+        shot_rows[0].previous.x.raw == -u && shot_rows[0].hit.count == 1 &&
+        shot_rows[0].hit.contact.other == convert(i16, bodies[6].id.index) &&
+        shot_rows[0].hit.contact.shape == ShapeKind.StaticRectangle, "last group hit used the wrong receiver");
     dispose_sweep_world(&world);
     check_enabled_partition(scene.store);
     release_switchable(&point_kind);

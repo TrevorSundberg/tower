@@ -277,20 +277,24 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         ++world.points.length;
     }
     *totals = {points: world.points.length, ..default};
+    // Keep the gather order for tie breaking. Skip empty groups once for
+    // the batch and map each hit back to its original receiver column.
     var groups: SweepGroup[countof(world.views)];
-    for (var i: usize = 0; i < countof(groups); ++i) {
-        groups[i] = world.views[i];
-        var shape = convert(ShapeKind, groups[i].kind);
-        if (shape == ShapeKind.StaticCircle || shape == ShapeKind.StaticRectangle) &&
-            !collision_group_overlaps(paths, world.groups[i].bounds) { groups[i].count = 0; }
-        if shape == ShapeKind.StaticCircle { totals.static_circles = convert(usize, groups[i].count); }
-        if shape == ShapeKind.StaticRectangle { totals.static_rectangles = convert(usize, groups[i].count); }
-    }
+    var receivers: i32[countof(world.views)];
     var y_ordered: bool[countof(world.views)] = default;
-    if world.points.length >= 16 {
-        for (var i: usize = 0; i < countof(groups); ++i) {
-            y_ordered[i] = groups[i].count >= 24 && sweep_y_ordered(&groups[i]);
-        }
+    var active: usize = 0;
+    for (var i: usize = 0; i < countof(groups); ++i) {
+        var group = &world.views[i];
+        if group.count == 0 { continue; }
+        var shape = convert(ShapeKind, group.kind);
+        if (shape == ShapeKind.StaticCircle || shape == ShapeKind.StaticRectangle) &&
+            !collision_group_overlaps(paths, world.groups[i].bounds) { continue; }
+        if shape == ShapeKind.StaticCircle { totals.static_circles = convert(usize, group.count); }
+        if shape == ShapeKind.StaticRectangle { totals.static_rectangles = convert(usize, group.count); }
+        groups[active] = *group;
+        receivers[active] = convert(i32, i);
+        y_ordered[active] = world.points.length >= 16 && group.count >= 24 && sweep_y_ordered(group);
+        ++active;
     }
     for (var i: usize = 0; i < world.points.length; ++i) {
         var input = &world.points.data[i];
@@ -300,10 +304,13 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         var segment: SweepSegment = {start: input.point.previous, end: input.end,
             entity: convert(i32, input.owner.index), ignored_entity: convert(i32, input.point.ignored_entity),
             layer: filter.layer, collides: filter.collides | filter.contacts, contacts: filter.contacts};
-        var hit = select_swept_contact_ordered(&segment, &groups[0], convert(i32, countof(groups)), &eligibility, reject, &y_ordered[0]);
+        var hit = select_swept_contact_ordered(&segment, &groups[0], convert(i32, active), &eligibility, reject, &y_ordered[0]);
         totals.pairs += convert(usize, hit.pairs);
         totals.narrow_tests += convert(usize, hit.narrow_tests);
-        if hit.group >= 0 { ++totals.hits; }
+        if hit.group >= 0 {
+            hit.group = receivers[hit.group];
+            ++totals.hits;
+        }
         publish_swept_contact(entities, transforms, input.owner, input.point, &hit, swept_receiver(world, &hit));
     }
     world.points.length = 0;

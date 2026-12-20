@@ -249438,3 +249438,104 @@ checkpoints under build/logs/temporal-publish. Trees 65e098733c and
 warm retries at 738 and 839 s respectively. No commit from those
 attempts. Browser compiler first edits dominated. The three cases
 test distinct faults and all remain enabled.
+
+## 2026-12-20 — Skip empty collision groups once per sweep
+
+In the 195-frame prediction on 99407695d, 12,100 points entered the
+group loop 48,400 times. Seventy-nine instrumented sites in the loop
+ran 48,400 times each. The first row test ran only 12,100 times.
+
+After freezing the endpoints, build a list of populated groups in the
+same order as the ECS gather. Keep the existing static bounds test.
+Index the optional Y ordering flags by the position in that list.
+Translate a selected hit back to the original group before looking up
+its receiver. The dense row stays local to its group. The world views
+remain intact for the subsequent circle pass. Even an empty list must
+run the point policy, clear prior contacts and publish the new endpoint.
+
+### Reproduction and checks
+
+Use the same Linux x64 bootstrap, Clang and LLVM 19 and standalone
+`project.tower` command as the preceding entry. All three bitcode
+modules passed `opt-19 -passes=verify`. All 301 Intgine exports
+matched. A clean `check-intgine` build passed the same 128 programs.
+The private standalone fixtures matched 20,732,304 bytes.
+
+Extend `sweep_broadphase_check` in the existing scene. First put the
+only enabled wall outside the path bounds. No pairs should remain.
+All three point policies must run and both old hits must disappear.
+Move that wall into the path. The hit must resolve to the static wall
+even though its group went from fourth to first in the search.
+The fixture passes on
+99407695d and on the revised gather. Skipping point updates, ignoring
+the bounds test, dropping the final group or using the shortened list
+index as the receiver index each failed a check.
+
+The broadphase and worker programs passed under the address, leak and
+thread sanitizers on x64. Cross-compile with
+`--target aarch64-unknown-linux-gnu --sysroot /usr/aarch64-linux-gnu`.
+Run both with `qemu-aarch64 -L /usr/aarch64-linux-gnu`. The first
+cross-build without a sysroot could not locate `Scrt1.o`. With the
+explicit root both programs matched the native output.
+
+The 12 detailed execution modes and the 60 delayed-input scenarios
+matched the reference, including 7,190 corrections among 19,190 visits
+on 92,000 physical frames. Each delayed case ran with a 4 GiB process
+address space limit. The C# reference stays pinned at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+The 195-frame prediction records 17,990,829 operations, down from
+21,117,574. The capacity for retained history falls from 738,074,008
+to 660,239,152 bytes. Both versions dispatch 41,495 operations to
+correct the three inputs. A separate diagnostic checked that adding
+origin labels left all 633,973 instruction shapes unchanged. The
+frequency probe reproduced the guest output and all per-frame counts.
+It attributed 4,181,967 visits to the swept point update, down from
+6,873,307. The static rectangle gather still takes 3,369,736 visits.
+
+### Paired measurements
+
+On the same i7-12700KF, alternate the build order in four quiet pairs
+per mode. Each process runs nine fresh 195-frame windows. Use CPU 8 for
+direct calls and cores 0, 2, 4, 6 and 8 for the coordinator with four
+workers. Report median process elapsed time and peak memory. For the
+correction column, take the median of samples four through eight in
+each process, then the median across processes.
+
+| Mode | Nine windows, s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: |
+| Direct batch, 99407695d | 4.820 | 776652 | 6.307 |
+| Direct batch, revised | 4.280 | 702202 | 6.720 |
+| Direct separate, 99407695d | 4.805 | 774058 | 13.933 |
+| Direct separate, revised | 4.345 | 698656 | 14.056 |
+| Scheduled batch, 99407695d | 9.220 | 859062 | 7.383 |
+| Scheduled batch, revised | 8.690 | 782490 | 7.127 |
+
+Elapsed time and peak memory fell in all twelve pairs. The corrections
+alone took 0.413 ms and 0.123 ms longer in the direct medians. With
+four workers the correction median fell by 0.256 ms.
+
+For the .NET 8 FSI comparison use the same CPU 8 and disable tiered
+compilation. One extra separate-input pair exceeded the background
+load criterion. Exclude both launches in that pair.
+
+| Mode | Nine windows, s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: |
+| C# batch | 1.665 | 1055850 | 12.407 |
+| Tower batch | 4.265 | 701216 | 6.751 |
+| C# separate | 1.890 | 1008432 | 36.799 |
+| Tower separate | 4.330 | 697856 | 13.479 |
+
+The Tower process uses less peak memory and corrects the edits faster.
+Creating a new prediction history for each window still leaves it
+slower end to end. The next timing target is the initial record.
+
+The three alternating standalone rounds had lower Tower medians for
+bot input, fixed arrays, swept points, the three hill workloads and
+detailed correction. The highest Tower to C# ratio among these seven
+was 0.757 for fixed arrays. All 77 navigation medians were faster in
+Tower, with the closest at 0.944 for an arena route. Six of 42 original
+bundle samples allocated between 200 and 7,160 bytes when the reference
+test required zero. Exclude their pairs. The 36 accepted pairs cover
+all seven levels with at least four per level. Keep the six original
+failures in the private results.
