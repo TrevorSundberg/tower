@@ -7,6 +7,7 @@ import switchable_components;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
+import ...library.entity_stage;
 
 export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected enable finalizer", 1); }
 
@@ -112,6 +113,21 @@ fn check_view_columns(): void {
     var late = register_component(i32, store);
     var last = nodes[countof(nodes)-1];
     var tail = add_sim_component(last, late, 91);
+    // A published kind stays published. A staged owner can still have a
+    // private row of that kind without belonging to any published table.
+    var stage = entity_stage_open(last);
+    if stage == null || !entity_stage_lease(stage, nodes[0]) || entity_stage_lease(stage, first.entity) {
+        trap("stage confused a component kind with its owner", 1);
+    }
+    var child = entity_stage_create(stage, last);
+    var pending = add_sim_component(child, first, 93);
+    var staged: typed.ViewColumn = default;
+    if typed.view_component(&staged, nodes[0], first) != payload[0] || staged.table == null ||
+        typed.view_component(&staged, child, first) != pending || staged.table != nodes[0].table ||
+        typed.view_component(&staged, nodes[1], first) != payload[1] {
+        trap("staged row displaced a published column", 1);
+    }
+    entity_stage_discard(stage);
     var pin = entity_view_open(first.entity);
     if pin == null || late.entity.id < countof(last.table.early) { trap("expected a pinned late component", 1); }
     var column: typed.ViewColumn = default;

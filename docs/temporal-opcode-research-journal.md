@@ -250174,3 +250174,151 @@ remain in `build/logs/temporal-publish/hook-*-{114159,120154,120415}.checkpoints
 The 8.5 minute shader test already shared setup across distinct editor
 generations and clean controls. Kept every case. Integrated ef9d280fa
 and verified both journal additions before staging the combined work.
+
+## 2026-12-20 — Validate a component kind when selecting a column
+
+`view_component` in `library.intgine.components` reads neighboring
+owners in projectile movement and the physics gather. Under an open ECS
+view the table storage stays fixed. On a change of table or kind the
+lookup checks the kind, its publication, store and early column index.
+A published component kind cannot be leased into a private stage.
+Checking its stage again for every row in the same column added work
+to prediction.
+
+Keep the column only for the traversal. Read the current
+owner's table and row every time. An owner without a table takes the
+ordinary lookup even when its kind matches the previous published
+column. This preserves a staged child's private payload. Discard the cursor
+before a change that can move table storage or at the end of the view.
+
+### Reproduction and correctness
+
+Use the preceding Linux x64 bootstrap, Clang and LLVM 19 commands on
+`3b28f6517`. The read-only C# reference remains
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. Run the compiled
+`project.tower` with `INTGINE_EMIT_BITCODE=1` and verify all three
+modules with `opt-19 -passes=verify -disable-output`. Both programs
+linked and the archive kept the same 302 Intgine exports. The six
+replay imports, three directory reads, navigation outputs and
+20,732,304 standalone bytes matched.
+
+All 128 Intgine programs passed with the deterministic numeric profile.
+`entity_enable_check` and `projectile_check` also passed on Linux ARM64
+under QEMU and on x64 under the address, leak and thread sanitizers.
+The extended enable test leased an ordinary owner, rejected a lease on
+its registered component kind, and read a private child between two
+published rows. Removing the registered-kind guard, omitting the column
+kind comparison and reading row zero on a hit each failed the fixture.
+
+All twelve detailed replay configurations passed. The 60 delayed-input
+cases with two and four workers matched across 92,000 physical frames
+and 19,190 accepted visits, including 7,190 corrections. Each process
+had a 4 GiB virtual memory limit. Peak RSS was 2,886,480 KiB.
+
+### Work per prediction
+
+In the 195-frame prediction the recorder visited 13,312,890 operations
+instead of 13,791,375. Retained capacity fell from 530,639,576 to
+516,787,784 bytes. The correction still dispatched 41,495 operations.
+The diagnostic build produced the same output and per-frame counts as
+the revised host. Adding labels left the instruction shapes identical
+at all 633,404 sites. Grouped by final function, 219,240 of the 478,485
+removed visits came from transform column reads and 123,633 from
+identity column reads.
+
+### Checks on the preceding release
+
+On `3b28f6517`, forward state lengths and digests matched C# for 32
+cases of 1,020,319 frames in total at each of one, two and four workers.
+At delays of 1, 30, 100 and 120 frames, the five-round matches covered
+69,837 accepted visits and 35,633 corrections per worker count at two
+and four workers. The 120-frame runs matched each other byte for byte
+across 3,274,858,118 bytes of visits, payload and world state.
+
+For a separate check against `22b085429`, run the flag, generator, hill,
+moving and pylons overlap scenarios with a 100-frame delay. Use two
+workers directly and four scheduled workers. Alternate twice per
+configuration. All 40 launches matched and all 8,000 corrections used
+ordinary validation. Summing the ten case means, recording went from
+26.084 to 26.092 seconds and correction from 15.156 to 15.047 seconds.
+Three cases recorded faster and four corrected faster. Only 4,504 of
+620,638,308 prediction operations disappeared in this set.
+
+### Paired measurements of column lookup
+
+Use the same i7-12700KF and four alternating pairs per mode. Each
+launch creates nine fresh 195-frame histories. Elapsed time includes
+startup and cleanup. For correction time take the median of windows
+four through eight in each launch and then the median across launches.
+Use CPU 8 for direct submission and CPUs 0, 2, 4, 6 and 8 for the
+scheduled runs. The previous build is `3b28f6517`.
+
+| Target | Nine windows, s | CPU s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.600 | 3.595 | 574,394 | 5.832 |
+| Revised batch | 3.540 | 3.530 | 560,718 | 6.554 |
+| Previous separate | 3.645 | 3.640 | 571,306 | 12.962 |
+| Revised separate | 3.560 | 3.555 | 557,366 | 13.055 |
+| Previous scheduled | 7.090 | 11.680 | 658,318 | 7.125 |
+| Revised scheduled | 6.980 | 11.525 | 653,266 | 7.590 |
+
+The revised code finished sooner in ten of twelve pairs and used less
+peak memory in all twelve. Correction alone took longer in eleven.
+The last batch pair was unusually slow on both builds. It met the idle
+criteria and stayed in the table. Four more accepted batch pairs gave
+3.600 to 3.520 seconds for complete runs and 5.425 to 6.380 ms for
+corrections. The repeat excluded one busy pair on both sides.
+
+Repeat the direct comparison against .NET 8 FSI with tiered compilation
+disabled at the reference revision above.
+
+| Target | Nine windows, s | CPU s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| C# batch | 1.670 | 1.635 | 960,986 | 12.211 |
+| Tower batch | 3.500 | 3.490 | 560,446 | 6.410 |
+| C# separate | 1.905 | 1.870 | 960,902 | 37.155 |
+| Tower separate | 3.580 | 3.570 | 557,324 | 13.152 |
+
+Correcting inputs still took less time than C#. Complete runs took 2.10
+and 1.88 times as long. Investigate the cost of preparing and repairing
+the history separately. Unchanged dispatch counts did not guarantee
+unchanged correction time.
+
+### Native lookup and standalone checks
+
+On CPU 8, read 128 entries per traversal for 131,072 traversals per
+case after 32 warmups. Use two tables of 64 owners and two early i32
+kinds. Register a late kind after creating the owners. Compare sums
+with ordinary component lookup. In ten alternating pairs per case,
+lookup took less time in all 50 comparisons. Median nanoseconds per read, including the
+loop, went from 1.070 to 0.730 for one table, 1.120 to 0.786 for two
+runs of 64, 1.466 to 1.221 for alternating tables, 1.452 to 1.207 for
+alternating kinds and 2.725 to 2.590 for the late kind. Both compiled
+loops had the same stack requirement and no allocation calls. Peak
+process RSS went from 1,492 to 1,510 KiB. A separate 20-round rotation
+gave 1,508 and 1,500 KiB with a repeat of the previous build at
+1,504 KiB. This small process RSS difference was inconsistent.
+
+Across three rounds the Tower to C# median ratios were 0.496 for bot
+input, 0.739 for fixed arrays, 0.733 for swept points, 0.645, 0.641
+and 0.677 for hills and 0.520 for detailed correction. All 77 navigation
+medians favored Tower. The closest ratio was 0.943 for arena routing.
+Four of 42 managed bundle attempts failed their zero-allocation check
+with 176, 168, 88 and 7,160 bytes. Both sides of each affected pair were
+excluded. The remaining 38 pairs covered four to six runs per level.
+All 21 blocking-collection controls passed separately.
+
+### Ordinary correction
+
+Repeat the ten overlap cases above against `3b28f6517`. All 40
+launches matched, covering 8,000 ordinary corrections without preview.
+The sum of recording times fell from 26.124 to 25.966 seconds across
+the ten case means. Nine cases recorded faster. The prediction work
+fell from 620,633,874 to 618,246,997 operations. Correction time changed
+from 15.125 to 15.115 seconds, with five cases faster. Dispatches
+remained at 60,645,851. Acceptance took 259.119 and 261.637 ms.
+
+Keep the column change for its lower native lookup cost, smaller
+history and shorter complete windows. The isolated batch correction
+regression remains open alongside the total cost of constructing new
+history.

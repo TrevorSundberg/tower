@@ -62,8 +62,11 @@ struct ViewColumn {
 fn view_component(T: type, column: ViewColumn*, owner: Entity*, kind: ComponentKind(T)): T* {
     var table = owner.table;
     var type = kind.entity;
-    if table == null || type == null || type.stage != null { return sim_component(owner,kind); }
+    if table == null { return sim_component(owner,kind); }
     if table != column.table || type != column.kind {
+        // A published component kind cannot be leased into a stage. Recheck
+        // publication when changing tables or kinds, and read the row anew.
+        if type == null || type.stage != null { return sim_component(owner,kind); }
         if type.store != owner.store || type.id >= countof(table.early) { return sim_component(owner,kind); }
         var encoded = table.early[type.id];
         if encoded == 0 { return sim_component(owner,kind); }
