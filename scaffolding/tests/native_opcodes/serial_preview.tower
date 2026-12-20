@@ -270,6 +270,16 @@ fn open_link(l:Link*, far:usize):void {
     l.tail_bytes = l.head_bytes;
     check_fresh(&l.tail_bytes[0],&l.tail_packet[0],far,sizeof(l.tail_packet));
     l.tail = start(l.head,ptr,&l.tail_packet[0]);
+    // These straight-line plans visit the same scalar sites in order.
+    var paired: usize = 0;
+    for (var i: usize = 0; i < l.tail.plan.items.length; ++i) {
+        var item = &l.tail.plan.items.data[i];
+        if item.tag != convert(u32,NativeOpcode.Scalar)+1 { continue; }
+        require(convert(usize,item.peer) == i+1 && i < l.head.plan.items.length &&
+            l.head.plan.items.data[i].site == item.site,"Missing scalar match");
+        ++paired;
+    }
+    require(paired != 0,"Missing scalar coverage");
     proof(l.head,ptr,&l.head_bytes[0]);
     proof(l.tail,ptr,&l.tail_bytes[0]);
 }
@@ -481,7 +491,45 @@ fn line_growth(): void {
     }
 }
 
+// Equal length does not imply equal site order or visit counts. Cover
+// two lanes with overlapping blocks and a block unique to the worker.
+fn scalar_peers(): void {
+    var s: Serial = {sites:3*BindingCount,..default};
+    var worker: Lane = {owner:&s,..default};
+    s.coordinator.owner = &s;
+    s.coordinator.next = &worker;
+    defer release_work(&s);
+    require(open_lane(&s,&s.coordinator) && open_lane(&s,&worker),"Peer lanes");
+    var shared = site_binding(&s.coordinator,10);
+    var second = convert(u32,BindingCount+10);
+    var absent = convert(u32,2*BindingCount+10);
+    require(shared != null && site_binding(&worker,10) != null && site_binding(&worker,second) != null,"Peer blocks");
+    shared.latest = 3;
+    shared.prior = 2;
+    var prior: Item[8] = default;
+    var current: Item[8] = default;
+    var old_sites: u32[8] = {10,second,54,10,61,10,54,absent};
+    var new_sites: u32[8] = {second,10,3,54,10,10,10,second};
+    var want: u32[8] = {2,1,0,0,4,6,0,0};
+    var links: u32[9] = default;
+    for (var i: usize = 0; i < countof(prior); ++i) {
+        prior[i].site = old_sites[i];
+        current[i].site = new_sites[i];
+        prior[i].tag = convert(u32,old_sites[i] == 54 ? NativeOpcode.Load : NativeOpcode.Scalar)+1;
+        current[i].tag = convert(u32,new_sites[i] == 54 ? NativeOpcode.Load : NativeOpcode.Scalar)+1;
+    }
+    s.plan.items.data = &current[0];
+    s.plan.items.length = countof(current);
+    pair_scalars(&s,&prior[0],&links[0]);
+    for (var i: usize = 0; i < countof(current); ++i) {
+        require(current[i].peer == want[i],"Wrong scalar occurrence in previous plan");
+    }
+    require(shared.latest == 3 && shared.prior == 2,"Clobbered a binding");
+    require(s.coordinator.map[1] == null && s.coordinator.map[2] == null && worker.map[2] == null,"Allocated a peer block");
+}
+
 export fn main(argc:i32,argv:u8**):i32 {
+    scalar_peers();
     line_growth();
     single();
     preview_then_ordinary(1,18);

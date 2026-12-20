@@ -251129,3 +251129,106 @@ Keep the direct lookup for the faster native gather on consecutive
 rows and the smaller history. Correction latency and whole-process
 performance still need work. The instrumented game accounts for
 about 83 percent of recording time in both modes.
+
+## 2026-12-20 — Pairing scalar operations across recorded intervals
+
+The native recorder uses a preceding interval's scalar results as
+hints. Each occurrence needs its own candidate. Even with equal plan
+lengths, worker scheduling can change which instruction runs first.
+The detailed Intgine replay changed the order in all 194 transitions
+with two or four scheduled workers.
+
+### Cost and lifetime
+
+Sample the x64 recorder at 499, 733 and 911 Hz on the same instrumented
+guest from `5971dca5c`. A repeated fill in libc accounted for about 8.5%
+of samples. Inspect the calls in `tw_native_record_next` and count the
+plan items, scalar occurrences and compiled sites per frame. Each of the
+194 matches in a 195-frame history allocated and cleared 633,487 words
+for 524 scalar occurrences in 1,000 items. That amounts to 491,585,912
+bytes cleared over the history. The worker sites extended from 1,580 to
+633,462, so trimming just the ends would leave nearly all the work.
+Clearing only the sites in either plan still needed the allocation.
+
+After the last join, the new interval's lane maps stay live until
+`release_work`. A binding's `first` field starts at zero. Only ordinary
+validation populates it from earlier visits, and the plan is built
+only on the initial recording. Use that field for the head of each
+prior occurrence list. Pick the same first allocated block for both
+passes across all lanes. A block can exist only on a worker. If no
+lane has it, the current plan cannot reference the site. The previous
+interval stays read-only. The temporary dependency indices still hold
+the links. Evaluation still compares the compiled site and all three
+input values before using a result.
+
+### Checks
+
+Build `scaffolding/host/native_opcode_serial.tower` with the repository
+bootstrap, `--target x86_64-pc-linux-gnu --cc clang-19 --jobs 1` and
+`--library --emit object`. Relink with the same guest, library and drivers. All
+12 combinations of worker count (1, 2, 4), dispatch and submission mode
+matched the saved observations and edits. All 120 output and receipt
+files for 60 delayed cases matched across 92,000 physical frames and
+19,190 accepted visits. Direct prediction retained 502,689,880 bytes
+before and after. The change removes temporary storage.
+
+Run `serial_preview` on Linux x64 and Wasm. The linked intervals check
+the actual scalar hints. The reordered fixture exercises repeated,
+missing, exhausted and worker-only sites, including equal block offsets.
+It rejects coordinator-only lookup, forward list construction, dropped
+links, reuse of a live binding field, block aliasing and bypassing the
+pairing call. The x64 fixture passed LLVM 19 AddressSanitizer with
+leak detection and ThreadSanitizer.
+
+The scheduled replay also passed on two and four real workers with
+the x64 driver, serial host and runtime instrumented for each sanitizer.
+The link maps show the wrapped Tower allocator and pthread creation
+and joins. The sanitizer passes instrumented `run_lane`, `pair_scalars`
+and `tw_native_record_next`. The separately linked game archive and guest
+shared object remained uninstrumented. Both sets of outputs and edits
+matched their unsanitized counterparts. These tests do not establish
+race freedom throughout the guest.
+
+### Nine complete replay windows
+
+Use Linux x64 on the i7-12700KF, CPU 8 for direct runs and CPUs
+0, 2, 4, 6 and 8 for the coordinator and four workers. Alternate
+the order in four pairs per comparison. Start after two quiet
+three-second samples. Reject both launches on excess host or cgroup
+load, including more than 0.20 CPU above the measured children.
+Check outputs even for excluded launches. Report process medians
+including every fresh history. For corrections alone, take the
+median of windows four through eight, then the median across
+accepted launches. Times are seconds except for the last column.
+
+| Run | Wall | CPU | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.420 | 3.420 | 546,548 | 6.266 |
+| Revised batch | 3.235 | 3.230 | 546,140 | 6.926 |
+| Previous separate | 3.490 | 3.485 | 543,748 | 12.744 |
+| Revised separate | 3.300 | 3.290 | 542,530 | 12.850 |
+| Previous scheduled batch | 6.890 | 11.350 | 628,882 | 6.570 |
+| Revised scheduled batch | 6.625 | 11.165 | 632,964 | 7.183 |
+| C# batch | 1.685 | 1.650 | 960,906 | 12.187 |
+| Revised paired with C# batch | 3.230 | 3.225 | 546,162 | 7.041 |
+| C# separate | 1.890 | 1.850 | 945,732 | 36.591 |
+| Revised paired with C# separate | 3.290 | 3.285 | 542,486 | 12.800 |
+
+For the C# pairs use the standalone reference at `5dee413fc`, Release,
+.NET 8 with tiered compilation disabled. Each process constructs
+nine fresh histories. Process times include the respective harness
+startup costs. Keep the C# source, scenarios and outputs private.
+
+All four complete pairs improved in each of the three Tower comparisons.
+The shorter two-pair screen had mixed results on four workers. Their
+peak varied across launches and rose 4,082 KiB in the longer comparison.
+The four-worker run used about 1.7 cores on average and still took
+longer than the direct path. Keep direct submission for small batches.
+
+The new lookup runs during recording. Correction medians increased
+against the previous build, especially for the direct batch. Both
+builds dispatched 41,495 operations in that correction and retained
+510,978,232 bytes afterward. The cause of the latency difference
+remains open. Tower corrects the history faster than C# in these
+samples, but still spends more time on the complete process. Focus
+next on the cost of executing and recording the instrumented guest.

@@ -1637,6 +1637,38 @@ fn clear_plan(p: Plan*): void {
     *p = default;
 }
 
+// Recording has joined all workers. The per-lane binding blocks stay
+// live until release_work, with first unused on this initial recording.
+// Use the first available block consistently across both plans, even
+// for a scalar executed only by a worker. An absent block means that
+// no current item needs this site.
+fn peer_head(s: Serial*, site: usize): u32* {
+    for (var lane = &s.coordinator; lane != null; lane = lane.next) {
+        var block = lane.map[site/BindingCount];
+        if block != null { return &block[site%BindingCount].first; }
+    }
+    return null;
+}
+
+fn pair_scalars(s: Serial*, prior: Item*, links: u32*): void {
+    var scalar = convert(u32,NativeOpcode.Scalar)+1;
+    for (var i = s.plan.items.length; i != 0; --i) {
+        var a = &prior[i-1];
+        if a.tag != scalar { continue; }
+        var head = peer_head(s,a.site);
+        if head == null { continue; }
+        links[i] = *head;
+        *head = convert(u32,i);
+    }
+    foreach (var &item in &s.plan.items) {
+        if item.tag != scalar { continue; }
+        var head = peer_head(s,item.site);
+        if head == null { continue; }
+        item.peer = *head;
+        if item.peer != 0 { *head = links[item.peer]; }
+    }
+}
+
 fn build_plan(s: Serial*, prior: Serial*): bool {
     var t = &s.draft;
     if t.stats.reads != 2 || t.effects.length != 0 || t.input.length > 65536 || t.visits.length >= ~convert(u32,0) { return false; }
@@ -1771,24 +1803,9 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
     // Store a hint for each scalar. Scheduling can perturb the relative
     // order of unrelated expressions. Match one occurrence per site and
     // compare all operands before using a prior result.
-    if prior != null && prior.steps == s.steps && prior.plan.ready &&
+    if prior != null && prior.steps == s.steps && prior.sites == s.sites && prior.plan.ready &&
         prior.plan.items.length == p.items.length {
-        var head = alloc(u32,s.sites);
-        if head == null { return true; }
-        defer free(head);
-        fill(head,0,s.sites*sizeof(u32));
-        var peer = prior.plan.items.data;
-        for (var i = p.items.length; i != 0; --i) {
-            var a = &peer[i-1];
-            if a.tag != convert(u32,NativeOpcode.Scalar)+1 { continue; }
-            taint[i] = head[a.site];
-            head[a.site] = convert(u32,i);
-        }
-        foreach (var &item in &p.items) {
-            if item.tag != convert(u32,NativeOpcode.Scalar)+1 { continue; }
-            item.peer = head[item.site];
-            if item.peer != 0 { head[item.site] = taint[item.peer]; }
-        }
+        pair_scalars(s,prior.plan.items.data,taint);
     }
     return true;
 }
