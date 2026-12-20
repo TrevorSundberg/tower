@@ -250772,6 +250772,33 @@ reducing contention without attributing every failure to worker count.
 Retain the separate cached-load check at 20 ms. Verify the full recipe
 on the published revision before treating the incident as resolved.
 
+### 2026-12-20 21:33 UTC · Isolate deployment measurements in Jenkins
+
+The complete local gate on 7899f752f took 661.619 s with 227 browser
+passes and one skip. On that archive the affected cases also passed
+24/24 with both deployment profiles running on the same eight CPUs.
+Jenkins #852 passed the Base64 case on six workers, then measured a
+59.6 ms cached Tower load on desktop during deployment verification.
+The mobile check on #849 measured 57.5 ms. See also #527 and #608.
+The measurement spans the worker's promise and module input update in
+playground/src/compiler-runtime.mjs. The elapsed time includes scheduling
+delays. These measurements alone cannot establish a compiler reload.
+
+On #852, deployment started at 21:23:37 while Playwright, Node and opcode
+comparisons were active. Run the unchanged deployment gate once after
+joining the release jobs. Keep Linux linker handoffs in their own slot
+after site and core on wide builds. Smaller builds already check them
+while preparing the reactors. Preserve both profiles, the cached flags
+and the strict 20 ms limit. No tests removed.
+
+Ran bash -n internal.sh. Checked that the only deployment invocation
+follows the parallel wait and serial browser check on the success path.
+The parent fails that ordering check. Exercised the final shell block with
+a failing npm command. It reported deployment verification and exited 73
+without printing success. Check the full local and Jenkins wall times,
+all handoffs, and archived assets. Keep cold package builds under
+observation as #852 reused all five platform packages.
+
 ## 2026-12-20 · Fixed starts in reordered compiler scans
 
 Pushed `37d2266b6` on tree `9748ffa0c40a79beba1426cad366eff25353d389`.

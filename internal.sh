@@ -202,12 +202,6 @@ check_browser_release() {
   bash playground/scripts/check-release-browser.sh --reporter=list
   release_phase_boundary
 }
-check_deployment() {
-  release_phase_boundary 'deployment verification'
-  npm run test:deployment --prefix playground
-  release_phase_boundary
-  if [[ $early_reactors == true ]]; then check_linkers; fi
-}
 check_wasi() {
   local tools="${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}/bin"
   release_phase_boundary 'WASI tests'
@@ -287,14 +281,13 @@ if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
   # Leave room for Chromium and both platform packaging workers.
   comparison_deps=
-  deployment_deps="site comparison"
   site_deps=
   core_dep=
   release_lanes=3
   comparison_jobs=4
   node_jobs=5
   node_deps="site comparison"
-  release_goals=(platforms browser node-exports deployment opcode-targets)
+  release_goals=(platforms browser node-exports opcode-targets)
   browser_dep=comparison
   if [[ $early_reactors == true ]]; then
     # Leave a release lane for site packaging as soon as its reactors are built.
@@ -308,7 +301,6 @@ if (( budget >= 12 )); then
     # locked packages and native resources. The site itself also needs the
     # compiler project and threaded reactor.
     site_deps='packages native-inputs'
-    deployment_deps='site core'
     # Platform and Intgine checks use the finished native tools. The sanitizer
     # and core language suites run in separate build trees.
     core_dep=native-check
@@ -318,7 +310,7 @@ if (( budget >= 12 )); then
     node_deps='site-inputs compiler-project script-image threaded'
     # Start both serial opcode targets in the first slot after browser and handoffs.
     # The shorter bootstrap comparison can take the later slot.
-    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports ide-tests platforms deployment wasi comparison)
+    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports ide-tests platforms linkers wasi comparison)
     browser_dep=
     # The Node compiler matrices and Chromium first-edit tests together
     # exceeded 20 GiB before counting the native lanes and the host.
@@ -334,7 +326,7 @@ if (( budget >= 12 )); then
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
   export -f run_core_lane
-  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_deployment check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
+  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -353,13 +345,13 @@ if (( budget >= 12 )); then
   trap 'stop_release 129' HUP
   trap 'stop_release 130' INT
   trap 'stop_release 143' TERM
-  # Browser and deployment checks read the packaged site. Node builds its own
+  # Browser checks read the packaged site. Node builds its own
   # packaging fixture from the tested native tools and target packs.
   TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" deployment_deps="$deployment_deps" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
+    timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site platforms opcode-targets handoffs browser node-exports deployment
+.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site platforms opcode-targets handoffs browser node-exports linkers
 packages:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; install_playground_packages
 native-inputs:
@@ -410,8 +402,8 @@ browser: site $(browser_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
 node-exports: $(node_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
-deployment: $(deployment_deps)
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" deployment "$$LINENO" "$$BASH_COMMAND"' ERR; check_deployment
+linkers: site core
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" linkers "$$LINENO" "$$BASH_COMMAND"' ERR; check_linkers
 MAKE
   release_pid=$!
   if (( release_signal )); then stop_release "$release_signal"; fi
@@ -426,6 +418,10 @@ else
   check_opcode_targets
   check_node_exports
   check_browser_release
-  check_deployment
 fi
+# Both profiles measure cached compiler loads against a 20 ms wall-clock
+# limit. Let the parallel compiler and browser checks exit before sampling.
+release_phase_boundary 'deployment verification'
+npm run test:deployment --prefix playground
+release_phase_boundary
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'
