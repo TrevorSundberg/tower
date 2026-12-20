@@ -2776,3 +2776,21 @@ failure before the timeout. No receipt or commit was produced.
 ## 2026-12-20 19:30 UTC · Qualification worker tuning
 
 The isolated browser release suite passed all 227 cases with eight workers in 7.8 minutes on the 30-CPU, 64-GiB executor. The release configuration now selects eight workers only when `TOWER_BUILD_JOBS` is at least 8, at least 16 CPUs are available, and the memory limit is at least 48 GiB. Smaller executors retain the prior six-worker or four-worker limits. This changes scheduling only and leaves the test inventory and assertions unchanged.
+
+### Raw-byte admission boundary — focused check passed locally
+
+The heap proof exporter now carries the same explicit admission boundary as
+`stronghold_operation`. Its Lean model defines `rawBytesAdmitted` from the
+Foundation operation tags and proves that `KBits`, `KCopy`, and `KFill` are
+rejected. The executable heap audit constructs each of those operation nodes
+for both 32-bit and 64-bit layouts and requires the exact Stronghold diagnostic
+before it replays the ordinary Tower relocation witness. `actualReplay` includes
+the same three rejection facts before checking heap extents, provenance, copied
+bytes, and initialization bits.
+
+The focused native and pinned Lean audits pass. `heapSafety` and
+`heapTransition` remain axiom-free under Lean 4.37. This is an admission-policy
+proof and a finite relocation trace certificate. It deliberately does not
+admit or prove arbitrary raw byte transfers, typed extraction, all allocation
+transitions by induction, ABI faithfulness, generated code, concurrency,
+termination, or every program accepted by `--profile stronghold`.

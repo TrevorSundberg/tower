@@ -4,6 +4,7 @@ import proof_lean_flow;
 import .stronghold.profile;
 import .compiler.foundation_memory;
 import .compiler.foundation_meaning;
+import .compiler.foundation_tags;
 import proof_lean_nat;
 import .compiler.semantic_program_types;
 import .library.vector;
@@ -18,7 +19,7 @@ extern fn memcmp(a: void*, b: void*, count: usize): i32;
 // This exporter is deliberately smaller than the Foundation evaluator. It is
 // a finite, identity-aware heap model that the independent Lean kernel can
 // replay without importing Tower's host representation.
-fn heap_lean_rules(): void {
+fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("structure Block where");
     puts("  identity : Nat");
     puts("  start : Nat");
@@ -61,6 +62,18 @@ fn heap_lean_rules(): void {
     puts("  destinationValue : Nat");
     puts("  sourceInitialized : Nat");
     puts("  destinationInitialized : Nat");
+    // Raw byte operations are outside the admitted Stronghold fragment. Keep
+    // this predicate in the exported model so the finite heap theorem states
+    // the same boundary as the executable checker.
+    puts("def rawBytesAdmitted (kind : Nat) : Bool :=");
+    lean_text("  !(kind = "); lean_decimal(convert(u64, bits_kind));
+    lean_text(" || kind = "); lean_decimal(convert(u64, copy_kind));
+    lean_text(" || kind = "); lean_decimal(convert(u64, fill_kind)); puts(")");
+    puts("theorem rawBytesRejected :");
+    lean_text("  rawBytesAdmitted "); lean_decimal(convert(u64, bits_kind));
+    lean_text(" = false ∧ rawBytesAdmitted "); lean_decimal(convert(u64, copy_kind));
+    lean_text(" = false ∧ rawBytesAdmitted "); lean_decimal(convert(u64, fill_kind));
+    puts(" = false := by decide");
     puts("def inBounds (b : Block) (pIdentity pAddress size : Nat) : Bool :=");
     puts("  b.live && decide (b.identity = pIdentity ∧ b.start ≤ pAddress ∧");
     puts("    pAddress - b.start ≤ b.length ∧ size ≤ b.length - (pAddress - b.start))");
@@ -400,6 +413,19 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
     var program = frontend_units_program(batch, 1);
     if program == null || program.pointer_bytes != width { return false; }
     var budget = frontend_units_work_budget(batch);
+    // Exercise the policy at the same operation entry used by the complete
+    // Stronghold walk. The heap witness contains a raw realloc copy, but the
+    // admission check must reject all raw byte forms before it can execute.
+    var rawBytesMessage = "Stronghold cannot verify the type of these raw bytes. Use a typed assignment or conversion.";
+    var rawBits: FoundationNode = {kind:KBits, type:{scalar:SVoid, pointer_bytes:width, ..default}, ..default};
+    var rawCopy: FoundationNode = {kind:KCopy, type:{scalar:SVoid, pointer_bytes:width, ..default}, ..default};
+    var rawFill: FoundationNode = {kind:KFill, type:{scalar:SVoid, pointer_bytes:width, ..default}, ..default};
+    var bitsProblem = stronghold_operation(&rawBits, width);
+    var copyProblem = stronghold_operation(&rawCopy, width);
+    var fillProblem = stronghold_operation(&rawFill, width);
+    if bitsProblem == null || copyProblem == null || fillProblem == null
+        || !sem_equal(bitsProblem, rawBytesMessage) || !sem_equal(copyProblem, rawBytesMessage)
+        || !sem_equal(fillProblem, rawBytesMessage) { return false; }
     var at: usize = 0;
     // The source is intentionally an ordinary Tower heap witness. The
     // Stronghold profile currently rejects raw allocation nodes, while this
@@ -442,7 +468,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         // normal branch is never mutated and emits the production certificate.
     }
     if width == 4 {
-        heap_lean_rules();
+        heap_lean_rules(KBits, KCopy, KFill);
         lean_heap_blocks(&meaning);
         lean_heap_borrows(&meaning);
         lean_heap_events(&meaning);
@@ -454,7 +480,11 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         lean_decimal(meaning.last_identity); puts("");
         puts("def actualInitialized : Nat := ");
         lean_decimal(convert(u64, meaning.initialized.length)); puts("");
-        puts("def actualReplay : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies && copyBytesValid actualCopies actualCopyBytes");
+        lean_text("def actualReplay : Bool := rawBytesAdmitted ");
+        lean_decimal(convert(u64, KBits)); lean_text(" = false && rawBytesAdmitted ");
+        lean_decimal(convert(u64, KCopy)); lean_text(" = false && rawBytesAdmitted ");
+        lean_decimal(convert(u64, KFill));
+        puts(" = false && heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies && copyBytesValid actualCopies actualCopyBytes");
         puts("def badCopies : List HeapCopy := match actualCopies with");
         puts("  | c :: cs => {c with count := c.count + 1} :: cs");
         puts("  | [] => []");

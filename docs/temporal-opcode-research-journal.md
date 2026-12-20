@@ -250932,3 +250932,21 @@ After rebasing onto `b26bcec88`, the warmed-cache retry reached the same
 comparison-stage boundary and expired at 900 seconds. Core, proof, sanitizer,
 packaging, bootstrap, differential, linker and browser work had produced no
 failure before the timeout. No receipt or commit was produced.
+
+## 2026-12-20 22:04 UTC · Raw-byte admission boundary in heap replay
+
+The heap proof exporter now emits `rawBytesAdmitted` from the private
+Foundation tags and proves rejection of `KBits`, `KCopy`, and `KFill`. The
+executable heap audit constructs those three operation nodes at both pointer
+widths and requires the exact Stronghold raw-byte diagnostic before replaying
+the ordinary Tower realloc witness. The exported `actualReplay` predicate
+includes the same policy facts before checking extents, identity provenance,
+byte rows, and initialization rows.
+
+The focused `tower-proof-heap` and `tower-proof-lean-heap` tests pass in 4.31 s
+with pinned Lean 4.37. `heapSafety` and `heapTransition` remain axiom-free.
+This closes the policy connection for raw-byte operations while preserving the
+current restricted admission subset. It does not prove arbitrary raw copies,
+typed extraction, all allocation transitions by induction, ABI faithfulness,
+generated code, concurrency, termination, or every program admitted by
+`--profile stronghold`.
