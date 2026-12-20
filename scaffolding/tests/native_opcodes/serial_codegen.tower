@@ -1,0 +1,42 @@
+// Exercise the same block budget as the recorder splitter, without
+// building the full game or timing an LLVM code generation pass.
+import tower;
+import ..backend.bindings as llvm;
+import ..backend.native_record_parts as parts;
+import ..backend.native_serial_calls as serial;
+
+extern fn LLVMGetEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void*;
+
+fn has(f: void*, name: u8*, size: usize): bool {
+    var kind = llvm.LLVMGetEnumAttributeKindForName(name, size);
+    return LLVMGetEnumAttributeAtIndex(f, llvm.BackendFunctionAttributeIndex, kind) != null;
+}
+
+fn check(name: u8*, n: usize, large: bool): bool {
+    var ctx = llvm.LLVMContextCreate();
+    defer llvm.LLVMContextDispose(ctx);
+    var m = llvm.LLVMModuleCreateWithNameInContext("dispatch", ctx);
+    defer llvm.LLVMDisposeModule(m);
+    var b = llvm.LLVMCreateBuilderInContext(ctx);
+    defer llvm.LLVMDisposeBuilder(b);
+    var word = llvm.LLVMIntTypeInContext(ctx, 64);
+    var ty = llvm.LLVMFunctionType(word, null, 0, 0);
+    var f = llvm.LLVMAddFunction(m, name, ty);
+    for (var i: usize = 0; i < n; ++i) {
+        var block = llvm.LLVMAppendBasicBlockInContext(ctx, f, "");
+        llvm.LLVMPositionBuilderAtEnd(b, block);
+        llvm.LLVMBuildRet(b, llvm.LLVMConstInt(word, convert(u64, i), 0));
+    }
+    // Applying the policy twice must leave the function body intact.
+    serial.limit_replay_optimization(m, ctx);
+    serial.limit_replay_optimization(m, ctx);
+    return has(f, "noinline", 8) == large && has(f, "optnone", 7) == large &&
+        convert(usize, parts.LLVMCountBasicBlocks(f)) == n;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if !check("tower_native_replay_v1", parts.BlocksPerFunction, false) { return 3; }
+    if !check("tower_native_replay_v1", parts.BlocksPerFunction + 1, true) { return 4; }
+    if !check("tower_native_record_v1", parts.BlocksPerFunction + 1, false) { return 5; }
+    return 0;
+}

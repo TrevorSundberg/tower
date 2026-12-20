@@ -1367,10 +1367,33 @@ Constant producer sites are encoded directly. Dynamic sites still use the
 operand hook. The guest requires `tower_native_serial_step_v1` from the
 matching host. Omit the flag to use the general interface with that host.
 
+Use `llc-19 -O1` for repeated x64 gameplay runs. For a shorter local
+build, use `-O0` on the same bitcode. With `--serial` the compiler keeps
+the replay switch on the direct lowering path when its block count
+exceeds the recorder's per-function budget. This avoids spending most
+of the `-O1` build on one large dispatcher. In the 195-frame comparison,
+the smaller guest improved median correction and whole-window times.
+The four-worker run took slightly more total CPU time.
+
+To check the size boundary separately, reuse `runtime.o` and `kit` from
+the instrumentation tool build.
+
+```sh
+"$tc" scaffolding/tests/native_opcodes/serial_codegen.tower --library --emit object \
+  --target x86_64-pc-linux-gnu -o "$out/limits.o"
+llvm-objcopy-19 --keep-global-symbol=main "$out/limits.o" "$out/check-main.o"
+clang-19 -Wl,--export-dynamic "$out/check-main.o" "$out/runtime.o" -Wl,--start-group \
+  "$kit/script-native-linux-x64.a" "$kit/script-linux-x64.a" -Wl,--end-group \
+  -lLLVM-19 -ldl -lm -lpthread -o "$out/check-serial-codegen"
+"$out/check-serial-codegen"
+```
+
+Build and run the complete tick with the serial validation host.
+
 ```sh
 "$out/instrument-recovery" "$out/intgine-interval.bc" "$out/tick.bc" --serial
 opt-19 -passes=verify -disable-output "$out/tick.bc"
-llc-19 -O0 -relocation-model=pic -filetype=asm -asm-verbose=false "$out/tick.bc" -o "$out/tick.s"
+llc-19 -O1 -relocation-model=pic -filetype=asm -asm-verbose=false "$out/tick.bc" -o "$out/tick.s"
 /usr/bin/as --64 -o "$out/tick-all.o" "$out/tick.s"
 llvm-objcopy-19 --localize-symbol=work_thread_entry "$out/tick-all.o" "$out/tick.o"
 ld.lld-19 -shared -soname interval-tick.so "$out/tick.o" -o "$out/interval-tick.so"

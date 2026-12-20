@@ -5,6 +5,7 @@ import tower;
 import bindings;
 import import_bindings;
 import native_opcode_types;
+import native_record_parts as parts;
 
 extern fn LLVMGetModuleContext(module: void*): void*;
 extern fn LLVMGetMetadata(i: void*, key: u32): void*;
@@ -13,6 +14,19 @@ extern fn LLVMGetMDKindIDInContext(c: void*, name: u8*, length: u32): u32;
 extern fn LLVMIsAConstantInt(v: void*): void*;
 extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
 extern fn LLVMInstructionEraseFromParent(i: void*): void;
+
+// The per-site replay switch can dwarf every split recorder function.
+// At -O1 LLVM spends several minutes optimizing that one switch. Use its
+// direct lowering for oversized dispatchers, leaving the recorder and
+// repair functions available to the optimizer.
+fn limit_replay_optimization(m: void*, ctx: void*): void {
+    var replay = LLVMGetNamedFunction(m, "tower_native_replay_v1");
+    if replay == null || convert(usize, parts.LLVMCountBasicBlocks(replay)) <= parts.BlocksPerFunction { return; }
+    var noinline = LLVMGetEnumAttributeKindForName("noinline", 8);
+    var optnone = LLVMGetEnumAttributeKindForName("optnone", 7);
+    LLVMAddAttributeAtIndex(replay, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(ctx, noinline, 0));
+    LLVMAddAttributeAtIndex(replay, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(ctx, optnone, 0));
+}
 
 fn lower_serial_calls(m: void*): bool {
     var record = LLVMGetNamedFunction(m, "tower_native_record_v1");
@@ -27,6 +41,7 @@ fn lower_serial_calls(m: void*): bool {
         LLVMGetNamedFunction(m, "tower_native_entries_v1") == null { return false; }
 
     var ctx = LLVMGetModuleContext(m);
+    limit_replay_optimization(m, ctx);
     var b = LLVMCreateBuilderInContext(ctx);
     defer LLVMDisposeBuilder(b);
     var word = LLVMIntTypeInContext(ctx, 64);

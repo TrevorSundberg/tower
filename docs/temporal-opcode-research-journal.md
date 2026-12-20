@@ -242991,3 +242991,53 @@ independent checker reports matched all 40 digests in
 `/tmp/stronghold-arguments/public/parameters/bound/final.sha256`.
 See `focused.log` in the parent directory. This compares two
 generations of each proof independently of the backend checks.
+
+## 2026-12-20 — Limit optimization of the serial guest's replay switch
+
+The serial interval guest at `ebcf5aed8` had 113 split recorder functions
+and a single `tower_native_replay_v1` dispatcher spanning 937,957 lines
+of LLVM IR. In private Linux x64 builds of the verified bitcode, LLVM 19
+took 691 s to emit assembly at `-O1`. Marking just the oversized replay
+dispatcher `noinline optnone` brought the observed time to 185 s. Both
+builds ran concurrently for part of that time. These are build diagnostics.
+The existing `-O0` build took 31 s and remains available.
+
+With `--serial`, apply the attributes only above the recorder splitter's
+block budget. The standalone code generation test in the Intgine README
+checks the exact boundary, the next block and a different function.
+Private mutations changed the boundary, skipped the policy, omitted
+`noinline` or targeted the wrong function. Each failed the check.
+All eight small x64 guests and five Wasm guests retained identical
+bitcode. Without the flag the complete guest bitcode also stayed identical.
+
+The integrated build produced the same x64 shared object as the published
+recipe at `-O0` and the same object as the selective trial at `-O1`.
+The latter shrank from 152,041,112 to 86,746,288 bytes. The selective and
+unrestricted `-O1` trials each matched all 390 detailed frame measurements,
+12 observation and edit comparisons, and 120 outputs and receipts for
+60 cases under a 4 GiB address-space limit. These check the same 92,000
+physical frames and 19,190 accepted observations against the established
+reference at `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+Use the preceding i7-12700KF timing protocol. Alternate four pairs per
+mode with the same host, nine fresh 195-frame windows per launch and
+load checks before and during each pair. Compare the published serial
+guest at `-O0` with the selective `-O1` guest. All 24 launches passed.
+Each correction column reports the median of the launch medians for
+samples four through eight.
+
+| Mode | Elapsed s | Process CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Batch, O0 | 6.385 | 6.375 | 896,212 | 7.557 |
+| Batch, selective O1 | 6.210 | 6.210 | 894,838 | 5.358 |
+| Separate, O0 | 6.430 | 6.425 | 892,960 | 13.804 |
+| Separate, selective O1 | 6.245 | 6.240 | 891,578 | 12.690 |
+| Scheduled four, O0 | 11.125 | 15.220 | 975,496 | 9.055 |
+| Scheduled four, selective O1 | 10.865 | 15.450 | 974,150 | 7.702 |
+
+The selective guest finished sooner in all 12 pairs, including the three
+other batch pairs after one 9.60 s control. Retain that sample. Scheduled
+CPU time rose by 0.23 s on the median. The separate paired C# comparison
+at the pin above took 1.675 s batch and 1.900 s separate including FSI.
+The Tower runs include guest observations. Initial recording still
+dominates elapsed time and complete replay remains slower than C#.
