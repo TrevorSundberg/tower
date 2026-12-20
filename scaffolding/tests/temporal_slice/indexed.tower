@@ -49,8 +49,8 @@ fn route_state(route: ProbeRoute*, slot: usize): u64 {
 // explanations never participate in deciding whether an edit is valid.
 // 4,000,000 rows need 22 bits. The remaining ten hold a word index.
 // A zero source means unknown. The maximum marks a known zero fill.
-// A zero key is reserved for a failed conditional read. Such a record
-// describes one dynamic reader and writer, never a veto on any slot.
+// Keys below 1024 have no writer ID in their high bits. Reserve those
+// keys for a failed reader/writer pair at that particular word index.
 struct BlockedSlot { key: u32; reader: u32; source: u32; }
 // Writer IDs occupy at most 22 bits. For a zero observed by a read-only
 // continuation, retain its first unproved instruction with the reason.
@@ -652,20 +652,21 @@ fn blocked_slot(z: Zeros*, row: usize, offset: u64): BlockedSlot* {
     }
     return null;
 }
-fn record_blocked_contact(z: Zeros*, read: usize, writer: usize, reason: ArmStop, pc: usize): void {
+fn record_blocked_contact(z: Zeros*, read: usize, writer: usize, offset: u64, reason: ArmStop, pc: usize): void {
     if !z.explain || z.blocked.length >= 65536 || read == 0 || writer == 0 ||
         read >= (1 << 22) || writer >= (1 << 22) { return; }
     // Both row IDs fit in 22 bits. Keep the instruction and stop code
     // in the free bits, within the existing diagnostic memory budget.
-    assert(pc < 256);
-    assert(vector_push(&z.blocked,init(BlockedSlot){key:0,reader:convert(u32,read | (pc << 22)),
+    assert(pc < 256 && offset < 8192 && (offset & 7) == 0);
+    assert(vector_push(&z.blocked,init(BlockedSlot){key:convert(u32,offset >> 3),reader:convert(u32,read | (pc << 22)),
         source:convert(u32,writer | (convert(usize,reason) << 22))}));
 }
-fn contact_stop(z: Zeros*, read: usize, writer: usize): u32 {
+fn contact_stop(z: Zeros*, read: usize, writer: usize, offset: u64): u32 {
+    if offset >= 8192 || (offset & 7) != 0 { return 0; }
     if read == 0 || writer == 0 || read >= (1 << 22) || writer >= (1 << 22) { return 0; }
     var mask: u32 = (1 << 22)-1;
     foreach (var &slot in &z.blocked) {
-        if slot.key == 0 && (slot.reader & mask) == read && (slot.source & mask) == writer {
+        if slot.key == convert(u32,offset >> 3) && (slot.reader & mask) == read && (slot.source & mask) == writer {
             return stopped_arm(convert(ArmStop,slot.source >> 22),slot.reader >> 22);
         }
     }
@@ -1029,16 +1030,20 @@ fn verify_blocked_slots(): void {
     var arm = stopped_arm(ArmStop.Missing,203);
     var reasons: Zeros = default;
     defer close_proofs(&reasons);
-    record_blocked_contact(&reasons,4000000,1,ArmStop.Missing,203);
+    record_blocked_contact(&reasons,4000000,1,0,ArmStop.Missing,203);
     assert(reasons.blocked.length == 0);
     reasons.explain = true;
-    record_blocked_contact(&reasons,4000000,1,ArmStop.Missing,203);
-    record_blocked_contact(&reasons,4000000,2,ArmStop.Match,255);
-    record_blocked_contact(&reasons,1 << 22,1,ArmStop.Limit,79);
-    assert(reasons.blocked.length == 2);
-    assert(contact_stop(&reasons,4000000,1) == arm);
-    assert(contact_stop(&reasons,4000000,2) == stopped_arm(ArmStop.Match,255));
-    assert(contact_stop(&reasons,1,4000000) == 0 && contact_stop(&reasons,3999999,1) == 0);
+    record_blocked_contact(&reasons,4000000,1,0,ArmStop.Missing,203);
+    record_blocked_contact(&reasons,4000000,1,8184,ArmStop.Match,255);
+    record_blocked_contact(&reasons,4000000,2,0,ArmStop.Phi,96);
+    record_blocked_contact(&reasons,1 << 22,1,0,ArmStop.Limit,79);
+    assert(reasons.blocked.length == 3);
+    assert(contact_stop(&reasons,4000000,1,0) == arm);
+    assert(contact_stop(&reasons,4000000,1,8184) == stopped_arm(ArmStop.Match,255));
+    assert(contact_stop(&reasons,4000000,2,0) == stopped_arm(ArmStop.Phi,96));
+    assert(contact_stop(&reasons,4000000,1,40) == 0 && contact_stop(&reasons,4000000,1,1) == 0);
+    assert(contact_stop(&reasons,4000000,1,8192) == 0 && contact_stop(&reasons,4000000,2,8184) == 0);
+    assert(contact_stop(&reasons,1,4000000,0) == 0 && contact_stop(&reasons,3999999,1,0) == 0);
     assert(blocked_slot(&reasons,4000000,0) == null);
     assert(sizeof(BlockedSlot) == 12 && is_stopped_arm(arm) && (arm & 255) == 203);
     assert(!is_stopped_arm(maxof(u32)) && !is_stopped_arm(3999999) && !is_stopped_arm(0));

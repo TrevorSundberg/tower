@@ -250043,3 +250043,134 @@ to a kernel-checked transition replay. It remains a finite witness for the
 current heap example. A generic preservation induction for arbitrary layouts,
 borrow lifetimes and raw byte transfers, extraction and ABI faithfulness,
 concurrency, termination and every Stronghold-admitted program remain open.
+
+### December 20 · Repairing a scan that starts on an occupied word
+
+Commit 7cb18c713 passed the complete local recipe on tree f84c565813
+based on a11dcf039. On the first attempt the 900 s limit cut off
+Playwright at 147 passes. A focused rerun of both native opcode targets,
+language checks and platform packs preceded the full retry. The normal
+commit hook ran bash internal.sh with 14 jobs, LLVM 19, Node 22.23.5
+and both sanitizer lanes. Playwright passed 227 with one skipped in
+764 s. Node passed 555 with two skipped in 655 s. The commit took 884 s.
+Pre-push verified the tree, base and archive. The remote matched at
+892 s. See build/logs/temporal-publish/hook-f84c565813-111456.checkpoints.
+Jenkins 832 is testing this revision separately.
+
+In the message sweep, two probe starts in scan 13 depended on an edited
+index and had already read an occupied word. Recording their exits as
+ordinary guarded addresses split the run. The independent visits could
+no longer cross those probes. The compiler guest has a checked single
+block loop with a fixed modulus and no calls or stores (probe_header
+in transform.tower). The runtime now verifies the actual shift operand
+on every visit, the wrapped interval, the earlier nonzero producers and
+the vacancy's allocation. On success the route takes its start from
+the first shift. On failure pin_prefix guards the original remainder
+and restores each observed word. This works on runtime occurrences
+without inspecting compiler names or source text.
+
+In scratch builds under build/lookup-repair/hit, liveTrial1 tested the
+complete peer walk and sparseTrial1 tested the filtered walk. Each moving
+visit checks all peers. For others, the only possible differences come
+from a moved visit or a changed earlier destination. SLICE_AUDIT checks
+each filtered decision against the full list. With one recording on
+CPU 23, sparseTime2 compared six attempts per method per input, alternating
+the starting method and reversing order inside each pair of pairs.
+All 24,576 attempts matched dispatch IDs in order, blocks, writes,
+output bytes and refusal details. Mean supported attempt time fell
+from 197.87 to 184.08 microseconds (median 177.35 to 163.98). Refused
+attempts averaged 124.26 and 117.87 microseconds. This measures only
+attempt(), with no inspector or audit. Publication and native work are
+separate. The timed driver stayed outside the shipped program.
+
+The final denseTest4 run used the session build in build.sh with the same
+instrumented compiler guest, then --check-memory, check_binary on branches,
+contacts, routes, occupied-branches, occupied-contacts and displaced, and
+the 2,048 decimal message sweep with SLICE_FIELD=55296, SLICE_START=20000,
+SLICE_RESTART=1 and the documented scan, route, branch, audit and sealing
+flags. The two-visit check now starts on both empty and occupied slots.
+A distinct fill or unrelated shift operand must restore the address
+guard. The six-visit test compared 4,096 edits against straight-line
+insertion in source order, including 512 cancelled swaps and 512 repeats.
+All 16,290 binary proposals matched both dispatch modes. Chromium checked
+125,144 links in 65 reports including the two stores at 1,048 and 1,056
+for proposal 303.
+
+All 1,904 candidates matched clean Foundation, including 176 cancellations.
+The 1,884 previous sources and repaired bytes matched foldRun3, which
+had clean executable and stdout comparisons. Fresh executable and stdout
+checks covered all 20 additions including two cancellations. No previously
+supported proposal was lost. The audited run needed 222,354 operations
+in 159,154 blocks and 2,156 byte writes. Recording took 23.29 s. Frozen
+history was 11,197,252 of 43,749,540 estimated bytes and peak RSS was
+248,440 KiB. Of 144 refusals, 65 stopped in insertion, 45 during table
+growth and 34 at lookup. Next trace the 48 insertion refusals that
+would disconnect a later load from its original writer. Preserve
+the identity of each checked producer. Native emission and linking
+still run in full.
+
+### December 20 · A changed writer reaches an unchanged indexed load
+
+The 1,904-candidate sweep still stopped 48 times at three retained
+reads. In proposal 42 the read stayed at byte 696. Its writer was
+recorded at 648, published at 976, and proposed at 696. The recorder
+had checked the opposite direction only. That pair's continuation at
+648 says nothing about a comparison starting at 696.
+
+For a dynamic empty load, try the read's recorded position too. Use
+only earlier writers with an eligible position in the same zero fill
+and a live original word. Respect intervening fixed reads. Recompute
+the projected live index and run the existing read-only continuation.
+Require the writer, read and exact position to agree before consulting
+the result. Keep other writers, compared bytes and terminal vacancy as
+operands. The explanation index now uses its reserved low keys to
+distinguish positions without enlarging the 12-byte record. Its contents
+never decide acceptance. The inspector links the read and writer at
+a successful contact. A blocked read links its address and the recorded
+writer or names the zero fill even if that read did no work.
+
+Used the preceding Linux x64 compiler guest and settings with LLVM 19.
+Relinked the session, ran `--check-memory`, the 2,048-proposal message
+sweep and the six binary checks in the harness README. The first
+diagnostic run in `build/lookup-repair/hit/movingRead1` reproduced
+the missing position. The second run recovered 14 proposals. One binary
+control expected two trials and correctly failed when a third attempt
+became possible. The moving version now requires three trials and
+three proofs with field evidence, and zero proofs without it. The
+fixed version still requires two. Added a real match at the incoming
+position, a third position with no trial, both directions, a repeat
+after refusal and undo. All six workloads passed 2,715 proposals each
+with matching single-step and generated results. The extra sequences
+passed in both memory layouts.
+
+The diagnostic key needed an explicit u32 conversion. An unsorted
+report list exited 2 before replay. With sorted report indices, the
+final `movingRead4` run produced 1,741 published and 177 cancelled
+Foundation candidates and refused 130. All 1,918 matched ordinary
+Foundation bytes. Compared unchanged sources with their prior clean
+outputs and built the 14 additions from source and repaired Foundation.
+The Linux x64 executables and expected message bytes matched, including
+cancelled proposal 1,584. Rechecked the source, Foundation and operation
+counts after removing the diagnostic trace. Chromium found 149,551
+valid links in 78 reports. The proposal 42 links reached writer 92,602
+and retained reader 93,305 in this recording. The failed comparison
+and vacancy at 704 preserved the null result. The other two readers
+still require their original writers at 48 and 928.
+
+Estimated recording bytes were 43,942,812, frozen bytes 11,255,772
+and peak process RSS 250,832 KiB. These were correctness checks during
+a separate build. They give no isolated latency comparison. General
+source edits, changed syntax, and incremental native generation remain
+open. A second writer cannot simply stand in for the original item.
+
+Qualification on earlier bases used the ordinary commit hook. Cold
+tree d790edbc30 reached 143 Playwright passes before timeout. Its retry
+was superseded at 88 s by 748855acd. The integrated tree 296bb0e732
+passed core checks in 399 s, Linux opcode differentials in 580 s,
+bootstrap comparison in 479 s and Node in 749 s with 555 passes and
+two skips. The outer timeout stopped Playwright at 190 passes and
+interrupted Wasm. The focused Wasm run passed in 178 s. Partial timings
+remain in `build/logs/temporal-publish/hook-*-{114159,120154,120415}.checkpoints`.
+The 8.5 minute shader test already shared setup across distinct editor
+generations and clean controls. Kept every case. Integrated ef9d280fa
+and verified both journal additions before staging the combined work.

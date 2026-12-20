@@ -5,6 +5,38 @@ remaining gaps. Dates refer to local runs on this machine. The
 [research journal](temporal-opcode-research-journal.md) records the
 measurements.
 
+### December 20 · A writer moves to a retained read
+
+In [proposal 42](../scaffolding/tests/temporal_slice/README.md#when-a-writer-reaches-a-retained-read)
+the lookup stayed at byte 696. An earlier store moved there from 976.
+Four checked byte dependencies, a failed comparison and an empty slot
+at 704 established the same null return. Repair changed one output
+byte in 187 operations across 148 blocks. The inspector links both
+the changed store and the retained read to their history.
+
+The compiler produced 1,918 matching Foundation candidates in 2,048
+fixed-width message edits. It published 1,741 and cancelled 177.
+All 14 new candidates matched fresh Linux x64 executable bytes and
+stdout. The 130 refused edits include 34 that would change the writer
+of an occupied read. Frozen history used 11,255,772 of 43,942,812
+estimated recording bytes. The native backend still ran in full.
+
+### December 20 · Dynamic probes that start on occupied words
+
+The [scan checks](../scaffolding/tests/temporal_slice/README.md#checking-the-order-of-two-scan-visits)
+cover a chain of six insertions, collisions, wraparound and cancellation.
+The compiler repaired 1,904 of 2,048 message proposals through Foundation.
+It published 1,728 and discarded 176 after checking them. The 20 new
+candidates matched fresh Foundation, executable bytes and stdout, as
+did the previous 1,884. The remaining 144 proposals stopped before
+publication. Native generation and linking still ran in full.
+
+Frozen history used 11,197,252 of 43,749,540 estimated recording bytes,
+a 74.4% reduction. Checking stationary visits against just the writers
+that could have moved reduced mean supported repair time from 197.87
+to 184.08 microseconds in a paired run. These measurements exclude
+recording, publication, native generation and linking.
+
 ### December 20 · Repair in edited scan order
 
 The [scan test](../scaffolding/tests/temporal_slice/README.md#checking-the-order-of-two-scan-visits)

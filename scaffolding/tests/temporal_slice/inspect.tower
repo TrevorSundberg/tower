@@ -350,7 +350,19 @@ fn history_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped:
         }
     }
     if stopped != 0 { seen[stopped] = 1; }
-    if peer != 0 && seen[peer] == 0 { seen[peer] = 2; }
+    if peer != 0 {
+        if seen[peer] == 0 { seen[peer] = 2; }
+        // A retained read need not have dispatched. Keep its address
+        // operand and original producer visible at the conflict.
+        var pair: usize[2] = {stopped,peer};
+        for (var k: usize = 0; k < 2; k++) {
+            var row = &f.rows[pair[k]-1];
+            var site = frozen_site(f,row);
+            if row.kind != TemporalOpcode.Guard || site.detail != 131 { continue; }
+            var writer = bits(Proof*,site.table).matched;
+            if writer != null && seen[writer.row] == 0 { seen[writer.row] = 2; }
+        }
+    }
     // A read may observe a later insert. Include that producer before
     // walking the recording backwards, even if it never dispatched.
     if partial && stopped != 0 && peer == 0 {
@@ -370,7 +382,7 @@ fn history_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped:
         for (var id: usize = f.length; id > 0; id--) {
             if seen[id] == 0 { continue; }
             included++;
-            if seen[id] == 2 { continue; }
+            if seen[id] == 2 && id != peer { continue; }
             var row = &f.rows[id-1];
             if row.kind == TemporalOpcode.Guard && (stopped == 0 || id == stopped) {
                 var site = frozen_site(f,row);
@@ -414,7 +426,7 @@ fn history_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped:
         html(doc,"<td>");
         for (var k: usize = 0; k < arity(row); k++) {
             var op = opcode_unpack_operand(convert(usize,frozen_use(f,convert(usize,row.first)+k).operand));
-            if seen[id] == 2 { html(doc,"Earlier work"); break; }
+            if seen[id] == 2 && id != peer { html(doc,"Earlier work"); break; }
             html(doc,"<a href=#h"); html_number(doc,op.producer);
             html(doc,">#"); html_number(doc,op.producer);
             if op.lane != TemporalWholeWord { html(doc,"["); html_number(doc,op.lane); html(doc,"]"); }
@@ -615,6 +627,11 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
         writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
         html(doc,now == 0 ? " · Alternative inactive at byte " : " reaches byte ");
         html_number(doc,branch_offset(site.table));
+        if site.detail == BranchContact {
+            var reader = scan_argument(f,row.first+1);
+            html(doc," · <a href=#h"); html_number(doc,reader);
+            html(doc,">Read #"); html_number(doc,reader); html(doc,"</a>");
+        }
         if id == stopped { html(doc," · Continuation unproven"); }
         else if now != 0 {
             var comparison = (site.table >> 21) & 255;
@@ -833,8 +850,8 @@ fn inspector(path: u8*, f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, pr
 }
 enum ConflictKind: u8 { Collision, Writer, Order }
 struct Conflict { peer: usize; reason: ConflictKind; }
-// A proof trial uses a writer at its original slot. A later collision
-// at another slot must not inherit the result of that trial.
+// One reader and writer can have different outcomes at the two
+// recorded slots. A third slot has no evidence for either outcome.
 fn failed_contact(f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, conflict: Conflict, proofs: Zeros*): u32 {
     if stopped == 0 || conflict.peer == 0 || conflict.reason != ConflictKind.Collision || proofs.blocked.length == 0 { return 0; }
     var read = stopped;
@@ -848,13 +865,9 @@ fn failed_contact(f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, conflict
     if prior.region != current.region || prior.base != current.base { return 0; }
     // During a later proposal the published offset may already be
     // different. Consult the edit, then the published row, on each side.
-    var ids: usize[2] = {read,writer};
-    for (var i: usize = 0; i < 2; i++) {
-        var edit = opcode_edit_find(&r.edits,ids[i]);
-        var value = edit != null && edit.changed ? edit.value : f.rows[ids[i]-1].value;
-        if value != prior.recorded { return 0; }
-    }
-    return contact_stop(proofs,read,writer);
+    var offset = scan_word(f,r,read);
+    if offset != scan_word(f,r,writer) { return 0; }
+    return contact_stop(proofs,read,writer,offset);
 }
 fn conflict_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, proposed: u64, conflict: Conflict, proofs: Zeros*): void {
     if conflict.peer == 0 { guard_view(doc,f,r,stopped,proposed,proofs); return; }
@@ -874,6 +887,22 @@ fn conflict_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped
         html_number(doc,convert(usize,row.value));
         if changed { html(doc," → "); html_number(doc,convert(usize,edit.value)); }
         else { html(doc," (retained)"); }
+        var site = frozen_site(f,row);
+        if site.name != null {
+            html(doc," · "); html_name(doc,bits(u8*,site.name));
+            html(doc," · Site "); html_number(doc,site.site);
+        }
+        if row.kind == TemporalOpcode.Guard && site.detail >= 129 && site.detail <= 131 && arity(row) == 1 {
+            var proof = bits(Proof*,site.table);
+            var offset = scan_argument(f,row.first);
+            html(doc," · Address from <a href=#h"); html_number(doc,offset);
+            html(doc,">#"); html_number(doc,offset); html(doc,"</a>");
+            if site.detail == 129 {
+                html(doc," · Recorded zero fill "); html_number(doc,proof.region.serial);
+            } else if site.detail == 131 && proof.matched != null {
+                html(doc," · Recorded writer "); writer_link(doc,proof.matched);
+            }
+        }
         html(doc,"</div>");
     }
     var reason = failed_contact(f,r,stopped,conflict,proofs);

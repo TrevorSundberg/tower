@@ -1433,6 +1433,14 @@ its first read, repair now follows the changed start through earlier
 nonzero writes. It stops at the first proven empty word. The destination
 guards and final collision checks still apply.
 
+With `SLICE_RESTART=1`, a dynamic start can also cross words that
+were occupied during recording. The recorder checks that the offset
+is the shift of this visit's remainder and that each nonzero word
+comes from an earlier visit in the same scan. If any word or the
+terminal vacancy fails that check, the original address guard and
+read dependencies remain in force. The repair path uses the first
+offset and the candidate writers to find the new exit.
+
 Only a preceding visit in the same traversal and source allocation can
 supply a crossed write. The recorder groups up to 128 consecutive
 visits when each probe has just its terminal read and nonzero store
@@ -1447,6 +1455,12 @@ enters it. A probe with the same start and an unaffected path stays
 idle. If its exit converges, neither the terminal read nor the store
 has to run. The inspector links the slot to the supplying occurrence
 even if the store originally ran later.
+
+For a stationary visit, only writers that moved in source order or
+changed destination can affect its path. Repair adds a writer to this
+list as soon as its exit changes. A moving visit still checks every
+peer. With `SLICE_AUDIT=1`, each filtered decision must agree with
+checking the complete group.
 
 Equal positions, an unproved crossing outside the group, a fixed
 word without an order proof, two writers at one slot or an unknown
@@ -1466,12 +1480,22 @@ SLICE_FIXED_ORDER="$p/fixed.html" SLICE_FIXED_STOP="$p/refused.html" \
   "$p/session" --check-memory
 ```
 
-The `scan_reorder` check includes 1,024 changes and repeats with 128
-cancellations. One key becomes available after the first store.
+The `scan_reorder` check runs 1,024 proposals with 128 cancellations
+for each of two starting states, empty and occupied. One key becomes
+available after the first store.
 It checks collisions that wrap to zero and moves across a disjoint
 probe that must stay idle. An intervening observer prevents grouping.
 Two identical source positions must refuse, and repeating the accepted
 input afterwards must dispatch zero operations.
+
+The `scan_cascade` check starts six insertions at the last slot in
+a seven-word table. It compares 4,096 edits with fresh insertion in
+source order, including 512 cancellations followed by repeats. A
+different fill at the vacancy or a different producer of an equal
+offset must keep the original read dependencies. For the compiler
+example, include 303 in `SLICE_REPORTS` in the message sweep. The
+probe from source byte 56 now visits bytes 1,048 and 1,056 before
+stopping at 1,064. Follow the first store back to source byte 40.
 
 In `fixed.html` the destination stays at byte 48. Store 4 supplies its
 source at byte 8, before the probing visit at byte 24. Changing that
@@ -1575,3 +1599,28 @@ writer must invalidate the check. With `SLICE_AUDIT=1` and `SLICE_SEAL=1`
 the sweep checks the queue against the unpruned history. A dormant
 two-position guard runs when both positions match. An active guard
 still runs when either position moves away.
+
+### When a writer reaches a retained read
+
+Run the message sweep with the settings above and
+`SLICE_REPORTS=42,58,151`. In `out/0000042.html`, find the entry
+that reaches byte 696. Follow **Read** to the retained offset and
+**Store** to the earlier writer. Follow the changed operand to see
+the store move from 976. The lookup checks four byte dependencies
+and finds the next vacancy at 704. The null return still holds.
+
+An indexed read can move to the writer's original position, or the
+writer can move to the read's original position. Each continuation
+checks both addresses, the same allocation lifetime and the operands
+used by that specific path. The two positions can give different
+answers. Neither proof covers an untested third position.
+
+In the reports for 58 and 151, the lookup needs the value of a specific
+earlier store. The collision panel links its address and its recorded
+writer. A different nonzero word alone cannot prove that lookup valid.
+
+The `contacts` and `occupied-contacts` binary checks exercise both
+directions, undo, a real match and a repeat after refusal in `pair.log`.
+The separate `incoming.html` control identifies the non-null return
+that prevents reuse. In `third.html` both operands moved. No trial at
+that position means there is no comparison result to report.

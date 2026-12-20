@@ -162,6 +162,58 @@ fn check_chain(moving: bool, detail: u8*): void {
         start = next;
     }
 }
+// A writer and a reader can meet at either original index. The fixed
+// observation at 11 pins the other store. Each request also has an
+// ordinary execution, including the cases the recorder must refuse.
+fn check_incoming_contact(): void {
+    var data: u8[6] = {11,9,65,66,0,5};
+    assert(driver_write_file("base.pair",&data[0],6));
+    ordinary_contact("base.pair","base.pair.out",0);
+    data[1] = 5;
+    assert(driver_write_file("incoming.pair",&data[0],6));
+    ordinary_contact("incoming.pair","incoming.pair.out",0);
+    data[1] = 9;
+    data[5] = 9;
+    assert(driver_write_file("outgoing.pair",&data[0],6));
+    ordinary_contact("outgoing.pair","outgoing.pair.out",0);
+    data = {11,5,0,0,0,5};
+    assert(driver_write_file("hit.pair",&data[0],6));
+    ordinary_contact("hit.pair","hit.pair.out",5);
+    data[1] = 9;
+    assert(driver_write_file("empty.pair",&data[0],6));
+    ordinary_contact("empty.pair","empty.pair.out",0);
+    data[1] = 7;
+    data[5] = 7;
+    assert(driver_write_file("third.pair",&data[0],6));
+    ordinary_contact("third.pair","third.pair.out",5);
+    var trial: u8*[18] = {"./session","base.pair","initial.out",
+        "incoming.pair","incoming.pair.out","hit.pair","hit.pair.out",
+        "incoming.pair","incoming.pair.out","outgoing.pair","outgoing.pair.out",
+        "incoming.pair","incoming.pair.out","base.pair","base.pair.out",
+        "base.pair","base.pair.out",null};
+    run_compared(&trial[0],"pair.log",8,3,"base.pair.out");
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    assert(driver_read_file("pair.log",&text) && bytes_push(&text,0));
+    assert(strstr(text.data,"proposals=7 accepted=6 cancelled=0 refused=1 noops=2 changed=4\n") != null);
+    var stop = strstr(text.data,"ready=0 same=0 ");
+    assert(stop != null && strstr(stop," detail=153 ") != null);
+    assert(strstr(stop,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") != null);
+    // A real match at the reader's original slot is a recorded refusal.
+    // When both move to a third slot there was no trial at that address.
+    for (var pass: usize = 0; pass < 2; pass++) {
+        var check: u8*[6] = {"./session","empty.pair","initial.out",
+            pass == 0 ? "hit.pair" : "third.pair",pass == 0 ? "hit.pair.out" : "third.pair.out",null};
+        var report = pass == 0 ? "incoming.html" : "third.html";
+        assert(setenv("SLICE_INSPECT",report,1) == 0);
+        run_compared(&check[0],pass == 0 ? "hit.log" : "third.log",8,1,"empty.pair.out");
+        assert(unsetenv("SLICE_INSPECT") == 0);
+        bytes_dispose(&text);
+        assert(driver_read_file(report,&text) && bytes_push(&text,0));
+        assert(strstr(text.data,"Two accesses now share a slot") != null);
+        assert((strstr(text.data,"The continuation would return a non-null value.") != null) == (pass == 0));
+    }
+}
 // The owner fields were written before a disjoint 64 KiB allocation.
 // Without the occupied-word evidence both proposed paths must stop.
 fn occupied_control(moving: bool): void {
@@ -172,7 +224,9 @@ fn occupied_control(moving: bool): void {
     var control: ByteBuffer = default;
     defer bytes_dispose(&control);
     assert(driver_read_file("control.log",&control) && bytes_push(&control,0));
-    assert(strstr(control.data,"branch_trials=2 proofs=0 ") != null);
+    // The moving version also tries the reader's original position
+    // against the sole writer eligible to reach it.
+    assert(strstr(control.data,moving ? "branch_trials=3 proofs=0 " : "branch_trials=2 proofs=0 ") != null);
     assert(strstr(control.data,"proposals=3 accepted=1 cancelled=0 refused=2 noops=1 changed=0\n") != null);
     var reason = moving ? " detail=129 " : " detail=130 ";
     var first = strstr(control.data,reason);
@@ -183,8 +237,9 @@ fn occupied_control(moving: bool): void {
     var enabled: ByteBuffer = default;
     defer bytes_dispose(&enabled);
     assert(driver_read_file("enabled.log",&enabled) && bytes_push(&enabled,0));
-    assert(strstr(enabled.data,"hits=2 extra_proofs=2\n") != null);
-    assert(strstr(enabled.data,"direct_proofs=0 recovered_proofs=2 field_proofs=0\n") != null);
+    assert(strstr(enabled.data,moving ? "hits=3 extra_proofs=3\n" : "hits=2 extra_proofs=2\n") != null);
+    assert(strstr(enabled.data,moving ? "direct_proofs=0 recovered_proofs=3 field_proofs=0\n" :
+        "direct_proofs=0 recovered_proofs=2 field_proofs=0\n") != null);
     assert(strstr(enabled.data,"proposals=3 accepted=3 cancelled=0 refused=0 noops=0 changed=3\n") != null);
 }
 // The original lookup returned null from a vacant slot. Had it visited
@@ -207,6 +262,9 @@ fn check_recorded_match(): void {
     assert(driver_read_file("contact.html",&report) && bytes_push(&report,0));
     assert(driver_read_file("collision.log",&log) && bytes_push(&log,0));
     assert(strstr(report.data,"Two accesses now share a slot") != null);
+    assert(strstr(report.data,"find_label · Site ") != null);
+    assert(strstr(report.data,"Address from <a href=#h") != null);
+    assert(strstr(report.data,"Recorded zero fill ") != null);
     assert(strstr(report.data,"The alternate path stopped at local instruction ") != null);
     assert(strstr(report.data,"The continuation would return a non-null value.") != null);
     assert(strstr(log.data," reason=The continuation would return a non-null value.") != null);
@@ -270,7 +328,7 @@ fn displaced_miss(): void {
 fn contact_controls(moving: bool, occupied: bool): void {
     assert(unsetenv("BATCH_SLICE") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
     if occupied { occupied_control(moving); }
-    if moving { check_recorded_match(); }
+    if moving { check_recorded_match(); check_incoming_contact(); }
     if !moving && !occupied { displaced_miss(); }
     var detail = moving ? " detail=153 " : " detail=152 ";
     check_contact("0001.reject","match.log",detail,5);
