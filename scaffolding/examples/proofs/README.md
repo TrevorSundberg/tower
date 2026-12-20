@@ -1151,3 +1151,26 @@ and events from the same immutable Foundation program. Replacing all
 inputs and the proof together could certify a different program. The
 theorem does not authenticate the source or verify the compiler,
 generated machine code, heap operations or concurrent execution.
+
+### Direct calls that return `void`
+
+[`stronghold_void.tower`](../stronghold_void.tower) checks the smallest
+reachability case for a procedure with no result slot. `count` calls one
+helper that falls off its body and another that uses `return;`. Both calls
+resume the top-level continuation, retire their parameter and local scopes,
+and leave the following print reachable. There is no destination to
+initialize, so a caller cannot accidentally read a fabricated scalar result.
+The same projection checks the explicit return and the implicit fallthrough.
+
+Run the native checker and Lean replay with:
+
+```sh
+build/proofs/tower-proof-check --mutations "$PWD/scaffolding" --progress \
+  "$PWD/scaffolding/examples/stronghold_void.tower" > build/proofs/Void.lean &&
+lean build/proofs/Void.lean
+```
+
+The mutation pass changes recorded proof terms and requires Lean to reject
+each altered derivation. This establishes the checker-to-export connection
+for this example. It does not prove native ABI behavior, arbitrary heap
+ownership, concurrency, or termination beyond the finite execution model.

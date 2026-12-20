@@ -243496,6 +243496,48 @@ fallthrough. No caller result storage should be reserved or filled.
 Check that a helper nested inside a loop resumes the correct caller
 and retains the values in all suspended frames.
 
+## 2026-12-20 — Return from a direct void call
+
+### Decision and proof
+
+A Foundation procedure whose result is `void` has no scalar result slot. The
+Lean image exporter now distinguishes it at reconstruction time. It descends
+through parameter bindings, wraps the projected body in `Flow.finish`, and
+uses that wrapped body for direct calls, saved function calls, callback calls,
+and public bodies. A fallthrough therefore returns to the waiting caller. An
+explicit `return;` still terminates the body immediately, making the appended
+finish unreachable. Scalar procedures retain the prior reconstruction exactly.
+
+`siteExpansion` obtains the result tag from the checked call origin and proves
+that the scalar theorem is only used when the selected callee is non-void.
+The call projection does not reserve or initialize a destination for a void
+result. Parameter and local scopes still retire in reverse order before the
+caller continuation resumes.
+
+### Reproduction and controls
+
+The editable example `scaffolding/examples/stronghold_void.tower` calls one
+void helper that falls through and one that uses `return;`, then prints a
+caller value. The focused checker was built from the rebased source at
+`fc7af4f6390ba235f974f8ae4831cbfba623fd01`. Both the direct void example and
+`stronghold_partial_output.tower` generated Lean successfully. Lean replay
+passed with only `propext` and `Quot.sound` in `#print axioms`. The mutation
+run generated its altered proof corpus and Lean rejected it, so a changed
+proof term cannot substitute for the original derivation.
+
+The native test `tower-proof-void-progress` and the Lean audit
+`tower-proof-lean-export-stronghold_void` are registered. The former uses
+`--progress` with mutation checks. The latter uses the same projection and
+Lean theorem under the pinned audit. Full CMake and Jenkins qualification
+remain required before committing.
+
+### Scope and limits
+
+This check covers the projected finite evaluator and its typed Foundation
+visits. It does not prove native ABI conventions, generated machine code,
+all programs admitted by the CLI, general heap ownership, data-race freedom,
+or termination.
+
 ## 2026-12-20 — Record ordinary serial steps before the first worker
 
 The Intgine recording profile on Linux x64 showed time in the common

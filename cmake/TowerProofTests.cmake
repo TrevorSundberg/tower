@@ -18,6 +18,8 @@ add_test(NAME tower-proof-control-slots COMMAND tower-proof-check --mutations
   "${proof_root}" --slots "${proof_root}/examples/stronghold_control.tower" control)
 add_test(NAME tower-proof-temporal COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/temporal.tower")
+add_test(NAME tower-proof-void-progress COMMAND tower-proof-check --mutations
+  "${proof_root}" --progress "${proof_root}/examples/stronghold_void.tower")
 
 # The parser-only Linux CI build already owns a verified host compiler.
 # Replay with that compiler, the current grammar and only the recorded bytes.
@@ -144,7 +146,7 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_control)
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_control)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

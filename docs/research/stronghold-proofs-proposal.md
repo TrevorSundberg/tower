@@ -2517,3 +2517,26 @@ We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs
 remain outside its scope.
+
+### Direct void-call progress — focused check passed locally
+
+The proof projection now wraps every reconstructed void procedure body in
+an explicit `Flow.finish`, descending through parameter bindings before
+adding the fallthrough. An explicit `return;` remains an early finish, and
+the appended finish is unreachable on that branch. Scalar procedures use
+`reconstructFunction` unchanged. All direct, saved-function and public-body
+call sites use `reconstructForCall`, so a void call never allocates a scalar
+destination slot. The `siteExpansion` theorem derives the non-void premise
+from the recorded result tag before applying the existing scalar theorem.
+
+`scaffolding/examples/stronghold_void.tower` exercises both a helper that
+falls through and a helper with `return;`, followed by a caller print. The
+native checker and Lean replay passed for both paths. The mutation replay
+also passed, with Lean rejecting the altered derivation. Existing partial
+output and exported-body controls remain unchanged. The focused checker
+was built from the rebased source at `fc7af4f63` and the generated theorem
+reported only Lean's declared `propext` and `Quot.sound` dependencies.
+The CMake native and independent Lean tests still need to run on the
+committed tree. This check proves the projected finite model, not native
+ABI behavior, arbitrary heap ownership, concurrency, termination, or all
+admitted programs.

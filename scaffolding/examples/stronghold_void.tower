@@ -1,0 +1,21 @@
+import tower;
+
+// A direct call to a void procedure has no result slot.  Falling off the
+// helper returns to its caller, while an explicit return follows the same
+// path without storing a value.
+fn show(value: i32): void {
+    print(value);
+}
+
+fn stop(value: i32): void {
+    print(value);
+    return;
+}
+
+fn count(value: i32): void {
+    show(value);
+    stop(value);
+}
+
+count(3);
+print(99);

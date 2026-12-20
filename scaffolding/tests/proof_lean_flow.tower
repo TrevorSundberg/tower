@@ -4594,7 +4594,14 @@ fn flow_function(out: FlowExport*, callee: FoundationNode*, call: FoundationNode
         if !project_access(out, &out.audit.writes, param, param, &sem_get(param).type) || !flow_slot(out, param, &sem_get(param).type) { return false; }
         lean_text(" ");
     }
+    // A void procedure has no scalar result slot.  Its fallthrough must still
+    // return to the caller, so make the implicit return explicit in the Flow
+    // projection.  An explicit return remains valid and the appended finish is
+    // unreachable on that branch.
+    var void_body = callee.type.scalar == SVoid;
+    if void_body { lean_text("(.seq "); }
     if !flow_node(out, callee.body) { return false; }
+    if void_body { lean_text(" .finish)"); }
     foreach (var param in &callee.parameters) { lean_text(")"); }
     return true;
 }
