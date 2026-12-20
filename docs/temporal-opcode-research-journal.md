@@ -249613,3 +249613,112 @@ commit. No test failed or process remained. The witness was preserved and
 reapplied on `748855acd`, whose only new upstream change skips empty Intgine
 groups during swept-point casting. The full recipe must run again on the new
 base.
+
+## 2026-12-20 — Reject swept paths left of every active group
+
+In the 195-frame prediction on 748855acd the comparison against the
+first row's left edge ran 12,100 times. The next extent load never
+ran. Each of those paths stopped before the first candidate.
+
+Each frozen collision group is sorted by its left edge. Read the first
+index from the permutation of each active group, check the index and
+take the smallest left edge across those groups. When both endpoints
+are strictly to its left, every group would stop on its first X test.
+Publish a miss immediately. This still validates the owner generation,
+clears the previous hit and saves the new endpoint. Run the point
+policy first because it can change the starting position. Equality at
+either endpoint still reaches the ordinary search.
+
+### Reproduction and checks
+
+Use the preceding Linux x64 bootstrap and standalone build commands
+with Clang and LLVM 19. Check the three bitcode modules with
+`opt-19 -passes=verify`, compare the 301 ABI exports and run
+`check-intgine`. The same 128 programs passed. The private standalone
+fixtures matched all 20,732,304 bytes. The reference remains pinned at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+The additional scene in `sweep_broadphase_check` puts the second dense
+circle first in X order and a wall in a later group. One point ends
+on the left edge. A policy moves the start of a reverse path onto the
+edge. Both must produce pairs. A third path misses and must lose its
+old wall contact. The test passed on both versions. Six deliberate
+faults failed it individually. They accepted equality as a miss, read
+the start before policy, ignored the endpoint, used dense row zero,
+used only the last group's edge or skipped publishing the miss.
+
+The broadphase and worker programs passed under the address, leak
+and thread sanitizers on x64 and matched under QEMU on Linux ARM64.
+All 12 detailed modes and 60 delayed-input scenarios matched. The
+delayed cases ran under a 4 GiB process address space limit and covered
+92,000 physical frames with 19,190 visits including 7,190 corrections.
+
+The prediction records 15,658,844 operations, down from 17,990,829.
+Retained capacity falls from 660,239,152 to 598,465,872 bytes.
+Correcting the three late inputs dispatches 41,495 operations in
+both versions.
+
+The diagnostic that attaches source labels preserved all 634,009
+instruction shapes, guest output and per-frame recorder metrics.
+Visits attributed to the swept point update fell from 4,181,967 to
+1,752,792. Gathering static rectangles still takes 3,369,736 visits.
+Investigate that gather next, keeping generation checks and current
+transforms valid when the ECS changes.
+
+### Paired measurements
+
+Alternate 748855acd and the revised build in four pairs per mode on
+the i7-12700KF. Each launch runs nine fresh 195-frame windows. Use
+CPU 8 for direct calls and cores 0, 2, 4, 6 and 8 for the coordinator
+and four workers. Report median elapsed time and peak resident memory.
+For corrections take the median of samples four through eight within
+each process, then the median across processes.
+
+| Mode | Nine windows, s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: |
+| Direct batch, 748855acd | 4.335 | 701042 | 7.561 |
+| Direct batch, revised | 4.015 | 640948 | 8.418 |
+| Direct separate, 748855acd | 4.340 | 697894 | 13.654 |
+| Direct separate, revised | 4.020 | 637896 | 13.270 |
+| Scheduled batch, 748855acd | 9.015 | 782434 | 7.423 |
+| Scheduled batch, revised | 7.695 | 731326 | 6.708 |
+
+Elapsed time and peak memory fell in all twelve pairs. For the direct
+batch, corrections alone took 0.857 ms longer in the median despite
+the same dispatch count. The separate and scheduled correction
+medians fell by 0.385 ms and 0.715 ms.
+
+Compare the revised build with the pinned reference under .NET 8 FSI
+on CPU 8 with tiered compilation disabled. All four alternating pairs
+per mode passed the idle checks.
+
+| Mode | Nine windows, s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: |
+| C# batch | 1.680 | 1008116 | 12.512 |
+| Tower batch | 3.980 | 640916 | 8.449 |
+| C# separate | 1.895 | 960646 | 37.669 |
+| Tower separate | 4.020 | 637716 | 13.267 |
+
+Tower used less peak memory in all eight pairs and corrected the late
+inputs faster in both medians. Including setup and the creation of
+fresh histories, the Tower processes took 2.37 and 2.12 times as long.
+
+The three alternating standalone rounds had faster Tower medians for
+bot input, fixed arrays, swept points, all three hill workloads and
+detailed correction. Swept points had the closest ratio at 0.734.
+All 77 navigation medians favored Tower, with the closest at 0.951
+for an arena route. Eight of 42 original bundle-loading samples
+allocated between 104 and 6,816 bytes despite a zero-allocation
+assertion. Retain those failures and exclude both sides of their
+timing pairs. The remaining 34 pairs cover all seven levels. Level
+four has only two accepted pairs, so its median has limited precision.
+
+A separate check measured the preceding change from 99407695d to
+748855acd. It used a local timer around each serial host call, five
+overlapping scenarios at 100-frame delay, two direct workers and four
+scheduled workers, in two opposite-order pairs per scenario and worker
+count. The outputs matched and all 8,000 corrections took the full
+validation path. Sum the mean times over the ten cases. Recording took
+26.244 s before and 26.179 s after. Corrections took 15.093 s before
+and 15.119 s after, with four of ten cases faster. That comparison
+does not establish a general improvement in full validation.

@@ -28,6 +28,10 @@ fn point_filter(calls: i32*, id: CrudeEntityHandle, point: SweptPointShape*, fil
     *filter = swept_gameplay_policy(point, null, true).filter;
     return -1;
 }
+fn start_at_edge(calls: i32*, id: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    if point.previous.x.raw == -5*FixedQ32Unit { point.previous.x.raw = -2*FixedQ32Unit; }
+    return point_filter(calls, id, point, filter);
+}
 fn check_column_reuse(): void {
     var owner: SweepGroupOwner = default;
     var tag = convert(u8, ShapeKind.Rectangle);
@@ -291,6 +295,27 @@ fn check_swept_scene(reordered: bool): void {
         shot_rows[0].previous.x.raw == -u && shot_rows[0].hit.count == 1 &&
         shot_rows[0].hit.contact.other == convert(i16, bodies[6].id.index) &&
         shot_rows[0].hit.contact.shape == ShapeKind.StaticRectangle, "last group hit used the wrong receiver");
+    close_sweep_world(&world);
+    // The second dense circle has the leftmost edge at -2. One segment
+    // ends there and the policy moves the start of another there. The
+    // remaining point stays to the left and must lose its old wall hit.
+    require(set_component_enabled(bodies[0].node, kinds.circles.mobile, true) &&
+        set_component_enabled(bodies[1].node, kinds.circles.mobile, true), "restore mobile circles");
+    crude_transform_store_set_local(transforms, bodies[6].id, {position: {x: {raw: u}, ..default}, ..default});
+    crude_transform_store_set_local(transforms, shots[0].id, {position: {x: {raw: -3*u}, ..default}, ..default});
+    crude_transform_store_set_local(transforms, shots[1].id, {position: {x: {raw: u}, ..default}, ..default});
+    crude_transform_store_set_local(transforms, shots[2].id, {position: {x: {raw: -4*u}, ..default}, ..default});
+    shot_rows[0].previous.x.raw = -4*u;
+    shot_rows[1].previous.x.raw = -4*u;
+    shot_rows[2].previous.x.raw = -5*u;
+    policies = 0;
+    require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+        world.views[0].order[0] == 1 &&
+        update_world_swept_points(i32, i32, &world, point_kind, kinds.circles.identity, entities, transforms,
+            &policies, start_at_edge, null, &totals) && totals.static_rectangles == 1 &&
+        totals.pairs == 2 && totals.hits == 0 && policies == 3 && shot_rows[0].hit.count == 0 &&
+        shot_rows[0].previous.x.raw == -3*u && shot_rows[1].previous.x.raw == -2*u &&
+        shot_rows[2].previous.x.raw == -4*u, "left edge lost a pair or kept a stale endpoint");
     dispose_sweep_world(&world);
     check_enabled_partition(scene.store);
     release_switchable(&point_kind);

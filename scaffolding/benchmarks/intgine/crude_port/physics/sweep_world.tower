@@ -283,6 +283,7 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
     var receivers: i32[countof(world.views)];
     var y_ordered: bool[countof(world.views)] = default;
     var active: usize = 0;
+    var leftmost: i64 = 9223372036854775807;
     for (var i: usize = 0; i < countof(groups); ++i) {
         var group = &world.views[i];
         if group.count == 0 { continue; }
@@ -291,6 +292,12 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
             !collision_group_overlaps(paths, world.groups[i].bounds) { continue; }
         if shape == ShapeKind.StaticCircle { totals.static_circles = convert(usize, group.count); }
         if shape == ShapeKind.StaticRectangle { totals.static_rectangles = convert(usize, group.count); }
+        // Each group is sorted by its left edge. The first row gives a
+        // bound for all casts against this frozen set of colliders.
+        var first = group.order[0];
+        if first < 0 || first >= group.count { trap("invalid swept broadphase order", 1); }
+        var left = group.min_x[first].raw;
+        if left < leftmost { leftmost = left; }
         groups[active] = *group;
         receivers[active] = convert(i32, i);
         y_ordered[active] = world.points.length >= 16 && group.count >= 24 && sweep_y_ordered(group);
@@ -301,6 +308,12 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         input.point.hit = default;
         var filter: ShapeFilter = default;
         var eligibility = policy(context, input.owner, input.point, &filter);
+        // Read the start after policy and keep touching endpoints eligible.
+        if input.end.x.raw < leftmost && input.point.previous.x.raw < leftmost {
+            var miss: SweepSelection = {group: -1, end: input.end, ..default};
+            publish_swept_contact(entities, transforms, input.owner, input.point, &miss, default);
+            continue;
+        }
         var segment: SweepSegment = {start: input.point.previous, end: input.end,
             entity: convert(i32, input.owner.index), ignored_entity: convert(i32, input.point.ignored_entity),
             layer: filter.layer, collides: filter.collides | filter.contacts, contacts: filter.contacts};
