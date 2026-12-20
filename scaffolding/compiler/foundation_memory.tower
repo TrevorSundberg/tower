@@ -42,6 +42,19 @@ struct MeaningHeapEvent {
     capacity: usize;
     length: usize;
 }
+// Relocations copy raw storage after a fresh destination lifetime is created.
+// Keep this witness separate from allocation metadata because the source
+// identity may be retired later in the same resize operation.
+struct MeaningHeapCopy {
+    source_identity: u64;
+    destination_identity: u64;
+    previous_last: u64;
+    source_address: u64;
+    destination_address: u64;
+    source_capacity: usize;
+    destination_capacity: usize;
+    count: usize;
+}
 struct MeaningLiteral { node: void*; address: usize; }
 struct Meaning {
     width: usize;
@@ -53,6 +66,7 @@ struct Meaning {
     initialized: vector(u8);
     blocks: vector(MeaningExtent);
     events: vector(MeaningHeapEvent);
+    copies: vector(MeaningHeapCopy);
     last_identity: u64;
     checked_heap: bool;
     slots: vector(MeaningSlot);
@@ -91,6 +105,7 @@ fn meaning_close(m: Meaning*): void {
     m.borrows.dispose();
     m.memory.dispose(); m.initialized.dispose();
     m.blocks.dispose(); m.events.dispose(); m.strings.dispose(); m.functions.dispose(); m.types.dispose();
+    m.copies.dispose();
     bytes_dispose(&m.output);
 }
 
@@ -148,6 +163,50 @@ fn meaning_heap_event(m: Meaning*, kind: MeaningHeapEventKind, identity: u64,
     return true;
 }
 
+// Record a relocation only after both live extents have been established.
+// The byte payload is still checked by the executable memory arrays below.
+// This witness gives the proof exporter the provenance and capacity premises
+// for the raw copy without pretending that a metadata event contains bytes.
+fn meaning_heap_copy(m: Meaning*, source_identity: u64, destination_identity: u64,
+    source_address: u64, destination_address: u64, source_capacity: usize,
+    destination_capacity: usize, count: usize, at: usize): bool {
+    if !m.checked_heap { return true; }
+    if source_identity == 0 || destination_identity == 0 || source_identity == destination_identity
+        || destination_identity != m.last_identity || count == 0
+        || count > source_capacity || count > destination_capacity
+        || source_address < convert(u64, MeaningBase)
+        || destination_address < convert(u64, MeaningBase)
+        || source_address + convert(u64, count) > convert(u64, m.memory.length)
+        || destination_address + convert(u64, count) > convert(u64, m.memory.length) {
+        meaning_fail(m, MeaningOutcome.Undefined, "Heap copy provenance mismatch", at);
+        return false;
+    }
+    var source_found = false;
+    var destination_found = false;
+    foreach (var &block in &m.blocks) {
+        if block.live && block.identity == source_identity
+            && convert(u64, block.start) == source_address && block.capacity == source_capacity {
+            source_found = true;
+        }
+        if block.live && block.identity == destination_identity
+            && convert(u64, block.start) == destination_address && block.capacity == destination_capacity {
+            destination_found = true;
+        }
+    }
+    if !source_found || !destination_found {
+        meaning_fail(m, MeaningOutcome.Undefined, "Heap copy extent mismatch", at);
+        return false;
+    }
+    if m.last_identity == 0 { return false; }
+    var witness: MeaningHeapCopy = { source_identity: source_identity,
+        destination_identity: destination_identity, previous_last: m.last_identity - 1,
+        source_address: source_address, destination_address: destination_address,
+        source_capacity: source_capacity, destination_capacity: destination_capacity,
+        count: count };
+    if !m.copies.push(witness) { meaning_resource(m); return false; }
+    return true;
+}
+
 // The event stream is source evidence, rather than a copy of the final
 // allocation table.  Replay the identity-counter relation independently so a
 // stale or substituted event cannot be accepted merely because the final
@@ -171,6 +230,52 @@ fn meaning_heap_events_valid(m: Meaning*): bool {
         } else { return false; }
     }
     return last == m.last_identity;
+}
+
+// Reconstruct the live source at each relocation from the event prefix. The
+// source may be retired by the time replay inspects the final state, so the
+// final extent table alone cannot justify this copy witness.
+fn meaning_heap_copies_valid(m: Meaning*): bool {
+    if !m.checked_heap { return true; }
+    for (var c = 0 .. m.copies.length) {
+        var copy_event = &m.copies.data[c];
+        if copy_event.source_identity == 0 || copy_event.destination_identity == 0
+            || copy_event.source_identity == copy_event.destination_identity
+            || copy_event.destination_identity != copy_event.previous_last + 1
+            || copy_event.count == 0 || copy_event.count > copy_event.source_capacity
+            || copy_event.count > copy_event.destination_capacity { return false; }
+        var source_live = false;
+        var destination_seen = false;
+        for (var e = 0 .. m.events.length) {
+            var event = &m.events.data[e];
+            if event.kind == MeaningHeapEventKind.Allocate || event.kind == MeaningHeapEventKind.Renew {
+                if event.identity == copy_event.destination_identity {
+                    if event.kind != MeaningHeapEventKind.Allocate
+                        || event.address != copy_event.destination_address
+                        || event.capacity != copy_event.destination_capacity
+                        || event.identity != copy_event.previous_last + 1 { return false; }
+                    destination_seen = true;
+                    break;
+                }
+                if event.identity == copy_event.source_identity {
+                    if event.address != copy_event.source_address
+                        || event.capacity != copy_event.source_capacity { return false; }
+                    source_live = true;
+                }
+            } else if event.kind == MeaningHeapEventKind.Release
+                && event.old_identity == copy_event.source_identity {
+                source_live = false;
+            }
+        }
+        if !source_live || !destination_seen
+            || copy_event.source_address < convert(u64, MeaningBase)
+            || copy_event.destination_address < convert(u64, MeaningBase)
+            || copy_event.source_address + convert(u64, copy_event.count) > convert(u64, m.memory.length)
+            || copy_event.destination_address + convert(u64, copy_event.count) > convert(u64, m.memory.length) {
+            return false;
+        }
+    }
+    return true;
 }
 
 fn meaning_fail(m: Meaning*, outcome: MeaningOutcome, message: u8*, offset: usize): void {
@@ -258,6 +363,7 @@ fn meaning_heap_assert(m: Meaning*, at: usize): bool {
 // conditions from the recorded extents and storage lengths.
 fn meaning_heap_replay(m: Meaning*): bool {
     if !meaning_heap_events_valid(m) { return false; }
+    if !meaning_heap_copies_valid(m) { return false; }
     if m.memory.length != m.initialized.length || m.memory.length > MeaningLimit { return false; }
     var previous_end: usize = 0;
     for (var i = 0 .. m.blocks.length) {
@@ -446,7 +552,13 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
     }
     var at = meaning_alloc(m, count);
     if at != 0 {
-        m.blocks.data[meaning_find(m, convert(u64, at))].element = old.element;
+        var destination_index = meaning_find(m, convert(u64, at));
+        var destination_capacity = m.blocks.data[destination_index].capacity;
+        m.blocks.data[destination_index].element = old.element;
+        if !meaning_heap_copy(m, old.identity, m.last_identity,
+            convert(u64, old.start), convert(u64, at), old.capacity, destination_capacity, old.capacity, offset) {
+            return 0;
+        }
         copy(m.memory.data + at, m.memory.data + old.start, old.capacity);
         copy(m.initialized.data + at, m.initialized.data + old.start, old.length);
         meaning_release(m, address, offset);

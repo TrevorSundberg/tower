@@ -5,6 +5,8 @@ import tower;
 // nodes until the heap proof is connected to its borrow checker.
 var p = alloc(i32, 1);
 p[0] = 42;
-var q = realloc(i32, p, 4);
+// The larger request forces relocation, so the executable meaning records a
+// provenance-carrying byte-copy witness before retiring the old lifetime.
+var q = realloc(i32, p, 8);
 print(q[0]);
 free(q);

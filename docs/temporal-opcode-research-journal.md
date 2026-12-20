@@ -250720,3 +250720,28 @@ single edit from 0000 to 0178, probe 70447 at byte 1048 correctly refused
 to consume a fixed store from a visit at source byte 40 before the
 visit at byte 24. A repair needs an order proof and the actual earlier
 memory version. Preserve this refusal until both can be established.
+## 2026-12-20 18:50 UTC · Heap relocation copy provenance
+
+The checked executable heap meaning now records a `MeaningHeapCopy` witness for
+relocating resize operations. It preserves source and fresh destination
+identities, the predecessor identity counter, both addresses and capacities, and
+the copied count. The writer validates both live extents before the production
+byte and initialization copies. Independent replay reconstructs the source
+lifetime from the allocation event prefix, requires the destination to be the
+fresh allocation at the recorded extent, and checks range arithmetic against
+both capacities and the executable memory length.
+
+The Lean export now emits `HeapCopy` from the production witness list and adds
+`copiesValid` to `actualReplay`. The focused normal and mutation checks passed
+for 32-bit and 64-bit layouts. The executable mutation changed the copy count
+and was rejected, and the exported mutation proved `badCopy = false`. Pinned
+Lean 4.37 reported no axioms for `heapSafety` or `heapTransition`.
+
+This closes provenance and capacity premises for the relocating copy path. It
+does not prove byte-value or initialization-bit equality, arbitrary raw copy
+instructions, typed extraction, ABI faithfulness, generated code, concurrency,
+termination or every program admitted by `--profile stronghold`.
+
+## 2026-12-20 19:30 UTC · Qualification worker tuning
+
+The isolated browser release suite passed all 227 cases with eight workers in 7.8 minutes on the 30-CPU, 64-GiB executor. The release configuration now selects eight workers only when `TOWER_BUILD_JOBS` is at least 8, at least 16 CPUs are available, and the memory limit is at least 48 GiB. Smaller executors retain the prior six-worker or four-worker limits. This changes scheduling only and leaves the test inventory and assertions unchanged.

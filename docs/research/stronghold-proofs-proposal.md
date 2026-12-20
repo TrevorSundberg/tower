@@ -2710,3 +2710,36 @@ executable allocator and renewal paths. It remains a finite witness for the
 checked heap model. It does not yet prove byte-copy semantics, typed extraction
 or ABI faithfulness, generated code, concurrency, termination or every program
 admitted by `--profile stronghold`.
+
+### Heap relocation copy provenance — focused check passed locally
+
+The executable checked-heap meaning now records a separate witness for each
+relocating resize. The witness names the live source identity, the fresh
+destination identity, the identity counter immediately before allocation, both
+guest addresses and capacities, and the copied byte count. It is recorded only
+after the allocator has published both extents and before the raw byte and
+initialization arrays are copied. Independent replay reconstructs the source
+lifetime from the event prefix, requires the destination allocation to be the
+immediately fresh identity at the recorded address and capacity, and checks
+that the copied range fits both capacities and the executable memory extent.
+The final block table alone cannot satisfy this check after the source is
+retired.
+
+The Lean exporter emits `HeapCopy` values from the executable witness list and
+extends `actualReplay` with an independent `copiesValid` scan. The focused
+normal and mutation runs pass for 32-bit and 64-bit pointer layouts. The native
+mutation changes the recorded count and rejects it before restoring the witness,
+while the exported Lean mutation changes the same count and proves `badCopy =
+false`. The concrete `heapSafety` and `heapTransition` theorems remain axiom-free
+under pinned Lean 4.37. This connects the relocation copy operation to source
+and destination provenance and capacity premises.
+
+The witness still records metadata rather than byte values. It does not yet
+prove that every copied byte and initialization bit equals the source, nor does
+it cover arbitrary raw `copy` instructions, typed extraction, ABI faithfulness,
+generated code, concurrency, termination or every program admitted by
+`--profile stronghold`.
+
+## 2026-12-20 19:30 UTC · Qualification worker tuning
+
+The isolated browser release suite passed all 227 cases with eight workers in 7.8 minutes on the 30-CPU, 64-GiB executor. The release configuration now selects eight workers only when `TOWER_BUILD_JOBS` is at least 8, at least 16 CPUs are available, and the memory limit is at least 48 GiB. Smaller executors retain the prior six-worker or four-worker limits. This changes scheduling only and leaves the test inventory and assertions unchanged.

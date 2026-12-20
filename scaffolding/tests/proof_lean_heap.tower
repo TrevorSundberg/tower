@@ -38,6 +38,15 @@ fn heap_lean_rules(): void {
     puts("  start : Nat");
     puts("  capacity : Nat");
     puts("  length : Nat");
+    puts("structure HeapCopy where");
+    puts("  sourceIdentity : Nat");
+    puts("  destinationIdentity : Nat");
+    puts("  previousLast : Nat");
+    puts("  sourceAddress : Nat");
+    puts("  destinationAddress : Nat");
+    puts("  sourceCapacity : Nat");
+    puts("  destinationCapacity : Nat");
+    puts("  count : Nat");
     puts("def inBounds (b : Block) (pIdentity pAddress size : Nat) : Bool :=");
     puts("  b.live && decide (b.identity = pIdentity ∧ b.start ≤ pAddress ∧");
     puts("    pAddress - b.start ≤ b.length ∧ size ≤ b.length - (pAddress - b.start))");
@@ -191,6 +200,22 @@ fn heap_lean_rules(): void {
     puts("def replayHeap : HeapState → List HeapEvent → Option HeapState");
     puts("  | s, [] => some s");
     puts("  | s, e :: es => eventStep s e >>= fun next => replayHeap next es");
+    puts("def copyScan (c : HeapCopy) (sourceLive : Bool) : List HeapEvent → Bool");
+    puts("  | [] => false");
+    puts("  | e :: es =>");
+    puts("    if (e.kind = 2 || e.kind = 1) && e.oldIdentity = c.sourceIdentity then");
+    puts("      copyScan c false es");
+    puts("    else if (e.kind = 0 || e.kind = 1) && e.identity = c.sourceIdentity then");
+    puts("      copyScan c true es");
+    puts("    else if e.kind = 0 && e.identity = c.destinationIdentity then");
+    puts("      sourceLive && decide (e.previousLast = c.previousLast ∧ e.identity = c.previousLast + 1 ∧");
+    puts("        e.start = c.destinationAddress ∧ e.capacity = c.destinationCapacity ∧");
+    puts("        c.sourceAddress ≥ 16 ∧ c.destinationAddress ≥ 16 ∧ c.count > 0 ∧");
+    puts("        c.count ≤ c.sourceCapacity ∧ c.count ≤ c.destinationCapacity)");
+    puts("    else copyScan c sourceLive es");
+    puts("def copiesValid (events : List HeapEvent) : List HeapCopy → Bool");
+    puts("  | [] => true");
+    puts("  | c :: cs => copyScan c false events && copiesValid events cs");
     puts("theorem replayValid {s : HeapState} {es : List HeapEvent} {t : HeapState}");
     puts("    (hs : stateValid s = true) (h : replayHeap s es = some t) : stateValid t = true := by");
     puts("  induction es generalizing s t with");
@@ -234,6 +259,24 @@ fn lean_heap_events(m: Meaning*): void {
         lean_text(", capacity := "); lean_decimal(convert(u64, e.capacity));
         lean_text(", length := "); lean_decimal(convert(u64, e.length));
         if (i + 1 < m.events.length) { puts("},"); }
+        else { puts("}"); }
+    }
+    puts("]");
+}
+
+fn lean_heap_copies(m: Meaning*): void {
+    puts("def actualCopies : List HeapCopy := [");
+    for (var i = 0 .. m.copies.length) {
+        var c = &m.copies.data[i];
+        lean_text("  {sourceIdentity := "); lean_decimal(c.source_identity);
+        lean_text(", destinationIdentity := "); lean_decimal(c.destination_identity);
+        lean_text(", previousLast := "); lean_decimal(c.previous_last);
+        lean_text(", sourceAddress := "); lean_decimal(c.source_address);
+        lean_text(", destinationAddress := "); lean_decimal(c.destination_address);
+        lean_text(", sourceCapacity := "); lean_decimal(convert(u64, c.source_capacity));
+        lean_text(", destinationCapacity := "); lean_decimal(convert(u64, c.destination_capacity));
+        lean_text(", count := "); lean_decimal(convert(u64, c.count));
+        if (i + 1 < m.copies.length) { puts("},"); }
         else { puts("}"); }
     }
     puts("]");
@@ -296,9 +339,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
     // call still proves that the executable Foundation meaning being audited
     // is the same one used by the production interpreter.
     var profile = stronghold_check(program, budget, &at);
-    if profile == null || profile != "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible." {
-        return false;
-    }
+    if profile == null || profile != "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible." { return false; }
     var meaning: Meaning = { checked_heap: true, ..default };
     defer meaning_close(&meaning);
     foundation_meaning(&meaning, program.root, convert(usize, width), 12000);
@@ -311,6 +352,12 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         // Corrupt the source event before exporting the final certificate. The
         // executable replay must reject the predecessor relation independently
         // of the final extent table.
+        if meaning.copies.length == 0 { return false; }
+        var copied = meaning.copies.data[0].count;
+        meaning.copies.data[0].count = copied + 1;
+        if meaning_heap_replay(&meaning) { return false; }
+        meaning.copies.data[0].count = copied;
+        if !meaning_heap_replay(&meaning) { return false; }
         if meaning.events.length == 0 { return false; }
         var previous = meaning.events.data[0].previous_last;
         meaning.events.data[0].previous_last = previous + 1;
@@ -324,19 +371,26 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         meaning.blocks.data[0].identity = meaning.last_identity + 1;
         replay = meaning_heap_replay(&meaning);
         if replay { return false; }
+        // Keep the corrupted block in the exported mutation certificate. The
+        // normal branch is never mutated and emits the production certificate.
     }
     if width == 4 {
         heap_lean_rules();
         lean_heap_blocks(&meaning);
         lean_heap_borrows(&meaning);
         lean_heap_events(&meaning);
+        lean_heap_copies(&meaning);
         puts("def actualMemory : Nat := ");
         lean_decimal(convert(u64, meaning.memory.length)); puts("");
         puts("def actualLastIdentity : Nat := ");
         lean_decimal(meaning.last_identity); puts("");
         puts("def actualInitialized : Nat := ");
         lean_decimal(convert(u64, meaning.initialized.length)); puts("");
-        puts("def actualReplay : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows");
+        puts("def actualReplay : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies");
+        puts("def badCopies : List HeapCopy := match actualCopies with");
+        puts("  | c :: cs => {c with count := c.count + 1} :: cs");
+        puts("  | [] => []");
+        puts("def badCopy : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents badCopies");
         puts("def initialHeap : HeapState := {memory := 4194304, last := 0, blocks := []}");
         puts("def replayedHeap : Option HeapState := replayHeap initialHeap actualEvents");
         puts("def transitionReplay : Bool := match replayedHeap with");
@@ -362,6 +416,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("  decide");
             puts("example : badTransition = false := by decide");
             puts("example : badProvenance = false := by decide");
+            puts("example : badCopy = false := by decide");
             puts("theorem heapSafety : actualReplay = false := by decide");
             puts("theorem heapTransition : transitionReplay = false := by decide");
         } else {
@@ -370,6 +425,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("theorem heapTransition : transitionReplay = true := by decide");
             puts("example : badTransition = false := by decide");
             puts("example : badProvenance = false := by decide");
+            puts("example : badCopy = false := by decide");
             puts("theorem heapSafety : actualReplay = true := by decide");
         }
         puts("#print axioms heapSafety");
