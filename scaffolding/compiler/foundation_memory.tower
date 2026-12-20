@@ -34,6 +34,10 @@ struct MeaningHeapEvent {
     kind: MeaningHeapEventKind;
     identity: u64;
     old_identity: u64;
+    // The allocator records the identity counter immediately before the
+    // operation.  This is source evidence for the transition replay, rather
+    // than a value reconstructed from the final extent table.
+    previous_last: u64;
     address: u64;
     capacity: usize;
     length: usize;
@@ -90,13 +94,83 @@ fn meaning_close(m: Meaning*): void {
     bytes_dispose(&m.output);
 }
 
+fn meaning_heap_event_valid(m: Meaning*, kind: MeaningHeapEventKind, identity: u64,
+    old_identity: u64, previous_last: u64, address: u64, capacity: usize, length: usize): bool {
+    if !meaning_heap_invariant(m) { return false; }
+    if kind == MeaningHeapEventKind.Allocate {
+        if identity == 0 || previous_last + 1 != identity || identity != m.last_identity
+            || old_identity != 0 { return false; }
+        for (var i = 0 .. m.blocks.length) {
+            var block = &m.blocks.data[i];
+            if block.live && block.identity == identity {
+                return block.start == convert(usize, address) && block.capacity == capacity
+                    && block.length == length;
+            }
+        }
+        return false;
+    }
+    if kind == MeaningHeapEventKind.Renew {
+        if identity == 0 || previous_last + 1 != identity || identity != m.last_identity
+            || old_identity == 0 || old_identity == identity { return false; }
+        for (var i = 0 .. m.blocks.length) {
+            var block = &m.blocks.data[i];
+            if block.live && block.identity == identity {
+                return block.start == convert(usize, address) && block.capacity == capacity
+                    && block.length == length;
+            }
+        }
+        return false;
+    }
+    if kind == MeaningHeapEventKind.Release {
+        if identity != 0 || old_identity == 0 || previous_last != m.last_identity { return false; }
+        for (var i = 0 .. m.blocks.length) {
+            if m.blocks.data[i].live && m.blocks.data[i].identity == old_identity { return false; }
+        }
+        return capacity != 0 && address >= convert(u64, MeaningBase)
+            && address + convert(u64, capacity) <= convert(u64, m.memory.length)
+            && length <= capacity;
+    }
+    return false;
+}
+
 fn meaning_heap_event(m: Meaning*, kind: MeaningHeapEventKind, identity: u64,
-    old_identity: u64, address: u64, capacity: usize, length: usize): bool {
+    old_identity: u64, previous_last: u64, address: u64, capacity: usize, length: usize): bool {
     if !m.checked_heap { return true; }
+    if !meaning_heap_event_valid(m, kind, identity, old_identity, previous_last,
+        address, capacity, length) {
+        meaning_fail(m, MeaningOutcome.Undefined, "Heap event source mismatch", 0);
+        return false;
+    }
     var event: MeaningHeapEvent = { kind: kind, identity: identity,
-        old_identity: old_identity, address: address, capacity: capacity, length: length };
+        old_identity: old_identity, previous_last: previous_last,
+        address: address, capacity: capacity, length: length };
     if !m.events.push(event) { meaning_resource(m); return false; }
     return true;
+}
+
+// The event stream is source evidence, rather than a copy of the final
+// allocation table.  Replay the identity-counter relation independently so a
+// stale or substituted event cannot be accepted merely because the final
+// extents still happen to satisfy the certificate.
+fn meaning_heap_events_valid(m: Meaning*): bool {
+    if !m.checked_heap { return true; }
+    var last: u64 = 0;
+    for (var i = 0 .. m.events.length) {
+        var event = &m.events.data[i];
+        if event.previous_last != last { return false; }
+        if event.kind == MeaningHeapEventKind.Allocate || event.kind == MeaningHeapEventKind.Renew {
+            if event.identity == 0 || event.identity != last + 1 { return false; }
+            if event.kind == MeaningHeapEventKind.Allocate {
+                if event.old_identity != 0 { return false; }
+            } else if event.old_identity == 0 || event.old_identity == event.identity {
+                return false;
+            }
+            last = event.identity;
+        } else if event.kind == MeaningHeapEventKind.Release {
+            if event.identity != 0 || event.old_identity == 0 { return false; }
+        } else { return false; }
+    }
+    return last == m.last_identity;
 }
 
 fn meaning_fail(m: Meaning*, outcome: MeaningOutcome, message: u8*, offset: usize): void {
@@ -183,6 +257,7 @@ fn meaning_heap_assert(m: Meaning*, at: usize): bool {
 // checker still runs after every mutation, while this pass re-derives the
 // conditions from the recorded extents and storage lengths.
 fn meaning_heap_replay(m: Meaning*): bool {
+    if !meaning_heap_events_valid(m) { return false; }
     if m.memory.length != m.initialized.length || m.memory.length > MeaningLimit { return false; }
     var previous_end: usize = 0;
     for (var i = 0 .. m.blocks.length) {
@@ -273,6 +348,7 @@ fn meaning_alloc(m: Meaning*, count: usize): usize {
         pos++;
     }
     if size > MeaningLimit - next { return 0; }
+    var previous_last = m.last_identity;
     var identity = meaning_fresh_identity(m);
     if identity == 0 { return 0; }
     var fresh: MeaningExtent = { start: next, capacity: size, length: count, live: true, identity: identity, ..default };
@@ -291,7 +367,7 @@ fn meaning_alloc(m: Meaning*, count: usize): usize {
         slots.data[pos] = fresh;
         fill(m.initialized.data + next, 0, size);
     }
-    if !meaning_heap_event(m, MeaningHeapEventKind.Allocate, identity, 0,
+    if !meaning_heap_event(m, MeaningHeapEventKind.Allocate, identity, 0, previous_last,
         convert(u64, next), size, count) { return 0; }
     meaning_heap_assert(m, 0);
     return next;
@@ -328,6 +404,7 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
     }
     if !meaning_can_retire(m, v.data[i].identity, offset) { return; }
     var retired = v.data[i];
+    var previous_last = m.last_identity;
     v.data[i].live = false;
     v.data[i].length = 0;
     v.data[i].identity = 0;
@@ -337,7 +414,7 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
         for (var j = i + 2; j < v.length; j++) { v.data[j-1] = v.data[j]; }
         v.length--;
     }
-    if !meaning_heap_event(m, MeaningHeapEventKind.Release, 0, retired.identity,
+    if !meaning_heap_event(m, MeaningHeapEventKind.Release, 0, retired.identity, previous_last,
         convert(u64, retired.start), retired.capacity, retired.length) { return; }
     meaning_heap_assert(m, offset);
 }
@@ -356,12 +433,13 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
     if !meaning_can_retire(m, old.identity, offset) { return 0; }
     if count <= old.capacity {
         // A successful realloc ends the previous lifetime even in place.
+        var previous_last = m.last_identity;
         var identity = meaning_fresh_identity(m);
         if identity == 0 { return 0; }
         m.blocks.data[i].identity = identity;
         if count > old.length { fill(m.initialized.data + old.start + old.length, 0, count - old.length); }
         m.blocks.data[i].length = count;
-        if !meaning_heap_event(m, MeaningHeapEventKind.Renew, identity, old.identity,
+        if !meaning_heap_event(m, MeaningHeapEventKind.Renew, identity, old.identity, previous_last,
             convert(u64, old.start), old.capacity, count) { return 0; }
         meaning_heap_assert(m, offset);
         return old.start;

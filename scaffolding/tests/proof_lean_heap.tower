@@ -34,6 +34,7 @@ fn heap_lean_rules(): void {
     puts("  kind : Nat");
     puts("  identity : Nat");
     puts("  oldIdentity : Nat");
+    puts("  previousLast : Nat");
     puts("  start : Nat");
     puts("  capacity : Nat");
     puts("  length : Nat");
@@ -121,18 +122,18 @@ fn heap_lean_rules(): void {
     puts("def eventStepCore (s : HeapState) (e : HeapEvent) : Option HeapState :=");
     puts("  match e.kind with");
     puts("  | 0 => do");
-    puts("    guard (e.identity = s.last + 1 ∧ e.oldIdentity = 0 ∧ e.identity ≠ 0 ∧");
+    puts("    guard (e.previousLast = s.last ∧ e.identity = s.last + 1 ∧ e.oldIdentity = 0 ∧ e.identity ≠ 0 ∧");
     puts("      e.start ≥ 16 ∧ e.start = s.memory ∧ e.capacity > 0 ∧ e.length ≤ e.capacity)");
     puts("    let next := {s with memory := e.start + e.capacity, last := e.identity, blocks := s.blocks ++");
     puts("      [{identity := e.identity, start := e.start, capacity := e.capacity, length := e.length, live := true}]}");
     puts("    publish next");
     puts("  | 1 => do");
-    puts("    guard (e.identity = s.last + 1 ∧ e.identity ≠ 0 ∧ countRenew e s.blocks = 1 ∧");
+    puts("    guard (e.previousLast = s.last ∧ e.identity = s.last + 1 ∧ e.identity ≠ 0 ∧ countRenew e s.blocks = 1 ∧");
     puts("      e.length ≤ e.capacity)");
     puts("    let next := {s with last := e.identity, blocks := updateRenew e s.blocks}");
     puts("    publish next");
     puts("  | 2 => do");
-    puts("    guard (e.identity = 0 ∧ e.oldIdentity ≠ 0 ∧ countRelease e s.blocks = 1)");
+    puts("    guard (e.previousLast = s.last ∧ e.identity = 0 ∧ e.oldIdentity ≠ 0 ∧ countRelease e s.blocks = 1)");
     puts("    let next := {s with blocks := updateRelease e s.blocks}");
     puts("    publish next");
     puts("  | _ => failure");
@@ -228,6 +229,7 @@ fn lean_heap_events(m: Meaning*): void {
         lean_text("  {kind := "); lean_decimal(convert(u64, e.kind));
         lean_text(", identity := "); lean_decimal(e.identity);
         lean_text(", oldIdentity := "); lean_decimal(e.old_identity);
+        lean_text(", previousLast := "); lean_decimal(e.previous_last);
         lean_text(", start := "); lean_decimal(e.address);
         lean_text(", capacity := "); lean_decimal(convert(u64, e.capacity));
         lean_text(", length := "); lean_decimal(convert(u64, e.length));
@@ -306,6 +308,15 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
     var replay = meaning_heap_replay(&meaning);
     if !returned || !output || !replay || meaning.undefined != null { return false; }
     if mutate {
+        // Corrupt the source event before exporting the final certificate. The
+        // executable replay must reject the predecessor relation independently
+        // of the final extent table.
+        if meaning.events.length == 0 { return false; }
+        var previous = meaning.events.data[0].previous_last;
+        meaning.events.data[0].previous_last = previous + 1;
+        if meaning_heap_replay(&meaning) { return false; }
+        meaning.events.data[0].previous_last = previous;
+        if !meaning_heap_replay(&meaning) { return false; }
         // Corrupt only the replay certificate after production meaning has
         // completed. The independent predicate must reject the altered
         // identity instead of trusting the transition checker.
@@ -332,8 +343,13 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         puts("  | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
         puts("  | none => false");
         puts("def badEvents : List HeapEvent := match actualEvents with");
-        puts("  | _ :: es => {kind := 1, identity := 1, oldIdentity := 0, start := 4194304, capacity := 16, length := 4} :: es");
+        puts("  | _ :: es => {kind := 1, identity := 1, oldIdentity := 0, previousLast := 0, start := 4194304, capacity := 16, length := 4} :: es");
         puts("  | [] => []");
+        puts("def badProvenance : Bool := match actualEvents with");
+        puts("  | e :: es => match replayHeap initialHeap ({e with previousLast := e.previousLast + 1} :: es) with");
+        puts("    | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
+        puts("    | none => false");
+        puts("  | [] => false");
         puts("def badTransition : Bool := match replayHeap initialHeap badEvents with");
         puts("  | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
         puts("  | none => false");
@@ -345,6 +361,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("  fail_if_success have unchanged : transitionReplay = true := by decide");
             puts("  decide");
             puts("example : badTransition = false := by decide");
+            puts("example : badProvenance = false := by decide");
             puts("theorem heapSafety : actualReplay = false := by decide");
             puts("theorem heapTransition : transitionReplay = false := by decide");
         } else {
@@ -352,6 +369,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : transitionReplay = true := by decide");
             puts("theorem heapTransition : transitionReplay = true := by decide");
             puts("example : badTransition = false := by decide");
+            puts("example : badProvenance = false := by decide");
             puts("theorem heapSafety : actualReplay = true := by decide");
         }
         puts("#print axioms heapSafety");

@@ -250561,3 +250561,20 @@ remained 60,645,851. Keep the change for the smaller history and
 faster complete windows on the detailed workload. The cost of
 constructing history and the variation in ordinary corrections
 remain open.
+## 2026-12-20 — Heap event provenance
+
+The executable heap meaning now records the identity counter immediately before
+each allocation, renewal and release. The event writer checks that the
+operation's post-state contains the expected live extent or retired identity,
+and `meaning_heap_events_valid` independently replays the predecessor chain
+without consulting the final block table. The Lean `HeapEvent` export carries
+`previousLast`, and every transition guard requires it to equal the replay
+state's `last` counter.
+
+The focused heap exporter and pinned Lean 4.37 compile passed at both target
+widths. The mutation path changed only the first recorded predecessor and was
+rejected by executable replay before the final certificate. This is the first
+source-level connection from allocator and renewal operations to the metadata
+transition premises. The remaining gap includes byte-copy and typed-load/store
+semantics, extraction and ABI faithfulness, generated code, concurrency,
+termination and the complete set of Stronghold-admitted programs.

@@ -2689,3 +2689,24 @@ metadata. It does not establish the premises from arbitrary Foundation
 instructions, raw-byte behavior, extraction or ABI faithfulness, generated
 machine code, concurrency, termination, or every program admitted by
 `--profile stronghold`.
+
+### Heap event provenance — focused check passed locally
+
+The executable heap meaning now records `previous_last` with every allocation,
+identity renewal and release event. The event writer validates that the
+post-operation extent table contains the new identity and requested extent,
+that release retired the named identity, and that the predecessor counter is
+the value held immediately before the operation. The independent replay pass
+reconstructs the identity-counter chain from the recorded events and requires
+it to end at `last_identity` before checking extents and permissions.
+
+The Lean export carries this predecessor field into `HeapEvent`, and its
+transition guards require `previousLast = state.last` for all three event
+kinds. The focused heap exporter passed for both target widths, its mutated
+path rejected a changed predecessor event before the final certificate was
+considered, and the pinned Lean 4.37 compile still reports no axioms for the
+concrete heap theorems. This binds one class of transition premises to the
+executable allocator and renewal paths. It remains a finite witness for the
+checked heap model. It does not yet prove byte-copy semantics, typed extraction
+or ABI faithfulness, generated code, concurrency, termination or every program
+admitted by `--profile stronghold`.
