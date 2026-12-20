@@ -250341,3 +250341,75 @@ faithfulness, generated code, concurrency, termination or all Stronghold
 programs. The next formal gap is connecting the model's transition premises to
 the executable Foundation heap operations, then extending the proof boundary
 to the remaining memory and concurrency semantics.
+
+## 2026-12-20 · Loop entry, indirect scans and compiler replay
+
+The previous increment reached main as `792c8dd26`. The standard
+pre-commit on `518c08a443750e9b6f625f717c76db2fc253210f` based on
+`338105d5c64f2a1f24dfda861f97a1ee35d87bf1` first timed out at
+900 seconds after 162 browser passes on rebuilt packages. The complete
+retry passed in 880 seconds, with the normal pre-push check and push in
+888 seconds total. The checkpoint logs are under
+`build/logs/temporal-publish/hook-518c08a443-{152131,154047}.checkpoints`.
+The retry used all 228 browser cases (227 passed and one configured
+skip), 555 Node passes with two configured skips, both opcode targets
+and all packages. No tests were removed.
+
+The next experiment resumes a lookup when the read at the loop entry
+and a second read on the backedge have the same continuation. It compares
+the instructions, constants, live registers, address and load width,
+then checks the producer that now reaches the second read. A true match
+must select the item actually found. The six loop-entry controls cover
+42 proposals, including refusal followed by a zero-work repeat.
+
+One remaining indexed store was pinned by site 192176 in the instrumented
+compiler. The loop there visits occupied entries through a reloaded
+array owner. A zero slot takes two short-circuit branches. The transform
+now follows an empty path of private phis and comparisons with zero.
+It records the address of the owner pointer alongside the two header
+fields and requires a subsequent visit before moving an earlier one.
+This extends the existing counted scan. It cannot commute two effectful
+visits or cover a different owner. It does not test function names.
+See the [reproduction steps](../scaffolding/tests/temporal_slice/README.md#filtered-scans-with-an-indirect-array-owner).
+
+On the 28-row binary fixture, the original 7,496 retained bytes exceeded
+half of the 13,776-byte recorder estimate. The scan destination table
+now lives only between the first independent visit and the end of the
+recording. The 2,040-byte reduction also lowers the estimated baseline
+to 11,736 bytes. The plain transform retained 5,456 bytes and refused
+1,676 of 2,715 proposals. The filtered transform retained 5,472 bytes,
+matched every reference and validated 3,903 visits. The two controls
+that reverse or merge records refused and then repeated the parent
+with zero work. The single-step and generated counts agree on 32,198
+guest operations and 5,035 writes. Generated dispatches totaled 9,809.
+All six previous binary suites also passed 2,715 proposals each.
+
+Built the Linux x64 compiler guest from the current source with LLVM 19,
+`SLICE_BRANCHES=1` and `SLICE_FILTERED_SCANS=1`. It has 503,571 instrumented
+instructions and 12 plans for branches that were not taken. Relinked
+the session against the same guest after shortening the lifetime of the
+table. The [compiler instructions](../scaffolding/tests/temporal_slice/README.md#comparing-all-supported-candidates)
+include the flags and the clean reference checks. Logs and timing files
+are in `build/lookup-repair/hit/filteredScan2` on this machine.
+
+| Workload | Direct candidates | All supported proposals | Estimated recorder bytes | Frozen bytes | Peak RSS in KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Message | 1,986 / 2,048 | 1,986 / 2,048 | 48,010,876 | 12,721,512 | 253,148 |
+| Mixed | 235 / 320 | 330 / 424 | 55,496,783 | 14,974,568 | 257,576 |
+| Alias | 275 / 281 | 366 / 373 | 30,099,159 | 7,756,850 | 240,852 |
+
+The message run had 180 cancelled candidates. The mixed run supported
+93 first operands, 97 messages and 45 second operands. It refused every
+rename and combined edit. Mixed and alias results include 20 and 25
+supported cancellation trials, 29 and 26 zero-work parent checks, and
+46 and 40 undos respectively. Each supported proposal matched clean
+Foundation, native Linux x64 executable bytes and stdout. Native
+verification used 12 workers and emitted both executables from scratch.
+
+A previous recording of the mixed workload supported 325 proposals.
+Five failures involved indexed stores. The counts depend on the recorded
+trace. The new scan changed which slots can move but did not by itself
+improve compiler coverage over the best prior recording. These runs
+shared the machine and establish no end-to-end latency gain. The
+compiler still needs broader control repair, full diagnostics and
+incremental native code generation.

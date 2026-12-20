@@ -520,6 +520,8 @@ fn seal_branch_edges(h: TemporalOpcodeHistory*): usize {
             if row.users != 0 { continue; }
         } else if row.detail == BranchOccupied {
             if row.users != 0 { keep = row.extent & 1; }
+        } else if row.detail == BranchReach {
+            keep = 2+(row.extent & 1);
         } else if row.detail == BranchFound {
             // The recorded writer is always needed, including when no
             // replacement can reach it. A move then refuses reuse.
@@ -534,7 +536,7 @@ fn seal_branch_edges(h: TemporalOpcodeHistory*): usize {
             var retain = false;
             if row.detail == BranchOccupied && row.users != 0 {
                 retain = sealed_position(h,k,row.extent & ~convert(usize,1));
-            } else if row.detail == BranchFound {
+            } else if row.detail == BranchFound || row.detail == BranchReach {
                 retain = live_hit(h,k);
             } else if row.detail == BranchHit {
                 if j < width { retain = sealed_position(h,k,branch_offset(row.extent)); }
@@ -662,6 +664,25 @@ struct ScanStep {
 }
 fn scan_argument(f: Frozen*, at: usize): usize {
     return opcode_unpack_operand(convert(usize,frozen_use(f,at).operand)).producer;
+}
+// A change to either address can create contact. The actual read guard
+// must have a successful continuation for this exact writer in this
+// candidate. No other reader, store or allocation lifetime inherits it.
+fn checked_contact(f: Frozen*, r: TemporalOpcodeRepair*, read: Proof*, store: Proof*): bool {
+    if !read.contacts || read.stamp != 0 || store.stamp == 0 || read.region != store.region { return false; }
+    var offset = scan_word(f,r,read.row);
+    var use = f.rows[read.row-1].users;
+    while use != 0 {
+        var link = frozen_use(f,use-1);
+        var row = &f.rows[link.consumer-1];
+        if row.kind == TemporalOpcode.Guard && f.sites.data[row.meta].detail == BranchContact && use-1 == row.first+1 {
+            if branch_offset(f.sites.data[row.meta].table) == offset && scan_argument(f,row.first) == store.row {
+                return scan_word(f,r,link.consumer) == 1;
+            }
+        }
+        use = link.next;
+    }
+    return false;
 }
 fn scan_word(f: Frozen*, r: TemporalOpcodeRepair*, id: usize): u64 {
     var changed = opcode_edit_find(&r.edits,id);

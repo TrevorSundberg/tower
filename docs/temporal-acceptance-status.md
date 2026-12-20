@@ -5,6 +5,31 @@ remaining gaps. Dates refer to local runs on this machine. The
 [research journal](temporal-opcode-research-journal.md) records the
 measurements.
 
+### December 20 · Filtered loops and retained lookup results
+
+The [filtered traversal](../scaffolding/tests/temporal_slice/README.md#filtered-scans-with-an-indirect-array-owner)
+matched 2,715 proposals, including 187 cancellations. Single-step
+and generated repair executed 32,198 guest operations and 5,035 output
+writes each. Grouping reduced dispatches to 9,809. Reversing the order
+or merging the two occupied slots correctly blocked reuse. Frozen history
+used 5,472 of 11,736 estimated recording bytes.
+
+The retained compiler repaired 1,986 of 2,048 fixed-width messages
+(1,806 published and 180 cancelled). It handled 235 of 320 direct mixed
+edits and 275 of 281 direct edits of an imported producer. All 50 renames
+and 20 combined changes in the mixed workload remain unsupported.
+Across the latter two workloads, all 55 parent checks after cancellation
+executed zero operations and all 86 undos succeeded. Counts can vary
+between recordings. All supported proposals in these runs matched clean
+Foundation, Linux x64 executable bytes and stdout. Frozen history shrank
+by 73–74% compared with the estimated recorder size. Peak RSS ranged
+from 235 to 252 MiB.
+
+Those figures apply through Foundation. Native code generation and linking
+ran in full for verification. The new [line view](../scaffolding/tests/temporal_slice/README.md#reusing-a-lookup-that-returns-an-item)
+separates work exclusive to one line from shared dependencies. Zero
+exclusive dispatches do not imply that no shared work ran.
+
 ### December 20 · A writer moves to a retained read
 
 In [proposal 42](../scaffolding/tests/temporal_slice/README.md#when-a-writer-reaches-a-retained-read)

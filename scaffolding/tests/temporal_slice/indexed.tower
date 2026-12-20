@@ -16,9 +16,11 @@ var BranchContact: u32 = 153;
 var BranchHit: u32 = 154;
 var BranchFound: u32 = 155;
 var BranchLanding: u32 = 156;
+var BranchReach: u32 = 157;
 fn hit_alternatives(table: usize): usize { return (table >> 21) & 63; }
 fn hit_continues(table: usize): bool { return (table & (1 << 27)) != 0; }
 fn hit_choice(table: usize): bool { return (table & (1 << 28)) != 0; }
+fn hit_earlier(table: usize): bool { return (table & (1 << 29)) != 0; }
 fn branch_offset(table: usize): usize { return (table & 1023)*8; }
 fn branch_vacancy(table: usize): usize { return (table >> 10) & 2047; }
 var RouteTracked: u64 = 1;
@@ -113,6 +115,10 @@ struct Zeros {
     regions: Region*;
     eligible: usize;
     scan: Scan;
+    // Only the recorder needs destinations for ordered loop visits.
+    // Allocate the table on the first eligible visit and share its
+    // storage between scans until the recording closes.
+    destinations: u16*;
     scans: usize;
     reused: usize;
     moving: bool;
@@ -136,6 +142,8 @@ struct Scan {
     start: usize;
     owner: usize;
     limit: usize;
+    // A pointer reloaded by the backedge can redirect both fields.
+    root: usize;
     cursor: usize;
     number: u32;
     active: bool;
@@ -150,7 +158,6 @@ struct Scan {
     bound: usize;
     empty: usize;
     occupied: bool;
-    destinations: u16[1024];
 }
 struct ZeroPage { key: usize; tags: u32[64]; }
 struct Region { serial: u32; next: Region*; latest: Proof*; writer: Proof*; }
@@ -179,7 +186,8 @@ struct Proof {
     // This read has conditional writer edges. Do not prune its possible
     // contacts before the address and branch decisions have both run.
     contacts: bool;
-    // Store row that supplied this visit, only for reorderable scans.
+    // A store uses this for the scan source. A matched read can name
+    // the guard that proves its return through a displaced writer.
     origin: u32;
 }
 var ZeroSlots: usize = 32768;
@@ -319,7 +327,8 @@ fn invalidate(z: Zeros*, address: usize, length: usize): void {
     var last = address+length-1;
     assert(last >= address);
     var scan = &z.scan;
-    if scan.active && (address < scan.owner+8 && last >= scan.owner
+    if scan.active && (address < scan.root+8 && last >= scan.root
+        || address < scan.owner+8 && last >= scan.owner
         || address < scan.limit+8 && last >= scan.limit) {
         scan.active = false;
         scan.pending = null;
@@ -444,7 +453,12 @@ fn finish_visit(z: Zeros*): void {
     if scan.run != target { scan.run = target; scan.bound = scan.empty; }
     scan.written_end = end;
     scan.read_limit = limit;
-    scan.destinations[(addr-scan.start) >> 3] = convert(u16,(v.read-target) >> 3);
+    if z.destinations == null {
+        z.destinations = alloc(u16,1024);
+        assert(z.destinations != null);
+        fill(z.destinations,0,1024*sizeof(u16));
+    }
+    z.destinations[(addr-scan.start) >> 3] = convert(u16,(v.read-target) >> 3);
     var current = watches(z,addr,false);
     var reader: Proof* = null;
     if current != null { reader = current.reaching[(addr >> 3) & 511]; }
@@ -460,7 +474,7 @@ fn finish_visit(z: Zeros*): void {
         // Only proofs in one fill participate in the same final address
         // check. Preserve relative order there, and pin unmatched endpoints.
         if v.dependencies != 0 && at != addr {
-            var slot = convert(usize,scan.destinations[(at-scan.start) >> 3]);
+            var slot = convert(usize,z.destinations[(at-scan.start) >> 3]);
             if ((v.probes[slot >> 6] >> (slot & 63)) & 1) != 0 {
                 if reader != null && reader.region == p.region {
                     p.ordered = true;
@@ -512,6 +526,9 @@ fn verify_visit_limits(): void {
     }
 }
 fn scan_visit(z: Zeros*, base: usize, address: usize, value: usize, owner: usize, limit: usize): bool {
+    return scan_visit_root(z,base,address,value,owner,limit,owner);
+}
+fn scan_visit_root(z: Zeros*, base: usize, address: usize, value: usize, owner: usize, limit: usize, root: usize): bool {
     if z.times == null || (base & 7) != 0 || address < base || address-base >= 8192 { return false; }
     var scan = &z.scan;
     if base == address {
@@ -520,15 +537,20 @@ fn scan_visit(z: Zeros*, base: usize, address: usize, value: usize, owner: usize
         // Initializing the aggregate clears its destination. Read the
         // previous identity first, before clearing this scan's scratch.
         var next_number = scan.number+1;
-        *scan = {start:base,owner:owner,limit:limit,active:true,number:next_number,..default};
+        if z.destinations != null { fill(z.destinations,0,1024*sizeof(u16)); }
+        *scan = {start:base,owner:owner,limit:limit,root:root,active:true,number:next_number,..default};
         // Header fields can straddle shadow pages outside the watched array.
         note_interest(z,owner,4);
         note_interest(z,owner+7,4);
         note_interest(z,limit,4);
         note_interest(z,limit+7,4);
+        if root != owner {
+            note_interest(z,root,4);
+            note_interest(z,root+7,4);
+        }
         z.scans++;
     }
-    if !scan.active || base != scan.start || owner != scan.owner || limit != scan.limit ||
+    if !scan.active || base != scan.start || owner != scan.owner || limit != scan.limit || root != scan.root ||
         address != scan.start+scan.cursor { scan.active = false; return false; }
     if z.commute && scan.occupied { finish_visit(z); }
     scan.occupied = value != 0;
@@ -738,6 +760,7 @@ fn finish_watches(z: Zeros*, explain: bool): void {
         free(z.times); z.times = null;
     }
     if z.pages != null { free(z.pages); z.pages = null; }
+    if z.destinations != null { free(z.destinations); z.destinations = null; }
     z.scan = default;
 }
 fn close_proofs(z: Zeros*): void {
@@ -945,18 +968,24 @@ fn zero_proof(z: Zeros*, base: usize, address: usize): Proof* {
     *p = {next:z.proofs,region:region,base:base,recorded:convert(u64,address-base),
         earlier:region.latest,writer:region.writer,..default};
     region.latest = p;
+    retain_fill(z,p);
+    z.proofs = p;
+    z.bytes += sizeof(Proof);
+    z.count++;
+    return p;
+}
+// The mask describes the fill at this load. A later clear of the same
+// address has another serial, even when all the new bytes are zero.
+fn retain_fill(z: Zeros*, p: Proof*): void {
+    assert(p.slots == null && p.region.serial != 0);
     p.slot_words = 16;
     p.slots = alloc(u64,16);
     assert(p.slots != null);
     fill(p.slots,0,16*sizeof(u64));
     z.bytes += 16*sizeof(u64);
     for (var j: usize = 0; j < 1024; j++) {
-        if zero_tag(z,base+j*8) == tag { p.slots[j >> 6] |= convert(u64,1) << (j & 63); }
+        if zero_tag(z,p.base+j*8) == p.region.serial { p.slots[j >> 6] |= convert(u64,1) << (j & 63); }
     }
-    z.proofs = p;
-    z.bytes += sizeof(Proof);
-    z.count++;
-    return p;
 }
 // A movable store started on zero and is still the only writer of
 // this whole word. If the candidate vacates it, the fill reaches the

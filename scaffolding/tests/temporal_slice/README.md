@@ -1624,3 +1624,132 @@ directions, undo, a real match and a repeat after refusal in `pair.log`.
 The separate `incoming.html` control identifies the non-null return
 that prevents reuse. In `third.html` both operands moved. No trial at
 that position means there is no comparison result to report.
+
+### Reusing a lookup that returns an item
+
+Set `SLICE_RETURNS=1` with the branch, contact, seal and route checks
+above. This is an experiment on the instrumented compiler guest. A
+read-only call can still return the same item when its first occupied
+slot changes. The replacement must execute the recorded comparisons
+to a verified return or reach another verified read. A loop entry and
+a backedge can use distinct load instructions. In that case both plans
+must have identical instructions and constants. The destination address,
+width and live register values must agree before the second read checks
+its own producer. An earlier true match cannot masquerade as a miss.
+
+A moving read and its writer are separate inputs. A replacement path
+has to use the proposed position of the right writer, the observed
+bytes and the actual next position. A vacant position can yield null
+only under a recorded fill and an eligible null exit. Sealing discards
+impossible paths after the last reader has constrained writer positions.
+A changed dependency can still refuse the edit. The previous revision
+then stays published. See `session --check-memory` for loop-entry,
+replacement, duplicate-destination, cancellation and undo controls.
+
+For a single file, **Dependencies by input line** uses the consecutive
+input-byte records. For several files it also uses the module offsets.
+Rows with transitive inputs on several lines stay in **Shared**. A zero
+count for a function's lines says only that the work exclusive to those
+lines stayed idle. The report does not assign shared work to that function.
+
+#### Comparing all supported candidates
+
+Use the absolute build paths from the setup and `memory.o` from the
+signed guest test. Create the base inputs and references in the mixed
+and alias examples above. For the aliases, emit a reference for **every**
+directory from `0000` through `0281`. Run in a new results directory.
+Use the same environment as the mixed example including
+`BATCH_SLICE=1`, `SLICE_COVERAGE=1` and `SLICE_AUDIT=1`. Keep
+`SLICE_MODULES` and `SLICE_ENTRY` unset outside the alias run.
+
+```bash
+"$n/towerc" "$t/check_workloads.tower" --library --jobs 1 --emit object -o "$p/check_workloads.o"
+clang -fuse-ld=lld "$p/check_workloads.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_workloads"
+export SLICE_BRANCHES=1 SLICE_CONTACTS=1 SLICE_ROUTES=1 SLICE_SEAL=1 SLICE_RETURNS=1
+export SLICE_READERS=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1
+(
+    set -eu
+    d="$p/mixed-functions"
+    export SLICE_CANDIDATES="$d/candidates"
+    mkdir "$SLICE_CANDIDATES"
+    status=0
+    "$p/session" "$d/0000.tower" "$d/initial.foundation" \
+        "$d/"{0001..0320}.{tower,cold} > "$d/check.log" || status=$?
+    test "$status" = 3 || test "$status" = 0
+    cmp "$d/0000.cold" "$d/initial.foundation"
+    "$p/check_workloads" mixed "$d/check.log" "$n/towerc" "$d" "$SLICE_CANDIDATES" 4
+)
+(
+    set -eu
+    cd "$p/alias"
+    export SLICE_MODULES=dep.tower:main.tower SLICE_ENTRY="$PWD/0000/main.tower"
+    export SLICE_CANDIDATES="$PWD/candidates"
+    mkdir "$SLICE_CANDIDATES"
+    pairs=()
+    for i in {0001..0281}; do pairs+=("$i" "$i/main.foundation"); done
+    status=0
+    "$p/session" "$PWD/0000" initial.foundation "${pairs[@]}" >check.log || status=$?
+    test "$status" = 3 || test "$status" = 0
+    cmp 0000/main.foundation initial.foundation
+    "$p/check_workloads" aliases check.log "$n/towerc" "$PWD" "$SLICE_CANDIDATES" 4
+)
+```
+
+The last argument is the number of verification processes (1 to 16).
+The checker follows the proposal log, including cancelled candidates
+and repeats. Each successful proposal must have a matching Foundation
+file named by its one-based proposal number. Native verification builds
+a clean executable from the source and a second executable from the
+repair, compares their bytes and runs both against the expected stdout.
+Native emission and linking run in full. The checker also accepts just
+the workload name and log to report counts without native verification.
+Compare the direct edits by family separately from cancellations, parent
+checks and undo. Exit 3 from the session indicates partial coverage.
+
+### Filtered scans with an indirect array owner
+
+Build the transform and the runtime together. The private scan callback
+now takes the address of the pointer that supplied the array owner as
+its ninth argument. Regenerate any instrumented guest objects built
+against the eight-argument callback.
+
+For a fresh `p`, set `SLICE_BRANCHES=1 SLICE_FILTERED_SCANS=1` when
+running `bash "$t/build.sh" "$p" "$n"`. Build `check_binary` as in the
+signed guest test. Then run the following in the repository root.
+
+```bash
+SLICE_FILTERED_SCANS=1 SLICE_BRANCHES=1 SLICE_PAGE_FILTER=1 \
+guest=filtered_guest corpus=fixed-probes bash -c '
+    source "$(dirname "$0")/record_guest.sh"
+    "$p/check_binary" filtered
+' "$t/record_guest.sh" "$p" "$n" "$p/filtered"
+```
+
+The guest loads an array through a containing object. A zero slot takes
+two conditional branches to the increment. The transform follows the
+empty edge through phis and comparisons against zero, rejecting other
+operations. Only the array address calculation and increment may use
+the induction variable. The loop must load the owner from the same
+address on entry and on the backedge. Writes touching that pointer,
+the array field or the bound interrupt the proof. The next iteration
+confirms the previous visit. During repair, visits may move over proved
+empty slots while preserving order. This path never exchanges visits
+with effects. The 1,024 destination indices used for independent visits
+are allocated on demand and freed when recording closes.
+
+In `0000.bin`, records at slots 5 and 6 supply bytes 0 and 255.
+In `0001.bin`, the first record moves to slot 4 and the payloads become
+63 and 150. The output still has two records. A control with slots 13
+and 3 reverses the bytes, and a control with both records at 5 keeps
+only the second byte. Each control must refuse the old order and then
+repeat `0001.bin` with zero dispatched operations. The checker compares
+the generated and single-step counts for all 2,715 proposals and
+requires at least one changed visit. The session compares every
+candidate, including cancellations, with its ordinary output.
+
+To exercise this path in the compiler, use the same build settings and
+set `SLICE_SCANS=1` when running the mixed and alias workloads. Set
+`SLICE_RETURNS=1` to check the recorded comparisons on a replacement
+lookup. Keep scan and lookup coverage separate. A later fixed read, a
+different visit order, or a real change in lookup result can still
+require refusal.

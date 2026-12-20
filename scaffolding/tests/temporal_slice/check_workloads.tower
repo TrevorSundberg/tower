@@ -1,0 +1,194 @@
+import tower;
+import corpus;
+import ..library.bytes;
+import ..library.testing;
+import ..host.driver_files;
+import ..tools.tool_process_linux;
+import native_oracle;
+
+extern fn mkdtemp(path: u8*): u8*;
+extern fn rmdir(path: u8*): i32;
+extern fn unlink(path: u8*): i32;
+extern fn strstr(text: u8*, pattern: u8*): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+fn metric(line: u8*, name: u8*): usize {
+    var p = strstr(line,name);
+    assert(p != null);
+    p += strlen(name);
+    var end: u8* = null;
+    var n = strtoul(p,&end,10);
+    assert(end != p && (*end == 32 || *end == 0));
+    return n;
+}
+struct Counts { total: usize; supported: usize; unchanged: usize; writes: usize; ops: usize; }
+struct Sample { proposal: usize; source: usize; }
+struct Batch { items: Sample[424]; used: usize; next: usize; parent: usize; }
+fn consume(b: Batch*, line: u8*, group: Counts*, source: usize, publish: bool): void {
+    group.total++;
+    b.next++;
+    var ready = metric(line,"ready=");
+    assert(ready <= 1 && ready == metric(line,"same="));
+    if ready == 0 { return; }
+    b.items[b.used++] = {proposal:b.next,source:source};
+    if publish { b.parent = source; }
+    group.supported++;
+    var ops = metric(line,"ops=");
+    var writes = metric(line,"bytes=");
+    if ops == 0 { assert(writes == 0); group.unchanged++; }
+    group.writes += writes;
+    group.ops += ops;
+}
+// Independent stdout for generate.tower's two workloads. No compiler
+// data or replayed result participates in this calculation.
+fn stdout_bytes(message: ByteBuffer*, mixed: bool, id: usize): void {
+    if mixed {
+        var a: usize = 22222222;
+        var tag: usize = 100000;
+        var b: usize = 44444444;
+        if id <= 100 { a += id*7919; }
+        else if id <= 200 { tag += (id-100)*1009; }
+        else if id > 300 {
+            a += (id-300)*1237;
+            tag += (id-300)*431;
+            b += (id-300)*911;
+        } else if id > 250 { b += (id-250)*3571; }
+        var first = 11+a+48+tag/100000;
+        var second = (b+39) ^ 17;
+        digits(message,first+second+807,8);
+    } else {
+        digits(message,33333333+id+7,8);
+        append(message,"\n86543219");
+    }
+    append(message,"\n");
+}
+fn file_name(name: ByteBuffer*, root: u8*, source: usize, suffix: u8*): void {
+    append(name,root);
+    append(name,"/");
+    digits(name,source,4);
+    append(name,suffix);
+    assert(bytes_push(name,0));
+}
+fn verify_sample(args: u8**, mixed: bool, item: Sample, clean: u8*, replay: u8*): bool {
+    var original: ByteBuffer = default;
+    var cold: ByteBuffer = default;
+    var repaired: ByteBuffer = default;
+    var message: ByteBuffer = default;
+    defer bytes_dispose(&original);
+    defer bytes_dispose(&cold);
+    defer bytes_dispose(&repaired);
+    defer bytes_dispose(&message);
+    file_name(&original,args[4],item.source,mixed ? ".tower" : "/main.tower");
+    file_name(&cold,args[4],item.source,mixed ? ".cold" : "/main.foundation");
+    append(&repaired,args[5]);
+    append(&repaired,"/");
+    sample(&repaired,item.proposal,".repaired");
+    stdout_bytes(&message,mixed,item.source);
+    defer unlink(clean);
+    defer unlink(replay);
+    return identical(cold.data,repaired.data) &&
+        build_and_run(args[3],original.data,clean,&message) &&
+        build_and_run(args[3],repaired.data,replay,&message) && identical(clean,replay);
+}
+fn check_worker(args: u8**, mixed: bool, b: Batch*, index: usize, jobs: usize): i32 {
+    var dir: ByteBuffer = default;
+    var clean: ByteBuffer = default;
+    var replay: ByteBuffer = default;
+    defer bytes_dispose(&dir);
+    defer bytes_dispose(&clean);
+    defer bytes_dispose(&replay);
+    append(&dir,"./workload-XXXXXX");
+    assert(bytes_push(&dir,0) && mkdtemp(dir.data) != null);
+    defer rmdir(dir.data);
+    file_name(&clean,dir.data,0,".clean");
+    file_name(&replay,dir.data,0,".replay");
+    for (var i = index; i < b.used; i += jobs) {
+        var item = b.items[i];
+        if !verify_sample(args,mixed,item,clean.data,replay.data) {
+            printf("failed proposal=%zu source=%zu\n",item.proposal,item.source,0,0,0,0);
+            return 1;
+        }
+    }
+    return 0;
+}
+fn verify_all(args: u8**, mixed: bool, b: Batch*): i32 {
+    var end: u8* = null;
+    var jobs = strtoul(args[6],&end,10);
+    if jobs == 0 || jobs > 16 || *end != 0 { return 2; }
+    var children: i32[16] = default;
+    var started: usize = 1;
+    while started < jobs {
+        var child = fork();
+        if child < 0 { break; }
+        if child == 0 {
+            _exit(check_worker(args,mixed,b,started,jobs));
+            return 1;
+        }
+        children[started++] = child;
+    }
+    var ok = started == jobs && check_worker(args,mixed,b,0,jobs) == 0;
+    for (var j: usize = 1; j < started; j++) {
+        if tool_process_status(tool_process_wait(children[j])) != 0 { ok = false; }
+    }
+    if !ok { return 1; }
+    printf("matched_foundation_exe_stdout=%zu\n",b.used,0,0,0,0,0);
+    return 0;
+}
+// Mirror the proposal order in the batch driver. Count each generated
+// program exactly once regardless of any speculative edit and undo.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 && argc != 7 { return 2; }
+    var mixed = strcmp(argv[1],"mixed") == 0;
+    if !mixed && strcmp(argv[1],"aliases") != 0 { return 2; }
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    assert(driver_read_file(argv[2],&text) && bytes_push(&text,0));
+    var end: u8* = null;
+    var lines: u8*[424];
+    var records: usize = 0;
+    var first: usize = 0;
+    for (var i: usize = 0; i < text.length; i++) {
+        if text.data[i] != 10 { continue; }
+        text.data[i] = 0;
+        var row = &text.data[first];
+        first = i+1;
+        if strstr(row,"proposals=") == row { assert(end == null); end = row; }
+        if strstr(row,"ready=") == row {
+            assert(end == null && records < 424);
+            lines[records++] = row;
+        }
+    }
+    assert(end != null && records == (mixed ? 424 : 373) && records == metric(end,"proposals="));
+    var limit: usize = mixed ? 320 : 281;
+    var groups: Counts[8] = default;
+    var batch: Batch = default;
+    var row: usize = 0;
+    for (var i: usize = 0; i < limit; i++) {
+        if i%11 == 1 {
+            consume(&batch,lines[row++],&groups[5],i+1,false);
+            consume(&batch,lines[row++],&groups[6],batch.parent,false);
+            assert(groups[6].unchanged == groups[6].total);
+        }
+        var which: usize = 0;
+        if mixed && i >= 100 { which = i < 200 ? 1 : (i < 250 ? 2 : (i < 300 ? 3 : 4)); }
+        consume(&batch,lines[row++],&groups[which],i+1,true);
+        if i%7 == 3 { consume(&batch,lines[row++],&groups[7],1,true); }
+    }
+    var labels: u8*[8] = {mixed ? "operand_a" : "import", "message", "name", "operand_b", "combined", "cancellation", "parent", "undo"};
+    var supported: usize = 0;
+    var unchanged: usize = 0;
+    for (var i: usize = 0; i < 8; i++) {
+        var g = &groups[i];
+        if g.total == 0 { continue; }
+        supported += g.supported;
+        unchanged += g.unchanged;
+        printf("%s total=%zu supported=%zu zero_ops=%zu writes=%zu ops=%zu\n",bits(usize,labels[i]),g.total,g.supported,g.unchanged,g.writes,g.ops);
+    }
+    assert(row == records && groups[5].supported == metric(end,"cancelled="));
+    assert(supported == metric(end,"accepted=")+groups[5].supported && supported+metric(end,"refused=") == records);
+    assert(unchanged == metric(end,"noops=") && supported-unchanged == metric(end,"changed="));
+    assert(batch.next == records && batch.used == supported);
+    if argc == 7 { return verify_all(argv,mixed,&batch); }
+    return 0;
+}

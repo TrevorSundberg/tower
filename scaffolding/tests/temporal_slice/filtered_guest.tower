@@ -1,0 +1,56 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+struct Record { tag: usize; payload: u8*; }
+struct List { slots: Record**; length: usize; }
+struct Owner { version: usize; list: List*; }
+struct Sink { count: usize; bytes: u8[8]; }
+
+fn emit(sink: Sink*, value: u8): bool {
+    if sink.count == 8 { return false; }
+    sink.bytes[sink.count++] = value;
+    return true;
+}
+fn reject(sink: Sink*, value: u8): bool { return false; }
+fn disabled(owner: Owner*, filter: bool, tag: usize, sink: Sink*, put: function(bool,Sink*,u8)): bool {
+    return false;
+}
+
+// Skip empty slots, and filter nonempty entries before emitting them in order.
+// Only the two slot addresses and the payload bytes change between calls.
+export fn collect(owner: Owner*, filter: bool, tag: usize, sink: Sink*, put: function(bool,Sink*,u8)): bool {
+    for (var i = 0 .. owner.list.length) {
+        var item = owner.list.slots[i];
+        if item != null && item.payload != null && (!filter || item.tag == tag) {
+            if !put(sink,*item.payload) { return false; }
+        }
+    }
+    sink.bytes[2] = convert(u8,sink.count);
+    return sink.count <= 2;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 5 { return 1; }
+    var table = alloc(Record*,16);
+    if table == null { return 1; }
+    defer free(table);
+    fill(table,0,16*sizeof(Record*));
+    var left = init(Record){tag:3,payload:input.data+3};
+    var right = init(Record){tag:3,payload:input.data+4};
+    var list = init(List){slots:table,length:16};
+    var owner = init(Owner){version:0,list:&list};
+    table[convert(usize,input.data[1]&15)] = &left;
+    table[convert(usize,input.data[2]&15)] = &right;
+    var output: Sink = default;
+    var put: function(bool,Sink*,u8) = input.data[0] == 255 ? reject : emit;
+    var visit: function(bool,Owner*,bool,usize,Sink*,function(bool,Sink*,u8)) = input.data[0] == 254 ? disabled : collect;
+    if !visit(&owner,true,3,&output,put) { return 1; }
+    return driver_write_file(argv[7],&output.bytes[0],8) ? 0 : 1;
+}

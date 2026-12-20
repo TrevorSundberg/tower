@@ -53,6 +53,7 @@ struct Transform {
     plans: usize;
     scan_load: void*;
     scans: NativeValueIndex;
+    scan_roots: NativeValueIndex;
     independent: NativeValueIndex;
     prefixes: NativeValueIndex;
     prefix: void*;
@@ -93,7 +94,7 @@ fn word(t: Transform*, value: void*): void* {
     return LLVMBuildIntCast2(t.builder,stable,t.word,0,"");
 }
 fn hook(t: Transform*, name: u8*, count: u32): void* {
-    var args: void*[8];
+    var args: void*[9];
     for (var j: u32 = 0; j < count; j++) { args[j] = t.word; }
     assert(LLVMGetNamedFunction(t.module,name) == null);
     return LLVMAddFunction(t.module,name,LLVMFunctionType(t.word,&args[0],count,0));
@@ -448,7 +449,7 @@ fn only_users(i: void*, a: void*, b: void*): bool {
 }
 // A use after the loop or on its empty path could depend on the physical
 // last slot. Remove the nonempty edge and reject any uses still reachable.
-fn private_element(load: void*, test: void*, branch: void*): bool {
+fn private_element(load: void*, test: void*, branch: void*, empty_exit: void*): bool {
     var visited: NativeValueIndex = default;
     defer native_index_dispose(&visited);
     var queue: vector(void*) = default;
@@ -460,8 +461,13 @@ fn private_element(load: void*, test: void*, branch: void*): bool {
         if native_index_get(&visited,block) != null { continue; }
         assert(native_index_add(&visited,block,block));
         var term = LLVMGetBasicBlockTerminator(block);
+        if term == branch {
+            // The empty path has been proved to reach this block with
+            // no escaping value or effect. The occupied arm is cut here.
+            assert(vector_push(&queue,empty_exit));
+            continue;
+        }
         for (var j: u32 = 0; j < LLVMGetNumSuccessors(term); j++) {
-            if term == branch && j == 1 { continue; }
             assert(vector_push(&queue,LLVMGetSuccessor(term,j)));
         }
     }
@@ -499,6 +505,110 @@ fn independent_body(branch: void*, latch: void*): bool {
         }
     }
     return true;
+}
+// Follow only the empty arm. A short-circuit expression may carry the
+// false comparison through several phis before branching to the latch.
+// Each intermediate must be private to that branch. Any other operation,
+// value escaping the path, or cycle leaves the normal address guard.
+fn empty_scan_path(branch: void*, empty: u32, latch: void*): bool {
+    var from = LLVMGetInstructionParent(branch);
+    var block = LLVMGetSuccessor(branch,empty);
+    var known = LLVMGetCondition(branch);
+    var truth = empty == 0;
+    for (var depth: usize = 0; depth < 8; depth++) {
+        if block == latch { return true; }
+        var phi = LLVMGetFirstInstruction(block);
+        if !instruction(phi,44) || width(phi) == 0 || width(phi) > 64 { return false; }
+        var value: void* = null;
+        for (var j: u32 = 0; j < LLVMCountIncoming(phi); j++) {
+            if LLVMGetIncomingBlock(phi,j) == from {
+                if value != null { return false; }
+                value = LLVMGetIncomingValue(phi,j);
+            }
+        }
+        if value == null { return false; }
+        if value != known {
+            if LLVMIsAConstantInt(value) == null { return false; }
+            truth = LLVMConstIntGetZExtValue(value) != 0;
+        }
+        var cond = phi;
+        var term = LLVMGetNextInstruction(phi);
+        if instruction(term,42) {
+            var predicate = LLVMGetICmpPredicate(term);
+            if (predicate != 32 && predicate != 33) || LLVMGetOperand(term,0) != phi ||
+                !number_is(LLVMGetOperand(term,1),0) || !only_users(phi,term,null) { return false; }
+            if predicate == 32 { truth = !truth; }
+            cond = term;
+            term = LLVMGetNextInstruction(cond);
+        }
+        if !instruction(term,2) || LLVMGetNumSuccessors(term) != 2 ||
+            LLVMGetCondition(term) != cond || !only_users(cond,term,null) { return false; }
+        known = cond;
+        from = block;
+        block = LLVMGetSuccessor(term,truth ? 0 : 1);
+    }
+    return false;
+}
+// A loop can carry a table pointer loaded from a fixed address alongside
+// the induction variable. Both incoming pointers must come from that same
+// address. Watch it as well as the two fields used by each iteration.
+fn filtered_scan(t: Transform*, owner: void*): void {
+    if LLVMGetTypeKind(LLVMTypeOf(owner)) != 12 || LLVMCountIncoming(owner) != 2 { return; }
+    var header = LLVMGetInstructionParent(owner);
+    if LLVMGetFirstInstruction(header) != owner { return; }
+    var index = LLVMGetNextInstruction(owner);
+    if !instruction(index,44) || LLVMCountIncoming(index) != 2 || width(index) != 64 { return; }
+    var back: u32 = number_is(LLVMGetIncomingValue(index,0),0) ? 1 : 0;
+    if !number_is(LLVMGetIncomingValue(index,1-back),0) { return; }
+    var latch = LLVMGetIncomingBlock(index,back);
+    var inc = LLVMGetFirstInstruction(latch);
+    if !instruction(inc,8) || LLVMGetIncomingValue(index,back) != inc ||
+        LLVMGetOperand(inc,0) != index || !number_is(LLVMGetOperand(inc,1),1) { return; }
+    var renewed = LLVMGetNextInstruction(inc);
+    var side: u32 = LLVMGetIncomingBlock(owner,0) == latch ? 0 : 1;
+    if LLVMGetIncomingBlock(owner,side) != latch || LLVMGetIncomingValue(owner,side) != renewed ||
+        !instruction(renewed,27) { return; }
+    var initial = LLVMGetIncomingValue(owner,1-side);
+    var root = LLVMGetOperand(renewed,0);
+    if !instruction(initial,27) || LLVMGetOperand(initial,0) != root { return; }
+    var bound = LLVMGetNextInstruction(renewed);
+    if !instruction(bound,29) || LLVMGetNumOperands(bound) != 2 || LLVMGetOperand(bound,0) != renewed ||
+        LLVMIsAConstantInt(LLVMGetOperand(bound,1)) == null || width(LLVMGetOperand(bound,1)) != 64 ||
+        LLVMConstIntGetZExtValue(LLVMGetOperand(bound,1)) > 8192 { return; }
+    var ty = LLVMGetGEPSourceElementType(bound);
+    if LLVMGetTypeKind(ty) != 8 || LLVMGetIntTypeWidth(ty) != 8 { return; }
+    var size = LLVMGetNextInstruction(bound);
+    if !instruction(size,27) || LLVMGetOperand(size,0) != bound || width(size) != 64 ||
+        !only_users(renewed,owner,bound) || !only_users(bound,size,null) { return; }
+    var more = LLVMGetNextInstruction(size);
+    if !instruction(more,42) || LLVMGetICmpPredicate(more) != 36 || LLVMGetOperand(more,0) != inc ||
+        LLVMGetOperand(more,1) != size || !only_users(inc,index,more) || !only_users(size,more,null) { return; }
+    var edge = LLVMGetNextInstruction(more);
+    if !instruction(edge,2) || LLVMGetNumSuccessors(edge) != 2 || LLVMGetCondition(edge) != more ||
+        LLVMGetSuccessor(edge,0) != header || !only_users(more,edge,null) ||
+        instruction(LLVMGetFirstInstruction(LLVMGetSuccessor(edge,1)),44) { return; }
+    var base = LLVMGetNextInstruction(index);
+    if !instruction(base,27) || LLVMGetOperand(base,0) != owner || !only_users(owner,base,null) { return; }
+    var off = LLVMGetNextInstruction(base);
+    if !instruction(off,20) || LLVMGetOperand(off,0) != index || !number_is(LLVMGetOperand(off,1),3) ||
+        !only_users(index,off,inc) { return; }
+    var gep = LLVMGetNextInstruction(off);
+    if !instruction(gep,29) || LLVMGetNumOperands(gep) != 2 || LLVMGetOperand(gep,0) != base ||
+        LLVMGetOperand(gep,1) != off || !only_users(base,gep,null) || !only_users(off,gep,null) { return; }
+    var load = LLVMGetNextInstruction(gep);
+    if !instruction(load,27) || indexed_access(gep) != load { return; }
+    var test = LLVMGetNextInstruction(load);
+    if !instruction(test,42) || LLVMGetOperand(test,0) != load || LLVMIsNull(LLVMGetOperand(test,1)) == 0 { return; }
+    var predicate = LLVMGetICmpPredicate(test);
+    if predicate != 32 && predicate != 33 { return; }
+    var branch = LLVMGetNextInstruction(test);
+    if !instruction(branch,2) || LLVMGetNumSuccessors(branch) != 2 || LLVMGetCondition(branch) != test { return; }
+    var empty: u32 = predicate == 32 ? 0 : 1;
+    var first = LLVMGetFirstInstruction(LLVMGetSuccessor(branch,empty));
+    if !only_users(test,branch,null) && !(instruction(first,44) && only_users(test,branch,first)) { return; }
+    if !empty_scan_path(branch,empty,latch) || !private_element(load,test,branch,latch) { return; }
+    assert(native_index_add(&t.scans,load,bound));
+    assert(native_index_add(&t.scan_roots,load,root));
 }
 // An ordinary counted scan with a single induction phi. A zero element
 // takes the empty edge directly to the latch. The index is private to the
@@ -541,7 +651,7 @@ fn scan_header(t: Transform*, phi: void*): void {
     if LLVMIsAArgument(a) == null || !instruction(b,29) || LLVMGetNumOperands(b) != 2 || LLVMGetOperand(b,0) != a
         || LLVMIsAConstantInt(LLVMGetOperand(b,1)) == null { return; }
     if LLVMGetInstructionParent(b) == latch || LLVMGetInstructionParent(b) == header { return; }
-    if !private_element(load,test,branch) { return; }
+    if !private_element(load,test,branch,latch) { return; }
     assert(native_index_add(&t.scans,load,b));
     if independent_body(branch,latch) { assert(native_index_add(&t.independent,load,b)); }
 }
@@ -681,9 +791,14 @@ fn step(t: Transform*, i: void*): void* {
             if bound != null {
                 var start = LLVMGetOperand(x,0);
                 var marker = native_index_get(&t.independent,i) != null ? number(t,1 << 62) : t.zero;
-                var args: void*[8] = {word(t,start),index,word(t,x),word(t,i),t.function_name,LLVMBuildOr(t.builder,t.location,marker,""),
-                    word(t,LLVMGetOperand(start,0)),word(t,bound)};
-                return invoke(t,t.scan_load,&args[0],8);
+                var owner = word(t,LLVMGetOperand(start,0));
+                var root = native_index_get(&t.scan_roots,i);
+                // The backedge computes the bound address after the body.
+                // Recreate only its constant byte offset, without reading it.
+                var limit = root == null ? word(t,bound) : LLVMBuildAdd(t.builder,owner,word(t,LLVMGetOperand(bound,1)),"");
+                var args: void*[9] = {word(t,start),index,word(t,x),word(t,i),t.function_name,LLVMBuildOr(t.builder,t.location,marker,""),
+                    owner,limit,root == null ? owner : word(t,root)};
+                return invoke(t,t.scan_load,&args[0],9);
             }
             if index != t.zero {
                 var location = native_index_get(&t.null_reads,i) == null ? t.location : number(t,t.ordinal | (1 << 61));
@@ -788,6 +903,9 @@ fn instrument(t: Transform*, f: void*): void {
     }
     foreach (var i in &t.instructions) { if instruction(i,29) { mark_array(t,i); } }
     foreach (var i in &t.instructions) { if instruction(i,42) { equal_prefix(t,i); } if instruction(i,44) { scan_header(t,i); probe_header(t,i); search_header(t,i); } }
+    if getenv("SLICE_FILTERED_SCANS") != null {
+        foreach (var i in &t.instructions) { if instruction(i,44) { filtered_scan(t,i); } }
+    }
     var entry = LLVMGetFirstInstruction(LLVMGetEntryBasicBlock(f));
     LLVMPositionBuilderBefore(t.builder,entry);
     var length: usize = 0;
@@ -847,6 +965,7 @@ fn instrument(t: Transform*, f: void*): void {
     native_index_dispose(&t.searches);
     native_index_dispose(&t.search_outputs);
     native_index_dispose(&t.scans);
+    native_index_dispose(&t.scan_roots);
     native_index_dispose(&t.null_reads);
     foreach (var &plan in &t.continuations) { vector_dispose(&plan.live); }
     t.continuations.length = 0;
@@ -891,7 +1010,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         LLVMSetInitializer(t.live_values,LLVMConstNull(live));
         LLVMSetLinkage(t.live_values,8);
     }
-    t.scan_load = hook(&t,"slice_scan_load",8);
+    t.scan_load = hook(&t,"slice_scan_load",9);
     t.writer = hook(&t,"slice_writer",7);
     t.zeroed = hook(&t,"slice_zeroed",3);
     t.store = hook(&t,"slice_store",3);

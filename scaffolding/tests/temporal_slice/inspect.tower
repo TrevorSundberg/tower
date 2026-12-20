@@ -481,8 +481,10 @@ fn kind(f: Frozen*, row: FrozenRow*): u8* {
         if site.detail == BranchLanding { return "Displaced writer at a later read"; }
         if site.detail == BranchRejoin { return "Read-only branch convergence"; }
         if site.detail == BranchContact { return "Moving read meets a writer"; }
+        if site.detail == BranchHit && hit_earlier(site.table) { return "Return at earlier read"; }
         if site.detail == BranchHit { return hit_continues(site.table) ? "Rejoin next loop visit" : "Follow displaced writer"; }
         if site.detail == BranchFound { return "Lookup returns the same item"; }
+        if site.detail == BranchReach { return "Indexed lookup returns the same item"; }
         if site.detail == 143 { return "Indexed read from retained table"; }
         if site.detail == 142 { return "Upper bound in retained table"; }
         if site.detail == 141 { return "Array read from recorded stores"; }
@@ -594,15 +596,30 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
         else {
             writer_link(doc,bits(Proof*,f.sites.data[f.rows[convert(usize,now)-1].meta].table));
             html(doc," reaches byte "); html_number(doc,branch_offset(site.table));
-            if hit_continues(site.table) {
+            if hit_earlier(site.table) {
+                html(doc," · Same item found before the recorded final read");
+            } else if hit_continues(site.table) {
                 html(doc," · Same live values before the next read");
             } else {
                 var prior = opcode_unpack_operand(convert(usize,frozen_use(f,row.first+hit_alternatives(site.table)).operand)).producer;
                 html(doc," · Found "); writer_link(doc,bits(Proof*,f.sites.data[f.rows[prior-1].meta].table));
             }
-            html(doc," at byte "); html_number(doc,(branch_vacancy(site.table)-1)*8);
+            if !hit_earlier(site.table) { html(doc," at byte "); html_number(doc,(branch_vacancy(site.table)-1)*8); }
             html(doc," · Byte dependencies checked "); html_number(doc,branch_read_count(f,row));
         }
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == BranchReach {
+        var writer = scan_argument(f,row.first);
+        var read = scan_argument(f,row.first+1);
+        html(doc,"Read <a href=#h"); html_number(doc,read); html(doc,">#");
+        html_number(doc,read); html(doc,"</a> at byte "); html_number(doc,convert(usize,frozen_operand(f,r,row.first+1)));
+        if now != 0 {
+            html(doc," passes ");
+            writer_link(doc,bits(Proof*,f.sites.data[f.rows[convert(usize,now)-1].meta].table));
+        }
+        html(doc," · Found "); writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
+        html(doc," at byte "); html_number(doc,convert(usize,frozen_operand(f,r,row.first)));
+        html(doc," · Return value converged");
     }
     else if row.kind == TemporalOpcode.Guard && site.detail == BranchFound {
         html(doc,now == 0 ? "Original position restored" : "Same item after displacement");
@@ -768,6 +785,24 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
     }
     else if row.kind == TemporalOpcode.Select && now == row.value { html(doc,"Same word"); }
     else if now == row.value { html(doc,"Converged"); }
+    else if stopped == 0 && row.kind == TemporalOpcode.Guard && site.detail == 131 {
+        var read = bits(Proof*,site.table);
+        var writer = read.matched;
+        if scan_word(f,r,writer.row) == now {
+            html(doc,"Still follows "); writer_link(doc,writer);
+        } else if read.contacts && recorded_writer(read,now) != null &&
+            checked_contact(f,r,read,recorded_writer(read,now)) {
+            html(doc,"Replacement at byte "); html_number(doc,convert(usize,now));
+            html(doc," · "); writer_link(doc,recorded_writer(read,now));
+            html(doc," · Checked null return");
+        } else if proves_zero(read,now) {
+            html(doc,"Empty at byte "); html_number(doc,convert(usize,now));
+            html(doc," · Original fill "); html_number(doc,read.region.serial);
+            html(doc," · Returned null before the next read");
+        } else {
+            html(doc,"Read position changed · Checked return");
+        }
+    }
     else if stopped == 0 && row.kind == TemporalOpcode.Guard && site.detail == 129 {
         var read = bits(Proof*,site.table);
         var writer = recorded_writer(read,now);
@@ -859,7 +894,7 @@ fn failed_contact(f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, conflict
     if frozen_site(f,&f.rows[read-1]).detail == 130 { read = conflict.peer; writer = stopped; }
     var load = frozen_site(f,&f.rows[read-1]);
     var store = frozen_site(f,&f.rows[writer-1]);
-    if load.detail != 129 || store.detail != 130 { return 0; }
+    if (load.detail != 129 && load.detail != 131) || store.detail != 130 { return 0; }
     var prior = bits(Proof*,store.table);
     var current = bits(Proof*,load.table);
     if prior.region != current.region || prior.base != current.base { return 0; }
@@ -1054,6 +1089,10 @@ fn guard_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize,
         else if stop == RouteStop.Value { html(doc,"The writer may store zero."); }
         else { html(doc,"Every slot was occupied."); }
         html(doc,"</aside>");
+    } else if site.detail == BranchReach {
+        html(doc,"<aside>The indexed read at byte "); html_number(doc,convert(usize,frozen_operand(f,r,row.first+1)));
+        html(doc," no longer follows its writer at byte "); html_number(doc,convert(usize,frozen_operand(f,r,row.first)));
+        html(doc,". No active path proves the original lookup result.</aside>");
     } else if site.detail == BranchFound {
         html(doc,"<aside>The original writer left byte "); html_number(doc,site.table);
         html(doc,". No active path proves the original lookup result.</aside>");
@@ -1186,8 +1225,23 @@ fn source_lines(f: Frozen*, r: TemporalOpcodeRepair*, files: ModuleSet*, lines: 
     assert(vector_push(lines,init(SourceLine){rows:0,..default})); // No input edges
     assert(vector_push(lines,init(SourceLine){rows:0,..default})); // Several lines
     var start: usize = 0;
-    for (var i: usize = 0; i < files.files.length; i++) {
-        var file = &files.files.data[i];
+    // A single guest file also starts with one InputByte per byte.
+    // Derive its extent only for display. Synthetic histories can
+    // interleave observations, so leave those without a line table.
+    var single: ModuleInput = default;
+    var count = files.files.length;
+    if count == 0 {
+        for (var i: usize = 0; i < f.length; i++) {
+            var row = &f.rows[i];
+            if row.kind != TemporalOpcode.InputByte { continue; }
+            if single.length != i || convert(usize,row.meta) != i { return; }
+            single.length++;
+        }
+        if single.length == 0 { return; }
+        count = 1;
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var file = files.files.length == 0 ? &single : &files.files.data[i];
         assert(file.offset == start && file.length <= f.length-start);
         var number: usize = 1;
         for (var at: usize = 0; at < file.length; at++) {
@@ -1223,10 +1277,10 @@ fn source_lines(f: Frozen*, r: TemporalOpcodeRepair*, files: ModuleSet*, lines: 
     }
 }
 fn line_view(doc: ByteBuffer*, files: ModuleSet*, f: Frozen*, r: TemporalOpcodeRepair*): void {
-    if files.files.length == 0 { return; }
     var lines: vector(SourceLine) = default;
     defer vector_dispose(&lines);
     source_lines(f,r,files,&lines);
+    if lines.length <= 2 { return; }
     html(doc,"<details><summary>Dependencies by input line</summary><p>Each operation counts once, under the line that supplied its input bytes. Shared rows have edges from several lines, including potential inputs of selects. Line numbers refer to the image before this edit. Counts exclude constants and input bytes. Dispatched rows include output writes.</p>");
     html(doc,"<article><table><thead><tr><th>Input<th>Recorded<th>Dispatched<th>Writes</tr></thead><tbody>");
     for (var i: usize = 0; i < lines.length; i++) {
@@ -1234,6 +1288,9 @@ fn line_view(doc: ByteBuffer*, files: ModuleSet*, f: Frozen*, r: TemporalOpcodeR
         if line.rows == 0 { continue; }
         html(doc,line.ran == 0 ? "<tr class=same><td>" : "<tr><td>");
         if i < 2 { html(doc,i == 0 ? "No input edges" : "Shared"); }
+        else if files.files.length == 0 {
+            html(doc,"Input · line "); html_number(doc,line.line);
+        }
         else {
             var file = &files.files.data[line.file];
             html_name(doc,&file.path.data[file.relative]);

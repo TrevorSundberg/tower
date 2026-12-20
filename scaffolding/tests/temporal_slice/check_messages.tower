@@ -1,15 +1,14 @@
+import native_oracle;
 import tower;
 import corpus;
 import ..library.bytes;
 import ..library.testing;
 import ..host.driver_files;
 import ..tools.tool_process_linux;
-import ..tools.tool_capture_linux;
 
 extern fn mkdtemp(path: u8*): u8*;
 extern fn rmdir(path: u8*): i32;
 extern fn unlink(path: u8*): i32;
-extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
 extern fn strstr(text: u8*, pattern: u8*): u8*;
 extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
 extern fn puts(text: u8*): i32;
@@ -22,31 +21,6 @@ fn metric(line: u8*, key: u8*): usize {
     var n = strtoul(p,&end,10);
     assert(end != p && (*end == 0 || *end == 32));
     return n;
-}
-
-fn sample(name: ByteBuffer*, id: usize, suffix: u8*): void {
-    digits(name,id,7);
-    append(name,suffix);
-    assert(bytes_push(name,0));
-}
-
-fn identical(a: u8*, b: u8*): bool {
-    var left: ByteBuffer = default;
-    var right: ByteBuffer = default;
-    defer bytes_dispose(&left);
-    defer bytes_dispose(&right);
-    return driver_read_file(a,&left) && driver_read_file(b,&right) &&
-        left.length != 0 && left.length == right.length && memcmp(left.data,right.data,left.length) == 0;
-}
-
-fn build_and_run(tc: u8*, input: u8*, program: u8*, message: ByteBuffer*): bool {
-    var build: u8*[9] = {tc,input,"--jobs","1","--emit","exe","-o",program,null};
-    if tool_process_status(tool_process(tc,&build[0])) != 0 { return false; }
-    var run: u8*[2] = {program,null};
-    var output: ByteBuffer = default;
-    defer bytes_dispose(&output);
-    return tool_capture(program,&run[0],message.length+1,&output) == 0 &&
-        output.length == message.length && memcmp(output.data,message.data,message.length) == 0;
 }
 
 fn check_revision(tc: u8*, id: usize, ordinary: u8*, replay: u8*): bool {

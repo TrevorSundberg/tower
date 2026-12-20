@@ -366,18 +366,51 @@ fn displaced_controls(): void {
     assert(setenv("BATCH_SLICE","1",1) == 0 && unsetenv("SLICE_COVERAGE") == 0);
 }
 
+// The first accepted edit puts the two payloads at slots 4 and 6.
+// Swapping their order must change the byte order. Moving both to
+// the same slot must lose the earlier record. Neither operation can
+// keep the two prior visits. A repeat after each refusal is a no-op.
+fn filtered_controls(): void {
+    assert(unsetenv("BATCH_SLICE") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
+    assert(setenv("SLICE_SCANS","1",1) == 0 && setenv("SLICE_REQUIRE_VISIT","1",1) == 0);
+    for (var i: usize = 0; i < 2; i++) {
+        var control: u8[5] = {9,13,3,63,150};
+        if i == 1 { control[1] = 5; control[2] = 5; }
+        assert(driver_write_file("control.bin",&control[0],5));
+        ordinary_contact("control.bin","control.cold",0);
+        var result: ByteBuffer = default;
+        defer bytes_dispose(&result);
+        assert(driver_read_file("control.cold",&result) && result.length == 8);
+        assert(result.data[0] == 150 && result.data[1] == (i == 0 ? 63 : 0) &&
+            result.data[2] == (i == 0 ? 2 : 1));
+        var trial: u8*[10] = {"./session","0000.bin","initial.out","0001.bin","0001.cold",
+            "control.bin","control.cold","0001.bin","0001.cold",null};
+        var log = i == 0 ? "reversed.log" : "overlap.log";
+        run(&trial[0],log,8,3);
+        var text: ByteBuffer = default;
+        defer bytes_dispose(&text);
+        assert(driver_read_file(log,&text) && bytes_push(&text,0));
+        assert(strstr(text.data,"proposals=3 accepted=2 cancelled=0 refused=1 noops=1 changed=1\n") != null);
+        var stop = strstr(text.data,"ready=0 same=0 ");
+        assert(stop != null && strstr(stop," detail=130 ") != null);
+        assert(strstr(stop,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") != null);
+    }
+    assert(setenv("BATCH_SLICE","1",1) == 0 && unsetenv("SLICE_COVERAGE") == 0);
+}
+
 // Run in the directory prepared by record_guest.sh. Every proposed image,
 // including a cancellation, is compared with its ordinary native result.
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 2 { return 2; }
     var suffix = strcmp(argv[1],"fixed-suffix") == 0;
+    var filtered = strcmp(argv[1],"filtered") == 0;
     var fixed = suffix || strcmp(argv[1],"fixed-probes") == 0;
     var displaced = strcmp(argv[1],"displaced") == 0;
     var routes = displaced || strcmp(argv[1],"routes") == 0;
     var moving = strcmp(argv[1],"contacts") == 0 || strcmp(argv[1],"occupied-contacts") == 0;
     var occupied = strcmp(argv[1],"occupied-branches") == 0 || strcmp(argv[1],"occupied-contacts") == 0;
     var branches = moving || occupied || strcmp(argv[1],"branches") == 0;
-    if !fixed && !routes && !branches && strcmp(argv[1],"signed") != 0 { return 2; }
+    if !filtered && !fixed && !routes && !branches && strcmp(argv[1],"signed") != 0 { return 2; }
     var args: u8*[4100] = default;
     args[0] = "./session";
     args[1] = "0000.bin";
@@ -401,10 +434,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     var reference: Revision[2715];
     assert(setenv("SLICE_AUDIT","1",1) == 0 && setenv("BATCH_SLICE","1",1) == 0);
     assert(unsetenv("SINGLE_STEP") == 0 && unsetenv("SLICE_GROUPS") == 0);
-    if fixed || routes || branches {
+    if fixed || routes || branches || filtered {
         assert(setenv("SLICE_INDEXED","1",1) == 0 && setenv("SLICE_PROBES","1",1) == 0);
         assert(setenv("SLICE_FIXED_PROBES","1",1) == 0 && setenv("SLICE_BATCH_WRITES","1",1) == 0);
         if suffix { refused_parent(&args[0]); }
+        if filtered { filtered_controls(); }
         if routes { assert(setenv("SLICE_ROUTES","1",1) == 0); }
         if displaced {
             assert(setenv("SLICE_BRANCHES","1",1) == 0 && setenv("SLICE_NULL_EXITS","1",1) == 0);
@@ -421,7 +455,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         assert(unsetenv("SINGLE_STEP") == 0 && setenv("SLICE_GROUPS","1",1) == 0);
         run(&args[0],"replay.log",displaced ? 32 : 8,0);
         assert(compare_proposals("replay.log",&reference[0],false) < single);
-        puts("Probe single-step and generated repairs matched all 2715 proposals");
+        if filtered { puts("Filtered scan single-step and generated repairs matched all 2715 proposals"); }
+        else { puts("Probe single-step and generated repairs matched all 2715 proposals"); }
         return 0;
     }
     assert(setenv("SLICE_SCALAR","1",1) == 0);
