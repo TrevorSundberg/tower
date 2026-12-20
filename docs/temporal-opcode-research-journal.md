@@ -250745,3 +250745,94 @@ termination or every program admitted by `--profile stronghold`.
 ## 2026-12-20 19:30 UTC · Qualification worker tuning
 
 The isolated browser release suite passed all 227 cases with eight workers in 7.8 minutes on the 30-CPU, 64-GiB executor. The release configuration now selects eight workers only when `TOWER_BUILD_JOBS` is at least 8, at least 16 CPUs are available, and the memory limit is at least 48 GiB. Smaller executors retain the prior six-worker or four-worker limits. This changes scheduling only and leaves the test inventory and assertions unchanged.
+
+## 2026-12-20 · Fixed starts in reordered compiler scans
+
+Pushed `37d2266b6` on tree `9748ffa0c40a79beba1426cad366eff25353d389`.
+The enabled hooks qualified that tree and verified the push against
+`d04925101`. The recipe took 885.281 s, with 896 s through remote
+acknowledgement. The warm run passed 227 browser tests and 555 Node
+tests. There were one and two configured skips respectively. Local
+checkpoints are under `build/logs/temporal-publish`. Jenkins 848 passed
+after 2 ms of queue wait and 1,086.424 s on the executor. The live
+Playground receipt still pointed at `d9eec2ad2` at 19:26 UTC.
+
+### First insertion and alternative writers
+
+A fixed start fixes the first slot to probe. Which slot is actually
+vacant depends on preceding writes. The first insertion into a table
+used to lose this distinction if no earlier moving writer existed when
+the scan was recorded. With `SLICE_FIRST_FIXED=1`, preserve its exit
+as a route when the source visit participates in scan ordering. For a
+scan with only start and source operands keep all proven destinations
+inside the table. The repair checks the new order and actual earlier
+memory versions. An intervening observer still rules out deferral.
+The new `--check-memory` fixture compares 1,024 proposals to source
+order, cancels 128 and refuses a duplicate destination. Its second
+recording checks the observer barrier.
+
+The old limit of 62 incoming writers and 62 extra prefixes applied to
+the whole lookup even when several guards could encode its alternatives.
+Use a temporary vector per visit and retain the position limit per guard.
+The 100-writer test puts 96 alternatives ahead of a necessary writer.
+The first version with only the incoming limit removed still refused it.
+The complete change checks collision, repeat and undo as well as the
+matching and missing paths. An individual comparison path still has a
+16-word bound.
+
+The mixed trace now has 1,072,422 edges after sealing. To avoid a jump
+from six to nine bytes per edge, assign 21 bits to the next link and
+five to the consumer offset. Halve the consumer group to 32 for this
+range only. Check all nine lanes, both ends of the dense producer
+range, links rewritten in reverse order, gaps across 31 and 32 and
+the full ID escape. Include the consumer table when selecting a layout.
+
+### Differential results and costs
+
+Repeat the previous [workload commands](../scaffolding/tests/temporal_slice/README.md#comparing-all-supported-candidates)
+with `SLICE_FIRST_FIXED=1`. See `build/lookup-repair/hit/firstBound1`.
+The compiler guest was unchanged. Ran the three workloads serially
+with `taskset -c 21 /usr/bin/time -v` and no other tests.
+
+| Workload | Supported | Operations | Blocks | Writes | Recorder bytes | Frozen bytes | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Message | 2048/2048 | 262701 | 194592 | 2299 | 54533052 | 14794445 | 254724 |
+| Mixed | 333/424 | 118614 | 73248 | 1501 | 63076683 | 17235634 | 288416 |
+| Imported producer | 373/373 | 82935 | 47688 | 1021 | 34228835 | 9043447 | 242796 |
+
+Message and mixed candidates and dispatch counts matched the preceding
+run, whose supported artifacts were checked against fresh Foundation,
+native Linux x64 executables and stdout. The import run now reaches all
+281 direct edits, 26 cancelled candidates, 26 parent checks and 40 undos.
+`check_workloads aliases` with nine workers independently verified all
+373 proposals against fresh Foundation, native executables and stdout
+in 88.79 s. All parent checks dispatched zero operations. From 0000 to 0178 alone,
+the inspector recorded 409 operations in 250 blocks and six output bytes.
+Seven binary workloads agreed between generated and single-step repair
+for all 19,005 proposals.
+
+Initial recording took 28.47, 31.17 and 27.92 s respectively. Process
+wall times were 31.27, 31.62 and 28.22 s. User plus system CPU times
+were 31.22, 31.61 and 28.20 s. Within the retained session the message
+median was 0.303 ms and p95 was 0.668 ms. These exclude fresh builds
+and writing evidence. History shrank 72–74% relative to each recording,
+while retaining more than the previous version on all three workloads.
+The 91 mixed refusals include every rename and combined edit. Native
+backend and linker comparisons still run fresh.
+
+### Integration with the relocating heap copy change
+
+The cold hook on `4ff0a9f28c` ran out of time after 160 browser passes.
+All core lanes passed, with the final one at 547 s. Playwright started
+at 208 s. See `build/logs/temporal-publish/hook-4ff0a9f28c-193004.checkpoints`.
+The two opcode differential suites took 227.66 and 172.05 s in the
+separate rerun. Language checks took 242.65 s and platform verification
+took 127.90 s. Inspect slow checkpoints for repeated setup and simplify
+fixtures where one shared run can retain distinct failure checks. These
+runs preserved every test and did not qualify the tree.
+
+Integrated `720694418`, including its heap proof and browser worker
+selection. Rebuilt through the instrumented compiler and verified
+the optimized units, backend, linked compiler and traced bitcode against
+the prior inputs. All matched byte for byte. See
+`build/lookup-repair/hit/pre720/inputs.sha256` for checksums.

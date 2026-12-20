@@ -5,6 +5,23 @@ remaining gaps. Dates refer to local runs on this machine. The
 [research journal](temporal-opcode-research-journal.md) records the
 measurements.
 
+### December 20 · Import edits with a fixed first probe
+
+The [retained compiler](../scaffolding/tests/temporal_slice/README.md#reusing-a-lookup-that-returns-an-item)
+now repairs all 281 direct changes in the two-file alias suite through
+Foundation. All 26 cancelled candidates and 40 undos also produced the
+clean output. All 26 parent checks executed zero guest operations.
+For input 0178 the compiler ran 409 operations in 250 blocks and changed
+six bytes. The first insertion has a fixed starting slot but can meet a
+different writer when the order changes. Keeping that dependency lets
+the lookup follow the new order.
+
+Across the three compiler suites, 2,754 of 2,845 proposals matched
+clean builds. The 91 refusals remain in the mixed suite, including all
+renames and combined edits. Frozen history for the import suite grew from
+8,414,456 to 9,043,447 bytes with the extra alternatives. Native code
+generation and linking still run separately for verification.
+
 ### December 20 · All 2,048 fixed-width compiler messages
 
 The [retained compiler](../scaffolding/tests/temporal_slice/README.md#comparing-all-supported-candidates)

@@ -1413,16 +1413,22 @@ after rejection.
 
 ### Compact compiler history
 
-For traces with at most 466,033 rows and fewer than 1,048,576 edges, the
+For traces with at most 466,033 rows and fewer than 2,097,152 edges, the
 recorder can pack a dependency into six bytes plus a shared table.
-Each group of 64 edges gets a 32-bit consumer base. A 22-bit operand
+Each group of edges gets a 32-bit consumer base. A 22-bit operand
 includes the producer and lane. Below 262,144 rows the low four bits
 give the lane. At or above that threshold the operand is
 `9 * (producer - 1) + lane`, with lanes 0–7 for the bytes and lane 8
-for the entire word. The next link takes 19 bits below
-524,288 edges and 20 bits from that limit onward, leaving seven or six bits
-for the consumer's distance from the base. Groups with a larger span
-store their full consumer IDs separately. The recorder counts these
+for the entire word. Larger edge counts trade offset bits for link bits.
+
+| Edges | Edges per group | Consumer offset bits | Next link bits |
+| --- | ---: | ---: | ---: |
+| 64–524,287 | 64 | 7 | 19 |
+| 524,288–1,048,575 | 64 | 6 | 20 |
+| 1,048,576–2,097,151 | 32 | 5 | 21 |
+
+Groups with a larger span store their full consumer IDs separately.
+The recorder counts these
 IDs, bases, padding and the spare record before selecting the smaller
 layout. The inspector includes the same costs in retained bytes.
 
@@ -1673,11 +1679,21 @@ With `SLICE_RETURN_PREFIXES=1`, a matching writer can also arrive at
 an intermediate position in a chain of up to 16 occupied words. The
 recorder runs the guest comparison plan at each eligible position
 and checks the earlier writers, the compared bytes and the exact
-returned value. It keeps up to 62 extra alternatives per observed
-load. Alternatives with the same obligations share a guard. If no
+returned value. Alternatives with the same obligations share a guard.
+Each guard has room for up to 62 position operands, less space for
+the other writers and comparison inputs. A visit can use several guards.
+The recorder releases the temporary alternatives after each visit. If no
 proof covers the proposed destination, the session refuses the edit.
 Use this together with `SLICE_EARLY_HOLES=1 SLICE_VISIT_PAIRS=1` in
 the compiler workloads below to exercise all three changes.
+
+With `SLICE_FIRST_FIXED=1`, a scan can retain the first insertion's
+probe even when its starting slot has no input dependency. A change to
+the source order can put another writer there first. The scan computes
+the exit in the proposed order, using the recorded capacity, memory
+versions and occupied prefix. An intervening observer still prevents
+reordering. Run `session --check-memory` to exercise this case, wraparound,
+duplicate destinations and a lookup with 100 earlier writers.
 
 For a single file, **Dependencies by input line** uses the consecutive
 input-byte records. For several files it also uses the module offsets.
@@ -1700,6 +1716,7 @@ Use the same environment as the mixed example including
 clang -fuse-ld=lld "$p/check_workloads.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_workloads"
 export SLICE_BRANCHES=1 SLICE_CONTACTS=1 SLICE_ROUTES=1 SLICE_SEAL=1 SLICE_RETURNS=1
 export SLICE_EARLY_HOLES=1 SLICE_RETURN_PREFIXES=1 SLICE_VISIT_PAIRS=1
+export SLICE_FIRST_FIXED=1
 export SLICE_READERS=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1
 (
     set -eu
