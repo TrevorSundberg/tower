@@ -250746,6 +250746,32 @@ termination or every program admitted by `--profile stronghold`.
 
 The isolated browser release suite passed all 227 cases with eight workers in 7.8 minutes on the 30-CPU, 64-GiB executor. The release configuration now selects eight workers only when `TOWER_BUILD_JOBS` is at least 8, at least 16 CPUs are available, and the memory limit is at least 48 GiB. Smaller executors retain the prior six-worker or four-worker limits. This changes scheduling only and leaves the test inventory and assertions unchanged.
 
+### 2026-12-20 20:53 UTC · Jenkins browser concurrency
+
+The isolated timing above did not carry over to the shared release run.
+On linux-1-vast-63734501, #846–848 ran Playwright in 809, 840 and 852 s
+with six workers and passed. #849 and #850 ran the same 228 cases on
+`720694418` with eight workers in 14.3 and 14.0 minutes. Both timed out
+waiting for the first Base64 result. Both failure snapshots already
+showed the expected output. #851 on `b26bcec88` failed the same case.
+The heap changes are independent of this scheduling decision.
+
+Restore the release selector from #848. Keep the assertions, inventory,
+shuffle seed, backend requirements and deadlines. The test list from
+`bash playground/scripts/check-release-browser.sh --reporter=list --list`
+was identical before and after, 228 tests in 44 files. A Node 22.23.5
+replay with a 64 GiB memory limit and 19 available CPUs selected 2, 4 and
+6 workers for 2, 4 and 14 build jobs. The previous selector chose 2, 6 and 8.
+
+On President, repeated the three #849 desktop cases on the verified #848
+archive with `npm run test:deployment --prefix playground` running alongside.
+Both settings passed 24/24 with the full CPU set. Restricted to CPUs 12–19
+in both orders, six workers passed 48/48 and eight passed 47/48. The
+archived import timed out at the same assertion as #849. This supports
+reducing contention without attributing every failure to worker count.
+Retain the separate cached-load check at 20 ms. Verify the full recipe
+on the published revision before treating the incident as resolved.
+
 ## 2026-12-20 · Fixed starts in reordered compiler scans
 
 Pushed `37d2266b6` on tree `9748ffa0c40a79beba1426cad366eff25353d389`.

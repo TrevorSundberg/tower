@@ -63,7 +63,7 @@ function releaseWorkers() {
     if (Number(process.env.TOWER_BUILD_JOBS) < 8 || memoryLimit < 2 * memoryFloor) return 3;
     return memoryLimit >= 40 * 1024 ** 3 ? 5 : 4;
   }
-  return Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 16 && memoryLimit >= 48 * 1024 ** 3 ? 8 : 6;
+  return Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 12 ? 6 : 4;
 }
 
 export default defineConfig({
