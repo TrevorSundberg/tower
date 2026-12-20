@@ -249539,3 +249539,77 @@ bundle samples allocated between 200 and 7,160 bytes when the reference
 test required zero. Exclude their pairs. The 36 accepted pairs cover
 all seven levels with at least four per level. Keep the six original
 failures in the private results.
+## 2026-12-20 — Saved void dispatch through a nested conditional
+
+The new witness `scaffolding/examples/stronghold_void_saved_branch_nested.tower`
+adds a distinct continuation shape to saved void dispatch. Inside two nested
+loops, an `if` calls the live `function(void, i32)` slot on even iterations and
+calls `mark` directly on odd iterations. While `maybe` runs, the projected
+state keeps the saved slot, the conditional continuation and both loop headers
+live. The callback body can fall through or return explicitly. Reconstruction
+enters it without a scalar destination, retires its parameter, then resumes
+the same branch and inner-loop continuation.
+
+The focused native checker passed both target widths and mutation replay. An
+independent Lean audit initially exposed a missing PATH setup for `lean` while
+the export itself compiled. Rerunning with the pinned Lean binary on `PATH`
+completed in 50.95 seconds. The theorem reported no axioms, and the pinned
+replay passed with both one and four workers with byte-identical output. The
+native CTest and Lean audit are now registered as separate diagnostics. This
+is still a finite typed-evaluator result. It does not establish native ABI
+behavior, generated machine code, extraction faithfulness, arbitrary heap
+ownership, concurrency or termination.
+
+## 2026-12-20 — Saved-branch qualification timeout and warm retry
+
+The first exact-tree pre-commit qualification for the saved-branch witness
+staged tree `7576881a421b81e33af43329145246fd2ccda630` reached all 109 native
+CTest cases, including `tower-proof-void-saved-branch-nested-progress`, all 555
+Node tests with two configured skips, all 227 Playwright cases with one
+configured skip, bootstrap comparison, target packs, WASI, packaging,
+deployment verification and hosted ELF. It exceeded the 900-second local
+budget at the linker handoff stage and was terminated by the hook at 15:00.65.
+No test failed and no commit was created. The hook left no build processes
+running and the staged tree is unchanged. The warm retry reuses the verified
+inputs and retains the distinct proof and browser stages. This is a
+qualification timeout, not a proof failure.
+
+## 2026-12-20 — Saved-branch qualification reconciled after upstream advance
+
+The warm exact-tree qualification for the saved-branch witness completed every
+required stage on staged tree `8aebc4f21408827f3171a51d311911ab251be28f`.
+It passed all 110 native CTest cases, 555 Node tests with two configured skips,
+227 Playwright cases with one configured skip, bootstrap comparison, target
+packs, WASI, packaging, deployment verification, hosted ELF and linker
+handoffs. The hook then rejected finalization because `origin/main` advanced
+from `a11dcf039` to `7cb18c713` during the run. No commit was created from
+that run. The staged witness was preserved, the checkout was fast-forwarded to
+`7cb18c713`, and the witness was reapplied without conflicts. The full recipe
+must be rerun against the reconciled base before committing.
+
+## 2026-12-20 — Reconciled saved-branch qualification timeout
+
+After `origin/main` advanced to `7cb18c713`, the saved-branch witness was
+reapplied and staged as tree `a17a4afe23dfec042ba9a772b9f61c3e77580edc`.
+The mandatory exact-tree recipe passed all 110 native CTest cases, including
+the new branch witness, all 555 Node tests with two configured skips, 227
+Playwright cases with one configured skip, bootstrap comparison, target packs,
+WASI, packaging, deployment verification, hosted ELF and the release checks.
+It reached linker handoffs at 15:00.64 and was terminated by the 900-second
+local limit before the final handoff completed. No test failed and no build
+process remained. The staged tree and current base `7cb18c713` are unchanged.
+A warm retry is required with the retained verified inputs.
+
+## 2026-12-20 — Warm retry reconciled after a second upstream advance
+
+The retained-input retry on staged tree `e577be287d1084f381cffab041f1085004d36118`
+passed the complete recipe in 12:56.96. It passed all 110 native CTest cases,
+including `tower-proof-void-saved-branch-nested-progress`, all 555 Node tests
+with two configured skips, 227 Playwright cases with one configured skip,
+bootstrap comparison, target packs, WASI, packaging, deployment verification,
+hosted ELF and linker handoffs. The final hook check found the remote at
+`748855acd` while the run was based on `7cb18c713`, so it refused to create a
+commit. No test failed or process remained. The witness was preserved and
+reapplied on `748855acd`, whose only new upstream change skips empty Intgine
+groups during swept-point casting. The full recipe must run again on the new
+base.

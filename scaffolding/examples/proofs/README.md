@@ -1192,3 +1192,16 @@ mutation replay changes the saved target and requires the proof export to
 reject the altered dispatch. This remains a finite typed-evaluator check and
 does not establish ABI behavior, extraction faithfulness, heap ownership,
 concurrency or termination.
+
+[`stronghold_void_saved_branch_nested.tower`](../stronghold_void_saved_branch_nested.tower)
+keeps that saved callback live while a conditional chooses between the
+indirect call and a direct void call on alternating inner-loop iterations.
+The enclosing branch, both loop headers and the saved function slot remain in
+the continuation while the selected helper runs. The proof checks that the
+indirect branch reads the saved target, enters the matching body without a
+scalar result slot, retires its parameter, and resumes the same inner-loop
+continuation. The focused native checker and independent Lean replay both
+reject mutations of the saved target and dispatch record. This is a separate
+branch witness for saved void calls. It has the same finite typed-evaluator
+boundary and does not establish ABI behavior, generated code, extraction
+faithfulness, heap ownership, concurrency or termination.

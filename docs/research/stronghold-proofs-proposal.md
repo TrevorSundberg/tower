@@ -2571,3 +2571,24 @@ This is a separate witness for saved void calls, with the same finite typed
 evaluator boundary as the direct and nested-branch examples. Native ABI
 behavior, generated machine code, extraction faithfulness, arbitrary heap
 ownership, concurrency and termination remain outside the theorem.
+
+### Saved void dispatch through a nested conditional
+
+[`stronghold_void_saved_branch_nested.tower`](../../scaffolding/examples/stronghold_void_saved_branch_nested.tower)
+keeps a saved `function(void, i32)` callback live while an `if` selects the
+indirect call on alternating inner-loop iterations and the direct `mark` call
+on the others. The outer and inner loop headers, the conditional continuation
+and the saved slot all remain live while `maybe` runs. The reconstructed void
+activation selects the recorded callback body, allocates no scalar result
+destination, retires its parameter on fallthrough or explicit return, and
+restores the same branch and loop continuation.
+
+The focused checker passed both target widths with mutation replay. An
+independent CMake Lean audit compiled the exported theorem with no axioms and
+replayed it with one and four workers, producing byte-identical output. The
+native and Lean tests are registered separately from the unconditional saved
+dispatch witness so a regression in branch selection, indirect target
+reconstruction or loop continuation keeps its own diagnostic. This remains a
+finite typed-evaluator check. Native ABI behavior, generated machine code,
+extraction faithfulness, arbitrary heap ownership, concurrency and termination
+remain outside the theorem.
