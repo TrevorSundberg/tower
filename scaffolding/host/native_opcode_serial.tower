@@ -587,15 +587,15 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
 }
 
 // Most visits have at most two inputs and a recent control predecessor.
-// A select can change arms in place during preview publication. Give it
-// both input slots up front so accepting a revision cannot allocate.
-fn record_visit(s: Serial*, v: Visit*, b: Binding*, select: bool): u32 {
+// The first recording keeps operations with unconditional planning rules
+// in extended form. A select also needs both input slots for publication.
+fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
     var t = &s.draft;
     var n = t.visits.length;
     if n >= s.limit { fail(s,"Trace limit"); return 0; }
     var id = convert(u32,n+1);
     var distance = v.control == 0 ? 0 : id-v.control;
-    if select || v.inputs[2] != 0 || v.site > VisitSiteMask || distance >= 255 {
+    if extended || v.inputs[2] != 0 || v.site > VisitSiteMask || distance >= 255 {
         return append_saved(s,ExtendedVisit,v,b);
     }
     var header = v.site | (distance<<24);
@@ -851,7 +851,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     if cold && s.eligible && kind == NativeOpcode.Select {
         if alternate == 0 || !vector_push(&s.plan.other,alternate) { s.eligible = false; }
     }
-    record_visit(s,&v,b,kind == NativeOpcode.Select);
+    var special = kind == NativeOpcode.Select || (cold && (kind == NativeOpcode.Read ||
+        kind == NativeOpcode.Move || kind == NativeOpcode.Write || kind == NativeOpcode.Reallocate));
+    record_visit(s,&v,b,special);
     s.lane.pc = next;
     return v.value;
 }
@@ -1615,12 +1617,19 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
     var seen = false;
     var selection: usize = 0;
     for (var j: usize = 1; j <= t.visits.length; ++j) {
-        var v = read_visit(t,convert(u32,j));
         taint[j] = 0;
         while at < t.uses.length && t.uses.data[at].reader < j {
             if t.uses.data[at].writer != 0 { return false; }
             ++at;
         }
+        // Compact operations with no memory input have just two possible
+        // sources. A quiet operation also contributes no guard or output.
+        var saved = &t.visits.data[j-1];
+        if saved.header != ExtendedVisit && (at == t.uses.length || t.uses.data[at].reader > j) {
+            if saved.first >= j || saved.second >= j { return false; }
+            if (taint[saved.first] | taint[saved.second]) == 0 { continue; }
+        }
+        var v = read_visit(t,convert(u32,j));
         if v.site == 0 { continue; }
         var d = &s.steps[v.site];
         if d.tag == 0 {

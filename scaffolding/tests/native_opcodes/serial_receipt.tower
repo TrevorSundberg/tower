@@ -183,6 +183,40 @@ fn check_visit_storage(): void {
         s.problem != null && t.tails.length == 15 && chain.latest == 270,"Extended visit exceeded the trace limit");
 }
 
+// Only the second read can change. Its phi feeds both a store address
+// and a synchronization guard. The last store has no changing input.
+fn check_plan_edges(): void {
+    var steps: CompiledEntryStep[5] = default;
+    steps[1].tag = convert(u32,NativeOpcode.Read)+1;
+    steps[2].tag = convert(u32,NativeOpcode.Phi)+1;
+    steps[3] = {tag:convert(u32,NativeOpcode.Store)+1,width:8,..default};
+    var links: Binding[5] = default;
+    var s: Serial = {steps:&steps[0],sites:countof(steps),limit:7,..default};
+    s.lane = &s.coordinator;
+    defer dispose(&s.draft);
+    defer clear_plan(&s.plan);
+    s.draft.stats.reads = 2;
+    require(append(&s,default,null) == 1,"No literal");
+    for (var i:u32=2;i<=3;++i) {
+        require(append(&s,{site:1,inputs:{1,1,1},..default},&links[1]) == i,"No read");
+    }
+    require(append(&s,{site:2,inputs:{3,0,0},..default},&links[2]) == 4 &&
+        append(&s,{site:3,inputs:{1,4,0},..default},&links[3]) == 5 &&
+        append(&s,{site:4,inputs:{4,0,0},..default},&links[4]) == 6 &&
+        append(&s,{site:3,inputs:{1,1,0},..default},&links[3]) == 7,"No plan visits");
+    var items = &s.plan.items;
+    require(build_plan(&s,null) && items.length == 3 && items.data[0].id == 3 &&
+        items.data[1].arguments[0] == 1 && items.data[2].arguments[1] == 2 &&
+        s.plan.guards.length == 1 && s.plan.guards.data[0] == 2,"Missing plan dependency");
+    var last = &s.draft.visits.data[6];
+    for (var i:u32=0;i<2;++i) {
+        clear_plan(&s.plan);
+        last.first = i == 0 ? 7 : 1;
+        last.second = i == 1 ? 7 : 1;
+        require(!build_plan(&s,null),"Accepted a cyclic operand in an inactive store");
+    }
+}
+
 // The same address can come from two different visits. A narrow load
 // still needs its address producer and the current writer of each byte.
 fn check_recorded_load(): void {
@@ -476,7 +510,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var resize = strcmp(argv[1],"local_resize") == 0;
     if resize {
         check_recycled_storage(); check_sparse_bindings(); check_scalar_visits();
-        check_visit_storage(); check_recorded_load(); check_incoming_lines();
+        check_visit_storage(); check_plan_edges(); check_recorded_load(); check_incoming_lines();
     }
     var typed = strcmp(argv[1],"typed_blocks") == 0;
     var parallel = strcmp(argv[1],"worker_parallel") == 0;

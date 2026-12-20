@@ -243247,3 +243247,51 @@ Use the pinned build and
 See `focused.log` in the fixed callback directory. Main then advanced
 to `410d72238`. The new serial backend changes shared only the journal
 with this patch. I retained both entries before qualifying.
+
+## 2026-12-20 — Skip inactive compact operands while building the correction plan
+
+The serial host still records every operation. On the first recording
+the two reads, selects, moves, writes and reallocations must reach the
+planner even when none of their operands depends on the second read.
+Keep those visits in extended form. The compiled streams already supplied
+three operands in the checked cases. A private check on ten Linux x64
+fixtures found no additional extended visits.
+
+For a compact record with no incoming byte uses, check that both producers
+precede this visit. If neither can change, the planner can advance without
+decoding the entry or looking up its opcode. Keep the ordinary path for
+active inputs, synchronization guards with changing inputs, byte uses and
+extended records. A trial looking up the opcode on every inactive compact
+record was slower in all four pairs.
+
+The serial receipt test makes a phi feed a store address and a guard,
+then checks each operand of an inactive store for a cycle. Dropping
+either bound or either dependency failed the test. Ignoring the byte
+uses failed the preview test. Ten x64 and seven Wasm serial cases passed.
+The x64 resize and worker fixtures also passed with address, leak and
+thread checking. The 60 private cases under a 4 GiB address limit and
+12 detailed comparisons matched the established results against
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. Both direct and scheduled
+inputs still use opcode repairs. The direct report retained 859,033,720
+bytes for the initial history and matched all 390 frame measurements.
+
+Compare `410d72238` to the changed host using the same selective `-O1`
+guest. Use the preceding i7-12700KF protocol with nine 195-frame windows
+per process, opposite launch orders and load checks. Each time is the
+median for that column. The correction samples exclude history creation.
+
+| Mode | Pairs won | Elapsed s | Process CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Batch, baseline | | 6.190 | 6.190 | 894,668 | 5.284 |
+| Batch, compact scan | 4/4 | 6.065 | 6.060 | 894,758 | 5.281 |
+| Separate, baseline | | 6.275 | 6.275 | 891,502 | 12.656 |
+| Separate, compact scan | 4/4 | 6.065 | 6.055 | 891,458 | 12.437 |
+| Scheduled four, baseline | | 10.820 | 15.380 | 977,158 | 7.743 |
+| Scheduled four, compact scan | 5/8 | 10.640 | 15.170 | 977,298 | 7.576 |
+
+Include both scheduled rounds. In the first, median peak RSS rose by
+8,702 KiB. It fell by 368 KiB in the second. In eight independent
+one-window reports the retained histories overlapped in size and all
+operation counts matched. The scheduled measurements vary with worker
+order. The complete Tower runs still exceed the separate C# measurements
+of 1.69 s batch and 1.90 s separate including FSI.
