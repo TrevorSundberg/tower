@@ -243531,6 +243531,37 @@ The native test `tower-proof-void-progress` and the Lean audit
 Lean theorem under the pinned audit. Full CMake and Jenkins qualification
 remain required before committing.
 
+## 2026-12-20 — Resume nested loops after a void call
+
+### Decision and proof
+
+The direct void projection also has to preserve suspended control flow. The
+new editable example `scaffolding/examples/stronghold_void_nested.tower` puts
+a void call behind an `if` inside two nested loops. One branch calls a helper
+that can return explicitly before calling the printing helper. The other
+branch calls that helper directly. The outer and inner loop headers, their
+locals and the caller's continuation remain live while the helper executes.
+The generated `Flow` appends the implicit `.finish` only to each void body,
+so a fallthrough or `return;` retires the parameter scopes and resumes the
+correct loop continuation without creating a scalar destination.
+
+### Reproduction and controls
+
+The focused native checker generated a 434,961-byte proof for both target
+widths and rejected its altered proof terms. The pinned Lean checker compiled
+the result and reported `'program_slots' does not depend on any axioms`.
+The CMake native test `tower-proof-void-nested-progress` and Lean audit
+`tower-proof-lean-export-stronghold_void_nested` now run the same source and
+mutation path as the direct void test. The existing direct-void test remains
+separate so a regression in fallthrough or explicit return is diagnosed
+independently.
+
+This check covers nested branch and loop reconstruction in the finite typed
+evaluator. It does not prove native ABI behavior, generated machine code,
+arbitrary heap ownership, concurrency, termination, or source extraction
+faithfulness beyond the checked Foundation projection. Full local and Jenkins
+qualification remain required before this change is committed.
+
 ### Scope and limits
 
 This check covers the projected finite evaluator and its typed Foundation

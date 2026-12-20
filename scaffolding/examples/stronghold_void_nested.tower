@@ -1,0 +1,29 @@
+import tower;
+
+// A void call may occur on one branch of a nested loop.  The caller's loop
+// headers and locals remain suspended while the helper runs, and the next
+// iteration resumes only after the helper's parameter has been retired.
+fn mark(value: i32): void {
+    print(value);
+}
+
+fn maybe(value: i32): void {
+    if value < 0 { return; }
+    mark(value);
+}
+
+fn nested(limit: i32): void {
+    var outer: i32 = 0;
+    while outer < limit {
+        var inner: i32 = 0;
+        while inner < outer + 1 {
+            if (inner & 1) == 0 { maybe(inner); }
+            else { mark(inner); }
+            inner = inner + 1;
+        }
+        outer = outer + 1;
+    }
+}
+
+nested(3);
+print(99);

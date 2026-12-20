@@ -1174,3 +1174,11 @@ The mutation pass changes recorded proof terms and requires Lean to reject
 each altered derivation. This establishes the checker-to-export connection
 for this example. It does not prove native ABI behavior, arbitrary heap
 ownership, concurrency, or termination beyond the finite execution model.
+
+[`stronghold_void_nested.tower`](../stronghold_void_nested.tower) extends the
+same check through an `if` inside two nested loops. A helper that can return
+explicitly calls another void helper on one branch, while the other branch
+calls the helper directly. The projected continuation resumes the suspended
+loop headers and caller locals, retires each void parameter, and reaches the
+following print. Run it with the same command, replacing the source path with
+`scaffolding/examples/stronghold_void_nested.tower`.

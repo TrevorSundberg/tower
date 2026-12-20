@@ -2540,3 +2540,19 @@ The CMake native and independent Lean tests still need to run on the
 committed tree. This check proves the projected finite model, not native
 ABI behavior, arbitrary heap ownership, concurrency, termination, or all
 admitted programs.
+
+### Nested branch and loop continuation
+
+[`stronghold_void_nested.tower`](../../scaffolding/examples/stronghold_void_nested.tower)
+extends this proof through an `if` inside two nested loops. One branch calls a
+helper that may return explicitly before calling the printing helper. The
+other calls the helper directly. The projected continuation keeps both loop
+headers and the caller's locals live while the void activation runs, retires
+its parameter scope on either fallthrough or explicit return, then resumes
+the correct loop continuation without reserving a scalar result slot. Its
+native checker and pinned Lean replay pass for 32-bit and 64-bit layouts, and
+altered proof terms are rejected. The example is registered separately so a
+regression in direct fallthrough or explicit return retains a distinct
+diagnostic. This remains a finite evaluator check and does not cover ABI
+behavior, generated code, arbitrary heap ownership, concurrency, termination,
+or extraction faithfulness.
