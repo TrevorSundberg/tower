@@ -46,6 +46,7 @@ struct MeaningHeapEvent {
 // Keep this witness separate from allocation metadata because the source
 // identity may be retired later in the same resize operation.
 struct MeaningHeapCopy {
+    index: usize;
     source_identity: u64;
     destination_identity: u64;
     previous_last: u64;
@@ -54,6 +55,20 @@ struct MeaningHeapCopy {
     source_capacity: usize;
     destination_capacity: usize;
     count: usize;
+    byte_start: usize;
+    byte_count: usize;
+}
+struct MeaningHeapCopyByte {
+    copy_index: usize;
+    offset: usize;
+    source_identity: u64;
+    destination_identity: u64;
+    source_address: u64;
+    destination_address: u64;
+    source_value: u8;
+    destination_value: u8;
+    source_initialized: u8;
+    destination_initialized: u8;
 }
 struct MeaningLiteral { node: void*; address: usize; }
 struct Meaning {
@@ -67,6 +82,7 @@ struct Meaning {
     blocks: vector(MeaningExtent);
     events: vector(MeaningHeapEvent);
     copies: vector(MeaningHeapCopy);
+    copy_bytes: vector(MeaningHeapCopyByte);
     last_identity: u64;
     checked_heap: bool;
     slots: vector(MeaningSlot);
@@ -106,6 +122,7 @@ fn meaning_close(m: Meaning*): void {
     m.memory.dispose(); m.initialized.dispose();
     m.blocks.dispose(); m.events.dispose(); m.strings.dispose(); m.functions.dispose(); m.types.dispose();
     m.copies.dispose();
+    m.copy_bytes.dispose();
     bytes_dispose(&m.output);
 }
 
@@ -198,12 +215,46 @@ fn meaning_heap_copy(m: Meaning*, source_identity: u64, destination_identity: u6
         return false;
     }
     if m.last_identity == 0 { return false; }
-    var witness: MeaningHeapCopy = { source_identity: source_identity,
+    var witness: MeaningHeapCopy = { index: m.copies.length, source_identity: source_identity,
         destination_identity: destination_identity, previous_last: m.last_identity - 1,
         source_address: source_address, destination_address: destination_address,
         source_capacity: source_capacity, destination_capacity: destination_capacity,
-        count: count };
+        count: count, byte_start: 0, byte_count: 0 };
     if !m.copies.push(witness) { meaning_resource(m); return false; }
+    return true;
+}
+
+// Capture the post-copy bytes and initialization marks while both allocation
+// identities are still live. The exporter replays these literals, so the
+// kernel checks the equality relation for each copied byte rather than only
+// trusting a count and a range witness.
+fn meaning_heap_copy_bytes(m: Meaning*, copy_index: usize, source_address: u64,
+    destination_address: u64, count: usize, at: usize): bool {
+    if !m.checked_heap { return true; }
+    if copy_index >= m.copies.length || count == 0
+        || count > m.memory.length
+        || source_address > convert(u64, m.memory.length - count)
+        || destination_address > convert(u64, m.memory.length - count) {
+        meaning_fail(m, MeaningOutcome.Undefined, "Heap copy byte range mismatch", at);
+        return false;
+    }
+    var start = m.copy_bytes.length;
+    if count > MeaningLimit - start { meaning_resource(m); return false; }
+    for (var i = 0 .. count) {
+        var source = convert(usize, source_address) + i;
+        var destination = convert(usize, destination_address) + i;
+        var byte: MeaningHeapCopyByte = {
+            copy_index: copy_index, offset: i,
+            source_identity: m.copies.data[copy_index].source_identity,
+            destination_identity: m.copies.data[copy_index].destination_identity,
+            source_address: source_address, destination_address: destination_address,
+            source_value: m.memory.data[source], destination_value: m.memory.data[destination],
+            source_initialized: m.initialized.data[source],
+            destination_initialized: m.initialized.data[destination] };
+        if !m.copy_bytes.push(byte) { meaning_resource(m); return false; }
+    }
+    m.copies.data[copy_index].byte_start = start;
+    m.copies.data[copy_index].byte_count = count;
     return true;
 }
 
@@ -273,6 +324,23 @@ fn meaning_heap_copies_valid(m: Meaning*): bool {
             || copy_event.source_address + convert(u64, copy_event.count) > convert(u64, m.memory.length)
             || copy_event.destination_address + convert(u64, copy_event.count) > convert(u64, m.memory.length) {
             return false;
+        }
+        if copy_event.byte_count != copy_event.count
+            || copy_event.byte_start > m.copy_bytes.length
+            || copy_event.byte_count > m.copy_bytes.length - copy_event.byte_start {
+            return false;
+        }
+        for (var b = 0 .. copy_event.byte_count) {
+            var byte = &m.copy_bytes.data[copy_event.byte_start + b];
+            if byte.copy_index != copy_event.index || byte.offset != b
+                || byte.source_identity != copy_event.source_identity
+                || byte.destination_identity != copy_event.destination_identity
+                || byte.source_address != copy_event.source_address
+                || byte.destination_address != copy_event.destination_address
+                || byte.source_value != byte.destination_value
+                || byte.source_initialized != byte.destination_initialized {
+                return false;
+            }
         }
     }
     return true;
@@ -561,6 +629,8 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
         }
         copy(m.memory.data + at, m.memory.data + old.start, old.capacity);
         copy(m.initialized.data + at, m.initialized.data + old.start, old.length);
+        if !meaning_heap_copy_bytes(m, m.copies.length - 1, convert(u64, old.start),
+            convert(u64, at), old.capacity, offset) { return 0; }
         meaning_release(m, address, offset);
         meaning_heap_assert(m, offset);
     }

@@ -47,6 +47,20 @@ fn heap_lean_rules(): void {
     puts("  sourceCapacity : Nat");
     puts("  destinationCapacity : Nat");
     puts("  count : Nat");
+    puts("  index : Nat");
+    puts("  byteStart : Nat");
+    puts("  byteCount : Nat");
+    puts("structure HeapCopyByte where");
+    puts("  copyIndex : Nat");
+    puts("  offset : Nat");
+    puts("  sourceIdentity : Nat");
+    puts("  destinationIdentity : Nat");
+    puts("  sourceAddress : Nat");
+    puts("  destinationAddress : Nat");
+    puts("  sourceValue : Nat");
+    puts("  destinationValue : Nat");
+    puts("  sourceInitialized : Nat");
+    puts("  destinationInitialized : Nat");
     puts("def inBounds (b : Block) (pIdentity pAddress size : Nat) : Bool :=");
     puts("  b.live && decide (b.identity = pIdentity ∧ b.start ≤ pAddress ∧");
     puts("    pAddress - b.start ≤ b.length ∧ size ≤ b.length - (pAddress - b.start))");
@@ -117,10 +131,19 @@ fn heap_lean_rules(): void {
     puts("  | [] => []");
     puts("  | b :: bs => (if renewMatch e b then {b with identity := e.identity, length := e.length}");
     puts("    else b) :: updateRenew e bs");
-    puts("def updateRelease (e : HeapEvent) : List Block → List Block");
+    puts("def updateReleaseRaw (e : HeapEvent) : List Block → List Block");
     puts("  | [] => []");
     puts("  | b :: bs => (if releaseMatch e b then {b with identity := 0, length := 0, live := false}");
-    puts("    else b) :: updateRelease e bs");
+    puts("    else b) :: updateReleaseRaw e bs");
+    puts("def mergeFreeBlocks : List Block → List Block");
+    puts("  | [] => []");
+    puts("  | [b] => [b]");
+    puts("  | b :: t :: rest =>");
+    puts("    if !b.live && !t.live && b.start + b.capacity = t.start then");
+    puts("      ({b with capacity := b.capacity + t.capacity} :: rest)");
+    puts("    else b :: mergeFreeBlocks (t :: rest)");
+    puts("def updateRelease (e : HeapEvent) (blocks : List Block) : List Block :=");
+    puts("  mergeFreeBlocks (updateReleaseRaw e blocks)");
     // Keep the state publication as a separate kernel-friendly function. It
     // makes the preservation theorem independent of the concrete certificate
     // values while retaining the executable transition relation below.
@@ -216,6 +239,27 @@ fn heap_lean_rules(): void {
     puts("def copiesValid (events : List HeapEvent) : List HeapCopy → Bool");
     puts("  | [] => true");
     puts("  | c :: cs => copyScan c false events && copiesValid events cs");
+    puts("def copyByteScan (c : HeapCopy) (offset : Nat) : List HeapCopyByte → Bool");
+    puts("  | [] => offset = c.byteCount");
+    puts("  | b :: bs =>");
+    puts("    if b.copyIndex = c.index then");
+    puts("      decide (b.offset = offset ∧ b.offset < c.byteCount ∧");
+    puts("        b.sourceIdentity = c.sourceIdentity ∧ b.destinationIdentity = c.destinationIdentity ∧");
+    puts("        b.sourceAddress = c.sourceAddress ∧ b.destinationAddress = c.destinationAddress ∧");
+    puts("        b.sourceValue = b.destinationValue ∧");
+    puts("        b.sourceInitialized = b.destinationInitialized) && copyByteScan c (offset + 1) bs");
+    puts("    else copyByteScan c offset bs");
+    puts("def copyByteKnown (b : HeapCopyByte) : List HeapCopy → Bool");
+    puts("  | [] => false");
+    puts("  | c :: cs => if b.copyIndex = c.index then decide (b.offset < c.byteCount) else copyByteKnown b cs");
+    puts("def copyBytesKnown (copies : List HeapCopy) : List HeapCopyByte → Bool");
+    puts("  | [] => true");
+    puts("  | b :: bs => copyByteKnown b copies && copyBytesKnown copies bs");
+    puts("def copyByteScans : List HeapCopy → List HeapCopyByte → Bool");
+    puts("  | [], _bytes => true");
+    puts("  | c :: cs, bytes => copyByteScan c 0 bytes && copyByteScans cs bytes");
+    puts("def copyBytesValid (copies : List HeapCopy) (bytes : List HeapCopyByte) : Bool :=");
+    puts("  copyByteScans copies bytes && copyBytesKnown copies bytes");
     puts("theorem replayValid {s : HeapState} {es : List HeapEvent} {t : HeapState}");
     puts("    (hs : stateValid s = true) (h : replayHeap s es = some t) : stateValid t = true := by");
     puts("  induction es generalizing s t with");
@@ -276,7 +320,30 @@ fn lean_heap_copies(m: Meaning*): void {
         lean_text(", sourceCapacity := "); lean_decimal(convert(u64, c.source_capacity));
         lean_text(", destinationCapacity := "); lean_decimal(convert(u64, c.destination_capacity));
         lean_text(", count := "); lean_decimal(convert(u64, c.count));
+        lean_text(", index := "); lean_decimal(convert(u64, c.index));
+        lean_text(", byteStart := "); lean_decimal(convert(u64, c.byte_start));
+        lean_text(", byteCount := "); lean_decimal(convert(u64, c.byte_count));
         if (i + 1 < m.copies.length) { puts("},"); }
+        else { puts("}"); }
+    }
+    puts("]");
+}
+
+fn lean_heap_copy_bytes(m: Meaning*): void {
+    puts("def actualCopyBytes : List HeapCopyByte := [");
+    for (var i = 0 .. m.copy_bytes.length) {
+        var b = &m.copy_bytes.data[i];
+        lean_text("  {copyIndex := "); lean_decimal(convert(u64, b.copy_index));
+        lean_text(", offset := "); lean_decimal(convert(u64, b.offset));
+        lean_text(", sourceIdentity := "); lean_decimal(b.source_identity);
+        lean_text(", destinationIdentity := "); lean_decimal(b.destination_identity);
+        lean_text(", sourceAddress := "); lean_decimal(b.source_address);
+        lean_text(", destinationAddress := "); lean_decimal(b.destination_address);
+        lean_text(", sourceValue := "); lean_decimal(convert(u64, b.source_value));
+        lean_text(", destinationValue := "); lean_decimal(convert(u64, b.destination_value));
+        lean_text(", sourceInitialized := "); lean_decimal(convert(u64, b.source_initialized));
+        lean_text(", destinationInitialized := "); lean_decimal(convert(u64, b.destination_initialized));
+        if (i + 1 < m.copy_bytes.length) { puts("},"); }
         else { puts("}"); }
     }
     puts("]");
@@ -380,17 +447,22 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         lean_heap_borrows(&meaning);
         lean_heap_events(&meaning);
         lean_heap_copies(&meaning);
+        lean_heap_copy_bytes(&meaning);
         puts("def actualMemory : Nat := ");
         lean_decimal(convert(u64, meaning.memory.length)); puts("");
         puts("def actualLastIdentity : Nat := ");
         lean_decimal(meaning.last_identity); puts("");
         puts("def actualInitialized : Nat := ");
         lean_decimal(convert(u64, meaning.initialized.length)); puts("");
-        puts("def actualReplay : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies");
+        puts("def actualReplay : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies && copyBytesValid actualCopies actualCopyBytes");
         puts("def badCopies : List HeapCopy := match actualCopies with");
         puts("  | c :: cs => {c with count := c.count + 1} :: cs");
         puts("  | [] => []");
         puts("def badCopy : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents badCopies");
+        puts("def badCopyBytes : List HeapCopyByte := match actualCopyBytes with");
+        puts("  | b :: bs => {b with destinationValue := b.destinationValue + 1} :: bs");
+        puts("  | [] => []");
+        puts("def badCopyByte : Bool := copyBytesValid actualCopies badCopyBytes");
         puts("def initialHeap : HeapState := {memory := 4194304, last := 0, blocks := []}");
         puts("def replayedHeap : Option HeapState := replayHeap initialHeap actualEvents");
         puts("def transitionReplay : Bool := match replayedHeap with");
@@ -417,6 +489,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badTransition = false := by decide");
             puts("example : badProvenance = false := by decide");
             puts("example : badCopy = false := by decide");
+            puts("example : badCopyByte = false := by decide");
             puts("theorem heapSafety : actualReplay = false := by decide");
             puts("theorem heapTransition : transitionReplay = false := by decide");
         } else {
@@ -426,6 +499,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badTransition = false := by decide");
             puts("example : badProvenance = false := by decide");
             puts("example : badCopy = false := by decide");
+            puts("example : badCopyByte = false := by decide");
             puts("theorem heapSafety : actualReplay = true := by decide");
         }
         puts("#print axioms heapSafety");

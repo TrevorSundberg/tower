@@ -250862,3 +250862,46 @@ selection. Rebuilt through the instrumented compiler and verified
 the optimized units, backend, linked compiler and traced bitcode against
 the prior inputs. All matched byte for byte. See
 `build/lookup-repair/hit/pre720/inputs.sha256` for checksums.
+## 2026-12-20 20:06 UTC · Heap relocation byte and initialization replay
+
+The relocation witness now carries a byte-row stream captured immediately after
+the executable copy of `memory` and `initialized`. Every row records its copy
+index and offset, both allocation identities and addresses, both byte values,
+and both initialization marks. The independent Foundation replay requires rows
+for every copied byte, rejects missing or unknown rows, and requires exact
+equality of source and destination values and initialization marks.
+
+The Lean export emits `HeapCopyByte`, `actualCopyBytes`, `copyByteScan`, and
+`copyBytesValid`. The normal and mutation audits pass for 32-bit and 64-bit
+layouts. A destination-byte mutation is rejected by both the executable
+mutation and the Lean `badCopyByte` control. `heapSafety` remains axiom-free
+under pinned Lean 4.37. The generic transition replay also remains axiom-free
+after adding a release merge that matches the executable allocator's adjacent
+free extent coalescing.
+
+This closes equality of bytes and initialization bits for the recorded
+relocating resize operation. It is still a finite certificate over the
+production trace. It does not prove arbitrary raw copies, typed extraction,
+all allocation transitions by induction, native ABI or generated-code
+faithfulness, concurrency, termination, or every program admitted by
+`--profile stronghold`.
+
+The first Jenkins qualification for the byte-row tree was #849 on revision
+`7206944187be5e5d12051a0326cc202879ec15fd`. Core, proof, sanitizer, package,
+bootstrap, differential, and deployment stages completed, while its browser
+phase had 224 passes and one skip. Three desktop cases timed out while waiting
+for output or a download in `base64-late-reply`, `export`, and
+`retained-execution`. Jenkins therefore marked the build failed after
+19m55s. These cases do not exercise the heap proof files. The exact-tree local
+recipe must pass again before this increment can be committed.
+
+The first commit-hook retry for the byte-row tree reached the comparison stage
+after the core, proof, sanitizer, packaging, bootstrap, differential and linker
+checks, with 223 browser passes, before the 900-second local budget expired.
+No receipt or commit was produced. The exact staged tree remains retained for a
+warmed-cache retry.
+
+After rebasing onto `b26bcec88`, the warmed-cache retry reached the same
+comparison-stage boundary and expired at 900 seconds. Core, proof, sanitizer,
+packaging, bootstrap, differential, linker and browser work had produced no
+failure before the timeout. No receipt or commit was produced.

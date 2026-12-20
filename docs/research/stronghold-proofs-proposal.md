@@ -2740,6 +2740,39 @@ it cover arbitrary raw `copy` instructions, typed extraction, ABI faithfulness,
 generated code, concurrency, termination or every program admitted by
 `--profile stronghold`.
 
+### Heap relocation byte and initialization replay — focused check passed locally
+
+The checked meaning now records one `MeaningHeapCopyByte` row for every byte in
+the relocating resize witness. Each row carries the copy index, offset, source
+and destination identities and addresses, the source and destination byte, and
+both initialization marks. The rows are captured immediately after the
+production byte and initialization arrays are copied while both lifetimes are
+still live. Independent executable replay requires complete offsets and exact
+equality of the values and initialization marks. The Lean exporter emits the
+same rows and checks the relation with `copyByteScan`, including rejection of
+unknown rows and a destination-byte mutation.
+
+The focused normal and mutation runs pass for 32-bit and 64-bit layouts. The
+normal `heapSafety` theorem and the generic transition theorems report no
+axioms under pinned Lean 4.37. The transition replay was corrected to merge
+adjacent retired extents, matching the executable allocator's release behavior.
+This closes byte-value and initialization-bit equality for the recorded
+relocating resize witness. It remains a finite trace check. It does not cover
+arbitrary raw `copy` instructions, typed extraction, byte-level induction for
+all allocations, ABI faithfulness, generated code, concurrency, termination or
+every program admitted by `--profile stronghold`.
+
+The first commit-hook retry on this staged tree reached the comparison stage
+after core, proof, sanitizer, packaging, bootstrap, differential and linker
+checks, with 223 browser passes, before the 900-second local budget expired.
+It produced no receipt or commit. The exact staged tree was retained for a
+warmed-cache retry.
+
+After rebasing onto `b26bcec88`, the warmed-cache retry reached the same
+comparison-stage boundary and expired at 900 seconds. Core, proof, sanitizer,
+packaging, bootstrap, differential, linker and browser work had produced no
+failure before the timeout. No receipt or commit was produced.
+
 ## 2026-12-20 19:30 UTC · Qualification worker tuning
 
 The isolated browser release suite passed all 227 cases with eight workers in 7.8 minutes on the 30-CPU, 64-GiB executor. The release configuration now selects eight workers only when `TOWER_BUILD_JOBS` is at least 8, at least 16 CPUs are available, and the memory limit is at least 48 GiB. Smaller executors retain the prior six-worker or four-worker limits. This changes scheduling only and leaves the test inventory and assertions unchanged.
