@@ -242774,3 +242774,59 @@ The next obligation is to extend the same proof to remaining
 call signatures and callbacks, then require the checked result for
 every admitted program. No new claims for native translation, heap
 ownership or concurrent execution.
+
+## 2026-12-20 — Use the compiled entry table during serial recording
+
+The Linux x64 Intgine interval guest runs 24,582,990 prediction
+instructions in the detailed 195-frame window. Its serial validation
+host already knows the width and operand sites of each step from the
+compiler's entry table. Use `instrument-recovery INPUT.bc OUTPUT.bc --serial`
+with that host. After emitting the table and before splitting the recorder,
+replace the general nine-argument step with a six-argument call. Keep
+the callback and first source for thread boundaries, plus the observed
+value, result, lane, site and opcode. Encode constant source IDs exactly
+as the host does, forward byte pointers and omit empty control hooks.
+Keep dynamic source hooks, synchronization and every visit. Repair
+functions and the entry table stay intact. A guest that uses this ABI
+requires `tower_native_serial_step_v1`. Without the flag the original
+Intgine guest bitcode matched the previous build byte for byte.
+
+Across eight x64 and five Wasm fixtures, all 1,004 step calls remained,
+including 258 with source metadata. The generated entries and incoming
+tables matched. The shared resize test interleaves both ABIs and checks
+literal tagging, producer history and trace exhaustion. Four mutations
+dropped the literal flag, index, observed value or trace limit check.
+Each failed the corresponding assertion. The x64 resize and parallel
+worker fixtures passed the address, leak and thread sanitizer checks.
+
+Under a 4 GiB process limit all 60 cases matched the prior C#-checked
+output and receipts, covering 92,000 physical frames and 19,190 accepted
+observations. All 12 detailed comparisons matched output and edit streams.
+The direct prediction retained 859,033,720 bytes and the batch correction
+dispatched 41,495 instructions. The linked interval guest shrank from
+192,935,200 to 152,041,112 bytes.
+
+Compare the specialized guest against the general guest at `6d7ec7cc4`
+on the same Linux x64 i7-12700KF. Alternate four pairs per mode with
+nine fresh 195-frame windows per process. Use CPU 8 for direct runs
+and CPUs 0,2,4,6,8 for four workers. Check load before and during each
+pair. Report median elapsed time, CPU and peak memory across launches.
+Correction time uses the median of samples four through eight in each
+launch, then the median across launches.
+
+| Mode | Elapsed s | Process CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Batch, general | 7.150 | 7.145 | 897,790 | 7.428 |
+| Batch, serial | 6.370 | 6.370 | 896,576 | 7.514 |
+| Separate, general | 7.215 | 7.210 | 895,064 | 13.715 |
+| Separate, serial | 6.400 | 6.395 | 893,208 | 13.700 |
+| Scheduled four, general | 11.925 | 16.590 | 980,266 | 9.254 |
+| Scheduled four, serial | 11.045 | 15.735 | 979,398 | 9.306 |
+
+All 24 launches matched the expected output. Whole runs finished sooner
+in all 12 pairs. The batch and four-worker correction medians increased
+by 0.086 and 0.052 ms respectively. This change targets recording.
+The preceding C# comparison at `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+took 1.675 s for batch and 1.895 s for separate submissions including
+FSI. The Tower timings include observation output. Building the initial
+history remains the main cost and the overall speed target stays open.

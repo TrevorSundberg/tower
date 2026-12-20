@@ -80,6 +80,14 @@ enum NativeStackEvent: u32 { Address, Begin, End }
 var NativeOpcodeOperands: u32 = 3;
 // Module constants have no dynamic instruction occurrence.
 var NativeLiteralSite: u64 = convert(u64,1) << 63;
+
+// Serial synchronization still needs the producer site. A literal changes
+// from the native hook's high bit to the entry directory's packed flag.
+fn serial_operand_site(site: u64): u64 {
+    if (site & NativeLiteralSite) != 0 { return (site & ~NativeLiteralSite) | convert(u64,CompiledLiteralSite); }
+    return site;
+}
+
 // A join notification tagged with this bit describes the just-executed
 // conditional. One successor goes directly to its phi-free join and the
 // other reaches that join after one straight-line block.

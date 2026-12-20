@@ -2,6 +2,7 @@
 // update, including code in the standalone archive's separate units.
 import tower;
 import ...backend.native_record_parts as recorder;
+import ...backend.native_serial_calls as serial;
 import ...backend.bindings;
 import ...backend.context as backend;
 import ...backend.codegen_types;
@@ -14,9 +15,11 @@ extern fn LLVMParseBitcodeInContext2(context: void*, buffer: void*, module: void
 extern fn LLVMLinkModules2(destination: void*, source: void*): i32;
 extern fn LLVMWriteBitcodeToFile(module: void*, path: u8*): i32;
 extern fn puts(text: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 3 { puts("Usage: instrument-recovery intgine-recovery.bc guest.bc"); return 2; }
+    var compact = argc == 4 && strcmp(argv[3], "--serial") == 0;
+    if argc != 3 && !compact { puts("Usage: instrument-recovery intgine-recovery.bc guest.bc [--serial]"); return 2; }
     var state = backend_open("x86_64-pc-linux-gnu");
     if state == null { puts("Cannot open the Linux x64 backend"); return 1; }
     defer backend.backend_close(state);
@@ -39,6 +42,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     state.discard_ir = true;
     if !backend_optimize(state, true) { puts(backend.backend_error(state)); return 1; }
+    if compact && !serial.lower_serial_calls(state.module) { puts("Cannot specialize serial recording calls"); return 1; }
     if !recorder.split_record(state.module) { puts("Missing native recovery entry"); return 1; }
     if LLVMWriteBitcodeToFile(state.module, argv[2]) != 0 {
         puts("Cannot write the instrumented guest"); return 1;

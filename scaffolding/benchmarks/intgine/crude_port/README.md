@@ -1165,6 +1165,9 @@ Build the standalone archive with `INTGINE_EMIT_BITCODE=1`. Use the
 `share/tower` resources from a native build of the matching compiler.
 `instrument_recovery.tower` runs the same TemporalOpcodesV1 backend
 on the linked module so it can see calls across compilation units.
+The default command below generates the general recording interface used
+by `native_opcode_entry.tower`. Only use `--serial` with
+`native_opcode_serial.tower`, as in the complete tick example below.
 
 The recorded entry imports `work_ticket_portable` alongside the linked
 worker. This keeps batch ticket claims in the guest and lets the recorder
@@ -1357,8 +1360,15 @@ To run the example, use the Linux x64 build above with
 and `kit` to its `share/tower` directory. Build `instrument-recovery` as
 shown above. Run the following steps from the repository root.
 
+`--serial` selects the recording calls for the serial validation host.
+It still supports worker threads. Once the compiler has built the table of
+instruction widths and producers, the guest passes six arguments per step.
+Constant producer sites are encoded directly. Dynamic sites still use the
+operand hook. The guest requires `tower_native_serial_step_v1` from the
+matching host. Omit the flag to use the general interface with that host.
+
 ```sh
-"$out/instrument-recovery" "$out/intgine-interval.bc" "$out/tick.bc"
+"$out/instrument-recovery" "$out/intgine-interval.bc" "$out/tick.bc" --serial
 opt-19 -passes=verify -disable-output "$out/tick.bc"
 llc-19 -O0 -relocation-model=pic -filetype=asm -asm-verbose=false "$out/tick.bc" -o "$out/tick.s"
 /usr/bin/as --64 -o "$out/tick-all.o" "$out/tick.s"

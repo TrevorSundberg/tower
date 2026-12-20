@@ -1,0 +1,70 @@
+// Specialize the recorder for native_opcode_serial only. Generate the
+// entry directory before this pass so that it sees the original operands.
+// The ordinary ABI remains available for hosts that need the actual values.
+import tower;
+import bindings;
+import import_bindings;
+import native_opcode_types;
+
+extern fn LLVMGetModuleContext(module: void*): void*;
+extern fn LLVMGetMetadata(i: void*, key: u32): void*;
+extern fn LLVMSetMetadata(i: void*, key: u32, value: void*): void;
+extern fn LLVMGetMDKindIDInContext(c: void*, name: u8*, length: u32): u32;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(i: void*): void;
+
+fn lower_serial_calls(m: void*): bool {
+    var record = LLVMGetNamedFunction(m, "tower_native_record_v1");
+    var operand = LLVMGetNamedFunction(m, "tower_native_operand_v1");
+    var bytes = LLVMGetNamedFunction(m, "tower_native_operand_bytes_v1");
+    var incoming = LLVMGetNamedFunction(m, "tower_native_incoming_v1");
+    var join = LLVMGetNamedFunction(m, "tower_native_join_v1");
+    var successor = LLVMGetNamedFunction(m, "tower_native_successor_v1");
+    var step = LLVMGetNamedFunction(m, "tower_native_step_v3");
+    var name = "tower_native_serial_step_v1";
+    if record == null || step == null || operand == null || LLVMGetNamedFunction(m, name) != null ||
+        LLVMGetNamedFunction(m, "tower_native_entries_v1") == null { return false; }
+
+    var ctx = LLVMGetModuleContext(m);
+    var b = LLVMCreateBuilderInContext(ctx);
+    defer LLVMDisposeBuilder(b);
+    var word = LLVMIntTypeInContext(ctx, 64);
+    var pointer = LLVMPointerTypeInContext(ctx, 0);
+    var params: void*[6] = {pointer, word, word, pointer, word, word};
+    var fn_type = LLVMFunctionType(word, &params[0], convert(u32, countof(params)), 0);
+    var compact = LLVMAddFunction(m, name, fn_type);
+    var key = LLVMGetMDKindIDInContext(ctx, "tower.temporal.source", 21);
+    for (var block = LLVMGetFirstBasicBlock(record); block != null; block = LLVMGetNextBasicBlock(block)) {
+        var next: void* = null;
+        for (var i = LLVMGetFirstInstruction(block); i != null; i = next) {
+            next = LLVMGetNextInstruction(i);
+            if LLVMIsACallInst(i) == null { continue; }
+            var callee = LLVMGetCalledValue(i);
+            if callee == step {
+                // The directory supplies widths and dependencies. Thread
+                // boundaries also use the callback and first producer.
+                var args: void*[6] = {LLVMGetOperand(i, 0), LLVMGetOperand(i, 1), LLVMGetOperand(i, 2),
+                    LLVMGetOperand(i, 4), LLVMGetOperand(i, 5), LLVMGetOperand(i, 6)};
+                LLVMPositionBuilderBefore(b, i);
+                var call = LLVMBuildCall2(b, fn_type, compact, &args[0], convert(u32, countof(args)), "");
+                var span = LLVMGetMetadata(i, key);
+                if span != null { LLVMSetMetadata(call, key, span); }
+                LLVMReplaceAllUsesWith(i, call);
+            } else if callee == operand {
+                // A dynamic source (for example a phi) still needs the hook.
+                var id = LLVMGetOperand(i, 1);
+                if LLVMIsAConstantInt(id) == null { continue; }
+                var site = serial_operand_site(LLVMConstIntGetZExtValue(id));
+                LLVMReplaceAllUsesWith(i, LLVMConstInt(LLVMTypeOf(i), site, 0));
+            } else if callee == bytes {
+                LLVMReplaceAllUsesWith(i, LLVMGetOperand(i, 2));
+            } else if callee != incoming && callee != join && callee != successor {
+                continue;
+            }
+            // The three control notifications above are empty on this host.
+            LLVMInstructionEraseFromParent(i);
+        }
+    }
+    return true;
+}

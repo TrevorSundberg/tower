@@ -915,8 +915,7 @@ export fn tower_native_successor_v1(lane: Lane*, site: u64): void {}
 // Synchronization calls pass the results of these hooks as their operands.
 // Retain the site, so a later edit must resolve the current definition.
 export fn tower_native_operand_v1(lane: Lane*, site: u64, value: u64): u64 {
-    if (site & NativeLiteralSite) != 0 { return (site & ~NativeLiteralSite) | convert(u64,CompiledLiteralSite); }
-    return site;
+    return serial_operand_site(site);
 }
 export fn tower_native_operand_bytes_v1(lane: Lane*, site: u64, raw: u64, size: u64): u64 { return raw; }
 
@@ -931,6 +930,13 @@ export fn tower_native_stack_v1(lane: Lane*, site: u64, event: NativeStackEvent,
 
 export fn tower_native_step_v3(lane: Lane*, site: u64, kind: NativeOpcode, width: u64, callback: void*,
     observed: u64, a: u64, b: u64, c: u64): u64 {
+    return tower_native_serial_step_v1(lane, site, kind, callback, observed, a);
+}
+
+// Guests built with --serial call this directly. Both paths consume
+// exactly one event, under the same lock, including thread boundaries.
+export fn tower_native_serial_step_v1(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
+    observed: u64, a: u64): u64 {
     var s = acquire(lane);
     defer release(s);
     if s.problem != null { return 0; }
