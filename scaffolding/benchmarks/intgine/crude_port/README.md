@@ -1603,27 +1603,28 @@ The reference revision is pinned above. The archived live-match comparison ran t
 | Physics and navigation | Ordered contacts matched in forward play and on the delayed wall map. All 470 movement segments and 92 wall contacts matched the 1,200-tick map audit at one, two and four workers. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. The five-round comparison at a 120-frame delay matched all 25,561 visits at both two and four workers. | Compare the same delay in additional multi-round modes. |
 | Prediction | All 13 recorded comparisons matched, including seven input cases, both projectile ID reuse cases, event replacement, the late shot, the thin-wall rewind and 234 ticks of direction changes. The stock recorded scene also passed. The single-lane guest matched 222,366 visits across the 48 delayed cases below. | Compare the retained histories on other supported hosts. |
 | Profiles | The public roster and replay functions matched 12 player profile cases and five saved replay cases, including older records with no profile. Both reconnect messages matched for three mid-match rosters, including legacy profiles. | Repeat the loss and reconnect checks across independent machines. |
-| Performance | On Linux x64 at `dd1525420` the paired medians favored Tower for bot input, fixed-array access, swept points, all three hill workloads, all 77 navigation metrics and the 195-frame correction. C# finished the complete windows faster. | Reduce the cost of constructing prediction history and compare full validation across more workloads. |
+| Performance | On Linux x64 at `22b085429` the paired medians favored Tower for bot input, fixed-array access, swept points, all three hill workloads, all 77 navigation metrics and the 195-frame correction. C# finished the complete windows faster. | Reduce the cost of constructing prediction history and compare full validation across more workloads. |
 
 On an i7-12700KF, each replay process ran nine fresh 195-frame windows.
-The table gives medians across four alternating pairs on the same CPU
-with one Tower worker and .NET 8 tiered compilation disabled. Elapsed
+The table gives medians across eight alternating pairs for a batch and
+four for separate submissions. Both programs used the same CPU with
+one Tower worker and .NET 8 tiered compilation disabled. Elapsed
 time includes startup, history construction, correction and teardown.
 The correction column measures just the submission of three late inputs
 in one batch or separately. For each process it uses the median of
 windows four through eight.
 
-| Replay at `dd1525420` | Nine windows, s | Peak KiB | Correction, ms |
+| Replay at `22b085429` | Nine windows, s | Peak KiB | Correction, ms |
 | --- | ---: | ---: | ---: |
-| C# batch | 1.680 | 1,008,116 | 12.512 |
-| Tower batch | 3.980 | 640,916 | 8.449 |
-| C# separate | 1.895 | 960,646 | 37.669 |
-| Tower separate | 4.020 | 637,716 | 13.267 |
+| C# batch | 1.665 | 960,976 | 12.348 |
+| Tower batch | 3.800 | 604,270 | 8.533 |
+| C# separate | 1.890 | 929,274 | 36.648 |
+| Tower separate | 3.830 | 600,862 | 14.150 |
 
-The managed navigation test failed its zero-allocation check in eight
+The managed navigation test failed its zero-allocation check in four
 of 42 attempts with default garbage collection. Both sides of each
-affected pair were excluded. Two to six pairs remained per level, with
-only two on level four. A separate three-round run with blocking
+affected pair were excluded. Four to six pairs remained per level.
+A separate three-round run with blocking
 collection passed on all seven levels. The project journal records
 the ordinary validation measurements separately.
 
@@ -1835,7 +1836,7 @@ each worker count the five-round runs contributed 44,276 visits. The
 checks compared every visit, the published world and the component
 payloads with the earlier C# results.
 
-At `dd1525420`, the five-round case also ran with a 120-frame delay.
+At `dd1525420` and `22b085429`, the five-round case also ran with a 120-frame delay.
 The two-worker and four-worker runs each matched the C# reference on
 8,551 published frames and 17,010 corrected visits. The 142 corrections
 covered 141 full windows and a final 90-frame window. Changes arrived
@@ -2084,3 +2085,12 @@ position, including parent rotation. `intgine_physics_reset_sweep` clears
 the previous hit and starts a new segment at the current world pose.
 Both calls require a transform and an attached swept-point component.
 Call them between updates after joining scheduled work.
+
+For collision alone, use `intgine_physics_collide`. Gameplay calls
+`intgine_physics_collide_for_impacts(sim, &empty)` to decide whether
+it needs to visit projectiles for contact resolution. Only read
+`empty` on success. When `empty` is true, every enabled swept point
+participated and every cast missed. Otherwise use the usual
+scan, including when an enabled row has a disabled owner or profiling
+is active. Use the result before any external callback or change to
+point membership or contacts. It applies only to that collision pass.

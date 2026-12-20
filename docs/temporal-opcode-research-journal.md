@@ -249909,3 +249909,118 @@ axioms. This is stronger correspondence evidence than the previous fixed
 example, while remaining a finite model replay. General transition induction,
 raw byte transfer, extraction and ABI faithfulness, concurrency, termination
 and all admitted programs remain open.
+
+## 2026-12-20 — Avoid the projectile scan after a complete sweep of misses
+
+At `22b085429`, the 195-frame prediction checked swept contacts on
+12,100 projectile visits without applying an impact. The coordinator
+had just published a miss to every enabled point in those frames.
+Publishing a miss clears the point's contact, so a second lookup on
+each projectile could only find an empty contact or no enabled row.
+
+A zero hit count alone cannot justify skipping that loop. A disabled
+owner can keep an enabled point outside the gather. Its earlier
+contact can survive. The collision pass now also compares the number
+of published points with the size of the enabled ECS prefix. A success
+with every point covered and zero hits allows gameplay to skip the
+scan. Player support refresh leaves point contacts alone. A profiling
+callback can run before contact resolution, so profiling keeps the
+ordinary scan. The decision belongs to the current call and expires
+on any callback, contact change or membership edit.
+
+The existing `intgine_physics_collide` entry still performs a complete
+collision update. `intgine_physics_collide_for_impacts` adds an optional
+output for gameplay. The static archive kept all 301 earlier Intgine
+exports and added that one symbol. World layout and the independent
+combat entry are unchanged.
+
+### Reproduction and checks
+
+Use the preceding Linux x64 bootstrap, Clang 19 and LLVM 19 commands
+on `6fca1c50d`, with the read-only C# reference at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+Run the compiled `project.tower` driver with `INTGINE_EMIT_BITCODE=1`
+and check the three modules with `opt-19 -passes=verify -disable-output`. Both
+command-line programs linked. The six replay imports, three directory
+inputs, 20,732,304 standalone bytes and navigation checks matched.
+
+All 128 Intgine programs passed. The collision and worker fixtures
+also passed under Linux ARM64 emulation, address and leak sanitizers
+and the thread sanitizer. Three independent edits failed the expanded
+`collision_world_check`. Dropping the hit check discarded a real
+contact. Dropping the coverage check missed a contact on a skipped
+owner. Forcing the scan failed the empty-prefix check. The original
+trace checksum is unchanged.
+
+A private library caller tested 100 points over five passes, including
+a profiled miss, checks of the diagnostic totals and a final hit
+through the old entry. A second check wrote a contact with an invalid
+target from the profiling hook after a miss. Gameplay rejected that
+update and accepted the next one after clearing the contact.
+
+All 12 detailed execution modes and 60 delayed cases matched. The
+latter covered 92,000 physical frames and 19,190 accepted visits,
+including 7,190 corrections, with a 4 GiB address limit per process.
+
+### Prediction work
+
+The 195-frame prediction went from 14,856,094 recorded operations to
+13,791,375. Retained capacity went from 561,130,328 to 530,639,576
+bytes. The correction still dispatched 41,495 operations. The private
+diagnostic reproduced the original output and recording metrics, and
+all 634,158 instruction shapes matched with and without source labels.
+Of the 1,064,719 visits removed, 508,119 came from the gameplay update
+and 556,600 from ECS component lookup. The other function totals
+were unchanged.
+
+### Complete windows and corrections
+
+Compare the released `22b085429` build with this change on the same
+i7-12700KF. Run four alternating pairs per mode, each process building
+nine fresh 195-frame windows. Use CPU 8 for direct submission and CPUs
+0, 2, 4, 6 and 8 for four scheduled workers and their coordinator. Use
+the median of correction samples four through eight in each launch,
+then the median across launches. Elapsed time includes startup,
+prediction, corrections and cleanup. CPU time includes all threads.
+
+| Mode | Nine windows, s | CPU s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.785 | 3.780 | 604,244 | 8.478 |
+| Revised batch | 3.585 | 3.585 | 577,988 | 5.317 |
+| Previous separate | 3.835 | 3.830 | 600,770 | 14.011 |
+| Revised separate | 3.640 | 3.635 | 574,412 | 12.843 |
+| Previous scheduled | 7.325 | 11.855 | 690,340 | 7.475 |
+| Revised scheduled | 7.045 | 11.565 | 661,990 | 6.511 |
+
+The revised build finished sooner in eleven pairs. One scheduled
+pair tied to the nearest 10 ms. All twelve pairs used less CPU time
+and peak memory. Corrections were faster in eleven pairs. In the
+third scheduled pair the correction rose from 7.402 to 7.607 ms.
+
+Repeat on CPU 8 against .NET 8 FSI at the same pin with tiered
+compilation disabled, four alternating pairs per mode.
+
+| Mode | Nine windows, s | CPU s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| C# batch | 1.655 | 1.620 | 929,340 | 12.364 |
+| Tower batch | 3.580 | 3.570 | 577,906 | 5.514 |
+| C# separate | 1.890 | 1.850 | 1,056,696 | 36.967 |
+| Tower separate | 3.625 | 3.625 | 574,780 | 12.849 |
+
+Tower used less peak memory and corrected the late inputs sooner.
+The complete windows still took 2.16 times as long for the batch and
+1.92 times as long for separate submissions. Reducing the cost of new
+history remains the priority.
+
+The standalone comparison used three rounds per workload. Tower
+median time divided by C# median time was 0.497 for bot input, 0.760 for
+fixed-array access, 0.745 for swept points, 0.700, 0.658 and 0.693 for
+the three hill cases, and 0.425 for detailed correction. All 77
+navigation medians favored Tower. The closest was arena routing at
+0.945.
+
+With default garbage collection, six of 42 managed bundle attempts
+failed their zero-allocation checks. They reported 2,880, 1,440, 120,
+384, 5,168 and 536 bytes. Excluding both sides of each affected pair
+left 36 pairs and four to six per level. A separate diagnostic with
+blocking collection passed all 21 managed bundle checks.

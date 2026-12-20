@@ -88,6 +88,7 @@ fn check_scene(): void {
         entity_stage_discard(stage);
     }
     var trace = reference_trace("INTGINE_COLLISION_WORLD_TRACE");
+    var saw_contact = false;
     for (var flags: i32 = 0; flags < 128; ++flags) {
         for (var i: usize = 0; i < countof(members); ++i) {
             crude_transform_store_set_local(transforms, members[i].id, {position: xy(xs[i], i == 5 ? 1 : 0), ..default});
@@ -128,6 +129,10 @@ fn check_scene(): void {
             for (var i: usize = 0; i < countof(circles); ++i) { trace_many(&trace, &circles[i].hits, members[0].id.index); }
             trace_many(&trace, &door.hits, members[0].id.index);
             if (flags & 32) == 0 {
+                if point.hit.count != 0 {
+                    if swept_contacts_empty(&totals.swept, swept) { trap("sweep discarded a live contact", 1); }
+                    saw_contact = true;
+                }
                 observe(&trace, &point.previous);
                 var hits = convert(i64, point.hit.count); observe(&trace, &hits);
                 if hits != 0 { trace_contact(&trace, point.hit.contact, members[0].id.index); }
@@ -205,6 +210,20 @@ fn check_scene(): void {
     if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &pushed) ||
         circles[0].hits.count != 2 || circles[0].hits.items[1].other != convert(i16, members[4].id.index) {
         trap("leftward separation missed the next rectangle", 1);
+    }
+    // Disable the owner alone. Its enabled point stays in the ECS query but
+    // keeps its earlier hit until it participates in a subsequent sweep.
+    if !saw_contact || !swept_contacts_empty(&pushed.swept, swept) { trap("empty point prefix", 1); }
+    set_component_enabled(members[6].node, swept, true);
+    point.layer = 0;
+    point.contacts = 0;
+    point.collides = 0;
+    point.hit.count = 1;
+    for (var i: i32 = 0; i < 2; ++i) {
+        crude_entity_store_set_enabled(entities, members[6].id, i != 0);
+        if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &pushed) ||
+            pushed.swept.hits != 0 || swept_contacts_empty(&pushed.swept, swept) != (i != 0) ||
+            (point.hit.count == 0) != (i != 0) { trap("skipped or refreshed point contact", 1); }
     }
     dispose_sweep_world(&world);
     release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);

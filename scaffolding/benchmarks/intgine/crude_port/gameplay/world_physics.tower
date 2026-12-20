@@ -97,13 +97,19 @@ export fn intgine_physics_projectiles(sim: Simulation(GameplayWorld)*): bool {
 }
 
 export fn intgine_physics_collide(sim: Simulation(GameplayWorld)*): bool {
+    return intgine_physics_collide_for_impacts(sim, null);
+}
+
+export fn intgine_physics_collide_for_impacts(sim: Simulation(GameplayWorld)*, empty: bool*): bool {
     var world = &sim.world;
+    var profiled = world.profile.begin != null;
     var points = world.contacts.pickups.ghosts.points;
     world.sweeps.profile = &world.profile;
     var totals: CollisionStepTotals;
     if !update_collision_world_with_order(&world.sweeps, world.shapes, points, &sim.entities, &world.transforms, sim,
         circle_gameplay_mask, prepare_gameplay_sweep, reject_friendly_sweep, &totals, sweep_worker_order(&world.sweep_workers)) { return false; }
     if world.collisions != null { capture_collision_step(world.collisions, &totals); }
+    if empty != null { *empty = !profiled && swept_contacts_empty(&totals.swept, points); }
     return true;
 }
 

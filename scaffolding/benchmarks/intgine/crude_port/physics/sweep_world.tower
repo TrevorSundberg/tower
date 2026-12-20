@@ -31,6 +31,13 @@ struct SweepTotals {
     static_circles: usize; static_rectangles: usize;
 }
 
+// Use immediately after a successful sweep, before a callback or membership
+// change. Each miss clears its point. A disabled owner can leave an enabled
+// row outside the gather, in which case its old contact is still observable.
+fn swept_contacts_empty(totals: SweepTotals*, points: SwitchableKind(SweptPointShape)): bool {
+    return totals.hits == 0 && totals.points == entity_query_enabled_count(points.row.entity);
+}
+
 // Reserve columns against the registered ECS population, including disabled
 // rows. Preparation can enable any of them before the next gather.
 fn reserve_sweep_rows(T: type, group: SweepWorldGroup*, tag: ShapeKind, n: usize, collect_response: bool): bool {

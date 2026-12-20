@@ -305,16 +305,19 @@ fn update_gameplay_world(sim: Simulation(GameplayWorld)*, session: MatchSession*
             }
         }
         if !intgine_physics_projectiles(sim) { return false; }
+        var no_impacts = false;
         {
             var scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.WorldCollisionUpdate);
             defer intgine_profile_end(scope);
-            if !intgine_physics_collide(sim) { return false; }
+            // Only player support changes between collision and combat. Keep
+            // the full scan if a profiling callback can also run in that gap.
+            if !intgine_physics_collide_for_impacts(sim, scope.sink == null ? &no_impacts : null) { return false; }
             intgine_animation_refresh_support(sim);
         }
         {
             var scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.WorldProjectilesResolveContacts);
             defer intgine_profile_end(scope);
-            if !intgine_combat_impacts(sim, session) { return false; }
+            if !no_impacts && !intgine_combat_impacts(sim, session) { return false; }
         }
     }
     capture_spawned_poses(world);
