@@ -798,8 +798,8 @@ to compute the child price. It closes the outer block before computing
 the pair. A new variable can safely reuse those bytes.
 
 This mode covers a single entry, scalar locals and assignments, direct
-calls with one scalar argument and a scalar result, nested `if` and
-`else` blocks, returns and output. It checks the fully lowered shapes.
+calls with one scalar argument and a scalar result, nested loops,
+`if` and `else` blocks, returns and output. It checks the fully lowered shapes.
 Either branch may return early or continue after the conditional.
 When both branches end in a return, remove any statements after the
 conditional in the same block.
@@ -833,10 +833,9 @@ At a `continue`, Stronghold's model releases the locals that were
 created on that trip and are still live. It restarts with the outer
 variables, including the updated value of `next`. At a `break`, it
 releases the same set of locals and resumes after the loop. When
-`count_odds` returns, the caller resumes its own loop. Each function
-can run several loops in sequence. For this proof, put an inner loop
-in a helper function. Loops in programs with exports still need a
-separate proof.
+`count_odds` returns, the caller resumes its own loop. A function
+can also nest loops. A `break` or `continue` acts on the innermost
+loop in the current function. A helper cannot exit its caller's loop.
 
 The static check visits the body and the code after it. Its budget
 does not limit the number of trips at runtime. The theorem covers
@@ -878,6 +877,29 @@ type, including calls that reach the stack limit. On success, the
 caller can read the typed result before its storage is released.
 This optional audit assumes accurate extraction from Foundation.
 It does not verify the native calling convention or the host.
+
+### Count open seats with nested loops
+
+Run [Stronghold open seats](../stronghold_seats.tower) in the
+Playground. Row two is closed. Each other row has five seats with
+the first reserved. The last row ends after seat three. The example
+prints the running totals 4, 8 and 10, then the returned count 10.
+Change `open_seats(4)` to `open_seats(6)` to get a final count of 18.
+
+The first `continue` skips a row. The second skips a seat.
+The `break` ends just the inner loop, so the last row still prints
+its total. Try removing `= 0` from the declaration of `seat` and
+running locally with `--profile stronghold --interpret`. Restore
+the initializer to give the inner loop a starting value on every row.
+
+Use the [public function command](#check-the-entry-and-each-public-function)
+with `stronghold_seats.tower` to audit your edits. The proof checks
+every input of the exported function. A caller may pause with both
+loops suspended inside `next_seat`. On return, both loops must still
+be there and the helper's locals must be gone. No runtime step
+limit is required. The registered test
+`tower-proof-lean-export-stronghold_seats` also checks the precise
+pause and resume points of the original example.
 
 ### Update a local after a recursive call
 

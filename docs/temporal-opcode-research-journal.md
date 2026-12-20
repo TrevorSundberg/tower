@@ -242670,3 +242670,107 @@ contexts, public calls and callbacks and bind every admission to a
 checked theorem. Faithful extraction, serialization and correct kernel
 execution remain assumptions. No change to the build profile or
 ordinary Tower. No proof of native translation or concurrent jobs.
+
+## 2026-12-20 — Preserve enclosing loops and public results
+
+The previous two coverage failures now pass. The nested loop at
+5:9 prints 0 and the exported counter with a loop at 4:5 prints 5.
+An inner break must recover the continuation of the inner loop.
+A helper called inside both loops must have its own empty loop stack.
+Otherwise a jump in that helper could act on its caller.
+
+### What the checker proves
+
+Each frame carries an innermost-first list of loop headers.
+`HeaderKnown.push` records a checked body and continuation over
+the previous list. `scanLoop` checks both conditional successors
+and each syntactic loop body. A back edge checks the header, so
+the scan never needs to unroll the loop. `jumpSafe` identifies
+the removed head and exact remaining list, the restored live slots
+and the instruction stream to resume. It proves that the discarded
+storage is gone and surviving decoded values and initialization
+are unchanged. The same invariant applies to suspended callers.
+`SavedLoops` and `resumeLoop` restore all of a caller's loops after
+a return. `followsStep` relates ordinary instructions to `step`.
+
+Both `--closed-entry` and `--all-roots` use this machine.
+The latter checks the entry and the entire public table even when
+the entry has no calls. For each accepted name and argument list,
+`SafeDispatch` gives a checked launch with a fresh result slot.
+`HostCall` covers every reachable state. `runHost` gives an outcome
+for every finite budget, including zero. A pause is safe to resume.
+A checked failure has a stack or conversion cause. Normal completion
+delivers an initialized value of the declared target type immediately
+before retiring the result slot. A completed run has released its
+storage. This proves safety without assuming termination or choosing
+a runtime limit. The static scan still has a finite acceptance budget.
+
+### Reproduction and controls
+
+Run the [open seats example](../scaffolding/examples/proofs/README.md#count-open-seats-with-nested-loops).
+The native parser build without Lean registers `tower-proof-seats-export`.
+The pinned Lean build registers `tower-proof-lean-export-stronghold_seats`
+instead. It checks the proof for both layouts. From the repository
+root use this command to see the input to Lean.
+
+```
+tower-proof-check --mutations scaffolding --all-roots scaffolding/examples/stronghold_seats.tower seats
+```
+
+* The control pauses after 27 steps inside `next_seat`, with two
+  callers, no local loop and saved loop counts [2, 0]. Three steps
+  later there is one caller, two active loops and saved counts [0].
+  The counter control separately checks that the outer marker stays
+  readable as 7 while an inner local is retired on break and repeat.
+* With the same slot walk, inserting a break or continue at the start
+  of either function or changing the declared result fails. Missing
+  or retyped public headers, a name with an appended zero, a mistyped
+  argument and a value above 32 bits fail. Replacing the entire entry
+  by `print(7);` still checked the uncalled export (1,900 declarations).
+  Its missing initializer and a misplaced break in the private helper
+  were each rejected before emitting the theorem.
+* Lean 4.37.0 reported no axioms. The independent checker accepted
+  1,912 declarations through record 512,896 with one and four workers.
+  Substituting the type for the proof of each of 52 theorems separately
+  produced 104 declaration type mismatches at the changed records.
+  The other public or loop exports passed both worker counts too.
+  Box office, rides, parcel, counter and control checked 1,910,
+  1,914, 1,917, 1,800 and 1,783 declarations respectively.
+* The entry printed 4, 8, 10 and 10. Both widths replayed 1,377 events
+  with no live storage left. Public calls for 0, 1, 2, 3, 4, 6 and
+  signed −1 returned 0, 2, 4, 6, 10, 18 and 0 with 39, 410, 541,
+  912, 1,367, 2,277 and 39 events respectively. These traces are
+  examples of the general safety result.
+
+The first proof of the host step split a dependent match and the
+axiom audit reported choice and propositional extensionality.
+Explicit cases and the same match compilation settings used by the
+export removed those dependencies. The audit threshold is unchanged.
+
+### Compiler observations and limits
+
+Ordinary Tower and Stronghold matched on source and emitted Foundation
+with both interpreters, 1 and 4 jobs, wasm32 and Linux x86-64
+(32 runs). Four native runs also matched. With six rows the edited
+example printed 4, 8, 12, 16, 18 and 18. For two targets and three
+paths each, seven invalid inputs failed before printing or producing
+an object. Source cases moved break or continue into the helper or
+removed the seat initializer. Foundation cases used a misplaced break,
+an uninitialized seat or pointer, or a seat outside its scope.
+
+Optimized LLVM and complete object disassembly including relocations
+matched after normalizing the public symbol prefix and file banner.
+Normalized `llvm-objdump -dr` SHA256 was
+`57e5d4e59acd6ed82f47d0fa95ff3a8b853188e4f2d38e9df1f58051e8373790`.
+Linked files differed between modes and matched between job counts
+within each mode. This checks code generation on one workload.
+There is no execution speed measurement here.
+
+Evidence in `/tmp/stronghold-arguments/public/nested` includes
+`final.sha256`, `reject-seats.log`, `ReplaySeats9.log`, `Only.log`
+and `runs/negative.out`. The audit remains optional. We trust
+faithful Foundation extraction, serialization and kernel execution.
+The next obligation is to extend the same proof to remaining
+call signatures and callbacks, then require the checked result for
+every admitted program. No new claims for native translation, heap
+ownership or concurrent execution.

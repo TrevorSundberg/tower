@@ -83,6 +83,8 @@ if(NOT TOWER_LEAN_EXECUTABLE)
     "${proof_root}" --all-roots "${proof_root}/examples/stronghold_rides.tower" rides)
   add_test(NAME tower-proof-parcel-export COMMAND tower-proof-check --mutations
     "${proof_root}" --all-roots "${proof_root}/examples/stronghold_parcel.tower" parcel)
+  add_test(NAME tower-proof-seats-export COMMAND tower-proof-check --mutations
+    "${proof_root}" --all-roots "${proof_root}/examples/stronghold_seats.tower" seats)
 endif()
 option(TOWER_LEAN_KERNEL "Build the independent Lean export reader and checker on Linux x64" OFF)
 set(TOWER_LEAN_ARENA "" CACHE FILEPATH "Pinned lean-arena-tests.tar.gz for offline replay")
@@ -136,7 +138,7 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_control)
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_control)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

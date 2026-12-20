@@ -2468,11 +2468,20 @@ only the live locals introduced during this iteration and checks the
 outer slots against the header. `finiteLoop` proves that for any
 budget execution pauses in a safe state or reaches a fully cleaned
 exit, including the two checked failures. The proof covers sequential
-loops and a helper loop called by a loop. Nested loops within one
-frame, public loop entry points and callbacks still need a common
-proof. Try [the two examples](../../scaffolding/examples/proofs/README.md#check-a-loop-and-its-callers).
+loops and a helper loop called by a loop. Try [the two examples](../../scaffolding/examples/proofs/README.md#check-a-loop-and-its-callers).
 
-The next check is to cover the other controls and roots admitted by the build.
+The [nested loop proof](../temporal-opcode-research-journal.md#2026-12-20--preserve-enclosing-loops-and-public-results)
+keeps a stack of loop headers per call. Both entry modes support
+nested loops. The public audit uses the same evaluator for the
+entry and for named calls. `followsStep` relates ordinary instructions
+to the previous single-step execution. `runHost` covers every budget
+for a successful lookup. A pause preserves initialized live storage,
+a checked failure gives its cause and a normal return delivers a
+typed result before releasing its slot. [Open seats](../../scaffolding/examples/proofs/README.md#count-open-seats-with-nested-loops)
+exercises a helper call inside two loops.
+
+The next check is to include callbacks and the remaining call shapes
+admitted by the build in the same reachability proof.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs

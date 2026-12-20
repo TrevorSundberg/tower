@@ -188,7 +188,7 @@ fn lean_function_table(loops: bool): void {
     puts("  let a := template f");
     puts("  let formal ← reserveType r a [] i");
     puts("  let caller : Pending := ⟨rootFrame r.image,[],{formal with scalar := f.result},[]⟩");
-    if loops { puts("  scanLoop r a [caller] budget 0 none [formal] code"); }
+    if loops { puts("  scanLoop r a [caller] budget 0 [] [formal] code"); }
     else { puts("  scan r budget a [formal] [caller] code"); }
     puts("");
     puts("def checkTable (r : Reconstruction) (budget : Nat) :=");
@@ -224,7 +224,7 @@ fn lean_function_table(loops: bool): void {
     puts("    (params : f.params = [i]) (block : f.body = .block body)");
     puts("    (stack : FrameChain r a l) (edge : nextActivation r a f none = some b)");
     puts("    (actual : declaredSlot r b i = some param) (kind : saved.dst.scalar = f.result) :");
-    if loops { puts("    scanLoop r b (saved :: below) budget 0 none [param] body = some () := by"); }
+    if loops { puts("    scanLoop r b (saved :: below) budget 0 [] [param] body = some () := by"); }
     else { puts("    scan r budget b [param] (saved :: below) body = some () := by"); }
     puts("  have code := tableLookup table found");
     puts("  rw [checkDefinition] at code");
@@ -238,7 +238,7 @@ fn lean_function_table(loops: bool): void {
     puts("  have moved := slideDestination shift (l := []) (fun _ h => nomatch h) dst");
     puts("  cases moved.1.symm.trans actual");
     puts("  rw [← movePlain b (splitBool _ _ dst.2.1).2]");
-    if loops { puts("  exact scanMoves (saved := saved) (ctx := none) (stackPosition (.enter stack edge)) shift kind.symm"); }
+    if loops { puts("  exact scanMoves (saved := saved) (ctx := []) (stackPosition (.enter stack edge)) shift kind.symm"); }
     else { puts("  exact slideScan (saved := saved) (stackPosition (.enter stack edge)) shift kind.symm"); }
     puts("    budget live code");
     puts("");

@@ -1,0 +1,30 @@
+import tower;
+
+// Try six rows. Row two is closed and the first seat in every row
+// is reserved. The last row ends after seat three.
+fn next_seat(seat: i32): i32 {
+    return seat + 1;
+}
+
+export fn open_seats(rows: i32): i32 {
+    var row: i32 = 0;
+    var total: i32 = 0;
+    while row < rows {
+        row = row + 1;
+        if row == 2 { continue; }
+        var seat: i32 = 0;
+        while seat < 5 {
+            seat = next_seat(seat);
+            if seat == 1 { continue; }
+            if row == rows {
+                if seat == 4 { break; }
+            }
+            total = total + 1;
+        }
+        print(total);
+    }
+    return total;
+}
+
+var available = open_seats(4);
+print(available); // 4, 8, 10 and then the final count of 10

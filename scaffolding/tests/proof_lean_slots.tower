@@ -655,26 +655,6 @@ fn lean_record_slot(context: void*, budget: WorkBudget*, event: StrongholdEvent*
     return events.push(budget, *event);
 }
 
-// Search the enclosing loop's statements, stopping at calls and function
-// boundaries. The full projection independently enforces the depth limit.
-fn reentrant_inner_loop(node: void*, depth: usize): FoundationNode* {
-    if node == null || depth >= 256 { return null; }
-    var n = sem_get(node);
-    if n.kind == KLoop { return n; }
-    if n.kind == KIf {
-        var inner = reentrant_inner_loop(n.body, depth + 1);
-        if inner != null { return inner; }
-        return reentrant_inner_loop(n.otherwise, depth + 1);
-    }
-    if n.kind == KBlock {
-        foreach (var item in &n.items) {
-            var inner = reentrant_inner_loop(item, depth + 1);
-            if inner != null { return inner; }
-        }
-    }
-    return null;
-}
-
 // Give the reader a source location for common unsupported forms.
 // The theorem independently checks the image and slots at both widths.
 fn reentrant_problem(n: FoundationNode*, at: usize*, loops: bool): u8* {
@@ -705,14 +685,7 @@ fn reentrant_problem(n: FoundationNode*, at: usize*, loops: bool): u8* {
         }
     }
     if !loops && (kind == KLoop || kind == KBreak || kind == KContinue) {
-        return "The proof for public calls does not support loops yet. Try --closed-entry for programs without exports.";
-    }
-    if kind == KLoop {
-        var inner = reentrant_inner_loop(n.body, 0);
-        if inner != null {
-            *at = inner.start;
-            return "This proof follows one loop at a time in each function. Move the inner loop to a helper function.";
-        }
+        return "Use --closed-entry or --all-roots to check loops outside the recursive sum test.";
     }
     // A scalar assignment can lower to &local, a call, then *saved = result.
     // The proof checks these instructions and their owners independently.
@@ -758,8 +731,9 @@ fn lean_reject_dead_tail(image: WalkImage*, modules: void*): bool {
     return false;
 }
 
-// Wrap the counter's lowered loop in another loop without changing
-// the checked program. The diagnostic must locate the original loop.
+// The original loop and the enclosing test loop both have legal
+// shapes. Preserve the location on the actual lowered loop for the
+// diagnostic in the recursive sum test, which excludes loop syntax.
 fn lean_check_loop_location(image: WalkImage*, modules: void*): bool {
     if modules == null { return false; }
     foreach (var &step in &image.steps) {
@@ -767,12 +741,12 @@ fn lean_check_loop_location(image: WalkImage*, modules: void*): bool {
         if inner.kind != KLoop { continue; }
         var outer: FoundationNode = {kind:KLoop, body:step.node, ..default};
         var at: usize = 0;
-        if reentrant_problem(&outer, &at, true) == null || at != inner.start || at == outer.start { return false; }
+        if reentrant_problem(&outer, &at, true) != null || reentrant_problem(inner, &at, true) != null
+            || reentrant_problem(inner, &at, false) == null || at != inner.start { return false; }
         var line: usize = 0;
         var column: usize = 0;
         var file = frontend_modules_location(modules, at, &line, &column);
-        return file != null && file[0] != 0 && line != 0 && column != 0
-            && reentrant_problem(inner, &at, true) == null && reentrant_problem(inner, &at, false) != null;
+        return file != null && file[0] != 0 && line != 0 && column != 0;
     }
     return false;
 }
@@ -781,7 +755,8 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     var with_loops = false;
     var loop_test = fixture == WriteFixture.LoopCounter;
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
-    var public_test = fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
+    var seats = fixture == WriteFixture.Seats;
+    var public_test = seats || fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
     var all_roots = public_test || fixture == WriteFixture.AllRoots;
     var reentrant = loop_test || recursive_sum || fixture == WriteFixture.ClosedEntry || all_roots;
     if reentrant && !progress { return false; }
@@ -1098,7 +1073,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             foreach (var &step in &image.steps) {
                 var node = sem_get(step.node);
                 if node.kind == KLoop { with_loops = true; }
-                var problem = reentrant_problem(node, &at, loop_test || fixture == WriteFixture.ClosedEntry);
+                var problem = reentrant_problem(node, &at, !recursive_sum);
                 if problem != null {
                     var line: usize = 0;
                     var column: usize = 0;
@@ -1113,12 +1088,12 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
                     return false;
                 }
             }
-            if recursive_sum && !lean_reject_dead_tail(&image, modules) {
-                puts("Expected a diagnostic at the conditional whose two arms return before a call.");
+            if (loop_test || seats) && !lean_check_loop_location(&image, modules) {
+                puts("Expected a source location for the lowered loop.");
                 return false;
             }
-            if loop_test && !lean_check_loop_location(&image, modules) {
-                puts("Expected a diagnostic at the inner loop.");
+            if recursive_sum && !lean_reject_dead_tail(&image, modules) {
+                puts("Expected a diagnostic at the conditional whose two arms return before a call.");
                 return false;
             }
         } else if !lean_program_flow(program, budget, name, mutate, fixture, observer.public_functions, &image.ids) { return false; }
@@ -1127,6 +1102,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             return false;
         }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        if seats && !lean_reject_loop_exit(program, budget, WriteFixture.Counter) { return false; }
         if mutate && (loop_test || fixture == WriteFixture.Counter || fixture == WriteFixture.Control)
             && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), loop_test ? WriteFixture.Counter : fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
@@ -1144,14 +1120,18 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         lean_reentrant_progress();
         lean_reentrant_inspection();
         lean_scan_setup();
-        if with_loops { lean_loop_entry(loop_test); return true; }
+        if with_loops || all_roots {
+            lean_loop_rules();
+            if all_roots { lean_external_rules(fixture); }
+            else { lean_loop_entry(loop_test); }
+            return true;
+        }
         if loop_test { return false; }
         lean_scan();
         lean_function_table(false);
         lean_suspended_frames();
         lean_preserve_scan();
         lean_reachable_states();
-        if all_roots { lean_external_rules(fixture); return true; }
         lean_closed_entry();
         if !recursive_sum { lean_closed_result(); return true; }
         lean_reentrant_controls();
