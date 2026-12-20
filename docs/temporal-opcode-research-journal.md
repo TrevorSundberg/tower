@@ -249163,3 +249163,106 @@ peak memory and finished sooner. One-lane corrections alone were slower
 than before. Four-worker corrections improved. Both direct correction
 modes still beat the managed reference, which remains faster when
 building the full history is included.
+
+## 2026-12-20 — Borrow the pinned sweep ranges
+
+The coordinator opens an ECS view before collecting the four collider
+groups and the enabled prefix of swept points. Borrow each range through
+`entity_view_query` and walk it in the existing dense order. Keep the
+per-component enabled check for colliders. An enabled component can
+belong to a disabled simulation owner.
+
+Validate the owner's generation before reading its enabled bit. A flagged
+circle can invoke gameplay code, so check the generation again on return.
+Read the parent link after that callback. For a root in a bound transform
+store, use the local pose when the identity, generation and indexed node
+all match. Parent chains still use the usual transform composition.
+Independent transform stores keep their own lookup. All range borrows
+end before closing the view.
+
+The first version built the standalone library and both executables.
+Compiling a hill workload exposed the cumulative 65,536-node generic
+expansion limit. Moving the bounds update and the order check into
+ordinary functions allowed the workload and both capture programs to
+compile with the same bootstrap compiler and limit.
+
+### Reproduction and checks
+
+Use the Linux x64 bootstrap, Clang and LLVM 19. Build `project.tower`
+with `INTGINE_EMIT_BITCODE=1` for the standalone artifacts and verify
+each of the three modules with `opt-19 -passes=verify`. The 301 Intgine
+exports match dbbfef5ec. The deterministic profile passed all 128
+programs with the bootstrap compiler. The static bounds and worker
+checks also passed on AArch64 under QEMU and on Linux x64 under the
+address, leak and thread sanitizers.
+
+The static bounds check reuses the scene with bound ECS transforms.
+The resolver attaches a collider at x = 2 to a parent at x = 7. Its
+child point at x = 3 must end up at x = 12. A disabled transform on
+the collider still supplies its pose. A disabled entity and a disabled
+point stay out of the query. The fixture also passes on dbbfef5ec.
+Removing either owner check, scanning the entire point population or
+returning a child's local pose failed it. In a separate negative run
+the filter changed the live generation and triggered the stale-owner
+trap before pose lookup.
+
+The 195-frame trace on Linux x64 records 21,117,574 operations instead
+of 21,950,249. History capacity after prediction falls from 761,317,368
+to 738,074,008 bytes. Both versions dispatch 41,495 operations on the
+three-input correction. A separate frequency check gave the same frame
+counts and output. It attributed 3,369,736 visits to the static rectangle
+gather, down from 4,006,652.
+
+All twelve combinations of one, two or four workers, direct or scheduled
+execution and batch or separate submission matched. Sixty delayed-input
+cases with two or four workers matched the pinned results under a 4 GiB
+address-space limit per process. These cover 92,000 physical frames and
+19,190 accepted observations, including 7,190 corrections. The standalone
+workload fixtures matched all 20,732,304 reference bytes.
+
+### Paired measurements
+
+Use the same i7-12700KF, CPU sets and alternating order as the preceding
+comparison. Each result is the median across four accepted pairs. Elapsed
+time includes nine new histories per process. The correction measurement
+uses samples four through eight from each process.
+
+| Mode | Nine windows, s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: |
+| Direct batch, dbbfef5ec | 4.965 | 799842 | 8.381 |
+| Direct batch, revised | 4.795 | 777118 | 6.414 |
+| Direct separate, dbbfef5ec | 4.970 | 796492 | 14.077 |
+| Direct separate, revised | 4.815 | 774262 | 13.911 |
+| Scheduled batch, dbbfef5ec | 9.815 | 882062 | 7.375 |
+| Scheduled batch, revised | 9.485 | 857852 | 7.666 |
+
+All twelve pairs had lower peak memory and elapsed time with the revised
+gather. Keep the 7.33 s control in the separate submission results. It
+passed the same load criterion as the other pairs. The four-worker
+correction alone took 0.291 ms longer at the median.
+
+The pinned .NET 8 FSI comparison used CPU 8 with tiered compilation off,
+a fresh world for each window and four accepted pairs. Exclude both
+sides of one additional separate-input pair because the machine
+exceeded the background load threshold.
+
+| Mode | Nine windows, s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: |
+| C# batch | 1.665 | 1008104 | 12.299 |
+| Tower batch | 4.765 | 776904 | 6.456 |
+| C# separate | 1.875 | 961266 | 36.480 |
+| Tower separate | 4.810 | 773996 | 13.889 |
+
+Tower used less peak memory and corrected the edits faster in both
+modes. C# still completed the full windows sooner. The result includes
+process startup, creating the history and cleanup. The correction timer
+starts once prediction has finished.
+
+The standalone workload comparison used three paired rounds on CPU 8.
+Tower had lower medians for bot input, fixed arrays, the sweep, the
+three hill workloads and detailed correction. All 77 navigation metrics
+had a median ratio below one. The largest Tower to C# ratio was 0.948
+for an arena route. Five of 42 original bundle samples reported a
+nonzero allocation and failed the original assertion. Exclude the
+corresponding pairs and keep all failures in the private results.
+The 37 accepted pairs include at least five samples for each level.

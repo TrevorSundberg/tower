@@ -5,11 +5,13 @@ import physics.colliders;
 import physics.sweep_world;
 import physics.point_queries;
 import switchable_components;
+import simulation;
 import entity_store;
 import transform_store;
 import .fixed_point.fixed_q32;
 import .fixed_point.fixed_vec2;
 import ...library.entities;
+import ...library.entity_types;
 import ...host.work_portable;
 import ...host.memory;
 
@@ -21,6 +23,54 @@ fn no_contact(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, 
     *filter = default;
     return 0;
 }
+
+struct Reparent { entities: CrudeEntityStore*; circle: Member; parent: Member; calls: i32; }
+fn reparent_circle(change: Reparent*, node: Entity*, shape: CircleShape*): ShapeFilter {
+    if node != change.circle.node { trap("resolved a disabled owner", 1); }
+    ++change.calls;
+    crude_entity_store_set_parent(change.entities, change.circle.id, change.parent.id);
+    return shape.filter;
+}
+
+// Reuse the scene after its standalone rows retire. A filter can change
+// the hierarchy while the view pins the component storage.
+fn check_bound_rows(scene: CircleScene*, kinds: PointColliderKinds, swept: SwitchableKind(SweptPointShape), world: SweepWorld*): void {
+    retire_simulation_entities(&scene.sim);
+    var entities = &scene.sim.entities;
+    var transforms = &scene.sim.world.transforms;
+    var poses = register_limited_switchable(CrudeTransform, scene.store, null, 16, 16);
+    transforms.rows = {nodes: &scene.sim.world.nodes, kind: poses.row,
+        layout: entity_enable_layout(poses), maximum: poses.maximum};
+    var parent = add_member(scene, {position: position(7, 0), ..default});
+    var circle = add_member(scene, {position: position(2, 0), ..default});
+    var shot = add_member(scene, {position: position(3, 0), ..default});
+    var inactive = add_member(scene, default);
+    crude_entity_store_set_parent(entities, shot.id, circle.id);
+    crude_transform_store_set_enabled(transforms, circle.id, false);
+    crude_entity_store_set_enabled(entities, inactive.id, false);
+    add_switchable(inactive.node, kinds.circles.mobile, default, true).flags = 1;
+    add_switchable(circle.node, kinds.circles.mobile, default, true).flags = 1;
+    var skipped = add_switchable(inactive.node, swept, default, true);
+    var point = add_switchable(shot.node, swept, default, true);
+    var disabled = add_switchable(parent.node, swept, default, false);
+    var change: Reparent = {entities: entities, circle: circle, parent: parent, ..default};
+    if !open_sweep_world(world, kinds, entities, transforms, &change, reparent_circle) ||
+        change.calls != 1 || world.views[0].count != 1 || world.views[0].x[0].raw != fixed_q32_from_int(9).raw {
+        trap("swept collider missed the filter's new parent", 1);
+    }
+    var context: i32 = 0;
+    var totals: SweepTotals;
+    if !update_world_swept_points(i32, i32, world, swept, kinds.circles.identity, entities, transforms,
+        &context, no_contact, null, &totals) || totals.points != 1 || point.previous.x.raw != fixed_q32_from_int(12).raw ||
+        point.has_previous == 0 || skipped.has_previous != 0 || disabled.has_previous != 0 {
+        trap("swept point used an inactive row or stale hierarchy", 1);
+    }
+    close_sweep_world(world);
+    retire_simulation_entities(&scene.sim);
+    transforms.rows = default;
+    release_switchable(&poses);
+}
+
 fn check_bounds(): void {
     var scene: CircleScene = default;
     open_scene(&scene, 16);
@@ -91,6 +141,7 @@ fn check_bounds(): void {
             }
         }
     }
+    check_bound_rows(&scene, kinds, swept, &world);
     dispose_sweep_world(&world);
     release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);
     close_scene(&scene);
