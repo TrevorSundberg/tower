@@ -1600,19 +1600,32 @@ The reference revision is pinned above. The archived live-match comparison ran t
 | --- | --- | --- |
 | Simulation | Across 32 configurations from the original bot fixtures, C# and Tower matched the observed state on all 1,020,319 forward frames at one, two and four Tower workers. Ten 3v3 late-input configurations matched at each of three delays. The original late-human setup also matched through five rounds at each delay. | Extend full-length delayed play to more game modes. |
 | Entities | All 17 gameplay component registrations match the managed names and order. Enabled and total population peaks matched in the six sustained-fire scenarios. The delayed input checks cover every dense owner and generation, 279 exposed members and the packed component records described below. | Compare five-round threaded games in other modes. |
-| Physics and navigation | Ordered contacts matched in forward play and on the delayed wall map. All 470 movement segments and 92 wall contacts matched the 1,200-tick map audit at one, two and four workers. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. | Extend the 120-frame correction tests to multi-round play. |
+| Physics and navigation | Ordered contacts matched in forward play and on the delayed wall map. All 470 movement segments and 92 wall contacts matched the 1,200-tick map audit at one, two and four workers. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. The five-round comparison at a 120-frame delay matched all 25,561 visits at both two and four workers. | Compare the same delay in additional multi-round modes. |
 | Prediction | All 13 recorded comparisons matched, including seven input cases, both projectile ID reuse cases, event replacement, the late shot, the thin-wall rewind and 234 ticks of direction changes. The stock recorded scene also passed. The single-lane guest matched 222,366 visits across the 48 delayed cases below. | Compare the retained histories on other supported hosts. |
 | Profiles | The public roster and replay functions matched 12 player profile cases and five saved replay cases, including older records with no profile. Both reconnect messages matched for three mid-match rosters, including legacy profiles. | Repeat the loss and reconnect checks across independent machines. |
-| Performance | On Linux x64 the paired medians favored Tower for bot input, fixed-array access, swept points, all three hill workloads, all 77 navigation metrics and the 195-frame correction. The correction took 6.42 ms with one worker and 8.62 ms with four, against 12.62 ms for C#. | Measure initial recording, memory use and corrections outside the preview conditions separately. |
+| Performance | On Linux x64 at `dd1525420` the paired medians favored Tower for bot input, fixed-array access, swept points, all three hill workloads, all 77 navigation metrics and the 195-frame correction. C# finished the complete windows faster. | Reduce the cost of constructing prediction history and compare full validation across more workloads. |
 
-These figures cover the timed regions in the standalone tests on an
-i7-12700KF. For each navigation bundle, three to six paired measurements
-were available under default garbage collection. The managed test failed
-its zero-allocation check in six of 42 attempts and printed no timings
-for those attempts. A separate three-round run with blocking collection
-passed on all seven levels. The project journal records the sample counts
-and the costs of separate submissions and ordinary validation. The
-preview took more resident memory than the C# replay.
+On an i7-12700KF, each replay process ran nine fresh 195-frame windows.
+The table gives medians across four alternating pairs on the same CPU
+with one Tower worker and .NET 8 tiered compilation disabled. Elapsed
+time includes startup, history construction, correction and teardown.
+The correction column measures just the submission of three late inputs
+in one batch or separately. For each process it uses the median of
+windows four through eight.
+
+| Replay at `dd1525420` | Nine windows, s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: |
+| C# batch | 1.680 | 1,008,116 | 12.512 |
+| Tower batch | 3.980 | 640,916 | 8.449 |
+| C# separate | 1.895 | 960,646 | 37.669 |
+| Tower separate | 4.020 | 637,716 | 13.267 |
+
+The managed navigation test failed its zero-allocation check in eight
+of 42 attempts with default garbage collection. Both sides of each
+affected pair were excluded. Two to six pairs remained per level, with
+only two on level four. A separate three-round run with blocking
+collection passed on all seven levels. The project journal records
+the ordinary validation measurements separately.
 
 The playback comparison also covered a 2,235-frame bot match and two
 3,000-frame matches with recorded human inputs, one with bots and one
@@ -1821,6 +1834,16 @@ used identical recorder, runtime and instrumented guest binaries. At
 each worker count the five-round runs contributed 44,276 visits. The
 checks compared every visit, the published world and the component
 payloads with the earlier C# results.
+
+At `dd1525420`, the five-round case also ran with a 120-frame delay.
+The two-worker and four-worker runs each matched the C# reference on
+8,551 published frames and 17,010 corrected visits. The 142 corrections
+covered 141 full windows and a final 90-frame window. Changes arrived
+every 60 frames, so 8,460 frames reached a third revision. The checks
+compared all 15,827,940 component rows, live world bytes and each dense
+payload's length and digest. The complete visit, payload and world
+streams were byte-identical between worker counts. This additional
+case is outside the earlier 51-case totals.
 
 The 195-frame detailed replay used both direct and scheduled predictions
 at one, two and four workers. For each of those six configurations one

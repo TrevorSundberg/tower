@@ -249745,3 +249745,119 @@ Lean tests passed on both widths. The `heapSafety` theorem reports no axioms.
 The result still excludes a complete proof of every allocation transition,
 aggregate and raw byte operation, generated code, native ABI, concurrency and
 all programs accepted by `--profile stronghold`.
+
+## 2026-12-20 — Recheck static rectangle bounds during the ECS gather
+
+The 195-frame prediction at `dd1525420` spent 3,369,736 recorded
+operations gathering static rectangles. The gather wrote 19,400 rows
+into columns whose layout it could already reuse. The label “static”
+describes the shape's collision response. Its owner can still move,
+change parents or leave the enabled set.
+
+The coordinator continues to resolve the live ECS owner, generation
+and world transform for every enabled rectangle. For a retained
+permutation it checks both raw center coordinates and both signed
+half sizes in dense order. Equal values preserve the conservative
+extent and left and right edges. The extent is the sum of the two
+absolute half sizes, independent of rotation. Every row still gets
+its current rotation, owner, filter, response and receiver. The first
+difference switches the remaining rows to ordinary writes. The group
+keeps its old union only if every box matched and the final count
+agrees. Otherwise it computes the union from the current columns.
+The existing order check still enforces the dense tie break.
+
+When no swept point needs a cast, the group loop computes the static
+overlap counts and skips the search setup. Removing the counts broke
+the existing `static_sweep_bounds_check` comparison.
+
+### Reproduction and controls
+
+Use the preceding Linux x64 bootstrap and LLVM 19 commands with the
+same managed revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+The initial generic implementation hit the 65,536-node limit in the
+hill capture. Factoring the layout predicate and bounds reduction
+out of the generic gather let all three large drivers compile without
+changing the compiler.
+
+The new `sweep_broadphase_check` scene keeps 32 overlapping rectangles.
+It exchanges an extra rectangle for an identically sized one on
+another owner, changes its policy and angle, moves the parent by one
+raw fixed-point unit, resizes both axes and disables then restores
+that row. The scene passed on both builds. Nine individual faults
+failed it, covering both coordinates, both dimensions, group count,
+identity, rotation, layer and collision mask.
+
+All 128 Intgine programs passed. The broadphase and worker fixtures
+also passed under Linux ARM64 emulation and in separate address/leak
+and thread sanitizer runs on Linux x64. All three bitcode modules
+passed `opt-19 -passes=verify`. The same 301 ABI exports, six imported
+replays, three directory inputs and 20,732,304 private comparison
+bytes matched. All 12 detailed replay modes and all 60 delayed-input
+cases matched, including 7,190 corrections in 19,190 accepted visits
+on 92,000 physical frames. Each delayed case had a 4 GiB address
+space limit.
+
+Recording the initial prediction now takes 14,856,094 operations,
+down from 15,658,844. Retained capacity falls from 598,465,872 to
+561,130,328 bytes. The correction still dispatches 41,495 operations.
+
+The origin diagnostic matched the guest output and per-frame recording
+counts with identical instruction shapes at all 634,134 sites. It
+attributed 2,592,100 visits to the static rectangle gather, down from
+3,369,736. Refreshing the 19,400 retained rows took 640,200 visits.
+The largest named caller is now the gameplay update at 3,193,768.
+
+### Paired timings
+
+Use the same Linux i7-12700KF and replay drivers as in the preceding
+entry. Each launch builds nine fresh 195-frame windows. The elapsed
+time includes startup and cleanup. Correction time is the median
+of samples four through eight in each launch. The table gives the
+median across launches. Compare the previous build and candidate in
+four alternating pairs for each direct mode on CPU 8. For four
+scheduled workers on CPUs 0, 2, 4, 6 and 8 the first set showed a
+larger correction slowdown, so we ran another four alternating pairs
+and retained all eight.
+
+| Mode | Nine windows, s | CPU s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.985 | 3.980 | 640,522 | 8.361 |
+| Revised batch | 3.785 | 3.780 | 604,388 | 8.484 |
+| Previous separate | 4.015 | 4.010 | 637,360 | 13.221 |
+| Revised separate | 3.825 | 3.815 | 600,834 | 13.812 |
+| Previous scheduled | 7.770 | 12.335 | 723,752 | 6.930 |
+| Revised scheduled | 7.390 | 11.970 | 692,472 | 7.841 |
+
+The revised process finished sooner in all eight direct pairs and
+seven of eight scheduled pairs. It used less peak memory in all 16.
+All three correction medians increased. In the scheduled runs the
+first four pairs went from 6.820 to 9.276 ms and the second four
+from 6.930 to 7.069 ms. Only two of eight scheduled pairs had a
+faster correction.
+
+For the .NET 8 FSI comparison, disable tiered compilation and run
+both programs on CPU 8. The first two batch pairs took longer on
+both sides despite passing the idle check. We ran four more pairs
+with the same binaries and kept all eight, including the two slower
+pairs. Separate submissions used four pairs.
+
+| Mode | Nine windows, s | CPU s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| C# batch | 1.665 | 1.625 | 960,976 | 12.348 |
+| Tower batch | 3.800 | 3.795 | 604,270 | 8.533 |
+| C# separate | 1.890 | 1.850 | 929,274 | 36.648 |
+| Tower separate | 3.830 | 3.825 | 600,862 | 14.150 |
+
+Tower corrects the inputs faster and uses less peak memory. Including
+the cost of building prediction history leaves it 2.28 times as slow
+for the batch and 2.03 times as slow for separate submissions.
+
+The standalone time ratios (Tower median divided by C# median) were
+0.496 for bot input, 0.717 for fixed-array access, 0.722 for swept
+points, 0.657, 0.659 and 0.688 for the hill cases, and 0.623 for
+the detailed correction. All 77 navigation medians favored Tower.
+The closest was arena routing at 0.941. Four managed bundle attempts
+failed their zero-allocation assertions with 24, 312, 7,160 and 7,160
+bytes. Removing both sides of each affected timing pair left 38 of
+42, with at least four per level. A separate blocking collection run
+passed all 21 managed bundle cases.

@@ -77,12 +77,38 @@ fn refresh_sweep_order(g: SweepGroup*, prior_count: i32): void {
     for (var i: i32 = 0; i < g.count; ++i) { insert_sweep_row(g, i, i, g.min_x[i].raw); }
 }
 
-fn include_sweep_row(group: SweepWorldGroup*, y: i64): void {
+fn include_sweep_row(group: SweepWorldGroup*, dense: i32, y: i64): void {
     var view = &group.columns.view;
-    var dense = view.count - 1;
     var extent = view.extent[dense].raw;
     include_collision_bounds(&group.bounds, {min_x: view.min_x[dense].raw,
         max_x: view.max_x[dense].raw, min_y: y - extent, max_y: y + extent, populated: true});
+}
+
+fn can_retain_sweep_order(owner: SweepGroupOwner*, count: usize, tag: ShapeKind, rectangle: bool, moving: bool): bool {
+    return owner.view.count >= 32 && count < 256 && convert(usize, owner.row_limit) == count &&
+        owner.view.kind == convert(u8, tag) && (owner.view.half_width != null) == rectangle &&
+        (owner.view.contacts != null) == moving;
+}
+
+// The rectangle extent is the sum of the absolute half sizes. The angle
+// and collision policy can change without affecting that conservative box.
+fn refresh_static_rectangle(view: SweepGroup*, prior_count: i32, body: SweepBody): bool {
+    var i = view.count;
+    if i >= prior_count || view.x[i].raw != body.center.x.raw || view.y[i].raw != body.center.y.raw ||
+        view.half_width[i].raw != body.half_size.x.raw || view.half_height[i].raw != body.half_size.y.raw { return false; }
+    view.rotation[i] = body.rotation;
+    view.entities[i] = body.entity;
+    view.layers[i] = body.layer;
+    view.collides[i] = body.collides;
+    return true;
+}
+
+// Publish the old union only after checking every live row. A changed
+// or removed extremal row can shrink the box as well as expand it.
+fn finish_rectangle_bounds(group: SweepWorldGroup*, prior: CollisionBounds, count: i32, unchanged: bool): void {
+    var view = &group.columns.view;
+    if unchanged && view.count == count { group.bounds = prior; return; }
+    for (var i: i32 = 0; i < view.count; ++i) { include_sweep_row(group, i, view.y[i].raw); }
 }
 
 // The caller checked the live generation after the last gameplay callback.
@@ -112,12 +138,12 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
     var rows: EntityQuery;
     if !entity_view_query(pin, kind.row.entity, 0, n, &rows) { return false; }
     var keep_ordered = n < 256;
-    var old = &group.columns;
-    var prior_count = old.view.count;
-    var retain_order = prior_count >= 32 && keep_ordered && convert(usize, old.row_limit) == n &&
-        old.view.kind == convert(u8, tag) &&
-        (old.view.half_width != null) == (T == RectangleShape || T == StaticRectangleShape) &&
-        (old.view.contacts != null) == (T == CircleShape || T == RectangleShape);
+    var prior_count = group.columns.view.count;
+    var retain_order = can_retain_sweep_order(&group.columns, n, tag, T == RectangleShape || T == StaticRectangleShape,
+        T == CircleShape || T == RectangleShape);
+    var prior_bounds = group.bounds;
+    var check_boxes = T == StaticRectangleShape && retain_order;
+    var unchanged = check_boxes && prior_bounds.populated;
     group.receivers.length = 0;
     group.bounds = default;
     group.response.length = 0;
@@ -149,10 +175,13 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
         var body: SweepBody = {center: pose.position, half_size: shape.half_size,
             rotation: fixed_q32_add(pose.rotation, shape.rotation), entity: short_id, layer: filter.layer,
             collides: filter.collides | contacts, contacts: contacts};
-        if retain_order { write_sweep_columns(&group.columns, body); ++group.columns.view.count; }
-        else if keep_ordered { append_sorted_sweep_body(&group.columns, body); }
+        if retain_order {
+            if unchanged { unchanged = refresh_static_rectangle(&group.columns.view, prior_count, body); }
+            if !unchanged { write_sweep_columns(&group.columns, body); }
+            ++group.columns.view.count;
+        } else if keep_ordered { append_sorted_sweep_body(&group.columns, body); }
         else { gather_sweep_body(&group.columns, body); }
-        if T != RectangleShape { include_sweep_row(group, pose.position.y.raw); }
+        if T != RectangleShape && !check_boxes { include_sweep_row(group, group.columns.view.count - 1, pose.position.y.raw); }
         if response {
             var flags = filter.separates;
             if T == RectangleShape { flags = bits(RectangleShape*, &row.value).flags; }
@@ -165,6 +194,7 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
         group.receivers.data[group.receivers.length] = receiver;
         ++group.receivers.length;
     }
+    if check_boxes { finish_rectangle_bounds(group, prior_bounds, prior_count, unchanged); }
     if retain_order { refresh_sweep_order(&group.columns.view, prior_count); }
     return true;
 }
@@ -292,6 +322,7 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
             !collision_group_overlaps(paths, world.groups[i].bounds) { continue; }
         if shape == ShapeKind.StaticCircle { totals.static_circles = convert(usize, group.count); }
         if shape == ShapeKind.StaticRectangle { totals.static_rectangles = convert(usize, group.count); }
+        if world.points.length == 0 { continue; }
         // Each group is sorted by its left edge. The first row gives a
         // bound for all casts against this frozen set of colliders.
         var first = group.order[0];

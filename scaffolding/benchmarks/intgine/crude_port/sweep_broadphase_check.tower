@@ -150,6 +150,64 @@ fn check_retained_order(): void {
     release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
     close_scene(&scene);
 }
+// Keep 32 coincident rows while a final row moves, disappears and returns.
+// Compare the union at raw fixed-point precision, including parent motion.
+fn check_retained_rectangles(): void {
+    var scene: CircleScene = default;
+    open_scene(&scene, 48);
+    var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
+        rectangles: register_switchable(RectangleShape, scene.store, null),
+        static_rectangles: register_switchable(StaticRectangleShape, scene.store, null)};
+    var entities = &scene.sim.entities;
+    var transforms = &scene.sim.world.transforms;
+    var parent = add_member(&scene, default);
+    var members: Member[34] = default;
+    var u = FixedQ32Unit;
+    for (var i: usize = 0; i < countof(members); ++i) {
+        members[i] = add_member(&scene, default);
+        add_switchable(members[i].node, kinds.static_rectangles,
+            {half_width: {raw: -u}, half_height: {raw: u}, ..default}, i != 33);
+    }
+    var last = members[33];
+    crude_entity_store_set_parent(entities, last.id, parent.id);
+    var world: SweepWorld = default;
+    var group = &world.groups[3];
+    var calls: i32 = 0;
+    require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle), "initial rectangles");
+    close_sweep_world(&world);
+    require(set_component_enabled(members[32].node, kinds.static_rectangles, false) &&
+        set_component_enabled(last.node, kinds.static_rectangles, true), "exchange equal boxes");
+    var box = enabled_component(last.node, kinds.static_rectangles);
+    box.rotation.raw = 17; box.layer = 2; box.collides = 4; box.flags = 8;
+    require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true), "refresh rectangle policy");
+    var view = &world.views[3];
+    require(view.count == 33 && view.entities[32] == convert(i16, last.id.index) && view.rotation[32].raw == 17 &&
+        view.layers[32] == 2 && view.collides[32] == 4 && group.response.data[32] == 8 &&
+        group.receivers.data[32].entity.index == last.id.index && group.bounds.populated &&
+        group.bounds.max_x == 2*u && group.bounds.min_y == -2*u, "equal boxes kept stale metadata or lost bounds");
+    close_sweep_world(&world);
+    for (var change: i32 = 0; change < 4; ++change) {
+        if change == 0 { crude_transform_store_set_local(transforms, parent.id, {position: {x: {raw: -1}, ..default}, ..default}); }
+        if change == 1 { crude_transform_store_set_local(transforms, parent.id, {position: {x: {raw: -1}, y: {raw: 2}}, ..default}); }
+        if change == 2 { box.half_width.raw -= 4; }
+        if change == 3 { box.half_height.raw += 8; }
+        var extent = 2*u + (change >= 2 ? 4 : 0) + (change == 3 ? 8 : 0);
+        require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+            group.bounds.min_x == -1 - extent && group.bounds.max_y == (change == 0 ? 0 : 2) + extent &&
+            view.order[0] == 32 && view.extent[32].raw == extent && view.max_x[32].raw == extent - 1,
+            "stale rectangle after changing one fixed-point input");
+        close_sweep_world(&world);
+    }
+    for (var count: i32 = 32; count <= 33; ++count) {
+        require(set_component_enabled(last.node, kinds.static_rectangles, count == 33) &&
+            open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) && view.count == count &&
+            group.bounds.min_x == -2*u - (count == 33 ? 13 : 0), "rectangle union kept the wrong membership");
+        close_sweep_world(&world);
+    }
+    dispose_sweep_world(&world);
+    release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
+    close_scene(&scene);
+}
 fn check_swept_scene(reordered: bool): void {
     var scene: CircleScene = default;
     open_scene(&scene, 32);
@@ -328,6 +386,7 @@ if getenv("INTGINE_SWEEP_WORLD_TRACE") != null {
 } else {
     check_column_reuse();
     check_retained_order();
+    check_retained_rectangles();
     check_swept_scene(false);
     check_swept_scene(true);
     print(1);
