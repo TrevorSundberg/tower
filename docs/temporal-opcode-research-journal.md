@@ -250024,3 +250024,22 @@ failed their zero-allocation checks. They reported 2,880, 1,440, 120,
 384, 5,168 and 536 bytes. Excluding both sides of each affected pair
 left 36 pairs and four to six per level. A separate diagnostic with
 blocking collection passed all 21 managed bundle checks.
+## 2026-12-20 — Heap metadata transition replay
+
+The checked heap meaning now records `MeaningHeapEvent` entries for allocation,
+in-place identity renewal and release. The event trace carries identities,
+addresses, capacities and logical lengths, independently of the byte witness.
+`proof_lean_heap.tower` exports those exact production events and defines a
+recursive Lean `eventStep`/`replayHeap` relation. Each event checks the valid
+pre-state, fresh identity or exact live predecessor and valid post-state.
+`transitionReplay` compares the replayed end state with the serialized
+production certificate. The mutation export changes the first event and
+`badTransition` reduces to false.
+
+The focused native test and registered CMake Lean audit pass. The pinned Lean
+run accepts normal and mutation exports, and both `heapSafety` and
+`heapTransition` report no axioms. This connects the production metadata trace
+to a kernel-checked transition replay. It remains a finite witness for the
+current heap example. A generic preservation induction for arbitrary layouts,
+borrow lifetimes and raw byte transfers, extraction and ABI faithfulness,
+concurrency, termination and every Stronghold-admitted program remain open.

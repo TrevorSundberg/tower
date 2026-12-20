@@ -26,6 +26,18 @@ struct MeaningBorrow {
     length: usize;
     exclusive: bool;
 }
+// Checked heap metadata transitions are recorded separately from bytes. The
+// trace is a compact witness for the identity and extent state machine that a
+// kernel replay can induct over without trusting host pointers.
+enum MeaningHeapEventKind: u8 { Allocate, Renew, Release }
+struct MeaningHeapEvent {
+    kind: MeaningHeapEventKind;
+    identity: u64;
+    old_identity: u64;
+    address: u64;
+    capacity: usize;
+    length: usize;
+}
 struct MeaningLiteral { node: void*; address: usize; }
 struct Meaning {
     width: usize;
@@ -36,6 +48,7 @@ struct Meaning {
     memory: vector(u8);
     initialized: vector(u8);
     blocks: vector(MeaningExtent);
+    events: vector(MeaningHeapEvent);
     last_identity: u64;
     checked_heap: bool;
     slots: vector(MeaningSlot);
@@ -73,8 +86,17 @@ fn meaning_close(m: Meaning*): void {
     m.slots.dispose();
     m.borrows.dispose();
     m.memory.dispose(); m.initialized.dispose();
-    m.blocks.dispose(); m.strings.dispose(); m.functions.dispose(); m.types.dispose();
+    m.blocks.dispose(); m.events.dispose(); m.strings.dispose(); m.functions.dispose(); m.types.dispose();
     bytes_dispose(&m.output);
+}
+
+fn meaning_heap_event(m: Meaning*, kind: MeaningHeapEventKind, identity: u64,
+    old_identity: u64, address: u64, capacity: usize, length: usize): bool {
+    if !m.checked_heap { return true; }
+    var event: MeaningHeapEvent = { kind: kind, identity: identity,
+        old_identity: old_identity, address: address, capacity: capacity, length: length };
+    if !m.events.push(event) { meaning_resource(m); return false; }
+    return true;
 }
 
 fn meaning_fail(m: Meaning*, outcome: MeaningOutcome, message: u8*, offset: usize): void {
@@ -269,6 +291,8 @@ fn meaning_alloc(m: Meaning*, count: usize): usize {
         slots.data[pos] = fresh;
         fill(m.initialized.data + next, 0, size);
     }
+    if !meaning_heap_event(m, MeaningHeapEventKind.Allocate, identity, 0,
+        convert(u64, next), size, count) { return 0; }
     meaning_heap_assert(m, 0);
     return next;
 }
@@ -303,6 +327,7 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
         return;
     }
     if !meaning_can_retire(m, v.data[i].identity, offset) { return; }
+    var retired = v.data[i];
     v.data[i].live = false;
     v.data[i].length = 0;
     v.data[i].identity = 0;
@@ -312,6 +337,8 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
         for (var j = i + 2; j < v.length; j++) { v.data[j-1] = v.data[j]; }
         v.length--;
     }
+    if !meaning_heap_event(m, MeaningHeapEventKind.Release, 0, retired.identity,
+        convert(u64, retired.start), retired.capacity, retired.length) { return; }
     meaning_heap_assert(m, offset);
 }
 
@@ -334,6 +361,8 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
         m.blocks.data[i].identity = identity;
         if count > old.length { fill(m.initialized.data + old.start + old.length, 0, count - old.length); }
         m.blocks.data[i].length = count;
+        if !meaning_heap_event(m, MeaningHeapEventKind.Renew, identity, old.identity,
+            convert(u64, old.start), old.capacity, count) { return 0; }
         meaning_heap_assert(m, offset);
         return old.start;
     }

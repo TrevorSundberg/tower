@@ -30,6 +30,13 @@ fn heap_lean_rules(): void {
     puts("  start : Nat");
     puts("  length : Nat");
     puts("  exclusive : Bool");
+    puts("structure HeapEvent where");
+    puts("  kind : Nat");
+    puts("  identity : Nat");
+    puts("  oldIdentity : Nat");
+    puts("  start : Nat");
+    puts("  capacity : Nat");
+    puts("  length : Nat");
     puts("def inBounds (b : Block) (pIdentity pAddress size : Nat) : Bool :=");
     puts("  b.live && decide (b.identity = pIdentity ∧ b.start ≤ pAddress ∧");
     puts("    pAddress - b.start ≤ b.length ∧ size ≤ b.length - (pAddress - b.start))");
@@ -76,6 +83,65 @@ fn heap_lean_rules(): void {
     puts("def heapCertificate (memory initialized last : Nat) (blocks : List Block) (borrows : List Borrow) : Bool :=");
     puts("  decide (memory = initialized ∧ memory ≤ 268435456) &&");
     puts("    blocksValid memory last 16 blocks && borrowsValid blocks borrows");
+    // A small executable transition system replays the metadata events emitted
+    // by the production meaning. It deliberately models no host addresses or
+    // bytes. Each step checks the predecessor, fresh identity, old extent and
+    // post-state certificate before publishing the next state.
+    puts("structure HeapState where");
+    puts("  memory : Nat");
+    puts("  last : Nat");
+    puts("  blocks : List Block");
+    puts("def stateValid (s : HeapState) : Bool := blocksValid s.memory s.last 16 s.blocks");
+    puts("def renewMatch (e : HeapEvent) (b : Block) : Bool :=");
+    puts("  b.live && decide (e.kind = 1 ∧ b.identity = e.oldIdentity ∧ b.start = e.start ∧ b.capacity = e.capacity)");
+    puts("def releaseMatch (e : HeapEvent) (b : Block) : Bool :=");
+    puts("  b.live && decide (e.kind = 2 ∧ b.identity = e.oldIdentity ∧ b.start = e.start ∧");
+    puts("    b.capacity = e.capacity ∧ b.length = e.length)");
+    puts("def countRenew (e : HeapEvent) : List Block → Nat");
+    puts("  | [] => 0");
+    puts("  | b :: bs => (if renewMatch e b then 1 else 0) + countRenew e bs");
+    puts("def countRelease (e : HeapEvent) : List Block → Nat");
+    puts("  | [] => 0");
+    puts("  | b :: bs => (if releaseMatch e b then 1 else 0) + countRelease e bs");
+    puts("def updateRenew (e : HeapEvent) : List Block → List Block");
+    puts("  | [] => []");
+    puts("  | b :: bs => (if renewMatch e b then {b with identity := e.identity, length := e.length}");
+    puts("    else b) :: updateRenew e bs");
+    puts("def updateRelease (e : HeapEvent) : List Block → List Block");
+    puts("  | [] => []");
+    puts("  | b :: bs => (if releaseMatch e b then {b with identity := 0, length := 0, live := false}");
+    puts("    else b) :: updateRelease e bs");
+    puts("def eventStep (s : HeapState) (e : HeapEvent) : Option HeapState := do");
+    puts("  if stateValid s = false then failure");
+    puts("  match e.kind with");
+    puts("  | 0 =>");
+    puts("    guard (e.identity = s.last + 1 ∧ e.oldIdentity = 0 ∧ e.identity ≠ 0 ∧");
+    puts("      e.start ≥ 16 ∧ e.start = s.memory ∧ e.capacity > 0 ∧ e.length ≤ e.capacity)");
+    puts("    let next := {s with memory := e.start + e.capacity, last := e.identity, blocks := s.blocks ++");
+    puts("      [{identity := e.identity, start := e.start, capacity := e.capacity, length := e.length, live := true}]}");
+    puts("    guard (stateValid next)");
+    puts("    pure next");
+    puts("  | 1 =>");
+    puts("    guard (e.identity = s.last + 1 ∧ e.identity ≠ 0 ∧ countRenew e s.blocks = 1 ∧");
+    puts("      e.length ≤ e.capacity)");
+    puts("    let next := {s with last := e.identity, blocks := updateRenew e s.blocks}");
+    puts("    guard (stateValid next)");
+    puts("    pure next");
+    puts("  | 2 =>");
+    puts("    guard (e.identity = 0 ∧ e.oldIdentity ≠ 0 ∧ countRelease e s.blocks = 1)");
+    puts("    let next := {s with blocks := updateRelease e s.blocks}");
+    puts("    guard (stateValid next)");
+    puts("    pure next");
+    puts("  | _ => failure");
+    puts("def replayHeap : HeapState → List HeapEvent → Option HeapState");
+    puts("  | s, [] => some s");
+    puts("  | s, e :: es => eventStep s e >>= fun next => replayHeap next es");
+    puts("def blockSame (a b : Block) : Bool := decide (a.identity = b.identity ∧ a.start = b.start ∧");
+    puts("  a.capacity = b.capacity ∧ a.length = b.length ∧ a.live = b.live)");
+    puts("def blocksSame (as bs : List Block) : Bool :=");
+    puts("  as.length == bs.length && (as.zip bs).all (fun p => blockSame p.1 p.2)");
+    puts("def stateSame (a b : HeapState) : Bool :=");
+    puts("  decide (a.memory = b.memory ∧ a.last = b.last) && blocksSame a.blocks b.blocks");
     puts("theorem releaseStales :");
     puts("    inBounds (retireOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 7) 7 16 4 = false := by decide");
     puts("theorem replacementStales :");
@@ -85,6 +151,22 @@ fn heap_lean_rules(): void {
     puts("    inBounds (replaceOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 9) 7 16 4 = false ∧");
     puts("    overlap (10, 4) (14, 2) = false ∧ overlap (10, 4) (13, 2) = true ∧");
     puts("    conflict true false (10, 4) (13, 2) = true ∧ conflict false false (10, 4) (13, 2) = false := by decide");
+}
+
+fn lean_heap_events(m: Meaning*): void {
+    puts("def actualEvents : List HeapEvent := [");
+    for (var i = 0 .. m.events.length) {
+        var e = &m.events.data[i];
+        lean_text("  {kind := "); lean_decimal(convert(u64, e.kind));
+        lean_text(", identity := "); lean_decimal(e.identity);
+        lean_text(", oldIdentity := "); lean_decimal(e.old_identity);
+        lean_text(", start := "); lean_decimal(e.address);
+        lean_text(", capacity := "); lean_decimal(convert(u64, e.capacity));
+        lean_text(", length := "); lean_decimal(convert(u64, e.length));
+        if (i + 1 < m.events.length) { puts("},"); }
+        else { puts("}"); }
+    }
+    puts("]");
 }
 
 // Export the exact final certificate rather than a hand-written heap. The
@@ -168,6 +250,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         heap_lean_rules();
         lean_heap_blocks(&meaning);
         lean_heap_borrows(&meaning);
+        lean_heap_events(&meaning);
         puts("def actualMemory : Nat := ");
         lean_decimal(convert(u64, meaning.memory.length)); puts("");
         puts("def actualLastIdentity : Nat := ");
@@ -175,16 +258,36 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         puts("def actualInitialized : Nat := ");
         lean_decimal(convert(u64, meaning.initialized.length)); puts("");
         puts("def actualReplay : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows");
+        puts("def initialHeap : HeapState := {memory := 4194304, last := 0, blocks := []}");
+        puts("def replayedHeap : Option HeapState := replayHeap initialHeap actualEvents");
+        puts("def transitionReplay : Bool := match replayedHeap with");
+        puts("  | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
+        puts("  | none => false");
+        puts("def badEvents : List HeapEvent := match actualEvents with");
+        puts("  | _ :: es => {kind := 1, identity := 1, oldIdentity := 0, start := 4194304, capacity := 16, length := 4} :: es");
+        puts("  | [] => []");
+        puts("def badTransition : Bool := match replayHeap initialHeap badEvents with");
+        puts("  | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
+        puts("  | none => false");
         if mutate {
             puts("example : actualReplay = false := by");
             puts("  fail_if_success have unchanged : actualReplay = true := by decide");
             puts("  decide");
+            puts("example : transitionReplay = false := by");
+            puts("  fail_if_success have unchanged : transitionReplay = true := by decide");
+            puts("  decide");
+            puts("example : badTransition = false := by decide");
             puts("theorem heapSafety : actualReplay = false := by decide");
+            puts("theorem heapTransition : transitionReplay = false := by decide");
         } else {
             puts("example : actualReplay = true := by decide");
+            puts("example : transitionReplay = true := by decide");
+            puts("theorem heapTransition : transitionReplay = true := by decide");
+            puts("example : badTransition = false := by decide");
             puts("theorem heapSafety : actualReplay = true := by decide");
         }
         puts("#print axioms heapSafety");
+        puts("#print axioms heapTransition");
     }
     return true;
 }

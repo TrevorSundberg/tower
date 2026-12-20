@@ -2648,3 +2648,23 @@ yet establish a general induction over every allocation, resize, release,
 borrow or byte-transfer transition, and it still excludes generated-code and
 native-ABI faithfulness, concurrency, termination and every program accepted
 by `--profile stronghold`.
+
+### Heap metadata transition replay — focused check passed locally
+
+The checked heap meaning now records a separate metadata event for each
+allocation, in-place identity renewal and release. The event contains only the
+old and new identities, guest extent, capacity and logical length. The Lean
+export defines `eventStep` and recursively replays those events from an empty
+heap. Each step requires a valid predecessor, a fresh identity or the exact
+live predecessor, and a valid post-state. `transitionReplay` compares the
+replayed final state with the exact production certificate. A deliberately
+replaced first event is rejected by `badTransition`.
+
+Both normal and mutation exports compile in the pinned Lean 4.37 environment.
+`heapSafety` and `heapTransition` each report no axioms. The registered native
+heap and independent Lean heap tests pass. This is a kernel-checked finite
+transition witness for the production trace, rather than a general theorem
+about arbitrary event lists. In particular, the executable replay still does
+not prove preservation for every possible allocation layout, byte transfer,
+borrow lifetime or generated instruction, and it does not cover ABI behavior,
+concurrency, termination or every Stronghold-admitted program.
