@@ -15,7 +15,7 @@ import .library.work_vector_types;
 // symbolic, read relative layouts from the checked initialization events
 // and compute absolute frames in Lean. Avoid sparse match eliminators
 // and proof-indexed list access to keep this reduction axiom-free.
-fn lean_image_rules(): void {
+fn lean_image_rules(receiver: bool): void {
     puts("section");
     puts("set_option backward.match.sparseCases false");
     puts("inductive Instruction where");
@@ -888,8 +888,8 @@ fn lean_image_rules(): void {
     puts("    Option (Option (Nat × Nat)) := do");
     puts("  match f.callback,arg,f.params with");
     puts("  | none,none,_ => return none");
-    puts("  | some (k,t),some s,i :: rest =>");
-    puts("    guard (rest.length ≤ 1)");
+    puts("  | some (k,t),some s,i :: _rest =>");
+    if !receiver { puts("    guard (_rest.length ≤ 1)"); }
     puts("    guard (f.symbol.isEmpty && passesParameter i k t f.body)");
     puts("    let _ ← resolveCode r s k t");
     puts("    let formal ← getItem r.slots i");
@@ -2913,7 +2913,7 @@ fn lean_public_key(index: usize, f: FoundationNode*): void {
     lean_text("], ");
 }
 
-fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*): bool {
+fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*, receiver: bool): bool {
     lean_text("def "); lean_text(name); lean_text("Image : Image := ⟨[");
     for (var i = 0 .. image.ids.length) {
         var owner = lean_frame_owner(program, image.ids.data[i]);
@@ -2944,7 +2944,7 @@ fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*): bool {
             var t = &sem_get(f.parameters.data[j]).type;
             if t.pointers != 0 || t.denied_arithmetic != 0 { return false; }
             if t.scalar == SFunction {
-                if f.exported || j != 0 || f.parameters.length > 2 { return false; }
+                if f.exported || j != 0 || (!receiver && f.parameters.length > 2) { return false; }
                 callback = sem_get(f.parameters.data[j]);
             } else if t.record != null { return false; }
             if j != 0 { lean_text(","); }

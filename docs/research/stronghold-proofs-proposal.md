@@ -2498,9 +2498,21 @@ each reachable dispatch to the selected body and ordered signature.
 Try [library fees](../../scaffolding/examples/proofs/README.md#calculate-library-fees-with-a-saved-function)
 to keep a saved function live across a recursive call.
 
-The next check is to cover private callback parameters and their
-copies, including forwarding during recursion, then calls returning
-void in the same reachability proof.
+The [private parameter proof](../temporal-opcode-research-journal.md#2026-12-20--forward-a-private-callback-through-recursive-calls)
+checks a helper with a leading function parameter and any number
+of scalar parameters. It checks the body for every compatible
+function in the table. A recursive call can forward a copy or pass a
+different named function. Reads before and after that call recover
+the original function from the caller's live slots. The checker
+also handles a failure to fit the new frame before binding a parameter.
+Try [museum admission](../../scaffolding/examples/proofs/README.md#pass-a-price-to-a-recursive-function)
+to change which visitors get the member price.
+
+The next check is to cover calls returning void in the same
+reachability proof. They need a return path without a destination
+slot and a way to distinguish reaching the end of a helper from
+finishing the entry.
+
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs

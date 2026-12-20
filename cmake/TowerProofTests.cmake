@@ -87,6 +87,8 @@ if(NOT TOWER_LEAN_EXECUTABLE)
     "${proof_root}" --all-roots "${proof_root}/examples/stronghold_seats.tower" seats)
   add_test(NAME tower-proof-tickets-export COMMAND tower-proof-check --mutations
     "${proof_root}" --all-roots "${proof_root}/examples/stronghold_tickets.tower" tickets)
+  add_test(NAME tower-proof-admission-export COMMAND tower-proof-check --mutations
+    "${proof_root}" --all-roots "${proof_root}/examples/stronghold_admission.tower" admission)
   add_test(NAME tower-proof-fees-export COMMAND tower-proof-check --mutations
     "${proof_root}" --all-roots "${proof_root}/examples/stronghold_fees.tower" fees)
 endif()
@@ -142,7 +144,7 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_control)
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_control)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

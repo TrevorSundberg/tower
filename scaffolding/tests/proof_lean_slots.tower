@@ -353,6 +353,39 @@ fn lean_reject_expressions(program: SemanticProgram*, budget: WorkBudget*): bool
     return arithmetic && comparison && conversion && condition && output && stronghold_check(program, budget, &at) == null;
 }
 
+// Both public branches pass a fixed function to group. The third
+// call forwards a copy of its private parameter during recursion.
+fn lean_check_admission_calls(program: SemanticProgram*, budget: WorkBudget*, image: WalkImage*): bool {
+    var choices: usize = 0;
+    var forwards: usize = 0;
+    var uses: usize = 0;
+    var at: usize = 0;
+    foreach (var &step in &image.steps) {
+        var call = sem_get(step.node);
+        if call.kind != KCall { continue; }
+        if call.value != null {
+            var source = sem_get(call.value);
+            if source.kind != KOperand || callback_parameter(source.binding) == null
+                || !lean_reject_operand(program, budget, source, call) { return false; }
+            uses++;
+            continue;
+        }
+        if call.items.length != 3 { return false; }
+        var first = sem_get(call.items.data[0]);
+        if first.type.scalar != SFunction { continue; }
+        if first.kind != KOperand || first.binding == null { return false; }
+        if callback_parameter(first.binding) != null { forwards++; } else { choices++; }
+        foreach (var arg in &call.items) {
+            if !lean_reject_operand(program, budget, sem_get(arg), call) { return false; }
+        }
+        call.items.length--;
+        var short = stronghold_check(program, budget, &at);
+        call.items.length++;
+        if at != call.start || short != "Stronghold found the wrong number of arguments. Supply one value for each parameter." { return false; }
+    }
+    return choices == 2 && forwards == 1 && uses == 2 && stronghold_check(program, budget, &at) == null;
+}
+
 // Two calls through one local function become distinct Foundation
 // declarations. Check the callee, all operands and arity at both sites.
 fn lean_check_fee_calls(program: SemanticProgram*, budget: WorkBudget*, image: WalkImage*): bool {
@@ -764,8 +797,10 @@ fn reentrant_problem(n: FoundationNode*, at: usize*, general: bool): u8* {
     }
     if general && n.type.scalar == SFunction && kind != KFunctionReference {
         var decl = kind == KOperand ? sem_get(n.binding) : n;
-        if decl == null || decl.kind != KDeclare || decl.value == null || sem_get(decl.value).kind != KFunctionReference {
-            return "Initialize this local with a named function. Use --replay-entry for callback parameters or copies.";
+        var initial = decl != null && decl.kind == KDeclare && decl.value != null ? sem_get(decl.value) : null;
+        if (decl == null || decl.kind != KParameter) && (initial == null || (initial.kind != KFunctionReference
+            && (initial.kind != KOperand || callback_parameter(initial.binding) == null))) {
+            return "Initialize this callback with a named function or a private function's first parameter.";
         }
     }
     if (kind == KFunction || kind == KCall) && n.type.scalar == SVoid {
@@ -830,7 +865,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     var loop_test = fixture == WriteFixture.LoopCounter;
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
     var seats = fixture == WriteFixture.Seats;
-    var public_test = seats || fixture == WriteFixture.Fees || fixture == WriteFixture.Tickets || fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
+    var public_test = seats || fixture == WriteFixture.Admission || fixture == WriteFixture.Fees || fixture == WriteFixture.Tickets || fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
     var all_roots = public_test || fixture == WriteFixture.AllRoots;
     var reentrant = loop_test || recursive_sum || fixture == WriteFixture.ClosedEntry || all_roots;
     if reentrant && !progress { return false; }
@@ -850,7 +885,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         lean_history_rules();
         lean_execution_rules();
         lean_public_rules();
-        lean_image_rules();
+        lean_image_rules(reentrant && !recursive_sum);
     }
     puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[],[]⟩");
     if mutate {
@@ -1170,11 +1205,15 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
                 return false;
             }
         } else if !lean_program_flow(program, budget, name, mutate, fixture, observer.public_functions, &image.ids) { return false; }
-        if progress && !lean_image(program, &image, name) {
+        if progress && !lean_image(program, &image, name, reentrant && !recursive_sum) {
             puts("Cannot reconstruct all checked Stronghold instructions in their original frames.");
             return false;
         }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        if fixture == WriteFixture.Admission && !lean_check_admission_calls(program, budget, &image) {
+            puts("Expected two callback choices, a recursive handoff and two dispatches.");
+            return false;
+        }
         if fixture == WriteFixture.Fees && !lean_check_fee_calls(program, budget, &image) {
             puts("Expected complete callback checks at both late fee calls.");
             return false;

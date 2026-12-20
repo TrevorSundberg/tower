@@ -5,42 +5,6 @@ import utility_checks;
 // Scan its fixed signature separately from reading the actual live bytes.
 fn lean_fixed_slot(): void {
     puts("-- Code pointers store indices, so only the slot address moves.");
-    puts("theorem slideCode {r a b i s pair} (shift : Slides a b)");
-    puts("    (decl : declaredSlot r a i = some s) (kind : s.scalar = functionTag)");
-    puts("    (rawTarget : ∃ raw, getItem r.slots i = some raw ∧ raw.target = some pair) :");
-    puts("    declaredSlot r b i = some (slide b s) ∧ (slide b s).target = some pair := by");
-    puts("  obtain ⟨owner,placed,base,size,raw,item,id,zero,rawSize,origin,eq⟩ :=");
-    puts("    relativeSlot shift.1 decl");
-    puts("  obtain ⟨other,same,tag⟩ := rawTarget");
-    puts("  cases item.symm.trans same");
-    puts("  have fn : raw.scalar = functionTag := by rw [eq] at kind; exact kind");
-    puts("  rw [slotOrigin,ite_eq_left fn,tag] at origin");
-    puts("  have source : s.target = some pair := (Option.some.inj origin).symm");
-    puts("  refine ⟨?_,source⟩");
-    puts("  have put : Placed r.width (slide b s) := by");
-    puts("    obtain ⟨width,correct,type,scalar,bytes,align,ok,enc⟩ := placed");
-    puts("    have stride : FrameUnit s.region.alignment := by");
-    puts("      rw [align,storageSize,ite_eq_left (Or.inr (Or.inl kind))]");
-    puts("      cases width with");
-    puts("      | inl w4 => rw [w4]; exact alignedStep (by decide : 0 < 4) 16 4 rfl");
-    puts("      | inr w8 => rw [w8]; exact alignedStep (by decide : 0 < 8) 16 2 rfl");
-    puts("    exact ⟨width,correct,type,scalar,bytes,align,slideValid shift base size ok stride,enc⟩");
-    puts("  have moved : slotOrigin r b b raw = some (some pair) := by");
-    puts("    rw [slotOrigin,ite_eq_left fn,tag]");
-    puts("    rfl");
-    puts("  have rebased : slide b s = {raw with region := {raw.region with base := b.base},target := some pair} := by");
-    puts("    rw [eq,source]; rfl");
-    puts("  rw [rebased] at put ⊢");
-    puts("  rw [declaredSlot,owner,shift.2.1,ite_eq_left rfl,relocate,ownerFrame,owner]");
-    puts("  dsimp only [Bind.bind,Option.bind]");
-    puts("  rw [ite_eq_right shift.1,shift.2.1,ite_eq_left rfl,item]");
-    puts("  dsimp only");
-    puts("  rw [moved]");
-    puts("  dsimp only");
-    puts("  rw [ite_eq_left ⟨id,zero,rawSize.trans shift.2.2.1.symm,put⟩]");
-    puts("");
-    puts("-- A fixed code slot must already name its function in the input");
-    puts("-- image. Inheriting a choice from an unrelated caller is forbidden.");
     puts("def fixedSlot (r : Reconstruction) (a : Activation) (i : Nat) : Option Slot := do");
     puts("  let s ← declaredSlot r a i");
     puts("  let raw ← getItem r.slots i");
@@ -59,21 +23,19 @@ fn lean_fixed_slot(): void {
     puts("  | none => rw [hit] at has; contradiction");
     puts("  | some pair => exact ⟨decl,fn,ptr,raw,pair,item,same.trans hit,rfl⟩");
     puts("");
-    puts("theorem fixedMoves {r a b i s} (shift : Slides a b) (ok : fixedSlot r a i = some s) :");
+    puts("theorem fixedMoves {r a b i s} (shift : Slides a b) (same : b.argument = a.argument) (ok : fixedSlot r a i = some s) :");
     puts("    fixedSlot r b i = some (slide b s) ∧ moveSlot b s = slide b s := by");
     puts("  obtain ⟨decl,fn,ptr,raw,pair,item,tag,id⟩ := fixedShape ok");
-    puts("  obtain ⟨next,code⟩ := slideCode shift decl fn (pair := pair) ⟨raw,item,tag⟩");
+    puts("  obtain ⟨next,moved⟩ := slideArgument shift same decl fn");
     puts("  rw [fixedSlot,next]");
     puts("  dsimp only [Bind.bind,Option.bind]");
     puts("  rw [item]");
     puts("  dsimp only [Bind.bind,Option.bind]");
-    puts("  have set : (slide b s).target.isSome = true := by rw [code]; rfl");
+    puts("  have set : (slide b s).target.isSome = true := by change s.target.isSome = true; rw [id]; rfl");
     puts("  rw [allows (show (slide b s).scalar = functionTag ∧ (slide b s).pointers = 0 ∧");
     puts("    raw.target = (slide b s).target ∧ (slide b s).target.isSome = true from");
     puts("      ⟨fn,ptr,tag.trans id.symm,set⟩)]");
-    puts("  refine ⟨rfl,?_⟩");
-    puts("  rw [moveSlot,ptr,ite_eq_right (by decide : ¬ (0 : Nat) = 1)]");
-    puts("  rfl");
+    puts("  exact ⟨rfl,moved⟩");
     puts("");
     puts("def scanReference (r : Reconstruction) (a : Activation) (l : List Slot)");
     puts("    (i d : Nat) (ks : List Nat) (t : Nat) : Option Slot := do");
@@ -84,8 +46,7 @@ fn lean_fixed_slot(): void {
     puts("");
     puts("def scanInvoke (r : Reconstruction) (a : Activation) (l : List Slot)");
     puts("    (j : Nat) (ks : List Nat) (t : Nat) : Option Definition := do");
-    puts("  let s ← fixedSlot r a j");
-    puts("  guard (lookupSlot s l = true)");
+    puts("  let s ← passSlot r a l j");
     puts("  let f ← resolveCode r s ks t");
     puts("  let (_,params,_,_) ← directTarget r f.index t");
     puts("  guard (ks = params)");
@@ -94,7 +55,7 @@ fn lean_fixed_slot(): void {
 
 fn lean_fixed_scan(): void {
     puts("");
-    puts("theorem referenceMoves {r a b l i d ks t s} (shift : Slides a b)");
+    puts("theorem referenceMoves {r a b l i d ks t s} (shift : Slides a b) (same : b.argument = a.argument)");
     puts("    (live : InFrame r a l) (ok : scanReference r a l i d ks t = some s) :");
     puts("    scanReference r b (l.map (moveSlot b)) i d ks t = some (moveSlot b s) ∧");
     puts("      InFrame r a (s :: l) := by");
@@ -104,7 +65,7 @@ fn lean_fixed_scan(): void {
     puts("  obtain ⟨f,choice,eq⟩ := bound ok");
     puts("  cases eq");
     puts("  obtain ⟨decl,fn,_⟩ := fixedShape slot");
-    puts("  obtain ⟨put,moved⟩ := fixedMoves shift slot");
+    puts("  obtain ⟨put,moved⟩ := fixedMoves shift same slot");
     puts("  have range := clearSlide b shift.1 (relativeSlot shift.1 decl).2.2.1 live clear");
     puts("  rw [moved] at range");
     puts("  rw [put,moved]");
@@ -119,18 +80,12 @@ fn lean_fixed_scan(): void {
     puts("  | head => rw [declaredId decl]; exact ⟨decl,.inr (.inr fn)⟩");
     puts("  | tail _ m => exact live v m");
     puts("");
-    puts("theorem invokeMoves {r a b l j ks t f} (shift : Slides a b)");
+    puts("theorem invokeMoves {r a b l j ks t f} (shift : Slides a b) (same : b.argument = a.argument)");
     puts("    (ok : scanInvoke r a l j ks t = some f) :");
     puts("    scanInvoke r b (l.map (moveSlot b)) j ks t = some f := by");
     puts("  rw [scanInvoke] at ok ⊢");
     puts("  obtain ⟨s,slot,ok⟩ := bound ok");
-    puts("  obtain ⟨look,ok⟩ := guarded ok");
-    puts("  obtain ⟨put,moved⟩ := fixedMoves shift slot");
-    puts("  have next := slideLookup b look");
-    puts("  rw [moved] at next");
-    puts("  rw [put]");
-    puts("  dsimp only [Bind.bind,Option.bind]");
-    puts("  rw [allows next]");
+    puts("  rw [passMoves shift same slot]");
     puts("  exact ok");
     puts("");
     puts("theorem storeReference {r now i d ks t s} (bounds : FrameBounds r) (held : Active r now)");
@@ -144,26 +99,18 @@ fn lean_fixed_scan(): void {
     puts("  obtain ⟨_,_,eq⟩ := bound ok");
     puts("  cases eq");
     puts("  obtain ⟨decl,fn,_⟩ := fixedShape slot");
-    puts("  have placed := (relocationSafe r _ _ _ (slotMoved decl)).1");
+    puts("  have unused := vacantCode bounds held decl fn clear");
     puts("  obtain ⟨⟨chain,safe,track⟩,live,below⟩ := held");
-    puts("  have gap : clearRange s (suspended now.callers) = true := by");
-    puts("    generalize e : now.frame = a at below decl");
-    puts("    generalize call : now.callers = stack at below ⊢");
-    puts("    cases below with");
-    puts("    | root => rfl");
-    puts("    | push _ caller _ _ _ frame => exact belowFrame frame decl (bounds _ _ caller).2.2.2");
-    puts("  have range : clearRange s now.q.mem.live = true := by rw [live]; exact clearBelow clear gap");
     puts("  have source : localSource s (.literal functionTag (d+1)) = true := by");
     puts("    change savedSource s (.literal functionTag (d+1)) = true");
     puts("    rw [savedSource,target]");
     puts("    exact decide_eq_true ⟨fn,rfl,rfl,rfl⟩");
-    puts("  have linkedOK : linked s now.q.mem.live = true := by rw [linked,target,ite_eq_left fn]");
     puts("  have fit : checkFlow (.literal functionTag (d+1)) now.q.mem.live = true := by");
     puts("    rw [checkFlow,decide_eq_true (show functionTag = functionTag ∧ d+1 > 1 from");
     puts("      ⟨rfl,Nat.succ_lt_succ (Nat.pos_of_ne_zero nz)⟩)]");
     puts("    exact Bool.or_true _");
     puts("  have ready : localReady s (.literal functionTag (d+1)) now.q.mem.live = true := by");
-    puts("    rw [localReady,fresh,linkedOK,range,placed.2.2.2.2.2.2.1,placed.2.2.2.2.2.2.2,source,fit,target]");
+    puts("    rw [localReady,unused,source,fit,target]");
     puts("    cases scalarLayout s <;> rfl");
     puts("  obtain ⟨m,step,typed,slots,_,preserved⟩ := localStarts ready (q := now.q.mem) rfl safe");
     puts("  have nested : FrameChain r now.frame m.live := by rw [slots]; exact .localSlot chain decl");
@@ -171,7 +118,7 @@ fn lean_fixed_scan(): void {
     puts("  exact typed.1.2.2 s (by rw [slots]; exact .head _) d (d+1) target");
 }
 
-fn lean_fixed_dispatch(): void {
+fn lean_code_index(): void {
     puts("theorem indexRefl (x : Nat) : (x == x) = true := by");
     puts("  induction x with");
     puts("  | zero => rfl");
@@ -201,6 +148,9 @@ fn lean_fixed_dispatch(): void {
     puts("      | true => exact (different ((congrArg Nat.succ (indexEqual same)).trans id)).elim");
     puts("      | false => exact ih hit");
     puts("");
+}
+
+fn lean_fixed_dispatch(): void {
     puts("-- The machine dispatches on the bytes read from live memory. The");
     puts("-- scanner resolves the signature against the declared target.");
     puts("def dispatchLocal (r : Reconstruction) (now : Running) (j : Nat) (ks : List Nat) (t : Nat) :");
@@ -223,13 +173,12 @@ fn lean_fixed_dispatch(): void {
     puts("    ∃ seen, dispatchLocal r now j ks t = some (f,seen) ∧ LocalChoice r now j ks t f seen := by");
     puts("  rw [scanInvoke] at ok");
     puts("  obtain ⟨s,slot,ok⟩ := bound ok");
-    puts("  obtain ⟨look,ok⟩ := guarded ok");
+    puts("  obtain ⟨decl,_,look⟩ := passPlaced slot");
     puts("  obtain ⟨g,resolve,ok⟩ := bound ok");
     puts("  obtain ⟨⟨h,params,slots,body⟩,target,ok⟩ := bound ok");
     puts("  obtain ⟨same,eq⟩ := guarded ok");
     puts("  cases eq");
     puts("  subst params");
-    puts("  have decl := (fixedShape slot).1");
     puts("  have live : lookupSlot s now.q.mem.live = true := by rw [held.2.1]; exact lookupBelow _ look");
     puts("  obtain ⟨read,value,run,_⟩ := dispatchSafe r s ks t f resolve now.q.mem held.1.2.1 (found _ _ live)");
     puts("  have agrees : r.image.functions.find? (fun g => g.index == f.index) = some f := by");
@@ -256,21 +205,26 @@ fn lean_fixed_dispatch(): void {
     puts("abbrev NoInvoke (body : List Instruction) :=");
     puts("  ∀ i j ks t args tail, body = Instruction.declare i (.invoke j ks t args) :: tail → False");
     puts("");
+    puts("abbrev NoCopy (body : List Instruction) :=");
+    puts("  ∀ i j ks t tail, body = Instruction.declare i (.callback j ks t) :: tail → False");
+    puts("");
     puts("theorem classifyCode (body : List Instruction) :");
     puts("    (∃ i d ks t tail, body = Instruction.declare i (.reference d ks t) :: tail) ∨");
     puts("    (∃ i j ks t args tail, body = Instruction.declare i (.invoke j ks t args) :: tail) ∨");
-    puts("    NoReference body ∧ NoInvoke body := by");
-    puts("  unfold NoReference NoInvoke");
+    puts("    (∃ i j ks t tail, body = Instruction.declare i (.callback j ks t) :: tail) ∨");
+    puts("    NoReference body ∧ NoInvoke body ∧ NoCopy body := by");
+    puts("  unfold NoReference NoInvoke NoCopy");
     puts("  cases body with");
-    puts("  | nil => exact .inr (.inr ⟨by intros; contradiction,by intros; contradiction⟩)");
+    puts("  | nil => exact .inr (.inr (.inr ⟨by intros; contradiction,by intros; contradiction,by intros; contradiction⟩))");
     puts("  | cons op tail =>");
     puts("    cases op with");
     puts("    | declare i src =>");
     puts("      cases src with");
     puts("      | reference d ks t => exact .inl ⟨i,d,ks,t,tail,rfl⟩");
     puts("      | invoke j ks t args => exact .inr (.inl ⟨i,j,ks,t,args,tail,rfl⟩)");
-    puts("      | _ => exact .inr (.inr (by constructor <;> intros <;> rename_i eq <;> cases eq))");
-    puts("    | _ => exact .inr (.inr (by constructor <;> intros <;> rename_i eq <;> cases eq))");
+    puts("      | callback j ks t => exact .inr (.inr (.inl ⟨i,j,ks,t,tail,rfl⟩))");
+    puts("      | _ => exact .inr (.inr (.inr (by refine ⟨?_,?_,?_⟩ <;> intros <;> rename_i eq <;> cases eq)))");
+    puts("    | _ => exact .inr (.inr (.inr (by refine ⟨?_,?_,?_⟩ <;> intros <;> rename_i eq <;> cases eq)))");
 }
 
 fn lean_fixed_steps(): void {
@@ -301,6 +255,32 @@ fn lean_fixed_steps(): void {
     puts("    obtain ⟨_,_,eq⟩ := bound left");
     puts("    cases eq");
     puts("    rw [(fixedShape hit).1]");
+    puts("    dsimp only [Bind.bind,Option.bind]");
+    puts("    rw [step]");
+    puts("    rfl");
+    puts("");
+    puts("theorem copyStep {r s i j ks t tail} (root : frameTop (rootFrame r.image) ≤ stackLimit)");
+    puts("    (valid : InLoop r s) (head : s.now.body = .declare i (.callback j ks t) :: tail) :");
+    puts("    ∃ src dst m, scanCopy r s.now.frame s.now.locals i j ks t = some (src,dst) ∧");
+    puts("      Copied r s.now i j ks t src dst m ∧");
+    puts("      let next : LoopState := ⟨{s.now with locals := dst :: s.now.locals,body := tail,q := copyState s.now.q src dst m},s.here,s.below⟩");
+    puts("      loopStep r s = some (.run next) ∧ InLoop r next := by");
+    puts("  obtain ⟨held,known,n,code⟩ := valid");
+    puts("  rw [head] at code");
+    puts("  cases n with");
+    puts("  | zero => contradiction");
+    puts("  | succ n =>");
+    puts("    rw [scanLoop] at code");
+    puts("    all_goals try (intros; rename_i impossible; cases impossible)");
+    puts("    obtain ⟨⟨src,dst⟩,ok,more⟩ := bound code");
+    puts("    obtain ⟨m,step,now,copied⟩ := copyInFrame (r := r) (now := s.now) (frameBounds root) held ok");
+    puts("    refine ⟨src,dst,m,ok,copied,?_,now,known,n,more⟩");
+    puts("    obtain ⟨_,source,target,_⟩ := copied");
+    puts("    rw [loopStep,head]");
+    puts("    dsimp only");
+    puts("    rw [source]");
+    puts("    dsimp only [Bind.bind,Option.bind]");
+    puts("    rw [target]");
     puts("    dsimp only [Bind.bind,Option.bind]");
     puts("    rw [step]");
     puts("    rfl");

@@ -173,11 +173,15 @@ fn lean_scan(): void {
 }
 
 // Both scans check the same definition, formal slot, caller and return kind.
-fn lean_function_signature(): void {
+fn lean_indexed_slots(): void {
     puts("def indexedSlots : Nat → List Slot → Bool");
     puts("  | _,[] => true");
     puts("  | i,s :: rest => s.id == i && indexedSlots (i + 1) rest");
     puts("");
+}
+
+fn lean_function_signature(): void {
+    lean_indexed_slots();
     puts("-- Check every function, including one that no caller has room");
     puts("-- to enter. Its signature supplies the expected return kind.");
     puts("def checkDefinition (r : Reconstruction) (budget : Nat) (f : Definition) : Option Unit := do");

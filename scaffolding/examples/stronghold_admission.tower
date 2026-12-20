@@ -1,0 +1,24 @@
+import tower;
+
+// A museum charges two credits each day. A member pays one.
+fn visitor(days: i32): i32 { return days + days; }
+fn member(days: i32): i32 { return days; }
+
+fn group(rate: function(i32, i32), days: i32, pairs: i32): i32 {
+    if pairs < 1 { return 0; }
+    // Keep a copy, pass the original to a smaller group, then use
+    // the copy again. Try changing the copy's result type to bool.
+    var price: function(i32, i32) = rate;
+    var first = price(days);
+    var others = group(rate, days, pairs - 1);
+    return first + others + price(days);
+}
+
+export fn admission(days: i32, pairs: i32, members: bool): i32 {
+    if members { return group(member, days, pairs); }
+    return group(visitor, days, pairs);
+}
+
+// Two pairs of visitors and one pair of members stay for three days.
+print(admission(3, 2, false));
+print(admission(3, 1, true));

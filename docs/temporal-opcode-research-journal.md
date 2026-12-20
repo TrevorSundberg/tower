@@ -243295,3 +243295,203 @@ one-window reports the retained histories overlapped in size and all
 operation counts matched. The scheduled measurements vary with worker
 order. The complete Tower runs still exceed the separate C# measurements
 of 1.69 s batch and 1.90 s separate including FSI.
+
+### Qualification of fixed callback dispatch
+
+On 2026-12-20 the tracked pre-commit hook ran the full Linux
+`bash internal.sh` recipe with LLVM 19, Node 22, 14 build jobs and
+six browser workers. Base `410d72238427d9af5bbb5a47378553abdeb74c19`,
+tree `07e924a59b789b44db7cfaf1a2332a44f89c6038`. The first run
+timed out at 900 seconds after 224 browser passes. No commit or
+receipt was created. See `/tmp/fees-qualify{,-checkpoints}.log`.
+The longest browser checks were the shader edit with shipped and
+retained reads (378 s), the compiler comment edit without shipped
+objects (294 s), and the mobile operation edit (186 s). They
+exercise distinct paths. No tests were removed.
+
+The unchanged tree passed the full retry with verified inputs in
+848.207 seconds. Core checks including native, ASan and TSan took
+324 s, platform packaging 7 s, Node 519 s (555 passes and two skips),
+language 305 s, x86 and Wasm differential 497 and 230 s, bootstrap
+444 s and Playwright 710 s (227 passes and one skip). All 105 native
+language tests passed, including the fee export in 3.48 s. The
+pre-push hook verified the same base, tree and local site SHA-256
+`f437ca72ef29ecb824e815d6b97280f148075507def99145b1a57696d441d036`.
+I compared the strings for thirteen editable examples with the
+sources and checked standalone examples in the archive. See
+`/tmp/fees-warm{,-checkpoints}.log`. Normal push to main published
+`a86fa4802302fa32ee5c5b67f31d5d30cf2943c2` to Git.
+
+The separate pinned proof suite passed all 39 tests in 1,239.58 s
+on the pushed tree, including the fee audit in 57.74 s. Its 52
+digests matched the earlier thirteen exports. Use
+`ctest --test-dir ~/.cache/tower/stronghold-step8/clean -j3 -R '^tower-proof-' --output-on-failure`.
+See `/tmp/stronghold-arguments/public/fixed/complete.log`.
+This run overlapped the private callback experiments.
+
+Jenkins #816 selected `a86fa4802` and succeeded in 1,150.097 s
+including executor queue time. The controller queued for 1 ms.
+The Linux executor request was enqueued at 03:10:12.744 UTC,
+and release steps were running by 03:10:41 UTC, bounding that
+wait by 29 seconds. All 105 native tests passed including the fee
+export in 4.80 s. Core took 818 s, x86 differential 641 s, Wasm
+185 s, language 554 s, Node 663 s (555 passes and two skips),
+bootstrap 593 s, platform handoffs 826 s and Playwright 915 s
+(227 passes and one skip). All four Stronghold desktop and mobile
+groups passed. See `/tmp/fees816.{queue3926,queue3927,allocated,console,json,checkpoints}`.
+
+Jenkins listed both `site.sha256` and `site.tar.gz`. The gateway
+returned HTTP 404 for both. All ten cache-bypassed requests to
+`https://tower-lang.org/kinmen-build.json` returned `d9eec2ad2`.
+The published site and remote archive digest for this revision
+remain unverified. See `/tmp/fees816.receipts`.
+
+## 2026-12-20 — Forward a private callback through recursive calls
+
+### Decision and scope
+
+A private helper can receive a callback followed by scalar inputs.
+Keep the signature in the definition and the selected function in the
+activation. A recursive call can choose a different function. Scanning
+the helper once with the first caller's choice would miss other
+possible activations. In the optional `--closed-entry` and
+`--all-roots` proofs, `checkDefinition` requires a nonempty set of
+compatible targets and runs the body scan for each. This may check
+unused combinations. `useReceiver` obtains the checked body for the
+actual function from the lookup and the signature test. The table
+does not expand recursion or assume a fixed call depth.
+
+* `vacantCode` uses the current frame and every suspended frame to
+  check initialization of a fresh slot. `slideArgument` relocates
+  its address while preserving the function index. These proofs
+  serve both literal function references and relative slots.
+* `copyInFrame` uses the same copy reconstruction as the finite
+  replay. The source and destination belong to this activation.
+  Neither can have a fixed target in the relative layout. The
+  actual source word is read before the write. Earlier live values
+  survive and the copy selects the same function at the required
+  signature. `CallbacksAt` now includes this step.
+* `startPassSafe` connects the declared function to the live bytes
+  and the next frame's choice. It captures the remaining arguments
+  in order before binding the new formals. `BoundValues` includes
+  the function word after all scalar parameters have been written.
+  If depth or byte limits forbid entry, `PassLimit` retains the prior
+  output and byte values and `Closed` requires empty live storage
+  with a replayable history.
+* `CallsAt` and `beginCall` now cover both scalar calls and private
+  receivers. `allRootsSafe` quantifies over reachable instructions,
+  suspension and resumption, well-typed host inputs and every finite
+  execution budget. A budget can end with a safe paused state.
+  Termination is a separate question.
+
+This extends the executable Foundation model. The profile still
+checks programs without requiring this audit. It assumes faithful
+extraction, target layout and serialization, and trusts the proof
+kernels and their execution. The proof requires scalar results and
+one leading callback parameter in a private helper, with a use or
+forwarding of a copy tracked in the outer block. External callbacks,
+more general storage and permission transfers, concurrent jobs and
+translation to machine code remain open. The older finite replay
+retains its argument limit. Ordinary Tower and profile admission
+were unchanged.
+
+### Reproduction
+
+From a configured proof build with the pinned Lean 4.37.0 tools,
+run the [museum example](../scaffolding/examples/proofs/README.md#pass-a-price-to-a-recursive-function).
+
+```sh
+build/proofs/tower-proof-check --mutations "$PWD/scaffolding" \
+  --all-roots "$PWD/scaffolding/examples/stronghold_admission.tower" admission > build/proofs/AdmissionTest.lean
+(cd build/proofs &&
+  lean -o AdmissionTest.olean AdmissionTest.lean &&
+  LEAN_PATH=. leanexport AdmissionTest -- program_slots > AdmissionTest.ndjson &&
+  IN=AdmissionTest.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean &&
+  IN=AdmissionTest.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean)
+```
+
+* Lean reported no axioms for `program_slots`. Each independent
+  replay checked 2,129 declarations through record 661,974. The
+  driver also reran the actual Stronghold checker after changing
+  each input and arity on two initial choices and a recursive call,
+  and each indirect callee. It restored the program after each change.
+* Both widths gave 24 and 6 and ended with no live slots after 460
+  events. The price copy occupied address 92 on wasm32 and its
+  recursive copy occupied 188. On return the original still selected
+  visitor pricing. The same outer address later held member pricing.
+  The registered test checks both public results at four days,
+  eight incorrect choices or signatures per width, and the sequence
+  of binding, reading and releasing the function slots.
+* To exercise a checked failure, a separate model control makes
+  the helper's frame half the stack limit and adjusts its relative
+  slot regions consistently. The outer call fits and its first
+  invocation succeeds. Preparing the recursive result and reading
+  the callback for the next activation precede cleanup. Only the
+  original callback parameter was bound. All six live callback
+  slots retire in reverse order. The model replayed 100 events for
+  this failure and 48 for the zero-pair success on each width.
+* Both kernel configurations checked the two edits in the example
+  guide using their actual projected declarations, images and slots.
+  The changed member flag gave 12 and 6. Passing a different function
+  to the inner call gave 18 and 6. Running the older scoring example
+  through this same checker gave 42, 42, 22, 42 and 43. The three
+  proof exports included exact result checks and each used 2,105
+  declarations, with no axioms.
+
+### Compiler observations
+
+The ordinary and Stronghold builds matched in 32 interpreter runs
+using source and emitted Foundation, both interpreters, wasm32 and
+x86-64, and one and four workers. Four native runs agreed. Five
+invalid source edits and six invalid Foundation inputs failed in
+both interpreters and object emission at both widths. No output or
+object was produced in 66 negative runs. The tests covered callback
+reassignment, public callback parameters, missing initialization,
+a read before declaration, signature mismatches and missing or extra
+arguments. Some were caught by ordinary type checking.
+
+After normalizing the Stronghold export name the optimized LLVM and
+object disassembly with relocations matched. The latter had SHA-256
+`2a7e3fd7d00fb3319674dd9fe326824ce726592e488f3be07653581525d165b9`.
+Both builds retained an indirect call on each side of recursion.
+These observations do not establish a general performance bound
+or backend correctness. The compiler used here had SHA-256
+`3f469510969afd52a47c730723152be06f4e332b3185d87c3a97e67169f1cd89`.
+Local evidence in `/tmp/stronghold-arguments/public/codecopy` includes
+`AdmissionTest.sha256`, `TraceMuseum.log`, `Limit.log`,
+`{Inside,Switch,Score}Test.sha256` and
+`runs/{outcomes.log,negative.out,objects.sha256}`.
+
+### Independent replay
+
+Replacing each of 59 proof terms individually in `AdmissionTest.ndjson`
+gave 59 declaration type mismatches at one worker and the same 59
+at four. The replacements include `copyInFrame`, `startPassSafe`,
+`useReceiver`, `allRootsSafe`, the two example proofs and the final
+theorem. The original record stream had SHA-256
+`e466acfd73900ec7a25b8e10cfa40d6f44749505d073bee4429c741039186869`.
+See `reject-limit.log` and `AdmissionTest.sha256` in the evidence
+directory. The registered export produced identical records after
+accounting for its module name.
+
+The initial 14 CMake audits took 718 s in total. After adding the
+stack-limit control the changed museum audit passed in 76 s. No
+other export includes those controls. In the checkout, the default
+compiler build did not have a proof target. I used the native proof
+build without Lean and `ctest -R '^tower-proof-admission-export$'`
+passed in 2.03 s. See `native.log`.
+
+The pinned build ran
+`ctest -j3 -R '^tower-proof-lean-export-stronghold_(admission|fees|callback|recursive|tickets|box_office|rides|parcel|seats|control|counter|calls|routes|receipt)$' --output-on-failure`.
+All 14 tests passed in 692.35 s including the museum test in
+70.04 s. All 56 hashes matched across generated sources, record
+streams and one and four worker reports. See `confirmed.sha256`,
+`focused.log` and `rechecked.log`. The test started on `a86fa4802`.
+I incorporated `4c6d4fbf9` after replay, retaining both journal
+entries. The serial correction changes did not touch these proofs.
+All 48 input hashes in `final/input.sha256` matched again.
+
+Next cover a direct call that returns void, both explicit return and
+fallthrough. No caller result storage should be reserved or filled.
+Check that a helper nested inside a loop resumes the correct caller
+and retains the values in all suspended frames.

@@ -899,10 +899,41 @@ each saved function in the original example is read and released.
 Tower gives the two calls separate slots in Foundation. A recursive
 call has its own slots. Each stores the same function number.
 
-This audit requires a local initialized from a named function and
-a scalar result. To pass a function as a parameter or copy it, see
-the [callback example](../stronghold_callback.tower) and its separate
-`--replay-entry` audit.
+This example keeps the function in a local variable. A private
+function can also accept a callback as its first parameter.
+
+### Pass a price to a recursive function
+
+Open [Stronghold museum admission](../stronghold_admission.tower).
+Visitors pay two credits per day and members pay one. Two pairs of
+visitors pay 24 credits for three days. One pair of members pays 6.
+Change the last argument of `admission(3, 2, false)` to `true` and
+the first total becomes 12.
+
+The function `group` takes a price calculation called `rate`.
+It saves a copy, charges one person, asks a smaller group to use
+the same rate, then uses its copy for the second person. Change
+`group(rate, days, pairs - 1)` to `group(member, days, pairs - 1)`.
+The inner pair now pays the member price. The outer pair keeps the
+visitor price, so the first total becomes 18. To see a type error,
+change the copy's type to `function(bool, i32)`. Restore its result
+type to `i32` to fix the error.
+
+Use the [public function command](#check-the-entry-and-each-public-function)
+with `stronghold_admission.tower` to check edits. The proof checks
+every compatible function, the value passed to each new frame and
+the order in which the copies are used and released. The registered
+`tower-proof-lean-export-stronghold_admission` test also checks the
+original prices and rejects forged signatures and fixed choices.
+
+This audit supports one leading callback parameter followed by
+scalar arguments. Both the helper and the callback return a scalar.
+The helper must copy and use or forward its parameter within its
+outer block. Tower inserts copies automatically for calls like
+`rate(days)`. A public function can choose a callback internally.
+Receiving one from an external caller still needs a checked contract.
+The [earlier callback example](../stronghold_callback.tower) uses
+a separate `--replay-entry` audit.
 
 ### Price tickets for a group
 
