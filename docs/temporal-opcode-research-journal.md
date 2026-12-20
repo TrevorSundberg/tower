@@ -243560,3 +243560,49 @@ windows. Separate corrections were slightly slower and median peak
 memory rose in all three modes, by 1,400 KiB in the scheduled case.
 Direct elapsed time remains above the earlier C# medians of 1.705
 and 1.905 seconds including the FSI caller.
+
+## 2026-12-20 — Link repeated compact visits before publishing their length
+
+A scalar, load or phi can visit the same site many times during prediction.
+Once the compact format, nonempty binding, trace limit and spare capacity
+are established, form the saved entry and retain the array address. Link
+the preceding visit, write the new entry and then advance the length.
+The link never grows the array. First visits, extended entries and buffer
+growth still take the ordinary append path. The worker gate continues to
+cover the whole operation.
+
+On Linux x64, `objdump -d --disassemble=tower.fn.record_visit` on the
+serial host object shows the array pointer and previous ID check are
+shared across the link and write. A variant that also copied the previous
+ID into a local required a saved register and did not improve the two-pair
+screen. A separate hint table for live spans improved direct runs by about
+1% but slowed the scheduled pair median. Neither variant is included.
+
+The local resize fixture checks both IDs of the last compact binding
+after a rejected repeat with spare capacity. Updating either ID on the
+failed compact append passed the old fixture and failed the new one.
+Eight native and five Wasm serial cases passed. The 12 detailed modes
+matched output and correction traces. The 60 recorded runs matched all
+120 result and receipt files across 92,000 physical frames and 19,190
+accepted visits, including 7,190 corrections.
+
+Use the preceding Linux x64 setup, reference `5dee413fc` and the same
+guest with the serial host at `3d0d393dc` as the baseline. The table
+pools two sets of four alternating pairs per mode. Each launch prepares
+nine 195-frame histories. Use the middle five correction samples per
+launch and the median across the eight launches on each side.
+
+| Mode | Faster pairs | Elapsed s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Batch, baseline | | 5.585 | 5.585 | 894,818 | 5.303 |
+| Batch, link first | 8/8 | 5.470 | 5.470 | 894,672 | 5.289 |
+| Separate, baseline | | 5.675 | 5.670 | 891,580 | 12.699 |
+| Separate, link first | 8/8 | 5.540 | 5.530 | 891,544 | 12.704 |
+| Scheduled four, baseline | | 10.675 | 15.240 | 976,986 | 7.234 |
+| Scheduled four, link first | 4/8 | 10.650 | 15.200 | 976,212 | 7.456 |
+
+The consistent gain is in direct end-to-end elapsed time. Four-worker
+results split evenly. Median scheduled correction time increased by
+0.222 ms. The previous direct C# comparison, including FSI startup,
+took 1.690 seconds for batch and 1.875 seconds for separate submissions.
+The full prediction workload remains slower in Tower.

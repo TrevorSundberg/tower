@@ -602,9 +602,11 @@ fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
     if b == null || b.latest == 0 || n >= t.visits.capacity {
         return append_saved(s,header,v,b);
     }
-    t.visits.data[n] = {v.value,header,v.inputs[0],v.inputs[1],0};
-    t.visits.length = n+1;
+    var entries = t.visits.data;
+    var entry: SavedVisit = {v.value,header,v.inputs[0],v.inputs[1],0};
     link_visit(t,b,id);
+    entries[n] = entry;
+    t.visits.length = n+1;
     return id;
 }
 

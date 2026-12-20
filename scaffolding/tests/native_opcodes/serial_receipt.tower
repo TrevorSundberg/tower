@@ -199,8 +199,9 @@ fn check_scalar_visits(): void {
     lane.pc = 1;
     require(vector_reserve(&t.visits,s.limit+1),"No spare visit for limit check");
     tower_native_serial_step_v1(lane,1,NativeOpcode.Scalar,null,value,0);
-    require(s.problem != null && t.visits.length == s.limit && t.visits.data[6].next == 0,
-        "Repeated scalar exceeded the trace limit");
+    var compact = site_binding(lane,1);
+    require(s.problem != null && t.visits.length == s.limit && t.visits.data[6].next == 0 &&
+        compact.latest == 7 && compact.prior == 4,"Trace limit changed the last compact binding");
 }
 
 // Cross both encoding boundaries on the same visit chain. After the
