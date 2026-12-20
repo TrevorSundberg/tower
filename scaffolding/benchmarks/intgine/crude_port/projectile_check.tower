@@ -4,6 +4,7 @@ import gameplay.collision_layers;
 import gameplay.map_components;
 import physics.colliders;
 import entity_store;
+import ...library.intgine.components;
 import ...library.intgine.entity_nodes;
 import transform_store;
 import simulation;
@@ -35,6 +36,58 @@ fn disable_fixture(sim: Simulation(ProjectileFixture)*, id: CrudeEntityHandle): 
     crude_transform_store_set_enabled(&sim.world.transforms, id, false);
     if !set_component_enabled(simulation_node(&sim.world.nodes, id), sim.world.projectiles, false) { trap("cannot disable projectile", 1); }
 }
+
+// Cross two archetypes and an expiry in the middle of the enabled prefix.
+// The child at the end must capture its parent's position before either moves.
+fn check_bound_projectiles(sim: Simulation(ProjectileFixture)*, points: SwitchableKind(SweptPointShape)): void {
+    var world = &sim.world;
+    var store = world.nodes.identity.entity.store;
+    var extra = register_component(u8, store);
+    var transforms = register_limited_switchable(CrudeTransform, store, null, 8, 8);
+    world.transforms.rows = {nodes: &world.nodes, kind: transforms.row,
+        layout: entity_enable_layout(transforms), maximum: transforms.maximum};
+    var ids: CrudeEntityHandle[7];
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        ids[i] = crude_entity_store_create(&sim.entities);
+        var node = bind_simulation_node(&world.nodes, &sim.entities, ids[i]);
+        var n = convert(i64, i);
+        if i == 3 || i == 4 { add_sim_component(node, extra, convert(u8, i)); }
+        var shot = add_switchable(node, world.projectiles, default, i != 6);
+        shot.spawn_frame = sim.frame;
+        shot.step = {x: {raw: n+1}, y: {raw: -n}};
+        projectile_set_pending(shot, i == 2);
+        crude_transform_store_add(&world.transforms, ids[i], {position: {x: {raw: 100+10*n}, ..default}, ..default});
+        if i == 2 || i == 6 { continue; }
+        var shape = add_switchable(node, points, default_swept_point(), true);
+        if i == 1 {
+            crude_transform_store_set_enabled(&world.transforms, ids[i], false);
+            capture_sweep(shape, {x: {raw: 71}, ..default});
+        }
+    }
+    crude_entity_store_set_parent(&sim.entities, ids[5], ids[0]);
+    update_projectiles(sim, &world.transforms, &world.nodes, world.projectiles, points, disable_fixture);
+    if entity_query_enabled_count(world.projectiles.row.entity) != 5 || sim.entities.destruction_queue.length != 1 ||
+        !sim.entities.pending_destroy[ids[2].index] { trap("wrong projectile expiry", 1); }
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        var n = convert(i64, i);
+        var before = 100+10*n;
+        var pose = crude_transform_store_get_local(&world.transforms, ids[i]);
+        if i == 2 || i == 6 {
+            if pose.position.x.raw != before || pose.position.y.raw != 0 { trap("inactive projectile moved", 1); }
+            continue;
+        }
+        var shape = enabled_component(simulation_node(&world.nodes, ids[i]), points);
+        var previous = i == 5 ? before+100 : (i == 1 ? 71 : before);
+        if pose.position.x.raw != before+n+1 || pose.position.y.raw != -n || shape.has_previous == 0 ||
+            shape.previous.x.raw != previous { trap("projectile moved or captured the wrong row", 1); }
+    }
+    simulation_update(sim, observe_pending_projectile);
+    retire_simulation_entities(sim);
+    world.transforms.rows = default;
+    release_switchable(&transforms);
+    entity_release(extra.entity);
+}
+
 fn pair(trace: ReferenceTrace*, value: FixedVec2): void {
     observe(trace, &value.x.raw); observe(trace, &value.y.raw);
 }
@@ -51,6 +104,7 @@ sim.world.nodes = open_simulation_nodes(store);
 simulation_initialize(&sim, 8);
 crude_transform_store_init(&sim.world.transforms, 8);
 sim.world.projectiles = register_projectiles(store);
+var points = register_ordered_switchable(SweptPointShape, store, initialize_gameplay_swept_point);
 sim.start.match_mode = 1;
 var ages: i32[6] = {-1, 0, 1, 119, 120, 121};
 var id_values: i32[9] = {-32769, -32768, -1, 0, 1, 7, 16, 32767, 32768};
@@ -82,9 +136,9 @@ for (var i: i32 = 0; i < count; ++i) {
     p.speed = speed; p.spawn_frame = 23;
     projectile_refresh_step(p, sim.delta_time); pair(&trace, p.step);
     projectile_refresh_step(p, delta); pair(&trace, p.step);
-    var swept = default_swept_point();
+    var swept = add_switchable(node, points, default_swept_point(), true);
     swept.layer = 113; swept.collides = 77; swept.contacts = 83; swept.ignored_entity = 61;
-    var ok = projectile_assign_source(p, player, owner_id, &swept, enabled, null, null);
+    var ok = projectile_assign_source(p, player, owner_id, swept, enabled, null, null);
     observe(&trace, &ok); observe(&trace, &swept.ignored_entity); observe(&trace, &swept.layer);
     observe(&trace, &swept.collides); observe(&trace, &swept.contacts);
     var friendly = projectile_friendly(&sim.start, player, with_owner ? &owner : null);
@@ -94,7 +148,7 @@ for (var i: i32 = 0; i < count; ++i) {
     crude_transform_store_add(&sim.world.transforms, id, local);
     sim.frame = p.spawn_frame + age;
     for (var tick: i32 = 0; tick < 2; ++tick) {
-        if crude_entity_store_is_enabled(&sim.entities, id) { projectile_update(&sim, &sim.world.transforms, id, p, &swept, disable_fixture); }
+        update_projectiles(&sim, &sim.world.transforms, &sim.world.nodes, sim.world.projectiles, points, disable_fixture);
         var active = crude_entity_store_is_enabled(&sim.entities, id);
         observe(&trace, &active); observe(&trace, &sim.entities.pending_destroy[id.index]);
         observe(&trace, &swept.has_previous); pair(&trace, swept.previous);
@@ -106,7 +160,9 @@ for (var i: i32 = 0; i < count; ++i) {
     if simulation_node(&sim.world.nodes, id) != null || crude_transform_store_has(&sim.world.transforms, id) ||
         entity_query_count(sim.world.projectiles.row.entity) != 0 { trap("projectile retirement left a component", 1); }
 }
+check_bound_projectiles(&sim, points);
 close_simulation_nodes(&sim.world.nodes);
+release_switchable(&points);
 release_switchable(&sim.world.projectiles); crude_transform_store_dispose(&sim.world.transforms);
 simulation_dispose(&sim);
 if !entity_store_dispose(store) { trap("projectile fixture leaked an entity", 1); }

@@ -50,9 +50,9 @@ fn sim_component(T: type, owner: Entity*, kind: ComponentKind(T)): T* {
     return bits(T*, entity_component_data(cell));
 }
 
-// A cursor belongs to one open ECS view. Scanning an enabled prefix must
-// retain its row order, including when it crosses archetypes. Only cache
-// a published column, never an entity, a component, or a row number.
+// A cursor belongs to one open view or one exclusive traversal with stable
+// tables. Discard it before any callback that can change table storage.
+// Cache only a published column, never an entity, component or row number.
 struct ViewColumn {
     table: EntityTable*;
     kind: Entity*;

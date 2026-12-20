@@ -94,16 +94,7 @@ export fn intgine_physics_projectiles(sim: Simulation(GameplayWorld)*): bool {
     defer intgine_profile_end(scope);
     var world = &sim.world;
     var points = world.contacts.pickups.ghosts.points;
-    // Expiration swaps the last enabled row into this slot. Visit it first.
-    var remaining = entity_query_enabled_count(world.projectiles.row.entity);
-    while remaining != 0 {
-        --remaining;
-        var cell = entity_query_at(world.projectiles.row.entity, remaining);
-        var row = bits(SwitchableValue(Projectile)*, entity_component_data(cell));
-        var node = entity_component_owner(cell);
-        var id = *sim_component(node, world.nodes.identity);
-        projectile_update(sim, &world.transforms, id, &row.value, enabled_component(node, points), disable_gameplay_projectile);
-    }
+    update_projectiles(sim, &world.transforms, &world.nodes, world.projectiles, points, disable_gameplay_projectile);
     return true;
 }
 

@@ -243779,3 +243779,98 @@ median peak memory. Correction times varied even on the unchanged host.
 The gain was most consistent in direct whole launches. The previous C#
 runs including FSI took 1.675 and 1.875 seconds for the same two direct
 launch modes. Recording the initial history remains a performance gap.
+
+## 2026-12-20 — Reuse ECS columns while moving projectiles
+
+On `1931cb9b1` the one-lane 195-frame prediction retained 24,891,798
+visits including roots and literals. For a private diagnostic, label the
+optimized functions before mandatory recorder inlining and count retained
+visits by instruction ID. Labelled and unlabelled builds agreed on all
+632,888 site numbers, opcodes and operand counts. The unmodified guest
+attributed 4,478,910 visits to sites in `entity_component_get`. Calls can span
+multiple sites.
+
+The projectile query already supplies the owner. The old loop read the
+identity and enabled swept point separately, then resolved the same slot
+and identity to find its local transform. The exclusive scan now borrows
+the published identity, shape and pose columns. It reads each owner's
+current table row. The transform shortcut requires the same node store
+and the same node at the slot named by that owner's identity. Separate
+transform stores still resolve the generation through the normal lookup.
+
+Visit the enabled prefix backwards. Before a disable callback, discard the
+three cursors. Expiry can swap a previously visited row into the current
+slot. A moving projectile still needs an enabled swept point, can move a
+disabled transform and captures its first world position before adding the
+local step. No table pointer survives this pass.
+
+### Checks
+
+Use the shipped Linux x64 compiler with Clang 19 and deterministic
+numeric semantics. The existing 162-case lifecycle comparison now uses
+the same traversal as gameplay. The additional bound-store case crosses
+archetypes, expires a shot without a swept point, preserves an existing
+capture and checks a child's world position before its parent moves.
+In the first fixture draft the component initializer overwrote the expiry
+flag. Assigning the spawn frame and flag after attachment fixed the setup.
+The check rejected five changes independently.
+
+- Ignore disabled transforms.
+- Include disabled projectiles.
+- Repeatedly use the first enabled row.
+- Recapture every starting position.
+- Add the step twice.
+
+Twelve focused x64 programs passed. The projectile and sweep worker checks
+also passed under address and leak sanitization, thread sanitization and
+QEMU AArch64. The standalone build with `INTGINE_EMIT_BITCODE=1` passed
+LLVM 19 verification for all three entries. Six inline and three directory
+replays matched. The 301 native Intgine symbol names were unchanged.
+
+Instrument the interval entry with `--serial`, verify it, then use
+`llc-19 -O1` with the same dispatcher policy and host on both builds.
+All 12 detailed modes matched the previous outputs and edit streams.
+All 60 recorded cases matched the observations and receipts from the
+comparisons with C# `5dee413fc`, covering 92,000 physical frames and
+19,190 accepted visits under the 4 GiB per-process limit. In the direct
+batch case the prediction recorded 23,135,928 dynamic operations, down
+from 24,582,990. Initial retained capacity fell from
+859,033,720 to 821,242,656 bytes. The batch correction dispatched
+41,495 operations on both builds.
+
+### Paired launches
+
+On an i7-12700KF, alternate the previous and revised binaries. Each
+launch includes nine fresh windows. Use CPU 8 for direct runs and CPUs
+0, 2, 4, 6, 8 for scheduled runs with four simulation workers. Use the
+median of the middle five corrections per process. Each row summarizes
+four accepted pairs. One additional scheduled pair failed the quiet
+check and was repeated.
+
+| Mode | Elapsed s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch, previous | 5.395 | 5.395 | 894,706 | 5.275 |
+| Direct batch, columns | 5.170 | 5.160 | 858,008 | 5.308 |
+| Direct separate, previous | 5.440 | 5.430 | 891,546 | 12.571 |
+| Direct separate, columns | 5.225 | 5.220 | 855,076 | 12.488 |
+| Scheduled batch, previous | 10.680 | 15.285 | 974,800 | 7.445 |
+| Scheduled batch, columns | 10.130 | 14.725 | 942,050 | 7.477 |
+
+The revised traversal reduced elapsed time and peak memory in all 12
+accepted pairs. Correction times moved in both directions.
+
+A separate comparison against the pinned managed assembly used .NET 8
+FSI with tiered compilation off. Alternate four accepted pairs on CPU 8
+and keep the same nine windows per launch. One additional batch pair
+failed the quiet check.
+
+| Mode | Nine windows, s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: |
+| C# batch | 1.660 | 991,768 | 12.306 |
+| Tower batch | 5.175 | 857,434 | 5.271 |
+| C# separate | 1.885 | 1,007,356 | 36.710 |
+| Tower separate | 5.205 | 854,284 | 12.571 |
+
+The correction timer starts after the 195 predictions. The elapsed
+column includes preparation, teardown and each harness's startup.
+Recording the initial history still dominates the Tower runs.
