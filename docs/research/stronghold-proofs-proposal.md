@@ -2556,3 +2556,18 @@ regression in direct fallthrough or explicit return retains a distinct
 diagnostic. This remains a finite evaluator check and does not cover ABI
 behavior, generated code, arbitrary heap ownership, concurrency, termination,
 or extraction faithfulness.
+
+### Saved void dispatch inside nested loops
+
+[`stronghold_void_saved_nested.tower`](../../scaffolding/examples/stronghold_void_saved_nested.tower)
+keeps the direct-void result proof on the indirect-call path. A live
+`function(void, i32)` slot is selected inside the inner loop while the outer
+and inner headers remain suspended. The selected helper may fall through or
+return explicitly. Its parameter is retired before the caller resumes, and no
+scalar destination slot is reserved. The focused checker and Lean export
+reject mutations that change the saved target or its recorded dispatch.
+
+This is a separate witness for saved void calls, with the same finite typed
+evaluator boundary as the direct and nested-branch examples. Native ABI
+behavior, generated machine code, extraction faithfulness, arbitrary heap
+ownership, concurrency and termination remain outside the theorem.

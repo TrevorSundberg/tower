@@ -1182,3 +1182,13 @@ calls the helper directly. The projected continuation resumes the suspended
 loop headers and caller locals, retires each void parameter, and reaches the
 following print. Run it with the same command, replacing the source path with
 `scaffolding/examples/stronghold_void_nested.tower`.
+
+[`stronghold_void_saved_nested.tower`](../stronghold_void_saved_nested.tower)
+uses the same nested-loop continuation through a saved
+`function(void, i32)` value. The indirect call selects the saved function
+from its live slot, allocates no scalar result destination, and resumes the
+two loop scopes after the helper falls through or returns explicitly. Its
+mutation replay changes the saved target and requires the proof export to
+reject the altered dispatch. This remains a finite typed-evaluator check and
+does not establish ABI behavior, extraction faithfulness, heap ownership,
+concurrency or termination.

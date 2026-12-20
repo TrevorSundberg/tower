@@ -249266,3 +249266,33 @@ for an arena route. Five of 42 original bundle samples reported a
 nonzero allocation and failed the original assertion. Exclude the
 corresponding pairs and keep all failures in the private results.
 The 37 accepted pairs include at least five samples for each level.
+## 2026-12-20 — Resume nested loops after a saved void dispatch
+
+The saved-void witness `scaffolding/examples/stronghold_void_saved_nested.tower`
+stores `maybe` in a `function(void, i32)` local and calls that value from the
+inner loop. The same helper can take an explicit return path or fall through
+to its nested `mark` call. The projected call reads the function slot, checks
+the selected body and signature, enters a frame without a scalar destination,
+and retires the parameter before restoring both loop continuations.
+
+The focused native checker passed both pointer widths with mutation replay.
+The altered proof path changes the saved target and is rejected by the Lean
+export. The CMake native and pinned Lean audits register this witness
+separately from direct void calls and direct nested branches, so a regression
+in indirect void dispatch retains its own diagnostic. This remains a finite
+typed-evaluator check. It does not establish native ABI behavior, generated
+machine code, extraction faithfulness, arbitrary heap ownership, concurrency
+or termination.
+
+## 2026-12-20 — Saved-void qualification timeout and warm retry
+
+The first complete local qualification of the saved-void nested witness reached all
+109 native CTest cases, 555 Node tests with two configured skips, 227 Playwright
+browser passes with one configured skip, the bootstrap comparison, WASI,
+packaging, target packs and deployment verification. It exceeded the 900-second
+pre-commit budget during the final linker handoff while compiling the Mach-O
+runtime. No commit was created and no build process remained. The full log is
+`/tmp/saved-void-nested-qualification-e8091915c.log`. The staged tree and target
+branch remained unchanged, so the required retry uses the same proof source and
+warm verified build inputs. This timeout is a qualification blocker, not a test
+failure.
