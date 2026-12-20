@@ -4,7 +4,7 @@ import proof_lean_relocation;
 
 // The proof follows the same projected entry and unexpanded definitions
 // as Reentrant.step. Only the fixture additionally asks for a specific run.
-fn lean_scan(): void {
+fn lean_scan_setup(): void {
     puts("namespace Reentrant");
     puts("set_option backward.match.sparseCases false");
     puts("set_option maxRecDepth 16384");
@@ -34,6 +34,9 @@ fn lean_scan(): void {
     puts("      (right - left,left - right)");
     puts("  | _ => (0,0)");
     puts("");
+}
+
+fn lean_scan(): void {
     puts("def scanFuel (r : Reconstruction) :");
     puts("    Nat → Nat → Activation → List Slot → List Pending → List Instruction → Option Unit");
     puts("  | 0,_,_,_,_,_ => none");
@@ -167,6 +170,10 @@ fn lean_scan(): void {
     puts("  | .block body => scan ⟨p,w,initSlots es⟩ n (rootFrame p) [] [] body");
     puts("  | _ => none");
     puts("");
+}
+
+// Both scans check the same definition, formal slot, caller and return kind.
+fn lean_function_table(loops: bool): void {
     puts("def indexedSlots : Nat → List Slot → Bool");
     puts("  | _,[] => true");
     puts("  | i,s :: rest => s.id == i && indexedSlots (i + 1) rest");
@@ -181,7 +188,8 @@ fn lean_scan(): void {
     puts("  let a := template f");
     puts("  let formal ← reserveType r a [] i");
     puts("  let caller : Pending := ⟨rootFrame r.image,[],{formal with scalar := f.result},[]⟩");
-    puts("  scan r budget a [formal] [caller] code");
+    if loops { puts("  scanLoop r a [caller] budget 0 none [formal] code"); }
+    else { puts("  scan r budget a [formal] [caller] code"); }
     puts("");
     puts("def checkTable (r : Reconstruction) (budget : Nat) :=");
     puts("  decide (r.width = 4 ∨ r.width = 8) && r.slots.length == r.image.owners.length &&");
@@ -216,7 +224,8 @@ fn lean_scan(): void {
     puts("    (params : f.params = [i]) (block : f.body = .block body)");
     puts("    (stack : FrameChain r a l) (edge : nextActivation r a f none = some b)");
     puts("    (actual : declaredSlot r b i = some param) (kind : saved.dst.scalar = f.result) :");
-    puts("    scan r budget b [param] (saved :: below) body = some () := by");
+    if loops { puts("    scanLoop r b (saved :: below) budget 0 none [param] body = some () := by"); }
+    else { puts("    scan r budget b [param] (saved :: below) body = some () := by"); }
     puts("  have code := tableLookup table found");
     puts("  rw [checkDefinition] at code");
     puts("  obtain ⟨gate,code⟩ := guarded code");
@@ -229,7 +238,8 @@ fn lean_scan(): void {
     puts("  have moved := slideDestination shift (l := []) (fun _ h => nomatch h) dst");
     puts("  cases moved.1.symm.trans actual");
     puts("  rw [← movePlain b (splitBool _ _ dst.2.1).2]");
-    puts("  exact slideScan (saved := saved) (stackPosition (.enter stack edge)) shift kind.symm");
+    if loops { puts("  exact scanMoves (saved := saved) (ctx := none) (stackPosition (.enter stack edge)) shift kind.symm"); }
+    else { puts("  exact slideScan (saved := saved) (stackPosition (.enter stack edge)) shift kind.symm"); }
     puts("    budget live code");
     puts("");
 }
@@ -390,41 +400,7 @@ fn lean_preserve_scan(): void {
     puts("  Active r now ∧ Saved r now.callers ∧");
     puts("    ∃ n, scan r n now.frame now.locals now.callers now.body = some ()");
     puts("");
-    puts("-- A failing call must exceed one of the stack bounds.");
-    puts("def AtLimit (r : Reconstruction) (now : Running) (out : State) :=");
-    puts("  out.output = now.q.output ∧");
-    puts("    ∃ i index result args tail site,");
-    puts("      now.body = .declare i (.call index result args) :: tail ∧");
-    puts("      prepareCall r 255 now.frame now.q.mem.live (.call index result args) = some site ∧");
-    puts("      (128 ≤ now.frame.active.length + 1 ∨");
-    puts("        stackLimit < frameTop (enterFrame now.frame site.callee))");
-    puts("");
-    puts("-- A range exit identifies the exact failing instruction and the value");
-    puts("-- of the operand in the preceding state. No destination byte is written");
-    puts("-- and the initialization bits of its entire range remain clear.");
-    puts("def AtRange (r : Reconstruction) (now : Running) (out : State) :=");
-    puts("  out.output = now.q.output ∧ out.mem.bytes = now.q.mem.bytes ∧");
-    puts("    ∃ i t src tail s val k x,");
-    puts("      now.body = .declare i (.convert t src) :: tail ∧");
-    puts("      declaredSlot r now.frame i = some s ∧ s.scalar = t ∧");
-    puts("      valueAt r now src = some val ∧ scalarKind val = some k ∧");
-    puts("      evalScalar (decode now.q.mem.bytes) val = some x ∧");
-    puts("      convertScalar k t x = .outOfRange ∧ fitsScalar k x = true ∧");
-    puts("      wordTag k ∧ wordTag t ∧ Unrepresentable k t x ∧");
-    puts("      (∀ j, covers s j → out.mem.bits j = false) ∧");
-    puts("      EverySlotCleared (prepared now.q.mem s) out.mem now.q.mem.live ∧");
-    puts("      out.history = releaseHistory now.q.mem.live");
-    puts("        (.fault k t x :: operandReads (decode now.q.mem.bytes) val (.prepare s :: now.q.history))");
-    puts("");
-    puts("theorem rangeWitness {r now i t src tail out}");
-    puts("    (eq : now.body = .declare i (.convert t src) :: tail)");
-    puts("    (done : CastStep r now i t src tail (.stopped true out)) : AtRange r now out := by");
-    puts("  obtain ⟨s,before,val,k,x,decl,ty,rfl,ok,kind,eval,fit,_,bad,exit⟩ := done");
-    puts("  obtain ⟨_,output,bytes,cleared,history,left,right,_,miss⟩ := exit");
-    puts("  subst t");
-    puts("  exact ⟨output,bytes,i,_,src,tail,s,val,k,x,eq,decl,rfl,ok,kind,eval,bad,fit,left,right,miss,");
-    puts("    fun j hit => cleared.1 j (prepareClear now.q.mem s j hit),cleared,history⟩");
-    puts("");
+    lean_failure_rules();
     puts("def CheckedAfter (r : Reconstruction) (now : Running) : Tick → Prop");
     puts("  | .run next => Checked r next");
     puts("  | .stopped failure q => Closed q ∧ (failure = true → AtLimit r now q ∨ AtRange r now q)");
@@ -630,19 +606,7 @@ fn lean_reachable_states(): void {
     puts("  | advance {now next} : Reachable r start now →");
     puts("      step r now = some (.run next) → Reachable r start next");
     puts("");
-    puts("-- Keep both the successful value and the rejected input connected to");
-    puts("-- the original instruction in the theorem for every reachable state.");
-    puts("def CastsAt (r : Reconstruction) (now : Running) :=");
-    puts("  ∀ i t src tail, now.body = .declare i (.convert t src) :: tail →");
-    puts("    ∀ tick, step r now = some tick → CastStep r now i t src tail tick");
-    puts("");
-    puts("theorem castsAt {r now} (active : Active r now) : CastsAt r now := by");
-    puts("  intro i t src tail eq tick done");
-    puts("  rw [step] at done");
-    puts("  dsimp only at done");
-    puts("  rw [eq,byInstruction] at done");
-    puts("  exact castSafe active done");
-    puts("");
+    lean_cast_rules();
     puts("def SafeAt (r : Reconstruction) (now : Running) :=");
     puts("  TypedMemory now.q.mem ∧ Resolved now.q.mem ∧");
     puts("    (∃ m, CheckedPrefix emptyState.mem now.q.history.reverse m ∧ SameStore m now.q.mem) ∧");
@@ -959,4 +923,58 @@ fn lean_closed_result(): void {
     puts("    EntrySafety flow32Image 4 slots32 ∧ EntrySafety flow64Image 8 slots64 :=");
     puts("  safeEntries");
     puts("#print axioms program_slots");
+}
+
+fn lean_failure_rules(): void {
+    puts("-- A failing call must exceed one of the stack bounds.");
+    puts("def AtLimit (r : Reconstruction) (now : Running) (out : State) :=");
+    puts("  out.output = now.q.output ∧");
+    puts("    ∃ i index result args tail site,");
+    puts("      now.body = .declare i (.call index result args) :: tail ∧");
+    puts("      prepareCall r 255 now.frame now.q.mem.live (.call index result args) = some site ∧");
+    puts("      (128 ≤ now.frame.active.length + 1 ∨");
+    puts("        stackLimit < frameTop (enterFrame now.frame site.callee))");
+    puts("");
+    puts("-- A range exit identifies the exact failing instruction and the value");
+    puts("-- of the operand in the preceding state. No destination byte is written");
+    puts("-- and the initialization bits of its entire range remain clear.");
+    puts("def AtRange (r : Reconstruction) (now : Running) (out : State) :=");
+    puts("  out.output = now.q.output ∧ out.mem.bytes = now.q.mem.bytes ∧");
+    puts("    ∃ i t src tail s val k x,");
+    puts("      now.body = .declare i (.convert t src) :: tail ∧");
+    puts("      declaredSlot r now.frame i = some s ∧ s.scalar = t ∧");
+    puts("      valueAt r now src = some val ∧ scalarKind val = some k ∧");
+    puts("      evalScalar (decode now.q.mem.bytes) val = some x ∧");
+    puts("      convertScalar k t x = .outOfRange ∧ fitsScalar k x = true ∧");
+    puts("      wordTag k ∧ wordTag t ∧ Unrepresentable k t x ∧");
+    puts("      (∀ j, covers s j → out.mem.bits j = false) ∧");
+    puts("      EverySlotCleared (prepared now.q.mem s) out.mem now.q.mem.live ∧");
+    puts("      out.history = releaseHistory now.q.mem.live");
+    puts("        (.fault k t x :: operandReads (decode now.q.mem.bytes) val (.prepare s :: now.q.history))");
+    puts("");
+    puts("theorem rangeWitness {r now i t src tail out}");
+    puts("    (eq : now.body = .declare i (.convert t src) :: tail)");
+    puts("    (done : CastStep r now i t src tail (.stopped true out)) : AtRange r now out := by");
+    puts("  obtain ⟨s,before,val,k,x,decl,ty,rfl,ok,kind,eval,fit,_,bad,exit⟩ := done");
+    puts("  obtain ⟨_,output,bytes,cleared,history,left,right,_,miss⟩ := exit");
+    puts("  subst t");
+    puts("  exact ⟨output,bytes,i,_,src,tail,s,val,k,x,eq,decl,rfl,ok,kind,eval,bad,fit,left,right,miss,");
+    puts("    fun j hit => cleared.1 j (prepareClear now.q.mem s j hit),cleared,history⟩");
+    puts("");
+}
+
+fn lean_cast_rules(): void {
+    puts("-- Keep both the successful value and the rejected input connected to");
+    puts("-- the original instruction in the theorem for every reachable state.");
+    puts("def CastsAt (r : Reconstruction) (now : Running) :=");
+    puts("  ∀ i t src tail, now.body = .declare i (.convert t src) :: tail →");
+    puts("    ∀ tick, step r now = some tick → CastStep r now i t src tail tick");
+    puts("");
+    puts("theorem castsAt {r now} (active : Active r now) : CastsAt r now := by");
+    puts("  intro i t src tail eq tick done");
+    puts("  rw [step] at done");
+    puts("  dsimp only at done");
+    puts("  rw [eq,byInstruction] at done");
+    puts("  exact castSafe active done");
+    puts("");
 }

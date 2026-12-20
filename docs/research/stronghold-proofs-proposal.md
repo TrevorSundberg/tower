@@ -2461,6 +2461,17 @@ model are the stack limit and a conversion outside the target range.
 exercises a range failure while a caller waits to write through
 a saved address.
 
+The [loop proof](../temporal-opcode-research-journal.md#2026-12-19--resume-the-right-loop-after-a-call)
+extends the closed entry audit to every reachable step of a loop.
+Each call saves its caller's loop and continuation. A jump releases
+only the live locals introduced during this iteration and checks the
+outer slots against the header. `finiteLoop` proves that for any
+budget execution pauses in a safe state or reaches a fully cleaned
+exit, including the two checked failures. The proof covers sequential
+loops and a helper loop called by a loop. Nested loops within one
+frame, public loop entry points and callbacks still need a common
+proof. Try [the two examples](../../scaffolding/examples/proofs/README.md#check-a-loop-and-its-callers).
+
 The next check is to cover the other controls and roots admitted by the build.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.

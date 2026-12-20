@@ -324,8 +324,11 @@ export fn main(argc: i32, argv: u8**): i32 {
         if mutate { puts("Use --all-roots without --mutations or select the box-office, rides or parcel test."); return 2; }
         return lean_slots(argv[1], argv[3], false, WriteFixture.AllRoots, true) ? 0 : 1;
     }
+    if argc == 5 && mutate && argv[2] == "--closed-entry" && argv[4] == "counter" {
+        return lean_slots(argv[1], argv[3], true, WriteFixture.LoopCounter, true) ? 0 : 1;
+    }
     if argc == 4 && argv[2] == "--closed-entry" {
-        if mutate { puts("Use --closed-entry without --mutations."); return 2; }
+        if mutate { puts("Use --closed-entry without --mutations or select the counter test."); return 2; }
         return lean_slots(argv[1], argv[3], false, WriteFixture.ClosedEntry, true) ? 0 : 1;
     }
     if argc == 4 && argv[2] == "--replay-entry" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.Entry, true) ? 0 : 1; }

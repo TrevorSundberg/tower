@@ -816,6 +816,35 @@ This is an optional Foundation proof, independent of the
 broader build profile. It assumes faithful extraction and does not
 certify native code.
 
+### Check a loop and its callers
+
+Run [Stronghold loops and branches](../stronghold_control.tower) in
+the Playground. Each group has 21 odd numbers between 1 and 41.
+Two groups print 42. Change `count_odds(41)` to `count_odds(40)`
+to print 40. The Playground runs ordinary Tower. For the proof,
+use the [closed entry command](#check-every-reachable-step-of-a-closed-entry)
+with `stronghold_control.tower` or [the counter](../stronghold_counter.tower).
+
+Try adding `print(candidate);` just after the loop in `count_odds`.
+The candidate belongs to one iteration. To print every odd candidate,
+put that line inside the loop, just after the check for even numbers.
+
+At a `continue`, Stronghold's model releases the locals that were
+created on that trip and are still live. It restarts with the outer
+variables, including the updated value of `next`. At a `break`, it
+releases the same set of locals and resumes after the loop. When
+`count_odds` returns, the caller resumes its own loop. Each function
+can run several loops in sequence. For this proof, put an inner loop
+in a helper function. Loops in programs with exports still need a
+separate proof.
+
+The static check visits the body and the code after it. Its budget
+does not limit the number of trips at runtime. The theorem covers
+every finite prefix, including a pause inside a call. It does not
+promise that a loop will finish. Run both registered audits with
+`ctest -R '^tower-proof-lean-export-stronghold_(counter|control)$' --output-on-failure`
+in the Lean-enabled build directory.
+
 ### Check the entry and each public function
 
 [Box office](../stronghold_box_office.tower) prints 6 for three tickets.
