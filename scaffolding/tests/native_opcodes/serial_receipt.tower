@@ -46,7 +46,7 @@ fn check_sparse_bindings(): void {
 // An earlier phi in the block has already rebound this producer. Across
 // corrections its incoming visit moves, then the value itself changes.
 fn check_phi_visits(recorded: Serial*): void {
-    var s: Serial = {sites:recorded.sites,steps:recorded.steps,limit:6,..default};
+    var s: Serial = {sites:recorded.sites,steps:recorded.steps,limit:8,..default};
     defer dispose(&s.old);
     defer dispose(&s.draft);
     defer release_work(&s);
@@ -89,6 +89,22 @@ fn check_phi_visits(recorded: Serial*): void {
             require(saved.inputs[0] == chosen && saved.control == lane.control && saved.value == value &&
                 t.stats.edges == 1 && t.stats.occurrences == 1 && t.stats.executed == (pass == 1 ? 0 : 1),
                 "Phi lost an edge or counted reuse incorrectly");
+
+            // The second visit changes on the first correction. On the next
+            // correction only the first visit changes. Each must consume its
+            // own prior row, even after the extra entry shifts both IDs.
+            var other: u64 = pass == 0 ? 43 : 57;
+            var second = append(&s,{site:source,value:other,..default},b);
+            lane.control = append(&s,{site:pred,..default},site_binding(lane,pred));
+            lane.phi = lane.control;
+            lane.pc = row.site;
+            var again = visit(&s,kind,0);
+            var binding = site_binding(lane,row.site);
+            require(s.problem == null && again == other && t.visits.length == second+2 &&
+                binding.first == 0 && binding.prior == chosen+3 && binding.latest == second+2 &&
+                read_visit(t,second+2).inputs[0] == second && t.stats.edges == 2 &&
+                t.stats.occurrences == 2 && t.stats.executed == (pass == 0 ? 2 : 1),
+                "Repeated phi lost its matching visit");
             release_work(&s);
             dispose(&s.old);
             s.old = s.draft;

@@ -243606,3 +243606,74 @@ results split evenly. Median scheduled correction time increased by
 0.222 ms. The previous direct C# comparison, including FSI startup,
 took 1.690 seconds for batch and 1.875 seconds for separate submissions.
 The full prediction workload remains slower in Tower.
+
+## 2026-12-20 — Follow each incoming phi during serial validation
+
+A phi reads one producer on the incoming control edge. Resolve that
+producer before updating the binding. The preceding execution of this
+site on this lane supplies a saved visit and a link to its next visit.
+Both compact and extended visits keep the first producer in the same
+field. Compare its **value** to the newly selected value. Only a match
+reuses the saved result. In all cases the new visit retains the current
+producer. Two phis on the same edge still see the same incoming bindings.
+
+The local resize fixture visits a real phi twice, moves both input IDs,
+changes only the second value, then changes only the first. Discarding
+the remaining visits and keeping the previous visit for a second use
+each passed the old fixture and failed the extended one.
+
+### Overlapping corrections
+
+Use the same Linux x64 guest as `fc7af4f63` and the five recorded modes
+from the earlier standalone audit (C# reference `5dee413fc`). Record
+frames 600 through 799. Apply the two overlapping batches at 700 and
+760. Each case has 200 corrected visits, including a second correction
+of frames 660 through 699. Measure the recorder APIs with a monotonic
+clock around each call. Write each observation after stopping the clock.
+Check every launch against its reference outputs and receipts. No preview
+was accepted in these cases.
+
+Two alternating pairs per mode and worker count, 40 launches. Each row
+sums the five per-mode means in milliseconds. Pin the coordinator and
+two workers to cores 0, 2, 4 or use 0, 2, 4, 6, 8 for the scheduled run.
+Use the same idle checks on both sides and a 4 GiB address-space limit.
+
+| Configuration | Record | Correct | Accept | Project heap |
+| --- | ---: | ---: | ---: | ---: |
+| Two direct, baseline | 12,988.285 | 8,224.979 | 126.480 | 3.274 |
+| Two direct, incoming phi | 12,742.872 | 7,699.712 | 126.884 | 3.268 |
+| Four scheduled, baseline | 14,303.049 | 8,283.880 | 134.052 | 3.235 |
+| Four scheduled, incoming phi | 14,017.728 | 7,757.049 | 136.012 | 3.258 |
+
+Both recording and correction were faster in 20 of 20 pairs. Mean
+correction time per configuration fell by 5.1–8.0%. Acceptance took
+slightly longer. These numbers exclude observer work, simulation outside
+the window and launch overhead. Counts of executed correction operations
+matched. Scheduling changed the number of validated visits in multiples
+of ten and changed retained capacity, including between baseline repeats.
+A separate experiment decoding only the needed input words for every
+operation improved correction in just five of ten configurations.
+
+### Complete windows
+
+With the timing probes removed, the 60 recorded runs matched all 120
+files across 92,000 physical frames and 19,190 accepted visits. All
+12 detailed modes matched. The same detailed 195-frame preview benchmark
+as the preceding entry gave these pooled medians from eight alternating
+pairs, each process constructing nine histories. Retain all accepted
+samples, including one separate baseline launch that took 8.18 seconds.
+
+| Mode | Faster pairs | Elapsed s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Batch, baseline | | 5.480 | 5.475 | 894,620 | 5.281 |
+| Batch, incoming phi | 6/8 | 5.455 | 5.445 | 894,720 | 5.274 |
+| Separate, baseline | | 5.545 | 5.540 | 891,476 | 12.659 |
+| Separate, incoming phi | 5/8 | 5.550 | 5.545 | 891,502 | 12.669 |
+| Scheduled four, baseline | | 10.720 | 15.125 | 974,558 | 7.593 |
+| Scheduled four, incoming phi | 4/8 | 10.730 | 15.305 | 976,224 | 7.629 |
+
+The consistent gain was in ordinary corrections with overlapping inputs.
+Preview results were mixed. The scheduled median increased by 10 ms
+elapsed and 1,666 KiB peak. The earlier C# measurements including FSI
+were 1.660 and 1.895 seconds for the two direct launch modes, so the
+complete workload remains slower in Tower.

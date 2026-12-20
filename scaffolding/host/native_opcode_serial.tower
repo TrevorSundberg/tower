@@ -728,7 +728,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     // Each phi reads exactly one definition on the incoming edge.
     // An earlier phi in this block may already have rebound its site.
     var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi;
-    if s.accepted == 0 && phi {
+    if phi {
         var src = compiled_phi_input(pc,s.lane.pred);
         if src == 0 { fail(s,"Missing phi input"); return 0; }
         var from = source_id(s,src,true);
@@ -736,7 +736,13 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.inputs[0] = from;
         v.value = t.visits.data[from-1].value;
         ++t.stats.edges;
-        ++t.stats.executed;
+        if b.first != 0 {
+            var saved = &s.old.visits.data[b.first-1];
+            b.first = saved.next;
+            if saved.first != 0 && s.old.visits.data[saved.first-1].value == v.value {
+                v.value = saved.value;
+            } else { ++t.stats.executed; }
+        } else { ++t.stats.executed; }
         ++t.stats.occurrences;
         record_visit(s,&v,b,false);
         s.lane.pc = pc+1;
@@ -773,13 +779,10 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var next = pc+1;
     var alternate: u32 = 0;
     var args: u64[3] = default;
-    var count: usize = kind == NativeOpcode.Conditional || phi ? 1 : countof(args);
+    var count: usize = kind == NativeOpcode.Conditional ? 1 : countof(args);
     for (var i: usize = 0; i < count; ++i) {
-        var src = phi ? compiled_phi_input(pc,s.lane.pred) : d.inputs[i];
-        if src == 0 {
-            if phi { fail(s,"Missing phi input"); return 0; }
-            continue;
-        }
+        var src = d.inputs[i];
+        if src == 0 { continue; }
         if kind == NativeOpcode.Select && i > 0 && i != (args[0] != 0 ? 1 : 2) {
             if cold && s.eligible {
                 if (convert(usize,src)&CompiledLiteralSite) != 0 { alternate = literal_id(s,convert(usize,src) & ~CompiledLiteralSite); }
@@ -790,7 +793,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             }
             continue;
         }
-        var from = source_id(s,src,phi);
+        var from = source_id(s,src,false);
         if from == 0 { return 0; }
         v.inputs[i] = from;
         args[i] = t.visits.data[from-1].value;
@@ -803,8 +806,6 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var size = convert(usize,d.width/8);
     if kind == NativeOpcode.Scalar {
         reuse = scalar(s,d,observed,&args[0],old,&v,reuse);
-    } else if phi {
-        v.value = reuse ? old.value : args[0];
     } else if kind == NativeOpcode.Select {
         v.value = reuse ? old.value : (args[0] != 0 ? args[1] : args[2]);
     } else if kind == NativeOpcode.Load {
