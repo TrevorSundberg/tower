@@ -375,6 +375,26 @@ fn check_incoming_lines(): void {
     require(s.problem == null && t.uses.length == 5 && bytes[1] == value && bytes[2] == value &&
         t.uses.data[1].writer == 0 && t.uses.data[2].writer == first && t.uses.data[3].writer == second &&
         t.uses.data[4].writer == 0 && t.uses.data[4].reader == 3,"Coalesced different memory writers");
+
+    // The first line has a writer, but this subrange is still incoming.
+    var mask = (all << convert(u64,LineSize-2)) | 0xff00;
+    transfer(&s,start+8,8,&bytes[0],0);
+    require(t.uses.length == 6 && t.uses.data[5].writer == 0 && bytes[0] == 9 && bytes[7] == 16 &&
+        t.pages.lines.data[0].exposed == mask,"Lost the incoming part of a written line");
+
+    fill(&bytes[0],value,8);
+    transfer(&s,start+16,8,&bytes[0],first);
+    fill(&bytes[0],0,8);
+    transfer(&s,start+16,8,&bytes[0],0);
+    require(t.uses.length == 7 && t.uses.data[6].writer == first && bytes[0] == value && bytes[7] == value &&
+        t.pages.lines.data[0].exposed == mask,"Exposed stored bytes as incoming");
+
+    // Matching endpoints and matching bytes do not prove a single writer.
+    transfer(&s,start+19,1,&value,second);
+    transfer(&s,start+16,8,&bytes[0],0);
+    require(s.problem == null && t.uses.length == 10 && t.uses.data[7].writer == first &&
+        t.uses.data[8].writer == second && t.uses.data[9].writer == first &&
+        t.pages.lines.data[0].exposed == mask,"Lost the middle writer of an equal word");
 }
 
 fn require(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }

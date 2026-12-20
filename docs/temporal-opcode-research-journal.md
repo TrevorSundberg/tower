@@ -243677,3 +243677,63 @@ Preview results were mixed. The scheduled median increased by 10 ms
 elapsed and 1,666 KiB peak. The earlier C# measurements including FSI
 were 1.660 and 1.895 seconds for the two direct launch modes, so the
 complete workload remains slower in Tower.
+
+## 2026-12-20 — Copy known read fragments with one memory producer
+
+On `c60f779c8` the serial recorder already copies a known range of a
+line in one pass when the line has no writer table. A write elsewhere on
+the line forces later reads through the per-byte path. So does a range
+that a single store supplied in full.
+
+For reads, check that the known mask covers the entire fragment. If the
+line has a writer table, compare **every** writer ID within the fragment.
+One producer means one call to `read_use` and one copy of the retained
+bytes. Only ID zero exposes incoming bytes. Keep the preceding writer
+across line boundaries. For any unknown byte or different writer, use
+the existing byte loop. Allocation bounds, lifetime and generation checks
+still precede this decision. The change adds no fields to retained history.
+
+### Regression coverage
+
+Extend `check_incoming_lines` in `serial_receipt.tower`. Read incoming
+bytes on an already written line, then a stored word. Write the same
+value to one interior byte from another producer and require all three
+runs of IDs. Each of these faults passed the previous `local_resize`
+check and failed the extended one on Linux x64.
+
+- Check only the first and last writer.
+- Stop exposing incoming bytes when a line has any stores.
+- Expose a whole stored word as incoming.
+
+The eight native and five Wasm serial fixtures passed. The address and
+thread sanitizer builds of `local_resize` and `worker_parallel` also passed.
+The 12 detailed replay modes matched. Across the 60 recorded cases the
+120 observation and receipt files matched the previous C# comparisons
+at `5dee413fc`, covering 92,000 physical frames and 19,190 accepted
+visits.
+
+### Complete history and correction costs
+
+Use the preceding 195-frame detailed replay on Linux x64. Keep the guest
+and drivers fixed. Each launch constructs nine histories. Alternate the
+two hosts four times per mode, then repeat in reverse mode order. Use
+CPU 8 for direct launches and CPUs 0, 2, 4, 6, 8 for scheduled launches.
+Exclude the preliminary two-pair screen. All eight formal pairs per mode
+passed the quiet check. Values are medians. The correction column uses
+the middle five windows per launch.
+
+| Mode | Faster pairs | Elapsed s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Batch, baseline | | 5.440 | 5.430 | 894,682 | 5.262 |
+| Batch, known fragment | 7/8 | 5.390 | 5.385 | 894,736 | 5.260 |
+| Separate, baseline | | 5.510 | 5.510 | 891,586 | 12.644 |
+| Separate, known fragment | 7/8 | 5.450 | 5.445 | 891,432 | 12.601 |
+| Scheduled four, baseline | | 10.820 | 15.305 | 973,838 | 7.581 |
+| Scheduled four, known fragment | 4/8 | 10.730 | 15.185 | 975,786 | 7.572 |
+
+One separate pair tied. The batch loss took 6.65 seconds against 5.44
+and is included. The scheduled result was mixed, with 1,948 KiB higher
+median peak memory. Correction times varied even on the unchanged host.
+The gain was most consistent in direct whole launches. The previous C#
+runs including FSI took 1.675 and 1.875 seconds for the same two direct
+launch modes. Recording the initial history remains a performance gap.

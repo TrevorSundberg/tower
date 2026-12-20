@@ -337,16 +337,26 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
             line.writers = convert(u32,sources.length);
         }
         var writers = line.writers == 0 ? null : &pages.sources.data[line.writers-1];
-        // A line without stores has a single incoming producer. Preserve
-        // the exposed byte range even when the load needs only one edge.
-        if writers == null {
+        // A known fragment can be copied as a unit when every writer
+        // agrees. Equal byte values alone never identify the producer.
+        if writer == 0 {
             var span = (~convert(u64,0) >> convert(u64,LineSize-width)) << convert(u64,index);
             if (line.known&span) == span {
-                line.exposed |= span;
-                if !read_use(s,reader,&prior,0) { return; }
-                copy(buf+done,&line.after[index],width);
-                done += width;
-                continue;
+                var from: u32 = 0;
+                var uniform = true;
+                if writers != null {
+                    from = writers.ids[index];
+                    for (var k: usize = 1; k < width; ++k) {
+                        if writers.ids[index+k] != from { uniform = false; break; }
+                    }
+                }
+                if uniform {
+                    if from == 0 { line.exposed |= span; }
+                    if !read_use(s,reader,&prior,from) { return; }
+                    copy(buf+done,&line.after[index],width);
+                    done += width;
+                    continue;
+                }
             }
         }
         for (var j: usize = 0; j < width; ++j) {
