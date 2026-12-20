@@ -255,6 +255,7 @@ fn retained_view(doc: ByteBuffer*, f: Frozen*, retained: usize, original: usize,
         html(doc," bytes across "); html_number(doc,f.uses); html(doc," dependencies.");
         if f.compact == 4 { html(doc," One 32-bit word holds the lane, producer, consumer and next link."); }
         if f.compact == 6 {
+            if f.length >= (1 << 18) { html(doc," Each producer has eight byte lanes and a whole word."); }
             html(doc,f.uses >= (1 << 19)
                 ? " A 22-bit operand and 20-bit link leave 6 bits for the consumer offset. The total includes "
                 : " A 22-bit operand and 19-bit link leave 7 bits for the consumer offset. The total includes ");
@@ -329,6 +330,14 @@ fn history_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped:
     fill(seen,0,f.length+1);
     foreach (var id in &r.dispatched) {
         seen[id] = 1;
+        var source = &f.rows[id-1];
+        if source.kind == TemporalOpcode.Guard && frozen_site(f,source).detail == 130 {
+            var scan = bits(Proof*,frozen_site(f,source).table);
+            for (var j: usize = 0; j < scan.predecessor_count; j++) {
+                var prior = scan.predecessors[j];
+                if seen[prior] == 0 { seen[prior] = 2; }
+            }
+        }
         if !partial { continue; }
         // A writer that supplied an occupied probe can have a later
         // recording ID. Include it before the reverse history traversal.
@@ -476,10 +485,11 @@ fn kind(f: Frozen*, row: FrozenRow*): u8* {
             return f.rows[start-1].kind == TemporalOpcode.Constant ? "Follow probe from fixed slot" : "Follow probe from changed input";
         }
         if arity(row) == 0 && site.detail == BranchOccupied { return "No movable writer can affect this read"; }
-        if arity(row) == 0 && (site.detail == BranchRejoin || site.detail == BranchHit) { return "Writer cannot reach this alternative"; }
+        if arity(row) == 0 && (site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchHit) { return "Writer cannot reach this alternative"; }
         if site.detail == BranchOccupied { return "Secondary read occupancy"; }
         if site.detail == BranchLanding { return "Displaced writer at a later read"; }
         if site.detail == BranchRejoin { return "Read-only branch convergence"; }
+        if site.detail == BranchShort { return "Lookup with an earlier empty exit"; }
         if site.detail == BranchContact { return "Moving read meets a writer"; }
         if site.detail == BranchHit && hit_earlier(site.table) { return "Return at earlier read"; }
         if site.detail == BranchHit { return hit_continues(site.table) ? "Rejoin next loop visit" : "Follow displaced writer"; }
@@ -639,7 +649,7 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
             else if next != 0 { html(doc," · Empty at byte "); html_number(doc,(next-1)*8); }
         }
     }
-    else if row.kind == TemporalOpcode.Guard && (site.detail == BranchRejoin || site.detail == BranchContact) {
+    else if row.kind == TemporalOpcode.Guard && (site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchContact) {
         var writer = opcode_unpack_operand(convert(usize,frozen_use(f,row.first).operand)).producer;
         writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
         html(doc,now == 0 ? " · Alternative inactive at byte " : " reaches byte ");
@@ -652,7 +662,8 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
         if id == stopped { html(doc," · Continuation unproven"); }
         else if now != 0 {
             var comparison = (site.table >> 21) & 255;
-            if comparison != 0 {
+            var short = site.detail == BranchShort && shorter_exit(f,r,row);
+            if comparison != 0 && !short {
                 html(doc," · Local comparison "); html_number(doc,comparison);
                 html(doc,((site.table >> 29) & 1) != 0 ? " true" : " false");
             }
@@ -662,7 +673,14 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
                 html_number(doc,reads);
             }
             var next = branch_vacancy(site.table);
-            if next != 0 && site.detail == BranchRejoin && ((site.table >> 30) & 1) != 0 {
+            if short {
+                var prior = shorter_writer(f,row);
+                next = 1+convert(usize,prior.recorded >> 3);
+                html(doc," · Earlier exit after ");
+                writer_link(doc,prior);
+                html(doc," moved to byte ");
+                html_number(doc,convert(usize,frozen_operand(f,r,row.first+1)));
+            } else if next != 0 && site.detail == BranchRejoin && ((site.table >> 30) & 1) != 0 {
                 var dependency = opcode_unpack_operand(convert(usize,frozen_use(f,row.first+1).operand)).producer;
                 var choice = &f.rows[dependency-1];
                 if f.sites.data[choice.meta].detail == BranchLanding &&
@@ -828,6 +846,11 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
         html(doc," · Byte range ["); html_number(doc,scan_proof.first-scan_proof.base);
         html(doc,", "); html_number(doc,scan_proof.end-scan_proof.base); html(doc,")");
         if scan_proof.ordered { html(doc," · Must preserve probe order"); }
+        for (var k: usize = 0; k < scan_proof.predecessor_count; k++) {
+            var prior = scan_proof.predecessors[k];
+            html(doc," · Must follow ");
+            writer_link(doc,bits(Proof*,frozen_site(f,&f.rows[prior-1]).table));
+        }
     }
     else if row.kind == TemporalOpcode.Write { html(doc,stopped == 0 ? "New byte" : "Discarded byte"); }
     else { html(doc,"Changed"); }
@@ -1096,7 +1119,7 @@ fn guard_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize,
     } else if site.detail == BranchFound {
         html(doc,"<aside>The original writer left byte "); html_number(doc,site.table);
         html(doc,". No active path proves the original lookup result.</aside>");
-    } else if site.detail == BranchRejoin || site.detail == BranchContact || site.detail == BranchHit {
+    } else if site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchContact || site.detail == BranchHit {
         var failure: BranchFailure = default;
         var result: u64 = 0;
         var offset = frozen_operand(f,r,row.first);
@@ -1119,6 +1142,10 @@ fn guard_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize,
         if failure.need == BranchNeed.Index { html(doc," needs the original element index"); }
         else if failure.need == BranchNeed.Writer { html(doc," needs a writer at a particular byte offset"); }
         else if failure.need == BranchNeed.Byte { html(doc," depends on a comparison byte"); }
+        else if failure.need == BranchNeed.EarlierVacancy {
+            html(doc," needs the earlier empty slot at byte ");
+            html_number(doc,convert(usize,shorter_writer(f,row).recorded));
+        }
         else {
             html(doc," needs an empty slot at byte ");
             html_number(doc,(branch_vacancy(site.table)-1)*8);

@@ -250578,3 +250578,145 @@ source-level connection from allocator and renewal operations to the metadata
 transition premises. The remaining gap includes byte-copy and typed-load/store
 semantics, extraction and ABI faithfulness, generated code, concurrency,
 termination and the complete set of Stronghold-admitted programs.
+
+## 2026-12-20 · Earlier lookup exits and direct scan dependencies
+
+### Previous publication
+
+Commit `136763f01` on `593aaac65` had tree
+`1e3307c1642757ffbdc1384d31044672729da2f2`. The first local run
+timed out at 900 seconds with 132 browser passes. The complete retry
+passed through the normal hooks. Pre-commit took 893.293 seconds,
+local verification ended at about 899 seconds, and remote acknowledgement
+arrived at 903 seconds. Jenkins 845 passed in 1,136.468 seconds after
+1 ms in the queue. Both runs passed 227 browser tests and 555 Node
+tests with one and two configured skips respectively. The public receipt
+still named an earlier revision at 17:53 UTC.
+
+### Why the remaining message proposals stopped
+
+The compiler guest, its source and the build flags are unchanged from
+the preceding experiment. The new work is in the generic recorder and
+repair harness. The running examples use an ordinary read-only probe,
+a table traversal with effects, and the instrumented Tower compiler.
+No scheduling rule inspects the source, function name or edit type.
+
+* An arriving writer can start another comparison. When the final writer
+  moves, the loop can now reach an earlier empty slot. Guard 158 requires
+  the original comparison prefix, the identity of the departing writer
+  and an empty selected exit. An unconditional check of both exits
+  dispatched 533,225 operations on the message sweep. Checking the
+  selected exit took 246,539 and supported 2,018 of 2,048 proposals,
+  up from 1,986. The 128 combinations in `verify_shorter_exit` include
+  changes to both vacancies while a path becomes active or inactive.
+* The matching item could also move to an intermediate position in the
+  probe sequence. Proving the exact returned item at those positions
+  brought the count to 2,020. Unproved destinations still fail.
+* A group of scan visits contained multiple independent producer and
+  reader pairs. Ordering every participant against every other one
+  blocked legal moves. The new option retains the producer IDs at
+  each reader. Within one proved group, unrelated visits may cross.
+  The check still rejects conflicting destinations and reversed pairs,
+  including moves past a pinned reader. Support reached 2,037. In the
+  four-visit test, 34 of 625 proposals passed with the flag off and
+  94 with it on. Repeats accounted for 30 and 82 respectively.
+* The last eleven stops all involved a fixed observation at site 37019
+  after eight pending reads. The ninth observation was pinned before
+  the activation could establish its return. The recorder now grows
+  the pending list on demand, keeps continuations alive while walking
+  backward and releases it when recording closes. Growth failure pins
+  the read. A real match and an unfinished call still prevent the
+  null-return proof. All 2,048 fixed-width proposals now passed.
+
+The six-byte dependency layout now uses all nine possible projections
+per producer for 262,144 through 466,033 rows. The mixed workload used
+17,844,738 frozen bytes with eight-byte edges and 15,955,710 with six.
+Both recordings made the same decisions and dispatched 118,614 guest
+operations. Boundary checks cover lane 8, both link widths, rewritten
+links and the first ineligible producer count. Recording sizes vary
+slightly with placement. The extra lookup proofs increased retained
+history for messages by 1,136,001 bytes over the previous published run.
+
+### Differential results
+
+Use the [compiler workload commands](../scaffolding/tests/temporal_slice/README.md#comparing-all-supported-candidates)
+and the previous compiler guest built with `SLICE_BRANCHES=1` and
+`SLICE_FILTERED_SCANS=1`. Add `SLICE_EARLY_HOLES=1 SLICE_RETURN_PREFIXES=1
+SLICE_VISIT_PAIRS=1` to the replay environment. The message workload uses
+`SLICE_FIELD=55296 SLICE_START=20000 SLICE_SWEEP=$PWD/out` and
+`session 0000.tower main.foundation decimal 2048`. The five digits
+start at 20000. The expected stdout is the literal text `diagnostic `
+followed by those digits. See `build/lookup-repair/hit/growing1` for native
+checks and `growing2` for the final runtime and elapsed measurements.
+
+| Workload | Direct edits | Supported proposals | Operations | Blocks | Output writes | Recorder bytes | Frozen bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Message | 2048/2048 | 2048/2048 | 262701 | 194592 | 2299 | 51513888 | 13857513 |
+| Mixed | 237/320 | 333/424 | 118614 | 73248 | 1501 | 59181595 | 15953264 |
+| Imported producer | 279/281 | 370/373 | 81964 | 46988 | 1015 | 32232003 | 8414456 |
+
+The first row includes 1,862 publications and 186 cancellations.
+Mixed edits supported 93 first operands, 99 messages and 45 second
+operands. All 50 renames and 20 combined edits refused. The mixed and
+imported workloads supported 21 and 25 cancellations. All 55 parent
+checks dispatched zero operations and all 86 undos succeeded.
+The native checkers compared every supported candidate with fresh
+Foundation, Linux x64 executable bytes and stdout, including cancelled
+candidates. The final revision changed the lifetime of the pending
+entries. Compared every candidate byte, decision, operation count,
+block count and write count with the native-verified set. All matched.
+Chromium followed the new scan-order links and checked 179,246 anchors
+across 11 reports. Revision 80 dispatched 496 operations in 460 blocks
+and wrote one byte. Cancelled revision 198 dispatched 165 operations in
+132 blocks and tentatively wrote one byte.
+
+Rebuilt `check_binary.tower` after an older binary rejected the filtered
+mode. Its original second-writer control caught the new early exit.
+Kept that test with earlier exits off and added `short.log` with the
+option on. The real match still refused and the parent repeated without
+work. Moving the writer away and restoring it each took six operations
+and changed zero bytes. All seven workloads matched ordinary outputs
+over 19,005 proposals in both single-step and generated modes. Frozen
+sizes were 59–66% smaller than estimated recorder sizes. Also ran
+`session --check-memory` and compared its output across both builds.
+
+### Cost boundaries
+
+Ran the three compiler sessions serially on CPU 25 with LLVM 19,
+`taskset -c 25 /usr/bin/time -v` and no concurrent tests. Initial
+recording took 24.22, 24.91 and 23.17 seconds respectively. Whole
+process elapsed times were 26.59, 25.29 and 23.44 seconds, user plus
+system CPU 26.57, 25.27 and 23.43 seconds and peak RSS 253,804, 287,880
+and 242,500 KiB. No parallel repair was measured. The message recording
+had 236,748 rows, 806,868 edges after sealing and 11,588,546 recorder
+steps in the branch trials. Median message repair took 0.270 ms and
+p95 took 0.549 ms. This times the proposal and publication when accepted.
+It excludes saving test files, the independent oracle and the inspector.
+
+On the same CPU, 41 clean `towerc --jobs 1 --emit foundation` samples
+at revision 30 and every 50 through 2030 took a median 834 ms including
+process launch and output. Peak RSS reached 105,492 KiB. All 41 files
+matched. This experiment demonstrates reuse inside a retained compiler
+through Foundation. It does not time an incremental native linker or
+solve syntax-error recovery. The remaining 94 refusals need separate
+control-flow and memory proofs.
+
+### Integrating the heap proof update
+
+The hook on tree `d6bb4d0b9d` stopped at 419 seconds when upstream
+advanced to `d04925101`. All six Temporal core tests and 33 browser
+checks had passed. Timings are in
+`build/logs/temporal-publish/hook-d6bb4d0b9d-180454.checkpoints`.
+After integrating the new base, repeated the compiler build through
+instrumentation with the same flags. Compared the optimized units,
+backend, linked compiler and traced bitcode with the tested guest.
+All four matched byte for byte. The traced SHA-256 was
+`1ff1ac3356d72b19e743d48d0c11a938d06811c949a215e301e953a90b23a4ce`.
+
+The three import refusals were proposals 235, 237 and 306. The first
+two are a cancellation attempt and the corresponding direct edit to 0178,
+the third is the direct edit to 0231. With `SLICE_INSPECT` and the
+single edit from 0000 to 0178, probe 70447 at byte 1048 correctly refused
+to consume a fixed store from a visit at source byte 40 before the
+visit at byte 24. A repair needs an order proof and the actual earlier
+memory version. Preserve this refusal until both can be established.

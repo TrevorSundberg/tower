@@ -17,6 +17,7 @@ var BranchHit: u32 = 154;
 var BranchFound: u32 = 155;
 var BranchLanding: u32 = 156;
 var BranchReach: u32 = 157;
+var BranchShort: u32 = 158;
 fn hit_alternatives(table: usize): usize { return (table >> 21) & 63; }
 fn hit_continues(table: usize): bool { return (table & (1 << 27)) != 0; }
 fn hit_choice(table: usize): bool { return (table & (1 << 28)) != 0; }
@@ -91,6 +92,13 @@ fn blocked_key(row: usize, offset: u64): u32 {
     return convert(u32,(row << 10) | convert(usize,offset >> 3));
 }
 
+// Temporary observation until the read-only activation returns.
+struct PendingRead {
+    writer: Proof*;
+    site: usize;
+    plan: usize*;
+    live: usize[17];
+}
 // A direct-mapped cache of zero-fill identities. A collision discards
 // evidence. It can only reduce the number of reusable reads. No recorded
 // guest pointer is dereferenced when building or using a proof.
@@ -125,14 +133,11 @@ struct Zeros {
     visit: Visit;
     commute: bool;
     probe_groups: bool;
+    visit_pairs: bool;
     null_exits: bool;
     explain: bool;
-    pending_reads: Proof*[8];
-    pending_plan: usize*[8];
-    pending_live: usize[136];
-    pending_count: usize;
+    pending: vector(PendingRead);
     reader: usize;
-    read_sites: usize[8];
     misses: usize;
     blocked: vector(BlockedSlot);
 }
@@ -172,7 +177,9 @@ struct Proof {
     row: usize;
     stamp: u32;
     scan: u32;
-    group: usize;
+    // In a commuting group first is the common lower bound. Use the
+    // former duplicate address for the exact writers of occupied probes.
+    predecessors: u32*;
     first: usize;
     end: usize;
     slots: u64*;
@@ -186,9 +193,20 @@ struct Proof {
     // This read has conditional writer edges. Do not prune its possible
     // contacts before the address and branch decisions have both run.
     contacts: bool;
+    grouped: bool;
+    predecessor_count: u16;
     // A store uses this for the scan source. A matched read can name
     // the guard that proves its return through a displaced writer.
     origin: u32;
+}
+fn same_group(a: Proof*, b: Proof*): bool {
+    return a.grouped && b.grouped && a.first == b.first && a.scan == b.scan;
+}
+fn needs_visit(reader: Proof*, writer: Proof*): bool {
+    for (var j: usize = 0; j < reader.predecessor_count; j++) {
+        if reader.predecessors[j] == writer.row { return true; }
+    }
+    return false;
 }
 var ZeroSlots: usize = 32768;
 // A fixed full overwrite closes the interval of movable stores that a
@@ -464,6 +482,7 @@ fn finish_visit(z: Zeros*): void {
     if current != null { reader = current.reaching[(addr >> 3) & 511]; }
     if reader != null && (reader.scan != scan.number || reader.base+convert(usize,reader.recorded) != addr) { reader = null; }
     var matched: usize = 0;
+    var sources: u32[1024];
     // Earlier eligible writers can cross this visit. Only slots originally
     // zero are candidates. Existing checks still enforce final disjointness.
     for (var at = scan.bound; at <= addr; at += 8) {
@@ -477,8 +496,8 @@ fn finish_visit(z: Zeros*): void {
             var slot = convert(usize,z.destinations[(at-scan.start) >> 3]);
             if ((v.probes[slot >> 6] >> (slot & 63)) & 1) != 0 {
                 if reader != null && reader.region == p.region {
-                    p.ordered = true;
-                    reader.ordered = true;
+                    if z.visit_pairs { sources[matched] = convert(u32,p.row); }
+                    else { p.ordered = true; reader.ordered = true; }
                     matched++;
                 } else {
                     fill(p.slots,0,16*sizeof(u64));
@@ -486,9 +505,19 @@ fn finish_visit(z: Zeros*): void {
                 }
             }
         }
-        p.group = scan.bound+1;
+        p.grouped = true;
         p.first = scan.bound;
         p.end = addr+8;
+    }
+    if z.visit_pairs && matched != 0 {
+        // Retain these edges even if a missing writer pins the reader.
+        // A writer can still move past a stationary reader.
+        assert(reader != null && reader.predecessors == null);
+        reader.predecessors = alloc(u32,matched);
+        assert(reader.predecessors != null);
+        copy(reader.predecessors,&sources[0],matched*sizeof(u32));
+        reader.predecessor_count = convert(u16,matched);
+        z.bytes += matched*sizeof(u32);
     }
     if reader != null && matched != v.dependencies {
         fill(reader.slots,0,16*sizeof(u64));
@@ -562,7 +591,7 @@ fn scan_visit_root(z: Zeros*, base: usize, address: usize, value: usize, owner: 
     // with its owner and limit intact. Never move a final unconfirmed visit.
     if scan.pending != null {
         scan.previous = scan.pending;
-        if scan.previous.group == 0 { scan.previous.first = scan.begin; }
+        if !scan.previous.grouped { scan.previous.first = scan.begin; }
         scan.pending = null;
     }
     scan.cursor += 8;
@@ -581,7 +610,7 @@ fn scan_visit_root(z: Zeros*, base: usize, address: usize, value: usize, owner: 
                 var peer = watches(z,at,false);
                 if peer == null { continue; }
                 var prior = peer.reaching[(at >> 3) & 511];
-                if prior != null && prior.scan == scan.number && prior.group == scan.bound+1 { prior.end = address+8; }
+                if prior != null && prior.scan == scan.number && prior.grouped && prior.first == scan.bound { prior.end = address+8; }
             }
         }
         if scan.previous != null && scan.previous.region.serial == tag {
@@ -635,17 +664,17 @@ fn exclude_replacements(z: Zeros*, store: Proof*, site: usize): void {
 }
 // Delay fixed reads until the unique return of a read-only call.
 fn end_lookup(z: Zeros*, name: usize, invariant_null: bool): void {
-    for (var i: usize = 0; i < z.pending_count; i++) {
-        var store = z.pending_reads[i];
+    foreach (var &item in &z.pending) {
+        var store = item.writer;
         var addr = store.base+convert(usize,store.recorded);
         if !invariant_null || name != z.reader {
-            observe(z,addr,8,z.read_sites[i]);
+            observe(z,addr,8,item.site);
             continue;
         }
-        exclude_replacements(z,store,z.read_sites[i]);
+        exclude_replacements(z,store,item.site);
         z.misses++;
     }
-    z.pending_count = 0;
+    z.pending.length = 0;
 }
 fn defer_lookup(z: Zeros*, base: usize, addr: usize, name: usize, site: usize): bool {
     if z.times == null || (addr & 7) != 0 { return false; }
@@ -655,15 +684,12 @@ fn defer_lookup(z: Zeros*, base: usize, addr: usize, name: usize, site: usize): 
     if store == null || store.base != base { return false; }
     // A selected offset can probe the same slot again before walking
     // the occupied suffix. A read-only call cannot change the writer.
-    if z.pending_count != 0 && z.reader != name { end_lookup(z,0,false); }
-    for (var i: usize = 0; i < z.pending_count; i++) {
-        if z.pending_reads[i] == store { return true; }
-    }
-    if z.pending_count == 8 { return false; }
+    if z.pending.length != 0 && z.reader != name { end_lookup(z,0,false); }
+    foreach (var &item in &z.pending) { if item.writer == store { return true; } }
+    // No pointer into pending survives a push. If growth fails, this
+    // load takes the usual observation path and pins its producer.
+    if !vector_push(&z.pending,init(PendingRead){writer:store,site:site,..default}) { return false; }
     z.reader = name;
-    z.pending_reads[z.pending_count] = store;
-    z.pending_plan[z.pending_count] = null;
-    z.read_sites[z.pending_count++] = site;
     return true;
 }
 fn blocked_slot(z: Zeros*, row: usize, offset: u64): BlockedSlot* {
@@ -699,6 +725,7 @@ fn close_zeros(z: Zeros*): void {
 }
 fn finish_watches(z: Zeros*, explain: bool): void {
     end_lookup(z,0,false);
+    vector_dispose(&z.pending);
     if z.occupied_words != null { free(z.occupied_words); z.occupied_words = null; }
     close_observations(&z.observed);
     if z.interest != null { free(z.interest); z.interest = null; }
@@ -771,6 +798,7 @@ fn close_proofs(z: Zeros*): void {
         var p = z.proofs;
         z.proofs = p.next;
         if !p.shared && p.slots != null { free(p.slots); }
+        if p.predecessors != null { free(p.predecessors); }
         free(p);
     }
     while z.regions != null { var next = z.regions.next; free(z.regions); z.regions = next; }

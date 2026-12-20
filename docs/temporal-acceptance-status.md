@@ -5,6 +5,30 @@ remaining gaps. Dates refer to local runs on this machine. The
 [research journal](temporal-opcode-research-journal.md) records the
 measurements.
 
+### December 20 · All 2,048 fixed-width compiler messages
+
+The [retained compiler](../scaffolding/tests/temporal_slice/README.md#comparing-all-supported-candidates)
+repaired all 2,048 changes to a five-digit string literal through
+Foundation, including 186 cancelled candidates. The mixed suite repaired
+237 of 320 direct edits and the alias suite repaired 279 of 281.
+Across all three suites, 2,751 supported proposals matched fresh
+Foundation, Linux x64 executables and stdout. All 86 undos succeeded.
+All 55 parent checks ran zero guest operations.
+The 94 refused proposals include every rename and combined edit.
+
+Message repair and publication took a median 0.270 ms inside the
+retained session. The initial recording took 24.22 s. Across 41 sampled
+messages a fresh single-worker compiler process took a median 834 ms
+through Foundation, including startup and writing the file. Native
+compilation and linking were fresh comparisons. Full incremental native
+builds and syntax error recovery remain open.
+
+Frozen history used 13,857,513 of 51,513,888 estimated recording bytes
+on the message workload. The extra proofs cost 1,136,001 frozen bytes
+over the prior run. A separate mixed run used six bytes per dependency
+in place of eight and saved about 1.89 MB. Seven binary workloads
+matched 19,005 proposals with single-step and generated repair.
+
 ### December 20 · Filtered loops and retained lookup results
 
 The [filtered traversal](../scaffolding/tests/temporal_slice/README.md#filtered-scans-with-an-indirect-array-owner)

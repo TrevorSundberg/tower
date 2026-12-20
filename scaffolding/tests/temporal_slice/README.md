@@ -226,8 +226,14 @@ address check preserves the relative order of all such dependent visits
 in the group. Unrelated visits may cross them. A missing source proof
 or a different fill keeps the affected positions pinned. This
 extension is disabled when rebinding is enabled. The slot map and read
-set are recording scratch. The frozen history uses the existing offset
-permissions and an order flag. Run `--check-memory` for allowed crossings, reversed
+set are recording scratch. By default, an order flag keeps the
+participating visits in sequence. Add `SLICE_VISIT_PAIRS=1` to keep
+only the direct writer dependencies within each group. The recorder
+stores the row IDs at the reader. Once the proposal queue drains,
+the final address check rejects a writer crossing its reader, even
+when the reader stayed put. Other visits can cross if they also pass
+the address, lifetime and collision checks. The inspector links each
+**Must follow** entry to its writer. Run `--check-memory` for allowed crossings, reversed
 dependencies, destination collisions and cancelled proposals. Set
 `SLICE_ORDERED_REPORT` and `SLICE_REVERSED_REPORT` to separate HTML file
 paths to inspect the accepted move and the reversed pair. Run
@@ -244,8 +250,11 @@ that the select feeds only that phi and that control reaches the phi
 directly. The function must have a single pointer return, no stores
 or allocations and no calls on returning paths. When a fixed probe
 reads a nonzero constant from a movable writer, the recorder defers
-up to eight distinct observations per call. Repeated reads share an
-entry. Additional reads use ordinary tracking. The recorder checks the result on
+distinct observations in a vector. Repeated reads share an entry.
+Each entry holds the writer, site, instruction plan and the live
+inputs needed to check a continuation. If growth fails, the read
+uses ordinary tracking. The table is released when recording closes.
+The recorder checks the result on
 return. If the result is an invariant null, vacating
 the slot can end the search early. Earlier writers lose permission
 to take the slot. Another reader, a non-null return, a dynamic result
@@ -1336,10 +1345,21 @@ Each batch compares 2,715 proposals with ordinary executions, then checks
 identical guest operation and changed-byte counts under single-step and
 generated repair. The separate `second.log` sequences in `branches` and
 `contacts` first accept a path through two occupied cells. Changing the
-second comparison to a match must block reuse. Moving that second writer
-must also block reuse even when the output stays equal. Each refusal is
+second comparison to a match must block reuse. With earlier exits
+disabled, moving that second writer must also block reuse even when
+the output stays equal. Each refusal is
 followed by a zero-operation repeat of the accepted input. Leaving the
 path permits the comparison bytes and writer to change again.
+
+For a fixed read, `short.log` repeats the sequence with
+`SLICE_EARLY_HOLES=1`. When the last occupied word moves away, the
+lookup can instead finish at the vacated position. Guard 158 checks
+the arriving writer, the final writer's proposed position and the
+occupancy of the selected exit. The original comparisons still have
+to hold. The real match must still refuse. Both leaving the second
+slot empty and restoring its writer must run a check and change zero
+output bytes. An earlier exit is available only if the actual guest
+instructions on that path return the same null value.
 
 The two occupied variants write the owners into a zeroed heap array
 before allocating an unrelated 64 KiB buffer. Their controls require
@@ -1393,10 +1413,13 @@ after rejection.
 
 ### Compact compiler history
 
-For traces with fewer than 262,144 rows and 1,048,576 edges, the
+For traces with at most 466,033 rows and fewer than 1,048,576 edges, the
 recorder can pack a dependency into six bytes plus a shared table.
 Each group of 64 edges gets a 32-bit consumer base. A 22-bit operand
-includes the producer and lane. The next link takes 19 bits below
+includes the producer and lane. Below 262,144 rows the low four bits
+give the lane. At or above that threshold the operand is
+`9 * (producer - 1) + lane`, with lanes 0–7 for the bytes and lane 8
+for the entire word. The next link takes 19 bits below
 524,288 edges and 20 bits from that limit onward, leaving seven or six bits
 for the consumer's distance from the base. Groups with a larger span
 store their full consumer IDs separately. The recorder counts these
@@ -1646,6 +1669,16 @@ A changed dependency can still refuse the edit. The previous revision
 then stays published. See `session --check-memory` for loop-entry,
 replacement, duplicate-destination, cancellation and undo controls.
 
+With `SLICE_RETURN_PREFIXES=1`, a matching writer can also arrive at
+an intermediate position in a chain of up to 16 occupied words. The
+recorder runs the guest comparison plan at each eligible position
+and checks the earlier writers, the compared bytes and the exact
+returned value. It keeps up to 62 extra alternatives per observed
+load. Alternatives with the same obligations share a guard. If no
+proof covers the proposed destination, the session refuses the edit.
+Use this together with `SLICE_EARLY_HOLES=1 SLICE_VISIT_PAIRS=1` in
+the compiler workloads below to exercise all three changes.
+
 For a single file, **Dependencies by input line** uses the consecutive
 input-byte records. For several files it also uses the module offsets.
 Rows with transitive inputs on several lines stay in **Shared**. A zero
@@ -1666,6 +1699,7 @@ Use the same environment as the mixed example including
 "$n/towerc" "$t/check_workloads.tower" --library --jobs 1 --emit object -o "$p/check_workloads.o"
 clang -fuse-ld=lld "$p/check_workloads.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_workloads"
 export SLICE_BRANCHES=1 SLICE_CONTACTS=1 SLICE_ROUTES=1 SLICE_SEAL=1 SLICE_RETURNS=1
+export SLICE_EARLY_HOLES=1 SLICE_RETURN_PREFIXES=1 SLICE_VISIT_PAIRS=1
 export SLICE_READERS=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1
 (
     set -eu

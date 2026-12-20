@@ -6,6 +6,7 @@ import ..host.driver_files;
 import ..tools.tool_process_linux;
 
 extern fn open(path: u8*, flags: i32, mode: i32): i32;
+extern fn getenv(name: u8*): u8*;
 extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
 extern fn unsetenv(name: u8*): i32;
 extern fn strstr(text: u8*, pattern: u8*): u8*;
@@ -119,8 +120,9 @@ fn check_contact(input: u8*, log: u8*, detail: u8*, high: usize): void {
     assert(stop != null && strstr(stop,detail) != null);
     assert(strstr(stop,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") != null);
 }
-// Reach the second occupied cell through a different owner. Its bytes
-// and location must both remain valid while the new path is active.
+// Reach the second occupied cell through a different owner. A real
+// match always invalidates the old null result. Moving the owner out
+// of the way requires a proof of the shorter path.
 fn check_chain(moving: bool, detail: u8*): void {
     var data: u8[6] = {9,6,65,66,0,5};
     var width: usize = moving ? 6 : 5;
@@ -146,6 +148,8 @@ fn check_chain(moving: bool, detail: u8*): void {
     var trial: u8*[16] = {"./session","base.chain","initial.out",
         "visit.chain","visit.result","match.chain","match.result","visit.chain","visit.result",
         "move.chain","move.result","visit.chain","visit.result","leave.chain","leave.result",null};
+    var early = getenv("SLICE_EARLY_HOLES") != null;
+    assert(unsetenv("SLICE_EARLY_HOLES") == 0);
     run_compared(&trial[0],"second.log",8,3,"base.result");
     var text: ByteBuffer = default;
     defer bytes_dispose(&text);
@@ -161,6 +165,29 @@ fn check_chain(moving: bool, detail: u8*): void {
         assert(strstr(next,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") == next);
         start = next;
     }
+    if !moving {
+        assert(setenv("SLICE_EARLY_HOLES","1",1) == 0);
+        run_compared(&trial[0],"short.log",8,3,"base.result");
+        var short: ByteBuffer = default;
+        defer bytes_dispose(&short);
+        assert(driver_read_file("short.log",&short) && bytes_push(&short,0));
+        assert(strstr(short.data,"proposals=6 accepted=5 cancelled=0 refused=1 noops=1 changed=4\n") != null);
+        var stop = strstr(short.data,"ready=0 same=0 ");
+        assert(stop != null);
+        var reason = strstr(stop," detail=158 ");
+        var parent = strstr(stop+1,"ready=");
+        assert(reason != null && parent != null && bits(usize,reason) < bits(usize,parent));
+        assert(strstr(parent,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") == parent);
+        // Moving the writer away and then restoring it must both check
+        // the selected path even though neither changes any output byte.
+        for (var i: usize = 0; i < 2; i++) {
+            parent = strstr(parent+1,"ready=");
+            assert(parent != null && strstr(parent,"ready=1 same=1 ") == parent);
+            assert(read_metric(parent,"ops=") != 0 && read_metric(parent,"bytes=") == 0);
+        }
+    }
+    if early { assert(setenv("SLICE_EARLY_HOLES","1",1) == 0); }
+    else { assert(unsetenv("SLICE_EARLY_HOLES") == 0); }
 }
 // A writer and a reader can meet at either original index. The fixed
 // observation at 11 pins the other store. Each request also has an

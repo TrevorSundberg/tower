@@ -96,7 +96,8 @@ fn use_bytes(f: Frozen*): usize {
     return (f.uses+1)*use_size(f);
 }
 fn plan_consumers(f: Frozen*, h: TemporalOpcodeHistory*): void {
-    if f.compact == 4 || OpcodeLaneBits != 4 || f.length >= (1 << 18) || f.uses < 64 || f.uses >= (1 << 20) { return; }
+    if f.compact == 4 || OpcodeLaneBits != 4 || f.uses < 64 || f.uses >= (1 << 20) { return; }
+    if f.length >= (1 << 18) && (TemporalWholeWord != 8 || f.length > (1 << 22)/9) { return; }
     var wide: u32 = 0;
     for (var i: usize = 0; i < f.uses; i += 64) {
         if !local_consumers(h,i,f.uses) { wide += 64; }
@@ -127,6 +128,12 @@ fn consumer_base(f: Frozen*, at: usize): u32 {
     if (entry & 0x80000000) == 0 { return entry; }
     return bases[convert(usize,entry & 0x7fffffff)+(at & 63)];
 }
+// A lane is a byte index or the whole word. For larger recordings
+// use all nine choices per producer instead of reserving sixteen.
+fn local_operand(f: Frozen*, word: u32): u32 {
+    if f.length < (1 << 18) { return word; }
+    return ((word/9+1) << 4) | (word%9);
+}
 fn put_use(f: Frozen*, at: usize, edge: FrozenUse): void {
     if f.compact == 4 {
         assert(edge.operand < 8192 && edge.consumer < 512 && edge.next < 1024);
@@ -136,10 +143,17 @@ fn put_use(f: Frozen*, at: usize, edge: FrozenUse): void {
     if f.compact == 6 {
         var base = consumer_base(f,at);
         var wide = f.uses >= (1 << 19);
-        assert(edge.operand < (1 << 22) && edge.consumer >= base);
+        var operand = edge.operand;
+        if f.length >= (1 << 18) {
+            var id = operand >> 4;
+            var lane = operand & 15;
+            assert(id != 0 && id <= f.length && lane <= 8);
+            operand = (id-1)*9+lane;
+        }
+        assert(operand < (1 << 22) && edge.consumer >= base);
         assert(wide ? edge.consumer-base < 64 && edge.next < (1 << 20) :
             edge.consumer-base < 128 && edge.next < (1 << 19));
-        var word = convert(u64,edge.operand) | (convert(u64,edge.consumer-base) << 22) |
+        var word = convert(u64,operand) | (convert(u64,edge.consumer-base) << 22) |
             (wide ? convert(u64,edge.next) << 28 : convert(u64,edge.next) << 29);
         copy(bits(u8*,f.short_uses)+6*at,&word,6);
         return;
@@ -194,11 +208,12 @@ fn frozen_use(f: Frozen*, at: usize): FrozenUse {
     if f.compact == 6 {
         var packed: u64 = 0;
         copy(&packed,bits(u8*,f.short_uses)+6*at,8);
+        var operand = local_operand(f,convert(u32,packed & 4194303));
         if f.uses >= (1 << 19) {
-            return {operand:convert(u32,packed & 4194303),consumer:consumer_base(f,at)+convert(u32,(packed >> 22) & 63),
+            return {operand:operand,consumer:consumer_base(f,at)+convert(u32,(packed >> 22) & 63),
                 next:convert(u32,(packed >> 28) & 1048575)};
         }
-        return {operand:convert(u32,packed & 4194303),consumer:consumer_base(f,at)+convert(u32,(packed >> 22) & 127),
+        return {operand:operand,consumer:consumer_base(f,at)+convert(u32,(packed >> 22) & 127),
             next:convert(u32,(packed >> 29) & 524287)};
     }
     if f.compact == 7 {
@@ -294,7 +309,7 @@ fn verify_consumer_blocks(): void {
     check_consumer_layout(129,63,0,6,0);
     check_consumer_layout(129,63,1,6,0);
     var h: TemporalOpcodeHistory = default;
-    var f: Frozen = {length:262144,uses:64,..default};
+    var f: Frozen = {length:(1 << 22)/9+1,uses:64,..default};
     plan_consumers(&f,&h);
     assert(f.compact == 0);
     f.length = 262143;
@@ -316,6 +331,36 @@ fn verify_consumer_blocks(): void {
     var last = frozen_use(&f,f.uses-1);
     assert(last.operand == edge.operand && last.consumer == edge.consumer && last.next == edge.next);
     assert(bases[0] == 1 && bases[f.uses >> 6] == 262080);
+    // First and last tall recordings, both link widths, every lane.
+    // Rewrite links after the initial encoding as the planner does.
+    for (var i: usize = 0; i < 4; i++) {
+        var rows: u32 = (i & 1) == 0 ? 262144 : (1 << 22)/9;
+        var wide = (i & 2) != 0;
+        var last_link: u32 = wide ? 1048575 : 524287;
+        var span: u32 = wide ? 63 : 127;
+        var sample: Frozen = {length:rows,uses:wide ? 524288 : 65,compact:6,..default};
+        defer release_frozen(&sample);
+        sample.short_uses = bits(u64*,alloc(u8,use_bytes(&sample)));
+        assert(sample.short_uses != null);
+        fill(bits(u8*,sample.short_uses)+6*sample.uses,0,6);
+        var table = consumer_bases(&sample);
+        table[0] = rows-span;
+        table[(sample.uses-1) >> 6] = rows-span;
+        for (var lane: u32 = 0; lane <= 8; lane++) {
+            var at = sample.uses-1;
+            var first: FrozenUse = {operand:(1 << 4) | lane,consumer:rows-span,next:0};
+            var final: FrozenUse = {operand:((rows-1) << 4) | lane,consumer:rows,next:last_link};
+            put_use(&sample,0,first);
+            put_use(&sample,at,final);
+            var decoded = frozen_use(&sample,at);
+            assert(decoded.operand == final.operand && decoded.next == last_link && decoded.consumer == rows);
+            assert(frozen_use(&sample,0).operand == first.operand);
+            decoded.next = 0;
+            put_use(&sample,at,decoded);
+            decoded = frozen_use(&sample,at);
+            assert(decoded.operand == final.operand && decoded.next == 0 && decoded.consumer == rows);
+        }
+    }
 }
 fn verify_short_uses(): void {
     verify_consumer_blocks();
@@ -513,7 +558,7 @@ fn seal_branch_edges(h: TemporalOpcodeHistory*): usize {
         var count = convert(usize,row.count);
         var keep: usize = 0;
         var width: usize = 0;
-        if row.detail == BranchRejoin {
+        if row.detail == BranchRejoin || row.detail == BranchShort {
             if sealed_position(h,first,branch_offset(row.extent)) { continue; }
             assert(row.users == 0 && row.value == 0);
         } else if row.detail == BranchLanding {
@@ -794,6 +839,7 @@ fn branch_read_count(f: Frozen*, row: FrozenRow*): usize {
     var first = convert(usize,row.first);
     var start = first+1+((site.table >> 31) & 1)+((site.table >> 30) & 1);
     if site.detail == BranchContact || site.detail == BranchLanding { start++; }
+    if site.detail == BranchShort { start += 2; }
     if site.detail == BranchHit {
         start = first+hit_alternatives(site.table)+(hit_continues(site.table) ? 0 : 1);
     }
@@ -806,7 +852,16 @@ fn branch_read_count(f: Frozen*, row: FrozenRow*): usize {
 }
 // Use the very same operand checks for replay and for the inspector.
 // Failure details are reconstructed from the proposal before rollback.
-enum BranchNeed: u8 { Index, Vacancy, Writer, Byte }
+enum BranchNeed: u8 { Index, Vacancy, Writer, Byte, EarlierVacancy }
+fn shorter_writer(f: Frozen*, row: FrozenRow*): Proof* {
+    var id = scan_argument(f,convert(usize,row.first)+1);
+    var site = &f.sites.data[f.rows[id-1].meta];
+    assert(site.detail == 130);
+    return bits(Proof*,site.table);
+}
+fn shorter_exit(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*): bool {
+    return frozen_operand(f,r,convert(usize,row.first)+1) != shorter_writer(f,row).recorded;
+}
 struct BranchFailure { need: BranchNeed; producer: usize; required: u64; actual: u64; }
 fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u64,
     value: u64*, failure: BranchFailure*): bool {
@@ -819,6 +874,23 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
     var occupied = ((site.table >> 30) & 1) != 0;
     if site.detail == BranchContact && frozen_operand(f,r,next++) != offset { return true; }
     if site.detail == BranchLanding { next++; }
+    // The arriving writer selected this path. Check only the vacancy
+    // observed by this visit. The other address may have any occupant.
+    if site.detail == BranchShort {
+        var early = shorter_exit(f,r,row);
+        var slot = early ? first+2 : first+3;
+        var busy = frozen_operand(f,r,slot);
+        if busy != 0 {
+            if failure != null {
+                *failure = {need:early ? BranchNeed.EarlierVacancy : BranchNeed.Vacancy,
+                    producer:scan_argument(f,slot),required:0,actual:busy};
+            }
+            *value = 1;
+            return false;
+        }
+        occupied = false;
+        next = first+4;
+    }
     if site.detail == BranchHit {
         next = first+hit_alternatives(site.table);
         // Return the selected occurrence, not a boolean. The final
@@ -1010,7 +1082,7 @@ fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, in
                         if active == (next-1 == user.first+1) { next = edge.next; continue; }
                     }
                 }
-                if site.detail == BranchRejoin || site.detail == BranchContact || site.detail == BranchHit {
+                if site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchContact || site.detail == BranchHit {
                     var offset = branch_offset(site.table);
                     var position = next-1 == user.first || (site.detail == BranchContact && next-1 == user.first+1);
                     if site.detail == BranchHit {
@@ -1023,6 +1095,12 @@ fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, in
                     }
                     if position ? old != offset && value != offset : user.value == 0 {
                         next = edge.next; continue;
+                    }
+                    if site.detail == BranchShort && (next-1 == user.first+2 || next-1 == user.first+3) {
+                        // A selector change queues this read on its own.
+                        var tail = shorter_writer(f,user);
+                        var early = f.rows[tail.row-1].value != tail.recorded;
+                        if (next-1 == user.first+2) != early { next = edge.next; continue; }
                     }
                     if position && user.value == 0 && !f.eager_positions &&
                         (site.detail == BranchContact || site.detail == BranchHit && hit_choice(site.table)) &&
