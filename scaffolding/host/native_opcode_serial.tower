@@ -932,12 +932,26 @@ export fn tower_native_stack_v1(lane: Lane*, site: u64, event: NativeStackEvent,
 
 export fn tower_native_step_v3(lane: Lane*, site: u64, kind: NativeOpcode, width: u64, callback: void*,
     observed: u64, a: u64, b: u64, c: u64): u64 {
-    return tower_native_serial_step_v1(lane, site, kind, callback, observed, a);
+    return dispatched_step(lane,site,kind,callback,observed,a);
 }
 
-// Guests built with --serial call this directly. Both paths consume
-// exactly one event, under the same lock, including thread boundaries.
+// Before the first worker starts, these operations can return the visit
+// result directly. They cannot open a gate or need a post-visit operand
+// check. Once the gate exists, every lane takes it through dispatched_step.
 export fn tower_native_serial_step_v1(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
+    observed: u64, a: u64): u64 {
+    var s = lane.owner;
+    if s.lock == null && (kind == NativeOpcode.Scalar || kind == NativeOpcode.Load ||
+        kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch || kind == NativeOpcode.IncomingPhi ||
+        kind == NativeOpcode.Phi || kind == NativeOpcode.JoinPhi) {
+        s.lane = lane;
+        if s.problem != null || !matches_step(s,site,kind) { return 0; }
+        return visit(s,kind,observed);
+    }
+    return dispatched_step(lane,site,kind,callback,observed,a);
+}
+
+fn dispatched_step(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
     observed: u64, a: u64): u64 {
     var s = acquire(lane);
     defer release(s);
@@ -951,12 +965,17 @@ export fn tower_native_serial_step_v1(lane: Lane*, site: u64, kind: NativeOpcode
         var step: Boundary = {lane:lane,site:convert(usize,site),kind:kind,sources:{convert(u32,a),0},result:observed,..default};
         return boundary(s,&step,callback);
     }
-    if site != s.lane.pc || site >= s.sites || s.steps[s.lane.pc].tag != convert(u32,kind)+1 {
-        fail(s,"Instruction differs from compiled entry"); return 0;
-    }
+    if !matches_step(s,site,kind) { return 0; }
     var value = visit(s,kind,observed);
     if (kind == NativeOpcode.Select || kind == NativeOpcode.Store) && value != observed { fail(s,"Mismatched operand"); }
     return value;
+}
+
+fn matches_step(s: Serial*, site: u64, kind: NativeOpcode): bool {
+    if site != s.lane.pc || site >= s.sites || s.steps[s.lane.pc].tag != convert(u32,kind)+1 {
+        fail(s,"Instruction differs from compiled entry"); return false;
+    }
+    return true;
 }
 
 fn begin(s: Serial*, input: u8*, length: usize): bool {

@@ -243495,3 +243495,68 @@ Next cover a direct call that returns void, both explicit return and
 fallthrough. No caller result storage should be reserved or filled.
 Check that a helper nested inside a loop resumes the correct caller
 and retains the values in all suspended frames.
+
+## 2026-12-20 — Record ordinary serial steps before the first worker
+
+The Intgine recording profile on Linux x64 showed time in the common
+step callback saving and restoring registers around each visit. Splitting
+the scalar and load recording body out of the visitor alone made the
+two-pair pilot slower (6.12 vs 6.07 seconds). A version that kept the
+post-visit operand comparison in the common path took 5.705 vs 6.030
+seconds. Returning the visit result directly took 5.590 vs 6.040 seconds.
+Adding the separate scalar and load body to that version took 5.680 vs
+6.005 seconds. Keep the direct return with the original visitor.
+
+The six-argument callback can finish with a jump to the visitor for
+scalar, load, conditional, branch and phi operations before a worker
+gate exists. It sets the active lane and checks previous failure, the
+program counter, the table bound and the compiled tag. Store and select
+still compare their result to the guest word. The general ABI, thread
+events and every call after worker startup keep the full dispatch.
+Check the emitted code with `objdump -d --disassemble=tower_native_serial_step_v1`
+on the Linux x64 host object.
+
+The local resize fixture checks both the ungated and gated calls.
+A wrong tag initially passed a test that only required failure, since
+resolving a missing producer also failed. The test now requires the
+entry diagnostic. Removing each of the three entry checks, continuing
+after failure, skipping the gate, admitting select on the direct path or
+omitting release after failure each failed the revised test. All ten
+Linux x64 and seven Wasm serial checks passed.
+
+A focused ThreadSanitizer run on the worker fixture reported the
+allocation header of a joined thread handle and a growing vector at the
+same address. Reproduced on the baseline and candidate. In both cases
+`strace -f -ttt -e trace=mmap,munmap` showed a 24-byte mapping released
+before a separate 272-byte allocation received that address. The
+freestanding Linux runtime uses inline system calls. With the same
+allocator calling libc mmap and munmap so the sanitizer could observe
+the lifetimes, 20 worker runs passed per build. The final raw-runtime
+address, leak and thread checks also passed on resize and parallel
+workers. No suppression or runtime change was made.
+
+The 60 recorded cases under a 4 GiB address limit and 12 detailed runs
+matched prior checks against C# revision
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. All 390 direct report rows
+matched including 24,582,990 recorded operations and 41,495 dispatched
+during the batch correction. Initial retained history was 859,033,720
+bytes. Compare the host at `4c6d4fbf9` to the direct return on the
+i7-12700KF with the same selective `-O1` serial guest and the preceding
+load checks. Use four alternating pairs per round, nine 195-frame windows
+per launch and report column medians. Correction time excludes recording.
+
+| Mode | Faster pairs | Elapsed s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Batch, baseline | | 6.055 | 6.050 | 894,714 | 5.311 |
+| Batch, direct return | 4/4 | 5.575 | 5.570 | 894,790 | 5.227 |
+| Separate, baseline | | 6.095 | 6.085 | 891,506 | 12.465 |
+| Separate, direct return | 4/4 | 5.650 | 5.640 | 891,536 | 12.509 |
+| Scheduled four, baseline | | 10.705 | 15.330 | 977,266 | 7.689 |
+| Scheduled four, direct return | 6/8 | 10.505 | 15.090 | 978,666 | 7.413 |
+
+Pool both scheduled rounds. The idle check rejected one additional
+pair due to competing CPU time. The measured gain is in complete
+windows. Separate corrections were slightly slower and median peak
+memory rose in all three modes, by 1,400 KiB in the scheduled case.
+Direct elapsed time remains above the earlier C# medians of 1.705
+and 1.905 seconds including the FSI caller.

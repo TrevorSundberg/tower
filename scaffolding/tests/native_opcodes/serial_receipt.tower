@@ -100,6 +100,60 @@ fn check_phi_visits(recorded: Serial*): void {
     require(false,"Expected a phi with a nonliteral input");
 }
 
+// The first worker installs the recording gate. Check that even a scalar
+// visit happens entirely inside it, and that errors release it too.
+struct VisitGate { host: Serial*; entered: usize; left: usize; }
+fn enter_visit(raw: void*): void {
+    var gate = bits(VisitGate*,raw);
+    require(gate.entered == gate.left && gate.host.draft.visits.length == gate.entered,
+        "Entered gate after scalar visit");
+    ++gate.entered;
+}
+fn leave_visit(raw: void*): void {
+    var gate = bits(VisitGate*,raw);
+    require(gate.entered == gate.left+1 && (gate.host.problem != null ||
+        gate.host.draft.visits.length == gate.entered),"Left gate before scalar visit");
+    ++gate.left;
+}
+
+fn check_serial_dispatch(gated: bool): void {
+    // The spare entry makes an out-of-range site distinguishable from a
+    // mismatching tag without reading beyond the array.
+    var steps: CompiledEntryStep[4] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,..default};
+    steps[2] = {tag:convert(u32,NativeOpcode.Select)+1,width:64,inputs:{1,1,1},..default};
+    steps[3] = steps[1];
+    var s: Serial = {sites:3,steps:&steps[0],limit:4,..default};
+    var lane = &s.coordinator;
+    lane.owner = &s;
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    require(open_lane(&s,lane),"Missing dispatch lane");
+    for (var i:usize=1;i<=3;++i) {
+        lane.pc = i;
+        s.problem = null;
+        var site:u64 = i == 1 ? 2 : convert(u64,i);
+        tower_native_serial_step_v1(lane,site,NativeOpcode.Scalar,null,7,0);
+        require(s.problem != null && strcmp(s.problem,"Instruction differs from compiled entry") == 0 &&
+            lane.pc == i && s.draft.visits.length == 0,"Accepted invalid serial site");
+    }
+    lane.pc = 1;
+    tower_native_serial_step_v1(lane,1,NativeOpcode.Scalar,null,7,0);
+    require(s.draft.visits.length == 0,"Continued after a serial failure");
+    s.problem = null;
+    var gate: VisitGate = {host:&s,..default};
+    var provider: NativeGateProvider = {enter:enter_visit,leave:leave_visit,..default};
+    if gated {
+        s.gates = &provider;
+        s.lock = bits(void*,&gate);
+    }
+    require(tower_native_serial_step_v1(lane,1,NativeOpcode.Scalar,null,7,0) == 7 &&
+        s.problem == null && gate.left == (gated ? 1 : 0),"Scalar gate mismatch");
+    tower_native_serial_step_v1(lane,2,NativeOpcode.Select,null,9,0);
+    require(s.problem != null && s.cancelled == gated && gate.left == (gated ? 2 : 0),
+        "Mismatched select did not stop recording");
+}
+
 // Equal results from different loop iterations must still identify the
 // current producers, even across a growth of the visit buffer.
 fn check_scalar_visits(): void {
@@ -510,6 +564,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var resize = strcmp(argv[1],"local_resize") == 0;
     if resize {
         check_recycled_storage(); check_sparse_bindings(); check_scalar_visits();
+        check_serial_dispatch(false); check_serial_dispatch(true);
         check_visit_storage(); check_plan_edges(); check_recorded_load(); check_incoming_lines();
     }
     var typed = strcmp(argv[1],"typed_blocks") == 0;
