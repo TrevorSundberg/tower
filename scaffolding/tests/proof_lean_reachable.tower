@@ -173,7 +173,7 @@ fn lean_scan(): void {
 }
 
 // Both scans check the same definition, formal slot, caller and return kind.
-fn lean_function_table(loops: bool): void {
+fn lean_function_signature(): void {
     puts("def indexedSlots : Nat → List Slot → Bool");
     puts("  | _,[] => true");
     puts("  | i,s :: rest => s.id == i && indexedSlots (i + 1) rest");
@@ -183,14 +183,45 @@ fn lean_function_table(loops: bool): void {
     puts("def checkDefinition (r : Reconstruction) (budget : Nat) (f : Definition) : Option Unit := do");
     puts("  guard (f.index ≠ 0 ∧ f.callback = none ∧ scalarTag f.result ∧");
     puts("    (r.image.functions.filter fun g => g.index == f.index).length = 1)");
+}
+
+fn lean_function_table(): void {
+    lean_function_signature();
     puts("  let [i] := f.params | none");
     puts("  let .block code := f.body | none");
     puts("  let a := template f");
     puts("  let formal ← reserveType r a [] i");
     puts("  let caller : Pending := ⟨rootFrame r.image,[],{formal with scalar := f.result},[]⟩");
-    if loops { puts("  scanLoop r a [caller] budget 0 [] [formal] code"); }
-    else { puts("  scan r budget a [formal] [caller] code"); }
+    puts("  scan r budget a [formal] [caller] code");
     puts("");
+    lean_table_lookup();
+    puts("-- Apply the checked table entry to the frame, argument slot and");
+    puts("-- return kind chosen by this successful runtime call.");
+    puts("theorem useFunction {r budget f i body a l b param} {saved : Pending} {below}");
+    puts("    (table : checkTable r budget = true)");
+    puts("    (found : r.image.functions.find? (fun g => g.index == f.index) = some f)");
+    puts("    (params : f.params = [i]) (block : f.body = .block body)");
+    puts("    (stack : FrameChain r a l) (edge : nextActivation r a f none = some b)");
+    puts("    (actual : declaredSlot r b i = some param) (kind : saved.dst.scalar = f.result) :");
+    puts("    scan r budget b [param] (saved :: below) body = some () := by");
+    puts("  have code := tableLookup table found");
+    puts("  rw [checkDefinition] at code");
+    puts("  obtain ⟨gate,code⟩ := guarded code");
+    puts("  rw [params,block] at code");
+    puts("  dsimp only at code");
+    puts("  obtain ⟨s,slot,code⟩ := bound code");
+    puts("  have dst := reservedType slot");
+    puts("  have live : InFrame r (template f) [s] := moreLocals (l := []) (fun _ h => nomatch h) dst");
+    puts("  have shift := onEnter (stackPosition stack) gate.1 edge");
+    puts("  have moved := slideDestination shift (l := []) (fun _ h => nomatch h) dst");
+    puts("  cases moved.1.symm.trans actual");
+    puts("  rw [← movePlain b (splitBool _ _ dst.2.1).2]");
+    puts("  exact slideScan (saved := saved) (stackPosition (.enter stack edge)) shift kind.symm");
+    puts("    budget live code");
+    puts("");
+}
+
+fn lean_table_lookup(): void {
     puts("def checkTable (r : Reconstruction) (budget : Nat) :=");
     puts("  decide (r.width = 4 ∨ r.width = 8) && r.slots.length == r.image.owners.length &&");
     puts("    indexedSlots 0 r.slots && r.image.functions.all fun f => (checkDefinition r budget f).isSome");
@@ -215,32 +246,6 @@ fn lean_function_table(loops: bool): void {
     puts("        rw [eq] at ok; contradiction");
     puts("      | some _ => rfl");
     puts("    · exact ih found both.2");
-    puts("");
-    puts("-- Apply the checked table entry to the frame, argument slot and");
-    puts("-- return kind chosen by this successful runtime call.");
-    puts("theorem useFunction {r budget f i body a l b param} {saved : Pending} {below}");
-    puts("    (table : checkTable r budget = true)");
-    puts("    (found : r.image.functions.find? (fun g => g.index == f.index) = some f)");
-    puts("    (params : f.params = [i]) (block : f.body = .block body)");
-    puts("    (stack : FrameChain r a l) (edge : nextActivation r a f none = some b)");
-    puts("    (actual : declaredSlot r b i = some param) (kind : saved.dst.scalar = f.result) :");
-    if loops { puts("    scanLoop r b (saved :: below) budget 0 [] [param] body = some () := by"); }
-    else { puts("    scan r budget b [param] (saved :: below) body = some () := by"); }
-    puts("  have code := tableLookup table found");
-    puts("  rw [checkDefinition] at code");
-    puts("  obtain ⟨gate,code⟩ := guarded code");
-    puts("  rw [params,block] at code");
-    puts("  dsimp only at code");
-    puts("  obtain ⟨s,slot,code⟩ := bound code");
-    puts("  have dst := reservedType slot");
-    puts("  have live : InFrame r (template f) [s] := moreLocals (l := []) (fun _ h => nomatch h) dst");
-    puts("  have shift := onEnter (stackPosition stack) gate.1 edge");
-    puts("  have moved := slideDestination shift (l := []) (fun _ h => nomatch h) dst");
-    puts("  cases moved.1.symm.trans actual");
-    puts("  rw [← movePlain b (splitBool _ _ dst.2.1).2]");
-    if loops { puts("  exact scanMoves (saved := saved) (ctx := []) (stackPosition (.enter stack edge)) shift kind.symm"); }
-    else { puts("  exact slideScan (saved := saved) (stackPosition (.enter stack edge)) shift kind.symm"); }
-    puts("    budget live code");
     puts("");
 }
 
@@ -914,15 +919,6 @@ fn lean_nested_controls(): void {
     puts("theorem nestedControls : nestedChecks 4 = true ∧ nestedChecks 8 = true := by decide +kernel");
     puts("");
     puts("end Reentrant");
-}
-
-fn lean_closed_result(): void {
-    puts("end");
-    puts("open Reentrant");
-    puts("theorem program_slots :");
-    puts("    EntrySafety flow32Image 4 slots32 ∧ EntrySafety flow64Image 8 slots64 :=");
-    puts("  safeEntries");
-    puts("#print axioms program_slots");
 }
 
 fn lean_failure_rules(): void {

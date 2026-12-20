@@ -2480,8 +2480,18 @@ a checked failure gives its cause and a normal return delivers a
 typed result before releasing its slot. [Open seats](../../scaffolding/examples/proofs/README.md#count-open-seats-with-nested-loops)
 exercises a helper call inside two loops.
 
-The next check is to include callbacks and the remaining call shapes
-admitted by the build in the same reachability proof.
+The [argument proof](../temporal-opcode-research-journal.md#2026-12-20--bind-every-direct-scalar-argument)
+extends both entry modes to direct calls with zero or more scalar
+arguments and a scalar result. The scan checks the signature in
+source order while keeping live slots in reverse initialization
+order. `CallsAt` covers every reachable call. It connects each
+operand in the caller's memory to the value in the corresponding
+parameter after the entire list has been initialized. `SafeDispatch`
+also connects a successful public call to the exact list supplied
+by its caller. Try [ticket prices](../../scaffolding/examples/proofs/README.md#price-tickets-for-a-group).
+
+The next check is to include callbacks and calls returning void
+in the same reachability proof.
 We still need checked correspondence for every admitted program and
 build enforcement of the result. The proof assumes faithful extraction.
 Generated machine code, general heap ownership and concurrent jobs

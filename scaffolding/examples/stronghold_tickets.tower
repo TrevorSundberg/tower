@@ -1,0 +1,24 @@
+import tower;
+
+// Entry costs seven credits. Children and members save two per ticket.
+export fn entry_fee(): i32 {
+    return 7;
+}
+
+fn price(count: i32, member: bool, fee: i32): i32 {
+    if count < 1 { return 0; }
+    var ticket = fee;
+    if member { ticket = fee - 2; }
+    var rest = price(count - 1, member, fee);
+    return ticket + rest;
+}
+
+export fn group_cost(adults: i32, children: i32, member: bool): i32 {
+    var fee = entry_fee();
+    var paid = price(adults, member, fee);
+    var young = price(children, true, fee);
+    return paid + young;
+}
+
+// Try true for a group with a membership. The total drops from 38 to 30.
+print(group_cost(4, 2, false));

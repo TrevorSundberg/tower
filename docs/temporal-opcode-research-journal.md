@@ -242830,3 +242830,164 @@ The preceding C# comparison at `5dee413fc366e7fd30d2958c08d57198a05d19e8`
 took 1.675 s for batch and 1.895 s for separate submissions including
 FSI. The Tower timings include observation output. Building the initial
 history remains the main cost and the overall speed target stays open.
+
+## 2026-12-20 — Bind every direct scalar argument
+
+The previous all-roots audit rejected the three-argument group price at
+the call boundary. The profile already admitted it. A version with just
+arithmetic in the entry folded to 38. That exercised public lookup but
+skipped the call in the projected entry. The [ticket example](../scaffolding/examples/proofs/README.md#price-tickets-for-a-group)
+uses a recursive price calculation so the projected entry contains the
+call on both widths. The zero-argument fee remains available to callers
+even though its internal uses fold to 7.
+
+### What must survive a call
+
+The Foundation walk visits the parameters in reverse. A signature and
+the operands of a call use source order. For the group price the
+signature names slots 2, 1 and 0, with types integer, integer and
+Boolean. Reading the signature in slot-number order would give the flag
+the adult count. Even swapping only the two integers could change the
+bill while preserving all types.
+
+* `parameters` checks each declared slot against its enclosing frame and
+  all earlier parameters. It builds a signature in source order and a
+  list of live slots in reverse order. `moveParameters` proves that a
+  successful frame relocation preserves both. A zero-argument call
+  produces empty lists. The function scan uses the declared result type
+  even when there is no first parameter.
+* `scanDirect` checks the unique target, fresh result slot, signature
+  and each operand at the call site. `readInputsSafe` relates the
+  values to the caller's bytes and proves that reading them leaves
+  storage and output unchanged. `bindSafe` checks that **after binding
+  the entire list** every parameter is live and decodes to the right
+  value. It preserves every decoded value that was already live.
+* `startDirectSafe` proves that the next activation has the selected
+  body and exact argument values or that the depth or byte limit
+  requires a checked stop with cleanup. `CallsAt` is part of
+  `SafeLoopAt` for every reachable instruction, including in a helper
+  with suspended callers. Both entry modes now share this evaluator
+  even without loops. The separate recursive sum test still exercises
+  the earlier single-argument machine.
+* Public dispatch checks argument count, ordered types and bit ranges.
+  `hostValues` proves that evaluating the host literals recovers the
+  supplied list. `SafeDispatch` now includes `BoundValues` for the
+  function selected by name whenever its first step enters the body.
+  The host table adds a result cell and retains the original function
+  list. In the proof of lookup, explicitly selecting the original table
+  fixed a failed inference that tried to use its proof on the extended
+  table. The extended layout is independently scanned.
+
+### Reproduction and limits
+
+With the pinned Lean 4.37.0 and exporter on PATH, run
+`ctest -R '^tower-proof-lean-export-stronghold_tickets$' --output-on-failure`
+in the Lean-enabled build. The parser-only Linux CI configuration
+runs `tower-proof-tickets-export` to exercise the compiler mutations
+and generate the proof. Kernel checking requires the Lean-enabled
+configuration. A standalone control initially used choice and
+propositional extensionality. Using the exporter's existing match
+compilation setting removed both. The audit still requires no axioms.
+
+* The ticket theorem checks both projections. Tower accepted 1,966
+  declarations through record 530,014 with one and four workers.
+  Replacing the value of each of 49 proof declarations separately
+  with its type gave 98 type mismatches at the altered records.
+  The substitutions include `bindSafe`, `callsAt`, `hostBindings`,
+  the ticket controls and `program_slots`.
+* The controls pause on entry to both the public function and its
+  helper. Live values in reverse initialization order are 0, 2, 4
+  and then 7, 0, 4. They check the ordered reads and writes and
+  the returned 38. Missing, extra, retyped and out-of-range arguments,
+  a repeated formal, and a wrong public signature must fail.
+  Several changes retain the same slot walk.
+* The Tower test changes the type of every operand in each of four
+  three-argument calls and drops the last operand at each site.
+  Reordering two integer inputs must pass. Reordering just the
+  corresponding formal declarations must fail the build check.
+  Restoring the program reproduces the identical proof source.
+* In separate evaluator runs on both widths, group calls with
+  (4, 2, false), (2, 4, false), (4, 2, true) and (−1, 3, true)
+  returned 38, 34, 30 and 15. With zero children and no discount,
+  125 adults returned 875 after 8,842 events. At 126 and 128 adults
+  the model stopped at the stack limit after 6,322 events. All
+  finished with empty live storage and passed memory history replay.
+  These measurements used the same evaluator before strengthening
+  the conclusion to expose `CallsAt`.
+* A closed example passed i32, bool, u16, u8, i64 and usize in that
+  order. Both projections printed 22 and replayed 315 events.
+  Both checkers accepted the 1,843-declaration export. To reproduce,
+  use the closed entry command with this source.
+
+```tower
+import tower;
+
+fn cost(seed: i32, kids: bool, amount: u16, free: u8, over: i64, visits: usize): i32 {
+    if seed < 1 { return 0; }
+    var rate = convert(i32, amount);
+    if kids { rate = rate - convert(i32, free); }
+    var before = cost(seed - 1, kids, amount, free, over, visits);
+    return before + rate + convert(i32, over) + convert(i32, visits);
+}
+print(cost(2, true, 3, 1, 4, 5));
+```
+
+### Observed compiler behavior
+
+For ticket prices, ordinary Tower and Stronghold each ran source
+and emitted Foundation on wasm32 and Linux x64 in both interpreters
+with one and four jobs. All 32 runs and four native executables
+printed 38. Two additional edits printed 34 and 30. Three invalid
+source programs and five invalid Foundation inputs failed before
+output in both interpreters and object emission on both targets
+(48 refusals). They cover argument count and order, an uninitialized
+operand and a wrong result type.
+
+After normalizing just the two Stronghold export names, optimized
+LLVM and the complete object disassembly with relocations matched.
+The disassembly SHA-256 was
+`cf301a7094959a42c3c863ded0695d1fefa5320159600ac5160dc52fff03cca9`.
+LLVM simplified the recursion to arithmetic. This example gives no
+runtime speed claim and no proof that a native backend implements
+the evaluator's stack bound.
+
+Evidence under `/tmp/stronghold-arguments/public/parameters` includes
+`BoundTicket.sha256`, `reject-tickets.log`, `TraceTicket.log`,
+`LimitTickets.log`, `SixTrace.log` and `runs/negative.out`.
+The theorem remains conditional on faithful extraction, serialization
+and the audited kernels. A profile build does not require this proof.
+Remaining work includes callbacks and void calls in the same machine,
+coverage of every admitted instruction shape, and enforcing the
+checker-to-program correspondence in the build. No new heap or
+concurrency guarantee follows.
+
+### Qualification of the preceding nested loop change
+
+For `6de41c5ad` on `ce5468460`, tree
+`d538321c226c6261ec34800b3b65050f4e693fca`, the first pre-commit
+run timed out at 900 seconds after 223 browser passes. The shader,
+editor comments and mobile operation checks exercise distinct behavior.
+I kept all three. A full repeat with verified build inputs passed in
+855.314 seconds. The tracked hooks ran the Linux Jenkins recipe with
+103 native tests, sanitizer checks, bootstrap, both differential
+suites, packaging, Node (555 passed, two skipped) and Playwright
+(227 passed, one skipped). The packaged examples matched the checkout.
+The archive SHA-256 was
+`6636bc9c30ca42fb2782a2e58e2ec53aa80d62f7b16f516046da619780294054`.
+All 37 additional `tower-proof-` tests passed in 1080.02 seconds
+and the 24 focused file digests matched. Jenkins #812 passed in
+1147.293 seconds after 1 ms in queue. Both site artifacts were listed
+but the gateway returned HTTP 404 for each. Ten public receipt checks
+still named `d9eec2ad2`. Publication remains unverified. Timings and
+receipts are in `/tmp/seats-warm-checkpoints.log` and
+`/tmp/seats812.{checkpoints,receipts}`.
+
+### Ordered argument regression checks
+
+The ordinary parser and export test passed in 1.95 seconds. The
+pinned Lean build ran all ten affected exports in 432.88 seconds
+with zero failures. Proof sources, exported declarations and both
+independent checker reports matched all 40 digests in
+`/tmp/stronghold-arguments/public/parameters/bound/final.sha256`.
+See `focused.log` in the parent directory. This compares two
+generations of each proof independently of the backend checks.

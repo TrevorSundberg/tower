@@ -798,7 +798,7 @@ to compute the child price. It closes the outer block before computing
 the pair. A new variable can safely reuse those bytes.
 
 This mode covers a single entry, scalar locals and assignments, direct
-calls with one scalar argument and a scalar result, nested loops,
+calls with zero or more scalar arguments and a scalar result, nested loops,
 `if` and `else` blocks, returns and output. It checks the fully lowered shapes.
 Either branch may return early or continue after the conditional.
 When both branches end in a return, remove any statements after the
@@ -866,7 +866,7 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --all-roots \
 
 Check the axiom report and both replay results. The proof covers the
 same instructions as `--closed-entry` and adds public functions with
-one scalar argument and a scalar result. It checks both target layouts.
+zero or more scalar arguments and a scalar result. It checks both target layouts.
 The extra controls in `tower-proof-lean-export-stronghold_box_office`
 depend on the original example. The command above works on edits.
 
@@ -877,6 +877,26 @@ type, including calls that reach the stack limit. On success, the
 caller can read the typed result before its storage is released.
 This optional audit assumes accurate extraction from Foundation.
 It does not verify the native calling convention or the host.
+
+### Price tickets for a group
+
+Open [Stronghold ticket prices](../stronghold_tickets.tower) in the
+Playground. Four adults pay seven credits each. Two children pay
+five each. The total is 38. Change the last argument of
+`group_cost(4, 2, false)` to `true` and everyone pays five, for a total
+of 30. Swap just the counts in the original call and the total is 34.
+Both counts are integers, so the language accepts either order.
+
+Try `group_cost(4, false, 2)`. The second argument must be the
+number of children. Move the membership flag back to the end.
+The separate `entry_fee()` function takes no arguments.
+
+Use the [public function command](#check-the-entry-and-each-public-function)
+with `stronghold_tickets.tower` to check your edits. The proof tracks
+which caller value reaches each parameter, including recursive calls.
+It cannot tell whether you meant four adults or four children.
+The registered test `tower-proof-lean-export-stronghold_tickets`
+also checks the price and the argument order for the original example.
 
 ### Count open seats with nested loops
 

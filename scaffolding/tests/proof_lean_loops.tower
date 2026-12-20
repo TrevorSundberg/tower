@@ -1,6 +1,7 @@
 import tower;
 import utility_checks;
 import proof_lean_reachable;
+import proof_lean_arguments;
 
 // Extend the activation machine with loop control. The static scan and
 // the interpreter each use the caller’s original continuation.
@@ -143,6 +144,9 @@ fn lean_loop_scan(): void {
     puts("      scanLoop r a stack n 0 cycle locals tail");
     puts("    | .stop :: _ => closeEdge cycle locals true");
     puts("    | .again :: _ => closeEdge cycle locals false");
+    puts("    | .declare i (.call d t args) :: tail =>");
+    puts("      let dst ← scanDirect r a locals i d t args");
+    puts("      scanLoop r a stack n 0 cycle (dst :: locals) tail");
     puts("    | _ =>");
     puts("      let _ ← simpleHead body");
     puts("      let _ ← inspectHead r a locals stack locals body");
@@ -180,7 +184,6 @@ fn lean_loop_scan(): void {
     puts("    | succ p =>");
     puts("      rw [scanLoop] at code");
     puts("      exact ih code");
-    puts("");
 }
 
 fn lean_loop_machine(): void {
@@ -208,12 +211,15 @@ fn lean_loop_machine(): void {
     puts("    return .run ⟨{s.now with body := items ++ [.again]},here :: s.here,s.below⟩");
     puts("  | .again :: _ => jumpEdge r s false");
     puts("  | .stop :: _ => jumpEdge r s true");
+    puts("  | .declare i (.call d t args) :: tail =>");
+    puts("    match ← startDirect r s.now i d t args tail with");
+    puts("    | .run next => return .run ⟨next,[],s.here :: s.below⟩");
+    puts("    | .stopped failed q => return .stopped failed q");
     puts("  | body =>");
     puts("    match ← step r s.now with");
     puts("    | .stopped failed q => return .stopped failed q");
     puts("    | .run next =>");
     puts("      match body with");
-    puts("      | .declare _ (.call ..) :: _ => return .run ⟨next,[],s.here :: s.below⟩");
     puts("      | .giveBack _ :: _ =>");
     puts("        let ctx :: below := s.below | none");
     puts("        return .run ⟨next,ctx,below⟩");
@@ -381,7 +387,6 @@ fn lean_loop_machine(): void {
     puts("      dsimp only");
     puts("      rw [run,below]");
     puts("      rfl");
-    puts("");
 }
 
 fn lean_loop_calls(): void {
@@ -402,6 +407,19 @@ fn lean_loop_calls(): void {
     puts("        | stop => exact .inr (.inl ⟨_,rfl⟩)");
     puts("        | again => exact .inr (.inr (.inl ⟨_,rfl⟩))");
     puts("        | _ => exact .inr (.inr (.inr ⟨(by intros; rename_i e; cases e),(by intros; rename_i e; cases e),(by intros; rename_i e; cases e)⟩))");
+    puts("");
+    puts("theorem classifyCall (body : List Instruction) :");
+    puts("    (∃ i d t args tail, body = Instruction.declare i (.call d t args) :: tail) ∨");
+    puts("    (∀ i d t args tail, body = Instruction.declare i (.call d t args) :: tail → False) := by");
+    puts("  cases body with");
+    puts("  | nil => exact .inr (by intros; contradiction)");
+    puts("  | cons op tail =>");
+    puts("    cases op with");
+    puts("    | declare i src =>");
+    puts("      cases src with");
+    puts("      | call d t args => exact .inl ⟨i,d,t,args,tail,rfl⟩");
+    puts("      | _ => exact .inr (by intros; rename_i e; cases e)");
+    puts("    | _ => exact .inr (by intros; rename_i e; cases e)");
     puts("");
     puts("def slideCycle (b : Activation) (ctx : List Cycle) :=");
     puts("  ctx.map fun c => {c with header := c.header.map (moveSlot b)}");
@@ -462,8 +480,15 @@ fn lean_loop_calls(): void {
     puts("      exact loopExitSlide b code");
     puts("    · rw [scanLoop] at code ⊢");
     puts("      exact loopExitSlide b code");
-    puts("    · rw [scanLoop] at code ⊢");
-    puts("      all_goals first | exact h₁ | exact h₂ | exact h₃ | skip");
+    puts("    · rcases classifyCall body with ⟨i,d,t,args,tail,rfl⟩ | notDirect");
+    puts("      · rw [scanLoop] at code ⊢");
+    puts("        all_goals try (intros; rename_i e; cases e)");
+    puts("        obtain ⟨s,ok,more⟩ := bound code");
+    puts("        obtain ⟨moved,frame⟩ := directMoves shift live ok");
+    puts("        rw [moved]");
+    puts("        exact ih frame more");
+    puts("      rw [scanLoop] at code ⊢");
+    puts("      all_goals first | exact h₁ | exact h₂ | exact h₃ | exact notDirect | skip");
     puts("      obtain ⟨⟨⟩,form,code⟩ := bound code");
     puts("      obtain ⟨⟨⟩,ok,code⟩ := bound code");
     puts("      have head := headReady ok");
@@ -472,14 +497,10 @@ fn lean_loop_calls(): void {
     puts("      dsimp only [Bind.bind,Option.bind]");
     puts("      rw [mapped]");
     puts("      dsimp only at code ⊢");
+    puts("      generalize eq : body = current at head code notDirect ⊢");
     puts("      cases head with");
     puts("      | stop root => exact False.elim (shift.1 root)");
-    puts("      | call dst _ _ _ =>");
-    puts("        rw [byInstruction,dst.1] at code");
-    puts("        rw [byInstruction,(slideDestination shift live dst).1]");
-    puts("        dsimp only [Bind.bind,Option.bind]");
-    puts("        rw [← movePlain b (splitBool _ _ dst.2.1).2]");
-    puts("        exact ih (moreLocals live dst) code");
+    puts("      | call => exact (notDirect _ _ _ _ _ rfl).elim");
     puts("      | init plain dst _ _ _ =>");
     puts("        rw [initDispatch plain,dst.1] at code");
     puts("        rw [initDispatch plain,(slideDestination shift live dst).1]");
@@ -529,8 +550,48 @@ fn lean_loop_calls(): void {
     puts("          rw [(splitExact hit).1]");
     puts("          exact List.mem_append_right owned member");
     puts("        exact ih remaining code");
+}
+
+fn lean_loop_table(): void {
+    puts("-- Use the public result layout as the return type during the scan.");
+    puts("-- Only host calls actually install this slot in the root frame.");
+    puts("def resultSlot (r : Reconstruction) (t : Nat) : Slot :=");
+    puts("  let n := if t = 2 then 1 else wordSize t");
+    puts("  ⟨r.slots.length,t,0,r.width,⟨0,0,n,n,8⟩,none⟩");
     puts("");
-    lean_function_table(true);
+    lean_function_signature();
+    puts("  let .block code := f.body | none");
+    puts("  let a := template f");
+    puts("  let (_,slots) ← parameters r a f.params []");
+    puts("  let result := resultSlot r f.result");
+    puts("  let caller : Pending := ⟨rootFrame r.image,[],result,[]⟩");
+    puts("  scanLoop r a [caller] budget 0 [] slots code");
+    puts("");
+    lean_table_lookup();
+    puts("-- The same scan applies with the actual frame base, all formals");
+    puts("-- and the caller's real result slot.");
+    puts("theorem useFunction {r budget f ks slots body a l b} {saved : Pending} {below}");
+    puts("    (table : checkTable r budget = true)");
+    puts("    (found : r.image.functions.find? (fun g => g.index == f.index) = some f)");
+    puts("    (params : parameters r (template f) f.params [] = some (ks,slots)) (block : f.body = .block body)");
+    puts("    (stack : FrameChain r a l) (edge : nextActivation r a f none = some b)");
+    puts("    (kind : saved.dst.scalar = f.result) :");
+    puts("    scanLoop r b (saved :: below) budget 0 [] (slots.map (moveSlot b)) body = some () := by");
+    puts("  have code := tableLookup table found");
+    puts("  rw [checkDefinition] at code");
+    puts("  obtain ⟨gate,code⟩ := guarded code");
+    puts("  rw [block] at code");
+    puts("  dsimp only at code");
+    puts("  rw [params] at code");
+    puts("  dsimp only [Bind.bind,Option.bind] at code");
+    puts("  have shift := onEnter (stackPosition stack) gate.1 edge");
+    puts("  have vacant : InFrame r (template f) [] := by intro _ h; cases h");
+    puts("  have live := (moveParameters shift vacant params).1");
+    puts("  exact scanMoves (saved := saved) (ctx := []) (stackPosition (.enter stack edge)) shift kind.symm");
+    puts("    budget live code");
+}
+
+fn lean_loop_invocation(): void {
     puts("def checkProgram (p : Image) (w : Nat) (es : List Event) (budget : Nat) : Option Unit := do");
     puts("  guard (frameTop (rootFrame p) ≤ stackLimit)");
     puts("  guard (walkMatches p es && replaySlots es [] && targetTags w (imageTags w p es))");
@@ -544,7 +605,7 @@ fn lean_loop_calls(): void {
     puts("");
     puts("def LoopAfter (r : Reconstruction) (s : LoopState) : LoopTick → Prop");
     puts("  | .run t => CompleteLoop r t");
-    puts("  | .stopped fail q => Closed q ∧ (fail = true → AtLimit r s.now q ∨ AtRange r s.now q)");
+    puts("  | .stopped fail q => Closed q ∧ (fail = true → DirectLimit r s.now q ∨ AtRange r s.now q)");
     puts("");
     puts("theorem beginCall {r s n i index result args tail}");
     puts("    (table : checkTable r n = true)");
@@ -559,65 +620,25 @@ fn lean_loop_calls(): void {
     puts("  | succ m =>");
     puts("    rw [scanLoop] at code");
     puts("    all_goals try (intros; rename_i impossible; cases impossible)");
-    puts("    obtain ⟨_,_,code⟩ := bound code");
-    puts("    obtain ⟨⟨⟩,ok,code⟩ := bound code");
-    puts("    have head := headReady ok");
-    puts("    have whole : inspectHead r s.now.frame s.now.locals s.now.callers s.now.locals s.now.body = some () := by");
-    puts("      rw [body]; exact ok");
-    puts("    obtain ⟨tick,run,safe⟩ := readyStep root held (inspectBelow (frameBounds root) held whole)");
-    puts("    cases head with");
-    puts("    | init bad => contradiction");
-    puts("    | @call _ _ _ _ _ dst site block dest kind accepted callee =>");
-    puts("      dsimp only at code");
-    puts("      rw [byInstruction,dest.1] at code");
-    puts("      dsimp only [Bind.bind,Option.bind] at code");
-    puts("      have resume := code");
-    puts("      obtain ⟨⟨_,_,node,_⟩,_,_,_,_,found,_,_,params,_⟩ := prepareCall_safe accepted");
-    puts("      cases node");
-    puts("      have action := run");
-    puts("      rw [step] at action");
-    puts("      dsimp only at action");
-    puts("      rw [body,byInstruction] at action");
-    puts("      obtain ⟨⟨slot,before⟩,reserve,action⟩ := bound action");
-    puts("      obtain ⟨_,action⟩ := guarded action");
-    puts("      obtain ⟨decl,_,same,atSite⟩ := reserveSafe held reserve");
-    puts("      cases dest.1.symm.trans decl");
-    puts("      have placed := callBelow (suspended s.now.callers) accepted");
-    puts("      rw [← held.2.1] at placed");
-    puts("      have original := placed");
-    puts("      rw [← same] at placed");
-    puts("      rw [placed] at action");
-    puts("      dsimp only [Bind.bind,Option.bind] at action");
-    puts("      obtain ⟨_,_,_,start⟩ := (checkedStart_safe root 255 s.now.frame _ before site");
-    puts("        placed atSite.1.1 atSite.1.2.1).2.2");
-    puts("      cases start with");
-    puts("      | inl overflow =>");
-    puts("        rw [overflow.2] at action");
-    puts("        dsimp only at action");
-    puts("        obtain ⟨_,stop,action⟩ := bound action");
-    puts("        cases action");
-    puts("        refine ⟨.stopped true _,?_,safe,fun _ => .inl ⟨?_,i,_,_,_,tail,site,body,original,overflow.1⟩⟩");
-    puts("        · rw [loopStep,body,run]; rfl");
-    puts("        · rw [abortCall,overflow.2] at stop");
-    puts("          dsimp only at stop");
-    puts("          obtain ⟨_,_,stop⟩ := bound stop");
-    puts("          cases stop");
-    puts("          rw [reservedState reserve]");
-    puts("          rfl");
-    puts("      | inr entered =>");
-    puts("        obtain ⟨a,formal,q,start,edge,_,param,_⟩ := entered");
-    puts("        rw [start] at action");
-    puts("        dsimp only at action");
-    puts("        rw [callee] at action");
-    puts("        cases action");
-    puts("        let waiting := Pending.mk s.now.frame s.now.locals dst tail");
-    puts("        let next := Running.mk a [formal] block (waiting :: s.now.callers)");
-    puts("          (entered Seen.param (observeOperand before site.argument) q formal)");
-    puts("        refine ⟨.run ⟨next,[],s.here :: s.below⟩,?_,");
-    puts("          ⟨safe,.root,n,useFunction table found params callee held.1.1 edge param kind⟩,");
-    puts("          .push known resume pending⟩");
-    puts("        rw [loopStep,body,run]; rfl");
-    puts("");
+    puts("    obtain ⟨dst,check,resume⟩ := bound code");
+    puts("    obtain ⟨tick,run,safe⟩ := startDirectSafe (frameBounds root) held body check");
+    puts("    rw [loopStep,body]");
+    puts("    dsimp only");
+    puts("    rw [run]");
+    puts("    cases tick with");
+    puts("    | stopped failed out =>");
+    puts("      obtain ⟨rfl,closed,why⟩ := safe");
+    puts("      exact ⟨.stopped true out,rfl,closed,fun _ => .inl why⟩");
+    puts("    | run next =>");
+    puts("      obtain ⟨active,_,stack,f,ks,slots,xs,target,kind,edge,locals,_⟩ := safe");
+    puts("      obtain ⟨found,_,_,_,_,_,_,_,params,block⟩ := targetFound target");
+    puts("      let waiting := Pending.mk s.now.frame s.now.locals dst tail");
+    puts("      have scan := useFunction (saved := waiting) (below := s.now.callers) table found params block held.1.1 edge kind");
+    puts("      rw [← locals,← stack] at scan");
+    puts("      refine ⟨.run ⟨next,[],s.here :: s.below⟩,rfl,⟨active,.root,n,scan⟩,?_⟩");
+    puts("      change SavedLoops r next.callers (s.here :: s.below)");
+    puts("      rw [stack]");
+    puts("      exact .push known resume pending");
 }
 
 fn lean_loop_progress(): void {
@@ -678,13 +699,15 @@ fn lean_loop_progress(): void {
     puts("    exact ⟨.run t,taken,active,by rw [below,stack]; exact valid.2⟩");
     puts("  · obtain ⟨t,_,taken,active,_,_,_,_,below,stack,_⟩ := jumpSafe false valid.1 ⟨tail,again⟩");
     puts("    exact ⟨.run t,taken,active,by rw [below,stack]; exact valid.2⟩");
+    puts("  rcases classifyCall s.now.body with ⟨i,d,t,args,tail,called⟩ | plainCall");
+    puts("  · exact beginCall table root valid called");
     puts("  obtain ⟨⟨held,known,n,code⟩,pending⟩ := valid");
     puts("  have valid : CompleteLoop r s := ⟨⟨held,known,n,code⟩,pending⟩");
     puts("  cases n with");
     puts("  | zero => contradiction");
     puts("  | succ n =>");
     puts("    rw [scanLoop] at code");
-    puts("    all_goals first | exact normal | exact h₁ | exact h₂ | skip");
+    puts("    all_goals first | exact normal | exact h₁ | exact h₂ | exact plainCall | skip");
     puts("    obtain ⟨⟨⟩,_,code⟩ := bound code");
     puts("    obtain ⟨⟨⟩,ok,code⟩ := bound code");
     puts("    dsimp only at code");
@@ -694,9 +717,9 @@ fn lean_loop_progress(): void {
     puts("    have done := taken");
     puts("    rw [step] at done");
     puts("    dsimp only at done");
-    puts("    generalize eq : s.now.body = body at head code done usual");
+    puts("    generalize eq : s.now.body = body at head code done usual plainCall");
     puts("    cases head with");
-    puts("    | call => exact beginCall table root valid eq");
+    puts("    | call => exact (plainCall _ _ _ _ _ rfl).elim");
     puts("    | stop =>");
     puts("      refine ⟨_,usual (by intros; contradiction) (by intros; contradiction),?_⟩");
     puts("      rw [byInstruction] at done");
@@ -792,7 +815,6 @@ fn lean_loop_progress(): void {
     puts("      obtain ⟨_,_,done⟩ := bound done");
     puts("      cases done");
     puts("      exact ⟨⟨after,known,n,code⟩,pending⟩");
-    puts("");
 }
 
 fn lean_loop_result(): void {
@@ -800,10 +822,39 @@ fn lean_loop_result(): void {
     puts("  | entry : LoopReachable r start start");
     puts("  | next {s t} : LoopReachable r start s → loopStep r s = some (.run t) → LoopReachable r start t");
     puts("");
+    puts("-- The call guarantee is about the same step taken by the loop evaluator.");
+    puts("def directTick : LoopTick → Tick");
+    puts("  | .run t => .run t.now");
+    puts("  | .stopped failed q => .stopped failed q");
+    puts("");
+    puts("def CallsAt (r : Reconstruction) (s : LoopState) :=");
+    puts("  ∀ i d t args tail, s.now.body = .declare i (.call d t args) :: tail →");
+    puts("    ∃ dst, scanDirect r s.now.frame s.now.locals i d t args = some dst ∧");
+    puts("      ∀ tick, loopStep r s = some tick → DirectAfter r s.now i d t args tail dst (directTick tick)");
+    puts("");
+    puts("theorem callsAt {r s} (root : frameTop (rootFrame r.image) ≤ stackLimit)");
+    puts("    (valid : InLoop r s) : CallsAt r s := by");
+    puts("  intro i d t args tail body");
+    puts("  obtain ⟨held,_,m,code⟩ := valid");
+    puts("  rw [body] at code");
+    puts("  cases m with");
+    puts("  | zero => contradiction");
+    puts("  | succ m =>");
+    puts("    rw [scanLoop] at code");
+    puts("    all_goals try (intros; rename_i impossible; cases impossible)");
+    puts("    obtain ⟨dst,check,_⟩ := bound code");
+    puts("    obtain ⟨tick,run,safe⟩ := startDirectSafe (frameBounds root) held body check");
+    puts("    refine ⟨dst,check,?_⟩");
+    puts("    intro out step");
+    puts("    rw [loopStep,body] at step");
+    puts("    dsimp only at step");
+    puts("    rw [run] at step");
+    puts("    cases tick <;> cases step <;> exact safe");
+    puts("");
     puts("def SafeLoopAt (r : Reconstruction) (s : LoopState) :=");
     puts("  TypedMemory s.now.q.mem ∧ Resolved s.now.q.mem ∧");
     puts("    (∃ m, CheckedPrefix emptyState.mem s.now.q.history.reverse m ∧ SameStore m s.now.q.mem) ∧");
-    puts("    (∃ tick, loopStep r s = some tick) ∧ CastsAt r s.now ∧");
+    puts("    (∃ tick, loopStep r s = some tick) ∧ CastsAt r s.now ∧ CallsAt r s ∧");
     puts("    ∀ tick, loopStep r s = some tick → LoopAfter r s tick");
     puts("");
     puts("theorem allLoopSteps {r start budget} (table : checkTable r budget = true)");
@@ -822,7 +873,7 @@ fn lean_loop_result(): void {
     puts("  obtain ⟨_,typed,m,replay,_,equal⟩ := ok.1.1.1");
     puts("  obtain ⟨tick,step,after⟩ := loopProgress table root ok");
     puts("  refine ⟨typed,resolved typed.1,⟨m,replay.checked typedEmpty,equal⟩,⟨tick,step⟩,");
-    puts("    castsAt ok.1.1,?_⟩");
+    puts("    castsAt ok.1.1,callsAt root ok.1,?_⟩");
     puts("  intro out eq");
     puts("  cases step.symm.trans eq");
     puts("  exact after");
@@ -841,7 +892,7 @@ fn lean_loop_result(): void {
     puts("  | .stopped fail q => Closed q ∧");
     puts("      ∃ last, LoopReachable r start last ∧");
     puts("        loopStep r last = some (.stopped fail q) ∧");
-    puts("        (fail = true → AtLimit r last.now q ∨ AtRange r last.now q)");
+    puts("        (fail = true → DirectLimit r last.now q ∨ AtRange r last.now q)");
     puts("");
     puts("theorem finiteLoop {r start}");
     puts("    (safe : ∀ s, LoopReachable r start s → SafeLoopAt r s)");
@@ -850,7 +901,7 @@ fn lean_loop_result(): void {
     puts("  induction fuel generalizing s with");
     puts("  | zero => exact ⟨.run s,rfl,path,safe s path⟩");
     puts("  | succ fuel ih =>");
-    puts("    obtain ⟨_,_,_,⟨tick,step⟩,_,after⟩ := safe s path");
+    puts("    obtain ⟨_,_,_,⟨tick,step⟩,_,_,after⟩ := safe s path");
     puts("    rw [runLoop,step]");
     puts("    cases tick with");
     puts("    | run t => exact ih (.next path step)");
@@ -1050,10 +1101,13 @@ fn lean_loop_rules(): void {
     lean_suspended_frames();
     lean_failure_rules();
     lean_cast_rules();
+    lean_direct_calls();
     lean_iteration_cleanup();
     lean_loop_scan();
     lean_loop_machine();
     lean_loop_calls();
+    lean_loop_table();
+    lean_loop_invocation();
     lean_loop_progress();
     lean_loop_result();
 }

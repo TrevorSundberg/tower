@@ -34,6 +34,8 @@ if(EXPORT_SOURCE)
     set(inputs --all-roots "${EXPORT_SOURCE}" parcel)
   elseif(EXPORT_NAME STREQUAL "stronghold_seats")
     set(inputs --all-roots "${EXPORT_SOURCE}" seats)
+  elseif(EXPORT_NAME STREQUAL "stronghold_tickets")
+    set(inputs --all-roots "${EXPORT_SOURCE}" tickets)
   elseif(EXPORT_NAME STREQUAL "stronghold_counter")
     set(inputs --closed-entry "${EXPORT_SOURCE}" counter)
   elseif(EXPORT_NAME STREQUAL "stronghold_calls" OR EXPORT_NAME STREQUAL "stronghold_routes"
