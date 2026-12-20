@@ -2620,3 +2620,31 @@ This increment connects the executable heap predicate and its independent
 replay to a kernel-checked finite model. It does not yet prove every heap
 transition, aggregate or raw byte transfer, generated machine code, native
 ABI, concurrent access or all programs accepted by `--profile stronghold`.
+
+### Production heap certificate exported into Lean — focused check passed locally
+
+The heap exporter now serializes the final `Meaning` certificate itself into
+the generated Lean module. Every block's identity, address, capacity, logical
+length and liveness is emitted from `meaning.blocks`, and every active borrow
+is emitted from `meaning.borrows`. The memory length, initialized length and
+last issued identity are also emitted from the executable model. Lean's
+`heapCertificate` independently recomputes storage bounds, ordered extents,
+live identity uniqueness, live-range disjointness, borrow containment and
+exclusive-borrow disjointness over those literals. The theorem
+`heapSafety : actualReplay = true` therefore reduces the actual post-run
+certificate with `by decide`, rather than checking a separate hand-written
+heap.
+
+The focused native test and CMake Lean audit pass for both 32-bit and 64-bit
+pointer layouts. The mutation run changes only the first exported block
+identity after production execution. Lean reduces the same emitted certificate
+to `false`, rejects the unchanged `true` claim under `fail_if_success`, and
+accepts the negative theorem. Both normal and mutation `heapSafety` reports
+contain no axioms. The CMake audit and replay output were checked on the exact
+working tree before qualification.
+
+The certificate remains a finite replay of the executable model. It does not
+yet establish a general induction over every allocation, resize, release,
+borrow or byte-transfer transition, and it still excludes generated-code and
+native-ABI faithfulness, concurrency, termination and every program accepted
+by `--profile stronghold`.

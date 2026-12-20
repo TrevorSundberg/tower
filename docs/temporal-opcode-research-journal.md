@@ -249889,3 +249889,23 @@ With two workers the pair passed in 25.1 seconds normally and 60.7 seconds
 with both worker delays. Expecting 99 instead of 27 still failed on the
 recorded value. No injected delay or retry ships. The President's
 incident-tower836 receipt tracks the full recipe and Jenkins readback.
+## 2026-12-20 — Production heap certificate exported into Lean
+
+`proof_lean_heap.tower` now emits the exact final heap certificate produced by
+the checked Foundation meaning. The generated `actualBlocks` list contains
+identity, start, capacity, logical length and liveness for each production
+extent. `actualBorrows`, `actualMemory`, `actualInitialized` and
+`actualLastIdentity` are likewise read from `Meaning`. Lean independently
+evaluates `heapCertificate` over those lists, checking storage equality and
+limit, ordered extents, live identity uniqueness, live-range disjointness,
+borrow containment and exclusive-borrow conflicts.
+
+The normal focused native check and CMake Lean audit passed for 32-bit and
+64-bit layouts. The mutation check changes the first emitted identity after
+the production run. The kernel then evaluates `actualReplay` as false,
+rejects the unchanged true claim with `fail_if_success`, and accepts the
+negative theorem. Normal and mutated `heapSafety` reports both contain no
+axioms. This is stronger correspondence evidence than the previous fixed
+example, while remaining a finite model replay. General transition induction,
+raw byte transfer, extraction and ABI faithfulness, concurrency, termination
+and all admitted programs remain open.

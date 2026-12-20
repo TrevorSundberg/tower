@@ -4,6 +4,7 @@ import proof_lean_flow;
 import .stronghold.profile;
 import .compiler.foundation_memory;
 import .compiler.foundation_meaning;
+import proof_lean_nat;
 import .compiler.semantic_program_types;
 import .library.vector;
 import .library.work_budget_types;
@@ -21,8 +22,14 @@ fn heap_lean_rules(): void {
     puts("structure Block where");
     puts("  identity : Nat");
     puts("  start : Nat");
+    puts("  capacity : Nat");
     puts("  length : Nat");
     puts("  live : Bool");
+    puts("structure Borrow where");
+    puts("  identity : Nat");
+    puts("  start : Nat");
+    puts("  length : Nat");
+    puts("  exclusive : Bool");
     puts("def inBounds (b : Block) (pIdentity pAddress size : Nat) : Bool :=");
     puts("  b.live && decide (b.identity = pIdentity ∧ b.start ≤ pAddress ∧");
     puts("    pAddress - b.start ≤ b.length ∧ size ≤ b.length - (pAddress - b.start))");
@@ -34,15 +41,82 @@ fn heap_lean_rules(): void {
     puts("  decide (a.1 < b.1 + b.2 ∧ b.1 < a.1 + a.2)");
     puts("def conflict (aExclusive bExclusive : Bool) (a b : Nat × Nat) : Bool :=");
     puts("  overlap a b && (aExclusive || bExclusive)");
+    puts("def blockValid (memory last : Nat) (b : Block) : Bool :=");
+    puts("  decide (b.start ≥ 16 ∧ b.capacity > 0 ∧ b.start + b.capacity ≤ memory ∧");
+    puts("    b.length ≤ b.capacity ∧ ((b.live ∧ b.identity ≠ 0 ∧ b.identity ≤ last) ∨");
+    puts("      (¬b.live ∧ b.identity = 0)))");
+    puts("def noDuplicate (b : Block) : List Block → Bool");
+    puts("  | [] => true");
+    puts("  | t :: ts => decide (¬(b.live ∧ t.live ∧ b.identity = t.identity)) && noDuplicate b ts");
+    puts("def noLiveOverlap (b : Block) : List Block → Bool");
+    puts("  | [] => true");
+    puts("  | t :: ts => decide (¬(b.live ∧ t.live ∧ b.start < t.start + t.length ∧");
+    puts("    t.start < b.start + b.length)) && noLiveOverlap b ts");
+    puts("def blocksValid (memory last previous : Nat) : List Block → Bool");
+    puts("  | [] => true");
+    puts("  | b :: bs => blockValid memory last b && decide (previous ≤ b.start) &&");
+    puts("      noDuplicate b bs && noLiveOverlap b bs && blocksValid memory last (b.start + b.capacity) bs");
+    puts("def borrowInside (b : Block) (r : Borrow) : Bool :=");
+    puts("  b.live && decide (b.identity = r.identity ∧ b.start ≤ r.start ∧");
+    puts("    r.start - b.start ≤ b.length ∧ r.length ≤ b.length - (r.start - b.start))");
+    puts("def borrowFound (blocks : List Block) (r : Borrow) : Bool :=");
+    puts("  match blocks with");
+    puts("  | [] => false");
+    puts("  | b :: bs => borrowInside b r || borrowFound bs r");
+    puts("def borrowOverlap (a b : Borrow) : Bool :=");
+    puts("  decide (a.identity = b.identity ∧ a.start < b.start + b.length ∧");
+    puts("    b.start < a.start + a.length)");
+    puts("def borrowPairs (r : Borrow) : List Borrow → Bool");
+    puts("  | [] => true");
+    puts("  | t :: ts => decide (¬(borrowOverlap r t && (r.exclusive || t.exclusive))) &&");
+    puts("      borrowPairs r ts");
+    puts("def borrowsValid (blocks : List Block) : List Borrow → Bool");
+    puts("  | [] => true");
+    puts("  | r :: rs => borrowFound blocks r && borrowPairs r rs && borrowsValid blocks rs");
+    puts("def heapCertificate (memory initialized last : Nat) (blocks : List Block) (borrows : List Borrow) : Bool :=");
+    puts("  decide (memory = initialized ∧ memory ≤ 268435456) &&");
+    puts("    blocksValid memory last 16 blocks && borrowsValid blocks borrows");
     puts("theorem releaseStales :");
-    puts("    inBounds (retireOne {identity := 7, start := 16, length := 8, live := true} 7) 7 16 4 = false := by decide");
+    puts("    inBounds (retireOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 7) 7 16 4 = false := by decide");
     puts("theorem replacementStales :");
-    puts("    inBounds (replaceOne {identity := 7, start := 16, length := 8, live := true} 9) 7 16 4 = false := by decide");
-    puts("theorem heapSafety :");
-    puts("    inBounds (retireOne {identity := 7, start := 16, length := 8, live := true} 7) 7 16 4 = false ∧");
-    puts("    inBounds (replaceOne {identity := 7, start := 16, length := 8, live := true} 9) 7 16 4 = false ∧");
+    puts("    inBounds (replaceOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 9) 7 16 4 = false := by decide");
+    puts("theorem heapModelLaws :");
+    puts("    inBounds (retireOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 7) 7 16 4 = false ∧");
+    puts("    inBounds (replaceOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 9) 7 16 4 = false ∧");
     puts("    overlap (10, 4) (14, 2) = false ∧ overlap (10, 4) (13, 2) = true ∧");
     puts("    conflict true false (10, 4) (13, 2) = true ∧ conflict false false (10, 4) (13, 2) = false := by decide");
+}
+
+// Export the exact final certificate rather than a hand-written heap. The
+// decimal writer is shared with the other Lean exporters and emits only
+// values read from the executable Meaning state.
+fn lean_heap_blocks(m: Meaning*): void {
+    puts("def actualBlocks : List Block := [");
+    for (var i = 0 .. m.blocks.length) {
+        var b = &m.blocks.data[i];
+        lean_text("  {identity := "); lean_decimal(b.identity);
+        lean_text(", start := "); lean_decimal(convert(u64, b.start));
+        lean_text(", capacity := "); lean_decimal(convert(u64, b.capacity));
+        lean_text(", length := "); lean_decimal(convert(u64, b.length));
+        lean_text(", live := "); puts(b.live ? "true" : "false");
+        if (i + 1 < m.blocks.length) { puts("  },"); }
+        else { puts("  }"); }
+    }
+    puts("]");
+}
+
+fn lean_heap_borrows(m: Meaning*): void {
+    puts("def actualBorrows : List Borrow := [");
+    for (var i = 0 .. m.borrows.length) {
+        var b = &m.borrows.data[i];
+        lean_text("  {identity := "); lean_decimal(b.identity);
+        lean_text(", start := "); lean_decimal(b.address);
+        lean_text(", length := "); lean_decimal(convert(u64, b.length));
+        lean_text(", exclusive := "); puts(b.exclusive ? "true" : "false");
+        if (i + 1 < m.borrows.length) { puts("  },"); }
+        else { puts("  }"); }
+    }
+    puts("]");
 }
 
 fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
@@ -91,16 +165,25 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         if replay { return false; }
     }
     if width == 4 {
-        puts("def actualReplay : Bool := ");
-        puts(replay ? "true" : "false");
+        heap_lean_rules();
+        lean_heap_blocks(&meaning);
+        lean_heap_borrows(&meaning);
+        puts("def actualMemory : Nat := ");
+        lean_decimal(convert(u64, meaning.memory.length)); puts("");
+        puts("def actualLastIdentity : Nat := ");
+        lean_decimal(meaning.last_identity); puts("");
+        puts("def actualInitialized : Nat := ");
+        lean_decimal(convert(u64, meaning.initialized.length)); puts("");
+        puts("def actualReplay : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows");
         if mutate {
             puts("example : actualReplay = false := by");
             puts("  fail_if_success have unchanged : actualReplay = true := by decide");
             puts("  decide");
+            puts("theorem heapSafety : actualReplay = false := by decide");
         } else {
             puts("example : actualReplay = true := by decide");
+            puts("theorem heapSafety : actualReplay = true := by decide");
         }
-        heap_lean_rules();
         puts("#print axioms heapSafety");
     }
     return true;
