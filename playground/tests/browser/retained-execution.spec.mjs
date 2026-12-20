@@ -166,6 +166,17 @@ test('checked script generations publish after VFS edits and preserve ordinary h
     await revealDiagnostics(page);
   }
   const offset = n => 'import tower; fn offset(value:u8):usize { return convert(usize,value) + '+n+'; }';
+  async function reloadHost(stdin, value, stdout) {
+    await expect(page.locator('#filename')).toHaveText('browser_host.tower');
+    await page.reload();
+    await expect(input).toHaveValue(stdin);
+    // Restoring stdin precedes both the script receipt and ordinary host execution.
+    await Promise.all([
+      expect(guest).toHaveText(`Recorded · generation 1 · value ${value} · 1 guest entry · 1 compilation`, {timeout:45000}),
+      expect(page.locator('#execution-status')).toContainText('Finished', {timeout:45000}),
+    ]);
+    await expect(host).toHaveText(stdout);
+  }
   const offsetFile = page.locator('#file-tree button[data-path="scripts/offset.tower"]');
   if (isMobile) await offsetFile.tap();
   else await offsetFile.click();
@@ -176,12 +187,7 @@ test('checked script generations publish after VFS edits and preserve ordinary h
       expect(await host.evaluate(el => el.firstChild === window.committedHostLine)).toBe(true);
       await page.screenshot({path:info.outputPath('script-repaired.png')});
       await page.locator('#file-tree button[data-path="browser_host.tower"]').tap();
-      await expect(page.locator('#filename')).toHaveText('browser_host.tower');
-      await page.reload();
-      await expect(input).toHaveValue('Q2');
-      await expect(page.locator('#execution-status')).toContainText('Finished', {timeout:45000});
-      await expect(guest).toHaveText('Recorded · generation 1 · value 25 · 1 guest entry · 1 compilation');
-      await expect(host).toHaveText('Host started\n');
+      await reloadHost('Q2', 25, 'Host started\n');
       expect(pageErrors).toEqual([]);
     });
     return;
@@ -235,10 +241,7 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   await expect(guest).toHaveText('Recorded · generation 7 · value 27 · 1 guest entry · 13 compilations');
   await expect(host).toHaveText('11\n');
   await open('browser_host.tower');
-  await page.reload();
-  await expect(input).toHaveValue('R1');
-  await expect(guest).toHaveText('Recorded · generation 1 · value 27 · 1 guest entry · 1 compilation');
-  await expect(host).toHaveText('11\n');
+  await reloadHost('R1', 27, '11\n');
   await open('scripts/offset.tower');
   // The ordinary editor observes locations even when the guest retains its last image.
   for (const [prefix,line] of [['',2],['// moved diagnostic\n',3]]) {

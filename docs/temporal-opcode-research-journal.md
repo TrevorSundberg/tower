@@ -249861,3 +249861,31 @@ failed their zero-allocation assertions with 24, 312, 7,160 and 7,160
 bytes. Removing both sides of each affected timing pair left 38 of
 42, with at least four per level. A separate blocking collection run
 passed all 21 managed bundle cases.
+
+### 2026-12-20 · President · Tower #836 script archive reload
+
+On 954fa8312 the desktop checked-script case read the restored R1 input
+before its new guest result arrived. The ten-second assertion timed out
+at retained-execution.spec.mjs:240. The failure snapshot showed two
+input bytes, execution still updating, three empty output panes and no
+browser errors. The mobile path already waited for host execution.
+Stronghold's proof change left the browser code and script fixtures
+unchanged from green #835. The reason for the worker latency is unknown.
+
+On the President Linux x64 host I ran the case with Node 22.23.5 and
+Playwright 1.65.1 against the checksum-verified #835 archive. I used
+bash playground/scripts/check-release-browser.sh --reporter=list
+--grep='checked script generations' retained-execution.spec.mjs with
+shuffle seed 2412889. The original desktop case passed in 23.4 seconds.
+In a disposable server I held worker.js requests for 12 seconds on reload.
+The same guest assertion timed out. Holding execution-worker.js instead
+timed out at the next assertion for host stdout.
+
+Both layouts now confirm the host file and saved input, then wait
+concurrently for the exact first guest recording and completed execution
+within the existing mobile reload budget. They still verify exact stdout.
+The test deadline, diagnostics, fixtures and production code are unchanged.
+With two workers the pair passed in 25.1 seconds normally and 60.7 seconds
+with both worker delays. Expecting 99 instead of 27 still failed on the
+recorded value. No injected delay or retry ships. The President's
+incident-tower836 receipt tracks the full recipe and Jenkins readback.
