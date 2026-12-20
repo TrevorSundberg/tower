@@ -1,0 +1,922 @@
+import tower;
+import branch_plan;
+import ..backend.bindings;
+import ..backend.import_bindings;
+import ..backend.native_value_index;
+import ..library.vector;
+import ..library.testing;
+
+extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
+extern fn LLVMParseBitcodeInContext2(context: void*, buffer: void*, module: void**): i32;
+extern fn LLVMWriteBitcodeToFile(module: void*, path: u8*): i32;
+extern fn LLVMGetModuleDataLayout(module: void*): void*;
+extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
+extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
+extern fn getenv(name: u8*): u8*;
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+extern fn LLVMSetTailCall(call: void*, tail: i32): void;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAArgument(value: void*): void*;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMRemoveEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void;
+extern fn LLVMRemoveCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void;
+extern fn LLVMGetInstructionParent(inst: void*): void*;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMGetEntryBasicBlock(f: void*): void*;
+extern fn strcmp(x: u8*, y: u8*): i32;
+extern fn strlen(x: u8*): usize;
+extern fn puts(x: u8*): i32;
+extern fn printf(fmt: u8*, a: usize, b: usize): i32;
+
+// The ordinary function ABI stays intact. A serial guest moves shadow IDs
+// through slots only across a call boundary. Each activation immediately
+// reads its own arguments into SSA, including recursive invocations.
+struct Transform {
+    module: void*;
+    builder: void*;
+    word: void*;
+    zero: void*;
+    slots: void*[17];
+    load: void*;
+    indexed: void*;
+    arrays: NativeValueIndex;
+    searches: NativeValueIndex;
+    search_outputs: NativeValueIndex;
+    search: void*;
+    null_reads: NativeValueIndex;
+    null_return: void*;
+    continuations: vector(BranchPlan);
+    resume: void*;
+    live_values: void*;
+    store_word: void*;
+    plans: usize;
+    scan_load: void*;
+    scans: NativeValueIndex;
+    independent: NativeValueIndex;
+    prefixes: NativeValueIndex;
+    prefix: void*;
+    probes: NativeValueIndex;
+    exits: NativeValueIndex;
+    probe: void*;
+    probe_end: void*;
+    probe_exit: void*;
+    writer: void*;
+    zeroed: void*;
+    store: void*;
+    move: void*;
+    resize: void*;
+    scalar: void*;
+    select_int: void*;
+    select_live: void*;
+    guard: void*;
+    branch: void*;
+    scan: void*;
+    input: void*;
+    output: void*;
+    enter: void*;
+    leave: void*;
+    owners: NativeValueIndex;
+    phis: vector(void*);
+    instructions: vector(void*);
+    function_name: void*;
+    ordinal: usize;
+    location: void*;
+}
+fn number(t: Transform*, value: usize): void* {
+    return LLVMConstInt(t.word, convert(u64,value), 0);
+}
+fn word(t: Transform*, value: void*): void* {
+    var type = LLVMTypeOf(value);
+    var stable = LLVMBuildFreeze(t.builder, value, "");
+    if LLVMGetTypeKind(type) == 12 { return LLVMBuildPtrToInt(t.builder, stable, t.word, ""); }
+    return LLVMBuildIntCast2(t.builder,stable,t.word,0,"");
+}
+fn hook(t: Transform*, name: u8*, count: u32): void* {
+    var args: void*[8];
+    for (var j: u32 = 0; j < count; j++) { args[j] = t.word; }
+    assert(LLVMGetNamedFunction(t.module,name) == null);
+    return LLVMAddFunction(t.module,name,LLVMFunctionType(t.word,&args[0],count,0));
+}
+fn invoke(t: Transform*, f: void*, args: void**, count: u32): void* {
+    return LLVMBuildCall2(t.builder, LLVMGlobalGetValueType(f), f, args, count, "");
+}
+fn remember(t: Transform*, value: void*, key: void*): void {
+    assert(native_index_add(&t.owners,value,key));
+}
+fn shadow(t: Transform*, value: void*): void* {
+    if LLVMIsAInstruction(value) == null && LLVMIsAArgument(value) == null { return t.zero; }
+    var exit = native_index_get(&t.exits,value);
+    if exit != null { return exit; }
+    var key = native_index_get(&t.owners,value);
+    assert(key != null, "Missing producer in linked guest");
+    return key;
+}
+fn restrict_value(t: Transform*, value: void*, code: usize): void {
+    var key = shadow(t,value);
+    if key == t.zero { return; }
+    var args: void*[4] = {key,number(t,code),t.function_name,t.location};
+    invoke(t,t.guard,&args[0],4);
+}
+fn binary(t: Transform*, inst: void*, x: void*, y: void*, operation: usize): void* {
+    var a = shadow(t,x);
+    var b = y == null ? t.zero : shadow(t,y);
+    if operation == 98 {
+        var length = native_index_get(&t.searches,inst);
+        if length != null {
+            var base = LLVMGetOperand(LLVMGetOperand(x,0),0);
+            var args: void*[8] = {b,word(t,base),word(t,length),shadow(t,base),shadow(t,length),a,t.function_name,t.location};
+            b = invoke(t,t.search,&args[0],8);
+        }
+    }
+    if a == t.zero && b == t.zero { return t.zero; }
+    var bits_in = width(x);
+    var bits_out = width(inst);
+    if bits_in == 0 || bits_in > 64 || bits_out == 0 || bits_out > 64 {
+        restrict_value(t,x,operation);
+        if y != null { restrict_value(t,y,operation); }
+        return t.zero;
+    }
+    var tag = scalar_tag(inst,operation,bits_in,bits_out);
+    var args: void*[8] = {a,b,word(t,x),y == null ? t.zero : word(t,y),word(t,inst),number(t,tag),t.function_name,t.location};
+    return invoke(t,t.scalar,&args[0],8);
+}
+fn clean_attributes(object: void*, call: bool): void {
+    var names: u8*[6] = {"memory","nosync","nofree","willreturn","speculatable","mustprogress"};
+    for (var n: usize = 0; n < 6; n++) {
+        var kind = LLVMGetEnumAttributeKindForName(names[n],strlen(names[n]));
+        if call { LLVMRemoveCallSiteEnumAttribute(object,BackendFunctionAttributeIndex,kind); }
+        else { LLVMRemoveEnumAttributeAtIndex(object,BackendFunctionAttributeIndex,kind); }
+    }
+}
+fn after(t: Transform*, i: void*): void {
+    LLVMPositionBuilderBefore(t.builder,LLVMGetNextInstruction(i));
+}
+
+fn call_site(t: Transform*, i: void*): void* {
+    var f = LLVMGetCalledValue(i);
+    var direct = LLVMIsAFunction(f) != null;
+    var count = LLVMGetNumArgOperands(i);
+    LLVMSetTailCall(i,0);
+    if !direct || LLVMIsDeclaration(f) == 0 {
+        if !direct { restrict_value(t,f,45); }
+        clean_attributes(i,true);
+        assert(count < 17);
+        for (var p: u32 = 0; p < count; p++) { LLVMBuildStore(t.builder,shadow(t,LLVMGetOperand(i,p)),t.slots[p+1]); }
+        LLVMBuildStore(t.builder,t.zero,t.slots[0]);
+        after(t,i);
+        // The module resolver reads its own streams. Register the finished
+        // byte vector before the caller starts parsing it. ModuleReady is 1.
+        var name_length: usize = 0;
+        if direct && count == 3 && strcmp(LLVMGetValueName2(f,&name_length),"tower.fn.module_read_stream") == 0 {
+            var args: void*[3] = {word(t,LLVMGetOperand(i,1)),word(t,LLVMGetOperand(i,2)),word(t,i)};
+            invoke(t,t.input,&args[0],3);
+        }
+        return LLVMGetTypeKind(LLVMTypeOf(i)) == 0 ? t.zero : LLVMBuildLoad2(t.builder,t.word,t.slots[0],"");
+    }
+    var length: usize = 0;
+    var name = LLVMGetValueName2(f,&length);
+    var x = count > 0 ? LLVMGetOperand(i,0) : null;
+    var y = count > 1 ? LLVMGetOperand(i,1) : null;
+    var z = count > 2 ? LLVMGetOperand(i,2) : null;
+    if strcmp(name,"llvm.memmove.p0.p0.i64") == 0 || strcmp(name,"llvm.memcpy.p0.p0.i64") == 0 || strcmp(name,"llvm.memset.p0.i64") == 0 {
+        var set = strcmp(name,"llvm.memset.p0.i64") == 0;
+        restrict_value(t,x,29); restrict_value(t,z,45);
+        if !set { restrict_value(t,y,29); }
+        var args: void*[4] = {word(t,x),set ? shadow(t,y) : word(t,y),word(t,z),number(t,convert(usize,set))};
+        invoke(t,t.move,&args[0],4);
+        if set {
+            var clear: void*[3] = {word(t,x),word(t,z),LLVMBuildOr(t.builder,word(t,y),shadow(t,y),"")};
+            invoke(t,t.zeroed,&clear[0],3);
+        }
+        return t.zero;
+    }
+    if strcmp(name,"llvm.lifetime.start.p0") == 0 || strcmp(name,"llvm.lifetime.end.p0") == 0 {
+        var args: void*[4] = {word(t,y),t.zero,word(t,x),number(t,1)};
+        invoke(t,t.move,&args[0],4);
+        return t.zero;
+    }
+    for (var p: u32 = 0; p < count; p++) { restrict_value(t,LLVMGetOperand(i,p),45); }
+    if strcmp(name,"work_thread_open") == 0 {
+        var invalid: void*[4] = {t.zero,number(t,999),t.function_name,t.location};
+        invoke(t,t.guard,&invalid[0],4);
+    }
+    if strcmp(name,"driver_read_file") == 0 {
+        after(t,i);
+        var args: void*[3] = {word(t,x),word(t,y),word(t,i)};
+        invoke(t,t.input,&args[0],3);
+    } else if strcmp(name,"driver_write_file") == 0 {
+        var args: void*[3] = {word(t,x),word(t,y),word(t,z)};
+        invoke(t,t.output,&args[0],3);
+    } else if strcmp(name,"tower_allocate") == 0 || strcmp(name,"tower_reallocate") == 0
+        || strcmp(name,"compiler_buffer_allocate") == 0 || strcmp(name,"compiler_node_allocate") == 0 {
+        var old = strcmp(name,"tower_reallocate") == 0;
+        var size = count == 1 ? word(t,x) : (strcmp(name,"compiler_node_allocate") == 0 ? word(t,y)
+            : LLVMBuildMul(t.builder,word(t,old ? y : x),word(t,old ? z : y),""));
+        var previous = old ? word(t,x) : t.zero;
+        after(t,i);
+        var args: void*[3] = {previous,word(t,i),size};
+        invoke(t,t.resize,&args[0],3);
+    } else if strcmp(name,"tower_deallocate") == 0 || strcmp(name,"compiler_buffer_free") == 0 || strcmp(name,"compiler_node_free") == 0 {
+        var args: void*[3] = {word(t,strcmp(name,"compiler_node_free") == 0 ? y : x),t.zero,t.zero};
+        invoke(t,t.resize,&args[0],3);
+    } else if strcmp(name,"strlen") == 0 || strcmp(name,"strcmp") == 0 || strcmp(name,"strncmp") == 0 || strcmp(name,"bcmp") == 0 {
+        var code: usize = count == 1 ? 1 : (count == 2 ? 2 : (strcmp(name,"bcmp") == 0 ? 4 : 3));
+        after(t,i);
+        var args: void*[6] = {word(t,x),y == null ? t.zero : word(t,y),z == null ? t.zero : word(t,z),number(t,code),t.function_name,t.location};
+        invoke(t,t.scan,&args[0],6);
+    }
+    return t.zero;
+}
+
+// A switch may have many equivalent case labels. Preserve the actual
+// destination of the edge, including all values in the default arm.
+fn branch_table(t: Transform*, i: void*, key: void*): void {
+    if key == t.zero { return; }
+    var entries: vector(void*) = default;
+    defer vector_dispose(&entries);
+    var count = LLVMGetNumSuccessors(i);
+    assert(vector_push(&entries,number(t,count-1)));
+    for (var j: u32 = 1; j < count; j++) {
+        var dest = LLVMGetSuccessor(i,j);
+        var index: u32 = 0;
+        while LLVMGetSuccessor(i,index) != dest { index++; }
+        var label = LLVMGetOperand(i,2*j);
+        assert(width(label) <= 64);
+        assert(vector_push(&entries,number(t,convert(usize,LLVMConstIntGetZExtValue(label)))));
+        assert(vector_push(&entries,number(t,index)));
+    }
+    var table = LLVMConstArray2(t.word,entries.data,convert(u64,entries.length));
+    var g = LLVMAddGlobal(t.module,LLVMTypeOf(table),"temporal.dest");
+    LLVMSetInitializer(g,table);
+    LLVMSetGlobalConstant(g,1);
+    LLVMSetLinkage(g,8);
+    var args: void*[4] = {key,LLVMBuildPtrToInt(t.builder,g,t.word,""),t.function_name,t.location};
+    invoke(t,t.branch,&args[0],4);
+}
+// Only a single ordinary load or store may consume the pointer. All other
+// uses retain the conservative address guard, including an escaping GEP.
+fn indexed_access(i: void*): void* {
+    if LLVMIsAInstruction(i) == null || LLVMGetInstructionOpcode(i) != 29 || LLVMGetNumOperands(i) != 2 { return null; }
+    var type = LLVMGetGEPSourceElementType(i);
+    if LLVMGetTypeKind(type) != 8 || LLVMGetIntTypeWidth(type) != 8 || width(LLVMGetOperand(i,1)) != 64 { return null; }
+    var use = LLVMGetFirstUse(i);
+    if use == null || LLVMGetNextUse(use) != null { return null; }
+    var access = LLVMGetUser(use);
+    if LLVMIsAInstruction(access) == null { return null; }
+    if LLVMGetInstructionOpcode(access) == 27 && width(access) == 64 { return access; }
+    if LLVMGetInstructionOpcode(access) == 28 && LLVMGetOperand(access,1) == i && width(LLVMGetOperand(access,0)) == 64 { return access; }
+    return null;
+}
+extern fn LLVMIsAConstantInt(v: void*): void*;
+// Recognize a single-block unsigned upper-bound search. Only the final
+// insertion index may escape. Do not use function or table identities.
+fn search_header(t: Transform*, first: void*): void {
+    var block = LLVMGetInstructionParent(first);
+    if LLVMGetFirstInstruction(block) != first || width(first) != 64 || LLVMCountIncoming(first) != 2 { return; }
+    var count = LLVMGetNextInstruction(first);
+    if !instruction(count,44) || width(count) != 64 || LLVMCountIncoming(count) != 2 { return; }
+    var half = LLVMGetNextInstruction(count);
+    if !instruction(half,21) || LLVMGetOperand(half,0) != count || !number_is(LLVMGetOperand(half,1),1) || LLVMGetExact(half) != 0 { return; }
+    var mid = LLVMGetNextInstruction(half);
+    if !instruction(mid,8) || LLVMGetOperand(mid,0) != half || LLVMGetOperand(mid,1) != first { return; }
+    var off = LLVMGetNextInstruction(mid);
+    if !instruction(off,20) || LLVMGetOperand(off,0) != mid || !number_is(LLVMGetOperand(off,1),2) { return; }
+    var addr = LLVMGetNextInstruction(off);
+    if !instruction(addr,29) || native_index_get(&t.arrays,addr) == null || LLVMGetOperand(addr,1) != off { return; }
+    var load = LLVMGetNextInstruction(addr);
+    if !instruction(load,27) || LLVMGetOperand(load,0) != addr || !only_users(addr,load,null) { return; }
+    var cmp = LLVMGetNextInstruction(load);
+    if !instruction(cmp,42) || LLVMGetICmpPredicate(cmp) != 34 || LLVMGetOperand(cmp,0) != load || !only_users(load,cmp,null) { return; }
+    var needle = LLVMGetOperand(cmp,1);
+    if LLVMIsAInstruction(needle) != null && LLVMGetInstructionParent(needle) == block { return; }
+    var inc = LLVMGetNextInstruction(cmp);
+    if !instruction(inc,8) || LLVMGetOperand(inc,0) != mid || !number_is(LLVMGetOperand(inc,1),1) { return; }
+    var inv = LLVMGetNextInstruction(inc);
+    if !instruction(inv,25) || LLVMGetOperand(inv,0) != half || !number_is(LLVMGetOperand(inv,1),maxof(u64)) { return; }
+    var rest = LLVMGetNextInstruction(inv);
+    if !instruction(rest,8) || LLVMGetOperand(rest,0) != count || LLVMGetOperand(rest,1) != inv ||
+        LLVMGetNUW(rest) != 0 || LLVMGetNSW(rest) != 0 { return; }
+    var size = LLVMGetNextInstruction(rest);
+    if !instruction(size,46) || LLVMGetOperand(size,0) != cmp || LLVMGetOperand(size,1) != half || LLVMGetOperand(size,2) != rest { return; }
+    var result = LLVMGetNextInstruction(size);
+    if !instruction(result,46) || LLVMGetOperand(result,0) != cmp || LLVMGetOperand(result,1) != first ||
+        LLVMGetOperand(result,2) != inc || !only_users(cmp,size,result) { return; }
+    var done = LLVMGetNextInstruction(result);
+    if !instruction(done,42) || LLVMGetICmpPredicate(done) != 32 || LLVMGetOperand(done,0) != size || !number_is(LLVMGetOperand(done,1),0) { return; }
+    var branch = LLVMGetNextInstruction(done);
+    if !instruction(branch,2) || LLVMGetNumSuccessors(branch) != 2 || LLVMGetCondition(branch) != done ||
+        LLVMGetSuccessor(branch,1) != block || LLVMGetSuccessor(branch,0) == block { return; }
+    var back: u32 = LLVMGetIncomingBlock(first,0) == block ? 0 : 1;
+    if LLVMGetIncomingBlock(first,back) != block || LLVMGetIncomingValue(first,back) != result ||
+        !number_is(LLVMGetIncomingValue(first,1-back),0) { return; }
+    var other: u32 = LLVMGetIncomingBlock(count,0) == block ? 0 : 1;
+    if LLVMGetIncomingBlock(count,other) != block || LLVMGetIncomingValue(count,other) != size { return; }
+    for (var i = first; i != branch; i = LLVMGetNextInstruction(i)) {
+        for (var use = LLVMGetFirstUse(i); use != null; use = LLVMGetNextUse(use)) {
+            var user = LLVMGetUser(use);
+            if LLVMIsAInstruction(user) == null { return; }
+            if LLVMGetInstructionParent(user) != block && (i != result || !instruction(user,44) ||
+                LLVMGetInstructionParent(user) != LLVMGetSuccessor(branch,0)) { return; }
+        }
+    }
+    assert(native_index_add(&t.searches,cmp,LLVMGetIncomingValue(count,1-other)));
+    assert(native_index_add(&t.searches,branch,cmp));
+    assert(native_index_add(&t.searches,done,result));
+}
+// Record all consumers before instrumentation adds pointer conversions.
+// Each load observes its own set of writers, even for a shared address.
+fn mark_array(t: Transform*, i: void*): void {
+    if LLVMGetNumOperands(i) != 2 || width(LLVMGetOperand(i,1)) != 64 { return; }
+    var type = LLVMGetGEPSourceElementType(i);
+    if LLVMGetTypeKind(type) != 8 || LLVMGetIntTypeWidth(type) != 8 { return; }
+    if LLVMGetFirstUse(i) == null { return; }
+    for (var u = LLVMGetFirstUse(i); u != null; u = LLVMGetNextUse(u)) {
+        var load = LLVMGetUser(u);
+        if !instruction(load,27) || width(load) != 32 { return; }
+    }
+    assert(native_index_add(&t.arrays,i,i));
+}
+// A failed byte comparison can move one iteration forward if the next
+// pair differs. Both mismatches must leave through the same edge and
+// no intermediate value may escape the loop.
+fn equal_prefix(t: Transform*, cmp: void*): void {
+    if LLVMGetICmpPredicate(cmp) != 32 { return; }
+    var x = LLVMGetOperand(cmp,0);
+    var y = LLVMGetOperand(cmp,1);
+    if !instruction(x,27) || !instruction(y,27) || width(x) != 8 || x == y { return; }
+    // The shadow bytes must describe exactly the two compared loads.
+    if LLVMGetNextInstruction(x) != y || LLVMGetNextInstruction(y) != cmp { return; }
+    var head = LLVMGetInstructionParent(cmp);
+    var branch = LLVMGetNextInstruction(cmp);
+    if !instruction(branch,2) || LLVMGetNumSuccessors(branch) != 2 || LLVMGetCondition(branch) != cmp || !only_users(cmp,branch,null) { return; }
+    var check = LLVMGetSuccessor(branch,0);
+    var exit = LLVMGetSuccessor(branch,1);
+    if check == exit || instruction(LLVMGetFirstInstruction(exit),44) { return; }
+    var byte = LLVMGetFirstInstruction(check);
+    if !instruction(byte,44) || LLVMCountIncoming(byte) != 2 || width(byte) != 8 { return; }
+    var index = LLVMGetNextInstruction(byte);
+    if !instruction(index,44) || LLVMCountIncoming(index) != 2 || width(index) != 64 { return; }
+    var test = LLVMGetNextInstruction(index);
+    if !instruction(test,42) || LLVMGetICmpPredicate(test) != 32 || LLVMGetOperand(test,0) != byte
+        || !number_is(LLVMGetOperand(test,1),0) || !only_users(byte,test,null) { return; }
+    var end = LLVMGetNextInstruction(test);
+    if !instruction(end,2) || LLVMGetNumSuccessors(end) != 2 || LLVMGetCondition(end) != test || !only_users(test,end,null) { return; }
+    var body = LLVMGetSuccessor(end,1);
+    if body == head || body == check || body == exit || LLVMGetSuccessor(end,0) == body { return; }
+    var inc = LLVMGetFirstInstruction(body);
+    if !instruction(inc,8) || LLVMGetOperand(inc,0) != index || !number_is(LLVMGetOperand(inc,1),1) || !only_users(index,inc,null) { return; }
+    var a = LLVMGetNextInstruction(inc);
+    if !instruction(a,29) { return; }
+    var l = LLVMGetNextInstruction(a);
+    if !instruction(l,27) { return; }
+    var b = LLVMGetNextInstruction(l);
+    if !instruction(b,29) { return; }
+    var r = LLVMGetNextInstruction(b);
+    if !instruction(r,27) { return; }
+    var next = LLVMGetNextInstruction(r);
+    if !instruction(next,42) || LLVMGetICmpPredicate(next) != 32 || LLVMGetOperand(next,0) != l || LLVMGetOperand(next,1) != r { return; }
+    var back = LLVMGetNextInstruction(next);
+    if !instruction(back,2) || LLVMGetNumSuccessors(back) != 2 || LLVMGetCondition(back) != next || !only_users(next,back,null)
+        || LLVMGetSuccessor(back,0) != check || LLVMGetSuccessor(back,1) != exit { return; }
+    for (var k: u32 = 0; k < 2; k++) {
+        var phi = k == 0 ? byte : index;
+        var first: u32 = LLVMGetIncomingBlock(phi,0) == head ? 0 : 1;
+        if LLVMGetIncomingBlock(phi,first) != head || LLVMGetIncomingBlock(phi,1-first) != body
+            || LLVMGetIncomingValue(phi,1-first) != (k == 0 ? l : inc) { return; }
+        var initial = LLVMGetIncomingValue(phi,first);
+        if k == 0 ? initial != x : !number_is(initial,0) { return; }
+        var ptr = k == 0 ? a : b;
+        var load = k == 0 ? l : r;
+        var source = k == 0 ? x : y;
+        var type = LLVMGetGEPSourceElementType(ptr);
+        if LLVMGetNumOperands(ptr) != 2 || LLVMGetOperand(ptr,1) != inc || LLVMGetTypeKind(type) != 8 || LLVMGetIntTypeWidth(type) != 8
+            || LLVMGetOperand(ptr,0) != LLVMGetOperand(source,0) || LLVMGetOperand(load,0) != ptr || width(load) != 8
+            || !only_users(ptr,load,null) || !only_users(load,next,k == 0 ? byte : null) { return; }
+    }
+    for (var u = LLVMGetFirstUse(inc); u != null; u = LLVMGetNextUse(u)) {
+        var user = LLVMGetUser(u);
+        if user != a && user != b && user != index { return; }
+    }
+    assert(native_index_add(&t.prefixes,branch,cmp));
+}
+// A side-effect-free linear probe. Only the final byte offset may escape.
+// The initial remainder can advance over an already observed occupied
+// prefix. Keep all loads and null tests as ordinary dependencies.
+fn probe_header(t: Transform*, phi: void*): void {
+    if width(phi) != 64 || LLVMCountIncoming(phi) != 2 { return; }
+    var header = LLVMGetInstructionParent(phi);
+    if LLVMGetFirstInstruction(header) != phi { return; }
+    var rem = LLVMGetNextInstruction(phi);
+    if !instruction(rem,17) || LLVMGetOperand(rem,0) != phi || !only_users(phi,rem,null) { return; }
+    var off = LLVMGetNextInstruction(rem);
+    if !instruction(off,20) || LLVMGetOperand(off,0) != rem || !number_is(LLVMGetOperand(off,1),3) { return; }
+    var gep = LLVMGetNextInstruction(off);
+    if !instruction(gep,29) || LLVMGetOperand(gep,1) != off { return; }
+    var load = LLVMGetNextInstruction(gep);
+    if !instruction(load,27) || indexed_access(gep) != load { return; }
+    var test = LLVMGetNextInstruction(load);
+    if !instruction(test,42) || LLVMGetICmpPredicate(test) != 32 || LLVMGetOperand(test,0) != load
+        || LLVMIsNull(LLVMGetOperand(test,1)) == 0 || !only_users(load,test,null) { return; }
+    var inc = LLVMGetNextInstruction(test);
+    if !instruction(inc,8) || LLVMGetOperand(inc,0) != rem || !number_is(LLVMGetOperand(inc,1),1)
+        || !only_users(rem,off,inc) || !only_users(inc,phi,null) { return; }
+    var branch = LLVMGetNextInstruction(inc);
+    if !instruction(branch,2) || LLVMGetNumSuccessors(branch) != 2 || LLVMGetCondition(branch) != test
+        || LLVMGetSuccessor(branch,1) != header || LLVMGetSuccessor(branch,0) == header || !only_users(test,branch,null) { return; }
+    var back: u32 = LLVMGetIncomingBlock(phi,0) == header ? 0 : 1;
+    if LLVMGetIncomingBlock(phi,back) != header || LLVMGetIncomingValue(phi,back) != inc { return; }
+    assert(native_index_add(&t.probes,rem,load));
+    assert(native_index_add(&t.probes,branch,off));
+}
+fn instruction(i: void*, op: u32): bool {
+    return i != null && LLVMIsAInstruction(i) != null && LLVMGetInstructionOpcode(i) == op;
+}
+fn number_is(i: void*, value: u64): bool {
+    return LLVMIsAConstantInt(i) != null && width(i) <= 64 && LLVMConstIntGetZExtValue(i) == value;
+}
+fn only_users(i: void*, a: void*, b: void*): bool {
+    var seen = false;
+    var other = b == null;
+    for (var u = LLVMGetFirstUse(i); u != null; u = LLVMGetNextUse(u)) {
+        var user = LLVMGetUser(u);
+        if user == a { seen = true; }
+        else if user == b { other = true; }
+        else { return false; }
+    }
+    return seen && other;
+}
+// A use after the loop or on its empty path could depend on the physical
+// last slot. Remove the nonempty edge and reject any uses still reachable.
+fn private_element(load: void*, test: void*, branch: void*): bool {
+    var visited: NativeValueIndex = default;
+    defer native_index_dispose(&visited);
+    var queue: vector(void*) = default;
+    defer vector_dispose(&queue);
+    var f = LLVMGetBasicBlockParent(LLVMGetInstructionParent(load));
+    assert(vector_push(&queue,LLVMGetEntryBasicBlock(f)));
+    for (var k: usize = 0; k < queue.length; k++) {
+        var block = queue.data[k];
+        if native_index_get(&visited,block) != null { continue; }
+        assert(native_index_add(&visited,block,block));
+        var term = LLVMGetBasicBlockTerminator(block);
+        for (var j: u32 = 0; j < LLVMGetNumSuccessors(term); j++) {
+            if term == branch && j == 1 { continue; }
+            assert(vector_push(&queue,LLVMGetSuccessor(term,j)));
+        }
+    }
+    for (var u = LLVMGetFirstUse(load); u != null; u = LLVMGetNextUse(u)) {
+        var user = LLVMGetUser(u);
+        if user == test { continue; }
+        if instruction(user,44) || native_index_get(&visited,LLVMGetInstructionParent(user)) != null { return false; }
+    }
+    return true;
+}
+// A straight traversal of the nonempty region must reach the latch without
+// escaping effects. Memory accesses are checked separately at recording time.
+// Ignore paths ending in unreachable, since a successful visit cannot take them.
+fn independent_body(branch: void*, latch: void*): bool {
+    var seen: NativeValueIndex = default;
+    defer native_index_dispose(&seen);
+    var work: vector(void*) = default;
+    defer vector_dispose(&work);
+    assert(vector_push(&work,LLVMGetSuccessor(branch,1)));
+    for (var k: usize = 0; k < work.length; k++) {
+        var block = work.data[k];
+        if block == latch || native_index_get(&seen,block) != null { continue; }
+        if block == LLVMGetInstructionParent(branch) { return false; }
+        assert(native_index_add(&seen,block,block));
+        var term = LLVMGetBasicBlockTerminator(block);
+        if instruction(term,7) { continue; }
+        if !instruction(term,2) { return false; }
+        for (var i = LLVMGetFirstInstruction(block); i != term; i = LLVMGetNextInstruction(i)) {
+            var op = LLVMGetInstructionOpcode(i);
+            if op == 45 || op == 26 || op == 68 { return false; }
+            if op == 28 && indexed_access(LLVMGetOperand(i,1)) != i { return false; }
+        }
+        for (var j: u32 = 0; j < LLVMGetNumSuccessors(term); j++) {
+            assert(vector_push(&work,LLVMGetSuccessor(term,j)));
+        }
+    }
+    return true;
+}
+// An ordinary counted scan with a single induction phi. A zero element
+// takes the empty edge directly to the latch. The index is private to the
+// address and the backedge, so moving a nonzero visit past empty visits
+// cannot change any operand of that visit. Validate memory at record time.
+fn scan_header(t: Transform*, phi: void*): void {
+    if width(phi) != 64 || LLVMCountIncoming(phi) != 2 { return; }
+    var header = LLVMGetInstructionParent(phi);
+    if LLVMGetFirstInstruction(header) != phi { return; }
+    var base = LLVMGetNextInstruction(phi);
+    if !instruction(base,27) || width(base) != 64 { return; }
+    var off = LLVMGetNextInstruction(base);
+    if !instruction(off,20) || LLVMGetOperand(off,0) != phi || !number_is(LLVMGetOperand(off,1),3) { return; }
+    var gep = LLVMGetNextInstruction(off);
+    if !instruction(gep,29) || LLVMGetNumOperands(gep) != 2 || LLVMGetOperand(gep,0) != base || LLVMGetOperand(gep,1) != off { return; }
+    var load = LLVMGetNextInstruction(gep);
+    if !instruction(load,27) || indexed_access(gep) != load || !only_users(base,gep,null) || !only_users(off,gep,null) { return; }
+    var test = LLVMGetNextInstruction(load);
+    if !instruction(test,42) || LLVMGetICmpPredicate(test) != 32 || LLVMGetOperand(test,0) != load || LLVMIsNull(LLVMGetOperand(test,1)) == 0 { return; }
+    var branch = LLVMGetNextInstruction(test);
+    if !instruction(branch,2) || LLVMGetNumSuccessors(branch) != 2 || LLVMGetCondition(branch) != test || !only_users(test,branch,null) { return; }
+    var latch = LLVMGetSuccessor(branch,0);
+    var inc = LLVMGetFirstInstruction(latch);
+    if !instruction(inc,8) || LLVMGetOperand(inc,0) != phi || !number_is(LLVMGetOperand(inc,1),1) || !only_users(phi,off,inc) { return; }
+    var index: u32 = LLVMGetIncomingBlock(phi,0) == latch ? 0 : 1;
+    if LLVMGetIncomingBlock(phi,index) != latch || LLVMGetIncomingValue(phi,index) != inc || !number_is(LLVMGetIncomingValue(phi,1-index),0) { return; }
+    var size = LLVMGetNextInstruction(inc);
+    if !instruction(size,27) || width(size) != 64 { return; }
+    var more = LLVMGetNextInstruction(size);
+    if !instruction(more,42) || LLVMGetICmpPredicate(more) != 36 || LLVMGetOperand(more,0) != inc || LLVMGetOperand(more,1) != size { return; }
+    var backedge = LLVMGetNextInstruction(more);
+    if !instruction(backedge,2) || LLVMGetNumSuccessors(backedge) != 2 || LLVMGetCondition(backedge) != more
+        || LLVMGetSuccessor(backedge,0) != header || !only_users(more,backedge,null) || !only_users(inc,phi,more) || !only_users(size,more,null) { return; }
+    var exit_block = LLVMGetSuccessor(backedge,1);
+    if instruction(LLVMGetFirstInstruction(exit_block),44) { return; }
+    // Require stable addresses available at the header. No guest arithmetic
+    // in the induction path is generated or selected by function name.
+    var a = LLVMGetOperand(base,0);
+    var b = LLVMGetOperand(size,0);
+    if LLVMIsAArgument(a) == null || !instruction(b,29) || LLVMGetNumOperands(b) != 2 || LLVMGetOperand(b,0) != a
+        || LLVMIsAConstantInt(LLVMGetOperand(b,1)) == null { return; }
+    if LLVMGetInstructionParent(b) == latch || LLVMGetInstructionParent(b) == header { return; }
+    if !private_element(load,test,branch) { return; }
+    assert(native_index_add(&t.scans,load,b));
+    if independent_body(branch,latch) { assert(native_index_add(&t.independent,load,b)); }
+}
+// A null arm can also reach the return test via a selected integer and
+// a phi. Follow only a straight-line edge to the phi, with no effects
+// or other uses of the loaded word. Its null arm must select zero.
+fn mark_null_phi(t: Transform*, phi: void*, test: void*, ret: void*): void {
+    if !instruction(phi,44) || LLVMGetNextInstruction(phi) != test ||
+        LLVMGetTypeKind(LLVMTypeOf(phi)) != 8 { return; }
+    for (var k: u32 = 0; k < LLVMCountIncoming(phi); k++) {
+        var choice = LLVMGetIncomingValue(phi,k);
+        if !instruction(choice,46) || !number_is(LLVMGetOperand(choice,1),0) { continue; }
+        var edge = LLVMGetBasicBlockTerminator(LLVMGetIncomingBlock(phi,k));
+        if !instruction(edge,2) || LLVMGetNumSuccessors(edge) != 1 ||
+            LLVMGetNextInstruction(choice) != edge || !only_users(choice,phi,null) { continue; }
+        var cmp = LLVMGetOperand(choice,0);
+        if !instruction(cmp,42) || LLVMGetICmpPredicate(cmp) != 32 ||
+            LLVMIsNull(LLVMGetOperand(cmp,1)) == 0 || !only_users(cmp,choice,null) { continue; }
+        var next = LLVMGetNextInstruction(cmp);
+        if next != choice && (!instruction(next,8) || LLVMGetNextInstruction(next) != choice) { continue; }
+        var load = LLVMGetOperand(cmp,0);
+        if !instruction(load,27) || LLVMGetNextInstruction(load) != cmp ||
+            indexed_access(LLVMGetOperand(load,0)) != load || !only_users(load,cmp,null) { continue; }
+        assert(native_index_add(&t.null_reads,load,ret));
+        t.null_return = ret;
+    }
+}
+// For a read-only function, vacating an occupied slot is harmless when
+// the empty edge returns null immediately and the recorded call also
+// returns an invariant null. Calls on unreachable trap paths cannot return.
+fn mark_null_returns(t: Transform*): void {
+    var ret: void* = null;
+    foreach (var i in &t.instructions) {
+        var op = LLVMGetInstructionOpcode(i);
+        if op == 1 {
+            if ret != null || LLVMGetNumOperands(i) != 1 { return; }
+            ret = i;
+        }
+        if op == 28 || op == 26 { return; }
+        if op == 45 && !instruction(LLVMGetBasicBlockTerminator(LLVMGetInstructionParent(i)),7) { return; }
+    }
+    if ret == null { return; }
+    var result = LLVMGetOperand(ret,0);
+    if !instruction(result,44) || LLVMGetNextInstruction(result) != ret ||
+        LLVMGetTypeKind(LLVMTypeOf(result)) != 12 { return; }
+    var exit = LLVMGetInstructionParent(ret);
+    for (var j: u32 = 0; j < LLVMCountIncoming(result); j++) {
+        if LLVMIsNull(LLVMGetIncomingValue(result,j)) == 0 { continue; }
+        var branch = LLVMGetBasicBlockTerminator(LLVMGetIncomingBlock(result,j));
+        if !instruction(branch,2) || LLVMGetNumSuccessors(branch) != 2 ||
+            LLVMGetSuccessor(branch,0) != exit || LLVMGetSuccessor(branch,1) == exit { continue; }
+        var test = LLVMGetCondition(branch);
+        if !instruction(test,42) || LLVMGetICmpPredicate(test) != 32 ||
+            LLVMIsNull(LLVMGetOperand(test,1)) == 0 || LLVMGetNextInstruction(test) != branch { continue; }
+        var load = LLVMGetOperand(test,0);
+        if instruction(load,44) { mark_null_phi(t,load,test,ret); continue; }
+        if !instruction(load,27) || LLVMGetNextInstruction(load) != test ||
+            indexed_access(LLVMGetOperand(load,0)) != load { continue; }
+        assert(native_index_add(&t.null_reads,load,ret));
+        t.null_return = ret;
+    }
+}
+// The serial callback consumes live-ins synchronously. Each bit selects
+// a dynamic producer ID instead of an invariant word. The high bit marks
+// this format, distinct from the older aggregate of producer IDs.
+fn live_ins(t: Transform*, plan: BranchPlan*): void* {
+    var changed = t.zero;
+    for (var j: usize = 0; j < plan.live.length; j++) {
+        var value = plan.live.data[j];
+        var index = number(t,j+1);
+        var slot = LLVMBuildGEP2(t.builder,t.word,t.live_values,&index,1,"");
+        var producer = shadow(t,value);
+        var tracked = LLVMBuildICmp(t.builder,33,producer,t.zero,"");
+        LLVMBuildStore(t.builder,LLVMBuildSelect(t.builder,tracked,producer,word(t,value),""),slot);
+        var mask = number(t,(1 << 63) | (convert(usize,1) << j));
+        changed = LLVMBuildOr(t.builder,changed,LLVMBuildSelect(t.builder,tracked,mask,t.zero,""),"");
+    }
+    LLVMBuildStore(t.builder,changed,t.live_values);
+    return LLVMBuildPtrToInt(t.builder,t.live_values,t.word,"");
+}
+fn step(t: Transform*, i: void*): void* {
+    var op = LLVMGetInstructionOpcode(i);
+    var n = LLVMGetNumOperands(i);
+    var x = n > 0 ? LLVMGetOperand(i,0) : null;
+    var y = n > 1 ? LLVMGetOperand(i,1) : null;
+    if op == 1 {
+        if i == t.null_return {
+            var end: void*[6] = {t.zero,shadow(t,x),t.zero,word(t,x),t.function_name,t.zero};
+            invoke(t,t.indexed,&end[0],6);
+        }
+        LLVMBuildStore(t.builder,x == null ? t.zero : shadow(t,x),t.slots[0]);
+        // The activation closes after its result shadow is in slot zero.
+        invoke(t,t.leave,null,0);
+    } else if op == 3 {
+        branch_table(t,i,shadow(t,x));
+    } else if op == 2 {
+        if native_index_get(&t.searches,i) != null {
+            var result = native_index_get(&t.searches,x);
+            var args: void*[8] = {shadow(t,result),t.zero,word(t,result),word(t,x),t.zero,t.zero,t.function_name,t.zero};
+            var exit = invoke(t,t.search,&args[0],8);
+            assert(native_index_add(&t.search_outputs,result,exit));
+        }
+        var offset = native_index_get(&t.probes,i);
+        if offset != null {
+            // The address calculation already used the original offset.
+            // Only users after this branch see the selected exit offset.
+            var args: void*[4] = {shadow(t,x),shadow(t,offset),t.function_name,t.location};
+            var result = invoke(t,t.probe_exit,&args[0],4);
+            assert(native_index_add(&t.exits,offset,result));
+            return t.zero;
+        }
+        var compare = native_index_get(&t.prefixes,i);
+        if compare != null {
+            var args: void*[5] = {shadow(t,x),word(t,LLVMGetOperand(LLVMGetOperand(x,0),0)),
+                word(t,LLVMGetOperand(LLVMGetOperand(x,1),0)),t.function_name,t.location};
+            invoke(t,t.prefix,&args[0],5);
+        } else if n > 1 { restrict_value(t,x,op); }
+    } else if op == 7 { return t.zero; }
+    else if op == 27 {
+        restrict_value(t,x,29);
+        assert(width(i) != 0 && width(i) <= 64 && LLVMGetVolatile(i) == 0 && LLVMGetOrdering(i) == 0);
+        after(t,i);
+        if native_index_get(&t.arrays,x) != null {
+            var index = shadow(t,LLVMGetOperand(x,1));
+            if index != t.zero {
+                var read: void*[6] = {word(t,LLVMGetOperand(x,0)),index,word(t,x),word(t,i),t.function_name,number(t,t.ordinal | (2 << 61))};
+                return invoke(t,t.indexed,&read[0],6);
+            }
+        }
+        if indexed_access(x) == i {
+            var index = shadow(t,LLVMGetOperand(x,1));
+            var bound = native_index_get(&t.scans,i);
+            if native_index_get(&t.probes,i) != null {
+                var value = word(t,i);
+                invoke(t,t.probe_end,&value,1);
+            }
+            if bound != null {
+                var start = LLVMGetOperand(x,0);
+                var marker = native_index_get(&t.independent,i) != null ? number(t,1 << 62) : t.zero;
+                var args: void*[8] = {word(t,start),index,word(t,x),word(t,i),t.function_name,LLVMBuildOr(t.builder,t.location,marker,""),
+                    word(t,LLVMGetOperand(start,0)),word(t,bound)};
+                return invoke(t,t.scan_load,&args[0],8);
+            }
+            if index != t.zero {
+                var location = native_index_get(&t.null_reads,i) == null ? t.location : number(t,t.ordinal | (1 << 61));
+                foreach (var &plan in &t.continuations) {
+                    if plan.load != i { continue; }
+                    var args: void*[8] = {word(t,LLVMGetOperand(x,0)),index,word(t,x),word(t,i),t.function_name,location,
+                        LLVMBuildPtrToInt(t.builder,plan.code,t.word,""),live_ins(t,plan)};
+                    return invoke(t,t.resume,&args[0],8);
+                }
+                var read: void*[6] = {word(t,LLVMGetOperand(x,0)),index,word(t,x),word(t,i),t.function_name,location};
+                return invoke(t,t.indexed,&read[0],6);
+            }
+        }
+        var args: void*[5] = {word(t,x),number(t,(width(i)+7)/8),word(t,i),t.function_name,t.location};
+        return invoke(t,t.load,&args[0],5);
+    } else if op == 28 {
+        restrict_value(t,y,29);
+        assert(width(x) != 0 && width(x) <= 64 && LLVMGetVolatile(i) == 0 && LLVMGetOrdering(i) == 0);
+        if indexed_access(y) == i {
+            var index = shadow(t,LLVMGetOperand(y,1));
+            if index != t.zero {
+                var args: void*[7] = {word(t,LLVMGetOperand(y,0)),index,word(t,y),shadow(t,x),t.function_name,t.location,word(t,x)};
+                invoke(t,t.writer,&args[0],7);
+                return t.zero;
+            }
+        }
+        if t.store_word != null && width(x) == 64 {
+            var args: void*[3] = {word(t,y),shadow(t,x),word(t,x)};
+            invoke(t,t.store_word,&args[0],3);
+            return t.zero;
+        }
+        var args: void*[3] = {word(t,y),number(t,(width(x)+7)/8),shadow(t,x)};
+        invoke(t,t.store,&args[0],3);
+    } else if op == 26 {
+        restrict_value(t,x,26);
+        after(t,i);
+        var size = LLVMABISizeOfType(LLVMGetModuleDataLayout(t.module),LLVMGetAllocatedType(i));
+        var args: void*[4] = {word(t,i),t.zero,LLVMBuildMul(t.builder,number(t,convert(usize,size)),word(t,x),""),number(t,1)};
+        invoke(t,t.move,&args[0],4);
+    } else if op == 29 {
+        if indexed_access(i) != null || native_index_get(&t.arrays,i) != null { restrict_value(t,x,29); }
+        else { for (var p: u32 = 0; p < convert(u32,n); p++) { restrict_value(t,LLVMGetOperand(i,p),29); } }
+    } else if op == 45 { return call_site(t,i); }
+    else if op == 46 {
+        // Only literal integers are safe to retain on the untaken arm.
+        var other = LLVMGetOperand(i,2);
+        if width(i) <= 64 && LLVMIsAConstantInt(y) != null && LLVMIsAConstantInt(other) != null {
+            var key = shadow(t,x);
+            if key == t.zero { return t.zero; }
+            var args: void*[5] = {key,word(t,y),word(t,other),t.function_name,t.location};
+            return invoke(t,t.select_int,&args[0],5);
+        }
+        // Pass only shadow identities for computed arms. Do not force an
+        // unselected LLVM value (it may be poison or undefined).
+        if LLVMGetTypeKind(LLVMTypeOf(i)) == 8 && width(i) <= 64 {
+            var key = shadow(t,x);
+            var left = shadow(t,y);
+            var right = shadow(t,other);
+            var chosen = LLVMBuildSelect(t.builder,x,left,right,"");
+            if key == t.zero { return chosen; }
+            var flags = convert(usize,LLVMIsAConstantInt(y) != null) | (convert(usize,LLVMIsAConstantInt(other) != null) << 1);
+            var args: void*[8] = {key,left,right,chosen,number(t,flags),
+                (flags & 1) != 0 ? word(t,y) : ((flags & 2) != 0 ? word(t,other) : t.zero),t.function_name,t.location};
+            return invoke(t,t.select_live,&args[0],8);
+        }
+        restrict_value(t,x,46);
+        return LLVMBuildSelect(t.builder,x,shadow(t,y),shadow(t,LLVMGetOperand(i,2)),"");
+    } else if op == 68 { return shadow(t,x); }
+    else if op == 53 { restrict_value(t,x,53); }
+    else if op >= 8 && op <= 25 || op == 42 {
+        after(t,i);
+        if op == 17 {
+            var load = native_index_get(&t.probes,i);
+            if load != null {
+                assert(native_index_add(&t.probes,load,i));
+                var key = binary(t,i,x,y,17);
+                var args: void*[5] = {key,shadow(t,y),word(t,y),t.function_name,t.location};
+                return invoke(t,t.probe,&args[0],5);
+            }
+        }
+        return binary(t,i,x,y,op == 42 ? 64+convert(usize,LLVMGetICmpPredicate(i)) : convert(usize,op));
+    } else if op >= 30 && op <= 41 {
+        after(t,i);
+        return binary(t,i,x,null,convert(usize,op));
+    } else { printf("Unsupported opcode %zu at %zu\n",op,t.ordinal); assert(false); }
+    return t.zero;
+}
+
+fn instrument(t: Transform*, f: void*): void {
+    clean_attributes(f,false);
+    t.phis.length = 0;
+    t.instructions.length = 0;
+    for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+        for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+            assert(vector_push(&t.instructions,i));
+        }
+    }
+    mark_null_returns(t);
+    if t.resume != null {
+        build_branch_plans(t.module,t.word,f,&t.instructions,&t.null_reads,&t.continuations);
+        t.plans += t.continuations.length;
+    }
+    foreach (var i in &t.instructions) { if instruction(i,29) { mark_array(t,i); } }
+    foreach (var i in &t.instructions) { if instruction(i,42) { equal_prefix(t,i); } if instruction(i,44) { scan_header(t,i); probe_header(t,i); search_header(t,i); } }
+    var entry = LLVMGetFirstInstruction(LLVMGetEntryBasicBlock(f));
+    LLVMPositionBuilderBefore(t.builder,entry);
+    var length: usize = 0;
+    var name = LLVMGetValueName2(f,&length);
+    t.function_name = LLVMBuildPtrToInt(t.builder,LLVMBuildGlobalStringPtr(t.builder,name,""),t.word,"");
+    assert(LLVMCountParams(f) < 17);
+    for (var j: u32 = 0; j < LLVMCountParams(f); j++) {
+        remember(t,LLVMGetParam(f,j),LLVMBuildLoad2(t.builder,t.word,t.slots[j+1],""));
+    }
+    // Every instrumented activation announces itself so the recorder can
+    // attribute rows and untainted memory traffic to dynamic calls.
+    var opened: void*[1] = {t.function_name};
+    invoke(t,t.enter,&opened[0],1);
+    foreach (var i in &t.instructions) {
+        if LLVMGetInstructionOpcode(i) == 44 {
+            LLVMPositionBuilderBefore(t.builder,i);
+            remember(t,i,LLVMBuildPhi(t.builder,t.word,""));
+            assert(vector_push(&t.phis,i));
+        }
+    }
+    // Process dominating definitions before their uses, regardless of block order.
+    var visited: NativeValueIndex = default;
+    defer native_index_dispose(&visited);
+    var queue: vector(void*) = default;
+    defer vector_dispose(&queue);
+    assert(vector_push(&queue,LLVMGetEntryBasicBlock(f)));
+    for (var k: usize = 0; k < queue.length; k++) {
+        var block = queue.data[k];
+        if native_index_get(&visited,block) != null { continue; }
+        assert(native_index_add(&visited,block,block));
+        var term = LLVMGetBasicBlockTerminator(block);
+        for (var j: u32 = 0; j < LLVMGetNumSuccessors(term); j++) { assert(vector_push(&queue,LLVMGetSuccessor(term,j))); }
+        var i = LLVMGetFirstInstruction(block);
+        while i != null && LLVMGetInstructionOpcode(i) == 44 { i = LLVMGetNextInstruction(i); }
+        if block == LLVMGetEntryBasicBlock(f) { i = entry; }
+        while i != null {
+            var next = LLVMGetNextInstruction(i);
+            LLVMPositionBuilderBefore(t.builder,i);
+            t.ordinal++;
+            t.location = number(t,t.ordinal);
+            remember(t,i,step(t,i));
+            i = next;
+        }
+    }
+    foreach (var phi in &t.phis) {
+        var key = shadow(t,phi);
+        for (var j: u32 = 0; j < LLVMCountIncoming(phi); j++) {
+            var b = LLVMGetIncomingBlock(phi,j);
+            var id = shadow(t,LLVMGetIncomingValue(phi,j));
+            var exit = native_index_get(&t.search_outputs,LLVMGetIncomingValue(phi,j));
+            if exit != null && LLVMGetInstructionParent(phi) != b { id = exit; }
+            LLVMAddIncoming(key,&id,&b,1);
+        }
+    }
+    native_index_dispose(&t.owners);
+    native_index_dispose(&t.arrays);
+    native_index_dispose(&t.searches);
+    native_index_dispose(&t.search_outputs);
+    native_index_dispose(&t.scans);
+    native_index_dispose(&t.null_reads);
+    foreach (var &plan in &t.continuations) { vector_dispose(&plan.live); }
+    t.continuations.length = 0;
+    t.null_return = null;
+    native_index_dispose(&t.independent);
+    native_index_dispose(&t.prefixes);
+    native_index_dispose(&t.probes);
+    native_index_dispose(&t.exits);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("transform input.bc output.bc"); return 2; }
+    var buffer: void* = null;
+    var error: u8* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(argv[1], &buffer, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return 1;
+    }
+    defer LLVMDisposeMemoryBuffer(buffer);
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var m: void* = null;
+    if LLVMParseBitcodeInContext2(context, buffer, &m) != 0 { puts("Invalid LLVM bitcode"); return 1; }
+    defer LLVMDisposeModule(m);
+    var t: Transform = {module:m, builder:LLVMCreateBuilderInContext(context),word:LLVMIntTypeInContext(context,64),..default};
+    defer LLVMDisposeBuilder(t.builder);
+    defer vector_dispose(&t.instructions);
+    defer vector_dispose(&t.phis);
+    defer vector_dispose(&t.continuations);
+    t.zero = number(&t,0);
+    for (var j: usize = 0; j < 17; j++) {
+        t.slots[j] = LLVMAddGlobal(m,t.word,"temporal.argument");
+        LLVMSetInitializer(t.slots[j],t.zero);
+        LLVMSetLinkage(t.slots[j],8);
+    }
+    t.load = hook(&t,"slice_load",5);
+    t.indexed = hook(&t,"slice_indexed",6);
+    if getenv("SLICE_BRANCHES") != null {
+        t.resume = hook(&t,"slice_resume",8);
+        t.store_word = hook(&t,"slice_store_word",3);
+        var live = LLVMArrayType2(t.word,17);
+        t.live_values = LLVMAddGlobal(m,live,"temporal.live");
+        LLVMSetInitializer(t.live_values,LLVMConstNull(live));
+        LLVMSetLinkage(t.live_values,8);
+    }
+    t.scan_load = hook(&t,"slice_scan_load",8);
+    t.writer = hook(&t,"slice_writer",7);
+    t.zeroed = hook(&t,"slice_zeroed",3);
+    t.store = hook(&t,"slice_store",3);
+    t.move = hook(&t,"slice_move",4);
+    t.resize = hook(&t,"slice_resize",3);
+    t.scalar = hook(&t,"slice_scalar",8);
+    t.select_int = hook(&t,"slice_select_int",5);
+    t.select_live = hook(&t,"slice_select_live",8);
+    t.search = hook(&t,"slice_search",8);
+    t.prefix = hook(&t,"slice_prefix",5);
+    t.probe = hook(&t,"slice_probe",5);
+    t.probe_end = hook(&t,"slice_probe_end",1);
+    t.probe_exit = hook(&t,"slice_probe_exit",4);
+    t.guard = hook(&t,"slice_guard",4);
+    t.branch = hook(&t,"slice_switch",4);
+    t.scan = hook(&t,"slice_scan",6);
+    t.input = hook(&t,"slice_input",3);
+    t.output = hook(&t,"slice_output",3);
+    t.enter = hook(&t,"slice_enter",1);
+    t.leave = hook(&t,"slice_leave",0);
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMIsDeclaration(f) == 0 { instrument(&t,f); }
+    }
+    if LLVMVerifyModule(m,2,&error) != 0 { puts(error); LLVMDisposeMessage(error); return 1; }
+    printf("instructions=%zu word=%zu\n",t.ordinal,sizeof(usize));
+    if t.plans != 0 { printf("branch_plans=%zu live_in_limit=%zu\n",t.plans,16); }
+    return LLVMWriteBitcodeToFile(m,argv[2]);
+}

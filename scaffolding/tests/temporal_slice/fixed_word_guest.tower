@@ -1,0 +1,50 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import branch_lookup;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+// Keep the index as an argument to the instrumented store. Although
+// unknown to the compiled callee, it is invariant on every replay.
+fn set_owner(words: usize*, index: usize, value: usize): void { words[index] = value; }
+fn skip_owner(words: usize*, index: usize, value: usize): void {}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || (input.length != 5 && input.length != 6) { return 1; }
+    var items = alloc(Item,8);
+    if items == null { return 1; }
+    defer free(items);
+    fill(items,0,8*sizeof(Item));
+    var assign: function(void,usize*,usize,usize) = input.data[4] == 0 ? set_owner : skip_owner;
+    assign(bits(usize*,items),1,3);
+    assign(bits(usize*,items),3,5);
+    // Growing an unrelated buffer retires the short-lived observations.
+    // The occupied words remain in the original, live allocation.
+    var table = alloc(Item*,8192);
+    if table == null { return 1; }
+    defer free(table);
+    fill(table,0,16*sizeof(Item*));
+    items[0].label = input.data+2;
+    items[1].label = input.data+3;
+    table[convert(usize,input.data[0] & 15)] = &items[0];
+    table[convert(usize,input.data[1] & 15)] = &items[1];
+    var result = convert(usize,input.data[2]) | (convert(usize,input.data[3]) << 8) | (convert(usize,input.data[4]) << 16);
+    // Only terminated labels enable a string lookup. Keep the observed
+    // indirect call boundary in the optimized guest.
+    var lookup: function(Item*,Item**,usize,usize,usize,u8*) = input.data[4] == 0 ? find_label : disabled;
+    var start: usize = 5;
+    if input.length == 6 {
+        start = convert(usize,input.data[5] & 15);
+        // An independent reader pins this cell. Moving the lookup to it
+        // does not permit the store to move away from the other reader.
+        if table[11] == null { result |= 1 << 32; }
+    }
+    var found = lookup(table,16,start,5,input.data+2);
+    if found != null { result |= found.owner << 24; }
+    return driver_write_file(argv[7],bits(u8*,&result),sizeof(usize)) ? 0 : 1;
+}

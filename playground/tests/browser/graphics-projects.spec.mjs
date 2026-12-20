@@ -966,14 +966,12 @@ async function boundResults(page, info, label, output, colors) {
 
 test('Guarded word transform executes its checked import and reopens its saved packet', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(120000);
-  await observeFrameWorker(page);
-  await page.goto('/playground/');
+  await openManualFrameEditor(page, 'gpu_compute');
   await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
+  await expect(page.locator('#auto-execute')).not.toBeChecked();
   await page.locator('#build-targets summary').click();
   await page.locator('#record-script').uncheck();
   await page.locator('#build-targets summary').click();
-  await page.locator('#project-kind').selectOption('example:gpu_compute');
   await page.locator('#file-tree button[data-path="transforms.tower"]').click();
   const project = await savedProject(page);
   const {files, shaderPackage} = project;

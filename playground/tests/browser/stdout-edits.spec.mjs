@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
-import {expectGraphWork} from './project-helpers.mjs';
+import {expectGraphWork, openManualEditor} from './project-helpers.mjs';
 
 // Delay one real terminal event on its way from Graph to the page. Release it
 // through the same worker's event listeners after the request has retired.
@@ -207,9 +207,7 @@ for (const profile of ['bundled','standard']) {
 test('Graph shows disjoint removals at their previous display coordinates', {tag:'@desktop-only'}, async ({page}, info) => {
   test.setTimeout(90000);
   await page.addInitScript(observeGraph);
-  await page.goto('/playground/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
+  await openManualEditor(page);
   page.once('dialog', dialog => dialog.accept('Removed writes'));
   await page.locator('#new-project').click();
   await expect(page.locator('#filename')).toHaveText('main.tower');

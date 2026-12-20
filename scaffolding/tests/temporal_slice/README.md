@@ -1,0 +1,1529 @@
+# Temporal compiler recording experiment
+
+This Linux x64 test links the ordinary compiler driver, parser, semantic workers, Foundation formatter, C emitter and Tower native backend into one LLVM guest. By default the guest runs once with one worker and returns. The test then submits equal-length changes to the entry source. Its only compiler interfaces at replay time are the source and result byte buffers. No compiler stage, spelling lookup or program-specific patcher runs in the repair loop.
+
+## Run locally
+
+Use a Release native build with `towerc`, the sibling objects and its `share` directory. Each output directory must be new. LLVM 19 tools, clang, lld and GNU time are required.
+
+```bash
+t=scaffolding/tests/temporal_slice
+n=$PWD/build/native
+p=$PWD/build/slice-test
+bash "$t/build.sh" "$p" "$n"
+bash "$t/words.sh" "$p" "$n" "$p/words"
+bash "$t/aggregates.sh" "$p" "$n" "$p/aggregates"
+bash "$t/arrays.sh" "$p" "$n" "$p/arrays"
+bash "$t/arrays.sh" "$p" "$n" "$p/wide-arrays" wide
+bash "$t/searches.sh" "$p" "$n" "$p/searches"
+bash "$t/window.sh" "$p" "$n" "$p/window"
+bash "$t/schedules.sh" "$p" "$n" "$p/schedules"
+bash "$t/probes.sh" "$p" "$n" "$p/probes"
+bash "$t/run.sh" "$p" "$n/towerc" "$p/comments" text-small text-large
+bash "$t/sweep.sh" "$p" "$n/towerc" "$p/numeric" small 64000
+bash "$t/sweep.sh" "$p" "$n/towerc" "$p/functions" distinct 100000
+bash "$t/operands.sh" "$p" "$n/towerc" "$p/operands"
+```
+
+`run.sh` generates 321 files per workload, obtains fresh compiler outputs for all of them, then checks edits, repeats, cancellations and undo. It exits nonzero on **any** refusal. Use `number-small` or `number-large` to reproduce known refusals. `SINGLE_STEP=1` disables direct traversal between ready operations. `TRACE_SLICE=1` prints the operation sequence.
+
+`sweep.sh` measures coverage. It reports accepted, cancelled and refused proposals separately. Every successful candidate is saved with its source, then compared with the result of a fresh uninstrumented process. Any wrong answer, failed oracle or absence of successful publications fails the sweep. A successful sweep can have many refusals. The `large` workload reuses one numeric spelling throughout and currently fails this check. The `distinct` workload has the same 24 functions with different literals. The deterministic generator draws eight digits from 2 through 9 to exercise edits away from the leading-zero lexer transition. It never consults replay results.
+
+Set `SLICE_REFUSALS=1` to trace the first failed check for each refused sweep proposal. Reason 0 indicates a local guard. Reasons 1, 2 and 3 indicate a collision, lost writer or changed ordering with the listed peer. For indexed empty-slot checks, the next line gives the recorded and proposed byte offsets, scan, fill region and writer stamp. A zero stamp identifies a read.
+
+To inspect a single edit, use a recorded base and a proposed source and fresh output from the numeric sweep. The HTML links each changed operand to its producer. A failed guard gets its own row.
+
+The last column shows changed operands with their previous and proposed values after byte projection. A rejected edit labels tentative writes as discarded. For an indexed guard the report lists up to sixteen offsets allowed by the local proof before checking other accesses. When two candidate accesses conflict, follow both record links to compare the writer and reader, including a retained peer. Loop bounds and offsets count bytes from the recorded base.
+
+```bash
+d=$p/numeric
+SLICE_INSPECT="$p/replay.html" "$p/session" "$d/src/0000.tower" "$p/replay.foundation" \
+    "$d/out/0000078.tower" "$d/out/0000078.cold"
+```
+
+### Inspecting individual calls
+
+Set `SLICE_ACTIVATIONS=1` alongside `SLICE_INSPECT` in the example above.
+Open **Dynamic calls** to see distinct invocations, including recursive calls
+at the same instruction. Follow a caller number up the stack or a nonzero
+dispatch count to the first operation. The link on each operation leads back
+to its call. A failed guard links directly to the check that prevented reuse.
+
+The recorder keeps calls that created located rows and their ancestors.
+Inputs, constants and output bytes have no call number. Dispatch and
+convergence counts belong to the individual call. Store and allocation
+counts include its children up to publication, including bulk writes.
+On a refused proposal zero dispatches can mean the queue stopped early.
+Use `SLICE_REFUSALS=1` with `SLICE_ACTIVATIONS=1` for equivalent caller
+information in a sweep. `SLICE_STATS=1` separately samples store locations
+using Linux process mappings and counts at most 4,096 words per bulk write.
+These optional measurements add recording costs. Neither authorizes reuse.
+
+### Inspecting call storage and blocked moves
+
+Closing the recording stores the function name pointer, parent call
+number and counter offset in a fixed header per call. Thirteen unsigned
+counters follow in a shared byte array. The low seven bits of each byte
+hold data and the high bit indicates that another byte follows. The
+inspector decodes one requested call without scanning earlier calls.
+Instruction intervals still use the original call numbers. If the buffer
+would exceed the 32-bit offset range, cost more than the full records,
+or fail to allocate, the session keeps the original records and charges
+their full capacity. The recording stack is released before repair.
+
+Set `SLICE_ACTIVATIONS=1 SLICE_AUDIT=1` for the import example below.
+Before freeing the recording, the audit compares every header and
+counter to its original value in that same session. The reported
+`frozen_call_bytes` includes the instruction intervals. The peak during
+compression includes both layouts until the comparison finishes.
+
+Run `SLICE_PINNED_REPORT="$p/pinned.html" "$p/session" --check-memory`
+to see why a partial read at site 4 prevents the preceding eight-byte
+store from moving from offset 24 to 40. The inspector identifies the
+original zero fill, recorded and proposed offsets, and a known reader
+site when available. If an earlier indexed store in this fill wrote to
+the proposed slot, follow the link to that record. The report also
+shows whether a later fixed reader pins that earlier store. Missing
+evidence alone cannot establish that the slot holds a nonzero value.
+
+## Ownership and measurements
+
+The transform owns the LLVM context and borrows instructions from the linked module. It emits producer IDs in parallel SSA. Each executed call copies argument IDs into the next activation. Phi nodes forward the ID on the incoming edge. A byte starts as a source observation. Guest stores and bulk transfers carry its producer and lane through temporary shadow pages. A load gathers those producers, and arithmetic, checks and output writes acquire ordinary Temporal rows and use edges. Example 78 changes the first digit at byte 98. Its paths include the lexer, semantic numeric conversion and the formatter. By the time of replay all guest stack activations, shadow pages and the allocation map have been released. Names and switch tables borrow the linked module.
+
+The session freezes the remaining scalar rows and forward uses into exact-sized arrays. On Linux x64 each row uses 24 bytes. Below 512 rows and 1,024 uses, a four-byte dependency packs a nine-bit producer, four lane bits, a nine-bit consumer and a ten-bit next link. Below 65,536 rows and 1,048,576 uses, the next layout packs the operand, consumer and next link in 20, 16 and 20 bits. Below 131,072 rows and 262,144 uses, the same seven bytes hold 21, 17 and 18 bits. Both layouts store each dependency contiguously. The little-endian x64 reader masks off the extra byte it fetches from the following record. The last dependency has an initialized padding byte in the spare record. Link rewrites store exactly seven bytes. A remaining trace with fewer than 1,048,576 rows and fewer than 1,048,576 uses stores each dependency in eight bytes. The producer, consumer and next use each occupy 20 bits, with four bits for the projected byte lane. Up to 4,194,303 rows and 16,777,215 uses, larger traces use nine bytes per dependency. An aligned word holds the 26-bit operand, 22-bit consumer and low 16 bits of the next link. The upper eight bits of each link follow the word array in the same allocation. Larger traces keep the 12-byte representation. All five layouts allow fanout planning to reverse the use list. The 32-bit metadata field holds the byte offset for an input or output. Other operations use it to index a shared 24-byte site containing the function name pointer, guard payload, instruction number and operation detail. All four must agree before sharing. A byte packs operand count and scheduling flags. The 16-bit generated helper index reserves zero for scalar execution and 65535 for a group member. If all other indices are used, planning stops and remaining rows retain ordinary scheduling. The accounting includes allocated capacity for this table. The comparison uses `opcode_index_bytes` after recording scratch is trimmed, includes spare capacity, the session, output and any optional read proofs on both sides, and excludes the module, transient candidates and allocator headers. Peak RSS also includes recording and both representations while freezing. A fixed graph can omit reverse unlink fields and mutable control metadata. The result does not measure mutable history in other backends.
+
+The coordinator uses Temporal’s sparse candidate queue with the frozen occurrence ID as priority. Single-input consumers and planned groups have one possible wakeup, so they enter the heap directly. Joins still use the edit table to suppress duplicate wakeups. It follows single-use edges immediately when all other operands are constant. A changed lane wakes only its readers, and equal results stop propagation. Candidates publish only after the queue drains. Refusal and cancellation leave the accepted bytes and row values untouched. The timer includes the equal-length byte scan, candidate output copy, dispatches and publication. It excludes trace construction, file I/O, HTML rendering, fresh processes and candidate disposal. Queue pops and executed operations are reported separately.
+
+## Boundaries
+
+By default the entry file supplies the editable bytes. The multi-file mode
+also tracks named imports, as in the alias example below. Options,
+environment, target and resources stay fixed. The experiment checks
+Foundation, direct C emission or verified object reuse. It does not replay
+foreign LLVM object generation, linking, file metadata, diagnostic side
+effects or arbitrary host callbacks. A worker launch is forbidden. A single
+frozen history refuses length changes, unsupported scalar operations,
+changed branch destinations, changes of selected arm without retained
+producers and most address changes. This experimental link assumes the
+recorded host interfaces and has no general proof of completeness for
+indirect calls or external memory effects. Always verify against fresh
+execution.
+
+## Reading a tracked array
+
+With `SLICE_ARRAY_READS=1`, a 32-bit integer load may select a different
+element from a tracked allocation of two through 62 words. The index
+and all candidate producers fit in 63 operands. Two bits of the flags
+byte identify chains and groups. The other six encode counts through
+62 directly. The value 63 indicates that the next row's starting edge
+minus this row's starting edge gives the count. The row remains 24 bytes
+on Linux x64.
+Every use of the address must be a 32-bit load. Each load records the
+producers reaching it at that instant, including after an overwrite.
+Each word needs all four consecutive low lanes of a single producer.
+A missing or mixed writer keeps the original address guard. Replay uses
+the recorded values and rejects misaligned or out-of-range byte offsets.
+
+Only the selected producer and the index wake the load. A change to an
+equal-valued element changes the subscription on publication. The inspector
+links each executed read to the selected producer. Run `arrays.sh` for
+a dependent pair of reads and a later overwrite, and `--check-memory`
+for a page crossing, partial writes, free, cancellation and invalid offsets.
+
+## Searching copied tables
+
+Set `SLICE_SEARCH=1` for serial guests with fully defined copied word
+tables. The transform recognizes the unsigned upper-bound loop by its
+LLVM operations, backedge and escaping result. One row depends on the
+key. Replay runs the original interval arithmetic over an owned copy,
+so it may take a different number of iterations. A later indexed read
+can use the same snapshot. An out-of-range or unaligned offset refuses
+the proposal.
+
+At recording time a contiguous bulk write starts or extends a prefix
+of a tracked allocation. A resize preserves at most the surviving prefix.
+Every candidate snapshot must be within that prefix, at most 4096 words
+and free of input-dependent byte bindings. The recorder observes the
+whole range for conflicts with earlier movable stores. It shares equal
+snapshots by contents and charges them to retained bytes. Bulk copying
+alone cannot prove that the source had no uninitialized padding. Use this
+option only for guests meeting that precondition.
+
+Run `bash scaffolding/tests/temporal_slice/searches.sh PRIVATE NATIVE NEW`
+with the private build, native build and a new result directory. The test
+covers two dependent searches, duplicate values, a dependent array read,
+a disabled control, cancellation and undo. Open `NEW/search.html` to
+inspect which operations replayed.
+
+## Switching between two recorded stores
+
+`words.sh` uses the compiler recording transform on a second Tower guest. The guest allocates an array, stores two 64-bit words, reads through a third index and writes a four-field struct. The second field uses a conditional mask. The transform retains both literal integer arms of an LLVM select and subscribes the result to its condition. Open `words/select.html` for the arm change. The guest gets five binary bytes from a file. A native copy supplies independent results for all 2,048 inputs. The driver also checks undo, cancellation and repeat. Open `words/switch.html` to see a writer change that leaves all 32 output bytes intact. The negative control must refuse this edit when writer selection is disabled.
+
+Enable `SLICE_INDEXED=1 SLICE_REBIND=1 SLICE_LIVE_ARMS=1` for this experiment. An eligible read retains two full-width writers from one zero fill, their current address producers, and its own address producer. The address check must find exactly one writer. A partial overwrite, reset or different base disqualifies a writer at record time. The frozen graph has both value edges. Only its active edge schedules the read. A new selection always schedules it too. Updating the selector is part of publishing the candidate even if the word is unchanged. The `--check-memory` test checks that the displaced writer stops waking the read. The option is off by default. It adds work and did not increase the verified compiler sweep count.
+
+The session frees its mutable recorder after freezing. A temporary empty order map supplies the identity order to the common priority queue during a proposal. Retained bytes include the recorder before freezing and the generated helper directory afterward. Recording scratch, per-proposal scratch and generated machine code are measured separately from retained history.
+
+## Indexed memory and loop visits
+
+### A store moves away from an indexed read
+
+An indexed read that observed zero can move to a store's old slot when
+that store has moved away. The recorder requires the same fill and the
+same whole-word writer up to the read. A single intervening byte write
+breaks the proof. The recorder adds the slot to the read's existing
+permission bitmap. A fixed read can pin a store before or after this
+point. Once all observations are known, the recorder removes borrowed
+slots whose writers cannot move. Store destinations keep their original restrictions.
+After propagation the session checks the final addresses of every
+earlier writer against that read, including changes to the writer alone.
+The inspector links the vacated word to the recorded store.
+
+Run `"$p/session" --check-memory` to check simultaneous moves, an
+unchanged reader, partial and complete overwrites, a second zero fill,
+fixed readers on either side of the indexed read and allocation reuse.
+For an independent native comparison
+use the ordinary heap-backed word guest with a fresh output directory.
+
+```bash
+guest=word_guest corpus=vacancies bash -c '
+    source "$0"
+    export SLICE_LIVE_ARMS=1
+    SLICE_INSPECT="$d/vacated.html" ./session 0000.bin initial.out 0001.bin 0001.cold > inspect.log
+    cmp initial.out 0000.cold
+    grep -qF "vacated this slot" vacated.html
+    BATCH_SLICE=1 ./session 0000.bin initial.out "${args[@]}" > replay.log
+    cmp initial.out 0000.cold
+    grep -Fx "proposals=2715 accepted=2528 cancelled=187 refused=0 noops=188 changed=2527" replay.log
+' "$t/record_guest.sh" "$p" "$n" "$p/vacancies-run"
+```
+
+### Indexed accesses and scans
+
+`SLICE_INDEXED=1` allows an aligned 64-bit access through a single-use pointer to move within one observed zero fill. Each fill has a fresh identity. During recording, a sparse page directory tracks reaching stores and later reads. Partial overwrites invalidate a whole slot. The recorder intersects the allowed destinations with those still untouched at each dependent load. Before publishing, the session checks both changed and unchanged addresses against the final candidate. A read must follow its original writer or continue to see a zero slot. A proved zero read can vacate its slot for an earlier moving store when the final addresses differ. A collision, another fixed reader, or a change to the writer seen by a read can block the move. Equal data alone never authorize a change of producer.
+
+With `SLICE_SCANS=1` as well, the transform recognizes a counted 64-bit array scan whose zero edge goes straight to the latch. The index has no uses outside the address and loop recurrence. The loaded value can escape the header only through the nonzero edge. The recorder tracks consecutive visits, owner and bound addresses and reads of the array. A store may move a nonempty visit into a neighboring empty slot only if the loop reaches the next header, the original order of nonempty visits is preserved and the other access checks succeed. The body then sees the same value via the same producer. This is a restricted form of loop repair. It does not handle a new live element, reordering of live elements or a change in the number of probes.
+
+With `SLICE_COMMUTE=1` a counted scan may also exchange nonempty visits.
+The transform first checks the nonempty path for calls, allocations and
+unsupported stores. Recording requires exactly one empty probe and one
+nonzero constant store at the same offset in a separate destination array.
+The recorder checks up to 64 other reads per visit for overlap. Across
+the group it keeps the earliest read in the destination array and the
+end of the writable prefix, including each original store and all slots
+its mask permits. A later store reaching an earlier read, or a later
+read reaching an earlier store, ends the group. A read starting exactly
+at the end of the prefix is disjoint. A second empty probe or an
+unconfirmed return also ends the group.
+Only the relative order inside such a group can change. The usual
+zero-fill, collision, reader and writer checks still apply to both arrays.
+The private harness enables this option explicitly in the call regression.
+
+With `SLICE_PROBE_GROUPS=1` and `SLICE_COMMUTE=1`, a visit can first
+probe occupied words of the same array. The recorder remembers which
+slots the visit read and where earlier visits wrote. When both source
+positions have proofs from one zero fill, both can move. The final
+address check preserves the relative order of all such dependent visits
+in the group. Unrelated visits may cross them. A missing source proof
+or a different fill keeps the affected positions pinned. This
+extension is disabled when rebinding is enabled. The slot map and read
+set are recording scratch. The frozen history uses the existing offset
+permissions and an order flag. Run `--check-memory` for allowed crossings, reversed
+dependencies, destination collisions and cancelled proposals. Set
+`SLICE_ORDERED_REPORT` and `SLICE_REVERSED_REPORT` to separate HTML file
+paths to inspect the accepted move and the reversed pair. Run
+`compiler-unit.sh` for native compiler relinking and execution.
+
+These features default to off. The transform uses the guest instructions and recorded memory effects. It has no rules keyed to compiler function names, source spellings, hashes or particular slot numbers. `SLICE_READERS=1` prints blocked stores and recorded visit intervals. The guest's memory is no longer present during repair.
+
+With `SLICE_NULL_EXITS=1` and indexed memory enabled, the transform
+recognizes an indexed load followed by a null test whose empty edge
+returns a constant null through a phi. The empty test may also select
+zero and pass it through an integer phi before the exit test. The
+transform checks that the load and comparison have no other users,
+that the select feeds only that phi and that control reaches the phi
+directly. The function must have a single pointer return, no stores
+or allocations and no calls on returning paths. When a fixed probe
+reads a nonzero constant from a movable writer, the recorder defers
+up to eight distinct observations per call. Repeated reads share an
+entry. Additional reads use ordinary tracking. The recorder checks the result on
+return. If the result is an invariant null, vacating
+the slot can end the search early. Earlier writers lose permission
+to take the slot. Another reader, a non-null return, a dynamic result
+or an unfinished call still pins the writer. This option is experimental.
+
+To sweep a decimal field in a private copy of an existing source, use
+the following command from the repository root. Set the paths from
+the build instructions above.
+
+```bash
+SLICE_PAGE_FILTER=1 SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_COMMUTE=1 \
+SLICE_PROBES=1 SLICE_RESTART=1 SLICE_SKIP_PREFIX=1 SLICE_EARLY_EXIT=1 \
+SLICE_PREFIXES=1 SLICE_GROUPS=1 SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 \
+SLICE_NULL_EXITS=1 bash "$t/sweep.sh" "$p" "$n/towerc" "$p/bounds" \
+    decimal 600 scaffolding/compiler/utf8.tower 55296 55400
+```
+
+This test replaces every matching run of decimal digits in the original
+bytes, including matches in comments or strings. The replacements have
+the same width, start at 55400 and advance by one per proposal. The
+session always uses the original offsets, even after cancellation. The
+source must be self-contained and remain valid under the substitutions.
+The original value counts as a proposal if it falls inside the range.
+The independent compiler checks both published and cancelled repairs.
+
+`operands.sh` generates 321 source files in each of six shapes using Foundation syntax. It runs the ordinary compiler for every source and compares the experimental output on every supported edit, including cancelled candidates. The script checks the memory callbacks on 8,192 binary proposals, then requires one specific change in a function with a caller to reuse a visit. It also measures all six shapes starting at revision zero, then runs all 321 inputs from each of eight further starting points for four shapes. The full matrix includes refusals. Only its measurement calls set `SLICE_COVERAGE=1`, which assigns a separate exit code 3 to a completed comparison with refusals and at least one verified changed result. Missing inputs, wrong answers, failed guards in the mandatory regression, and zero changed results in a partial comparison remain failures.
+
+For a single required edit after the matrix, open the generated HTML and
+find “Reused loop visit” to inspect the changed slot and its operands.
+The scan number identifies one traversal within this recording. Its
+half-open byte range is relative to the original table base. A destination
+inside the range must still pass the read, writer and ordering checks.
+A second traversal of the same address keeps the first visit's stamp.
+With `SLICE_READERS=1`, match the report to the `visit=` row and the
+`n=` scan number in the recording log.
+
+```bash
+d=$p/operands/call
+SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_REQUIRE_VISIT=1 SLICE_INSPECT="$p/visit.html" \
+    "$p/session" "$d/0001.tower" "$p/visit.foundation" "$d/0002.tower" "$d/0002.cold"
+```
+
+## Generated blocks
+
+At freeze time the session collects eligible single-use chains with a ready first instruction and constant side operands on later instructions. It compiles each distinct sequence of typed operations once with LLVM MCJIT. The caller passes current inputs, side operands, old values and private result slots. Each instruction tests its result against the last accepted value before entering its successor. The return count tells the coordinator which values to publish into the candidate overlay. One chain can contain up to sixteen instructions. The check-memory fixture records and replays a twelve-operation value-preserving chain, while the ordinary compiler samples also exercise shorter chains.
+
+An integer select can follow its predicate in the same helper when both arms are immutable. Both words come from the occurrence at invocation. Memory choices retain their distinct writer checks. Logical shifts require a constant count less than the operand width. Unsigned division and remainder require a nonzero constant divisor representable at that width. All other cases retain checked scalar evaluation. The memory harness checks planner exclusions and a comparison, select, two shifts and twelve XORs in one helper across 2,048 edits including cancellation and convergence.
+
+Each of the two side operands has a separate region of `RepairWidth`
+words. At width 16 the second arm of select 0 occupies word 16. The
+first operand of operation 8 occupies word 8. A checked table operation
+uses the same layout for its immutable data pointer and its length.
+
+Generated chains check signed and unsigned no-wrap addition, subtraction,
+multiplication, left shift and truncation. They compare the full result with the
+extended wrapped result at twice the input width. Exact signed or unsigned
+division and right shifts reconstruct the input by multiplication or left
+shift and reject a mismatch. Zero extension can
+check a nonnegative source and disjoint OR checks for overlapping bits.
+These checks precede convergence. A failure returns the offending index
+and wrapped candidate without publishing any part of the proposal.
+A chain uses the occurrence
+IDs collected during argument setup to apply intermediate results and
+resumes ordinary scheduling at its boundary.
+
+A fanout helper can start with a one-byte load, a supported integer
+operation or an integer select with constant arms. A checked producer
+refuses before any user runs. The parallel users must still be free of
+checks because another ready operation can precede them. A select can also
+consume the shared input alongside arithmetic and comparisons. Its two
+arm values are arguments from the recorded occurrence. Live arms and
+memory choices still use ordinary scheduling. The helper checks the
+producer for convergence before running its users and preserves every
+occurrence ID. Two 4,096-proposal tests cover a select in a 16-operation
+group and a select feeding 14 users after a two-input mask. Both audit
+intermediate values, a later join, cancellation and convergence.
+
+Run `SLICE_CHECKED_REPORT="$p/checked.html" "$p/session" --check-memory`
+to save an inspector example of unsigned subtraction underflow. The test
+compares 22,528 proposals across 22 chains and 22 groups with
+scalar evaluation.
+It checks dispatch order, refusal location, tentative value and output.
+
+Signed division and remainder require a fixed nonzero divisor in the
+generated block. A divisor of -1 stays on the scalar path so that the
+minimum signed integer can be rejected before evaluation. Arithmetic
+right shifts require a fixed count below the integer width. The memory
+checks include every pair of signed byte operands and all eight valid
+shift counts for each byte, plus 64-bit boundary cases.
+
+The signed guest returns four fields in one struct. The driver checks
+2,048 binary inputs and 2,715 proposals with both scalar and generated
+execution, including cancellations, undo and unchanged input. Run in
+a fresh directory after building the session and setting t, n and p as
+above. The subshell uses the existing Linux guest link and corpus setup.
+
+```bash
+"$n/towerc" "$t/check_binary.tower" --library --jobs 1 --emit object -o "$p/check_binary.o"
+clang -fuse-ld=lld "$p/check_binary.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_binary"
+guest=signed_guest corpus=words bash -c '
+    source "$(dirname "$0")/record_guest.sh"
+    "$p/check_binary" signed
+' "$t/record_guest.sh" "$p" "$n" "$p/signed"
+```
+
+Set `SLICE_LLVM=/path/to/chains.ll` for the generated module or `SLICE_AUDIT=1` to check each executed intermediate value against the scalar evaluator. `SLICE_SCALAR=1` keeps direct traversal and disables code generation. The retained history count includes the chain directory. Generated code and LLVM's own heap are separate from this count and contribute to process RSS. Generation time is reported separately.
+
+Enable `SLICE_GROUPS=1` to compile two through sixteen independent operations on one changed word together. Eligible operations include integer comparisons, conversions, add, subtract, multiply and bitwise logic. A binary operation needs a constant second input on either side. When an eligible producer fits in the sixteen slots and is free of other helpers, the group starts there and exits early on an unchanged result. Otherwise it starts at the earliest consumer. Both cases keep results available for intervening joins. Each result has its own subscribers and convergence check. The report counts grouped calls and operations separately. Single-step and verbose modes disable grouping. The `--check-memory` test exercises six operations with and without a leading load, a join, both operand orders, signed and unsigned comparisons, wrapping arithmetic, cancellation and repeats over 4,096 proposals per mode.
+
+```bash
+SLICE_GROUPS=1 bash "$t/operands.sh" "$p" "$n/towerc" "$p/grouped"
+SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_AUDIT=1 SLICE_GROUPS=1 \
+    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/grouped-functions" distinct 100000
+```
+
+The fixtures test repeatable workloads under the serial Linux ABI. A sweep is a comparison of the supported portion of the edit space. Measure the refusal rate before interpreting latency. For example, in the initial distinct-literal run only 191 of 100000 proposals reached an output, including 19 cancelled candidates.
+
+## Resuming a linear probe
+
+With `SLICE_PROBES=1`, the transform recognizes a single-block loop that tests a 64-bit word for zero and increments its index modulo a fixed capacity. The induction variable is private to the loop. The final byte offset may escape. The guard stores the capacity, original starting slot and number of recorded visits. After one or more occupied slots it admits a new start only inside the original circular interval, including its empty endpoint. For an immediately empty slot the guard forwards the new remainder to ordinary address checks. Loaded words and their branch checks remain active, so a newly empty slot can still stop replay. Repeated publications never move the bounds of the proof.
+
+`probes.sh` starts at slot 5 in a seven-element array, crosses slot 0 and stops at slot 2. It checks the result and a separate edited output byte against fresh executions. It also checks cancellation, undo, the original unoptimized refusal and four proposals that must still fail. The mode is opt-in because it adds one guard per eligible probe and can constrain relocation of longer probes.
+
+With `SLICE_PROBES=1 SLICE_INDEXED=1 SLICE_RESTART=1`, a start outside the original interval can move directly to another proven empty slot. The exit depends on the new start and the recorded last remainder. Earlier visits retain their original checks. A separate candidate-wide check rejects a simultaneous store into that slot. The probe guest uses seven slots in a zeroed allocation of sixteen words. The tests compare individual moves, a conflicting pair, cancellation, undo, and the unchanged repeat with ordinary executions.
+
+## Aggregates and output dependencies
+
+`aggregates.sh` grows an array of nested records from three to six entries. It passes records by value, copies an embedded array and carries a changing scalar through a loop phi. Each of 2,048 inputs has a fresh native oracle for the complete 288-byte result. The batch includes cancellation, undo and repeats. Both modes run with `SLICE_AUDIT=1`, which checks every retained output occurrence against its original offset, source projection, candidate value and change flag.
+
+With `SLICE_BATCH_WRITES=1`, changed edges to terminal single-source bytes are collected during propagation. The session drains them in recorded order after computation. This avoids heap scheduling while retaining a separate edit and dispatch entry for every changed byte. Verbose and single-step runs use ordinary scheduling. Timing varies by workload, so batching is optional.
+
+Open `aggregates/aggregate.html` to inspect the recording and follow the links between retained values and changed operations. Memory by component shows row storage, edge storage and other retained data. The complete dependency table is limited to 4,096 occurrences per standalone report. Larger traces show all affected operations and their direct inputs, including unchanged values reused from earlier work. Click an operation to see its operands and follow the activity link to return. Memory totals include the entire trace.
+
+## Executable C results
+
+Foundation remains the default. For a second compiler output, run the same generator and replay engine with direct Tower C emission.
+
+```bash
+SLICE_EMIT=c SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 \
+    SLICE_GROUPS=1 SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 \
+    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/c-functions" distinct 100000
+```
+
+For every successful candidate, including cancellations, the harness compares the full repaired C file to a fresh `towerc --jobs 1 --emit c --no-optimize` result. It compiles the repaired C with Clang and compares the program's stdout with a fresh Tower interpreter run. These verification processes run outside the replay timer. The test programs are generated locally and take no input.
+
+Optimized C and bytecode currently round-trip through an external LLVM backend. Producer IDs do not follow that replacement graph. A changed constant in the source can leave stale output through this path. The session selects `--no-optimize` for C and rejects unsupported emit modes. Keep the fresh-output and execution checks when extending the boundary.
+
+## Moving the first unequal byte
+
+Run `bash "$t/prefixes.sh" "$p" "$n/towerc" "$p/prefixes"` to compare the original branch guard with `SLICE_PREFIXES=1`. The test edits two functions independently, then together, including cancellation and undo. Both combined inputs require comparing additional bytes before leaving the loop.
+
+The transform recognizes a pair of adjacent byte loads followed by an equality test and a zero-terminated comparison loop. The mismatch edges must share an exit with no phi, and the loop index, byte values and tests must have no escaping uses. When the initial comparison failed, the recorder can retain up to four byte pairs in one eight-operand guard. It needs consecutive source producers within a tracked allocation on each side. It registers the extra reads with the memory tracker and never dereferences additional guest addresses. Repair stops at the first different byte. Equal zero bytes or exhaustion of the retained pairs require a new recording. A comparison that originally matched keeps its ordinary guard.
+
+## Combining independent edits
+
+After the 100,000-proposal distinct sweep above, run
+
+```bash
+bash "$t/composition.sh" "$p" "$n/towerc" "$p/c-functions" "$p/combinations"
+```
+
+The Tower generator takes the single-function changes that survived the sweep and samples them without replacement by function within each revision. It writes 128 unique programs for each of 2, 3, 4, 6, 8, 12, 16 and 24 changed functions relative to the original. The number of changes between consecutive revisions can differ. All 1,024 programs are fixed before recording starts. Each must match a fresh full C emission. A refusal fails the test. Including the original, cancellations, repeats and undo, the session checks 1,359 proposals. This measures composition of supported changes. Use the sweep refusal counts separately to assess coverage of arbitrary literals.
+
+## Computed integer selects
+
+With `SLICE_LIVE_ARMS=1`, the LLVM transform passes producer IDs for the two computed arms of an integer select up to 64 bits wide. A literal may supply one arm. The callback reads recorded values through the IDs and never evaluates an untaken guest instruction. Missing producers keep the original guard. A change to the condition wakes the select even when both values match. Changes to an inactive arm stay local until it becomes active. Generated select helpers still require two immutable arms. This experiment assumes defined recorded integer values.
+
+The third and fourth fields of the word guest cover a pair of live producers and a literal paired with a live producer. The two controls in `words.sh` isolate writer selection and computed selection. The decimal group in `operands.sh` includes zero and one inside each eight-digit literal's alphabet. The first digit is nonzero. Both modes run the same 321 sources from each of five base recordings.
+
+## Reusing multiple execution histories
+
+Run `bash "$t/paths.sh" "$p" "$p/operands/decimal" "$p/paths" wide` after the operand corpus. Omit `wide` for the one- and five-recording checks. Use a fresh output directory.
+
+With `SLICE_PATHS=N` the first N argument pairs are recording inputs and guest output destinations. The remaining pairs are proposals and fresh reference files. N ranges from one to 96. Use one program, target, resource set and execution environment with a serial guest that supports repeated invocation. This mode does not support sweep, single-step, trace, inspector or LLVM dump options.
+
+Each recording owns its values, queue topology, proofs and generated code. Try the last accepted history first, then the rest in circular order. An incompatible length or failed guard can advance to another history. The first successful repair must match the fresh result or the run fails. Only a verified, uncancelled proposal advances the active history. No compiler stage runs during that search. Each recording retains private write IDs. The log separates writes relative to that recording from bytes visibly different from the last accepted output. It does not establish identity across histories.
+
+The wide comparison excludes all sixteen recording inputs from every run. The test measures total repair time including unsuccessful paths, output comparison with the prior revision and publication. It excludes fresh reference I/O, the separate attribution audit and recording. Each recording adds startup cost and retained memory, even if never selected. A proposal incompatible with every history is still a refusal.
+
+## Recording on refusal
+
+Run `bash "$t/held-out.sh" "$p" "$n/towerc" "$p/operands/decimal" "$p/held-out"` after the operand corpus. An optional fifth argument supplies a previously generated directory of 2,048 held-out sources and matching fresh Foundation outputs. The test compares recording the first sixteen inputs with recording on refusal. Both use the same held-out sequence. The generator checks eight-digit decimal changes to one assignment. These are separate sources from the first 321 decimal examples.
+
+With `SLICE_TRAIN=M`, `SLICE_PATHS=N` and `SLICE_LEARN_DIR` pointing to a fresh directory, the first M argument pairs are source and fresh reference files. Supply at least N such pairs. The first source is recorded. For each subsequent source the runtime tries the existing traces without publishing. A refusal across all traces triggers another recording. A reference mismatch fails the run. Selection stops when N recordings exist or the prefix is exhausted. Guest outputs go to the specified directory. No selection input contributes to the reported evaluation totals, including unused samples after the cap is reached.
+
+The remainder of the argument list is replay-only. In the log, evaluation starts at the `paths=` line. The test lists gains and losses by one-based position in that sequence. This policy uses only Temporal's ordinary repair result. It has no knowledge of the compiler's parser, semantic tables, names or source syntax. It can still spend substantial time recording new histories and trying incompatible ones.
+
+### Rejecting incompatible histories early
+
+In multi-history mode set `SLICE_FILTER=1` to remember the last failed
+guard on each history. The runtime follows its operand edges back to the
+inputs and retains a postorder list of at most 256 row IDs with a traversal
+depth limit of 128. It reads the current recording on every check. The
+list contains no cached candidate values. Re-evaluation uses a private
+overlay, the ordinary lane projections, select arms and scalar and guard
+semantics. A failed guard skips this history. All other outcomes fall
+through to the usual repair, including unsupported producers and excessive
+depth. Address conflicts between two accesses never seed a plan.
+
+`SLICE_FILTER_AUDIT=1` with filtering enabled also runs ordinary repair
+on each predicted refusal and fails if it succeeds. The extra attempts do
+not update the plans. `held-out.sh` runs both modes and compares captures,
+selected paths, cancellations, visible byte counts and write counts against
+ordinary replay. Each accepted result is separately compared to fresh
+compiler output. The summary counts ordinary dispatches in `ops` and
+additional filter evaluations in `evaluated`. Both exclude the training
+prefix. The timed search includes planning. `final_retained` includes plan
+structures and allocated row capacity after evaluation, excluding JIT code
+and temporary overlays as for the other history measurements.
+
+Set `SLICE_EXTENDED=1` for an additional held-out comparison using all
+321 training sources and a limit of 64 histories. This checks that at
+least 2046 unseen edits succeed, no previously accepted edit regresses
+and the audited and filtered results agree. It also checks uniqueness
+across the whole corpus before training.
+
+### Growing the history set during edits
+
+Run `bash "$t/online.sh" "$p" "$p/operands/decimal" "$p/online" "$p/held-out/fresh"`
+using the generated directories above. Omit the last argument for just
+the cancellation, undo, exhausted budget and reference mismatch cases.
+The long run starts from one recorded input and processes the other
+2048 sources twice. The second pass must use existing histories on every
+edit. It measures reuse on previously encountered inputs. The separate
+held-out test keeps its history set fixed during evaluation.
+
+Set `SLICE_ONLINE=1` with `SLICE_TRAIN`, `SLICE_LEARN_DIR` and
+`SLICE_PATHS` for this policy. The initial sample count can be smaller
+than the history budget. Only after every history refuses a committed
+edit can the runtime invoke the whole instrumented guest again. The
+new output must pass its reference check before becoming current. A
+cancelled miss consumes no history. A failed comparison terminates the
+session. At capacity a miss remains unresolved. Each history handles
+one input length, so changing length may require a recording. The host
+still needs a valid source and a fresh output file for every proposal.
+
+`accepted` counts successful repairs. `refused` includes all failed
+searches, even those subsequently recorded or cancelled. `unresolved`
+counts the committed edits left over. `recording_ns` includes guest
+execution, freezing, helper generation and reference validation for the
+additional recordings. Initial recording is separate. `total_ns` still
+measures the searches and publication, excluding recording and file I/O.
+
+For an in-process control run
+`bash "$t/ordinary.sh" "$p" "$n" "$p/held-out/fresh" "$p/ordinary"`.
+This uses the same compiler module before instrumentation and the same
+LLVM object emission options. It invokes the full serial compiler driver
+2048 times and compares every result against the fresh files. Its timing
+includes guest input and output file operations and excludes reference
+validation. Warm repair timing uses in-memory inputs and outputs. Compare
+these as two workload measurements with different I/O costs.
+
+Set `SLICE_ORDINARY="$n/towerc"` when running `online.sh` to include
+function bodies, calls and multiple print statements. That sequence
+changes source and result lengths and returns to the initial assignment.
+The last ten proposals must find existing histories.
+
+With online recording, `SLICE_RECYCLE=1` can reuse a slot when the
+history set fills. Choose in circular order, skipping the active slot
+and the first accepted edit's undo slot. If all slots are protected,
+the miss remains unresolved. A replacement is recorded in a temporary
+frame and checked before swapping ownership. The old JIT, graph,
+proofs and guard list are released when the temporary frame returns.
+Peak memory can include one additional recording. Capture filenames
+identify slots and can be overwritten. A new recording starts a new
+write identity domain even when the slot number repeats. Small budgets
+can cause repeated full recordings. The optional mixed test also runs
+a four-slot stress sequence with cancellation and undo.
+
+### Recording cost and history replacement
+
+Set `SLICE_INLINE=1` on `build.sh` to inline checks for missing producers
+at scalar and guard sites. The worker sentinel still calls the host even
+with a zero argument. The build keeps the regular runtime object for
+separately linked guests. Inlining makes the compiler object larger and
+increases build time. Compare guest recording time on the same source
+with the unmodified build. The emitted repair helpers are independent
+of this choice.
+
+Generated chains can cross a single-use edge into a one-byte load from
+any of eight byte positions. The helper compares the observed byte before
+entering the load. An edit changing only other bytes still updates the
+producer. It leaves the load and its users untouched. The memory check
+compares each executed step with scalar evaluation over 1024 proposals
+per byte position.
+
+Run `bash "$t/mixed.sh" "$p" "$p/operands" "$p/mixed"` for an alternating
+1283-edit session with a 64-history budget. Repeat in a new directory
+with `SLICE_FREQUENCY=1` to favor histories that repaired recent edits.
+Each successful committed proposal adds eight points to the selected
+history. Scores halve every 64 proposals at this budget. This gives a
+single hit a nonzero score through three halvings. New recordings start
+at zero. Equal scores follow the circular order. Active and undo slots
+are excluded in both modes. An artificially injected cancellation, repeat
+or undo adds no points. Use the reported recording count and total time
+alongside replay time to assess the cost of eviction.
+
+### Repairing changed probe exits
+
+With `SLICE_PROBES=1`, add `SLICE_SKIP_PREFIX=1` to check each
+nonterminal predicate against the candidate starting position. A visit
+before the new start can no longer determine the result. The predicate
+and the start both remain dependencies. Returning to that slot therefore
+rechecks the branch even if the predicate hasn't changed. The inspector
+labels skipped slots and explains a refusal on a newly reachable slot.
+
+Set `SLICE_EARLY_EXIT=1` with probes enabled to also select an earlier
+exit within the retained sequence. A one-based slot number flows between
+dynamic tests, with zero meaning no earlier exit. The first reachable
+empty slot wins. Its byte offset feeds users after the loop. The recorded
+address computation still feeds each original load. The transform only
+recognizes the single-block, side-effect-free linear probe described
+above. Terminal loads, address proofs, alias checks and guard failures
+still apply. By default an occupied terminal stops replay. The
+inspector shows which slot won and the byte offset it selected.
+
+The `probes.sh` suite compares 2048 binary edits with and without
+prefix skipping. It separately exercises two changing occupied slots,
+wraparound, a restart outside the interval, cancellation, undo, repeat
+and collisions with a moved store. Rebuild both the transform and the
+runtime together to use the new exit callback.
+
+When an earlier empty slot wins, the recorded terminal can become
+occupied. Its predicate stays attached to the selected exit so that
+removing the earlier exit rechecks the terminal even when the load
+itself did not change. A missing exit refuses replay. See terminal.html
+and restore.log from probes.sh. Address and alias checks remain active.
+
+With `SLICE_EXTEND=1` and the preceding options enabled, a changing
+terminal can continue one slot past the recorded loop, including across
+wraparound. The guard also supports restarting at another proven empty
+slot. It retains a mask of words from the same zero fill, the original
+interval, and the addresses of earlier movable stores. The original
+loads stay at their recorded offsets. Only the result after the loop
+can select a different offset. A store entering the selected word
+refuses repair even if no branch predicate changed. The proof requires
+a fixed modulus of at most 64 and at most 59 earlier writers in that
+region. Unsupported cases keep the existing guards. See extend.html,
+outside.html and blocked.log from probes.sh.
+
+With `SLICE_WALK=1` as well, the loop may pass an earlier store whose
+destination moved if it wrote a full, invariant nonzero word. Every such
+offset is an operand. The walk stops at the first proven hole and refuses
+at an unknown slot, a possible zero, or after one circuit. The new index
+still goes through the ordinary checks on downstream loads and stores.
+No guest pointer is dereferenced during the walk. Run `session --check-memory`
+for the disabled control, the wraparound case, variable and zero values,
+and an intervening partial overwrite. `generate DIR binary walk` creates
+2,048 input files for the ordinary and instrumented probe guests.
+
+### Avoiding lookups on untracked loads and stores
+
+Set `SLICE_PAGE_FILTER=1` when running the session. During recording, a
+32 KiB byte array tracks which 512-byte pages may have a producer or a
+watched read. Registering a 4 KiB watch marks all eight subpages. Bits
+only accumulate until the recording ends. A hash collision triggers
+the usual lookup. Loads and stores spanning two pages take the full path.
+
+Fixed stores without a producer can skip clearing absent bindings and
+skip invalidation on pages without watches, zero fills or scan headers.
+A third bit in each byte covers the latter two kinds of evidence. A scan
+tags both ends of its owner and limit fields because unaligned fields
+can extend onto another page outside the watched array.
+The recorder frees the array before retaining the history.
+
+Run `bash "$t/page-filter.sh" "$p" "$decimal" "$fresh" "$out"` with
+the decimal and held-out directories used by online.sh. Choose an empty
+output path. Compare recording_ns and total_ns separately. The script
+checks both memory tests, every path decision and every captured output
+across the two runs. Use the same CPU affinity for both runs and repeat
+before drawing conclusions about small timing differences.
+
+### Accounting for history replacement
+
+Set `SLICE_MIXED_PATHS=72` or `SLICE_MIXED_PATHS=96` on mixed.sh to
+compare different history counts with the default of 64. A count
+limits the number of histories. It does not guarantee a byte budget.
+Compare the printed recording and repair times with the retained bytes
+and maximum resident set size in the time file.
+
+The retention tool reads a completed online run with guard plans. It
+reconstructs the resident histories from each capture and replacement
+and checks the final total against the runtime. The initial figure sums
+the first occupants. The final and peak figures cover resident history
+bytes after each installation. These three figures exclude guard plans.
+The runtime reports plan bytes separately and includes them in
+`final_retained`. Peak RSS also covers temporary recording memory, the
+guest and its generated machine code. The recycling and mixed tests
+invoke the checker built by build.sh.
+
+Once recording and helper generation finish, the session trims unused
+capacity in the table of blocked destinations, instruction sites and
+generated entries. The rows keep indices into these tables. The session
+prints `released_table_bytes` when it releases space. Frozen bytes already
+include the savings. If shrinking an allocation fails, the session keeps
+the old table and counts its full capacity. The memory meters count
+retained storage in the session, separate from process peak RSS.
+
+### Sharing immutable literals
+
+During recording the session keeps a 16 KiB table of constant occurrence
+IDs. Only an operand without a live producer can use it. A hit must match
+the complete word. The consumer still records its own edge, lane and
+operation type. Equal words from different live producers retain distinct
+identities and can change independently. A hash collision can cause another
+constant row to be recorded. The table is freed when recording closes.
+
+The inspector's memory view reports reused literals and the corresponding
+bytes of occurrence rows avoided. Both sides of the freezing comparison
+already share literals. To measure the incremental saving, compare frozen
+bytes with the previous runtime on the same input and budget. Occurrence
+numbers are local to one recording. Use output bytes, operation counts,
+write counts and path decisions when comparing two builds.
+
+### Edits that change source length
+
+Run `bash scaffolding/tests/temporal_slice/resize.sh BUILD TOWERC OUT`
+with a private build from build.sh, an ordinary compiler and a new
+directory. The generator varies the first literal from five to eight
+digits in 1,024 programs, moving two subsequent statements. Each file
+is compiled independently to Foundation. The recorded compiler sees
+the first file and two passes over the other 1,023 files. A cancellation
+is followed by a repeat of the accepted source. Undo revisits the first
+edit. Every successful repair and new recording must match the ordinary
+compiler byte for byte. The second pass must need zero new recordings.
+
+The script enables SLICE_RECENT_LENGTH. On length changes the runtime
+tries the last published slot for that length first. Undo tries the
+pinned slot first. A 64-byte table stores one-based slot numbers and
+can collide. A replaced slot is also possible. All candidates still
+need matching input length and must pass the regular dependency checks.
+The circular search visits every remaining slot on failure. A cancelled
+proposal cannot update the hint. Use SLICE_FILTER_AUDIT=1 to replay even
+the histories predicted to fail by the guard filter.
+
+A new length still needs a recording. Length and the trailing sentinel
+are fixed within one recording. Report recording time separately from
+replay time. The latter includes failed searches and publication but
+excludes file reads and oracle comparisons. The table belongs to the
+session controller and is outside the frozen history totals.
+
+### Source edits in a compiler session
+
+With SLICE_PATHS set, SLICE_SPLICE=1 opens one accepted source image
+using the shared Temporal stdin API. The file watcher adapter finds a
+common prefix and suffix and submits one byte replacement. A caller
+with known coordinates can use source_edit directly. The base identity
+must equal the accepted revision. Each publication advances it by one.
+A cancelled candidate borrows the prior bytes and cannot publish them.
+
+Each history tracks how many bytes still match the accepted prefix and
+suffix. After publication, take the smaller of each previous bound and
+the corresponding unchanged length in the splice. The suffix counts
+from EOF, so a resize does not shift its meaning. Only the newly
+published slot resets both bounds to the full input length. Cancellation
+leaves all bounds untouched. Training slots start with no known overlap.
+
+When a history has the right length, seed repairs only between its
+matching ends. SLICE_AUDIT checks every skipped byte against the full
+image. Guard plans still read the candidate. A new length requires
+a fresh recording. The bounds cost 16 bytes per slot on x64, with
+96 slots reserved per controller. The controller_bytes counter excludes
+dynamically allocated image buffers.
+
+Run `bash "$t/splices.sh" "$p" "$composition" "$out"` with the corpus
+from composition.sh. It compares full-image and splice decisions, writes
+and dispatch counts for every C emission. resize.sh also exercises
+splices across source lengths. The examined counter counts input positions
+checked to seed attempted repairs. It excludes the file watcher scan,
+guard prechecks and fresh recordings. Source image buffers belong to
+the session controller and are outside frozen history totals.
+
+### Repeated instructions and rolling state
+
+Run `bash "$t/window.sh" "$p" "$n" "$p/window"` to trace a 512-byte
+rolling calculation. The guest carries a nested record through the loop
+and grows its output allocation seven times. The allocation schedule is
+fixed. Every output record includes the current eight-byte word, the
+previous word, their XOR and the previous XOR. A single changed byte
+can therefore affect at most ten records. The runtime has no knowledge
+of this bound.
+
+The test compares 2,048 input files with fresh executions, repeats the
+batch with output collection enabled, then edits and undoes every input
+position individually. It checks the dispatch and write counts for
+interior edits and the last byte. The inspector in window.html shows an
+edit at offset four. Follow the first convergence link for the shift
+to see the input change that produced the same shifted word.
+
+In the inspector, repeated instructions are grouped by recorded site,
+including its operation detail and guard payload. Visits are one-based
+within that group. Calls can repeat a site too. The first 32 repeated
+sites with completed replay work appear in recording order. Counts
+exclude a refused operation. The report builds this table on demand.
+
+### Editing the allocation schedule
+
+Run `bash "$t/schedules.sh" "$p" "$n" "$p/schedules"`. A selector byte
+before the rolling input sets an initial capacity between four and
+eleven records. The doubling loop now reallocates at different points
+in the input. All eight schedules must produce identical output for the same
+payload. The remaining proposals also change arbitrary payload bytes.
+Each proposal is compared with a separate ordinary execution. The audit
+reruns the stream with every guard rejection checked.
+
+The runtime uses the same guarded history selection as compiler replay.
+It records a new schedule on a committed miss. Returning to a schedule
+can reuse its own history. It does not rewrite allocation calls inside
+an existing recording. During recording, a successful move transfers
+the preserved prefix before clearing old shadow bindings. An in-place
+shrink clears the removed tail, a free clears the full range and a
+failed nonzero resize leaves the previous allocation intact.
+
+### Editing an imported source
+
+Run `bash "$t/imports.sh" "$p" "$n/towerc" "$p/combinations" "$p/imports"`
+with the third argument pointing to the 1025 files from composition.sh.
+The generator splits the functions and callers into dep.tower and
+main.tower. Each directory is compiled separately for comparison.
+The traced compiler reads the baseline project once per mode and
+repairs the emitted C for changes to dep.tower. Compare the entire output
+on each proposal and the two modes' work and write counts.
+
+`SLICE_ENTRY` selects the fixed root. Pass the absolute path of the
+tracked module as the first argument. `SLICE_TRACE_FILES=1` lists the
+paths seen at the two read boundaries. The resolver validates module
+bytes before recording, so replay repeats the UTF-8 and NUL check.
+In single-module mode only one file changes. Keep the entry, other imports, module resolution
+and compiler settings fixed. To change them, record again.
+
+For variable lengths run
+
+```bash
+bash "$t/imports.sh" "$p" "$n/towerc" "$p/combinations" "$p/revisions" revisions
+```
+
+The generator alternates the original body, an extra arithmetic statement
+and a conditional inside an imported function. The session makes two passes
+over all projects and injects cancellations, repeats and undo. It records
+on a committed miss. Each recording resolves the original absolute module
+path. The reader transfers the validated replacement vector to the guest,
+which now owns it. The session releases the displaced vector on return.
+No project file is overwritten. A cancelled miss cannot install a history.
+Each history still has a fixed input length. A length change can reuse
+a previous history, but an unseen length needs a new recording.
+
+### Editing multiple imported sources
+
+Run the three-file comparison and open the resulting source.html.
+
+```bash
+bash "$t/imports.sh" "$p" "$n/towerc" "$p/combinations" "$p/modules" modules
+```
+
+Set `SLICE_ENTRY` to the fixed main program and `SLICE_MODULES` to a
+colon-separated list of relative import paths, such as
+`other.tower:dep.tower`. The first source argument is the absolute
+directory containing the original imports. Each proposal supplies a
+directory with a new copy of every listed file. Unlisted sources and
+the resolution of imports must stay fixed. Each listed source must be
+nonempty, valid UTF-8 without NULs and read exactly once by the guest.
+
+The session reserves all input rows in list order before guest execution.
+Each resolved read binds its own range. The inspector names the file
+and shows zero-based byte offsets relative to it. The splice controller
+works on the concatenation. A history also checks each file length, so
+moving code between files cannot reuse a recording with the wrong
+boundaries even when the combined length matches. Changing a boundary
+can select a previously recorded layout or require another guest run.
+
+### Following a constant through an import alias
+
+The generator writes consecutive changes to an operand inside `dep.plus`.
+The caller imports `dep as origin` and uses `comptime(origin.plus(7))`.
+Changing the producer must also change the folded result in the caller.
+The later function has independent source bytes. The following Linux
+commands use the compiler, session and absolute paths from the setup above.
+
+```bash
+mkdir -p "$p/alias"/{0000..0281}
+"$p/generate" "$p/alias" aliases operand
+cd "$p/alias"
+for i in 0000 0001 0281; do
+    "$n/towerc" "$i/main.tower" --jobs 1 --emit foundation -o "$i/main.foundation"
+done
+export SLICE_PAGE_FILTER=1 SLICE_EARLY_EXIT=1 SLICE_SKIP_PREFIX=1 SLICE_RESTART=1
+export SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 SLICE_PREFIXES=1 SLICE_GROUPS=1
+export SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 SLICE_SEARCH=1 SLICE_ARRAY_READS=1
+export SLICE_PROBE_GROUPS=1 SLICE_COMMUTE=1 SLICE_LIVE_ARMS=1 SLICE_NULL_EXITS=1
+export SLICE_REFUSALS=1 SLICE_EXTEND=1 SLICE_WALK=1 SLICE_ACTIVATIONS=1
+export SLICE_MODULES=dep.tower:main.tower SLICE_ENTRY="$PWD/0000/main.tower"
+SLICE_INSPECT="$PWD/cross.html" "$p/session" "$PWD/0000" cross.foundation 0281 0281/main.foundation
+cmp 0000/main.foundation cross.foundation
+status=0
+BATCH_SLICE=1 SLICE_COVERAGE=1 "$p/session" "$PWD/0000" verify.foundation \
+    0000 0000/main.foundation 0281 0281/main.foundation 0001 0001/main.foundation \
+    0281 0281/main.foundation 0281 0281/main.foundation > verify.log || status=$?
+test "$status" = 3
+grep '^proposals=8 accepted=6 cancelled=1 refused=1 noops=3 changed=4$' verify.log
+cmp 0000/main.foundation verify.foundation
+```
+
+This last command sequence checks a known mixed result. Exit 3 reports
+partial coverage. The guard on the first consecutive change (0001) refuses
+the edit. The session checks the next repeat against the previous accepted
+state. The other proposals exercise cancellation, publication, undo and
+reapplication of the first supported change (0281). Result paths on the
+command line are clean oracles. The file written by the session holds
+the initial recording.
+
+In **Dependencies by input line**, follow a nonzero count to its first
+dispatch. Shared rows have recorded edges from multiple lines, including
+alternative select inputs. Zero dispatches in a line's exclusive rows
+give no guarantee about its shared rows. This view describes input
+dependencies in the recorded program, not compiler instruction locations.
+
+### Optimized native output and a private compiler rebuild
+
+Run the following in a Linux x86-64 checkout with the LLVM 19 Release
+build. Supply new output directories. The first command consumes the
+three-file projects from the modules run above.
+
+```bash
+bash "$t/native.sh" "$p" "$n/towerc" "$p/modules" "$p/native-check"
+bash "$t/compiler-unit.sh" "$p" "$n" "$p/compiler-check"
+```
+
+The session repairs Foundation, then invokes the ordinary Tower compiler
+on those exact bytes. The backend is opaque. A changed image runs a full
+native compile, including another parse of Foundation. An unchanged image
+reuses only the last published artifact. Cancellations do neither. The
+test compares every proposed publication with a direct build from the
+original sources before replacing the accepted executable or object.
+`native_ns` includes subprocess startup, file I/O and binary verification.
+It excludes the private compiler relink in the second test. Repair timers
+exclude the native stage. Do not use repair timing as total rebuild time.
+
+`SLICE_NATIVE` takes the absolute compiler path. It requires online mode,
+one training example and the default Foundation emission. Set
+`SLICE_LIBRARY=1` to request a library object. Supply the direct binary
+beside each Foundation reference with suffix .exe or .o. Run only in a
+new private directory because the harness owns fixed candidate and
+accepted filenames. Compiler settings, resources and toolchain stay fixed.
+
+The second test mutates private copies of the UTF-8 decoder, rebuilds
+one actual compiler object and links the full compiler with the other
+objects from the native build. It verifies the unmodified link first.
+One mutation changes a lexical boundary and needs a second recording.
+Two more mutations are selected from a baseline sweep of 600 values, of which
+598 were refused on the initial recording. They exercise a changed
+object, undo and repeat without recapture. These mutations deliberately
+change language behavior. Never install the test executables. This test
+does not track an entire build or the internals of LLVM and the linker.
+
+A further pass enables both independent visits and null exits. It checks
+eleven selected mutations from the same sweep, including the first two,
+against direct objects with a single history, then repeats the link and
+smoke test. The separate decimal sweep reports the full refusal count.
+
+The last pass enables occupied probes as well. It exercises ten more
+mutations from that sweep and checks the final relink and smoke output.
+The sample is deliberately selected for successful repair. Measure
+coverage separately on the entire sweep.
+
+### Generated table operations
+
+With search recording enabled, sequential repair helpers can include
+the upper-bound loop, dependent integer arithmetic and a checked indexed
+read. Each invocation gets its own immutable data address and length in
+the side-operand array. Code can therefore be shared across snapshots.
+A converged rank returns before the arithmetic. A changed offset must
+be aligned and in bounds before the generated code loads the word.
+Only sequential chains admit these operations because a parallel group
+has a different refusal protocol.
+
+Use `SLICE_LLVM=chains.ll` on a compiler session to inspect the generated
+blocks. The `--check-memory` suite includes two 2048-proposal runs against
+a linear rank oracle, with shorter destination tables, misalignment,
+out-of-bounds reads, repeated keys and cancelled proposals.
+
+### Loads from one recorded word
+
+A load of two through eight consecutive bytes from one producer uses one
+edge. The shared load site stores the first byte in its low eight bits
+and the byte count in the next eight. The recording checks the producer
+and lane for every byte, including across shadow page boundaries. A gap,
+overwrite from another source or lane wrap retains individual edges.
+
+The scalar scheduler and generated chains both compare just the selected
+bytes before waking the load. The inspector shows half-open byte ranges
+relative to the producer. Run `--check-memory` for all 28 multi-byte
+intervals, each with scalar and generated replay. Run `aggregates.sh`
+for the dynamic array of nested records and its HTML report.
+
+## Recording through native object emission
+
+On Linux x64 use the same private build and ordinary compiler as above.
+
+```bash
+bash "$t/objects.sh" "$p" "$n/towerc" "$p/objects"
+bash "$t/compiler-unit.sh" "$p" "$n" "$p/unit-object" object
+```
+
+The private build links the Tower native backend into the guest before
+instrumentation. The driver calls it in process. External LLVM routines
+still own their internal state and the final object buffer. Recording
+copies that buffer as an indivisible result. Attaching individual output
+bytes to shadow writes at recycled addresses would invent dependencies.
+
+Use `SLICE_EMIT=object` with online training from one sample and provide
+a fresh object for every source. Use `SLICE_LIBRARY=1` for library units.
+A guard miss can trigger another full recording up to the path limit.
+Temporal chooses a history before reading the proposal's reference.
+A mismatch aborts the test. A successful run writes the final verified
+object to `accepted.o` in the private working directory.
+
+The 257 revisions vary a comment and cycle through four printed literals.
+This measures replay on changed source, cancellation, undo and switches
+between previously recorded objects. First encounters can be expensive.
+The compiler-unit test changes a UTF-8 boundary, returns to the original,
+reapplies the edit and repeats it. It relinks the final object into a
+private compiler, compares the binary with a clean relink and checks
+both a diagnostic and a working executable. Linking remains external.
+Neither test establishes incremental machine code generation for unseen
+values or complete tracking of foreign memory effects.
+
+## Measuring new native objects with one history
+
+Run `bash "$t/paired.sh" "$p" "$n" "$p/paired"` with the private and
+ordinary builds above. This serial Linux experiment uses the real UTF-8
+compiler unit as input. Each edit changes both occurrences of a numeric
+boundary. The two trials answer different questions.
+
+* The first trial takes the first 256 supported edits from 2,048 proposals.
+  The sweep reports all refusals. The trial requires 257 distinct native
+  object hashes including the initial source and exactly one history.
+* The second trial submits 64 consecutive values without filtering. It
+  first exercises a guard miss and undo. The test requires a verified
+  full build on every miss. The retained history stays at the most recent
+  successful repair. Returning to it must restore its object even if the
+  source matches that history and replay dispatches zero instructions.
+
+`SLICE_WORKER` points to a private shared library built from the ordinary
+compiler before instrumentation. A single process runs both the direct
+source build and the build from repaired Foundation. Each result must
+match the independent object from the native CLI. The reference never
+chooses a history. On a guard miss the direct run supplies the verified
+fallback and its time is charged to both alternatives. The worker assumes
+a fixed environment and one source with no changing imports.
+
+For each run compare `source_ns` with the sum of `foundation_ns`, `full_ns`
+and replay `total_ns`. The former includes a direct compilation for each
+published object. The latter includes writing the repaired Foundation file
+and compiling it with ordinary LLVM code generation, plus full builds on
+misses. Both include the initial object. Report the initial trace capture
+and helper generation separately. These component timings exclude test
+oracle reads, source diff setup, final rename and linking. Wall time in
+`run.time` includes both alternatives and verification. Avoid adding
+`native_ns` to the totals because it overlaps the paired control.
+
+### Diagnostic string edits
+
+Run `bash "$t/diagnostics.sh" "$p" "$n" "$p/diagnostics"` to compare a
+fixed lookup with the null-exit proof. The original fixture passes the
+string pointer to `print`, which prints an address in the Linux executable.
+Use it to check compiler output. The regression requires the 55296 to 20017
+edit to fail without the proof, then checks cancellation, undo, repeat,
+loop reuse and fresh Foundation bytes. The full sweep tries every value
+from 20000 through 22047 and reports all refusals.
+
+For native object comparison, pass the ordinary worker shared library
+from `paired.sh` as a fourth argument. This sets `SLICE_PROGRAM_OBJECT=1`
+instead of `SLICE_LIBRARY=1` so the compiler keeps the program entry
+point. The worker compares every supported edit with an independent
+object and reports the paired times. This second pass measures a selected
+subset. LLVM still generates machine code for each changed image.
+
+### Exact message output on Linux x64
+
+`message_guest.tower` measures the string length and writes the bytes to
+stdout. In a clean shell, use absolute paths for the private build `p`
+and native build `n`. Set `t=scaffolding/tests/temporal_slice` at the
+repository root. Use the memory object from the signed guest test.
+
+```sh
+"$n/towerc" "$t/check_messages.tower" --library --jobs 1 --emit object -o "$p/check_messages.o"
+clang -fuse-ld=lld "$p/check_messages.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_messages"
+(
+    export SLICE_PAGE_FILTER=1 SLICE_EARLY_EXIT=1 SLICE_SKIP_PREFIX=1 SLICE_RESTART=1
+    export SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 SLICE_PREFIXES=1 SLICE_GROUPS=1
+    export SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 SLICE_SEARCH=1 SLICE_ARRAY_READS=1
+    export SLICE_PROBE_GROUPS=1 SLICE_COMMUTE=1 SLICE_LIVE_ARMS=1 SLICE_NULL_EXITS=1
+    export SLICE_EXTEND=1 SLICE_WALK=1 SLICE_REFUSALS=1 SLICE_REPORTS=1,6,18,19,66,154
+    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/messages" decimal 2048 "$t/message_guest.tower" 55296 20000
+)
+(cd "$p/messages/out" && "$p/check_messages" "$n/towerc" ../session.log 4)
+```
+
+The sweep checks the initial compile and saves a fresh Foundation reference
+for every successful proposal, including cancelled ones. The Tower checker
+reads those revision numbers from the session log and reconciles the
+counts with its summary. For each revision it compares Foundation bytes,
+builds one executable from the source and another from the repaired image,
+and compares both executables byte for byte. Each program must print
+`diagnostic ` followed by 19999 plus the revision number, without a newline.
+Revision 18 must print `diagnostic 20017`. This test checks downstream
+behavior. Both builds invoke the ordinary native backend.
+The optional last argument selects 1 to 16 processes for the independent
+native checks. It defaults to one. The checker reads the completed log
+after the retained session exits. No compiler or history is shared between
+the independent oracles.
+
+### Lookup history memory
+
+Each indexed access initially owns its mask of proven empty slots. Reads
+that must follow a particular writer need no mask. Once scan and read
+checks finish, the recorder drops trailing zero words. An empty mask
+needs no allocation. A failed allocation keeps the full mask. Identical
+masks can share one immutable allocation within the session. Cache
+collisions require equal lengths and equal contents. Every omitted
+bit in the original 1,024-bit mask is zero.
+The operation, original offset, reaching writer and scan constraints
+remain distinct. The inspector shows lookup storage separately, including
+table snapshots. Its sharing count measures duplicate mask payloads only.
+The separate trimming total counts omitted bytes in unique masks.
+Run `session --check-memory` to check every length from zero through
+16 words and every byte offset through the 8,192-byte boundary.
+
+### A fixed starting index with a moving loop exit
+
+Enable `SLICE_INDEXED=1 SLICE_PROBES=1 SLICE_FIXED_PROBES=1` in this
+experimental session. A pure linear probe that starts at an invariant
+index may stop earlier if an indexed store moves. Each eligible occupied
+visit consumes the offsets of the reaching writer and possible replacement
+writers. An unchanged occupancy stops propagation. An earlier vacancy feeds
+the selected byte offset to the terminal load and the following store.
+The low bit in the recorded visit distinguishes a preceding choice operand.
+The result uses offset plus one so the wrapped first slot is distinct from
+no vacancy. By default the probe cannot advance past the recorded exit.
+
+Use the build paths above with a new output directory. The ordinary and
+instrumented binaries are compiled from the same Tower guest. The first
+two edits vacate bytes 40 and 48. Replacements keep both positions occupied
+on revisions 5 and 6. `session --check-memory` also exercises partial writes,
+reads on either side of the loop, allocation reuse and changing stored values.
+
+```bash
+bash -c '
+  guest=fixed_probe_guest
+  corpus=fixed-probes
+  source "$0" "$@"
+  export SLICE_PROBES=1 SLICE_FIXED_PROBES=1 SLICE_GROUPS=1 SLICE_BATCH_WRITES=1
+  BATCH_SLICE=1 SLICE_COVERAGE=1 ./session 0000.bin initial.out "${args[@]}"
+  cmp initial.out 0000.cold
+  SLICE_INSPECT=exit.html ./session 0000.bin initial.out 0001.bin 0001.cold
+' "$t/record_guest.sh" "$p" "$n" "$p/fixed"
+```
+
+To exercise a later exit, use `corpus=fixed-suffix`, a fresh output
+directory, and add `export SLICE_FIXED_EXTEND=1` after sourcing the
+driver above. The start stays at slot 5. Edits 1, 3 and 7 occupy one,
+two and three consecutive slots in the seven-slot loop. The exit moves
+to byte 48, then wraps to byte 0 and advances to byte 8. With extension
+disabled the first edit is refused. The inspector shows the selected exit.
+
+For the differential test, build `check_binary` as in the signed guest
+example. In each directory prepared by `record_guest.sh`, run
+`"$p/check_binary" fixed-probes` or `"$p/check_binary" fixed-suffix` with
+the corresponding corpus. The driver compares single-step and generated
+decisions, occurrence counts and changed bytes on every proposal. It
+requires fewer dispatches and 187 zero-work parent checks in each mode.
+The suffix case also disables extension and checks two cancellations
+in a 19-proposal sequence with a refused first edit and refused undos.
+
+The recorder follows consecutive untouched eight-byte words from the
+original exit in one zero-fill lifetime. It stops on an unknown byte,
+even across wraparound. The table is bounded to 1,024 slots with up to
+62 earlier movable writers. Repair reads candidate offsets through the
+first empty slot. Passing an occupied slot requires a known nonzero
+writer. An earlier vacancy takes precedence. A writer moving outside
+the observed prefix leaves the exit reusable when both its old and new
+offsets are outside. A change to that prefix wakes the guard and checks
+all writers again. Publication still checks for conflicts and for
+other reads that would see a different producer. `session --check-memory`
+covers partial overwrites, collisions, variable or zero values, later
+reads, cancellation and undo.
+
+For the compiler, `"$p/generate" DIR mixed functions` writes a base program
+and 320 equal-width source variants into an existing directory. The corpus
+changes two operands, a string and a local name, leaving a later function
+alone. The general `run.sh` driver takes `mixed-functions` and includes the
+base in its proposal list. To exercise a refused first edit, omit that
+first pair. Here is the 424-proposal coverage run with 320 input changes.
+The base and the ordinary references are created before recording.
+
+```bash
+(
+  set -eu
+  d="$p/mixed-functions"
+  mkdir "$d"
+  "$p/generate" "$d" mixed functions
+  for file in "$d"/*.tower; do
+    "$n/towerc" "$file" --jobs 1 --emit foundation -o "${file%.tower}.cold"
+  done
+  export SLICE_PAGE_FILTER=1 SLICE_EARLY_EXIT=1 SLICE_SKIP_PREFIX=1 SLICE_RESTART=1
+  export SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 SLICE_PREFIXES=1 SLICE_GROUPS=1
+  export SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 SLICE_SEARCH=1 SLICE_ARRAY_READS=1
+  export SLICE_PROBE_GROUPS=1 SLICE_COMMUTE=1 SLICE_LIVE_ARMS=1 SLICE_NULL_EXITS=1
+  export SLICE_EXTEND=1 SLICE_WALK=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1
+  export SLICE_ACTIVATIONS=1 SLICE_COVERAGE=1 BATCH_SLICE=1
+  status=0
+  "$p/session" "$d/0000.tower" "$d/base.foundation" \
+      "$d/"{0001..0320}.{tower,cold} > "$d/session.log" || status=$?
+  cmp "$d/base.foundation" "$d/0000.cold"
+  test "$status" = 3 || test "$status" = 0
+  grep -Fx 'parent_repeats=29' "$d/session.log"
+  grep '^proposals=424 ' "$d/session.log"
+)
+```
+
+Exit 3 reports partial coverage. Read `changed` separately from
+`accepted` because a repeated input also counts as a publication.
+After each cancellation attempt the session resubmits the last accepted
+input. Before any proposal succeeds this is the original recording.
+Every seventh step the batch tries to undo to its first requested pair.
+A refused undo leaves the last accepted parent in place.
+
+### Explain a blocked store destination
+
+Use `SLICE_INSPECT=report.html` on a single proposal. Open **Memory by
+component** to see how much the explanations cost. In the guard panel,
+the recorded offset is where the store wrote during recording. A read
+there can prevent every move. A read at the proposed offset can prevent
+that particular move by changing which store supplies the read.
+
+For a decimal sweep, use `SLICE_REFUSALS=1 SLICE_DESTINATIONS=1`. A
+`blocked` line names the store row, proposed byte offset and reader site.
+Zero means the offset failed the loop visit check. The value 4294967295
+means a read without an individual site, such as a bulk transfer. The
+index holds at most 65,536 destinations excluded when the recording
+closes. An absent line gives no information about reuse. Repair always
+checks the full permission mask and any conflicts independently.
+
+An `observed=fill` line means the recorded read still saw an untouched
+zero-filled word. An `observed=store` line gives the row of the indexed
+store that reached that read. The inspector links to this row even in
+large histories where it lies outside the repair. An occupied word
+can also block a replacement when a read-only call returns null.
+Its producer may be later than the proposed writer. Set
+`SLICE_REPLACEMENT_REPORT=blocked.html` during `session --check-memory`
+to inspect this case. Partial writes and
+other cases with uncertain provenance leave the source unspecified.
+The source describes the recorded read. It cannot predict what a new
+lookup will return.
+
+For an exact view of a sweep, set `SLICE_REPORTS=1,3,6,8,18,19,66,154`
+on the session invocation with `SLICE_SWEEP` set. The list takes strictly
+increasing one-based proposal numbers up to the sweep count. It includes
+refusals and cancellations. For example, the sixth report is
+`0000006.html` in the sweep output directory. The session writes each
+requested report after the attempt and before publishing or discarding
+changes. The replay timer excludes report generation. Use a fresh
+directory for each sweep so old reports cannot obscure the result.
+
+### Repairing a lookup that encounters a new writer
+
+Use a fresh private build with `SLICE_BRANCHES=1 bash "$t/build.sh" "$p" "$n"`.
+The transform emits the checked load's continuation, successor edges, phi
+inputs and live values. During recording, the runtime explores the
+read-only path from that load using observed words and their producers.
+It never dereferences an alternate guest pointer. An unsupported operation,
+a missing observation, a real match or an exhausted bound stops the proof.
+Each proof can follow 1,024 dynamic steps, 16 further occupied writers
+and 36 input-dependent bytes. The 256 static register slots can be reused
+on each loop visit. The recorder counts trials beyond 256 steps and
+reports how many converged and the longest successful proof in this group.
+The guard holds the first four expected
+bytes inline. For longer comparisons each additional group of up to eight
+uses one interned constant operand. Each comparison byte still has its own
+producer edge. A 37th byte ends the proof. The inspector shows the number
+of byte dependencies checked when a guard proves a null return. Index loads
+and constant operands do not contribute to this count.
+
+`session --check-memory` tests each length from zero through 36, including
+a zero word and a page crossing. For each byte it changes only that producer,
+checks that only the active guard wakes, then moves the other read onto
+its writer and requires it to detect the same change. Moving that read
+without a byte change must still allow reuse. At 36 bytes the same test
+moves each of 16 writer positions separately, repeats each read and
+checks that a seventeenth writer stops the proof. A phi loop crosses
+a page boundary and tests a late match, missing byte, successful null
+return at 1,022 steps and refusal at the 1,024-step limit.
+
+The recorder indexes observations in
+65,536 slots and keeps a second table of 4,096 words consulted by the
+branch evaluator. A collision in the first table can leave a needed
+word available in the second.
+
+A movable store with an invariant nonzero value can bring a reader to
+an object it did not visit before. The recorder treats the stored bits
+as a possible key into its own observation tables. It retains up to four
+previously observed aligned words starting there. For each invariant word
+it also looks up the words covering the first 16 bytes at that value.
+This bounds the search to two levels. The search never reads guest memory.
+These fields use a separate eight-way table allocated on first use with
+8,192 entries (448 KiB on Linux x64). A redirected lookup can also pass
+the moved entry and read a second, fixed entry. For a tagged fixed
+store to a page already watched by a movable store, the recorder runs
+the same bounded search. It keeps those fields in a second table of
+the same size so they cannot evict a movable store's fields. Page
+membership determines which observations to keep. A hit still needs
+the normal lifetime and producer checks.
+
+Each hit must match the address, epoch and all requested byte lanes
+in one entry. The normal writer and byte-producer checks still apply.
+An overlapping write retires every copy of a word even when it covers
+one byte. A bulk write of at least 64 KiB retires the first two tables
+and keeps only disjoint words in both field tables. Epoch rollover or
+address overflow invalidates all four observation tables.
+
+With `SLICE_ROUTES=1`, an aligned, invariant nonzero store over a
+known zero word also leaves its address, value and tagged fill serial
+in up to 4,096 entries (96 KiB on Linux x64). A missing aligned
+eight-byte observation can use this value only if the current word tag
+and address still match and no earlier movable store could have written
+the word. A partial write retires the tag. A new fill gets a new serial,
+even if it reuses the same address. A collision can displace the value
+from this table. When a watch page already covers the store, its exact
+slot also holds the word. An overlapping write clears that slot and
+any reaching writer together. Reuse requires the fixed occupancy tag,
+an observed nonzero value and no current movable writer at that slot.
+A later watch cannot supply a value from the tag alone. All five tables
+and the watch pages are released when recording closes.
+
+With `SLICE_AUDIT=1`, each branch trial first runs with only the direct
+table. The audit requires every successful direct proof to survive and
+checks the comparison, its result, the complete list of byte producers
+and writers, and the terminal vacancy. `direct_proofs` counts successes
+on that control. `recovered_proofs` counts additional successful trials.
+`field_proofs` is the subset that used either field table. When the
+direct lookup fails and fixed fields are available, a second control
+runs on the same recording with just those fields disabled. Successful
+controls must have identical writers and byte dependencies in the full
+proof. `watched_fixed` counts eligible fixed stores on watched pages.
+`fixed_field_proofs` counts trials that succeeded only after enabling
+their fields. Neither control can insert entries in the evidence table.
+`extra_proofs` counts successful trials using the fixed store table.
+`watched_recoveries` counts trials that recovered a displaced word
+from a watch page and `watched_proofs` counts the successful subset.
+The counters can overlap.
+Several proofs may be needed for one edit.
+The reported `recorder_steps` excludes the audit evaluations.
+
+Enable `SLICE_BRANCHES=1 SLICE_CONTACTS=1 SLICE_ROUTES=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1`
+in addition to the message sweep settings above. The route check tests
+the occupied prefix and the first empty word, including wraparound.
+The branch checks are conditional on a writer reaching the read. When
+active, they consume the comparison bytes, offsets of subsequent writers
+and the particular vacancy reached by this arm. A separate reader can
+still disallow the move. A proof of a null return stops propagation to
+its consumers. The inspector links a failed condition to the operand
+and shows both required and proposed values. When a moving reader collides
+with a writer for which no proof succeeded, the inspector also shows
+the failed local instruction and reason if the recorder tested that
+reader and writer at that exact offset. These explanations share the
+bounded diagnostic table. Dropping an explanation never permits reuse.
+
+With `check_binary` built as for the signed example, run the binary
+checks in separate directories. The two moving-reader variants also
+exercise a real match. The previous null result must be refused, and
+repeating the published input after the refusal must dispatch nothing.
+
+```bash
+for mode in routes branches contacts occupied-branches occupied-contacts displaced; do
+    corpus=${mode#occupied-}
+    guest=branch_guest
+    if [ "$corpus" = routes ]; then guest=route_guest; fi
+    if [ "$mode" != "$corpus" ]; then guest=fixed_word_guest; fi
+    if [ "$mode" = displaced ]; then guest=later_guest; fi
+    SLICE_BRANCHES=1 guest=$guest corpus=$corpus mode=$mode bash -c '
+        source "$(dirname "$0")/record_guest.sh"
+        "$p/check_binary" "$mode"
+    ' "$t/record_guest.sh" "$p" "$n" "$p/$mode"
+done
+```
+
+Each batch compares 2,715 proposals with ordinary executions, then checks
+identical guest operation and changed-byte counts under single-step and
+generated repair. The separate `second.log` sequences in `branches` and
+`contacts` first accept a path through two occupied cells. Changing the
+second comparison to a match must block reuse. Moving that second writer
+must also block reuse even when the output stays equal. Each refusal is
+followed by a zero-operation repeat of the accepted input. Leaving the
+path permits the comparison bytes and writer to change again.
+
+The two occupied variants write the owners into a zeroed heap array
+before allocating an unrelated 64 KiB buffer. Their controls require
+both edits to refuse without the tagged words and both to succeed with
+them. The same real-match and moved-writer refusals must still hold.
+
+### Following an item displaced by an earlier writer
+
+In `displaced` either of two writers can reach the final slot before
+the writer the lookup needs. The third writer then wraps to slot zero.
+The lookup must still return that exact item. Check `lost.log` for a
+missing result, `occupied.log` for a different landing slot and
+`changed.log` for a changed comparison byte. Each sequence repeats
+the published input after refusal and switches the incoming writer.
+
+With branch instrumentation and null-exit tracking enabled, the recorder
+can defer a fixed nonempty load to the unique return of a read-only call.
+The return, load and reaching full-word store must agree. For each
+candidate replacement it evaluates the generated continuation against
+recorded observations. The path must find the original item at an
+eligible position and return it. Alternatives with the same obligations
+can share a check. During repair the check selects the actual incoming
+store, verifies the displaced store's position and checks every other
+required writer and comparison byte. A separate guard rejects a missing
+item. Follow both store links in the inspector to see where the value
+went. These checks remain subject to the normal alias and order guards.
+
+With `SLICE_ROUTES=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1`, a
+fixed-start insertion first checks its recorded occupied prefix. An
+earlier vacancy wins immediately. Otherwise it resumes at the old
+terminal, checking the recorded fill, complete stores and proposed
+positions up to the first vacancy. A partial overwrite cuts off this
+proof. `--check-memory` exercises each case with and without wraparound.
+
+### Compact compiler history
+
+For 65,536 through 174,762 rows, the frozen trace can use seven bytes per
+dependency up to 524,287 edges. The dense layout uses the fact that each
+producer precedes its consumer. Reflecting both IDs for producers above
+87,381 reverses their order and frees one bit for the mutable next link.
+The ordered pair and lane fit in 37 bits and the link in 19. Smaller
+graphs can use the simpler layouts. Larger traces retain wider indices.
+Run the session with `--check-memory` to exercise all
+nine projections, check adjacent sentinels and check that a second
+pass over the same writer masks removes no edges.
+
+Add `SLICE_SEAL=1` to a branch-enabled session to prune impossible
+writer destinations after recording. A writer's original destination
+remains eligible even when its mask permits no moves. On a compiler
+sweep, combine `SLICE_SEAL=1 SLICE_AUDIT=1` with `SLICE_SWEEP` to freeze a
+second copy before pruning. Each proposal then checks both histories
+for matching outcomes, refused dependencies and changed values. The
+extra reference copy is temporary verification memory. Disable the
+audit for timing and process memory measurements.
+
+### Checking the order of two scan visits
+
+When a loop scans one array and inserts into another, moving an earlier
+input can change which destination words the next visit sees. With
+`SLICE_SCANS=1 SLICE_COMMUTE=1 SLICE_PROBE_GROUPS=1 SLICE_PROBES=1 SLICE_ROUTES=1`,
+the recorder can pair each eligible destination with the source position
+that produced it. For a probe that originally found an empty word on
+its first read, repair now follows the changed start through earlier
+nonzero writes. It stops at the first proven empty word. The destination
+guards and final collision checks still apply.
+
+Only a preceding visit in the same traversal and source allocation can
+supply a crossed write. Equality or reversal of the positions, a fixed
+word without an order proof, two writers or an unknown word prevent
+reuse. Each eligible scan route takes one pair for the current visit
+and one pair for each earlier writer. An ordinary route needs only one
+position per writer. The recorder verifies the base of each writer
+before emitting any of these edges and retains the original guard if
+the list exceeds 1,024 writers.
+When sealing lookup edges, the comparison and landing checks stay live
+until the last possible replacement writer has been ruled out.
+
+Run the following with the private compiler session built above.
+
+```sh
+SLICE_ROUTE_REPORT="$p/visit.html" SLICE_ROUTE_STOP_REPORT="$p/late.html" \
+SLICE_FIXED_ORDER="$p/fixed.html" SLICE_FIXED_STOP="$p/refused.html" \
+  "$p/session" --check-memory
+```
+
+In `fixed.html` the destination stays at byte 48. Store 4 supplies its
+source at byte 8, before the probing visit at byte 24. Changing that
+source position to 40 invalidates the order, as shown in `refused.html`.
+The recorder can only pair the visits while the same full nonzero word
+survives in the same allocation. A partial overwrite, a new zero fill
+followed by identical bits, or another scan all break that association.
+
+In `visit.html`, store 8 from source byte 8 precedes the probe from
+byte 24. The probe starts at destination byte 48 and wraps to byte 0.
+In `late.html`, moving just that source from byte 8 to 40 makes
+the original order invalid. Follow the link from the stopped probe to
+store 8. The test checks that the refusal leaves the published output
+intact. For an example from the compiler, include 31 in `SLICE_REPORTS`
+in the message sweep with routes and branch checks enabled.
+
+### Inspecting a lookup with many earlier writers
+
+The recorder walks the immutable list again to emit the operands in
+order. Freezing checks the end of every wide slice against the next
+row. A single extra row contains the final edge offset, so even the
+last instruction can have a wide operand list. The inspector and the
+retention counter include the extra 24 bytes. The marker has no
+occurrence ID and never dispatches.
+
+Run `"$p/session" --check-memory` for 1,024 proposals apiece at 61,
+62, 63, 64 and 257 writers. Each run moves the last writer in the
+operand list, checks the final row, cancels a candidate and refuses a
+collision. Moving a writer outside the prefix must leave the guard
+idle. Include 41 and 136 in `SLICE_REPORTS` for the compiler message
+workload. Follow the final indexed store link from each changed probe.
+
+### Following a displaced writer during a miss
+
+The compiler message sweep with branches and routes enabled exercises
+this case at revision 4. The original lookup missed. A different writer
+now reaches its first slot. The displaced writer reaches byte 1360.
+The lookup must check that entry as well before it can return null at
+byte 1368. Include 4 in `SLICE_REPORTS` and follow the writer and
+comparison links in the lookup row.
+
+The recorder evaluates the read-only continuation using both recorded
+words at their prospective addresses. An alternative stores only the
+dependencies that its parent has yet to check. Each prefix comparison
+must match both the original producer and the expected byte. Repair
+chooses the vacancy check or the continuation from the current writer
+position. A change of position that switches arms checks the newly
+selected inputs, even if their producers last changed while inactive.
+The ordinary collision and lifetime checks still apply.
+
+Run `"$p/session" --check-memory` to exercise both prior selections,
+movement, a changed comparison byte, and conflicting writes in both
+slots. On failure the inspector links to the failed comparison or
+vacancy within the selected arm. The same check also fills one set in
+each field table and overwrites one byte of a single observed word.
+
+### Rejoining a later visit of a lookup
+
+For the [Linux message sweep](#exact-message-output-on-linux-x64), build
+with `SLICE_BRANCHES=1`. Before invoking `sweep.sh` add these settings
+after its other exports.
+
+```sh
+export SLICE_BRANCHES=1 SLICE_CONTACTS=1 SLICE_ROUTES=1
+export SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1 SLICE_SEAL=1
+export SLICE_REPORTS=4,8,12,14,47,51,110,127,157,243,271
+```
+
+Follow **Rejoin next loop visit** in `out/0000051.html`. The new writer
+reaches byte 840. The comparison still misses, and the continuation
+computes byte 848 with the same live values as the next dynamic load.
+That load checks its own dependencies. A different lookup reaches 840
+and finds the displaced item at 848. The recorded guards track both
+writer positions and the bytes used in each comparison. The first
+intervening position can be a valid endpoint only when the recorded
+instructions actually read the displaced word there and return the
+required result. A move to an unproven endpoint refuses the proposal.
+
+Run `"$p/session" --check-memory` for the six continuation cases and the
+24 endpoint transitions. The latter exercise an unchanged input, undo,
+a changed comparison byte, a position-only change and moves beyond both
+validated alternatives. The compiler sweep still refuses some edits.
+The native checker runs the ordinary backend for both builds.
+
+In `out/0000014.html`, follow the writer at byte 240 to the next read at
+248. The original lookup returned null after several occupied entries.
+The recorder first proves the final comparison, then tries each preceding
+one. A replacement can take the recorded edge into an already checked
+load only when the address, width and every live value at that load agree.
+The two loads can be different instructions in the same read-only call.
+Their plans must use the same instructions, constants and register numbers.
+If this check fails, a separate path to the same null result can still
+succeed by tracking each load it consumed. A true match blocks that path.
+An unproved prefix still excludes replacements. In `out/0000127.html`
+the recorded writer at byte 648 has moved to 632 and that proof stops.
+
+`--check-memory` also checks 24 proposals covering a successful handoff,
+a real match, missing instructions and disagreement on a live value. The
+last case needs a later writer to remain in place. Changing only that
+writer must invalidate the check. With `SLICE_AUDIT=1` and `SLICE_SEAL=1`
+the sweep checks the queue against the unpruned history. A dormant
+two-position guard runs when both positions match. An active guard
+still runs when either position moves away.

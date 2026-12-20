@@ -243874,3 +243874,5148 @@ failed the quiet check.
 The correction timer starts after the 195 predictions. The elapsed
 column includes preparation, teardown and each harness's startup.
 Recording the initial history still dominates the Tower runs.
+### 2026-12-17 · Whole compiler source edits through Temporal
+
+New goal on 5f3489342366bc504d78a3a24aee4e0230e23020. Keep the earlier
+compiler_source_repair and temporal_units clients as controls. The latter's
+body-specific admission and product cache cannot demonstrate that a
+compiler edit got faster through ordinary instruction dependencies.
+
+Local baseline in build/logs/temporal-scale-5f3489342. Linux x64 LLVM 19,
+Release, pinned bootstrap, TOWER_COMPILER_JOBS=1, 10 build jobs. After a
+first configure omitted the execution targets, enabled TOWER_EXECUTION_TESTS
+and built towerc, tower-execution-tests and tower-compiler-source-scans.
+Ran compiler_source_repair/build.sh --clean and run.sh in control. Both
+worker counts passed the existing matrix. Its separate checks minimal
+failed again. In 1-object/trace revision 2 took 795053982 ns in the
+driver and reentered both body and lowering for independent. The operand
+edit changed + 3 to + 8. The check also assumes the old baseline always
+does that work in a later assertion. Preserve the original negative
+control and measure the new experiment separately.
+
+Experiment plan. Give a single-owner linked guest a byte source and a
+single owned output. Trace the input-dependent slice of the ordinary
+compiler through optimized LLVM across calls. Use the existing opcode
+producer, candidate and queue machinery. On a changed branch decision,
+address or unmodelled boundary reject the proposed repair. Compare
+against the ordinary compiler at every accepted revision including
+cancel, undo and repeat. First output is --emit foundation. No claim
+about foreign LLVM artifact generation follows from a Foundation match.
+
+#### 2026-12-17 · Serial LLVM compiler slice, initial results on 5f3489342
+
+Private test link in scaffolding/tests/temporal_slice. See its README for the
+commands, ownership and timing boundaries. Intel Xeon Gold 6130, Linux x64,
+LLVM 19, Release, no guest parallelism. Host check processes ran in parallel.
+This is a research link with the existing Temporal opcode recorder, use lists,
+candidate overlay and scheduler. No production compiler or Playground changes.
+
+The transform instrumented 436534 non-phi instructions across 2721 functions.
+After recording the compiler's ordinary --jobs 1 --emit foundation call, a
+compact fixed graph retains input-dependent scalars, checks and write bytes.
+Only IDs and byte lanes cross a guest call or copy. The module remains loaded.
+Locations identify functions and static instruction numbers. The session drops
+temporary page maps, the mutable rows and the back-links needed for unlinking.
+Ready chains can continue until a join, fanout, failed guard or convergence.
+This is direct traversal, not yet a generated multi-instruction LLVM function.
+
+The first + 3 to + 8 attempt failed on a whitespace switch. Grouping labels by
+destination got past the lexer. The next blocker was sem_find, whose changed
+hash displaced a load. With guards still enforced, changing a comment from
+red to hot repaired three actual Foundation bytes through 66 operations.
+Digit changes through 0 and 1 also affect lexer binary-search select arms.
+The initial 320 numeric variants on both fixtures had zero changed results.
+Changing the generator to use eight digits 2 through 9 exercises a different
+subset of paths. The large fixture repeated one spelling in 24 functions.
+Separating it into a distinct-literal case exposes a small number of safe
+edits. Keep the repeated-literal fixture. The 24000-proposal large sweep
+refused every edit. Reuse is currently too rare for general editing.
+
+Artifacts relative to build/logs/temporal-scale-5f3489342. A clean build.sh
+link succeeded before later instrumentation work. Rebuilt each changed
+component in slice. Main samples used unmodified towerc as independent oracle.
+
+| numeric sweep | small | distinct 24 functions |
+| --- | ---: | ---: |
+| directory | test-sweep-small | test-sweep-distinct |
+| proposals | 64000 | 100000 |
+| published | 241 | 172 |
+| cancelled and verified | 23 | 19 |
+| refused | 63736 | 99809 |
+| successful candidate ns total | 44620966 | 58903693 |
+| rejected ns total | 5675945595 | 16902404915 |
+| operations on successes | 245525 | 303739 |
+| queue pops on successes | 173108 | 217812 |
+| mutable bytes | 9441794 | 224016983 |
+| frozen bytes | 3570626 | 92507771 |
+| guest recording seconds | 18.45 | 19.23 |
+| session wall seconds | 24.45 | 41.66 |
+| user and system seconds | 24.13 + 0.14 | 40.95 + 0.52 |
+| session peak KiB | 140856 | 451192 |
+
+sweep.sh on small 64000 with ten oracle jobs and distinct 100000 with five
+ran concurrently. Each of the 455 produced results matched every byte from a
+fresh process. Refusals are outside that comparison and never publish.
+One successful edit was 33333333 to 82422349 in 0000078.tower. Its seven
+writes came from 980 operations with 685 pops, 183699 ns in the sweep.
+The HTML inspector links changed bytes to their actual producers. Also
+rendered the first sem_find address failure on number-large/0001.tower.
+
+run.sh recheck-text text-small text-large on the final session compiled
+642 independent references. Each group ran 427 proposals including 30
+cancellations, 31 no-ops, and undo to the baseline. No mismatches or refusals.
+Median/p95 ns for changed proposals were 3990/9418 and 28279/36075. The
+earlier SINGLE_STEP control in slice/text-{small,large}/single.log made
+12606 and 37774 queue pops for 12606 and 37774 operations. Direct traversal
+made 9741 and 29189 pops for the same operation counts and the same 573
+and 1717 written bytes. Earlier timings were mixed. No general speedup claim.
+
+Copying only nonempty producer spans eliminated much of the temporary page
+storage. Peak RSS on trial/number-small fell from 321660 to 148788 KiB and
+on trial-large/number-large from 587848 to 450524 KiB with the optional
+SLICE_INDEXED experiment enabled. Zero-slot proofs allow a changed indexed
+load into another untouched zero slot of the same fill. 192 small proposals
+then reached an address change in sem_insert. No additional candidates
+passed. Leave this option off until general write and reader rebinding is
+available. Check both directions of equal-valued producer changes. The next
+substantial tasks are changing probe loops and rehashes, generated regions,
+length changes, aggregate and allocation coverage and broader host effects.
+
+The final client checked signed/unsigned no-wrap, exact, disjoint and
+nonnegative scalar conditions. Both tower-compiler-source-opcodes and
+tower-temporal-opcodes passed again (ctest-recheck.log, 40.23 s).
+This worktree is uncommitted. No hook bypass, release or CI claim.
+
+#### 2026-12-17 · Generated chains on the frozen compiler trace
+
+The blocks.tower experiment builds LLVM MCJIT entries from single-use
+producer chains. A shape specifies operation, operand order and input and
+result widths. The first occurrence supplies live-ins. All later side inputs
+must be constant. Each intermediate is compared with the accepted value and
+a converged result returns immediately. The caller processes only the returned
+prefix and keeps full Temporal IDs for candidate values and inspection.
+Each shape has up to eight operations. These programs exercised two and three.
+
+The provisional private arrays were compiled to a 48-byte frozen row with
+an added u32 helper index in padding. The directory was included in retention.
+jit-final/small and jit-final/distinct used 16 and 17 shapes at 6971 and
+231689 sites. Generation took 13.96 and 24.61 ms after the original record.
+Retained bytes were 3571594/9441866 and 92509635/224017055. Machine code
+and LLVM storage count toward peak RSS (140248 and 451004 KiB) separately.
+Across numeric successes and refusals 4357554 and 12842466 generated calls
+executed 8721655 and 25715779 operations. jit-audit used SLICE_AUDIT=1
+to recompute every returned value. Both groups verified their emitted
+chains.ll with opt and matched the same 455 successful candidate files
+and 854 comment proposals. Replaying successful numeric proposals totaled
+30642177 and 44836211 ns on jit-final. Successful results alone average
+116 and 235 microseconds. The changed address coverage gap is unchanged.
+
+The ad hoc launcher's explicit exit "$batch_result" reported status one
+even after four successful waits. Reproduced with only set -eu and exit 0
+in this checkout. Rechecked each artifact independently with opt, diff and
+cmp successfully, including both directions of the candidate list. No
+failed proposal was promoted. Synchronized both independent journal entries
+from dee9e9be6. Upstream changed Stronghold proofs only.
+
+#### 2026-12-17 · Moving indexed writes and reusing ordered loop visits
+
+Continued in scaffolding/tests/temporal_slice on dee9e9be6, Linux x64,
+LLVM 19, Release, serial towerc --jobs 1 --emit foundation. This remains
+an experiment. No compiler cache, edited-source lookup, or special case
+for a particular symbol or literal is part of repair. The compiler runs
+to completion once before these equal-size source edits. The checks below
+compare its resulting bytes to a separate uninstrumented compiler.
+
+The first slot map lost candidates to hash collisions (initial-small).
+Sparse watched pages revealed that 58 of 84 writes were being read during
+a rehash, leaving four movable writes. Following the same writer at a
+changed address raised that to five without improving coverage. Recording
+a visit for every possible nearby store was too conservative. The final
+transform recognizes a single induction variable advancing over empty
+slots. It records the owner, limit and occupied order through the next
+confirmed header. A store and its dependent loads can move across proven
+empty positions when the live order stays fixed. An unconfirmed last
+visit, partial overlap, unexpected reader, changed producer or reordered
+live element invalidates this proof. The final address collision check
+runs after the ready queue drains, with both old and changed subscriptions.
+These checks use the recorded effects after guest memory is gone.
+SLICE_INDEXED=1 enables watched slots and SLICE_SCANS=1 enables visit
+reuse. Both default off. No general loop surgery or producer rebinding
+is implied. The inspector exposes the actual slot transition and operands.
+
+Reproduction from the checkout, with b=build/logs/temporal-scale-5f3489342
+made absolute, c=$b/relocate, t=scaffolding/tests/temporal_slice and the
+LLVM 19 bin directory first on PATH. Use new output directories on rerun.
+
+    bash "$t/build.sh" "$c/clean" "$b/native"
+    TOWER_BUILD_JOBS=11 bash "$t/operands.sh" "$c/clean" "$b/native/towerc" "$c/complete"
+    SLICE_AUDIT=1 SLICE_INDEXED=1 SLICE_SCANS=1 bash "$t/sweep.sh" "$c/clean" "$b/native/towerc" "$c/small" small 64000
+    SLICE_AUDIT=1 SLICE_INDEXED=1 SLICE_SCANS=1 bash "$t/sweep.sh" "$c/clean" "$b/native/towerc" "$c/distinct" distinct 100000
+
+Clean build took 227.99 s. unit-opt.bc, traced.bc, guest.o and session
+matched the development build byte for byte. See clean.sha256, complete.log,
+complete/, tower-full/ and text-{small,large}/ in the experiment directory.
+The two comment batches again matched for all 854 proposals, including
+60 cancellations and 62 repeats. The memory callback test initially
+trapped on an unchecked narrowing in its generator. Masking the random
+input to a byte fixed that. It exercises binary data including zero and
+255 and rejects a move across another live value. With the added branch
+checks the final 8,192 proposals split into 3,716 published edits,
+372 cancellations, 512 repeats and 3,592 expected refusals. The previous
+397 cancellation count predates those checks.
+
+The operand test freshly compiled all 1,926 generated Foundation syntax
+files (321 in each of six shapes). Its required caller edit from 67589869
+to 29727259, cancellation, repeat and undo matched every time. Three changes
+each reused one visit, executing 717 operations in 502 queue removals
+and writing seven bytes. The other four proposals did no work. A separate
+coverage mode uses status 3 for mixed verified changes and refusals,
+never for a mismatch, missing oracle or zero verified changes. All 76
+survey groups had partial coverage. On the first 427 proposals per shape
+indexed writes raised verified changes from 24 to 302 for print and from
+24 to 250 for many. Assignment stayed at nine and body, sum and call
+at four each. From eight more starting revisions of these last four
+shapes, 10,272 proposals per mode, turning on visit reuse changed the
+counts from 95 to 220, 63 to 96, 63 to 135 and 59 to 123 respectively.
+Totals moved from 280 changed, 32 unchanged and 9,960 refused to 574
+changed, 28 unchanged and 9,670 refused. A refusal never counts as a match.
+
+Full Tower numeric sweeps with both options and scalar audit enabled:
+
+* Small, 64,000 proposals, 241 published, 23 verified cancellations,
+  63,736 refused. Retained bytes went from 9,519,122 to 3,648,850
+  (61.7% reduction). Peak process RSS 148,320 KiB, recording 21.93 s.
+* Distinct literals in 24 functions, 100,000 proposals, 199 published,
+  19 verified cancellations, 99,782 refused. Retained bytes went from
+  225,321,751 to 93,826,007 (58.4%). Peak RSS 442,492 KiB, recording
+  24.52 s. Retention counts exclude the guest and JIT heap, scratch
+  and allocator overhead. The two representations coexist during freeze.
+* Checked 35,544,746 generated intermediate results. Compared all 482
+  supported candidates with fresh compiler output, 455 using saved
+  independent results after comparing their sources byte for byte and
+  27 using new processes. The other 163,518 proposals were refused.
+  Repeating the same numeric spelling in all functions is worse. The
+  small batch verified five changes. The large one failed with zero
+  changes, 77 no-ops and 350 refusals, 338 in sem_find. Dynamic control
+  and changes of producer remain the principal barriers to coverage.
+
+One new distinct-literal example, revision 0010545, changes 32222222 to
+58665289 in step01. On its own, changing this 3,431-byte source repairs
+seven of 12,735 output bytes in 830 operations and 594 queue removals.
+The inspector shows row 1210707 moving from offset 416 to 448. Replaying
+100 forward/back pairs with BATCH_SLICE=1 and SLICE_INDEXED=1 alone
+refused all 110 attempted changes, leaving 157 no-ops. With SLICE_SCANS=1
+and SLICE_REQUIRE_VISIT=1, all 267 proposals matched. There were 218
+changes including 19 cancellations and 49 no-ops. Each change reused one
+visit. Without the scalar audit, changed repairs took a median 124,209 ns
+and p95 143,768 ns, after 19.989 s recording and 24.45 ms generation.
+Repair includes input scan, candidate work and output comparison against
+the prior version, excludes oracle I/O, disposal and initial recording.
+Nine separate fresh processes took a median 0.88 s including startup
+and file I/O. This example does not predict general rebuild speed.
+
+Local qualification history for the preceding tree 7a0677b0b9ccecb229712ceaa7db896bcf466e62
+is under the same b directory (qual, retry, verified, fourth and commit
+logs). The cold attempt hit the hook deadline with 70 browser passes,
+seven failures and a language timeout. The second passed 217 browser and
+555 Node checks with one and two skips respectively. Platform handoffs
+then failed because the local shared clone lacked historical toolchain
+objects at dcd640ac37b163d1839406129ef1766ec4d32d09. Fetched the eight
+missing objects from origin. The detached check-platform-handoffs run
+passed all five, as did the subsequent handoff stages. The third attempt
+rebuilt 128 Intgine artifacts and timed out after 184 browser passes.
+The fourth had a shader editor timeout and stopped after 127 passes.
+The normal commit hook then hit its 900 s deadline with 190 browser
+passes and no browser failures, 555 Node passes, both sanitizer lanes,
+the shader case and 95 language checks passing. Native and Wasm opcode
+differentials took 149 and 127 s. Bootstrap took 553 s. No commit was
+created. The updated tree requires a new qualification. Hooks stay enabled.
+
+The first normal commit for bf0b859ceae628562d6035ac1c340ee98848890a on
+dee9e9be6 used cores 12–31. Native inputs took 113 s, the address lane
+291 s and all 95 language checks completed in 520 s. TSan hit the core
+limit. The 900 s local hook ended after 128 browser passes. See commit-bf0*
+under the log root above. No commit. Before retrying, the upstream check
+found dec9259ee, a Stronghold proof update. Integrated both journal
+entries and verified all Temporal experiment files byte for byte against
+the earlier tested sources. Run the complete hook again with cores 16–31.
+
+#### 2026-12-17 · Generated comparisons sharing a live operand
+
+Qualification on 0475d7cc5f845395fc995aa5f53b7fe13c78ed79 against
+dec9259ee. On cores 16–31, commit2-0475* passed 95 language checks,
+ASan, TSan, both opcode differentials (126 and 120 s), and hit the
+900 s budget after 141 browser passes. The normal warm2-0475* attempt
+verified the cached inputs, passed both sanitizers, language, handoffs,
+both differentials (143 and 134 s), bootstrap, deployment, hosted ELF
+and 555 Node tests with two skips. It ran out of time at 190 browser
+passes. No commit. Upstream Jenkins 713 succeeded on dec9259ee. Its
+browser phase took 846 s. Its live receipt is for that parent alone.
+
+The 24-function inspector showed 387 comparisons in 830 replayed
+instructions. For example row 130639 feeds seven comparisons. The new
+SLICE_GROUPS=1 freeze pass in blocks.tower groups two to eight comparisons
+of one word when all other operands are constant. The generated LLVM
+helper evaluates each comparison even when a sibling converges. It
+retains independent uses, published values and inspector entries. The
+group flags fit the existing 48-byte row. Disabled by default and for
+verbose and single-step execution. See the README for the commands.
+
+Use lists are linked in reverse order. The first experiment dispatched
+at the last use. With a second edited input an earlier join could run
+first with stale data. The regression in verify_groups failed on the
+old schedule at the first output assertion (before.log). The corrected
+schedule reverses the frozen links of eligible groups and queues the
+earliest comparison. The new test exercises signed, unsigned and swapped
+comparisons, a join, cancellation and repeats. It passed 4,096 proposals
+and audited 11,481 comparison results from 3,827 calls. Binary memory
+checks still pass. The required seven-proposal function edit went from
+502 to 399 ready queue removals, still 717 operations and seven writes
+per changed candidate. No source program or compiler names are examined.
+
+In build/logs/temporal-scale-5f3489342/relocate/groups, audit.sh runs
+both full numeric sweeps with SLICE_INDEXED, SLICE_SCANS, SLICE_AUDIT
+and SLICE_GROUPS enabled. Compared both directories of sources and
+results and checked revision, operation, cancellation and write counts.
+The first ad hoc command pointed at an absent baseline and returned 1.
+Corrected the base to the copied source already compared with the saved
+cold result. Both opt verifications passed. Every supported result agreed
+byte for byte. Small and distinct still yielded 264 and 218 results.
+Refusals remained 163,518. Queue removals fell from 173,108 to 134,172
+and 245,764 to 183,447. Separately checked 9,469,793 and 28,579,647
+grouped comparison values against scalar evaluation, in addition to
+the 35,544,746 generated chain values. Grouping does not expand coverage.
+
+bench.sh alternated off, on, on, off in the same binary on CPU 4, nice
+19, during qualification. For each mode and sample, two runs of 600
+forward/back pairs plus cancellation and repeats. All 1,589 proposals
+per run matched, 1,301 changed, 109 cancelled and 288 unchanged.
+Median repair for the caller edit went from 100.5 and 100.4 microseconds
+to 83.6 and 76.1. For the Tower step01 edit, from 151.6 and 151.3 to
+105.2 and 104.6. Generation for the latter rose from about 27 to 51 ms.
+Its 830 instructions needed 442 queue removals with grouping and 594
+without. These are timings for specific repeated transitions. Recording,
+code generation and oracle I/O are separate.
+
+Integrated 28a2400ba after the retry. Upstream added a read observer for
+Foundation proof checks. Rebuilt towerc, tower-execution-tests and
+tower-compiler-source-scans. Only the execution meaning object and its
+two consumers rebuilt. The focused compiler-source-opcodes and temporal-
+opcodes CTests passed in 33.79 s. A fresh build.sh link in relocate/next
+took 215.41 s. The guest object, linked and instrumented bitcode and
+generator matched the previous clean build. The grouped session matched
+the audited experimental binary byte for byte. Reran --check-memory,
+the seven-proposal visit and all 32 recorded scan sets with grouping.
+All 10,272 decisions and output byte counts matched the prior runs,
+including 574 changes and 9,670 refusals. See next.sha256, next-ctest.log,
+reevaluate.log and reevaluate/. Remaining work includes new control
+paths and a changed set of live objects, larger aggregates, length edits
+and coverage beyond Foundation emission. Do not count a declined edit as
+a minimal rebuild.
+
+#### 2026-12-17 · Qualification of the compiler trace and comparison groups
+
+Tree 007116adee9edb8ad93361cf79fdeb0daed84f1a based on 28a2400ba.
+All 854 comment proposals passed again with grouped comparisons and scalar
+audit, including cancellations and undo, in relocate/next-text. The private
+platform run lacked tower-driver-tests. Built the driver, its tests and the
+compiler on the detached staged checkout, then check-platform-handoffs.sh
+verified all five packages in 397.40 s. Logs in inputs-007*. The normal
+commit on cores 16–31 verified them in 10 s. All 95 language checks,
+both sanitizers, bootstrap and both opcode suites passed (120 and 119 s).
+The hook timed out after 145 browser passes and 86 of 128 Intgine build
+steps. Checking for existing ready files was misleading. The complete
+language script, after the remaining build processes exited, rebuilt 41
+fixtures before verifying all cases. It passed on the same detached tree
+in 110.09 s with the precommit workspace lock held. See language-007*.
+
+The unchanged warm3-007* commit attempt took 202 s on language checks,
+562 s on bootstrap, 712 s on Node (555 passed, two configured skips),
+160 and 131 s on the native and Wasm opcode suites, both sanitizer lanes
+passed and 252 site assets matched. The local limit stopped Playwright
+after 183 passes with six workers. With the same checkout, browser build,
+affinity, worker count and shuffle seed 24296, the entire standalone
+check-release-browser.sh --reporter=list passed 217 cases with one skip
+in 590.16 s. See browser-007*. The graphics projects accounted for
+5.6 minutes of mobile and 5.0 minutes of desktop test durations. Separate
+checks cannot qualify the tree. No commit was created. Keep all cases
+and the tracked hooks. Integrated 1e44b50ee (Foundation condition observer
+and its proof). Only the execution meaning object, shared service and
+execution tests rebuilt. Both focused CTests passed in 40.51 s. Checked
+all 13 experiment files against the previous candidate. They match.
+
+Tree a2f805be7e9e70fc542baa7a9f7ff110b14e7a89 on 1e44b50ee ran a
+cold commit on CPUs 14–31. TSan reached its core limit. The hook ended
+after 128 browser passes. Standalone check-language-ci.sh built all 127
+fixtures and passed in 148.06 s. The five platform handoffs passed in
+312.98 s. The next normal hook on CPUs 16–31 passed all core checks,
+native and Wasm opcode suites in 157 and 119 s, bootstrap in 550 s and
+Node in 656 s with 555 passes and two skips. Deadline after 199 browser
+passes. On CPUs 17–31, below the 15.36 CPU quota, 211 browser cases passed
+before timeout. The native and Wasm suites took 151 and 123 s, bootstrap
+527 s and Node 655 s. All six browser workers used the same shuffle seed.
+No failed case was discarded or time budget changed. Logs commit4-a2f*,
+ready-a2f*, warm4-a2f* and aff4-a2f* in the same experiment directory.
+Upstream advanced during that run. Fast-forwarded to b19a123a4, a
+proof-only change. Compared each experiment file with the tested bundle.
+
+#### 2026-12-17 · Switching the writer of a retained read
+
+On b19a123a4 the normal commit attempts on tree
+95481fab3ea1accb5e15d720009f2a48d9a2d52d reached the 900 s hook limit
+with 149 and 189 browser passes. The latter passed native, ASan, TSan,
+both opcode suites (169 and 121 s), 95 language cases and 555 Node tests
+with two skips. On the same isolated checkout ran the remaining 29
+Playwright cases with check-release-browser.sh --reporter=list --test-list.
+28 passed and one was skipped. Combined inventory matched all 218 case
+names exactly, but split evidence cannot qualify a commit. See warm5-95481*
+in build/logs/temporal-scale-5f3489342. No commit or push. Integrated
+a5710f5ca, which changed a proof test, proof README and journal.
+
+The 24-function repeated-literal example 0001 still fails at a branch
+in sem_find. The recorded comparison of two equal digits encounters
+a different value after editing. Selecting a different address is
+insufficient to rerun this path. Keep it as a negative control. The first
+failure is in relocate/branch/trace and refused.html under the log root.
+
+In the separate experimental link SLICE_INDEXED=1 SLICE_REBIND=1 lets a
+whole-word indexed load switch between two eligible live stores in one
+fill. One guard compares the proposed read address with both store
+addresses. Exactly one must match and the existing store collision and
+scan checks still apply. The selector is independent of the loaded value.
+Only the selected value edge can wake the load. A changed selection
+wakes it separately even when the old and new data agree. A cancelled
+candidate retains the original subscription. A partial overwrite or
+ended lifetime invalidates a writer during recording.
+
+The first implementation only recognized dynamic words and recorded no
+choices on the two compiler fixtures. Recording fixed words as dynamic
+increased the small trace from about 3.65 MB to 4.85 MB. Store them in
+temporary watched pages and materialize constants only for an actual
+choice. The new five-byte compiled guest also exposed an unnecessary
+2,792 bytes in every retained session. With inline recorder storage it
+saved only 41 percent, failing the unchanged half-size assertion. Now
+allocate the mutable recorder just for recording, release it after
+freeze and supply an empty temporary order map to the normal queue.
+The guest retained 4,964 of 13,352 bytes. It allocates an array of
+sixteen words and returns two fields through the output file.
+
+Commands from the README with LLVM 19, Release, Linux x64. Used the
+verified clean/unit-opt.bc from the previous build, reran the transform,
+opt verification, llc, link and generator. Evidence in relocate/branch/
+candidate under the log root. The --check-memory suite passed all four
+sets, including 4,096 two-writer proposals, 1,429 writer changes with
+256 equal values, 512 refusals and 512 cancellations. words.sh compiled
+the same guest with and without instrumentation. The fixed path refused
+the equal-value switch. The new path dispatched six operations, wrote
+nothing and followed the selected writer. Against 2,048 independent
+native results all 2,715 proposals matched, including 187 cancellations,
+188 repeats and undo. Median changed repair was 5,018 ns with scalar
+audit enabled. This is a small binary workload, separate from towerc.
+
+Reran the numeric compiler sweeps with grouped helpers, scalar audit,
+indexed accesses, scan reuse and writer selection. Checked the LLVM
+modules with opt and compared accepted/cancelled source, revision,
+write counts and every repaired output against the previous independent
+compiler results. An earlier strict operation count diff caught 4,312
+extra dispatches on the larger fixture. The extra work comes from the
+selector and its consumers. The new mode stays off by default.
+The small case retained 3,687,366 of 9,519,162 bytes and recorded 74
+two-writer reads. The 24-function case retained 95,802,503 of
+230,015,831 bytes and recorded 2,809. Peak RSS 152,340 and 451,388 KiB.
+Both sets verified the same 482 candidates (42 cancelled) from 164,000
+proposals. No new numeric coverage. General control changes and different
+iteration counts, variable-size edits and object emission are still open.
+
+#### 2026-12-17 · Moving zero reads and integer selects
+
+The b0476496fd225136ae9dcc588e3c5669b75851a9 normal hook on a5710f5ca
+timed out after 900 seconds with 202 browser passes. Both sanitizers,
+compiled differentials, language, bootstrap and Node passed. Remaining
+browser checks passed separately with the configured skip. Split runs
+do not qualify. See build/logs/temporal-scale-5f3489342/words-b047*.
+
+An indexed zero read was recorded twice, as a movable region member and
+as a fixed observation. The latter excluded a valid destination even
+when the read moved away. The expanded --check-memory failed at revision
+1, guard 9 before the change. Skip the fixed observation only for a
+proved same-fill zero read. The existing final address checks compare
+against all earlier movable stores, including unchanged ones. Read and
+writer collisions, partial overwrites, unmoved readers and scan order
+remain covered. With and without scans the new cases passed, including
+2,048 and 2,564 expected refusals respectively.
+
+The LLVM transform also retains both literal integer arms up to 64 bits
+when a select depends on an edited condition. Other selects keep their
+condition guards. The binary guest's second output field uses a mask
+chosen from two constants. Sample 0002 only changes a nonselected writer,
+so use 0004 for the arm test. The inspector shows 255 changing to 673
+and links to the condition. Guest labels now cover both programs.
+
+In relocate/branch/select-int, used LLVM 19.1.7 on the same linked
+unit-opt.bc, rebuilt transform and runtime with the build.sh commands,
+verified traced.bc and ran session --check-memory (16,384 proposals).
+words.sh passed 2,715 proposals from 2,048 independent binary inputs,
+187 cancellations and 188 repeats. Retained 5,216 of 13,352 bytes.
+Median 4,475 ns and p95 5,393 ns in arb/replay.log. Separate zero-move
+sweeps before the select change verified all 482 eligible outputs.
+
+Repeated sweep.sh small 64000 and distinct 100000 with SLICE_INDEXED,
+SLICE_SCANS, SLICE_AUDIT and SLICE_GROUPS enabled. opt verified both
+generated modules. All 264 and 218 candidates matched fresh serial
+Foundation builds. 42 cancelled, 440 published, 163,518 refused.
+Retained 3,646,986 of 9,519,162 bytes and 93,844,427 of 225,372,983
+bytes. No increase in numeric coverage. Investigate probe loops next.
+
+#### 2026-12-17 · Converging on a recorded probe suffix
+
+Follow-up outside the 88504e74c staged tree. The Tower transform
+recognized two single-block probe sites in the optimized compiler.
+Require the only induction phi to feed an unsigned remainder, a byte
+offset scaled by eight, a nonvolatile nonatomic 64-bit load and a zero
+test with the nonzero edge back to this header. Only the final offset
+can leave this sequence. No guest calls, writes or other instructions
+in the loop. SLICE_PROBES=1 adds a guard for the first remainder if the
+modulus has no input dependency and is in 1..65535. Its extent word
+packs capacity, original start and total visits including the endpoint.
+The cyclic distance to a proposed start must be below the visit count.
+The retained loads and branch checks still reject occupancy changes.
+This permits dropping an occupied prefix while keeping the same exit.
+
+First version in relocate/branch/probe suppressed the induction producer.
+That cut the binary example from 4,812 to 2,940 frozen bytes but it
+blocked 27 previously supported edits in the larger compiler workload.
+Even an immediately empty slot became fixed. Revised in branch/converge
+to forward the remainder into the ordinary indexed access on a one-visit
+loop. On a longer loop a successful guard returns its recorded remainder
+so propagation stops. Retain the whole recording for undo. The binary
+fixture now uses 4,872 frozen bytes. The extra row costs 60 bytes.
+
+Ran probes.sh against fresh native outputs. Of seven proposals six
+changed just one independent output byte, then repeat dispatched nothing.
+An 11-proposal batch included one cancellation, three repeats and undo.
+Three starts outside the interval stopped at guard 133, and an early
+empty word stopped at the ordinary branch check. With the feature off
+the first jump stopped at address guard 29. The session also passed
+--check-memory. Replayed 64,000 small and 100,000 distinct proposals
+under the same four flags as above plus SLICE_PROBES. Matched the source
+and fresh oracle for every supported candidate and diffed the revision
+lists. All 482 survived. The larger run dispatched 342,849 operations
+versus 342,751, with identical 183,447 queue pops and 2,930 writes.
+Retained 3,652,034 and 93,855,523 bytes. Keep off by default. The
+compiler still needs repair of paths outside the observed probe range.
+
+The normal commit for 88504e74cf3c9ac9022193cede4ea4b826c4e690 on
+a5710f5ca ran on CPUs 17-31, LLVM 19.1.7 and Node 22.23.5. The 900 s
+hook deadline stopped the recipe after 141 browser passes. Native and
+Wasm opcode suites took 129 and 122 seconds. Language, driver and six
+Temporal checks passed. See select-88504* in the same logs directory.
+No commit or push. Main advanced during the run to f185f3a7c. Integrated
+the Stronghold proof changes and both journal entries. Compared all
+Temporal sources with the saved copies. The converging runtime also
+passed words.sh with all 2,715 proposals. The new combined tree needs
+full qualification. A faster executor or signed Jenkins presubmit could
+resolve the local deadline.
+
+#### 2026-12-17 · Mixed integer fanout in generated repair
+
+Confirmed sem_insert guard 130 and sem_find guard 129 still dominate the
+first numeric refusals. A string return edit abcd to efgh also hit 130.
+The recorded scan order cannot be relaxed without proving the effects
+of the loop body commute. Kept these guards. See branch/guard-map and
+branch/literals under build/logs/temporal-scale-5f3489342/relocate.
+
+Extended the generated fanout pass to group unary integer conversions
+and unflagged pure integer arithmetic and logic alongside comparisons.
+The same producer must provide the whole dynamic input to every member.
+No load, side effect, flagged operation or second dynamic input enters
+these groups. A zero-initialized side slot covers a unary first member.
+The six-member test initially trapped in the expected-byte calculation
+on a checked narrowing. Masked both wrapping results before conversion.
+--check-memory now checks 22,962 grouped operations in 3,827 calls.
+All 16,384 proposals passed. With groups enabled, words.sh passed 2,715
+proposals and probes.sh passed the wrap, undo and refusal controls.
+
+See branch/fanout. With group, audit, indexed, scan and probe modes on,
+verified both generated modules and all 482 output and source pairs
+against the serial compiler oracles, including the 42 cancellations.
+No new accepted proposals. Across 64,000 and 100,000 numeric proposals
+the successful candidates used 109,556 and 151,866 queue pops, previously
+134,172 and 183,447. Operations and write counts unchanged. Frozen sizes
+3,652,034 and 93,862,975 bytes versus 9,519,170 and 225,417,487.
+
+Alternated distinct revision 319 and its starting source 650 times
+in each of three concurrent Linux x64 runs. Same guest, no scalar audit,
+same 911,300 operations and 6,500 writes. Scalar direct traversal,
+comparison groups and mixed groups took 113112, 67300 and 64212 ns
+median with 637000, 483600 and 418600 queue pops. Peak RSS 445476,
+453736 and 444756 KiB. Mixed helper generation took 44 ms. These are
+warm repairs of one pair. Recording, JIT and fresh compilation excluded.
+
+#### 2026-12-17 · Aggregate copies, terminal writes and full history
+
+The fanout-b0c5447e92cb3292d48f85eed8ec45366ece4f4f commit session on
+f185f3a7c exited 143, cause unknown. Its timeout and internal.sh remained
+alive under PID 1. Verified cwd and log, stopped the orphan and its two
+remaining core lanes and checked that SID 2630847 drained. No commit.
+
+The aggregate guest adds a 48-byte nested record passed by value, a
+three-word array, realloc from three records to six and loop-carried
+state. Verified in optimized LLVM that the carry phi, three 24-byte
+memcpy calls and reallocation survived. The aggregate is lowered to
+scalar and bulk operations. General LLVM aggregate opcodes remain open.
+The inspector reports bytes by component. Small recordings include a
+full linked table of retained and changed occurrences. Rendered the
+aggregate report in Chromium and checked all link targets, 267 records,
+392 operand links and 118 affected rows including the five inputs.
+
+With SLICE_BATCH_WRITES=1 terminal single-operand output edges use the
+existing repair write_edges vector. Sort by recording order and apply
+after propagation. Preserve individual edit IDs and dispatch records.
+SLICE_AUDIT now checks the full recorded output suffix by occurrence,
+offset, producer projection and value even on cancelled proposals.
+branch/atlas/check under the experiment directory contains both modes
+of aggregates.sh. 2,715 proposals per mode, 187 cancellations, 188
+repeats, 267,729 operations and 122,267 changed bytes. Queue pops
+239,759 to 117,492. Retained 18,916 of 52,024 bytes. Keep optional
+given variable wall times and no queue improvement on compiler edits.
+
+branch/atlas also passed --check-memory, words.sh and probes.sh.
+Verified grouped modules with opt and compared the source and result
+for all 482 eligible compiler proposals against the earlier fresh oracles
+with batching and output audits on. No change in eligibility or write
+counts. The 24-function run retained 93,852,115 of 225,391,423 bytes.
+
+#### 2026-12-17 · Recheck after entity library and initial word changes
+
+Both normal hook attempts on tree 36fd64bfdf1374529083052f4d93e94d89f76e89
+hit the 900 s deadline. The first had 158 browser passes and the retry
+185. The retry passed native, ASan, TSan, 95 language tests, 14 driver
+tests, six Temporal checks, native and Wasm opcode suites (153 and 139 s),
+bootstrap comparison, deployment and Node (555 pass, two skips). Logs
+atlas-36* and atlas-warm-36* in build/logs/temporal-scale-5f3489342.
+No commit or push. Replaying all supported compiler sources with BATCH_SLICE
+also passed 351 small and 290 distinct proposals including 44 cancellations,
+46 noops and 57 reused scan visits. See relocate/branch/atlas/*/undo.
+
+Integrated e41843510. Preserved all 612 journal lines from this checkout
+and the upstream journal. Compared all 19 experiment files. Rebuilt
+Release towerc and ran build.sh from scratch in relocate/branch/upstream-e41843510.
+The new guest contains 436283 instrumented operations. Recompiled all 484
+reference sources including the two bases. The Foundation bytes match
+the previous references. --check-memory, aggregates.sh, words.sh and
+probes.sh passed, including 122267 aggregate byte writes in both modes.
+The 164000 proposals with grouped helpers, indexed, scans, probes, batched
+writes and audit enabled produced exactly the same candidate IDs. Compared
+the sources and bytes of all 482 candidates with the fresh compiler. Both
+generated LLVM modules verified. Retained 3652034 of 9519170 and 93867007
+of 225426199 bytes. Guard refusals still dominate numeric edits.
+
+#### 2026-12-17 · Direct C emission and indexed reader lifetimes
+
+The normal hook on 024eea0f67799554c56a68a087b2cbe0f440440d reached
+900 seconds with 144 browser passes. Native, address and thread lanes
+passed. No commit or push. See relink-024* logs. Reconciled f3d3254ea,
+which changed Stronghold proofs and the journal. Preserved both entries
+and verified all experiment files.
+
+Added direct C emission to the linked compiler guest. Initial optimized
+C and bytecode trials on small revision 78 gave ready=1 same=0 and no
+changed output bytes. The external LLVM normalization pass rebuilds the
+graph outside the recorder. Excluded these modes. The C option requests
+--no-optimize for both compilers. The seven-byte edit now matches. With
+SLICE_EMIT=c, sweep.sh compares every successful C result byte for byte,
+compiles the repaired file with Clang and compares stdout against a fresh
+Tower interpreter process. All 264 small and 218 distinct executables
+matched, including 42 cancelled candidates. No external code generation
+is timed as incremental replay. See relocate/branch/c-output and c-direct
+under build/logs/temporal-scale-5f3489342.
+
+Changing the source path and batch exposed 27 refusals on the larger
+Foundation corpus in three repeated recordings. The last read at site
+303578 pinned a store from a previous lifetime. A synthetic regression
+failed at guard 9 on revision 1. Remember intervals of store stamps that
+reach fixed readers. A complete fixed overwrite closes an interval.
+Partial stores, moving stores and realloc preservation cannot close it.
+Earlier observations still block moves even after a later overwrite.
+Free the interval lists at freeze time. Three repeated batches recovered
+all 27 proposals, each passing 290 checks including 20 cancellations.
+The final reader-site diagnostics also passed this sequence.
+
+See branch/regions. Both final modes ran the 64,000 and 100,000 proposal
+sweeps with generated groups, indexed, scan, probe, batch writes and audit
+enabled. Compared every source and repaired output with the independent
+oracles. Same 440 published and 42 cancelled per mode. No increase in
+random numeric coverage. Frozen C histories 3,641,552 of 9,526,940 and
+93,272,529 of 223,914,777 bytes. Foundation 3,652,042 of 9,519,178 and
+93,861,951 of 225,415,623. All 16,384 memory and helper proposals,
+words.sh, aggregates.sh and probes.sh passed.
+
+2026-12-17 16:11 UTC. The warm retry of tree 1357e9fd3 timed out
+after 170 browser checks. No commit. Integrated cbed00603 and verified
+the Temporal sources against the saved copy. The C batch oracle on
+the supported subset checked 351 and 290 revisions, including 24 and
+20 cancellations, undo and repeats. Zero refusals on that subset.
+Median repair times were 141 and 330 microseconds, excluding initial
+recording, generation and oracle checks. The 24-function C inspector
+for proposal 319 recorded five changed bytes in 700 operations.
+
+#### 2026-12-17 · Composing independent compiler edits
+
+The normal hook on 661c34156 timed out after 153 browser checks.
+No bypass or commit. See region-final-661*.log under the scale log root.
+
+Generated 1,024 distinct programs combining 2, 3, 4, 6, 8, 12, 16 or
+24 individually replayable numeric edits. Each size has 128 samples.
+See branch/regions/composed under the same root for generate.py, the
+inputs, ordinary towerc C results and analyze.py. This measures composition
+on a selected subset. The number of edits from the previous publication
+can exceed the number of changed functions relative to the original.
+
+The first run accepted 987 programs. The 37 refusals all reached the
+same sem_find branch. Reduced one to two constants with different initial
+digits that become equal in the first byte. A generic LLVM pattern now
+recognizes loops whose two mismatch exits coincide with no escaping
+values. SLICE_PREFIXES=1 records consecutive source bytes from live
+allocations, using the shadow rather than speculative guest loads.
+One extra iteration recovered 34 cases. The remaining three shared two
+initial bytes. Up to four pairs fit in one guard. Kept the original
+control check when the proof is unavailable.
+
+See branch/equality/four and branch/regions/composed/four.log.
+All 1,024 composed programs matched fresh direct C output. Including
+repeats, undo, cancellation and the original, 1,359 proposals passed,
+94 cancelled, no refusals. Median 1,743,075 ns and p95 3,990,523 ns
+over changed proposals. Recording took 20.77 seconds. Frozen history
+93,283,005 of 223,937,985 bytes. prefixes.sh caught the two combined
+failures with the feature off and passed 9 checks with it on.
+The four 4,096-proposal memory checks, words, aggregates and probes
+passed with the final runtime. This leaves general control changes and
+the low coverage of arbitrary new literals open.
+
+2026-12-17 16:48 UTC. Tree e88f53240 hit the normal hook timeout
+after 139 browser passes. See region-prefix-e88*.log. Native language,
+artifacts and address checks passed. Integrated upstream 5d4c647f8 and
+verified all Temporal experiment files against the tested snapshot.
+No commit or push. An exact-tree signed Jenkins presubmit or a faster
+full recipe is still needed.
+
+#### 2026-12-17 · Shared site metadata and reproducible composition
+
+The old 48-byte frozen row repeated two machine words for the name and
+guard payload even across identical visits. A 32-byte row now indexes
+a shared site table. Reuse checks name, site and guard payload. A scratch
+map exists only during freezing. Include the table capacity in retained
+bytes and show it in the inspector. Added verify_sites to test separate
+payloads at one site, name changes, equal null bytes and exhaustion of
+the comparison window.
+
+Built against the existing LLVM 19 transformed guest. See branch/composition
+under build/logs/temporal-scale-5f3489342/relocate. The original 1,024
+programs passed with the same per-revision dispatch, queue and byte counts.
+Frozen bytes dropped from 93,283,005 to 69,221,517 for the 24-function C
+guest (223,927,857 before freezing), from 18,924 to 15,444 on aggregates
+and from 5,232 to 5,112 on words. Numbers include session state, output,
+proofs and helper entries, excluding generated machine code and scratch.
+
+Moved combination generation into Tower. Ran composition.sh with the
+c-direct/distinct sweep, TOWER_BUILD_JOBS=5. All 1,024 new combinations
+matched fresh C emission. Both layouts ran 1,359 proposals with 94
+cancellations, 95 noops, 13,326,735 dispatches, 5,891,616 queue pops
+and 113,651 changed bytes. Compared per-proposal counts. Two alternating
+runs on CPU 29 gave old/new medians 1.810/1.734 and 1.614/1.466 ms.
+Small sample under variable host load. No speed guarantee.
+
+Large inspector reports now include unchanged direct inputs without
+walking the entire dependency graph. Chromium checked the round trip
+from replay to history and back and found all 8,763 compiler and 771
+aggregate links resolved, with unique IDs. Re-ran --check-memory,
+words, aggregates, probe controls and prefixes. The composition corpus
+still draws from supported literals. General new branches are open.
+
+2026-12-17 17:12 UTC. The hook on a9957ca26 timed out at 108 browser
+passes, after the address and native language lanes passed. See
+composition-a995*.log. Integrated 0c3293382 and checked Temporal slice
+sources byte for byte. Upstream changed native opcode host files outside
+the private guest link. No hook bypass, commit or push.
+
+#### 2026-12-17 · Load and comparison helpers on the compiler
+
+See branch/blocks-next under build/logs/temporal-scale-5f3489342/relocate.
+A 24-function trace showed repeated byte loads feeding several pure
+comparisons. The generated helper now includes the load when the group
+fits in eight slots. A converged byte stops immediately. A changed byte
+retains a separate edit, occurrence and audit check. Grouped calls stayed
+at 1,290,654 while operations inside them rose from 4,154,935 to 5,001,715.
+This removes 846,780 scalar load dispatches. No change to the guest.
+
+Fusion alone was slightly slower on CPU 29, 1.148/1.157 ms medians versus
+1.102/1.144 ms. Deferring edit entries for unique wakeups alone with fusion
+was mixed. The frozen queue now also uses occurrence IDs directly for heap
+order since these traces cannot insert rows. Shared joins still deduplicate.
+With all three changes the alternating run gave 0.988/0.995 ms versus
+1.093/1.047 ms for the baseline, with auditing off. Short sample on a
+shared host. No claim about mutable traces. The final audit passed 1,359
+proposals against ordinary C outputs, 94 cancellations, 113,651 changed
+bytes and the same queue pops and executed operations on each proposal.
+LLVM 19 generated IR and logs are under final and heap. Repeated words,
+aggregates, probes and prefixes. The memory harness now also compares
+the two heap implementations on 256 refill/drain cycles and exercises
+4,096 proposals each with and without a leading load in the group.
+
+2026-12-17 17:38 UTC. Tree 13068bf76 hit the full hook timeout
+at 148 browser passes after both sanitizer lanes, native language,
+native artifacts and WASI passed. See blocks-130*.log. Integrated
+638c50a77 and checked the Temporal slice sources against the tested
+copy. No commit or push.
+
+#### 2026-12-17 · Restarting a linear probe outside its recorded interval
+
+See branch/coverage-next under build/logs/temporal-scale-5f3489342/relocate.
+The first 320 caller edits stopped 169 times at the initial remainder
+guard. SLICE_RESTART with probes and indexed reads now connects the new
+start to the final remainder, while anchoring the original prefix. A
+start inside the original interval converges as before. Outside it, the
+terminal read must independently prove the slot empty. Retain the
+candidate-wide alias check. The original prefix checks can still refuse.
+
+The dynamic probe guest jumped from slot 5 to slot 4 outside the recorded
+wraparound interval and matched fresh execution. Trial 10 moved a store
+and the probe into the same slot. Each change alone passed. Together
+they stopped at guard 130. See live/verified for controls, cancellation,
+undo, repeats and the linked exit report. The 1,359 combined compiler
+proposals passed with the same operation, block and write counts.
+
+No observed increase in compiler coverage from this mode. On the 32
+operand recordings both modes had 574 changes, 28 noops and 9,670
+refusals. The 64,000 and 100,000 sweeps matched independent Foundation
+results on 264 and 219 supported programs. Revision 95658 appeared new
+relative to an older archive. The controlled 100,000 run without restart
+also accepted it, and both modes produced identical samples. The C
+cancellation and undo batch for that revision passed. Address guards
+and scan order still limit support for arbitrary edits.
+
+2026-12-17 18:01 UTC. Base 638c50a77, staged tree 8801ea9fd. Local full pre-commit hit timeout 124 at 144 browser passes after both sanitizers, native language and artifacts, WASI and hook checks passed. No commit or push. Kept candidate unchanged for signed qualification.
+The 32 fresh one-worker no-optimize C outputs for revisions 1+32k in the composition corpus matched the cold files. Median CLI 1660.56 ms including process and file costs during concurrent full qualification. Corresponding accepted repair plus publication median 2.853 ms on prior audited run. Not a controlled speedup comparison.
+
+#### 2026-12-17 · Compact occurrence and site layout
+
+See relocate/branch/compact under build/logs/temporal-scale-5f3489342.
+The 32 operand recordings still first refuse changes at indexed loads,
+stores and their followers. The scan cannot move a visit across another
+body without a proof of independence. Kept these checks.
+
+Moved instruction detail to the unused four bytes of each site and
+included it in site equality. Byte inputs and writes store offsets inline.
+Packed scheduling with arity and reserved 16 bits for the helper index.
+Stop planning at 65534 helpers. Remaining instructions keep scalar repair.
+The 24-byte row saves eight bytes per occurrence. The compiler composition
+test retained 57010065 of 223975761 bytes including site capacity and
+proofs. The prior run retained 69204661 bytes for a slightly different
+trace. Counts for operations, blocks and changed bytes match on every
+one of 1359 proposals. Verified the emitted LLVM and compared all 10272
+operand proposals with the previous run, including refusals. Each operand
+recording saved 76 percent. No timing claim across host loads.
+
+Relinked the LLVM 19 runtime with the same transformed guest. Passed
+--check-memory and the word, aggregate, prefix and probe suites. Initial
+local probe invocation used an older generator missing inputs 10 and 11.
+Selected the current binary and reran in verified/probes. Corrected the
+prefix command to pass towerc itself and used verified/prefix. The two
+binary runs each checked 2715 proposals against ordinary execution.
+
+2026-12-17 18:12 UTC. Stopped qualification of ed19cc9b2 after main
+advanced to 242515b86. See compact-ed19*.log for the interrupted lanes.
+Verified the three nested lane jobs and session 3267128 drained. Merged
+the upstream worker changes and both journal entries. Compared the 21
+Temporal experiment files with the tested copies.
+
+2026-12-17 18:27 UTC. 1c850ffc1 on 242515b86. Full hook deadline 124 after 143 browser passes. Native, sanitizer, WASI and six core Temporal checks passed. No commit or push. Preserved candidate for signed qualification.
+
+#### 2026-12-17 · Fusing selects and bounded integer operations
+
+See relocate/branch/typed-block in the scale log directory. Linked the
+updated runtime to the same guest as compact. In the 1024th generated
+program trace the compiler repeatedly dispatched xor followed by unsigned
+division and multiple remainder sites. Adding shifts and constant-arm
+selects alone had no observable effect on generated operations in the
+1359 compiler proposals. Added unflagged unsigned division and remainder
+with a proven nonzero representable constant divisor. The same guard for
+a logical shift requires a fixed count below the width. Constant-arm
+selects take their two words from the current occurrence. Never treat a
+choice of reaching memory writers as a constant-arm select.
+
+The v2 run saved 28687 queue pops, from 5891616 to 5862929. Generated
+chains covered 6192810 operations in 3069743 calls and groups covered
+5225913 in 1402753 calls. All 13326735 operations and 113651 changed
+output bytes were accounted for. Compared the operation and write counts
+per proposal against compact for the compiler, words and aggregates.
+Fresh binary oracles passed 2715 proposals per suite. Probe collision
+and restart checks passed. No speed claim from shared-machine timings.
+The final --check-memory includes 20 planner cases and 2048 proposals
+through four dependent instructions, checking exact convergence depth.
+
+2026-12-17 18:47 UTC. fdfbc6c9d on 242515b86. Full hook deadline 124 after 148 browser passes. Native, sanitizer, WASI and six core Temporal checks passed. No commit or push. Preserved candidate for signed qualification.
+
+#### 2026-12-17 · Explain rejected address changes in Temporal
+
+See relocate/branch/explain/v2 under build/logs/temporal-scale-5f3489342.
+Capture the two occurrences and the failing relationship at the existing
+candidate-wide address check. Distinguish collision, writer separation
+and scan order. Clear this state before the next edit. Show the projected
+values that changed for each live operand. Label rejected writes as
+discarded. An indexed guard shows its local offset set and visit bounds.
+
+LLVM 19 relink, --check-memory and probes.sh passed. Chromium checked
+7523 internal links in five reports, followed both collision links and
+a reused compiler visit. The probe store moved 64 to 32 while the read
+moved 16 to 32. The assign group 0001 to 0000 stopped at sem_insert
+because 104 is outside [0,32). The call group 0001 to 0002 reused one
+visit, executed 719 operations and matched all Foundation bytes, seven
+changed. Same indexed, scan, probe, restart, prefix, group, audit and
+write batching options. No change to address eligibility.
+
+2026-12-17 19:05 UTC. The full hook on 0ee24fc59 timed out after 158
+browser passes. Native, sanitizer and WASI lanes passed. No commit or
+push. See explain-0ee*.log. Integrated f0e44111f and verified that the
+experiment files match the tested copies. The updated tree still needs
+full qualification.
+
+#### 2026-12-17 · Retaining two computed select arms
+
+See relocate/branch/livearms under build/logs/temporal-scale-5f3489342.
+Rebuilt the LLVM 19 transform and ran it over the optimized compiler
+guest, 436283 instructions. SLICE_LIVE_ARMS passes producer IDs for
+computed integer arms and a concrete word only for a literal. Missing
+IDs retain guard 46. Assume defined integer values. Two immutable arms
+still use generated repair, and computed arms use the existing selector
+edges. Neither the compiler nor its semantic table was changed.
+
+The first word guest draft lowered to a branch and the next to a single
+select. Storing results in separate fields kept the two required selects
+in LLVM. With writer selection alone 0001 stopped at guard 46. With both
+options the edit switched writers and selected different arms but changed
+zero output bytes. words.sh passed 2715 proposals including 187 cancelled,
+44461 output byte changes and full comparisons against ordinary execution.
+The final --check-memory passed as well.
+
+The new decimal generator includes zero and one. Fresh Foundation outputs
+for all 321 sources matched all supported cases for five recordings with
+and without the option. Each mode had 64 changed, 5 unchanged and 1536
+refused proposals. No coverage increase here. With computed arms enabled
+the combined C corpus passed all 1359 proposals with identical queue pops
+and write counts per revision. The 160 computed selects in the recording
+cost additional dispatches, from 13326735 to 13343031, so keep it opt-in.
+The retained trace used 57016145 of 223996457 bytes. Generated LLVM verified.
+
+Qualification uses the same 15 physical cores in number and six browser
+workers, this time on a single NUMA node (odd cores 3 through 31) to
+test whether avoiding cross-node traffic helps the full hook deadline.
+
+2026-12-17 19:25 UTC. f2e2f2942 on f0e44111f. Full hook deadline 124 after 117 browser passes on a single NUMA node. Address sanitizer, native language, native artifacts and six core Temporal checks passed. No commit or push. Preserved candidate for signed qualification.
+
+#### 2026-12-17 · Trying independent recorded executions on guard refusal
+
+The previous decimal experiment found useful edits on several different
+recordings. Keep a bounded set alive in the same serial process. Try the
+accepted history first, then the others in circular order. The compiler
+runs only during recording. Check the fresh reference after the first
+successful candidate. Do not try another recording if verification fails.
+Cancellation and refusal leave the accepted trace and bytes unchanged.
+Write identity is scoped to one recording. Count visible changes against
+the accepted revision separately from the candidate's own trace writes.
+
+See relocate/branch/paths under build/logs/temporal-scale-5f3489342.
+LLVM 19 runtime relink against the livearms guest. --check-memory passed.
+The default single recording matched the prior per-edit dispatch, queue
+and write counts on all 1359 combined C proposals. Generated LLVM verified.
+On 316 unseen Foundation edits, one recording accepted 13 and five accepted
+64. Batch mode included 76 history switches and two successful candidates
+cancelled before publication. Repeating the prior revision ran zero ops.
+A deliberately mismatched reference failed immediately at recording zero.
+
+On the common 305 inputs after excluding sources 0 through 15, acceptance
+rose from 11 to 61 to 183 with one, five and sixteen histories respectively.
+Initial wide.log measured 55.88 seconds of guest execution for the sixteen
+recordings and 21790292 retained bytes excluding JIT and scratch. Median
+successful search including repair was 755836 ns. The run took 324876956 ns
+for all 305 proposals including refusals, excluding verification and setup.
+This is opt-in. Cost grows with the number of histories and the search
+still refused 122 proposals. No path-specific changes to the compiler.
+
+2026-12-17 19:48 UTC. The full hook on 088b6b8bb timed out after 148
+browser passes. Native, sanitizer and WASI lanes passed. No commit or
+push. See paths-088*.log. Integrated 69fa2b106 and verified the experiment
+files match the tested copies. The updated tree needs full qualification.
+
+#### 2026-12-17 · Recording on refusal in a separate prefix
+
+See relocate/branch/learn in the scale log directory. LLVM 19 runtime
+relink against livearms, --check-memory and default combined C test passed.
+The 1359 C proposals matched per-edit dispatch, queue and write counts.
+Generated LLVM verified. The new paths.sh regression skipped a repairable
+sample, captured a refused one and checked four switches with cancellation,
+zero-work repeat and undo. The first 64 inputs are excluded from evaluation.
+Selection takes the first refusal across every retained history until the
+cap is reached. No compiler state or verification data selects a history.
+
+Fixed vs refusal-driven, 16 histories each. On sources 64 through 320
+the policies accepted 148 vs 191, gaining 43 and losing none. Generated
+2048 additional decimal sources, compiled all separately with towerc
+--jobs 1 --emit foundation and ran held-out.sh on the fresh directory.
+SHA-256 uniqueness checked across 2112 sources. The fixed policy repaired
+1202 and the adaptive policy repaired 1539. No losses, 337 gains and
+509 remaining refusals. All successful bytes matched. Trace memory was
+21790292 vs 21787964 bytes excluding JIT and scratch. Guest recording
+time alone was 53.61 vs 51.63 s. The held-out replay totals including
+refused attempts were 2.240 vs 2.007 s, with median successful searches
+0.710 vs 0.795 ms on different success sets. Shared machine, one run.
+This tests fixed-width assignments and does not cover arbitrary programs.
+
+2026-12-17 20:09 UTC. d5ffa5da1 on 69fa2b106. Full hook deadline 124 after 146 browser passes. Native, sanitizers and WASI passed. No commit or push. Preserved candidate for signed qualification.
+
+### 2026-12-17 — Early rejection during compiler history search
+
+Added SLICE_FILTER for multi-history experiments. Retain the last failed
+guard's transitive operand list, in dependency order, per recording.
+Re-evaluate only changed producers on a disposable overlay. A failed
+guard rejects that recording. Everything else takes the ordinary path.
+The 256-row, depth-128 cap only disables filtering. No compiler-specific
+tests or source matching. SLICE_FILTER_AUDIT repeats a predicted refusal
+with ordinary replay, without changing the plan based on that extra work.
+The fast and audited modes both use held-out.sh with the same 64 training
+sources and 2048 unseen fixed-width edits. Compare every capture and
+per-edit result, including selected history and visible differences.
+
+Relinked session.tower against the existing instrumented compiler guest
+with LLVM 19. Ran --check-memory, paths.sh with both switches, held-out.sh
+with precompiled fresh references and the 1024-variant C batch. The
+batch produced 1265 accepts, 94 cancellations and no refusals. Compared
+all 1359 per-proposal results with the previous runtime excluding timing.
+Verified generated LLVM with opt. Frozen history took 57,004,237 bytes
+from 223,951,249 before compression. The smaller five-history batch had
+138 accepts, 2 cancellations and 279 refusals. Its 1248 predicted skips
+matched ordinary replay. The wrong-reference test failed as intended.
+
+All 15685 predicted refusals among 20740 checks passed independent
+ordinary replay. Same 1539 accepts, 1362 switches, 509 refusals and
+all reference comparisons. Adaptive search took 2.282 s unfiltered
+and 0.616 s filtered. The latter includes 686069 guard-plan operations
+plus 4021128 ordinary dispatches vs 15375082 ordinary dispatches before.
+Final retained bytes increased from 21788092 to 21793212. Single shared
+machine run excluding recording, reference I/O, attribution audit and JIT
+memory. Evidence in build/logs/temporal-scale-5f3489342/relocate/branch/preflight.
+This accelerates selection only. Arbitrary edits and linking remain open.
+
+2026-12-17 20:32 UTC. Hook on e1310bddc against 69fa2b106 timed out
+with exit 124 after 138 browser passes. Native, sanitizers and WASI
+passed. No commit or push. Integrated 0fc62e3bf, which changed only the
+journal and proof examples and tests. Kept both journal entries.
+
+### 2026-12-17 — Extended compiler replay coverage
+
+A diagnostic run in relocate/branch/reasons on the same 509 refused
+proposals found 3498 failed sem_find read proofs at site 118252 and
+2105 failed sem_insert store proofs at 137928 among 8144 attempts.
+Kept the address guards unchanged. Increased the opt-in history limit
+to 64 and tested refusal-driven selection on all 321 training sources.
+The training and held-out sets have 2369 distinct SHA-256 digests.
+
+SLICE_EXTENDED=1 held-out.sh and --check-memory passed. See
+relocate/branch/wider/full. The runtime selected 24 histories. Audited
+and filtered runs both repaired 2046 of 2048 unseen assignments, with
+1894 switches, 18253 verified skips and no losses against 16 histories.
+Cases 0721 and 1098 still refused. The filtered run took 0.836 s for
+the full evaluation sequence with 5155912 ordinary dispatches and
+833274 filter evaluations. Final history including plans was 32700552
+bytes vs 21793212 for 16 histories. Training and recording cost extra.
+These results cover fixed-width edits to Foundation output only.
+
+2026-12-17 20:48 UTC. Tree c2c5bbb7c on 0fc62e3bf timed out after 167 browser passes, exit 124. Both sanitizer lanes, native checks and WASI passed. No commit or push.
+
+### 2026-12-17 — Recording during compiler edits
+
+Investigated the two remaining refusals. Of 48 rejected attempts across
+24 histories, 40 failed the indexed store proof at 137928. Kept those
+proofs intact. Added SLICE_ONLINE to record the guest after an exhausted
+search on a committed edit. Preserve the old histories and undo anchor.
+Validate the new capture before making it current. At capacity a miss
+still refuses. Keep full recording costs separate from repairs. The
+first cancellation run counted cancelled misses as unresolved. Fixed
+that and verified cancellation, undo after recording, reference mismatch
+and budget exhaustion with online.sh. A switch can have zero local
+writes and seven visible differences. The immediate repeat has neither.
+
+Evidence in build/logs/temporal-scale-5f3489342/relocate/branch/stream.
+LLVM 19 relink, --check-memory and paths.sh passed. Starting from one
+assignment, processed the 320 other decimal sources then 2048 disjoint
+examples. Of 2368 edits, 2344 repaired, 24 required another recording,
+zero unresolved. Only case 0721 needed a new recording after the first
+320 edits. Case 1098 reused that history. Additional recordings consumed
+80.816 s and search consumed 1.006 s. Final retained 34061994 bytes.
+
+Ran online.sh with the 2048-source sequence twice in a single session
+starting with just one example. The full sequence took 4073 repairs and
+23 additional recordings. The latter cost 74.432 s excluding the initial
+capture. Total search time 2.021 s. The warm pass had 2048 repairs in
+0.883 s, median 0.380 ms and p95 0.995 ms. Final retained 32699928 bytes.
+Repeated this experiment separately with the same counts. The controls
+used the same 2048 fresh source files. ordinary.sh called the identical
+pre-instrumentation guest with one worker in one process in 283.777 s.
+Separate native towerc invocations took 363.90 s wall clock. Verified
+every result byte against its reference. These measurements on a shared
+host include file operations for the full compiler. Replay timing starts
+after input I/O and excludes the reference check. No end-to-end speedup
+claim for arbitrary edits, optimized machine code or linking.
+
+Alternating body, call, many and decimal forms over 321 inputs each
+exhausted 64 slots at edit 144. With no replacement 931 edits replayed,
+63 captured new histories and 289 remained unresolved. Added opt-in
+SLICE_RECYCLE. Exchange a verified capture with a noncurrent, nonanchor
+slot. The temporary frame disposes the evicted JIT, guard plan, frozen
+rows, proofs and output. Preserve counters across slots. This bounds
+resident histories at the cost of additional compiler calls.
+
+See relocate/branch/recycle. Reran --check-memory and online.sh with
+SLICE_ORDINARY pointing at native towerc. All 19 mixed edits matched.
+The four-slot sequence kept 6526845 bytes and made 11 new recordings
+with 12 zero-operation repeats, one cancelled miss and no unresolved
+edits. Also ran a four-slot sequence with fewer repeats. It required
+15 recordings in 48.53 s. This is expensive under eviction pressure.
+The full 1283-edit mixed workload has not been verified with recycling.
+
+2026-12-17 21:19 UTC. Tree 04286f367 on 0fc62e3bf reached the full hook deadline with 145 browser passes, exit 124. Both sanitizers, native and WASI passed. No commit or push.
+
+### 2026-12-17 — Aging, byte projections and recording cost
+
+Integrated 28150d252 and verified the experiment against the previous
+archive. See build/logs/temporal-scale-5f3489342/relocate/branch under
+recycle, frequency, loads, forced, paired, fastrecord and rebuild.
+
+The completed circular recycling run repaired 884 of the 1283 alternating
+edits and recorded 399. The process exited zero in 24m09.57s, peak RSS
+311928 KiB. The wrapper exited one after reporting results. Checked all
+1283 paths, 399 captures and the separate time receipt. Added mixed.sh
+to reproduce the full comparison with explicit count checks. With
+SLICE_FREQUENCY=1 a hit earns eight points and scores halve after a
+budget's worth of proposals. Circular ties preserve active and undo
+slots. Repaired 949 and recorded 334. With ordinary callbacks elapsed
+18m22.72s. With inline producer checks elapsed 9m59.25s, including
+596.119s additional recording and 1.073s repair. All selected paths,
+operations, writes and visible counts agreed between frequency runs.
+All successful outputs matched fresh references, no unresolved edits.
+Final retained 117404694 bytes with inline checks, peak RSS 312248 KiB.
+Shared machine, separate runs, different host load. Full recording is
+still the bottleneck. Neither switch changes the compiler itself.
+
+The first short body benchmark had no changed successes. Used 321 edits
+each for body and many. Reusing a shadow page within a load gave noisy
+timing, with all per-edit checks preserved. The first inline trial left
+calls out of line. Applied always-inline to the two small Tower wrappers
+only. Object size grew from 30 to 36 MiB. On CPU 24 the C fixture took
+20.418s vs 12.183s recording, with the same 1359 results and 94 cancels.
+Both LLVM dumps verified. The fresh inline build regenerated the same
+guest object. Kept a separate runtime object for ordinary binary guests
+and verified relinking produces an identical session executable.
+
+A generated chain now follows a scalar through a byte load, stopping
+before the load when that byte converges. Fixed the initial fixture's
+constant declaration order. All 8192 lane proposals passed scalar audit.
+The C suite had no additional chain coverage. Word and aggregate suites
+passed 2715 proposals each including 187 cancels. Probe tests passed.
+The clean inline online run passed 4096 edits with 23 new recordings,
+identical path choices and writes to the previous run. Mixed shapes,
+four-slot recycling and guard audit passed.
+
+2026-12-17 22:04 UTC. Full hook expired after 160 browser passes on b7c3bd4c5 against 28150d252. Exit 124. Native, both sanitizers and WASI passed. No commit or push.
+
+### 2026-12-17 — Repair earlier exits in linear probes
+
+Added an opt-in reachability guard for the nonterminal visits of the
+recognized side-effect-free loop. Revisit a skipped predicate whenever
+the starting remainder changes. A second option carries the first
+reachable zero as a one-based slot across the recorded tests. The branch
+callback selects the byte offset used outside the loop. The individual
+load addresses still come from the original induction. Preserve the
+terminal test, memory proofs and final alias checks. No new iteration
+past the recorded terminal. Inspector labels identify the skipped or
+winning slot and the selected byte offset.
+
+Evidence in build/logs/temporal-scale-5f3489342/relocate/branch/earlier.
+Rebuilt transform and runtime with LLVM 19, verified the 436283-instruction
+compiler guest and found two static exit callbacks. The binary baseline
+refused 586 of 2048 inputs. Prefix skipping accepted all, with 2715 total
+proposals after cancellation, repeat and undo. Restoring reachability
+with the same zero predicate correctly refused and left the last accepted
+input at zero operations. The early-exit suite independently passed 2715
+proposals, 187 cancelled. Both address refusals and the conflicting store
+still refused. Word and aggregate suites passed, as did --check-memory.
+See inspect/early.html and inspect/reachable.html.
+
+The inline guest with both options passed 1359 C proposals including 94
+cancels and 579 reused visits. Verified generated helpers and compared
+per-proposal counts and initial output with fastrecord. Frozen memory
+57011129 vs 223976465 bytes. Online Foundation matched the prior 4096
+search decisions, operations and writes including 23 cold recordings.
+The binary improvement did not reduce recordings in those compiler tests.
+Integrated 61abcdbc5, proof changes only, and checked all experiment files.
+
+2026-12-17 22:31 UTC. Full hook expired after 148 browser passes on 533601f32 against 61abcdbc5. Inner timeout 124, git commit exited 1. Native, both sanitizers and WASI passed. No commit or push.
+
+#### 2026-12-17 · Terminal reachability on earlier probe exits
+
+Evidence in build/logs/temporal-scale-5f3489342/relocate/branch/terminal.
+With an empty slot at 1, filling it and clearing slot 0 used to stop at
+branch 2. Combine the terminal predicate and selected offset in one
+guard. Keep both dependencies so reoccupying slot 0 stops at 140 when
+slot 1 is still occupied. Tests include repeating the accepted edit
+after refusal (zero operations), undo, and inspector HTML.
+
+Using 0012.bin as the shorter history on the 2048 exits inputs, repairs
+rose from 704 to 967 matching the ordinary guest. 444 need an exit past
+the recorded terminal and 637 hit the address check. Both full-length
+probe batches passed 2715 proposals each. The inline compiler passed
+--check-memory and 1359 C proposals. Repeated the previous runtime under
+the same flags including SLICE_PREFIXES. All per-edit counts and output
+matched. Frozen bytes 57005153 vs 223960265. Foundation online matched
+all 4096 decisions, operations and writes with 23 new recordings costing
+47.1 seconds vs 1.75 seconds for accepted replay. No compiler coverage
+gain here. Reducing cold recordings remains important.
+
+2026-12-17 22:51 UTC. Hook on 4d01f9ff against 61abcdbc5 timed out after 148 browser passes. Inner timeout 124, git commit 1. Native, address/thread sanitizer and WASI passed. No commit or push.
+
+### 2026-12-17 · Skipping absent memory pages during compiler recording
+
+See build/logs/temporal-scale-5f3489342/relocate/branch/pagefilter/final.
+The 3431-byte C input generated over 832 million load events. Added an
+opt-in recording filter for single-page reads. Each hash bucket stores
+one bit for 512-byte shadow pages and one for every subpage of a 4 KiB
+watch. A miss proves absence, hits still search the exact table. No
+compiler-specific data. Free 32768 bytes before replay, leaving one
+pointer field per session. --check-memory now covers a deliberate
+collision, a cross-page dependency and all eight watched subpages.
+
+All 1359 C results including 94 cancels matched terminal, as did the
+per-edit operation, block and byte counts. opt verified the emitted LLVM.
+Frozen bytes 56998213 vs 223930609. An initial parallel shell wrapper
+returned 1 despite final assertions appearing in its logs. Reran words,
+aggregates and probes with separate status receipts, all zero. Integrated
+4c28baa81 including both journal entries. The rebuilt runtime linked to
+the same compiler guest produced a byte-identical session executable.
+
+Ran online.sh and page-filter.sh with SLICE_SKIP_PREFIX=1 and
+SLICE_EARLY_EXIT=1 on CPUs 24 and 27 respectively. Both full 4096-edit
+comparisons matched every path and captured file, 4073 repairs and 23
+new recordings, no unresolved edits. Retained 32700504 bytes per run.
+Recording times off/on were 42.588/37.909 and 43.496/40.425 seconds.
+Repair totals were 1.737/1.822 and 1.779/1.940 seconds. Overall elapsed
+work in those two counters improved but repair alone did not. Keep
+opt-in. Timings share host load and exclude initial recording. Still
+need fewer cold paths, especially on mixed source shapes and lengths.
+
+2026-12-17 23:14 UTC. Hook on fcec6b0e against 4c28baa81 timed out after 116 browser passes. Inner timeout 124, git commit 1. Native, ASan, 95 language tests and six temporal tests passed. No commit or push.
+
+### 2026-12-17 · Compact uses and the cost of changing history capacity
+
+Evidence under build/logs/temporal-scale-5f3489342/relocate/branch/packed.
+Below 2^20 occurrences and uses, store 20 bits per index plus four lane
+bits. Above either bound keep the full representation. Updated fanout
+link reversal, heap traversal, generated blocks, guard checks, accounting
+and inspector. --check-memory includes boundary and next-link rewrites.
+A 1528073-row C run used wide edges and retained 56995353 of 223921353
+bytes. All 1359 proposals and 579 reused visits agreed with pagefilter,
+including dispatch counts and initial C output. opt verified the LLVM.
+Words, aggregates and both probe batches passed 2715 proposals each.
+The 4096-edit online run matched all prior decisions and outputs and
+retained 29281528 bytes vs 32700504 at the same 24 histories.
+
+Found a reporting bug. The capacity-full loop counted pre-eviction sizes.
+Now sum resident histories at the end and print guard plan bytes. An
+independent Tower checker reconstructs each slot from the log, tests
+the total and rejected a deliberately incorrect counter. Eight swaps
+in online.sh passed with cancellation and undo. Two preliminary mixed
+scripts picked up the new checker invocation mid-run and exited 127
+after the compiler processes succeeded. The earlier binaries had no
+checker. Repeated 64 and 72 with the finished build. All paths, writes,
+visible counts and saved captures matched their respective prior runs.
+
+Run mixed.sh on fastrecord/operands with SLICE_PAGE_FILTER,
+SLICE_FREQUENCY, SLICE_EARLY_EXIT and SLICE_SKIP_PREFIX enabled.
+SLICE_MIXED_PATHS 64, 72, 96 each passed 1283 edits with fresh references
+and no unresolved cases. See checked/mixed{64,72,96}. Respectively 334,
+278, 159 additional recordings and 103625219, 117238586, 163432952
+final bytes including plans. Elapsed 579.69, 495.47 and 284.91 seconds
+under variable load, peak RSS 300580, 317460 and 374408 KiB. The original
+wide control at 64 held 115887215 bytes excluding plans at the end
+(reconstructed by packed/audit). Packed 64 used 103604739 excluding
+plans for identical work. Packed 72 spent 117215802 excluding plans.
+The larger budget also changes the frequency aging period. This still
+leaves costly cold recordings. Default mixed count stays at 64.
+
+2026-12-17 23:51 UTC. Hook on a6ccecde against 4c28baa81 timed out
+after 150 browser passes, exit 124. Native, ASan, TSan and WASI passed.
+No commit or push. Integrated 9b1564d48, proof changes only. Verified
+every Temporal experiment file against the saved copy. See packed-a6c*
+in the same logs directory. Full qualification remains open.
+
+### 2026-12-18 · Share immutable literal operands in compiler recordings
+
+Evidence under build/logs/temporal-scale-5f3489342/relocate/branch/pruned/final.
+Only missing producers use the recording-local table. Compare all 64 bits
+before reusing an existing constant ID. Keep individual edges. Dispose
+the 4096-entry table at close. --check-memory forces a collision and two
+equal live inputs. The inspector and words.sh check literal reuse. Word,
+aggregate and both probe batches passed 2715 proposals apiece.
+
+The C fixture reused 394533 literals and retained 47523961 of 176566993
+bytes vs 56995353 retained previously. All 1359 results, operation counts,
+block counts and output-byte counts matched packed/checked. LLVM verified.
+Online Foundation matched all 4096 paths and captured files with 23 new
+recordings and 24072016 retained bytes vs 29281528 previously. Verified
+four-slot cancellation, undo and eight replacements.
+
+With SLICE_PAGE_FILTER, SLICE_FREQUENCY, SLICE_EARLY_EXIT and
+SLICE_SKIP_PREFIX on, mixed.sh passed all 1283 edits at both 84 and 96
+histories. At 96 the prior and current paths, dispatches, write counts,
+visible changes and final captures all matched, including 159 recordings.
+Retained 134076040 vs 163432952 bytes. At 84 retained 115640088 bytes
+and required 204 recordings vs packed 72 at 117238586 and 278. Elapsed
+374.94 vs 495.47 seconds under variable load. Capacity also controls
+frequency aging. Recording still cost 371.73 seconds at 84. The general
+variable-length compiler edit case needs more work.
+
+2026-12-18 00:31 UTC. Both full hook attempts on cfd334c5 against
+9b1564d48 timed out, exit 124 after 146 and 181 browser passes. Verified
+inputs were retained for the retry. Node passed in 758 s and bootstrap
+comparison in 535 s. No commit or push. Integrated ea028077e, native
+opcode loop repairs and tests. Verified the Temporal experiment files
+against the saved snapshot. See literals-cfd* and warm-literals-cfd*.
+
+### 2026-12-18 · Checked arithmetic inside generated repair chains
+
+See build/logs/temporal-scale-5f3489342/relocate/branch/longchains/fast.
+No-wrap add, subtract, multiply and truncation now use explicit wide
+checks. Check nonnegative extension and disjoint OR in the helper too.
+On failure return the prefix and wrapped result, stop at the same
+occurrence as scalar evaluation and discard the overlay. The inspector
+explains rejected arithmetic. Fanout excludes flagged operations.
+The initial version was slower with audit enabled. Store IDs during
+argument collection and reuse them for intermediate edits. This avoids
+walking each intermediate subscription twice. Boundary handling stays
+in frozen_change. The initial direct build only collected IDs. The
+fast directory contains the tested version that consumes them.
+
+SLICE_CHECKED_REPORT with --check-memory passed 4096 new scalar vs
+generated proposals across eight shapes. Word, aggregate and two probe
+batches passed 2715 proposals each. C output and per-edit dispatches,
+queue pops and writes matched pruned/final for all 1359 proposals. opt
+verified the generated LLVM. At fixed guest work, generated operations
+rose 6192810 to 6663710, calls 3069743 to 3299398, fanout unchanged.
+This removes 241245 scalar/helper dispatches, not guest operations.
+CPU 24 before/after/after/before without scalar audit took 1696, 1434,
+1452, 1476 ms replay time on a shared host. No general speed claim.
+Foundation matched all 4096 decisions, counts and captured files with
+23 additional recordings. Cold recording remains the main expense.
+
+### 2026-12-18 01:16 UTC — Length changes and undo in the compiler
+
+The two hooks on 9dbfeb7c against ea028077e reached 147 and 175 browser
+passes before the 900 s timeout. Neither committed. Evidence continues
+under temporal-scale-5f3489342/relocate/branch/lengths.
+
+resize.sh generated 1024 distinct programs and matched two independent
+sets of ordinary Foundation builds. Two passes gave 2710 proposals,
+including 186 cancellations, 186 repeats and 292 undos. All 27 additional
+recordings occurred in the first pass. Three cancelled misses published
+nothing. Guard audit rechecked 2408 rejections and retained the same
+decisions, writes and visible differences. No compiler-specific keys.
+
+Compared with circular search, trying the recent slot by source length
+lowered dispatches from 4208186 to 3413251. Trying the pinned undo slot
+first lowered them to 3008423. All three runs selected identical slots,
+captured identical files and reported the same writes and visible byte
+counts. Frozen histories plus plans held 15145518 bytes throughout at
+the end of each run. The optional controller hint uses 64 slot bytes
+plus its flag. Repair totals were 647, 458 and 397 ms on a shared host.
+The last run spent another 48.4 s recording. New lengths remain cold.
+
+The 4096 fixed-width proposals matched the preceding build including
+dispatch counts. The 1359 C proposals matched its queue and write counts
+and opt verified the LLVM. Word, aggregate and probe suites passed all
+five 2715-proposal batches. The memory self-test log matched bytewise.
+
+### 2026-12-18 01:38 UTC — Fixed stores during cold recording
+
+The hook on 03080ae7 against b4884d66a timed out after 152 browser
+passes. No bypass or push. Further evidence under
+temporal-scale-5f3489342/relocate/branch/empty.
+
+SLICE_PAGE_FILTER now also prunes fixed-store work. The same 32 KiB
+recording table includes a bit for zero-fill evidence and scan headers.
+The first version missed writes to owner and limit outside the watched
+array. Added endpoint registration for both and tests of unaligned
+fields, zero fills crossing pages, collisions and binding invalidation.
+
+With the lengths guest, the same 2710 proposals and SLICE_RECENT_LENGTH,
+the 27 additional recordings took 45.802 s before vs 42.664 s after.
+Swapping CPUs 24 and 26 gave 46.641 s before vs 44.043 s after. All
+four path, operation, write and visible counts matched per proposal,
+as did the captures and 15145518 retained bytes. Replay alone took
+416 vs 408 and 448 vs 449 ms. No new source lengths became reusable.
+
+The 4096 fixed-width Foundation decisions and captures matched lengths.
+All 1359 C edits matched dispatch, queue and write counts. opt verified
+the emitted LLVM. The C run reused 579 visits, retaining 47521289 of
+176552017 history bytes. All five 2715-proposal binary batches passed.
+
+### 2026-12-18 01:59 UTC — Shared source splices for recorded compiler runs
+
+8f5eead7 on b4884d66a timed out in the hook after 154 browser passes.
+Integrated ca2179c73 including both journal entries. See
+temporal-scale-5f3489342/relocate/branch/splice.
+
+SLICE_SPLICE now uses the common byte splice and publication functions
+in path sessions. Binary insert, cancel, undo, stale base, bounds and
+empty deletion passed --check-memory. Checked 2710 resize and 4096
+decimal proposals against the full-image decisions and captures. The
+resize run ended at revision 2525 with three cancelled misses. Capped,
+mismatch, mixed, undo and eight replacements also passed online.sh.
+All five binary batches passed 2715 proposals each.
+
+splices.sh matched every C proposal including 94 cancellations and
+13326735 dispatched operations. 3144143 input positions examined for
+repair vs 3431 times 1359 with full input. Repair totals 1928 vs 1914
+ms on this run. No wall-time gain established. The watcher still reads
+the entire file, and unseen lengths still require a fresh recording.
+
+### 2026-12-18 02:20 UTC — Shared input bounds across history switches
+
+1283f9f0 on ca2179c73 timed out after 164 browser passes. Further
+evidence in temporal-scale-5f3489342/relocate/branch/dirty. Each
+SLICE_SPLICE slot tracks a guaranteed prefix and suffix relative to the
+accepted source. Only publication narrows these proofs in other slots.
+Audit compares every omitted byte against the full candidate. The
+controller uses 2024 bytes including 1536 bytes of bounds on x64,
+excluding dynamic source buffers. No additional frozen history bytes.
+
+The 2710 resize proposals examined 28450 positions vs 307502 before.
+The 4096 decimal proposals examined 109208 vs 1227072. Per-proposal
+paths, dispatches, writes, visible counts and captured files matched.
+All 1359 C emissions matched full-image replay. Eight resize passes
+without audit on CPUs 24 and 26 matched for all 10841 proposals. Input
+positions examined fell from 1234171 to 114168, repair totals were
+1101 vs 1107 ms. No elapsed speed gain established on these short files.
+
+### 2026-12-18 02:40 UTC — Checked shifts and shared integer producers
+
+3d1f5116 on ca2179c73 timed out after 163 browser passes. Evidence in
+temporal-scale-5f3489342/relocate/branch/wide and wide/root.
+
+Generated chains now handle checked left shifts, exact unsigned divide
+and exact logical right shift with proven safe constant right operands.
+The scalar comparison passed 8192 proposals on 16 shapes including
+signed and unsigned overflow, refusals and cancellation. These changes
+alone did not reduce dispatches on the C workload.
+
+An unflagged integer producer can now run inside its users' helper.
+The two-input mask and six users passed 4096 edits. Of 3832 calls,
+2442 converged at the producer. The C workload moved 16296 operations
+into the existing 1402753 group calls, from 5225913 to 5242209.
+The 1359 proposals matched operation, queue and write counts. opt
+verified the generated LLVM. Splices matched full input. No wall-time
+claim. Foundation matched all 4096 decisions and captures, including
+23 additional recordings. Five binary batches passed 2715 proposals
+each. The checked arithmetic inspector is in wide/root/checked.html.
+
+### 2026-12-18 03:02 UTC — Nine-byte dependencies for large recordings
+
+85aae0fd against ca2179c73 timed out after 152 browser passes. Integrated
+d67e353b6 and verified the experiment files bytewise. Evidence under
+temporal-scale-5f3489342/relocate/branch/medium.
+
+Between the eight-byte and full-index layouts, a 26-bit operand, 22-bit
+consumer and 24-bit next link now occupy nine bytes. Audit compares
+every field against the recorder after packing, before fanout planning.
+Tests cover both limits, maximal indices, adjacent links and clearing a
+link. The inspector reports the difference from full-width allocation.
+
+C emission retained 42907711 of 176619273 bytes. Packing saved 4632810
+bytes on 1544269 edges plus one reserved slot. The new discriminator
+costs eight bytes per session including padding, also on small traces.
+Paired runs before adding audit diagnostics matched every operation,
+queue and write count across 4074 proposals each. On CPUs 24 and 26,
+then swapped, replay took 4446 vs 4506 and 3983 vs 3967 ms. No timing
+claim. Final audit matched 1359 C proposals, splices, 4096 Foundation
+decisions and captures and five 2715-proposal binary batches. opt
+verified the generated LLVM. The inspector is in large.html.
+
+### 2026-12-18 03:22 UTC — Convergence through reallocations
+
+83eaf152 against d67e353b6 timed out after 146 browser passes.
+Evidence in temporal-scale-5f3489342/relocate/branch/heaploop/view.
+Shared the ordinary/traced build and oracle setup across aggregates.sh
+and window.sh. The new guest grows a nested record array seven times
+and carries rolling state through 512 iterations. Allocation sizes
+remain fixed across edits. Both guests passed 2715 proposals per mode,
+including 187 cancelled proposals. The new history retained 648112
+of 3196960 bytes on this build.
+
+The independent 512 edits and undos matched every 16384-byte output.
+The first 503 positions took 75 operations and changed 48 bytes each
+in both directions. The final position took six operations and changed
+two bytes. Median repair 31923 ns excluding oracle and file I/O.
+Inspector now shows first and last visits, replay counts and links
+to convergence per repeated site. The edit at offset four replayed
+one of 512 loads and eight of 511 shifts. The C compiler inspector
+also matched its fresh output, with 205 repeated sites in this repair.
+
+### 2026-12-18 03:41 UTC — Heap lifetime and allocation schedule edits
+
+cdc16e5d against d67e353b6 timed out after 148 browser passes.
+Evidence under temporal-scale-5f3489342/relocate/branch/schedules.
+The resize test failed on the former implementation with "Shrunk tail
+still has a producer" (red.log). Retire removed bindings after preserving
+the prefix. The test covers failed nonzero realloc, shrink in place,
+moving growth across two different page boundaries and free.
+
+schedules.sh changed initial capacity from 4 through 11, then varied
+both the selector and payload. The session matched ordinary 16384-byte
+outputs across 2711 proposals, with 2518 published repairs, 185
+cancelled repairs, one cancelled miss and seven new recordings. All
+eight schedules had identical output before payload changes. The audit
+retried 8784 filtered histories and matched all decisions, writes and
+visible counts. The runtime reuses separate histories for these schedules.
+It still needs to record an unseen schedule.
+
+Words, probes, aggregates and the original window passed six batches
+of 2715 proposals, plus 1024 window edits and undos. The C compiler
+matched all 1359 image and splice proposals against medium. Foundation
+matched all 4096 decisions and captures including 23 new recordings.
+
+### 2026-12-18 — Editing a dependency through the compiler guest
+
+The previous staged tree 5e24f89e on d67e353b6 reached 145 browser
+passes before the normal commit timeout. No commit or push occurred.
+
+The CLI file reader never saw dep.tower. The resolver reads its own
+stream. Instrumented the completed vector after module_read_stream and
+revalidated proposed bytes before repair. A fixed entry can now import
+the edited source. Only one module changes per recording. Training,
+online replacement and length changes remain outside this experiment.
+
+Built 1025 two-file programs from the composition corpus. All entry
+checksums were identical and all ordinary unoptimized C results distinct.
+One recording per mode matched full images and splices for 1359 proposals,
+1265 commits and 94 cancellations. Both executed 12636205 operations
+with zero refusals. History fell from 138880705 to 33320156 bytes.
+A two-function change repaired 14 bytes in 1654 operations and 725 blocks.
+The first 32 variants took 29.37 seconds as separate CLI builds. The
+traced guest initially took 6.54 seconds, then 43 proposals including
+repeats, cancellations and undo took 57.90 ms of repair time, median
+1.27 ms and p95 2.69 ms. These timers exclude oracle I/O and differ
+from end-to-end CLI timing. The edit sites were chosen by the earlier
+single-file sweep, so these figures measure reuse on known paths.
+
+The original C and Foundation runs matched the preceding build's
+1359 and 4096 decisions and Foundation captures. Six 2715-proposal
+binary batches and the 2711-proposal schedule run also passed.
+
+### 2026-12-18 — Recording changed imports without rewriting the project
+
+d72c69b0 against d67e353b6 timed out at 158 browser passes. Core lanes
+and WASI passed. No commit or push. The Jenkins job exposes a revision
+parameter. No signed staged-tree intake was visible in the job listing.
+
+A second recording used to resolve the dependency on disk again and read
+the initial bytes. The recorder now binds the original resolved path to
+a validated replacement buffer for that guest run. The guest owns the
+new vector, and the host releases the displaced vector. Reuse continues
+through the ordinary guarded histories with no compiler stage cache.
+
+With the private inline guest from imports and a rebuilt LLVM 19 session
+and generator in revisions, ran imports.sh with the composition corpus,
+a fresh output directory and fifth argument revisions. All 1025 projects
+kept main.tower fixed. The dependency cycled through 2999, 3016 and 3032
+bytes with arithmetic and branch insertions plus the constant edits.
+The exploratory wrapper exited 1 after printing the totals. Verified
+the files independently and ran the complete script from scratch with
+explicit path count and retention checks. Exit 0. Each mode ran 2717
+proposals with 2145 switches, 2528 accepted repairs, 186 cancellations
+on known paths, one cancelled miss and two committed new recordings.
+No misses after the third recording. All 27536120 operations and
+per-proposal write and visible counts agreed. Repair timers totaled
+4.32 s for images and 4.81 s for splices, excluding recordings and
+reference I/O. Three histories together used about 100.6 MB. Recording
+a previously unseen length is still costly. Only one file is editable.
+
+The malformed replacement test exited 1 without a second capture. The
+fixed-length run matched all 1359 previous decisions. Foundation matched
+all 4096 decisions and captures. Memory checks, six 2715-proposal batches
+and 2711 changing allocation proposals passed. Logs under
+build/logs/temporal-scale-5f3489342/relocate/branch/revisions.
+
+Stopped qualification of 476d0b21 when main advanced to 089aca60c. Integrated the Stronghold change and verified all experiment files against the tested copies.
+
+### 2026-12-18 — Editing two imports in a single compiler session
+
+The 6e732425 hook on 089aca60c timed out at 146 browser passes. Core
+lanes and WASI passed. No commit or push.
+
+An imported file may be read after parsing of earlier sources has begun.
+Reserve input rows up front in declared order and bind guest reads by
+resolved path. Compare each file length before attempting repair. Equal
+project lengths alone cannot establish the source coordinates. Include
+module metadata and path capacity in retained history. Report relative
+names and local offsets with links from each file to its first changed
+byte. Source files outside the list and module resolution must stay fixed.
+
+Ran imports.sh with the modules argument, 11 jobs, LLVM 19 inline guest,
+and the existing composition corpus. Evidence in
+build/logs/temporal-scale-5f3489342/relocate/branch/modules/full.
+Generated 1025 three-file projects and independently emitted C for each.
+Moving the same conditional between two files held their combined length
+at 3046 bytes but changed the split and output. Both modes and reversed
+file order agreed across 2717 proposals with 2145 switches, 186 warm
+cancellations, one cancelled miss and two new recordings. No unresolved
+edits. Splice histories totaled 100833745 bytes versus 420232519 before
+freezing. Repair timers summed to 4.74 seconds excluding reference I/O,
+initial recording and 13.54 seconds of additional recording. This remains
+a selected set of equal-width literals plus three function layouts.
+
+Checked the inspector against cmp -l for revision 24. The first edit in
+other.tower was byte 77 of 1486 with 85 changed bytes. dep.tower started
+changing at 99 of 1527 with 79 changes. The 164 output writes matched
+fresh C. Duplicate, empty and missing module names were rejected. The
+single-import suite and Foundation stream matched earlier decisions.
+All six binary batches and the allocation schedule tests passed.
+
+### 2026-12-18 — Native executables and a relinked compiler
+
+51183bb2 on 089aca60c stopped at the local hook deadline after 146
+browser passes. The core lanes and WASI passed. No commit or push.
+
+The external backend has no shadow IDs. Kept that boundary explicit.
+Run the ordinary optimized Tower backend on repaired Foundation, verify
+the entire binary against a direct original-source build, then publish
+by rename. Unchanged Foundation reuses only the last artifact. No C
+intermediate. A deliberately incorrect object reference failed without
+replacing the accepted file. The native timer includes verification.
+
+Linux x64 LLVM 19, private inline guest, logs and outputs under
+build/logs/temporal-scale-5f3489342/relocate/branch/object.
+native.sh on the first 257 three-file programs from modules/full
+passed 342 proposals with 294 builds and 25 unchanged artifact checks.
+All published executables matched direct builds. Checked final stdout.
+Repair took 2.16 s and native work 196.61 s, excluding initial guest
+recording and 13.87 s for two new histories. Six binary batches and
+the allocation schedules passed.
+
+compiler-unit.sh rebuilds a private copy of the compiler UTF-8 object
+and links the complete towerc with the remaining native build objects.
+The 244 to 243 edit changed sem_insert placement and required one new
+history. The changed compiler and direct relink were identical and
+rejected the same boundary input. The original compiler accepted it.
+A separate 55400 through 55999 sweep replacing both lower surrogate
+thresholds found two replayable changes, 55748 and 55959. Of 598 guard
+refusals, 216 were in lex_table_match and 382 in semantic table code.
+These are intentionally altered test compilers and must stay private.
+
+The one-history test exercised both selected edits, undo, edit and
+repeat. Recorded 781038 rows and retained 29306203 of 122138250 bytes.
+Five proposals took 2.37 ms in repair, 1702 operations. Native checks
+including initial object generation took 1.15 s. One final relink took
+0.07 s. Direct compilation and comparison of all six objects took
+6.15 s. Cold recording alone took 11.71 s. Warm results do not establish
+a cold win. The edited compiler matched the direct relink and compiled
+a smoke program that printed 9. LLVM, the linker and other compiler
+units remain outside the recording. Investigate the narrow bounds on
+moving writes during semantic table scans next.
+
+c13cda0c on 089aca60c timed out at 147 browser passes after core and WASI passed. Integrated 9dcfa5e33 and compared every Temporal file against the tested archive. No commit or push.
+
+### December 18 — constant choices in generated fanout blocks
+
+The private Temporal slice now groups integer selects with immutable
+arms at either the head or a user of a fanout. Keep mutable choices
+on the ordinary scheduler. The two masked fixtures audited 4,096
+proposals each. A select feeding six users took 1,390 helper calls
+for 9,730 operations. The mixed group can fill all eight slots.
+Six differential runs of 2,715 proposals each passed, including
+187 cancellations per run. The schedules suite passed as well.
+
+The 257-program Foundation comparison reproduced the native run's
+per-path operations, writes and visible bytes. Generated call counts
+did not improve for these edits. The private native compiler-unit
+test passed with 1,702 operations on the five hot proposals. Object
+emission and relinking remain outside Temporal. The 600-edit sweep
+still accepts only two cases on the original history. Refusals break
+down into 216 lexical decisions, 93 sem_find reads, 287 sem_insert
+stores and two sem_entry_arena stores. Preserve the order of occupied
+entries when extending the scan proof.
+
+### December 18 — reusing independent visits in a counted scan
+
+The hook for a8a6a9e0 on 9dcfa5e33 timed out at 134 browser passes.
+The earlier private UTF-8 sweep skipped the original 55296 in the
+20000 through 99999 range. Of 79999 mutations, 57 published and four
+cancelled proposals matched fresh Foundation. The other 79938 refused.
+A one-history native rerun on those 61 selected inputs passed 85
+proposals with six cancellations. Direct and replayed links matched.
+
+The new SLICE_COMMUTE option uses a control-flow check and recorded
+read/write independence to reuse a visit that moves past another
+occupied slot. The compiler and its hash functions are unchanged.
+See build/logs/temporal-scale-5f3489342/relocate/branch/commute.
+The call regression 0001 to 0006 used to refuse at sem_insert.
+It now passes cancellation, repeat and undo. A native run accepted
+seven proposals and cancelled one without recapture. The final
+executable matched the direct build and printed 57848757. Repair took
+2.45 ms total, native generation and verification 2.31 seconds.
+
+Compared the original and extended rules on 321 inputs per shape
+starting at 0001. With scalar audit, the call shape rose from 29 to 88
+accepted, body from 24 to 56 and assignment from 65 to 80. Print, many
+and sum held at 235, 187 and 38. All successful repairs matched the
+independent Foundation corpus. The 600 UTF-8 edits still accepted only
+two cases. Nineteen more reached the next table where a later read
+at site 118285 pins the original slot. Keep the option experimental.
+
+Tree 7d7f44ea on 9dcfa5e33 passed both sanitizers, the native checks and WASI. The full hook timed out with 164 browser passes. Integrated 262ffe0c1 and verified every Temporal slice file against the tested archive.
+
+### December 18 — early null exits in read-only lookups
+
+In the UTF-8 unit recording, the store at 621613 was pinned by two
+fixed reads at site 118285. Both searched from offset 2968 through
+2976 to the empty slot at 2984 and returned null. SLICE_NULL_EXITS
+uses control flow and the actual return to prove that removing a
+nonzero constant writer can end a search early. Other readers still
+pin it and earlier writers cannot move into the vacated slot. The
+transform does not identify compiler functions by name. Keep opt-in.
+
+See build/logs/temporal-scale-5f3489342/relocate/branch/follow and
+the decimal sweep command in the Temporal slice README. Transform
+verified on LLVM 19. Seven memory regressions passed 7168 proposals.
+Six binary runs passed 16290 proposals. The schedules and expanded
+compiler-unit scripts passed. The six 321-input corpora held at 684
+successful proposals combined. The 600 compiler edits went from two
+to eleven repairs, including two cancellations in decimal sweep mode.
+
+The same sweep over 20000 through 99999 including the original 55296
+produced 62 repairs with the ordered and independent scan modes alone.
+With independent scans and null exits it produced 739 publications,
+112 cancellations and 79149 refusals. All 851 outputs agreed with
+fresh Foundation and included all 62 original cases. One history used
+29335611 of 122167658 bytes. Repair of successful proposals took
+63.4 ms and refusals took 1.82 s. Recording took 14.25 s.
+
+Reran the 851 selected inputs with native objects, undo, repeat and
+cancellation. A missing initial reference filename stopped the first
+attempt before replay. After correcting the harness the single history
+accepted 1054 proposals and cancelled 78 without recapture. Repair took
+811 ms, full native builds and verification 213.6 s. The 976 builds
+and 79 reuses include the initial object. The final compiler matched
+the direct link. Its initial smoke test lacked the private share link.
+After linking the existing resources the same compiler printed 9.
+LLVM emission, linking and all other compiler objects remain outside
+this trace. Most broad mutations still need a different execution path.
+
+### 2026-12-18 — Independent scan visits across occupied probes
+
+The previous local qualification of cc9dba10 timed out after 134 browser
+passes. No commit or push. Integrated 10dd0c432, which changed only todo.txt.
+The staged patch compared byte for byte before and after the fast-forward.
+
+SLICE_PROBE_GROUPS=1 with SLICE_COMMUTE=1 remembers occupied destination
+words during recording. A dependent visit and earlier visits whose stores
+it probed retain their original source positions. Other visits can cross
+both. Rebinding disables this extension. The recorder adds 2184 bytes to
+the measured session including scratch. Eight scatter controls ran 1024
+proposals each, including invalid inversions, collisions and cancellations.
+Words, aggregates, probes, window, schedules and compiler-unit passed.
+
+With null exits enabled, 55400 through 55999 in the UTF-8 compiler source
+went from 11 to 71 repairs, keeping all previous successes. The median
+repair took 64.3 microseconds. Of 529 refusals, 216 stopped at a computed
+select in lex_table_match even with live arms enabled, 129 at a store
+in sem_entry_arena, 93 in sem_find and 91 in sem_insert. Separate
+inspector reports for 55423 and 55424 show a refused store and a repair
+of six bytes. Six smaller sweeps improved from 684 to 839 of 1926.
+
+The first wide sweep used the previously built prototype after a test
+variable name failed to parse. Fixed the test and rebuilt. Reran all
+80000 proposals in a new directory and compared all generated input and
+output hashes between builds. Both produced 6199 publications, 607
+cancellations and 73194 refusals. All 6806 successful outputs matched
+fresh Foundation builds byte for byte including all prior 851 cases.
+The final run used 29337795 of 122169842 history bytes. Recording took
+14.65 s, successful proposals 495 ms total and refusals 2.01 s total.
+
+Ten additional selected mutations exercised the native object check,
+undo, cancellation and repeat. One history handled 17 publications and
+two cancellations without recapture. Repair took 8.46 ms total. Native
+builds took 3.36 s. The relinked compiler matched a direct link byte for
+byte and produced a program printing 9. LLVM emission, other compilation
+units and linking remain outside this history.
+
+Stopped qualification of bd327819 after upstream moved to feb1aefba.
+Preserved both journal entries and compared the Temporal sources with
+the tested directory before restarting the complete recipe.
+
+### 2026-12-18 — Checked producers in generated groups
+
+Qualification of eaebd48f timed out at 167 browser passes after both
+sanitizers, native language and native artifacts passed. No bypass.
+
+The lexer refusals at site 1365 occur inside a binary search. The count
+and first index feed later table addresses. The live select switch alone
+does not provide the unrecorded table entries. Temporary diagnostics on
+the separate 55423 example found a later read at 137923 blocking offset
+2288. Kept both guards.
+
+Generated fanout now admits checked arithmetic as the common producer.
+A violation returns before the first user runs. Users still require
+unchecked operations. Compared sixteen chains and sixteen groups to
+scalar execution across 16384 proposals including exact failure rows,
+tentative values, dispatch order, cancellation and publication.
+The words, aggregates, window, probes, schedules and compiler-unit
+suites passed. The native collision case still linked byte-identically.
+
+See build/logs/temporal-scale-5f3489342/relocate/branch/arms. Replayed
+80000 proposals. The 6806 successful sources and outputs matched prior
+hashes including the fresh Foundation references. Per-revision counts
+and cancellations matched. Grouped operations rose from 8351205 to
+8368661 in 2001347 calls. Generated chain calls fell by 16. Frozen
+history remained 29337795 bytes. Successful repairs took 476 ms and
+refusals 2.08 s in one run. This measures dispatch coverage without
+claiming a wall-clock improvement. Native emission remains separate.
+
+### 2026-12-18 — Dynamic array reads with changing producers
+
+Qualification of afe7ab8c timed out after 144 browser passes. The
+sanitizers, native language and artifact lanes and WASI tests passed.
+
+SLICE_ARRAY_READS=1 allows a changing byte offset to index a tracked
+allocation of two through seven 32-bit words. Each read records the
+four low lanes of one producer per element. No unselected guest memory
+is dereferenced. An address used for anything besides ordinary 32-bit
+loads retains its guard. The inspector links the selected producer.
+
+The first implementation recognized a single use. In array_guest.tower,
+LLVM reused one address across an intervening store. Only one of three
+reads qualified and 1664 proposals failed. Checking all address users
+before instrumentation let each load capture its own producer set.
+All 2715 proposals agreed with ordinary native output including 187
+cancellations. Subscribing only to the selected store reduced dispatches
+from 87818 to 87692 with the same 29135 writes. The additional 2048
+synthetic proposals covered equal-value index changes, inactive stores,
+misalignment, bounds, free and partial updates across a shadow page.
+
+See build/logs/temporal-scale-5f3489342/relocate/branch/look/shared.
+Words, aggregates, probes, window, schedules and compiler-unit passed.
+The compiler itself recorded zero eligible array reads on the UTF-8
+sweep. 71 of 600 and 6806 of 80000 proposals succeeded, with all 6806
+outputs matching the fresh Foundation hashes. The lexer needs a way to
+retain larger tables and changing loop paths. Native emission and
+linking are still outside the recorded program.
+
+### 2026-12-18 — More array elements without growing frozen rows
+
+The previous tree 73a1da34 timed out after 142 browser passes.
+See build/logs/temporal-scale-5f3489342/relocate/branch/widearray.
+The frozen row now uses six bits of its flags byte for the operand count
+and two for scheduling. This fits an index and up to 62 reaching stores
+in one 24-byte row. The 63-element negative control retained the address
+guard. The 62-element and four-element guests each passed 2715 proposals
+including 187 cancellations, verified against ordinary native execution.
+The wide trace retained 15356 of 56684 bytes. The inspector shows the
+first selected element feeding a second lookup and the later reread.
+
+All five companion guest suites and the compiler-unit relink passed.
+The compiler run retained 29337803 bytes. All 6806 successful proposals
+in 80000 matched earlier fresh hashes. A recording diagnostic found no
+changing 32-bit address reaching the array callback on the initial
+compiler trace. The lexer comparison occurs before such a dependency
+would be created. Extending array arity alone did not change coverage.
+
+### 2026-12-18 — Search loops over copied word tables
+
+In the serial compiler experiment, SLICE_SEARCH=1 recognizes a single-block
+unsigned upper-bound loop by its operations, uses and outgoing phi.
+The key becomes a dependency of the final insertion index. A contiguous
+copied prefix permits later indexed reads within a retained snapshot.
+See searches.sh and the README for the defined-source precondition.
+The guest's two searches and dependent load share one 408-byte snapshot.
+The disabled control refused. All 2715 proposals passed with 187 cancellations.
+Memory checks cover holes, resizing, freed addresses, one changing lane,
+immutable versions and unsorted values. Five companion suites and the
+compiler-unit object comparisons, relinks and execution checks passed.
+
+Under build/logs/temporal-scale-5f3489342/relocate/branch/search the 600
+edits in verified.log repaired 105 versus 71. The search alone moved 216
+failures to an indexed load. With the load the remaining 495 stopped in
+semantic lookup or insertion. Paired decimal edits of 55296 in utf8.tower
+from 20000 through 99999 produced 14986 publications and 1556 cancelled
+repairs in final-run/session.log. 63458 refused. Successful repair time
+totalled 955138452 ns excluding recording, native emission and linking.
+Retained history was 27800382 of 116646358 bytes. The old exact-file-list
+comparison failed because coverage grew. All 6806 prior source and output
+hash pairs matched as a subset. The separate comparison in compare.log
+checks the 9736 additional results with fresh Foundation output. This
+experiment still stops recording before native code generation.
+
+### 2026-12-18 — Generate the search, offset and checked read together
+
+Tree 7422ffbb7 on 94725e7c3 reached the 900-second hook deadline with
+156 browser passes and no reported browser failures. All 9736 additional
+Foundation outputs matched fresh compiler runs before qualification.
+
+The serial experiment now emits sequential LLVM helpers spanning a
+variable-depth search, index arithmetic and a bounds-checked word read.
+The snapshots are invocation arguments. Scalar dispatch remains the audit
+oracle. Two 2048-proposal regressions check early convergence, refusal
+before a misaligned or out-of-range read, cancellation and publication.
+The binary guest and five companion suites passed. The schedule run
+initially lacked the private retention utility and passed after restoring
+that build input. See build/logs/temporal-scale-5f3489342/relocate/branch/tableblocks.
+
+With the same options as the search sweep, full.ll passed opt verification.
+The 80000-proposal run matched all 16542 prior sources and Foundation
+outputs by SHA-256 and every successful revision's cancellation, operation,
+queue and write counts. Generated sequential operations rose from 4114306
+to 4200498. Helper calls went from 1945952 to 1947632. Successful repair
+time was 983 ms versus 955 ms with audit enabled. This demonstrates
+dispatch coverage, with no established wall-clock gain. Retained bytes
+remained 27800382. Semantic lookup and insertion refusals remain open.
+
+The landing-page change moved editor navigation to /playground/ while
+the graphics perspective test still expected a document request for /.
+On caa4e7e8b the hook reached 166 browser passes and one failure before
+timeout. Desktop reproduced the document-path mismatch alone. Updated
+the exact singleton assertion, keeping the frame checks and navigation
+restrictions. The isolated desktop and mobile checks on a private copy
+of that package both passed in 34.2 s. See tableblocks/perspective*.log.
+
+### 2026-12-18 — One edge for contiguous loads from one producer
+
+Both full hook runs on 6a5677040 reached 900 seconds. The first passed
+217 browser cases, the second 180 and both compiled differential suites.
+Neither qualified the tree. The lookup diagnostic in missmap/why.log
+showed 167 candidate slots for store 587267 with later reads at 118252.
+A relocation cannot disregard those reads. Kept the existing protections.
+
+The serial recorder now stores one edge per contiguous word slice with
+a checked starting lane and width. Scalar and generated tests exercised
+all 28 multi-byte ranges across a page boundary with 7168 proposals.
+The inspector identifies the dependency interval. Under
+build/logs/temporal-scale-5f3489342/relocate/branch/missmap the 80000
+paired edits matched the earlier 16542 source and Foundation hash pairs,
+revision IDs, cancellation decisions, operation counts and write counts.
+History fell from 27800382 to 27795734 bytes. Semantic refusals remain.
+
+The aggregate guest retained 13864 bytes instead of 14760, using 280
+edges instead of 392. All 2715 proposals matched fresh outputs. Across
+11 alternating runs of the same guest object with grouping, page filter
+and batched writes enabled and audit disabled, median total replay time
+fell from 70024616 to 47723267 ns. Queue pops fell from 117492 to 110033
+with 267729 operations and 122267 writes unchanged. This timing excludes
+recording and JIT compilation. No compiler-wide speedup inferred.
+
+### 2026-12-18 — Native object recording and private compiler link
+
+The previous 016cb14168 full hook reached the 900 s limit. No commit
+or push. Continued in build/logs/temporal-scale-5f3489342/relocate/branch/emission.
+The private Linux guest now includes Tower native lowering before trace
+instrumentation (501392 instructions). The driver calls the backend in
+process. LLVM foreign memory is opaque. Preserve the entire object with
+its history and verify every accepted candidate against fresh execution
+after path selection. The wrong-reference control failed on path zero.
+
+The 257 generated sources combine changing comments with four repeating
+literal values. cases/objects.log reports 315 replay publications, 24
+cancellations, three new recordings after the first, 160 switches and
+zero unresolved edits. Replay accounting totaled 1868253 ns, excluding
+clean oracles and about 36 s spent recording the three additional paths.
+The --check-memory controls passed. These measurements concern guarded
+reuse of prior artifacts. New machine code still needs a full recording.
+
+compiler-unit.sh in object mode ran the same driver on compiler/utf8.tower,
+changed 244 to 243, undid, reapplied and repeated. The first change
+required a 13.91 s recording. Each history froze from about 115.16 MB
+to 27.33 MB, excluding foreign state and generated code. The two histories
+retained 54665824 bytes together. The final library object and privately
+relinked compiler matched direct builds byte for byte. Both changed
+compilers rejected the boundary fixture identically and the replay build
+compiled a program that printed 9. Linking is external. Whole-compiler
+minimal rebuild on arbitrary novel edits remains open.
+
+### 2026-12-18 — Paired native rebuilds on novel compiler inputs
+
+Tree 30b5581f8b timed out at the full hook deadline with 147 browser
+passes. No commit. Continued in build/logs/temporal-scale-5f3489342/relocate/branch/persistent.
+The Linux x64 paired harness loads a single uninstrumented one-worker
+compiler shared library for both paths. LLVM 19, llc -O=1, ordinary
+optimized library object emission. The recorded guest generates repaired
+Foundation. Ordinary code generation runs on every changed image. Each
+result matches the fresh CLI object from the original source. A guard
+miss publishes a verified full build while keeping the trace intact.
+Undo immediately after a miss must restore the retained object even with
+zero dispatched operations. The wrong-reference control failed and kept
+the original object. The memory self-check passed.
+
+first.log used the first 256 supported paired literal edits of utf8.tower
+from the previous sweep. All 257 objects had distinct hashes. No recapture,
+history switch or native object reuse. Direct compilation took 248.077 s,
+Foundation compilation 50.466 s, repair 0.045 s, initial trace 14.050 s.
+Paired wall 312.96 s, user 303.87 s, sys 2.80 s, peak 326604 KiB.
+The fresh 2048-proposal sweep found 323 accepted, 39 cancelled and 1686
+refused. The supported sample is conditional. In mixed.log a miss, undo
+and 64 consecutive edits needed 55 full builds and 11 successful replay
+proposals. Direct 61.820 s versus 50.171 s fallback plus 2.324 s Foundation
+and 0.003 s repair. Initial trace 14.933 s exceeds these short-run savings.
+Paired wall 79.28 s, user 77.31 s, sys 0.87 s, peak 328244 KiB. Component
+timings omit verification, source preparation and linking. These are
+single-run component measurements, not end-to-end compiler rebuild times.
+
+### 2026-12-18 — Compact lookup history
+
+The full 263b78322c hook timed out after 152 browser passes. Continued in
+build/logs/temporal-scale-5f3489342/relocate/branch/multi. Five histories
+on the same mixed 66 edits still left 50 unresolved with 52.9 s of extra
+recording. Generating bitmap checks increased helper calls from 54361 to
+56405 on 2048 proposals and did not improve coverage. Removed that trial.
+
+Kept per-access identities, omitted masks for reads that follow writers
+and shared equal bitmaps after finalizing all constraints. The self-check
+forces a hash collision differing in the last bit. The serial Linux x64
+UTF-8 sweep retained 470508 bytes of lookup state instead of 811292,
+including 147584 saved by sharing 1153 masks. Whole history went from
+27795734 to 27454958 bytes. Wall/user/system 13.68/13.12/0.37 s before
+and 13.98/13.17/0.38 s after, peak 330328 and 330124 KiB. No speed claim.
+All 362 repaired source and Foundation pairs matched the previous outputs
+and checked oracles. The same 39 cancelled and 1686 refused. Ops, blocks
+and writes matched for every success. The number of eligible stores varied
+with each recording. The mixed-edit fallback problem remains open.
+
+Memory, probes, aggregates and scheduling checks passed. The eight-path
+schedule matched the audited decisions over 2711 splices. Chromium loaded
+the standalone report and showed the mask count and lookup memory section.
+
+### 2026-12-18 — Orca recovery and generated block controls
+
+Recovered the 2,026 journal lines from 2243b8a265, verified the 49
+experiment files against that tree and saved a binary patch. Full local
+qualification of 5d76f6a5a1 on ea8552fd6 timed out after 154 browser
+passes in 900.68 seconds. The 95 language and six Temporal core cases
+passed. Integrated d00e04bd7 and checked all 49 files again.
+
+Under build/logs/temporal-scale-5f3489342/relocate/branch/orca, probe
+replaces both 55296 thresholds in the UTF-8 unit with 20000 through
+22047. One history accepted 362 and refused 1686. Each acceptance matched
+the saved clean Foundation bytes. Keeping two independent guard plans
+raised early refusals from 1484 to 1667. Full repair confirmed every
+prediction. Plan storage rose from 192 to 352 bytes.
+
+Batch repeated the sequence twelve times with cancellations and undo.
+All variants agreed on 10085 accepted, 391 cancelled and 22074 refused
+attempts. Two guards reduced ordinary repair operations from 2733302
+to 2323490 but increased filter evaluations from 423696 to 547226.
+Doubling chain width to 16 added 2048 bytes without saving calls.
+Adding terminal equality guards increased generated calls and operations
+by the same 353016. Most comparisons converged before reaching the guard.
+The bounded local guard overlay preserved per-edit operation counts and
+passed the audit. Median refusal fell from 2307 to 1789 ns but p95 rose
+from 44399 to 48436 ns under concurrent build load. Kept all four
+experiments private. No general speed or acceptance gain established.
+
+### 2026-12-18 — Moving dependent visits in a counted scan
+
+Qualification on 243bb6850b timed out in 900.58 seconds with 146/240
+browser passes. No commit. Evidence under temporal-scale-5f3489342/relocate/branch/orca.
+
+In orca/diagnose, all 1686 rejected UTF-8 edits stopped at four indexed
+accesses. Of 718 refusals at the later store, 526 had a subsequent fixed
+read at site 36895. Do not disable the read constraint. The earlier
+store also encountered occupied slots and fixed reads.
+
+Two visits in a validated scatter group can now move together if their
+source stores have proofs from one fill. Mark the occupied probe and
+its producers as ordered. Compare their final positions, including
+unchanged peers, before committing. Keep pinning unproved endpoints.
+The order flag fits in existing Proof padding. An exhaustive eight-slot
+pair test failed before the change. Memory controls now cover 3072 more
+proposals, including fixed endpoints, cancellation and rollback. Chromium
+rendered the ordered and reversed reports. Probes and aggregates passed.
+
+In orca/ordered, both recordings of 80000 UTF-8 proposals had 14986
+publications, 1556 cancellations and 63458 refusals. All 16542 source
+and output hashes and per-edit dispatch, block and write counts matched.
+Movable visits rose from 143 to 165, frozen bytes from 27454958 to
+27455470. All 362 successful results of a separate 2048 sweep matched
+fresh Foundation files. Six other starting points of 2048 edits each
+also matched prior results. The loop regression demonstrates new reuse.
+No improvement to compiler acceptance or wall time is claimed.
+
+### 2026-12-18 — Repair through an occupied probe on a lookup miss
+
+The LLVM transform now follows a null comparison through a zero select
+and an integer phi to a null exit. In a read-only call the recorder can
+hold eight distinct reaching writers until the return proves the same
+invariant null. Earlier writers cannot move into the vacated slot.
+Overflow uses ordinary tracking. Four new 1024-proposal memory tests
+exercise the proof and conservative paths.
+
+In orca/lookup the diagnostic string sweep repaired 192 of 2048 edits
+(166 accepted, 26 cancelled, 1856 refused), up from 12. Changing either
+the transform or recorder alone still repaired 12. The UTF-8 sweep kept
+all 362 repairs. All 554 matched fresh Foundation bytes. Frozen history
+shrank by 78% and 76% respectively against the recorder's history metric.
+The inspector for 55296 to 20017 showed five changed bytes and three
+reused loop visits. The mixed program and library runs both fell back
+once and restored the original native object on undo.
+
+Two paired runs published all 192 supported diagnostic edits from one
+history each. Every object matched a fresh native CLI build. Direct source
+compilation took 168.41 and 155.78 seconds versus 29.69 and 27.72 seconds
+for repair plus ordinary LLVM emission including the initial object.
+Initial capture cost another 12.17 and 13.45 seconds and generation about
+36 ms each. These are component timings on a selected subset. They omit
+oracle checks, input preparation, publication rename and linking. The
+remaining 1856 edits still require fallback or another history.
+
+### 2026-12-18 — Smaller dependency records and first-refusal tracing
+
+The full hook on b6e87293e timed out at 900.60 s after 162 browser
+passes. No commit or push. The mixed64 run in orca/lookup used the
+midpoint of every 32 diagnostic numbers without preselection. Seven
+repairs and 57 fallbacks took 47.81 s including LLVM versus 53.23 s
+direct. Capture and generation brought Temporal to 59.31 s.
+
+In orca/lookup/causes, SLICE_REFUSALS identified 1178 local store
+guard failures at site 47309 among 1856 diagnostic refusals. Temporary
+recording diagnostics attributed 1109 of these to later reads at 47341,
+36895 or 36928. Only 45 of the 1856 refusals reported a peer collision.
+Keep read guards until replay can repair the changed probe sequence.
+
+Small histories now use four or seven bytes per edge when the complete
+trace fits. Memory tests include boundary packing and rewriting links.
+Compared with the eight-byte run, all 4096 decisions and successful
+operation, block and write counts agreed. All 554 source and Foundation
+pairs matched the previously checked hashes. Diagnostic history fell
+from 2142165 to 2064282 bytes. UTF-8 stayed at 27524606 bytes.
+Words, probes and aggregates passed. Chromium rendered both new widths.
+Aggregate history fell from 13992 to 12868 bytes. Across 16 alternating
+pairs on CPU 24 the median aggregate replay time rose from 40.33 to
+41.32 ms for 2715 proposals, with 267729 operations and 110033 blocks
+unchanged. This is a storage tradeoff. No speedup claimed.
+
+### 2026-12-18 — Continue a probe past its recorded exit
+
+The fixed-start insertion experiment in orca/lookup/resume initially
+broke scan reuse. Checking prefix order restored all prior successes,
+but the earlier lookup still consumed the empty slot. The diagnostic
+sweep took more work with no coverage gain. Kept that experiment out.
+
+SLICE_EXTEND instead handles a changing terminal predicate in a bounded
+linear probe. Keep the observed loads fixed, then let the result use
+one additional proven empty slot or restart in another zero-filled slot.
+Retain the earlier movable addresses so a later edit that only changes
+a store still invalidates a conflicting exit. The inspector shows both
+paths. The original probe checks still run with the option disabled.
+
+On the same 2048 binary edits from a shorter initial recording, the
+batch with undo, repeats and cancellations went from 1171 refusals to
+zero across 2715 proposals. There were 2528 accepted and 187 cancelled.
+Frozen history grew from 8072 to 8104 bytes. An overlapping store was
+refused and repeat dispatched zero operations. A single-visit initial
+recording also passed extension, restart and undo. Chromium showed the
+continuation at byte 16 and restart at byte 32. Memory, words, aggregate
+and probe suites passed. Both compiler sweeps kept all 4096 decisions,
+dispatch and block counts, and all 554 verified source/Foundation pairs.
+No compiler acceptance improvement from this rule.
+
+### 2026-12-18 — Larger generated repair blocks
+
+The generated chain and fanout capacities were widened from eight to sixteen
+members. Refusal sentinels moved from 9 to 17 so a 12-member chain cannot be
+confused with a checked failure. The deterministic `verify_long_chain` fixture
+records twelve dependent identity conversions and asserts one generated shape
+of length 12. The private runtime compiled successfully from the staged source,
+and the aggregate suite still passed 2715 proposals with 2528 accepted, 187
+cancelled and zero refused. The final focused runtime check passed the full
+memory lane and the value-preserving fixture with `long_chain_shape=12`,
+`long_chain_result out=37 dispatched=13` and `generated_ops=12`. The extra
+dispatch is the changed input record, while the twelve dependent operations are
+executed by one generated helper. This is direct evidence for a larger repair
+block, while the end-to-end compiler speed impact remains unmeasured.
+
+The candidate was rebased from `4488ea98` onto `f711bd650` after main advanced.
+Its staged tree is `d07709c3c7a9c91519267342be9d7b519ae6dc1f`. The required hook
+was rerun against that exact base and tree. Native, sanitizer, language,
+platform and Temporal fixture stages passed, and the browser run reached the
+Temporal whole-program/Base64 checks with those checks passing. The hook then
+expired its 893-second internal budget during the remaining platform/browser
+work and returned exit 1. No commit or push was made. A focused rebuild of the
+private runtime and `session --check-memory` passed, including
+`long_chain_shape=12`, the grouped replay lanes and the existing probe,
+aggregate and memory checks. Jenkins had no build or signed receipt for this
+tree. Keep the candidate staged and rerun the complete hook before committing.
+
+The first composition attempt used a 1,000-proposal sweep as its source and
+aborted in `generate compose` because that sweep did not provide two
+alternatives for all 24 functions. Reusing the completed `zero-move/distinct`
+corpus fixed the setup. The corrected 1,024-program composition run passed
+1,359 proposals with 1,265 accepted, 94 cancelled and zero refused. It retained
+The runtime reported 171,107,561 retained bytes, 41,112,652 frozen bytes and
+75% savings, alongside 13,120,893 replay operations, 5,610,991 blocks and
+113,651 writes. Generated helpers covered 40 shapes and 5,419,872 grouped
+operations across 3,195,717 generated calls. Existing passing matrices are
+2,715 aggregate proposals and 2,048 probe proposals.
+
+Jenkins queue item 3594 became build 776 after build 775 released. Build 776
+failed before checkout because its `REVISION` parameter was the staged tree
+`abcd94d32cd218fc97cf60f9dea6249f2e68cb23`, which is a tree object rather than
+a reachable commit. Jenkins reported `upload-pack: not our ref` and exited
+128. No source stage ran. The local hook still requires a successful full
+qualification before a commit or push, so this receipt cannot qualify the
+candidate. Preserve the staged tree and arrange a reachable qualification
+commit or a supported Jenkins precommit receipt before release.
+
+## 2026-12-18 22:xx — mandatory hook timeout on browser/compiler matrix
+
+The commit hook was rerun on the rebased staged candidate (base `1e53bff0ebf90fc38335d78a4cb2d8cf8c8a28f7`). Native, sanitizer, language, platform packaging, and the Temporal fixture lanes completed or passed. The hook then entered the Playwright/compiler matrix and was terminated by its 893-second internal timeout while many compiler tests were still queued. The commit was rejected and no push occurred. This is a qualification timeout, not a source assertion failure. The staged archive branch remains the handoff state. A retry with warm build/browser caches is the next concrete step before changing implementation.
+
+## 2026-12-18 23:xx — second current-base qualification timeout
+
+After main advanced to `8de53ddd1`, the staged patch was reconciled cleanly and the mandatory hook was rerun from the current base. The rebuilt core, packaging, link checks, Node checks, and all six Temporal opcode/heap tests passed. The hook again expired its 893-second budget in the remaining browser/compiler matrix, after reaching at least 106 browser cases. No assertion failure from the Temporal changes was reported, but the repository hook rejected the commit. The archive branch remains staged and uncommitted. Do not bypass the hook.
+
+## 2026-12-18 23:xx — third qualification attempt
+
+The current-base retry reached the temporal opcode differential phase and all six Temporal opcode/heap tests passed. Core native, address, thread, link, package, Node and many browser/compiler cases also passed. The full hook again terminated at the fixed 893-second budget while the browser matrix was still active. The staged tree remains uncommitted by design. No `--no-verify` or receipt fabrication was used. The current blocker is qualification wall time in the repository's browser matrix, while the Temporal-specific changes have green direct coverage.
+
+## 2026-12-19 — Tower compiler replay fixture completed
+
+Built a fresh private Temporal runtime from the staged source and ran `compiler-unit.sh` with the hook's LLVM 19 toolchain. The compiler-unit fixture passed its end-to-end replay checks: `native_builds=4 native_reused=1`, `recordings=1`, `histories=2`, `unresolved=0`, and `cancelled_misses=0`. The replayed accepted object linked identically to a direct compiler rebuild, diagnostics matched for an invalid UTF-8 input, and the replayed compiler produced the expected executable output. Follow-up private compiler variants passed `accepted=5 cancelled=0 refused=0` and the lookup/collision cases passed with `null_exits=141`, `accepted=18 cancelled=2 refused=0`, and `accepted=17 cancelled=2 refused=0`. The first invocation lacked clang on PATH, then passed with `/usr/lib/llvm-19/bin` prepended.
+
+The focused array-memory fixture also passed from the fresh private build. It first rejected the intentionally unsupported fixed mode, then accepted all `2715` binary proposals with `2528` accepted, `187` cancelled, `0` refused, `array_reads=3`, and generated an inspector proving reads selected from recorded stores. This covers dynamic allocation, indexed aggregate loads/stores, cancellation, repeats and exact fresh-output comparison.
+
+## 2026-12-19 — fourth current-base hook timeout
+
+The evidence-complete staged tree was qualified again from main `8de53ddd1`. Temporal opcode and heap tests passed, the 95-test core lane passed, and compiler-unit, array-memory and structured replay fixtures had already passed independently. The mandatory full hook nevertheless expired at its fixed 893-second budget during the browser/compiler matrix. It reported browser timing failures with empty error arrays and did not reach archive completion. No commit or push was made and no verification bypass was used. The staged archive branch is retained for a future executor with a longer supported qualification window.
+
+The compiler-unit timing also provides a bounded speed comparison. In the successful replay run, the native compiler path reported `native_ns=887628662` for four native builds, while the accepted Temporal repair path reported `total_ns=2493458` for its search/publication phase. That is approximately 356x lower elapsed work for the repair phase. The figures are not a whole-build benchmark: native_ns includes four compiler builds and total_ns excludes recording and file I/O, so they are recorded as phase measurements rather than an end-to-end speedup claim.
+
+The generated compiler edit matrix was rerun from the fresh private runtime on 2026-12-19. The `text-small` workload generated and checked 321 source inputs, with status 0 and 129 inputs/50 outputs in the selected workload. It recorded 43,607 rows and 59,941 edges, retained 7,467,930 bytes versus 1,498,980 frozen bytes (79% savings), and generated 5,730 helper operations across 29 chain shapes. Replay completed 12,606 operations across 9,741 blocks with `total_ns=1,953,668`, median 4,257 ns and p95 8,817 ns. Every accepted output was checked against a fresh compiler result.
+
+A held-out-history attempt was run after reconciling onto main `46ee05ccc`. Its fixed 16-history policy completed the full 2,048-proposal evaluation without a crash, but all 2,048 proposals were refused (`accepted=0 cancelled=0 refused=2048`). Because the learned policy requires a nonempty accepted set, the script stopped before the disjoint learned-vs-fixed comparison. This is recorded as a coverage limitation and not counted as a passing held-out result.
+
+The retained-loop schedule workload passed from the private runtime. It exercised `2711` byte splices with `812,938` inserted and removed bytes, committed revision `2526`, and produced `7` additional recordings (`histories=8`) with `1` cancelled miss and `unresolved=0`. It accepted `2518`, cancelled `185`, refused `8`, switched histories `2051` times, and performed `6,806,112` replay operations. The audit evaluated `48,550` candidates and rejected `8,784` filtered checks while preserving `11,487` checks. `retention` verified initial and final retained bytes stayed equal at `5,436,180`. This is direct loop-history, splice, cancellation, undo and convergence evidence.
+
+The dependent-search workload passed from the same private runtime. Its unsupported control mode refused as expected, then the enabled mode accepted `2528` of `2715` binary proposals, cancelled `187`, refused none, and produced `searches=2` with `fixed_reads=1`. The inspector assertions for retained-table upper bounds and indexed reads passed, covering dependent searches, duplicate values, cancellation, undo, repeats and dependency visualization.
+
+## 2026-12-19 — resumed-goal qualification retry
+
+After the goal resumed from blocked status, the staged tree was still cleanly based on `46ee05ccc`. A fresh normal `git commit` reran the mandatory hook. Core, target packaging, Temporal opcode/heap tests, and the 95-test core lane progressed successfully. The hook again expired at its fixed 893-second budget during browser/compiler work, with several browser cases reporting timing failures and empty error arrays. The commit remained rejected, so no push or verification bypass occurred.
+
+The full operand matrix passed from the private runtime. It checked 16,384 generated-chain proposals, 4,096 grouped proposals, 2,048 array proposals, eight starting histories for assign/body/sum/call workloads, indexed scans, null lookups, scatter moves and decimal live-arm variants. The mandatory caller transition passed with `proposals=7 accepted=6 cancelled=1 refused=0`, `reused_visits=3`, and the memory report measured `9,138,192` retained bytes versus `1,892,440` frozen bytes (79% savings), with 22,773 chain shapes/sites and 1,164 generated operations in the focused replay. Every completed coverage comparison exited 3 as designed because it had both verified changes and refusals, and fresh compiler outputs matched.
+
+## 2026-12-19 — held-out replay comparison rerun from the correct compiler
+
+The earlier resumed held-out invocation accidentally pointed its fresh-reference
+compiler argument at the private runtime directory, which has `session` but no
+`towerc`; it produced no replay evidence and was discarded. I reran the same
+experiment with the canonical native `towerc` at
+`/home/agent/.cache/tower/precommit/builds/native/towerc`, the existing 2,048
+fresh Foundation references, and the private staged `session`. The fixed
+sixteen-history policy accepted 1,202 and refused 846 proposals. The
+refusal-driven learned policy accepted 1,539 and refused 509, gained 337
+positions and lost none. Both policies used the same 2,048 unseen edits and
+produced byte-for-byte fresh-output matches on every accepted result.
+
+The audited and filtered learned runs agreed exactly on captures, selected
+paths and output comparisons. The audit reported `checks=20740 rejected=15685
+evaluated=686069`, with 1,539 accepted and 509 refused. Filtering reduced the
+measured replay work from 15,392,528 to 4,022,889 ordinary operations while
+retaining `final_retained=15267147` bytes. The extended 24-history comparison
+accepted 2,046 of 2,048, refused two, and had no losses against the sixteen
+history result. Its audited and filtered runs agreed with
+`checks=24722 rejected=18253 evaluated=833274`, reducing ordinary operations
+from 18,515,578 to 5,158,470. Final retained bytes were 22,906,634 including
+plans. These are fixed-width compiler Foundation edits and do not establish
+arbitrary-program coverage.
+
+## 2026-12-19 — Publishing the compiler replay harness from a verified clone
+
+Kinmen moved this role from Codex to Claude Code at 02:36 UTC. The
+harness and its journal were staged on 46ee05ccc in tower-fast-digest.
+That checkout's object store is damaged: checking out current main
+reported unreadable blobs for nine proof and Stronghold files, so no
+commit can come from it. The /tmp full-object clone from the last Codex
+attempt was intact but held only 86 of the 2,268 journal lines. The
+canonical checkout under projects/tower sits on a December 11 base with
+ten reconciliation stashes; its fixed-shift lowering and call-ordinal
+edits are already on main in their published form.
+
+Rebased the 52-file candidate onto 2dfe5052d in a fresh clone whose
+`git fsck --connectivity-only` passed. All 51 harness blobs match the
+backup clone by object ID. The journal addition is a pure append of
+2,268 lines over the main file. The staged patch and the journal
+addition are kept beside the checkouts as
+temporal-staged-46ee05ccc.patch and temporal-journal-addition-2026-12-19.md.
+
+The harness is not referenced by internal.sh, CMake or the Playground
+scripts, so this change does not alter the Jenkins recipe or its time.
+The repeated 900 s hook timeouts on December 18 and 19 coincided with
+CPU-heavy sweeps running on the same 15.36-CPU quota and, in one case,
+a partial clone whose nested packaging checkout could not read promised
+blobs. Jenkins still has the tower-release-check jobs from December 4
+to 6, but their receipts need the President's signature and none has
+run since. This attempt runs the unmodified hook with no other build or
+sweep active. The next entry records its result, then rebuilds the
+harness against the published compiler with build.sh, words.sh and
+aggregates.sh before further replay work.
+
+## 2026-12-19 — First hook run on the rebased harness tree
+
+Tree 77c3079db4df84f19a96ab7798ba52bc8334fa6c on 2dfe5052d, started at
+02:53:02 UTC with `taskset -c 0,2,...,30` (sixteen physical cores on one
+socket) and nothing else running. Checkout and submodules took 6.16 s.
+Main had moved since the last qualification, so the IDE, threaded and
+LLVM reactors rebuilt in 83, 96 and 72 s instead of the 5 to 8 s of the
+warm December 16 pass. Site packaging ended at 220 s and Playwright
+started at 224 s rather than 104 s. The native, ASan and TSan lanes also
+rebuilt their changed units under that load: address finished in 289 s,
+native-language in 512 s and native-artifacts in 467 s. The thread lane
+had linked its tests but was still running them when the 595 s core
+deadline interrupted it (`make: *** thread Error 124`), which fails the
+recipe regardless of the outer budget. Playwright had 149 passes and
+no failures when the hook ended at 901 s with exit 1 after the outer timeout also terminated the Node exports lane. Logs are in
+build/logs/temporal-publish/hook-77c3079d.{log,meta} in the
+tower-temporal checkout. The retry below reuses the warm builds.
+
+## 2026-12-19 — Warm retry on the same base
+
+Tree 7c6b03b52e58bbc214f77c4192bc732b948cd5ff on 2dfe5052d started at
+03:08:32 UTC with the same affinity mask and an idle machine. The warm
+caches brought the reactors back to 1 to 8 s and Playwright started at
+111 s, matching the December 16 pass. All four core lanes passed
+(native-inputs 5 s, address 73 s, thread 360 s, native-language 362 s,
+native-artifacts 361 s; joined report 398 s). WASI, deployment
+verification, the commit hook checks, the package handoffs (301 s) and
+the linker handoffs (131 s) passed. Language checks took 468 s against
+176 s on December 16. At the 901 s outer timeout the browser lane had
+181 passes and no failures, and the bootstrap comparison, opcode target
+matrices and platform checks were still running. Exit 1, no commit.
+Logs: build/logs/temporal-publish/hook-7c6b03b5.{log,meta}.
+
+The December 16 pass ran 235 browser cases in 4,584 worker-seconds on six
+workers (785 s). The suite now has 160 test declarations against 148
+then, so the browser lane alone needs about 820 s after its 111 s start
+on this machine. The next step measures the browser suite by itself at
+six, eight and ten workers on the packaged site from this run.
+
+## 2026-12-19 — Why the recipe does not fit a 15-CPU quota
+
+Four hook runs on this machine today ended at the 900 s budget with no
+test failures: 77c3079d (cold, thread lane at the core deadline),
+7c6b03b5 (warm, 181 browser passes), b41c8cc7 (reorder plus `nice -n 5`
+on the core lanes, rejected: tower-temporal-opcodes starved past its 90 s
+CTest timeout) and c7c2f66d (reorder alone, cold, 142 passes). The same
+browser suite alone on the packaged site passes in 629 s with six workers
+and 615 s with ten, with 239 passes and one skip each time.
+
+The suite is CPU-bound at the quota by itself. During the standalone run
+vmstat showed 25 to 29 runnable threads and 22% of 64 CPUs busy, about
+14 CPUs, almost all in chrome-headless renderers; single renderers ran at
+300% from the in-browser compiler threads. The static server took 3.5%
+in its own process and running it outside the runner changed nothing
+(92 passes at 343 s against 95). Ten workers inflated every spec alike
+(graphics 1.49, others 1.54) because the quota was already full. Inside
+the hook the core lanes, the Node matrix and the comparison share the
+same 15.36 CPUs, so browser cases take 1.5 to 1.7 times their standalone
+time and the lane needs about 1,000 s after its 111 s start.
+
+Rounded CPU budget: the browser suite needs roughly 9,000 CPU-seconds
+and the other lanes 3,000 to 4,000; the budget is 900 s × 15.36 = 13,800.
+The recipe therefore passes here only with near-perfect overlap, which the
+December 16 run achieved at 889 s with 215 cases. Twelve browser
+declarations were added since. Priorities, affinity masks, worker counts
+and the server move the shortage around without removing it. What would
+fit: about 20 to 30% less CPU in the suite, with the three
+compiler-first-edit cases (11 standalone worker-minutes rebuilding the
+compiler in the browser) and the 106 mobile duplicates (1,296 of 3,502
+standalone worker-seconds) as the largest blocks, or a qualification
+machine with a larger quota. Neither is this role's decision alone. The
+harness tree stays staged and rebased; the comparison reorder is staged
+in the tower-recipe worktree.
+
+## 2026-12-19 — Harness validated on main 4a048f9ed
+
+Rebuilt the private harness with build.sh against the hook's native build
+of 4a048f9ed (towerc SHA-256 4a881680…6a819, LLVM 19) in 4m08s; the
+transform instrumented 503,549 instructions of the linked compiler guest.
+`session --check-memory`, words.sh (2,715 proposals) and aggregates.sh
+passed. run.sh text-small generated and checked 321 sources: recording
+took 17.9 s for 129 input bytes with loads=797,971,495 stores=132,487,613
+scalars=17,874 guards=16,147 rows=43,607 edges=59,941; history 7,467,930
+bytes against 1,498,980 frozen (79% saved); 12,606 replay operations in
+9,741 blocks changed 573 bytes with total 1.66 ms, median 3.35 µs and
+p95 7.08 µs per proposal. Logs under build/logs/temporal-publish/validate-*.log.
+
+### Store statistics for one compiler recording
+
+The runtime gained an opt-in `SLICE_STATS=1` report. It classifies every
+store by the recording process's own /proc/self/maps ranges (main stack,
+file-backed writable data, everything else as heap) and keeps an
+open-addressing table of 8-byte words with write counts. Recording
+comments/text-small/0000.tower (129 bytes) with the relinked session on
+4a048f9ed, 31.7 s wall and 927 MB RSS including the table:
+
+| Measure | Value |
+| --- | --- |
+| Ordinary stores | 132,487,644 (866,648,628 bytes) |
+| Bulk writes (memcpy, memset, alloca, lifetimes) | 38,324,102 (1,906,133,783 bytes) |
+| Stores before the first input read | 133 |
+| Stack stores | 63,428,438 |
+| Heap stores including bulk | 107,383,308 |
+| Distinct heap words written | 6,004,267 |
+| Heap words written once | 282,792 (4.7%) |
+| Heap words written twice | 270,185 |
+| Heap words written 3 to 16 times | 1,745,871 |
+| Heap words written more than 16 times | 3,705,419 (61.7%) |
+
+The compile is almost entirely after the input read, so position alone
+cannot separate the input-independent prelude work from the rest. A
+per-store version log for the heap would hold about 10^8 entries per
+recording, and the write-once shortcut covers under 5% of heap words.
+Re-executing an activation against reconstructed memory therefore needs a
+different source of untainted memory state than a version log: either
+the guest heap kept alive after recording with per-activation logs of
+the untainted bytes each re-executable activation read, bounded per
+activation, or a coarser unit than the instruction for untainted code.
+Both remain proposals. The tainted slice itself stays small: 43,607 rows
+and 59,941 edges against 8×10^8 loads.
+
+## 2026-12-19 — Acceptance evidence on the qualified build of 4a048f9ed
+
+Ran the production engines' acceptance fixtures locally against the hook's
+native build of 4a048f9ed and collected the results in the new
+[acceptance status page](temporal-acceptance-status.md).
+
+- `tower-execution-tests temporal-opcodes` (Graph and Fast, width 4):
+  parser left edit dispatched 65 occurrences with 4 in `evaluate_left`
+  and 0 in `evaluate_right` (cold 1,241 on Graph, 997 on Fast); the
+  right edit 4 in `evaluate_right` and 0 on the left; identical input 0.
+  Parity `3` to `5` dispatched 19 with 3 in `parity` and 0 in
+  `format_parity`. The Graph checkpoint baseline replayed 434 and 66
+  suffix steps for the same two edits.
+- CTest `tower-temporal-oracles-{interpret,interpret-fast}` and the six
+  `tower-temporal-heap-*` cases passed (1.5 to 2.7 s each).
+- `native_opcodes/run.sh` on x86_64-pc-linux-gnu (227 s wall) and
+  wasm32-unknown-unknown (167 s): all 86 and 73 fixtures passed, including
+  the parser (13 guest dispatches on the left edit, 11 on the right, 0 on
+  identical input, compensating edits converging before the product),
+  parity (4, format reusable), heap_move, branch_arms, rot13 and
+  rot13_unoptimized (five restored writes).
+
+Logs: build/logs/acceptance/{graph-fast-temporal-opcodes,heap-oracles,native-x86_64,native-wasm32}.log.
+
+### Why activation re-execution is not a small step
+
+With the store statistics above, the general rule for a changed branch
+inside the compiler would need: the guest heap kept alive after recording
+(deferred frees), per-activation logs of arguments, untainted reads and
+allocations bounded per activation, recorded allocation addresses handed
+back during re-execution so entry pointers stay identical, a store undo log
+for cancellation, and a reverse index from addresses to tainted-address
+loads so later probes that cross a newly written slot are re-executed too.
+Its remaining blind spot is an untainted-address read of a byte that the
+new path writes; closing it needs per-activation page footprints rather
+than per-load records. This is the design to prototype next for read-only
+probe activations (sem_find), which account for 571 plus 62 of the 1,856
+string-edit refusals, before any store-moving activation.
+
+### Activation attribution of the string-edit refusals
+
+The transform now announces every instrumented activation (`slice_enter`
+with the function name at entry, `slice_leave` before each return) and,
+with `SLICE_ACTIVATIONS=1`, the recorder keeps the open frames, retains an
+activation when it creates a row or a retained callee, attributes every
+located row to its activation, and counts per activation its rows, guard
+rows, untainted loads and bytes, stores, allocations and calls, plus the
+same totals over the whole dynamic extent. The hooks are exported through
+the runtime's internalize list. Recording the 181-byte diagnostic source
+with attribution took 18.9 s against 12.3 s without it.
+
+One recording retained 4,183 activations for 56,082 rows. 1,937 of them
+contain guards; 1,597 make no stores or allocations themselves and 1,541
+none in their whole extent. Over the extent, 1,539 guard-bearing
+activations perform at most 64 untainted loads, 273 at most 1,024, 111 at
+most 16,384 and 14 more.
+
+The 2,048-proposal sweep (166 accepted, 26 cancelled, 1,856 refused) with
+`SLICE_REFUSALS=1` attributed every refusal:
+
+| Refusals | Activation | Extent untainted loads | Extent stores | Extent allocations |
+| --- | --- | --- | --- | --- |
+| 571 | `sem_find` from `sem_entry_arena` | 5 | 0 | 0 |
+| 40 | `sem_insert` from `sem_entry_arena` | 5 | 1 | 0 |
+| 451 | `sem_entry_arena` from `sem_entry_at` | 939 | 130 | 2 |
+| 419 | `sem_entry_arena` | 180 | 36 | 0 |
+| 375 | `sem_entry_arena` | 403 | 98 | 2 |
+
+So 611 refusals (33%) sit in activations whose extent reads five untainted
+words and writes at most one; re-executing them needs recorded arguments,
+those five words, the candidate values of their tainted reads and a zero
+proof for any new probe slot. The other 1,245 need store undo logs and
+replayed allocation addresses as well. Logs: build/slice-act/diagnostics/.
+
+## 2026-12-19 — Accounting for dynamic calls during compiler repair
+
+On main 10c45e5b8, the experimental live-heap wrappers reported 571
+equal returns but yielded no new accepted edits. The recorder had already
+cleared its active session. The hooks therefore could not validate reads
+made by those calls, and saved addresses could outlive their allocation.
+The next store failed in all 571 cases. Removed the wrapper, heap lifetime
+changes and speculative writes from the candidate. The rejected experiment
+is preserved locally in temporal-activation-experiment-804cacc0.patch.
+The earlier claim of convergence is withdrawn. Repair still refuses an
+unproved candidate and leaves the accepted history alone.
+
+The optional SLICE_ACTIVATIONS index now keeps consecutive instruction
+ranges for each dynamic call. Callers active at publication finish exactly
+once. All located guard kinds contribute to the guard count. Bulk writes
+contribute to store counts. Unlocated literals, source observations and
+output effects stay separate. Tables shrink after recording, and their
+actual capacities count toward both memory totals. The inspector links
+dispatches to calls and callers, shows calls with zero dispatches and
+converged outputs, and marks the first failed check. On a refused proposal
+a zero count cannot establish reusability. The measurement observes
+instrumented operations and makes no safety claim for foreign memory.
+
+Validation used LLVM 19, the existing instrumented guest from build/slice-act
+(the transform and build driver match Git tree 0064b63), a freshly compiled
+session runtime and the native Release compiler in the hook workspace.
+The --check-memory suite now asserts recursive ownership, return to a
+caller, gaps, identical names, closure at publication, exact call bytes,
+convergence and refusal counts. With SLICE_ACTIVATIONS=1, SLICE_AUDIT=1
+and the indexed lookup and group options from diagnostics.sh, the following
+local tests passed. Evidence is in build/slice-calls and build/logs/acceptance.
+
+* diagnostics.sh compared the accepted and cancelled candidates with clean
+  Foundation. The 55296 to 20017 edit took 293 dispatches (288 owned by
+  calls and five output writes), 153 queue pops and three reused visits.
+  Repeat took zero dispatches. Removing the null exit proof refused row
+  41126 in sem_entry_arena and preserved the initial bytes. All fragment
+  links resolved in the successful, repeated and refused HTML reports.
+* The 2048-proposal sweep accepted 166, cancelled 26 and refused 1856.
+  The index attributed every refusal, including 571 to sem_find and 40 to
+  sem_insert. It retained 4183 calls and 2142 spans in 427272 bytes, down
+  from 835584 bytes before shrinking the vectors. The whole history went
+  from 10200133 to 2493706 bytes (75 percent). Wall time was 21.74 s,
+  user CPU 21.50 s and peak RSS 194184 KiB, including recording.
+* run.sh text-small generated 321 source files. Across 427 proposals,
+  397 committed, 30 cancelled, 31 were no-ops and none were refused.
+  Median changed proposal time was 3376 ns, p95 7442 ns, with 11460
+  dispatched operations, 7449 queue pops and 573 output writes in total.
+  The attributed history went from 7742998 to 1989013 bytes (74 percent).
+  Recording took 20.56 s. Total wall time was 20.65 s, user CPU 20.47 s
+  and peak RSS 191208 KiB. The serial guest has no worker overlap.
+
+The publication check uses the normal git commit and git push hooks
+on the same staged tree. Logs, base, tree, commands and checkpoints
+are kept under build/logs/temporal-publish. The next repair work needs
+versioned observable reads at a changed lookup, including the stores
+and later readers that depend on it. Arbitrary compiler edits remain open.
+## 2026-12-19 — Isolated probe extension and compiler test preparation
+
+The complete git commit hook on main 10c45e5b8789ca35651bdcad6de0a304b6ac1515,
+tree d317c55ba5f976e091cc6bb9697f641964f2e4ad timed out after 901 s
+(147 browser checks passed). The hook rejected publication. All five
+core lanes completed. No build or browser process remained. See
+tower-temporal/build/logs/temporal-publish/hook-d317c55ba5-052719
+for the .meta, .log and .checkpoints files. A warm attempt via taskset
+-c 16-31 git commit, same hooks, tree and base, began 05:46:49 UTC.
+Logs use the 054649 suffix. The gate runs internal.sh, LLVM 19, Node
+22.23.5, 14 jobs. Inspect slow stages, share setup for equivalent checks
+and simplify fixtures while retaining all distinct workflows and platforms.
+
+While the index remained fixed I tested an opt-in bounded probe extension
+in build/probe-work. SLICE_EXTEND and SLICE_WALK allow a checked pure
+probe to continue past a relocated whole-word invariant nonzero writer.
+A zero mask from one fill bounds the walk. Each movable writer contributes
+an offset dependency. Unknown contents, possible zero values and collisions
+still block it. No recorded guest pointer is read during repair.
+
+The --check-memory control refused 1280 of 2048 proposals. The extension
+refused only the 256 duplicate destinations. Dynamic or zero stores blocked
+1024 each. A partial overwrite blocked 1280. The original probes.sh passed
+unchanged. In probe_guest the input's bit 4 can omit a fixed obstacle
+after the moved store. The new binary walk generator produced 2048 inputs.
+Using BATCH_SLICE with the ordinary executable as the byte oracle gave 2715
+proposals including undo, cancellation and repeat. Control refused 667.
+The walk matched every proposal (2528 published and 187 cancelled, 188
+no-ops, 58393 operations, 26749 queue pops and 4825 byte writes). See
+build/logs/acceptance/{mem-walk,walk-original,walk-original-batch,walk-batch}.log
+and build/slice-walk/probes2. This is a loop fixture result. It gives no
+permission to advance a compiler table lookup through an unseen comparison.
+
+The warm run stopped at 589 s with 59 browser checks passing when main
+advanced to f22e76a488dd58d9fd2ca2a25a0b9c21e333fc4d. The upstream change
+covers Intgine JSON and roster reads. Both journal tails survived the
+fast-forward. Neither failed hook produced a commit.
+
+## 2026-12-19 — Operand changes through an imported alias
+
+The generator writes two real Tower modules with the same main.tower at
+each revision. dep.plus adds an eight-digit operand. The unchanged caller
+evaluates comptime(origin.plus(7)) through an import alias. A later
+function adds a different constant and has its own print. Both source
+images are tracked for the two-module measurements. The readonly
+inspector computes the transitive input lines from the frozen edges.
+Each row appears once. Shared rows include alternative select inputs.
+Line numbers refer to the accepted source before editing. The index is
+temporary and does not participate in scheduling. The memory checks
+exercise exclusive, empty and shared line groups and an output dependency.
+
+Local x86_64 Release, LLVM 19. Reused the linked compiler guest built by
+build.sh and relinked the session and generator in build/slice-walk.
+See the temporal_slice README section on aliases for the commands.
+Evidence below is under build/slice-walk/alias.
+
+* batch.log tracks the first 256 consecutive changes. All 280 changed
+  proposals including cancellation attempts were refused. Only 62 repeats
+  published. The first refusal reached sem_find site 37019 after 38
+  dispatches. Other guards failed at movable writes and later reads.
+* wide.log uses the fixed importer as SLICE_ENTRY, the single tracked
+  dep.tower as input, SLICE_FIELD=33333333, SLICE_START=33333334 and
+  SLICE_SWEEP set to the wide directory. The session command ends in
+  decimal 65536. One history handled 237 publications and 33 cancellations,
+  refusing 65,266 edits. This is 0.41% support. All 270 supported sources
+  matched the independently emitted Foundation. Each repaired image and
+  its clean source produced identical Linux executables with identical
+  stdout. All 270 outputs were distinct. The ordinary native backend ran
+  for each changed program.
+* The first supported edit was revision 281. cross.html records both
+  source inputs. 33333333 to 33333614 changes the folded result from
+  33333340 to 33333621. The second output remains 86543219. Six writes
+  change Foundation bytes [1267,1270) and [1328,1331). Of 269 dispatches
+  in 128 queue pops, 212 have exclusive input edges to dep.tower line 2
+  and 57 have shared input edges. The 21,192 rows exclusive to main.tower
+  line 4 remain reusable. This classification does not assign a particular
+  shared row to an AST node. The report's fragment links resolve.
+* verify.log interleaves revision 281, a refused change to revision 1,
+  repeats, cancellation and undo. Six proposals published, one cancelled,
+  one refused with no byte writes. All three repeats dispatched zero
+  instructions. The process returned 3 to report partial coverage.
+* paired.log tracks both modules through the selected 270 edits, repeats,
+  cancellations and undo. All 360 proposals matched (335 published,
+  25 cancelled). There were 98,018 dispatches in 47,276 queue pops with
+  2,232 byte writes. Repair median 44.403 microseconds and p95 69.570
+  microseconds on changed proposals. The summary excludes recording,
+  clean comparison and native emission. 14,243,715 raw history bytes
+  became 3,536,195 frozen bytes with call attribution, including 549,516
+  for the call index. RSS peaked at 204,792 KiB. This compares history
+  layouts within one recording. It does not measure a 75% drop in RSS.
+* native/native.log uses the same ordered supported sources with both
+  modules, online mode, one path, training limit one, splice edits,
+  filter audit and SLICE_NATIVE pointing at the ordinary towerc. It omits
+  the activation index. There were 310 backend builds (initial, 270 edits,
+  39 undos), 26 hits for unchanged input including the first repeat and
+  25 cancelled proposals. Zero path switches, additional recordings or
+  unresolved edits. Each publish checked its exe against a clean source
+  oracle. Wall 212.97 s including recording (22.21 s) and native compilation
+  plus verification (190.39 s), 191.89 s user, 21.01 s system, peak RSS
+  203,452 KiB. One frozen history of 2,988,743 bytes vs 13,703,319 raw.
+* native/direct.log checks the exact 310 nonrepeat revisions in publication
+  order. Each runs towerc main.tower --jobs 1 --emit exe and cmp against
+  the same reference file. Wall 411.58 s, 362.89 s user, 48.64 s system,
+  peak RSS 108,272 KiB. All 310 executables matched. The retained pass
+  was 48.3% faster by elapsed time on this selected sequence. This is one
+  serial comparison on fixed inputs with no other test running. It does
+  not establish a general speedup. Neither process parallelized repair.
+  Native code generation and linking remain an opaque whole-image boundary.
+
+## 2026-12-19 — Reuse editor setup across related backend checks
+
+The previous timed-out hook spent 493 s on work_schedule_matrix. The
+earlier isolated scheduler-matrix-size comparison saved only 5 of 241 s
+even after reducing the graph to 128 tasks. Keep the original fixture.
+The slowest browser checks rebuild the compiler on distinct first edits
+and exercise separate transport failures. Those are unchanged.
+
+Instead, the Stronghold checks share one initial page per device. Each
+former test is a named step. Counter still checks browser persistence and
+the changed bound, control changes the odd count, arithmetic crosses the
+score threshold, unsigned exercises wraparound, conversion reaches the
+signed limit, range_error verifies no output before the error, partial_output
+preserves the prefix, and exports changes the independent entry call.
+Each checks all three backends before and after its edit. Every source
+now checks that its replacement target exists and every project checks
+storage. Each profile gets 120 seconds for all eight flows, previously
+30 seconds per flow. No case or platform was dropped.
+
+Local frozen packaged site, Node 22.23.5, taskset -c 16-31, release browser
+command with --reporter=list --workers=6 projects.spec.mjs -g Stronghold.
+Original 16 passes in 46.6 s, shared 2 passes with 16 steps in 11.0 s.
+Changing the expected partial output from -1 to -2 in a disposable copy
+failed that specific step on both profiles. Original, shared and negative
+logs under build/logs/acceptance. The scratch copy and browsers are gone.
+
+## 2026-12-19 — Keep the two operands of each generated instruction distinct
+
+Stopped the commit hook on 366d413522cefd295b787983613b378e90c475ab at
+57 s and drained the process groups by 74 s. The checkpoint file is
+build/logs/temporal-publish/hook-366d413522-061743.checkpoints. While
+reviewing the generated helper ABI I found that operation 8 could overwrite
+the second arm or table length of operation 0. The planner permitted 16
+instructions but invocation and generated loads still used a stride of 8.
+The expanded table test failed on this version with "Generated repair
+differs from scalar". No commit was made.
+
+RepairWidth now sets the planner limit, both sides of the call frame,
+result arrays and refusal codes. Extending the existing select and table
+cases with XOR pairs forces later operations to consume their own slots.
+Fanout cases cover a select head and a select member alongside eight
+more consumers. After relinking, session --check-memory passed with
+4,096 checked table proposals, 2,048 select proposals and 16,384 grouped
+proposals, including convergence, repeats, cancellation and refused reads.
+See build/logs/acceptance/mem-capacity{,-before}.log. The two-module
+compiler sequence also passed with identical dispatches, queue pops and
+writes for each of 360 proposals (paired-fixed.log). Native timings above
+are from before this layout fix. The tested compiler sequence never showed
+a scalar mismatch.
+
+### December 19 · Cold qualification and import workflow checks
+
+The unmodified local hook on b06f2fe9c358e9ab91a09cedc279898b8d886f00
+(base f22e76a48) reached the outer deadline at 901 s. No commit or push.
+The full log, command and timings are under build/logs/temporal-publish/
+hook-b06f2fe9c3-062159.{log,meta,checkpoints}. The single-socket affinity
+experiment was unsuccessful. The threaded reactor took 98 s, native inputs
+113 s and site packaging 81 s. Playwright began at 233 s and Node at
+244 s. Address, native artifacts and native language passed in 275, 459
+and 509 s respectively. All six core Temporal checks passed. The thread
+lane was interrupted at 602 s. There were 127 browser passes out of
+226 scheduled, no browser assertion failures by cutoff. The expensive
+compiler-first-edit checks still ran on desktop and mobile.
+
+Upstream build 783 separately timed out waiting for the first alias output
+and the script badge. Both fixtures now await selection of the new project
+and completion of its analysis. The two module-resolution tests share one
+editor, disabling auto-execution again between imported projects. The first
+step checks deduplication, highlighting, import-only entry and changed
+dependency output. The second checks isolation, independent edits and
+the unqualified-name error. All original output and diagnostic assertions
+remain. The script target, non-target and update assertions remain separate.
+
+On the packaged editor, check-release-browser.sh with the module-resolution
+and file-tree filters passed both workflows in 17.1 s. In an isolated copy,
+requiring 20 then 23 in place of 20 then 22 failed at the alias step.
+Requiring a wrong script badge also failed at its assertion. Logs are in
+build/logs/acceptance/imports-{wait,neg}.log. Removed the isolated copy and
+verified browser exit. Integrated 16c837bae by fast-forward and preserved
+both journal additions, verifying all other staged blobs against b06f2fe9c3.
+
+### December 19 · Integrate the upstream project load waits
+
+On 16c837bae the normal commit hook ran on tree
+abe5c5e82c1baafc2c4e5337089ffdcb854e0509. Interrupted at 754 s when
+origin/main advanced. The command, checkpoint stream and full output are
+in build/logs/temporal-publish/hook-abe5c5e82c-064105.{meta,checkpoints,log}.
+Site packaging finished at 214 s. Address passed in 268 s, all 96 language
+cases in 497 s, thread in 496 s and native artifacts in 461 s. The six
+Temporal checks passed, including tower-temporal-opcodes in 54.89 s.
+Bootstrap comparison started at 576 s. Playwright completed 82 cases
+with no assertion failures by interruption. No commit or push. Verified
+the whole build session exited before changing the checkout.
+
+b0683b365 addressed the two upstream failures independently. Retained
+its original test registrations and checks for completed execution and
+project parsing. Dropped the overlapping import setup change above. The
+only remaining browser diff shares Stronghold setup. Rechecked the three
+upstream archive tests against the packaged editor. All three passed
+in 20.5 s (build/logs/acceptance/imports-upstream.log). The browser lane
+uses the pinned Node 22.23.5. Ordinary npm in the hook runs with the
+machine's /usr/local/bin/node 24.22.3. Both hooks remain enabled.
+
+### December 19 · Qualification after the editor update
+
+Normal git commit on b0683b365c061684b312d9e9cc0dcfd7b5dcb6fa, tree
+fe0708bf2fc862c6224fcdd89b8c41c99b07b3a9, timed out at 901 s. The
+command, stage and test checkpoints, and output are in
+build/logs/temporal-publish/hook-fe0708bf2f-065502.{meta,checkpoints,log}.
+The hook used internal.sh with 14 jobs, LLVM 19, Node 22.23.5 for the
+editor, system Node 24.22.3 for npm and six Playwright workers.
+
+Checkout took 16 s. Native inputs took 6 s, address 70 s, thread 340 s,
+native language 359 s and native artifacts 358 s. Core completed in 376 s
+including all six Temporal cases. Playwright started at 108 s, Node
+at 139 s. Three platform packages rebuilt. Platform checks took 284 s,
+language 477 s including the Intgine rebuild, hook checks 19 s, WASI
+211 s, deployment checks 140 s and linker handoffs 133 s. Native opcode
+differentials started at 367 s and bootstrap comparison at 380 s. Wasm
+differentials had yet to start at timeout. The browser log had 176
+passes in a schedule of 226, no assertion failures. The long compiler
+cases took 8.5, 6.3 and 3.7 minutes. Inspect slow checkpoints, simplify
+fixtures, remove redundant work and combine related assertions with
+shared setup. Preserve independent failures and both device profiles.
+
+Ran both differential suites separately in the locked, clean checkout
+of the failed tree. Compiled configured/project.tower with the hook's
+native towerc, --target x86_64-pc-linux-gnu --cc clang. Ran each with
+TOWER_BUILD_JOBS=3 taskset -c 13-31 bash scaffolding/tests/native_opcodes/run.sh
+using the same compiler, a separate output directory, target triple and
+configured executable. Timings, compiler and fixture hashes and test
+logs are in build/logs/acceptance/preflight-fe0708bf2f. Native passed in
+215.09 s and Wasm passed in 163.64 s. The script verifies compiler inputs
+and stores the recorder objects for subsequent runs. All checks still
+run in the commit hook. The separate runs cannot qualify a commit.
+
+### December 19 · Warm qualification on b0683b365
+
+At 07:18:25 UTC, taskset -c 15,17-31 git commit on tree
+e8593b15d5c5526666122ad13a27eb73256de875 invoked .githooks/pre-commit
+and internal.sh with 14 jobs, LLVM 19, Node 22.23.5 for Playwright
+(six workers) and Node 24.22.3 for npm. The 900 s deadline stopped
+the hook at 07:33:25. No commit or push. The exact command, timing
+checkpoints and full output are in build/logs/temporal-publish/
+hook-e8593b15d5-071825.{meta,checkpoints,log}.
+
+Checkout took 22 s, native inputs 10 s, address 76 s, thread 355 s,
+native artifacts 352 s and native language 364 s. All core checks passed
+in 365 s including 6/6 Temporal. Site packaging took 67 s, Playwright
+started at 124 s. Platform checks took 10 s, target links 79 s,
+WASI 45 s, hook tests 14 s, deployment verification 148 s, language
+203 s, hosted ELF 41 s, linker handoffs 135 s, bootstrap comparison
+506 s. Native and Wasm opcode differential checks ran with validated
+objects in 50 and 59 s. Node took 671 s with 555 passes and two
+configured skips. Browser exports finished in under a second.
+Playwright had 192 passes in 226 scheduled tests with no assertion
+failures at timeout. Final publication packaging remains unqualified.
+
+Inspect the slowest checkpoints and reduce redundant work. Simplify
+fixtures and share setup across related end-to-end assertions while
+keeping both devices, separate failure modes and real backend execution.
+Four compiler-first-edit cases consumed 1,124 worker seconds, 25 graphics
+cases 1,064. The longest Node files were entity_storage_matrix (631 s),
+work_schedule_matrix (476 s) and world views (352 s). Worker time overlaps.
+The local CPU quota is 15.36. Browser and build processes exited.
+
+Integrated fa4190c7f preserving both journal entries. The upstream
+Stronghold example now calls show_round(). Updated the shared exports
+step to replace that exact call and retained its expected output of 7.
+
+### December 19 · Rebuilt compiler with signed operations and compressed calls
+
+The private Linux harness now evaluates signed quotient, remainder and
+arithmetic right shift. It records LLVM's exact flags, checks unsafe
+inputs before execution and computes magnitudes without signed overflow.
+The new signed guest returns a record. Its Tower driver compares scalar,
+chain and grouped runs against fresh native output on 2,048 binary inputs.
+The former refusal at remainder site 32 now repairs 12 bytes with 27
+dispatches. Deliberately substituting the initial output for the edited
+one failed the check. The three modes each executed 66,243 operations,
+changing 28,452 bytes across 2,715 proposals with 2,528 publications,
+187 cancellations, 188 identical inputs and zero refusals.
+
+The idle timing was a separate 15-run rotation on CPU 29. Median total
+repair times were 9.237, 8.359 and 7.845 ms respectively, with 58,689
+queue visits in scalar mode and 48,610 grouped. Grouping took 6.537 ms
+to generate. Whole-command time stayed at 0.11 s in every mode, and
+peak RSS rose from 51,784 to 64,192 KiB. History went from 16,136 to
+6,332 bytes. See build/signed/RESULTS.md and measured/results.log.
+The 15.1% improvement applies to repair alone.
+
+Call headers now index 13 variable-length counters. With SLICE_AUDIT=1,
+freezing checks every call against its still-live representation before
+releasing it. The call index stayed random access. A blocked store can
+now point at its later reader in the inspector. On the original guest
+5,360 calls and 2,913 spans went from 549,516 to 196,970 bytes.
+Total history dropped from 3,536,195 to 3,183,673 bytes. The one-byte
+read at site 4 in --check-memory still pins the original eight-byte store
+at offset 24. The new report identifies the reader when a move to 40
+fails, and confirms that a null exit alone does not pin the writer.
+
+In build/combined the native compiler was re-instrumented from the
+linked compiler.bc (SHA-256 8fcefb7b03316e9cc414ef4f48a7430f1a87fcf5ed2cfe04fc3bd2b1b7d327ba).
+This input is from the earlier 4a048f9ed link. The subsequent hex and
+Intgine changes are outside those compiler units. Used build.sh's
+transform, opt -passes=verify, llc and runtime link, then session
+--check-memory and the README's check_signed.tower commands. The first
+scratch run lacked a link to scaffolding/tools for the test driver.
+Adding that path resolved the import. The verified compiler contains
+503,549 original instructions. Tests covered 65,536 signed byte pairs,
+2,048 shifts, 22,528 checked block proposals and all 2,715 guest edits.
+See build/logs/acceptance/combined-build.log and build/combined/memory.log.
+
+Repeated the two-file alias check with SLICE_ACTIVATIONS=1 SLICE_AUDIT=1
+and the README lookup, loop and block options. A raw row comparison with
+the older guest differed. This recording has 79,586 rows, up 29. After
+normalizing occurrence numbers, every displayed dispatch and input in
+cross.html and first.html matched, including convergence, static site,
+value, call, producer values and refusal. All links in both reports and
+pinned.html resolve. In paired.log each of 360 proposals matched the old
+readiness, equality, operation count, queue visits and changed bytes.
+Across the selected revisions, 335 publications and 25 cancellations
+included 26 identical inputs. There were 98,018 operations, 47,276 queue
+visits and 2,232 byte writes. The compiler compared each proposal with
+its independent Foundation reference. Each run audited all 5,360 calls.
+Their index with spans now takes 196,968 bytes. Frozen history is
+3,184,743 bytes, down 77.6% from 14,248,491 bytes in this recording.
+
+Revision 1 changes the first probe from 360 to 320 and a later read
+from 368 to 328. The latter has no zero proof. The inspector stops at
+site 37019 after 38 operations. Revision 2 reaches store site 47400
+from offset 1896 to 984. SLICE_READERS=1 and second.html identify a
+later fixed probe at site 37019 pinning the original writer. It stops
+after 73 operations. Both refusals preserved the original bytes. These
+probes are in a read-only loop whose result can depend on the occupied
+entry. A proof of equivalent return and memory dependencies is needed
+before allowing a different probe path.
+
+### December 19 · Browser profile on the packaged editor
+
+Compared ten graphics checks on the packaged site using the release
+browser command with six workers and the same five selected cases on
+desktop and mobile. Reusing the bundled shader compiler Wasm module
+inside each worker, with a separate instance per invocation, took
+154.85 s against 155.18 s, all ten passing each time. GNU time observed
+68.02 versus 61.41 CPU seconds for the command and collected children,
+excluding detached renderers. No timing case for changing the shipping
+graphics code. The diff and graphics-{original,candidate} logs are in
+build/logs/acceptance. Removed the isolated copy.
+
+With fa4190c7f's example sources but an older generated examples.json,
+the updated Stronghold exports step failed its source assertion in both
+profiles. Regenerated the catalog with package_playground_assets from
+the new examples. All eight flows on both profiles then passed in 11 s.
+See stronghold-stale-catalog.log and stronghold-fa4190c7f.log. Closed
+the test browsers and removed the scratch copy. This is a focused check.
+The full recipe has not passed for this tree.
+
+### December 19 · Pack dependencies in the two-module compiler recording
+
+The staged recorder now keeps seven contiguous bytes per dependency
+when 21 bits for the operand, 17 for the consumer and 18 for the next
+link suffice. Smaller histories can still use the 20/16/20 layout.
+Writes touch seven bytes even when reversing links. The Linux x64
+reader fetches eight and masks the final byte. Its spare record has an
+initialized first byte. Boundary tests in verify_short_uses cover 256
+combinations of upper bits, the maximum indices, zero links and neighbors
+around a rewrite. The transform and compiler guest were unchanged.
+Rebuilt the recorder with build.sh lines 60 through the end and ran
+--check-memory with SLICE_PINNED_REPORT. Output matched the previous run.
+
+An earlier trial spread those high bits over a separate array. Dropped
+that version. On CPU 29 it took 18.866 and 17.451 ms against 16.657 and
+16.504 ms in the control over the 360 proposals. Every replay decision
+matched. See build/refusal-readers/{before,after}-{1,2}/paired.log and
+time. One earlier comparison expected identical history sizes across
+separate recordings. Even with the same guest object the sessions have
+79,586 or 79,557 rows. Keep the within-recording edge and call audit and
+compare per-proposal behavior across runs.
+
+For the contiguous version, repeated the README two-module batch of
+271 pairs 32 times in one command with SLICE_ACTIVATIONS=1 SLICE_AUDIT=1
+and BATCH_SLICE=1, GNU time, CPU 29, one process at a time. Each invocation
+recorded the whole linked compiler once on the same project and checked
+11,489 proposals. All proposals agreed on readiness, comparison, guest
+ops, queue visits and changed byte count. There were 10,700 publications,
+789 cancellations, 800 no-ops, zero refusals, 3,139,405 guest operations,
+1,514,757 visits and 71,254 changed bytes per run. Evidence under
+build/refusal-readers/inline-{before,after}-{1,2} in execution order below.
+
+| Bytes per edge | Repair ms | Median µs | p95 µs | Wall s | User s | System s | Peak KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 7 | 552.50 | 47.67 | 76.58 | 20.90 | 20.40 | 0.49 | 204264 |
+| 8 | 549.52 | 47.34 | 70.44 | 23.38 | 22.88 | 0.48 | 205772 |
+| 8 | 585.62 | 51.08 | 83.06 | 23.59 | 23.14 | 0.44 | 205272 |
+| 7 | 529.68 | 44.90 | 69.83 | 21.46 | 20.95 | 0.49 | 203788 |
+
+There is no consistent timing win in these two pairs. Keep the space
+saving. For the 110,351 edges in the new run the layout saves exactly
+110,352 bytes including the spare record against eight-byte storage.
+Total retained history is 3,073,446 bytes from 14,243,739 raw, down
+78.4%. The 5,360-call index with spans is 196,967 bytes. The cross,
+first and second HTML reports still match the earlier dispatch tables
+after normalizing record numbers, including the two distinct refusals.
+Source and output byte offsets, call IDs and values are unchanged. All
+links resolve. The separate single-file sweep with SLICE_START=33333334,
+SLICE_FIELD=33333333 and decimal 65536 still produced 237 accepted, 33
+cancelled, 65,266 refused and all 270 supported sources and repaired
+images matched the stored independent compilations in both layouts.
+See build/refusal-readers/wide-{combined,refusal-readers}/summary.log.
+Neither compression nor repetition increases the range of supported edits.
+
+### December 19 · Packaged compiler profile and binary checks
+
+Profiled the packaged semantics unit with Node 22.23.5 on CPUs 26–31.
+Used playground/scripts/profile-compiler.mjs from the isolated checkout
+with TOWER_PROFILE_ASSETS set to its playground/dist, TOWER_PROFILE_CASE
+set to compiler_semantics, one warmup, two pairs and one repeat. With
+the hook's llvm-wasi/tower-llvm.wasm the object was stable at 1,143,429
+bytes. The two-run median was 30.793 s. The script reported 9.650 s in
+parse, 1.507 s before, 12.242 s after, 6.481 s emit and 0.044 s
+disassembly. The busiest individual Wasm function, index 2405, had
+3.63% of self samples. This packaged module lacks function names.
+The profile does not establish that changing one function could recover
+the missing release time. See build/logs/acceptance/semantic-wasm.json,
+the adjacent CPU profile, semantic-wasm-samples.txt and semantic-wasm.time.
+
+Used build/refusal-readers with the existing signed driver and the
+aggregates, arrays, wide arrays, words, probes, searches and window
+checks. All eight passed. See build/logs/acceptance/packed-*.log.
+The 16 KiB window output matched clean execution on 2,715 proposals
+with 188 repeats and 187 cancellations. The window retained 631,233
+of 3,200,288 bytes. The aggregate retained 13,252 of 49,816.
+
+### December 19 · A zero read after a write moves
+
+Previously an indexed read that initially saw zero could move only
+to an address known to be empty during recording. An earlier writer
+moving away can also expose the same zero fill. Include such slots
+in the read's bitmap only while the last full-word writer is still
+reaching that word, in the same region, with the fill preceding it.
+An intervening byte store, free or new fill breaks that relationship.
+The write bitmap is unchanged. The final isolation pass checks the
+candidate positions of earlier stores against the read. It also
+examines later reads if just the writer changes. This uses the existing
+dependency records, with no live guest pointers or rollback image.
+
+Rebuilt the private runtime with build.sh's last 15 lines and the
+unchanged compiler guest. In build/slot-proof, session --check-memory
+passed all six new 1,024-proposal modes. The allowed counts were
+512, 256, 256, 256, 128 and 896. The modes cover the vacated word,
+a high byte overwrite, a full overwrite, a partial new fill, a fixed
+reader and free followed by allocation at the same numeric address.
+The sequence also checks another writer taking the slot, the writer
+moving back while the reader stays still, cancellation and undo.
+See memory-allocated.log.
+
+Ran the README's vacancies corpus on the ordinary word guest. The old
+session refused 1,587 of the 2,715 proposals. The new one published
+2,528, cancelled 187 and refused zero. Every proposal matched native
+execution. The 188 repeats had zero dispatches. Checks covered 2,048
+binary inputs and 4,461 changed output bytes. The heap guest retained
+7,696 of 16,928 bytes, down from 7,824 with the old permissions.
+The first change moves the read from 16 to 8. Store 22 moves away
+from offset 8. Chromium followed the inspector link to that store,
+and all fragment links resolved. See vacancies-run/before.log,
+verified/replay.log, verified/vacated.html and browser.log.
+
+On the compiler the same decimal sweep still supported 270 of 65,536
+proposals. All 270 sources and Foundation images matched the previous
+verified set byte for byte. See build/slot-proof/sweep/summary.log.
+The two-file alias test with 32 passes over those selected edits again
+matched every independent Foundation reference. All 11,489 readiness,
+equality, operation, queue and changed-byte tuples matched the earlier
+inline-after-1/paired.log. The audit covered 5,360 calls. Sharing 261
+identical masks saved 33,408 bytes. The history retained 3,065,897 of
+14,243,739 bytes. The run took 25.34 s wall, 24.61 s user and 0.70 s
+system on CPU 29. Peak RSS reached 205,808 KiB. Repair and publication
+took 613.49 ms in total. This one run was slower than either previous
+packed run. There is no compiler speedup claim for this extension.
+The remaining compiler lookup failures require proving what comparison
+a newly occupied slot would perform and which return it would reach.
+Do not relax a guard based only on the location or current output.
+
+### December 19 · Locate the earlier writer on a refused move
+
+The vacated-slot rule changed where the first alias edit stops. The
+read of offset 328 can now proceed tentatively. Before the final
+collision check runs, insertion at site 47437 proposes 320 in place of
+368 and fails after 50 operations and 29 queue pops. In a separate
+diagnostic build (build/slot-trace/profile.log), store 56424 at 320
+was still the recorded whole-word writer. Three deferred observations
+at 36986 could not prove an invariant null return, so the earlier
+store was pinned. For the second edit two of seven observations of
+store 59896 at 1896 could not prove an invariant null. That edit
+stopped at 47400 after 73 operations and 43 queue pops. Neither
+refusal published anything. The diagnostic counters are outside the
+candidate and have no effect on repair.
+
+The inspector now includes the earlier store and links to it in a
+partial history. Rebuilt the normal runtime and regenerated first,
+second, cross, pinned and vacated reports under build/slot-proof.
+Chromium resolved all 18,630 fragment links. The first browser probe
+expected both stores to have the same label. Checking the exact
+record type, offset and activity instead confirmed that 56424 is a
+retained store read by a scan at offset 320 and 22 is a changed
+indexed store at offset 8. See browser-final.log. The successful
+import edit still dispatched 269 operations and changed six bytes.
+The 2,715 binary proposals with the new inspector matched the earlier
+run in every operation count and write count. The six vacancy checks
+produced identical logs with and without HTML.
+
+The final word, probe and scheduling checks are recorded in
+build/logs/acceptance/vacated-*.log. The scheduling fixture completed
+2,711 splices, creating seven additional histories and discarding one
+cancelled miss. The filtered and audited images matched. Count the
+additional recordings separately from incremental repairs.
+
+### December 19 · Cold qualification on fa4190c7f
+
+At 08:35:54 UTC the normal taskset -c 15,17-31 git commit invoked the
+tracked pre-commit hook on tree 01479b2adaffdeeb4e44e4c08fb97a4aa5a173aa
+against fa4190c7f67bb2a46d4360bcd7e19ccccd95cbfe. The isolated source
+tree matched. The hook used bash internal.sh, 14 jobs, LLVM 19,
+Node 22.23.5 for the six Playwright workers and Node 24.22.3 for npm.
+Recorded elapsed stages in build/logs/temporal-publish/
+hook-01479b2ada-083554.{meta,checkpoints,log}.
+
+Checkout took 7.83 s. Native inputs took 112 s, LLVM reactors 72 s,
+IDE 87 s and threaded reactor 100 s. Site packaging finished at 221 s.
+Playwright scheduled 226 cases at 223 s and Node began at 252 s.
+Address, native language and native artifacts passed in 279, 523 and
+476 s. All six core Temporal checks passed in 86.99 s. The thread
+sanitizer lane hit the core deadline at 604 s including checkout.
+The hook's 900 s deadline stopped internal.sh with status 124 after
+135 browser passes. The wrapper exited at 08:50:55 UTC. No commit,
+push or release. The browsers and build children exited. Integrated
+7f6d2d6b4, preserving both journal additions. Inspect the slowest
+checkpoints and cut redundant setup. Keep every device and failure
+mode while simplifying fixtures and combining related assertions in
+quick end-to-end tests. The earlier warm run also exceeded the budget.
+This machine has a 15.36 CPU quota. Jenkins 787 passed on upstream and
+does not qualify these changes.
+
+### December 19 · Exclude fixed writers before repair
+
+The earlier alias batch had 280 refusals over the first 256 changes.
+Matched all six failing occurrences against the diagnostic recording
+by row, operation and original offset. In that earlier run 69 failed
+at a pinned writer and 75 targeted words with a pinned earlier writer
+in the same fill. The other 136 were unclassified. These categories
+precede the vacancy change. Of 40 pinned stores, 14 had both an
+invariant null observation and another observation without that proof.
+One miss cannot release a store for its entire lifetime. See
+build/logs/acceptance/slot-classification.txt and build/slot-trace.
+
+An indexed zero read now loses borrowed slots that can never be
+vacated. Close all pending calls and establish each writer's final
+constraints first. A later partial read pins a writer even when it
+appeared after the indexed read. This is a new local refusal for a
+case that would fail the final address comparison. That comparison
+still covers simultaneous changes and unchanged readers.
+
+Rebuilt just the session with LLVM 19 using the runtime and link
+commands from build.sh and the unchanged instrumented guest object.
+The regression failed on the old implementation with “Pinned writer
+still offered its slot”. The seventh vacancy mode observes the high
+byte after the read. All seven 1,024-proposal modes passed. Compared
+the previous vacancy implementation (build/slot-proof) and the new
+rule (build/fixed-reader) with the README alias settings, CPU 29,
+BATCH_SLICE=1 and SLICE_COVERAGE=1 on pairs 0000 through 0256. Both
+returned 1 as expected for zero supported changes. The 62 repeats
+and 280 refusals matched. The new rule dispatched fewer operations
+on 82 refusals and more on none. Total refusal work fell from 32,690
+to 30,849 operations and 18,384 to 17,352 queue pops. The first edit
+now stops at read 57593 at site 47432 before the insertion, after
+48 operations instead of 50. The second stops after 73 as before.
+See build/fixed-reader/compare.txt and build/short-masks/candidate.
+
+### December 19 · Store only the required permission words
+
+Closing pinned reads reduced sharing from 261 to 237 masks in this
+compiler recording, adding 3,072 bytes. A bounded cache search saved
+only 768 of those bytes. Discarded that experiment. Instead the owner
+of a frozen mask stores its length in padding and drops high zero
+words. Lookup checks length before dereferencing. Empty masks own
+no array. A failed compaction allocation leaves the old mask intact.
+Sharing checks both length and contents. The inspector counts trimming
+and sharing separately. The trimming counter costs eight bytes per
+session, including on workloads without masks.
+
+Evidence under build/short-masks. Ran session --check-memory including
+every mask length from zero through 16 and every byte offset through
+8,192, plus a large aligned offset and the full-length collision test.
+The seven binary guest comparisons each checked 2,715 proposals including
+187 cancellations and 188 repeats, with zero refusals in the enabled
+runs. Used the README commands for words, vacancies, aggregates, arrays,
+wide arrays, searches and window. Probes passed. The first scheduling
+run lacked the retention utility in the private build. Linked the same
+utility and reran schedules.sh in schedules-verified. The decision
+comparison passed over 2,711 splices, seven additional recordings
+and one cancelled miss. Count those recordings separately.
+
+| Fixture | Raw bytes | Retained bytes |
+|---|---:|---:|
+| Vacated slot | 16,936 | 7,464 |
+| Word | 20,504 | 8,096 |
+| Aggregate | 49,824 | 13,260 |
+| Array | 16,164 | 6,960 |
+| Wide array | 57,156 | 14,224 |
+| Search | 16,584 | 7,460 |
+| Window | 3,200,296 | 631,241 |
+| Imported producer | 2,935,387 | 640,687 |
+| Both compiler inputs with calls | 14,243,747 | 3,058,257 |
+
+On CPU 29 the single-module decimal sweep (SLICE_FIELD=33333333,
+SLICE_START=33333334, count 65536) still published 237 changes,
+cancelled 33 and refused 65,266. Compared every supported source and
+repaired image with the independent references under
+build/slice-walk/alias/wide. Repeated the README's 271 selected
+source and Foundation pairs 32 times in one two-module session with
+SLICE_AUDIT=1 and SLICE_ACTIVATIONS=1. All 11,489 decisions and per-edit
+operation, queue and write counts matched build/slot-proof/paired.log.
+Audited 5,360 calls. Sharing saved 25,600 bytes and trimming saved 15,456.
+Final history used 7,640 fewer bytes than the previous vacancy runtime.
+GNU time measured 21.23 s wall, 20.68 s user, 0.53 s system and peak
+RSS 205,252 KiB. Repair and publication took 527.23 ms, median 44.35 µs
+and p95 68.58 µs. Single timing sample on a selected set. This does
+not measure general minimal rebuild latency or native code generation.
+
+Regenerated first, second, cross, pinned and vacated reports. Chromium
+resolved 18,620 links and followed the two store links to retained 56424
+and changed 22. The successful edit dispatched 269 operations, changed
+six output bytes and dispatched none of the 21,192 rows exclusive to
+the independent later function. The compiler still needs a general
+proof of the comparison and control flow through an occupied probe.
+Keep refusals until the result and its dependencies are established.
+
+## 2026-12-19 — Earlier exits in an invariant-start probe
+
+Recovered the staged compiler harness in tower-temporal. Kept the
+shared Stronghold editor setup with both desktop and mobile runs.
+Reverted an unverified reduction in device coverage. The previous
+local hook on e35e5b9884 stopped at 900 s during WASI with 126 browser
+passes. Partial timings are in build/logs/temporal-publish under
+hook-e35e5b9884-091406.checkpoints. Review the slowest checkpoints,
+simplify fixtures and combine related checks on shared setup while
+preserving each distinct device, failure and assertion.
+
+Rejected the separate experimental activation re-entry runtime in
+build/act-reexec. Repeating the source batch faulted inside sem_find
+on a guest load before its observer could supply a value. An earlier
+syntax-error trial also produced stale success. Those results are
+invalid. No raw guest heap or re-entry shim is part of this candidate.
+
+Implemented an opt-in case in the private Tower session. The existing
+pass recognizes a pure linear probe whose only escaping result is the
+offset. Even when the start is constant, moving the producer of an
+occupied word can change that offset. Visit guard 147 consumes the
+reaching writer and every possible replacement through that visit.
+Only complete nonzero invariant words in the current zero-filled
+lifetime qualify. A prior vacancy wins in visit order, including across
+wraparound. Equal occupancy stops propagation. Guard 148 selects the
+first vacant offset or the old exit. Both the terminal load and the
+following store must still pass isolation after the queue drains.
+A deferred read that depends on the slot staying empty now excludes
+later replacement stores up to that read too. A failed proof keeps
+the existing restrictions. No attempt to invent unobserved visits.
+
+Reproduction commands are in scaffolding/tests/temporal_slice/README.md.
+The local run in build/replay-safety/verified used LLVM 19 and the
+previously verified instrumented guest object with the rebuilt session
+and generator. The --check-memory suite passed, including 7,168 new
+proposals across seven modes. Existing probes.sh and words.sh passed.
+On fixed_probe_guest the first edit used to refuse at detail 130,
+moving offset 40 to 32. The new trace finds a vacancy at byte 40.
+Changing the second writer instead finds byte 48. Replacing either
+writer can leave both positions occupied. Chromium opened four
+SLICE_INSPECT reports and resolved all 495 links.
+
+For 2,048 independently run binary inputs, BATCH_SLICE produced 2,715
+proposals including 187 cancellations. All 2,528 publications and all
+cancelled candidates matched native output. No refusals. All 188
+repeats executed zero operations. SINGLE_STEP=1 agreed on decisions,
+operation and changed byte counts at every step. Dispatches fell from
+60,711 to 23,022 blocks with the same 60,711 guest operations. Repair
+took 9.22 and 9.02 ms respectively in one run, with 7.33 ms extra for
+helper generation. Recording history shrank from 17,424 to 7,548 bytes
+after freezing (56.7%). New dependencies cost 372 bytes over the old
+frozen history. Counts exclude the JIT, guest and recording scratch.
+
+The Tower generator reproduces 321 distinct three-function sources
+including a fixed third function. Rebuilt all ordinary Foundation
+oracles and compared every one with the earlier corpus. With the
+instrumented compiler, 320 changes plus repeats and undo produced
+424 decisions. Six accepted including one no-op, 418 refused. Every
+accepted output matched. Coverage mode exited 3 as required. Frozen
+history used 5,332,817 of 23,207,603 bytes. Wall time including recording
+was 21.08 s on CPU 29, peak RSS 224,436 KiB. Do not infer a general
+compiler speedup from the five successful changes.
+
+Repeated the 2,048 diagnostic proposals with SLICE_FIELD=55296,
+SLICE_START=20000 and SLICE_FIXED_PROBES=1. Of 192 supported candidates,
+166 published and 26 cancelled. Compared all 192 with fresh towerc
+--jobs 1 --emit foundation, byte for byte. The other 1,856 still
+refuse. An experiment enlarging the moving-start search table merely
+shifted the first guard failure. It also left decisions unchanged
+over 2,989 proposals across seven more source shapes. Dropped that
+experiment. Next follow the reads of occupied entries in sem_find and
+the subsequent uses through sem_entry_arena. The compiler needs the
+actual comparison and its consumers represented before relaxing the
+read restriction.
+
+### December 19 · Check replacement output after completion
+
+Fast-forwarded to c4cd9a63eb64bf05f37ae05e4fa4901cfc17bd77 and verified
+that applying the candidate patch to that base in an empty index produces
+623b9847111bdc12efec8dc1369f62ee3147d4e8. The tracked git commit hook
+started at 11:54:34 UTC. It ran internal.sh with 14 jobs and LLVM 19.
+Native inputs completed in 119 s. Site packaging took 77 s and Playwright
+started at 11:58:21 with 226 cases. The address lane passed in 343 s.
+Stopped after two mobile timeouts, with 30 browser passes. The last core
+workers exited after 543 s. No commit. See build/logs/temporal-publish/
+hook-623b984711-115434.{meta,log,checkpoints,mobile,files}.
+
+After cancelling the loop, Graph output was still empty on the last
+poll at 10 s. The failure capture already showed the correct 15 and 16
+and the editor was still updating. The file movement workflow hit its
+45 s total limit while parsing on the second reload. Wait for completion
+before checking exact output on all three backends. Keep the live loop
+prefix and immediate empty-pane checks. Check the selected file and
+completed analysis after switching. The two multi-step cases have the
+same per-run wait used elsewhere in execution tests, with 60 and 90 s
+total respectively. The full release limit is unchanged.
+
+Ran playground/scripts/check-release-browser.sh on a separate copy of
+the tests against that packaged site, with the projects.spec.mjs filter
+for Stronghold example edits, switching projects and file moves. Four
+passes in 45.7 s. The two mobile cases took 9.4 and 23.0 s. Both device
+profiles passed all Stronghold steps. No checks dropped. Timings are in
+build/replay-safety/mobile-targets.log. Continue inspecting the slowest
+checkpoints and combine repeated setup where behavior stays covered.
+
+### December 19 · Distinguish reads at the proposed destination
+
+The tracked pre-commit hook ran bash internal.sh on Linux x64 with
+14 jobs, LLVM 19 and Node 22.23.5 for the browser. Base c4cd9a63e,
+tree f25bd216f31c316d1b86d4579557c78d2517da14, started 12:05:37 UTC
+under taskset -c 15,17-31. The checkout matched. Playwright began
+at 112 s. The two repaired mobile workflows passed. All core lanes
+passed by 384 s, including 96 language checks. WASI took 372 s, the
+platform handoffs 729 s, Node 731 s (555 pass and two configured
+skips), and the bootstrap comparison 488 s. The 900 s timeout
+interrupted the remaining lanes with 177 browser passes out of 226
+scheduled and no browser assertion failure. No commit. See
+build/logs/temporal-publish/hook-f25bd216f3-120537.{meta,checkpoints,log}.
+
+The four compiler first-edit and 25 graphics cases used about 1,133
+and 1,056 worker seconds. The three longest Node checks were entity
+storage (687 s), work scheduling (485 s) and world views (322 s).
+Inspect the slowest checkpoints, simplify fixtures and combine related
+assertions on shared setup while retaining platforms and failure modes.
+Once all hook workers had exited, compiled the configured fixture in
+the locked clean checkout. Ran scaffolding/tests/native_opcodes/run.sh
+for both targets there with TOWER_BUILD_JOBS=3. Native passed in
+216.85 s and Wasm passed in 164.97 s. Verified the input and object
+checksums. See build/logs/temporal-publish/inputs-f25bd216f3. These
+separate tests do not qualify a commit. Integrated c933139e4 retaining
+both journal additions. Its Stronghold partial output case still edits
+the same count and must preserve the output before the conversion error.
+
+The inspector can now distinguish a pinned original store from a later
+read at a particular proposed destination. Retain only slots that lost
+permission at the close of the watch pages. This optional index cannot
+grant reuse. The --check-memory test covers a two-byte read crossing a
+page, a fixed overwrite, a partial overwrite, an anonymous read, an
+out-of-range visit and the identical decision with explanations off.
+
+Evidence under build/replay-safety/why. Used the private LLVM 19 session
+and the original instrumented compiler guest. With SLICE_DESTINATIONS=1
+and SLICE_REFUSALS=1 the 2,048 diagnostic proposals preserved every
+decision, guard and computed result of the previous sweep. Compared
+all 192 emitted candidates against clean Foundation again. Of the 1,856
+refusals, 539 had a blocking read at site 47432, 429 at 36986 and 128 at
+37019. The first edit from 55296 to 20000 proposed moving store row 39327
+from byte 648 to byte 880. A later read at site 37019 observes 880.
+Opened blocked.html in Chromium and expanded Memory by component. Its
+meters sum to 2,082,378 bytes, including 24,576 for destination reasons.
+All 1,030 fragment links resolved. The index header costs 24 bytes per
+session. The binary probe repeated all 2,715 proposals in generated
+and single-step modes. Both matched every previous decision, operation
+count and changed byte count. Generated history now freezes to 7,572
+of 17,448 bytes. No speedup claim from refusal diagnostics.
+
+### December 19 · Cold and warm qualification on c933139e4
+
+Ran `taskset -c 15,17-31 git commit` twice with .githooks/pre-commit
+calling bash internal.sh in the clean staged checkout on Linux x64.
+Base c933139e4bc03e5888154e1ab4b528f201b9daa0 and tree
+19ae1ecd1111add4517f87408583434144829760 were identical across attempts.
+Both runs used LLVM 19, 14 jobs, browser Node 22.23.5, six Playwright
+workers and shuffle seed 24296. Both timed out at 900 s. The hook
+returned 1 after 901 s with internal.sh interrupted by timeout (124).
+No commit or push. Full logs, metadata and partial timings are in
+build/logs/temporal-publish under hook-19ae1ecd11-122919 and
+hook-19ae1ecd11-125051 with .log, .meta and .checkpoints suffixes.
+I also corrected the older f25bd216f3 count to 177 browser passes.
+Two other checkmarks belonged to grammar and highlighting.
+
+The cold run started at 12:29:19 UTC. Native inputs took 107 s,
+address 263 s, native language 496 s, artifacts 459 s and thread
+513 s. The last lane completed 591 s into the run. All six core
+Temporal tests passed. Playwright started at 211 s and reached 135
+of 226 passes. Platform verification, WASI, opcode, comparison, Node
+and browser work remained incomplete.
+
+With the hook workspace locked and idle, ran the same configured
+fixture compiler and TOWER_BUILD_JOBS=3 bash scaffolding/tests/native_opcodes/run.sh
+against the isolated checkout for x86_64-pc-linux-gnu (242.34 s)
+and wasm32-unknown-unknown (177.06 s). Also ran TOWER_BUILD_JOBS=14
+bash playground/scripts/check-platform-handoffs.sh (118.35 s).
+All three commands returned 0. The surrounding launcher exited 1.
+See inputs-19ae1ecd11/runs and the individual time logs. These were
+separate checks and did not qualify the tree.
+
+The warm run started at 12:50:51 UTC. Playwright started at 107 s.
+Package handoffs took 6 s. Opcode differentials passed in 50 and 61 s,
+WASI in 64 s. All core lanes passed by 407 s, including 96 language
+checks. Deployment verification took 169 s and linker handoffs 148 s.
+The bootstrap comparison finished at 868 s after 575 s. At timeout
+Playwright had 151 passes with no assertion failures. The language
+build reached 124 of 129. Node reported the interrupted entity matrix
+at 748.8 s. This machine's CPU quota remained 15.36.
+
+The three first-edit browser cases consumed about 1,218 worker seconds
+and the 25 graphics project checks 1,165. Inspect the slowest checkpoints,
+remove redundant work, simplify fixtures and combine related assertions
+with shared setup. Retain each device, backend, fault and independent
+oracle. I kept all cases in this retry. After workers exited, ran
+`TOWER_TEST_PHASES=1 TOWER_REQUIRE_THREADS=1 nice -n 3 taskset -c 15,17-21 node --test playground/tests/compiler-entity-matrix.test.mjs`
+on the same packaged tree. It passed in 233.19 s, user 335.98 s,
+system 11.23 s, peak RSS 3,953,680 KiB. Four LLVM Foundation builds
+and four reparses took 160.542 s across two widths and optimization
+settings. See build/replay-safety/qualification-analysis. Combining
+those checks requires preserving independent round trips in every mode.
+
+Integrated a43c863cdc8aa4549b1b43e6c2994890c9a382ba and retained both
+journal additions. The following changes have focused evidence and
+need their own complete qualification.
+
+### December 19 · Resume after the old empty slot
+
+The Tower session's optional SLICE_FIXED_EXTEND records consecutive
+eight-byte zero-filled words from a fixed-start probe's old terminal
+in a single allocation lifetime. Guard 149 reads the preceding vacancy
+and the earlier movable store offsets. A provable earlier empty slot
+wins. Otherwise continue through invariant nonzero words up to the
+first known empty one, including wraparound. Keep the normal read
+and store checks. Stop at any unknown word or unsupported writer,
+partial overlap, conflict, lifetime change or unproven visit. This
+bounded case covers at most 1,024 slots and 62 candidate writers.
+
+Guard 147 need only wake on a move into or out of its word. Guard 149
+can ignore a move entirely outside the observed prefix. A change to
+an earlier vacancy still wakes the guard, which then considers all
+candidate offsets. With the fixed-start extension enabled on the
+diagnostic compiler sweep, this reduced successful operations from
+35,450 to 25,546 and dispatches from 23,565 to 13,661. All 360 byte
+changes and all proposal decisions agreed. See build/replay-safety
+under extend and filter.
+
+The ordinary fixed_probe_guest and its instrumented version used the
+same input files. The new fixed-suffix corpus forces a later exit.
+Without extension its first edit refuses. With extension revisions
+1, 3 and 7 stop at byte 48, 0 and 8. Chromium verified their memory
+totals, explanations and all 390 links. The memory suite adds 6,144
+proposals across six variants including partial writes and collisions.
+
+The Tower binary driver checks both fixed-start corpora against their
+4,096 ordinary native results. Each corpus issued 2,715 proposals,
+including 187 cancelled and 188 unchanged, with zero refusals.
+Single-step and generated runs agreed on each decision, operation
+count and changed byte count. On fixed-suffix, 58,520 operations took
+21,643 generated dispatches for 7,259 changed bytes. Median total
+repair time over 11 alternating pairs on CPU 29 before trimming
+tables was 10.582 ms single-step versus 9.337 ms generated. Median
+helper generation cost another 6.594 ms. One batch does not repay
+that startup time. Keep later exits opt-in. On the earlier-exit corpus,
+the same 60,321 operations took 24,376 dispatches with this option
+versus 22,632 without it. See filter/paired.log and filter/baseline.
+
+### December 19 · Inspect the recorded cause and release spare table space
+
+The explanation index packs a 22-bit row and ten-bit slot into one
+word. The 12-byte entry can now carry the producer seen by the read.
+An unknown source stays distinct from a zero fill. SLICE_REPORTS saves
+requested proposals in the original session before publication or
+discard, outside the replay timer. Re-recording the same source in a
+separate process sometimes hit a different guard. The reason for that
+variation remains open. The same-session reports avoid conflating
+different dynamic occurrences.
+
+After finalizing the tables, release excess capacity for blocked
+destinations, sites and generated entries. Only indices survive.
+Allocation failure keeps the original storage and charge. On the
+fixed-suffix run this released 648 bytes, leaving 6,896 of 17,456.
+On fixed-probes it released 600, leaving 6,992 of 17,456. The reported
+history excludes generated machine code, guest and recording scratch.
+
+Used the session guide's diagnostics.sh flags plus SLICE_EXTEND,
+SLICE_WALK, SLICE_FIXED_PROBES, SLICE_FIXED_EXTEND, SLICE_READERS
+and SLICE_REFUSALS. Ran the LLVM 19 session with decimal 2048,
+SLICE_SWEEP set to a new directory, SLICE_FIELD=55296, SLICE_START=20000
+and SLICE_REPORTS=1,3,6,8,18,19,66,154. The rebuilt runtime links
+build/combined/guest.o, the instrumented compiler. All 192 computed
+sources and outputs matched the independent Foundation references in
+build/replay-safety/verified/diag. Of these, 166 published and 26
+cancelled. The other 1,856 refused. The events and reader observations
+agreed before and after compaction. The last run released 38,064 bytes
+and retained 2,097,788 of 9,931,909. Including instrumented recording,
+21.77 s elapsed and peak RSS was 189,840 KiB.
+
+The proposed store destination had a later read on 974 refusals.
+Of those reads, 763 saw an untouched zero word and 211 saw a previous
+store. Proposal 1 would move row 39346 from 648 to 880 before reader
+37019. Proposal 6 links reader 36986 to store 38171 at byte 376.
+Chromium followed that link, verified all 6,967 targets and checked
+that the memory meters summed to retained bytes on four refusals,
+two published edits and two cancellations. Revision 18 executed
+293 operations in 153 blocks and changed five bytes. Revision 19
+executed 89 in 49 and changed one byte. Next follow the comparison
+and control decisions after a lookup encounters a different writer.
+The explanation index never establishes reuse.
+
+### December 19 · Keep cancellation checks on the published parent
+
+The single-history batch driver originally defaulted to the first
+proposed input and reset to it unconditionally on undo. If that
+input refused, a repeat after cancellation could itself be another
+refusal. The earlier six of 424 count includes this test-driver
+error. Start with the recorded input and artifact. Only successful
+publication updates the parent. Require a no-op with zero dispatches
+on every repeat, even after a refused cancellation or undo.
+
+The Tower driver check_binary now covers signed and both fixed probe
+corpora. See the session guide. Its 19-proposal control rejects the
+first requested edit and both undo attempts. The old driver refused
+six times and never repeated the parent. Now it refuses four times,
+cancels twice and publishes 13 results, including two zero-work
+parent checks. All 187 repeats passed in every full binary run.
+Signed scalar, chain and grouped modes matched 2,715 proposals each,
+66,243 operations and 28,452 changed bytes. Rechecked the existing
+short and extended probe runs. The former still refused 1,171, the
+latter zero. All ready, output, operation and dispatch fields matched.
+
+The three-function test used 321 independently compiled sources and
+submitted 0001 through 0320 after recording 0000. The five successful
+changed proposals kept the same occurrence and output counts before
+and after the correction. The 29 parent checks now all ran zero guest
+operations. Total 424 proposals, 34 accepted including those repeats,
+390 refused, coverage exit 3. The 390 stops were 194 in sem_insert,
+158 in sem_entry_arena and 38 in sem_find. All accepted outputs
+matched clean Foundation. With SLICE_ACTIVATIONS=1 the recording
+retained 5,282,974 of 23,281,207 bytes. Wall 21.49 s, user 21.29 s,
+system 0.19 s, peak RSS 227,128 KiB. Five repairs took 1,800 operations
+in 964 blocks for 24 changed bytes. No general compiler speed claim.
+
+Evidence is under build/replay-safety/parent. Use check.log, mixed.log,
+examples.log, pages.log, wrap-pages.log and the binary, corpus, signed
+and probes directories. The previous runtime is under trim. The editor
+compiler, changed-length cases and unsupported compiler lookups still
+need work. No guest checkpoint, file-skip rule or full re-recording
+was used to count a successful repair.
+
+### December 19 · Native output after an aliased edit and a message edit
+
+Used the parent session in build/replay-safety/parent with the same
+instrumented compiler. The alias settings from the session guide also
+enabled SLICE_FIXED_PROBES and SLICE_FIXED_EXTEND. Inputs, observations
+and native checksums are under aliases. Changing the imported operand
+from 33333333 to 33333614 changed the folded result of origin.plus(7).
+With dep.tower and main.tower both tracked, the 8 proposals included
+6 publications, 1 cancellation, 1 refusal and 3 no-ops. Proposal 0001
+still stopped at sem_insert site 47432, detail 129.
+
+The 0281 repair ran 269 operations in 128 blocks and changed six bytes.
+The inspector linked 212 to line 2 of dep.tower and 57 to shared rows.
+No row among the 21,200 exclusive to line 4 of main.tower ran. Chromium
+resolved 7,132 fragment links and followed #r6484 to a memory read.
+The component bars totalled 3,147,166 bytes out of a 14,496,827 byte
+recording. Earlier numbers used different probe settings.
+
+For a native session used SLICE_SPLICE, SLICE_ONLINE, SLICE_TRAIN and
+SLICE_PATHS, SLICE_LEARN_DIR pointing at aliases/native and SLICE_NATIVE
+pointing at the Release towerc. After the 0000 capture, submitted 0281,
+0281, 0000, 0281 on CPU 29. Guest dispatches were 269, 0, 269 and 269.
+There were no additional recordings. Compared final candidate.foundation
+and accepted.exe against clean builds and checked both lines of stdout
+(33333621 and 86543219). The original printed 33333340 then 86543219.
+The session built native code four times including the original, reused
+one image and took 23.59 s total with a peak RSS of 200,484 KiB.
+This leaves LLVM as a foreign effect for each changed image.
+
+On this host diagnostic_guest prints a pointer, which changes across
+executions of byte-identical binaries. Kept that guest for its original
+Foundation regression. Added message_guest to measure the string length
+and call platform_write directly. The small edit from diagnostic 55296
+to diagnostic 20017, cancellation, undo and repeats gave 6 publications,
+1 cancellation, 4 no-ops and 3 reused visits in 7 proposals. The three
+changes did 681 operations in 369 blocks for 15 bytes.
+
+For the full run see the session guide under Exact message output on
+Linux x64. Ran the session pinned to CPU 29 with /usr/bin/time -v.
+SLICE_SWEEP saved the source and repaired Foundation for every supported
+proposal. The first 2,048 consecutive replacements starting at 20000
+gave 161 publications, 21 cancellations and 1,866 refusals. Of 20,582,716
+recorded bytes, 4,394,835 remained frozen. Wall 20.40 s including the
+recording, user 20.16 s, system 0.22 s and peak RSS 205,660 KiB. The
+182 supported candidates ran 17,981 operations in 9,843 blocks for
+342 changed bytes. Edit 18 ran 227 operations in 123 blocks for five
+bytes. Edit 19 ran 63 in 35 for one byte. All 182 matched independent
+ordinary Foundation, executable bytes and stdout. Each output was also
+compared with the exact expected message derived from its proposal ID.
+See messages/native.sha256 for six checksums per proposal.
+
+Added check_messages.tower so the differential test takes its cases
+from the replay log and reconciles cancellation and publication counts.
+Ran check_messages with towerc and ../sweep.log from the sweep directory.
+It rebuilt the 182 supported pairs and passed. In a separate directory
+it accepted revisions 18 and 121 together, then rejected a missing
+cancelled candidate, a different source for revision 18 and a wrong
+publication total in three independent checks. See messages/check.log,
+check.time and negative.log. Verification time is separate from replay.
+
+These changes are staged for a new full qualification. The hook runs on
+earlier trees remain failed. Keep both hooks enabled. Next follow the
+control dependencies after an occupied lookup and keep the reader and
+lifetime checks. This selection shows neither general compiler coverage
+nor incremental repair inside the foreign native backend.
+
+### December 19 · Changing a probe start and following an occupied read
+
+Resumed caee39f724 on a43c863cd. Jenkins 792 succeeded on the latter
+only. Integrated 901c62f7b (Stronghold proofs) and checked the original
+3,600-line addition with `git diff -U0 ... | git patch-id --stable`.
+Both zero-context IDs were cb9a0be6cbe9c1c9fcad4d7de9aa71010cfce64a.
+The active checkout is tower-temporal. The earlier live-heap experiment
+was not used. These are private serial Linux x64 results, LLVM 19.1.7,
+Xeon Gold 6130, CPU 29. Evidence under build/lookup-repair.
+
+With the message guide options plus SLICE_FIXED_PROBES and SLICE_FIXED_EXTEND,
+the original 182 candidates remained byte-identical (fixed.log). Of 1,866
+refusals, 410 first stopped on the insertion read, 580 on its store, 780 on
+a later scatter store and 96 on another lookup. The loop's old terminal
+can be the first visit. On a new start the earlier store positions and
+fixed full-word stores determine which nonzero words it traverses. The
+new optional SLICE_ROUTES keeps two bits per slot in the observed fill.
+The existing independent terminal read, store and scan checks still run.
+The old runtime refused the first changed-start check (before.log). Seven
+1,024-proposal modes check partial writes, variable and zero data, collisions,
+fixed readers, a page crossing and wraparound above 64 slots. The ordinary
+binary control refused at offset 560. Single-step and generated checks
+then agreed on all 2,715 proposals. All 410 earlier compiler stops moved,
+but none of these additional proposals reached publication (routed.log).
+
+The first SLICE_BRANCHES prototype emits the actual scalar operations,
+edges, parallel phis and live-ins of read-only continuations from the linked
+guest. At recording it attempts to prove the same null return with an
+earlier nonzero writer in a formerly empty word. Only witnessed cells,
+checked fill identities and input-dependent byte producers supply values.
+There is no guest pointer dereference in this analysis. A new guard follows
+the writer, watched bytes and a secondary vacancy. The proof steps are
+recording work, distinct from dispatches during repair.
+
+Used build/combined/compiler.bc as the frozen LLVM input, rebuilt the
+transform with build.sh's opt/llc/link steps, ran SLICE_BRANCHES=1 transform,
+verified with opt and lowered with llc -O=1. There were 12 static plans
+in 503,549 instructions. In branch/messages.log the first 2,048 message
+proposals gave 228 publications, 26 cancellations and 1,794 refusals.
+All 254 candidates matched clean `towerc --jobs 1 --emit foundation`
+processes (branch/cold.time). All 182 prior inputs and results survived.
+For revision 1 writer 96556 moved from 648 to 880. The previously untaken
+arm compared unequal at local instruction 70 and returned null at byte 888.
+Recording examined 15,123 alternatives, proving 7,225 in 506,733 analysis
+steps. The session took 21.40 s, user 21.22 s, system 0.17 s, peak 225,204
+KiB. Frozen bytes grew to 5,285,272 of 22,794,764 from 4,549,861 of
+20,848,412 with route selection alone. Many alternatives are impossible by
+the time the writer moves. Check those costs, the changed-match refusal,
+secondary reader subscriptions and the separate moving-index case next.
+
+### December 19 · Conditional read dependencies through multiple occupied cells
+
+Integrated main through d8bac5350 in tower-temporal. All times below
+are local Linux x64, LLVM 19, Xeon Gold 6130. Evidence is under
+build/lookup-repair. The compiler guest is the 503,549-instruction
+instrumented build with SLICE_BRANCHES=1. Linked new runtimes to that
+same guest using the session compilation and link steps in build.sh.
+The README describes all flags and independent controls.
+
+A moving load can now converge with a writer on a path that was empty
+during recording. Check the actual scaled address and index, then the
+value and location of later occupied words, the bytes read by the
+comparison and a conditional dependency on the terminal empty slot.
+A separate reader still pins a producer. A failure to establish a null
+return keeps the refusal. This is an opt-in check in the compiler
+experiment. No code runs a special recognizer for compiler functions.
+
+The first two-cell test refused the transition from offset 72 to 40
+because another arm ended at a different empty word. Each arm now
+uses its own vacancy dependency. In branches and contacts, second.log
+shows two deliberate refusals, two zero-op repeats and two changes.
+A change from a mismatch to a match returns owner 5 in the ordinary
+guest. Moving the second writer from offset 48 to 112 also invalidates
+the proof despite identical result bytes. Inactive arms allow both
+changes. An independent read at offset 88 prevents a store move.
+The inspector uses the runtime operand check and links the exact
+producer to its required and proposed values before rollback.
+Chromium checked 8,982 internal links in 12 compiler reports and six
+refusal reports and followed all six links to the failed inputs.
+See detail/inspector.log and checked/{branches,contacts}.
+
+Ran session --check-memory including seven route controls, then the
+three record_guest.sh corpora with check_binary as in the README.
+detail/fresh contains independent builds, 2,715 proposals each with
+187 cancellations and 188 no-ops. All single-step and generated runs
+agreed on outputs, dispatches and changed byte counts. Single-step
+versus generated block counts were 70,848 vs 28,213 for routes,
+47,581 vs 21,600 for branches and 44,055 vs 25,530 for contacts.
+Fewer blocks alone does not demonstrate less wall time.
+
+Ran the 2,048 decimal proposals for message_guest.tower on CPU 29,
+SLICE_FIELD=55296, SLICE_START=20000. Recorder layout changes between
+processes. With the direct map, three earlier recordings supported
+375, 452 and 548 edits. Four-way replacement within the same storage
+budget supported 548, 342 and 528, taking 28–29 s to record versus
+21–24 s. Kept the direct map. All candidates including cancellations
+matched independent Foundation outputs. Reused a prior reference only
+after comparing the complete source with its clean input. See stops,
+ways and dynamic/multiple. These are separate recordings of the same
+workload, so the counts must not be added as distinct edits.
+
+Final detail/messages.log has 405 publications, 51 cancelled candidates
+and 1,592 refusals. Initial recording took 23.994 s. The recorder checked
+9,852 paths, proved 6,483 in 446,238 analysis steps and recorded 709
+conditional contacts. The first repair ran 240 operations in 136 blocks,
+changed five bytes and took 105,172 ns. Frozen history was 5,154,832
+of 22,195,564 bytes. Whole session wall/user/system were 24.22, 23.99
+and 0.21 s with peak RSS 209,604 KiB. Report generation and recording
+scratch are outside the frozen payload. At local instruction 63 alone
+313 rejected moves lacked a current load observation.
+
+Ran check_messages TOWERC ../messages.log 9 in detail/messages.
+All 456 Foundation images, executable pairs and exact messages matched.
+Nine independent native oracle workers took 119.61 s wall, 951.37 s
+user and 114.26 s system. Each executable was built afresh. The same
+checker with two workers rejected a missing cancelled candidate,
+a mismatched publication count and the wrong source, and accepted
+the intact pair. See detail/controls/cases.log.
+
+detail/mixed.log used the same runtime and the 320 mixed functions
+source variants with activation recording and coverage enabled.
+The expected status 3 covers 387 refusals in 424 proposals.
+All 37 accepted images matched ordinary Foundation including 29
+zero-dispatch parent repeats. The eight changed inputs ran 3,053
+operations in 1,716 blocks and changed 38 bytes. Wall 25.77 s,
+user 25.55 s, system 0.20 s, peak RSS 229,408 KiB. History retained
+5,902,787 of 25,157,539 bytes. Broad compiler reuse, newly matched
+branches, syntax changes and native instruction reuse remain open.
+
+The next full run uses the unmodified tracked hooks, Node 22.23.5 for
+the browser, 14 jobs, and 16 physical cores excluding the 16 busiest
+cores measured in /proc/stat. Record its tree and stages in
+build/logs/temporal-publish. Earlier timeout logs remain intact.
+
+### December 19 · Local qualification and the remaining browser cases
+
+Integrated d8bac5350. Ran taskset -c MASK git commit with the tracked
+.githooks/pre-commit on acd6d1ee8b2e39df929ca1197cf1afe2f3de4d10,
+LLVM 19, 14 build jobs, browser Node 22.23.5 and six Playwright workers.
+See build/logs/temporal-publish/hook-acd6d1ee8b-*.{meta,log,checkpoints}
+for the CPU masks, exact tree, base, stages and individual cases.
+
+- 145334 cold. Browser started at 230 s and reached 134 passes before
+  timeout. Native language took 506 s, thread 495 s and address 276 s.
+- 151012 interrupted at 94 s during checkout. Restored the pinned
+  submodules, separated the live status reader from the commit output
+  and retained the failed run. No test result from this attempt.
+- 151244 warm. Browser started at 104 s. All core checks passed in
+  380 s and platform handoffs took 290 s. Timeout after 169 passes.
+- Reran the two full check_opcode_targets commands in the idle isolated
+  checkout on this tree. Both passed, native in 272.25 s and wasm32 in
+  169.89 s. See build/lookup-repair/oracle/runs. The digest including
+  the final LF returned 153 and a repeat dispatched zero instructions.
+- 153639 with verified inputs. All 96 language cases and both sanitizer
+  lanes passed. Address took 73 s, thread 346 s, core 367 s. Browser
+  started at 117 s. Platform handoffs took 11 s, native differential
+  47 s, Wasm differential 57 s, WASI 47 s, bootstrap 492 s, language
+  checks 213 s, deployment 140 s, hosted ELF 38 s, linker handoffs
+  124 s and Node 658 s with 555 passes and two configured skips.
+  The 900 s limit stopped Playwright at 202 passes out of 228.
+  Ran just the remaining cases on that packaged site, 25 passed and
+  mobile compiler reset had its configured skip in 98.67 s. The sorted
+  union of passes and that skip exactly matches the 228-case inventory
+  (build/lookup-repair/old.*). Only a single full run can qualify.
+
+No commit, push or release. Inspect the slowest checkpoints, simplify
+fixtures, reduce redundant tests and share setup between related assertions.
+Keep device, fault and clean-build coverage. The four compiler-first-edit
+cases cost 1,126 worker seconds and 25 graphics cases cost 1,015 worker
+seconds. These totals overlap. The fault builds start with independent
+contexts, and the shader check needs an independent compiler oracle.
+The process group shares a 15.36 CPU quota. No tests were removed.
+
+Integrated 8bb4d16ec after the hook exited. Kept both journal additions
+and checked the updated serial preview host against existing guest
+objects for x86_64-pc-linux-gnu and wasm32-unknown-unknown. Both passed
+(build/lookup-repair/new-serial/check.log). This check predates the next
+recorder change.
+
+### December 19 · Retain observed producer bytes for lookup branches
+
+The direct observation table is bounded. A collision could evict a word
+that a later proof needs, even with no intervening change to the word.
+Separate compiler runs vary with address layout. Compared the alternatives
+at the same attempted branches, against the same live values and writers
+in one recording. Each comparison counts successful proof attempts.
+These counts measure the recorder, not the number of repaired edits.
+
+In build/lookup-repair/paired the policy giving branch observations
+priority in the main table gained 3,100 proofs across three runs but
+lost 44 direct proofs. Rejected it. In spare the original 65,536 entries
+remained unchanged. A separate 4,096-entry table kept previously consumed
+observations. The three paired gains were 1,047, 797 and 660 with no
+direct proof lost. All 555, 548 and 548 supported proposals respectively
+matched clean Foundation. These runs used the same edits.
+
+Implemented the second approach in observations.tower. A hit requires
+the full word address, epoch and all requested byte lanes in a single
+observation. It carries the recorded producers. Both tables expire on
+overlapping writes and lifetime changes, including epoch rollover. The
+224 KiB of additional recording scratch is freed before freezing.
+SLICE_AUDIT reruns the direct proof at each attempt and checks every
+success for matching control, vacancy, steps, comparison, byte producers
+and writers. Only the chosen proof contributes to recorder_steps.
+
+Final evidence under build/lookup-repair/evidence. Rebuilt session.tower
+using the runtime steps of build.sh and the unchanged instrumented guest.
+Ran session --check-memory including collision, partial observation, epoch,
+failed resize, shrink and free/reuse checks. Used the lookup instructions
+in scaffolding/tests/temporal_slice/README.md with SLICE_AUDIT=1, fixed
+probes, extension, routes, branches and contacts. Pinned session to CPU 29
+on this Xeon Gold 6130 with /usr/bin/time -v. Linux x64, LLVM 19.1.7.
+
+- messages.log, decimal 2048 from 20000 at field 55296. 10,018 proof
+  attempts, 6,130 direct and 1,207 additional proofs, 501,235 recorder
+  steps. Initial recording took 23.980 s. Frozen history retained
+  5,445,928 of 23,397,572 bytes (76.7% smaller). This excludes guest,
+  JIT and recording scratch. Whole run wall/user/system 24.22/23.97/0.24 s,
+  peak RSS 226,648 KiB. No end-to-end speedup inferred.
+- 492 published, 56 cancelled, 1,500 refused. The 548 candidates ran
+  49,836 operations in 30,069 blocks and changed 780 bytes. First repair
+  ran 240 operations in 136 blocks, five bytes, 132,584 ns. Published
+  median 33,164 ns, p95 47,186 ns. Native generation is outside this time.
+  From evidence/messages ran check_messages TOWERC ../messages.log 10.
+  Every candidate matched its clean Foundation, freshly built executable
+  and exact stdout. Reused Foundation references only after byte comparison
+  of sources. Native checks took 119.09 s wall, 1,047.44 s user, 133.33 s
+  system across ten independent processes.
+- Rejections comprised 741 sem_entry_arena stores, 528 sem_insert stores,
+  140 sem_entry_arena reads and 91 sem_find reads. Of 445 failed branch
+  evaluations, 440 lacked a current observation (374 at local instruction
+  63) and five exceeded the instruction bound at 93. Follow the missing
+  producer at 63 and preserve refusal on a real match.
+- mixed.log, 320 variants with three functions, coverage and activations.
+  Status 3 for 384 refusals of 424. The 11 changes and 29 parent repeats
+  matched clean Foundation. The repeats ran zero guest operations. Changes
+  ran 4,187 operations in 2,351 blocks for 52 bytes. Initial record 25.781 s,
+  wall/user/system 25.97/25.72/0.19 s, peak 230,196 KiB. Frozen history
+  retained 5,986,838 of 25,308,867 bytes (76.3% smaller).
+- route, checked/branches and checked/contacts each matched all 2,715
+  binary proposals in generated and single-step modes. Each included 187
+  cancellations and 188 identical edits. Their frozen sizes were 7,156,
+  6,852 and 7,556 bytes. The deliberately blocked branch cases still
+  rejected changes and the parent repeats did no work. Chromium checked
+  9,000 internal links across six blocked reports and 12 compiler reports
+  including navigation to the earlier producers.
+
+This remains an experimental compiler session. It cannot generally handle
+new successful matches, syntax changes or reuse inside the native backend.
+
+### December 19 · Qualification on 8bb4d16ec
+
+From 16:11:41 to 16:26:42 UTC, taskset -c 15-30 git commit ran the
+unmodified .githooks/pre-commit with 14 jobs on staged tree
+be9d4fbe148cd38e05492a44fa1ba62ed8ab087f at 8bb4d16ec. Verified the
+isolated source tree. The 900 s deadline returned status 124 from
+bash internal.sh. See build/logs/temporal-publish/hook-be9d4fbe14-161141
+with .meta, .checkpoints and .log suffixes. No commit or push.
+
+All five core lanes passed. Native inputs took 108 s, address 273 s,
+native language 503 s, artifacts 469 s and thread 516 s. The 96 native
+language tests and all six Temporal checks passed. Site packaging took
+84 s, Playwright started at 219 s with six workers and 228 tests.
+At timeout 138 had passed with no reported assertion failure. Node,
+Playwright, platform handoffs, opcode targets, WASI and bootstrap were
+interrupted. Confirmed the build and browser processes exited. Inspect
+the slowest checkpoints, reduce redundant work, simplify fixtures and
+combine related assertions with shared setup. The three compiler first
+edits consumed about 1,104 worker seconds and the 25 graphics tests
+1,064. Preserve distinct devices and failure modes. No coverage removed.
+
+Jenkins 796 passed for the upstream base only. Integrated 27d45a988
+after qualification exited. Verified all other Temporal candidate files
+against the previous tree and preserved both journal entries. This
+updated candidate needs its own full qualification.
+
+### December 19 · Keep observed fields across unrelated bulk writes
+
+Followed the previous 374 rejected owner reads in build/lookup-repair.
+The LLVM for sem_find in paths.ll loads entry.entity at local instruction
+63. One writer accounted for 359 refusals. A scalar re-execution can
+reach this read even if the lookup originally returned immediately. All
+code below is general to the instrumented guest. No compiler function,
+source spelling, row number or dynamic address enables the optimization.
+
+The first private test (lineage) retained up to four observed words
+starting at each invariant value written by a movable store. It gained
+115 proof attempts but still refused those 374 moves. lineage/diag
+recorded 1,813 missing owner observations in the preceding epoch and
+158 in the current epoch with a different field key. These are proof
+trials, including many alternatives for the same edit. The large clear
+had invalidated an entire generation of evidence. A four-way field table
+and carrying only disjoint fields across that clear (lineage/range)
+reduced trial misses at 63 from 1,972 to two. Most then stopped at 80,
+the first byte comparison. Still only 548 supported message edits. The
+scratch log initially retained the earlier failed trial's site. Fixed
+the experiment to report the final attempt.
+
+lineage/indirect also retained already observed bytes reachable through
+invariant fields. The search bounds are four aligned words and the words
+covering a 16-byte span at each invariant word. Nothing dereferences
+unvisited guest memory. One recorder compared direct, direct plus recently
+used words, and both plus the newly retained fields on the same live
+inputs. The latter supplied 3,120 additional proofs. Every earlier success
+retained its comparison, steps, writer rows, byte producers and vacancy.
+All 808 candidate images matched clean Foundation. The mixed comparison
+accepted 48 proposals and checked two cancellations out of 424. All three
+binary workloads passed 2,715 proposals each in both modes.
+
+Integrated the search into observations.tower and session.tower. Allocate
+the additional 4,096 entries (224 KiB) on demand, keep every producer,
+retire any touched word and discard the table before freezing. Bulk
+writes retain only strictly disjoint words. Counter wrap and intervals
+with an unrepresentable end expire everything. Branch loads still check
+possible writer interference and subscribe to every changing byte. The
+integrated audit compares the full evaluation to the direct table and
+counts successful attempts that required field evidence.
+
+Final local results are in build/lookup-repair/observed-fields. Rebuilt
+the private runtime using the session steps of build.sh and unchanged
+SLICE_BRANCHES guest. Ran session --check-memory for synthetic addresses,
+collisions, partial-byte producer identity, overlapping and disjoint bulk
+writes, overflow, resize failure, shrink, free and address reuse. Ran the
+same 2,048 message edits and mixed corpus as above on CPU 29 with audit
+enabled. The following measurements exclude downstream native generation.
+
+- Message session recorded in 26.864 s. Wall/user/system 27.16/26.91/0.24 s,
+  peak 231,660 KiB. Frozen history 5,697,624 of 23,967,916 bytes (76.2%
+  reduction). 12,325 branch trials, 6,709 direct proofs and 4,736 more
+  including 3,037 using fields. 668,511 recorder steps.
+- 727 published edits, 81 cancelled candidates, 1,240 refusals. Compared
+  revision IDs and cancellation bits with evidence/messages.log. Every
+  previously supported candidate remained supported, with 235 additional
+  publications and 25 additional cancellations checked. Coverage can vary
+  across independent runs. All 808 sources and repaired images matched
+  lineage/indirect and their clean references.
+- The first repair ran 252 operations in 148 blocks, changed five bytes
+  and took 241,048 ns. Published median 40,741 ns, p95 60,725 ns. Across
+  the 808 candidates the session ran 72,502 operations in 45,083 blocks
+  for 1,060 changed bytes. Both recording cost and frozen size increased
+  compared with the earlier experiment. These results show improved
+  coverage, without establishing an overall compiler speedup.
+- Revision 20 previously stopped at instruction 63. Its HTML report now
+  follows the writer from 648 to 736, a false comparison and an empty
+  word at 744. The lookup still returns null. One output byte changed
+  in 77 operations and 49 blocks. The next missing observation is the
+  probe at 105 (128 refusals). Five evaluations hit the instruction cap.
+  Other guards still block edits even when this branch converges.
+- The three-function workload recorded in 25.314 s. Wall/user/system
+  25.44/25.27/0.16 s, peak 231,692 KiB. Retained 6,385,136 of 26,753,263
+  bytes. 19 changed publications, 29 repeats with zero guest operations,
+  two checked cancellations and 374 refusals (expected status 3).
+  Supported changes ran 7,671 operations in 4,310 blocks for 94 bytes.
+- check_binary passed all 8,145 proposals per mode with no refusals.
+  Routes, branches and contacts retained 7,172, 6,868 and 7,572 bytes.
+  The separate match, moved-writer and occupied-vacancy controls still
+  rejected invalid reuse. Chromium resolved 11,546 links in 21 HTML
+  reports, including all six blocked dependencies.
+- In observed-fields/messages, check_messages TOWERC ../messages.log 10
+  passed all 808 supported revisions including the cancellations.
+  Both fresh Linux x64 executable bytes and stdout matched for every
+  pair. Wall/user/system 181.22/1598.74/199.80 s across ten independent
+  oracle processes. The ordinary backend still rebuilds every artifact.
+
+### December 19 · Open compiler sources on demand and share editor setup
+
+The cold local hook for f8cd1c4e28 on 27d45a988 ended at 901 s.
+All five core lanes passed, the browser completed 140 of 228 cases,
+and the release was incomplete. The hook log, elapsed checkpoints and
+metadata are in build/logs/temporal-publish/hook-f8cd1c4e28-164130.*.
+A previous warm run reached 202 cases. The compiler first edits and
+graphics projects used 1,125 and 1,015 browser worker seconds there.
+
+Fresh Playground documents now check availability of the optional compiler
+project with HEAD and download the 9,749,881-byte recipe on selection.
+A saved compiler project still needs its baseline to reconcile local
+edits during startup. Manual editor fixtures install the existing preference
+before navigation. Execution fixtures still check automatic execution,
+LLVM warm-up, all three output panes, mobile editing and cancellation.
+Every browser case remains in the suite.
+
+Used the packaged f8cd1c4e28 site in a private copy, rebuilt the app with
+the release esbuild options, and ran check-release-browser.sh in Node
+22.23.5 with six workers. See build/lookup-repair/browser-study for logs.
+
+- Identical 30-case list, 81.72 s before and 78.99 s on demand. Total
+  worker time 358.3 and 343.3 s respectively. An experiment without
+  the optional bundle took 75.03 s. The release retains the full bundle.
+- Selection with an unavailable recipe, cancelled download, retry, return
+  to saved text and reuse of the opened compiler passed with both compiler
+  lifecycle profiles and both isolation navigation profiles. The previous
+  bundle lost the compiler option on the simulated GET failure.
+- All 53 cases in the six specs using the shared manual editor setup passed
+  in 87.23 s, including both optimizations of the Base64 attribution test.
+  This functional check overlapped the separate native differential run.
+
+### December 19 · Fixed words in alternate lookup paths
+
+The hook on c76f622c5c ran for 388 s from 17:45:52 UTC. All five
+core lanes and 39 browser checks passed. Stopped the incomplete run
+when main advanced from 27d45a988 to b91b9e0d6. The old base cannot
+qualify the new package inputs. Partial timings are in
+build/logs/temporal-publish/hook-c76f622c5c-174552.checkpoints.
+Retained both teams' journal additions and verified the rest of the
+patch against the integrated base. The earlier standalone native and
+Wasm opcode differentials passed in 286.78 and 161.86 s, respectively,
+on f8cd1c4e28. See build/lookup-repair/opcodes-173808.
+
+Use the command in the lookup section of the compiler experiment README.
+The extra observations cover invariant, aligned nonzero words that
+replace zero. Recheck the address, fill serial, tag and prior writer
+interval. Discard the table at the end of recording. No guest addresses
+are dereferenced to prove an alternate arm. The direct-only control
+excludes this table. Normal recording executes one proof per trial.
+
+The fresh recording used the existing instrumented driver guest, the
+new session linked by the last stage of build.sh, the decimal message
+workload, all five lookup flags in the README, the audit and eight HTML
+reports. The Linux x64 output checker ran with ten workers. Evidence
+under build/lookup-repair/occupied-test includes the following results.
+
+- Memory controls passed for a colliding key, unaligned lookup,
+  disjoint and overlapping bulk clears, byte overwrite and address
+  reuse under a new serial. In the two new binary guests the control
+  refused both edits and repeated the parent with zero operations.
+  With the tagged words both changes and undo succeeded. A real match,
+  pinned reader or moved second writer still prevented invalid reuse.
+  The five suites each passed 2,715 proposals per mode, including 187
+  cancellations. Single-step and generated operation counts and changed
+  bytes agreed for every proposal. The routes guest used 28,213 blocks
+  for 70,848 guest operations.
+- Message replay published 739 changes, evaluated 81 cancelled proposals
+  and refused 1,228 of 2,048. All 820 supported proposals agreed with
+  fresh Foundation, native executable and stdout bytes. The checker
+  took 179.08 s wall, 1,565.14 s user and 219.01 s system. The 808
+  earlier successes remain supported. The 795 with identical parents
+  all reported the same number of changed bytes. Dispatch counts varied
+  in 32 of them. Four different byte counts had different parents.
+  All operation, block and changed-byte counts match the earlier
+  experimental build that evaluated the extra proof separately.
+- Recording 22.20 s, session wall/user/system 22.45/22.16/0.23 s,
+  process peak 230,752 KiB. Frozen 5,753,224 of 24,013,036 bytes.
+  Published median 36,581 ns excluding code generation. Proposal 82
+  dispatched 74 operations in 46 blocks, changing one Foundation byte.
+  Subsequent native code generation still runs in full. Variable control
+  and unresolved memory dependencies remain open.
+
+### December 19 · Full recipe and additional loop proof controls
+
+On b91b9e0d6, local tree ef21bbc97eca9324fd8bbfbb22973d037cc76180,
+ran git commit with the tracked hook, LLVM 19, 14 jobs, Node 22.23.5
+for the browser and six Playwright workers. The logs and measured
+checkpoints are build/logs/temporal-publish/hook-ef21bbc97e-180434.*.
+All five core lanes exited successfully by 536 s. The six Temporal core
+tests passed. Browser testing started at 211 s. WASI finished at 862 s
+and hook tests at 874 s. Node reported 555 passes and two skips. At
+900 s the timeout interrupted the recipe with 169 browser passes out of
+228 scheduled. Package handoffs, native and Wasm differential, language,
+bootstrap, browser and deployment checks had no complete release result.
+No commit. Inspect the slowest checkpoints, share setup and simplify
+repeated work without losing devices or distinct failures. Three compiler
+cases used roughly 1,014 worker seconds and 25 graphics cases 968.
+Both compiler edit profiles and the shader comparison passed. Reconciled
+c3e6c4b94, keeping upstream's manual grammar opening and status assertions.
+The other candidate files except the appended journal and the combined
+completion setup matched the previous patch exactly.
+
+Two isolated recorder experiments remain outside this candidate. Used
+the same instrumented compiler guest, relinked the session and ran the
+audited message workload above. Increasing the proof step bound from
+256 to 1,024 reached the same result in 196 of 226 additional paths
+within a single recording. Successful shorter proofs kept their compared
+values, producers, writers and vacancy. The synthetic 302-step phi loop
+also rejected a changed return and a cycle. Use an explicit limit argument.
+An experimental mutable global was uninitialized with this direct entry.
+Discarded that attempt and repeated the audit with an explicit bound.
+The longer proof alone matched fresh Foundation for 808 of 2,048 proposals,
+down from 820 in a different recording. Observed words differ across runs.
+In a second experiment an additional 96 KiB table for displaced fixed
+words recovered 153 proof trials in one recording. Among 192 proposals
+82 matched fresh Foundation including eight cancellations, compared
+with 81 including eight cancellations in the bound-only audit. These
+are not reliable end-to-end gains. Kept the original limits. See
+build/lookup-repair/deep-branch and build/lookup-repair/spill.
+
+### 19 December 2026 · Worker launches after a shared predicate
+
+The local checkout tower-temporal attempted the full git commit hook for
+3b92ae1a9492dc4f66f46578af0d4afc6d7a82c3 on c3e6c4b94 at 18:30:27 UTC.
+See build/logs/temporal-publish/hook-3b92ae1a94-183027 with extensions
+meta, log and checkpoints. The isolated checkout matched. LLVM 19, 14
+build jobs, browser Node 22.23.5 and six workers. Address and thread
+sanitizers passed in 319 and 485 seconds and native language in 539.
+All six Temporal tests passed including Fast retirement. The native
+artifacts check hit the core deadline at 603 seconds. Node passed 555
+with two skips. Playwright started at 269 seconds and passed 121 of
+228 scheduled by the outer timeout, with no recorded browser failure.
+Three compiler edit checks took about 1,272 worker seconds. The 25
+graphics checks used about 1,078. Inspect the longest checkpoints
+and simplify duplicate setup while keeping the different faults,
+platforms and workflows. No tests removed. The hook failed after
+901 seconds. The interrupted native differential, platform packages
+and browser tests did not qualify the tree. The process group exited.
+
+Upstream Jenkins 799 failed the x86_64-pc-linux-gnu opcode suite after
+two local_phi_revisions receipts. In build/lookup-repair/phi the third
+fixture scalar_after reproduced the changed-branch refusal once in
+300 unconstrained runs and zero times in 300 pinned to CPU 13. Reused
+the extension, runtime and worker objects from that local hook. Built
+both guests via configured/project.tower and linked the executable
+with the same opt, llc and towerc steps as native_opcodes/run.sh.
+Running scalar_after extension scalar-arm put the first thread row
+before the handle check. That failed ten out of ten on the original.
+
+The failing trace put worker occurrence 34 immediately after launch 31,
+ahead of handle check rows 32 and 33. The changing decision was 23.
+Its following scalar and guard at 24 and 25 were on the coordinator.
+A check treated the entire remainder under that decision as a single
+lane. Shared the existing launch validation with the scalar continuation.
+The original lane must extend through the shared test. An interleaved
+worker beyond it must follow its live launch on the original lane under
+the original decision. Its own rows cannot depend directly on that
+decision. No guest order or worker operation changes to accommodate it.
+
+The Tower driver now runs local-phi once normally and once with the
+existing forced interleaving. Recompiled extension_receipt.tower with
+--target x86_64-pc-linux-gnu --emit object --jobs 1 and the repository
+Foundation. The five fixtures scalar_after, scalar_arm, stack_phi,
+wide_phi and local_phi each ran 500 times freely and 500 times pinned.
+All 9,000 sequences of 12 revisions passed (scalar_arm already forces
+the interleaving). They compare actual streams to fresh execution,
+discard, retry, reject invalid indices and check stable history size.
+Reconciled the incoming Stronghold changes at 27466a37f. No hook bypass.
+
+### 19 December 2026 · Conditional comparison operands and inspector
+
+In build/lookup-repair/contact-study the new collision explanation
+identified 102 stops in the message guest. All were the limit of four
+input-dependent bytes. Preserve the failure reason and local instruction
+in two row numbers in the bounded diagnostic vector. Zero is reserved
+as a key for these pairs. The inspector requires the same reader,
+writer, region, base and attempted byte offset as the recorded trial.
+A failure to retain a diagnostic does not affect the reuse decision.
+
+The longer comparison in build/lookup-repair/long-contact uses the same
+opcode guard. Expected bytes 1 through 4 stay inline. Bytes 5 through
+12 occupy one interned constant only for comparisons that need it.
+All compared loads remain individual dependencies. The old writer and
+vacancy conditions still apply. A thirteenth byte stops recording this
+alternative. --check-memory tested each byte separately on the frozen
+guard, including zero, 255, inactive addresses and the overflow limit.
+
+Used the previously instrumented compiler guest (dynamic/guest.o), the
+session build and link commands from temporal_slice/build.sh, LLVM 19
+and the ordinary compiler in ~/.cache/tower/precommit/builds/native.
+Ran sweep.sh with decimal 2048, message_guest.tower, 55296 and 20000,
+the documented route, branch, observation, group and audit settings,
+SLICE_REFUSALS=1 and SLICE_REPORTS=1,2,9,35,54,82,154. Then ran
+check_messages with the ordinary compiler, ../session.log and 10 jobs
+from each messages/out. Results are for a single retained history
+per run. Other allocation layouts have produced different proof counts.
+
+* The four-byte run supported 812 proposals including 81 cancellations.
+  The longer comparison kept all 812 IDs, cancel bits, sources and
+  emitted outputs byte for byte and supported 88 more. Both checks
+  independently matched ordinary Foundation, x64 Linux executable
+  bytes and exact stdout on every supported proposal. The ten-worker
+  comparisons took 186.34 s and 199.09 s respectively.
+* The longer run published 814, discarded 86 and refused 1,148. Of
+  those refusals 14 still needed more byte observations. 935 stopped
+  on store guards in insert and arena code before any reported peer
+  conflict. Check those readers and writers next. Proposal 35 changed
+  two bytes with 128 operations across 81 blocks. Its reader moved to
+  byte 312 and reached a vacancy at 352. Proposal 9 still failed at
+  local instruction 86. No fallback is counted as a repaired proposal.
+* The session took 29.43 s wall, 28.89 s user and 0.52 s system,
+  including initial recording. Peak RSS was 231,732 KiB. Frozen
+  history held 5,775,356 of 24,061,788 bytes (76.0% reduction), up
+  from 5,740,840 frozen in the shorter run. 80,941 operations in
+  50,933 blocks checked the 900 candidates. Repair median 36.66 us
+  and nearest-rank p95 56.02 us exclude recording, report generation
+  and downstream native compilation. Native codegen still runs in full.
+* Relinked both binary contact guests with the new session. The driver
+  compared all 2,715 proposals per guest in single-step and generated
+  modes. The extra real-match controls refused the previous null return
+  at instruction 15 and repeated the published input with no dispatches.
+  The first test expected partial coverage status 3. Corrected it to 1
+  for zero changed proposals. Chromium resolved all 6,522 links across
+  seven compiler and two binary reports. The first browser probe tried
+  a hidden link. Retested with the history section open and confirmed
+  the visible link navigates to its record.
+
+This is partial compiler self-application. New unproven control paths,
+diagnostic transitions and native emission remain open. The local
+full recipe must pass before any commit.
+
+### 19 December 2026 · Local hook and occupied replacement audit
+
+Tree f52d95d6a7c654b263b14a2eb325eaa29ec47382 on 27466a37f ran
+the unmodified commit hook from 19:03:09 UTC until the 900 s timeout.
+See build/logs/temporal-publish/hook-f52d95d6a7-190309.{meta,log,checkpoints}.
+14 jobs, LLVM 19, Node 22.23.5 for six browser workers, CPUs 15–22
+and 24–31. The five core lanes exited zero by 537 s. WASI completed at
+854 s and hook checks at 864 s. The core aggregate message waited on a
+free lane. Node passed 555 with two configured skips in 658 s. Of 228
+scheduled Playwright cases, 165 passed, including the blank Base64
+removal test. No browser failures were reported. The three compiler
+first-edit cases used about 1,050 worker seconds and 25 graphics cases
+975. Inspect the longest checkpoints, simplify fixtures and share
+redundant setup while preserving platform, error and workflow coverage.
+No tests removed. The full release did not pass. No commit or push.
+
+In the same isolated checkout ran check-platform-handoffs.sh and both
+native_opcodes/run.sh targets with the configured driver. Windows and
+Apple handoffs passed in 104.64 s, Linux x64 in 264.78 s and Wasm in
+163.18 s. These overlapping checks establish correctness only. Both
+profiles returned 153 with the final LF and no dispatch on repeat.
+See build/lookup-repair/{platforms-191815,opcodes-191814}. Upstream
+10d24b873 supplied equivalent worker lane checks. Kept its implementation
+and serial changes and retained both natural and forced test schedules.
+
+In build/lookup-repair/slot-reasons a scratch audit found 371 proposals
+where a read-only miss prohibited another writer at the vacated address.
+In replacements a separate experiment tried proving the new occupant
+with the existing continuation. An unproved visit still disallows the
+move. In revision 12 the replacement at byte 840 reached a non-null return.
+In revision 4 the continuation at 1352 needed a vacancy at 1360, which
+the candidate filled. Both refused the old null result as required.
+
+That separate session supported 908 of 2,048 proposals, including 86
+cancellations. The log inventory agreed with all saved sources, the
+original 900 sources and repaired images matched their clean Foundation
+references, and eight additional images matched ordinary builds. The
+post-run summary pipeline exited 141 after head closed its input. Checked
+all 2,048 ordered log entries and the files independently. The experiment
+retained 6,835,112 bytes and dispatched 97,092 operations for the supported
+candidates. The 7,679 extra guarded alternatives cost too much for the
+observed coverage. Allocation layouts can also change the set of supported
+edits. Kept this experiment outside the candidate. Next, bound this
+overhead by restricting alternatives to the actual reaching writers
+and sharing repeated conditions without weakening any observation.
+
+### 2026-12-19 UTC, compact lookup history and publication checks
+
+In the compiler message run, the final allowed destinations of indexed
+writers ruled out 27,263 operands. Rebuilt the reverse links while
+keeping all 136,517 occurrence IDs. Encoded the remaining 225,413 uses
+in seven bytes each. The row, site and use tables shrank from 5,561,320
+to 5,117,802 bytes. The complete frozen history retained 5,314,466
+of 24,039,860 recording bytes (77.9% less). These counts exclude the
+audit copy, compiler heap, generated code and transient allocations.
+
+Used the same initial recording for both representations with SLICE_SEAL,
+SLICE_AUDIT and SLICE_SWEEP enabled. All 2,048 decisions agreed, including
+the guard and conflicting observation on each refusal. Verified the 900
+supported source and Foundation pairs against the previous native and
+stdout comparisons. Of these, 814 published and 86 were cancelled.
+The other 1,148 were refused. Native emission remains a separate step.
+The generated run dispatched 79,782 operations in 49,774 queue entries.
+No latency claim from this run while other checks were active.
+
+Five binary guests (contacts, occupied contacts, branches, occupied
+branches and routes) each exercised 2,715 proposals in both dispatch
+modes with the matching and moved-writer controls. Chromium checked
+5,899 links across ten inspector reports. See the temporal_slice README
+for the paired check. The optional pruning pass preserves the recorded
+destination even if the mask excludes every other possible destination.
+
+Previous tree 7bf562292b on 429b79cf8 failed the unmodified hook at
+900 seconds. Core passed in 386 seconds. Playwright began at 113 seconds
+and finished 197 of 228 tests before interruption. The remaining cases
+ran separately with 30 passes and one configured skip. Together the
+two lists matched the inventory exactly. Separate native and Wasm
+opcode runs passed in 277 and 158 seconds. These separate runs cannot
+qualify a commit. Partial timings are in hook-7bf562292b-195102.checkpoints.
+Upstream then advanced to 5b45c2f1a. An isolated comparison of ten
+graphics cases took 151 and 148 seconds with fresh and shared browser
+LLVM modules respectively. Left that experiment out of the candidate.
+
+### December 19 UTC · Keeping scan identities across traversal boundaries
+
+In the retained compiler session, all 38 dynamic scans initially
+reported number 1. A two-traversal assertion in verify_page_filter
+failed on the staged implementation. Its emitted LLVM cleared the
+aggregate before loading the old number for the initializer. Capturing
+the next number in a local moves the increment before the clear.
+The counter stops at exhaustion and invalidates the active traversal.
+The new test also retains the first stamp on a repeated word and refuses
+a different traversal's word even when the candidate byte range includes
+it. A range alone cannot grant reuse. There was no observed output
+mismatch on the previous run.
+
+Used the Linux x64 compiler in ~/.cache/tower/precommit/builds/native
+and the same instrumented compiler guest as the preceding experiment.
+Rebuilt the runtime with the session.tower through clang steps of
+scaffolding/tests/temporal_slice/build.sh. Ran session --check-memory,
+the five binary guests with check_binary, and the documented message
+sweep with SLICE_SEAL=1, SLICE_AUDIT=1, SLICE_READERS=1,
+SLICE_REFUSALS=1 and reports 1,2,4,5,9,12,35,54,82,154. Verified the
+inventory against the 900 previously checked source and Foundation pairs.
+Compiled the eight additional inputs with towerc --jobs 1 --emit foundation.
+Ran check_messages with towerc, ../session.log and 12 oracle jobs in
+reports/out. See build/lookup-repair/scan-id for logs, before and after
+LLVM, session hashes and inspector reports.
+
+* The first corrected recording published 812, cancelled 86 and refused
+  1,150 of 2,048. All 898 supported candidates passed the independent
+  executable and stdout check in 161.02 seconds.
+* With scan numbers in the inspector, a new recording published 822,
+  cancelled 86 and refused 1,140. All 908 matched ordinary Foundation,
+  native executable bytes and stdout. The native check took 163.86 s.
+  The ten different decisions across recordings are not a measured
+  increase in coverage. They involved the same later observed slot.
+* The 24.76 s initial recording retained 5,322,248 of 24,028,108 bytes.
+  Peak RSS was 231,280 KiB. The session used 24.78 s user and 0.37 s
+  system over 25.16 s wall. The 908 supported proposals executed
+  80,524 operations across 50,293 blocks. Median repair took 47.59 µs
+  and p95 took 72.68 µs, excluding native emission. All 13,575 binary
+  proposals agreed between generated and single-step replay.
+* Chromium checked 6,145 local links across 12 reports and navigated
+  one link per report. The first two proposals identify scan 13 and
+  [0, 1024). Site 37019 prevents the proposed store at byte 608.
+  The ordered and reversed controls both identify the necessary
+  dependency on scan 1.
+
+A separate experiment using exact zero-fill extents admitted seven
+more visits in scan 9. It could not explain coverage changes at scan
+13. Keep the more conservative bounds for now. The independent search
+group experiment cut the queue from 2,866 to 2,680 for 38 supported
+candidates in one paired sweep, with the same 4,962 operations, but
+increased helper calls. Neither experiment enters this change.
+
+The 20:46 UTC full-hook retry of 3bf195b382 on 5b45c2f1a passed core,
+both compiled differential suites and Node (555 passed, two skips).
+It reached 195 of 228 Playwright passes before timeout at 21:01 UTC.
+See build/logs/temporal-publish/hook-3bf195b382-204601.checkpoints.
+First-edit and graphics used 1,113 and 1,006 worker seconds. Inspect
+these checkpoints for common setup before retrying. No test was removed.
+That timeout leaves the change uncommitted. The scan fix above has
+focused verification only.
+
+### December 19 · Bounds for reordered visits and multiword comparisons
+
+The message test exposed two independent limits. A comparison could
+retain only 12 changing bytes. Also, eight reads in one recording of
+scan 13 appeared to overlap a destination because the recorder assumed
+the entire 8 KiB observation window was writable. Those reads ended
+6,824 to 7,720 bytes into the window. The visit at byte 648 could only
+move within [648, 672). A different allocator layout gave it [0, 1024).
+
+* Keep the first four expected bytes inline and intern up to four more
+  words before the guard. Each byte has its own producer. Refuse the
+  37th byte. The maximum guard takes 52 of the 63 available operands.
+  The inspector separates the byte count from variable index operands.
+* For each visit include its recorded store and the highest slot still
+  permitted by the destination mask. Across all visits in one run
+  preserve the greatest write end and the earliest potentially
+  overlapping read. Check in both orders, even when another visit falls
+  between them. The existing proof of disjoint arrays, the order
+  constraints and the final checks for writers and readers still apply.
+* This change concerns the private recorded compiler through Foundation.
+  It does not authorize a new loop body, skip a module or make the
+  downstream native compiler incremental.
+
+Ran the temporal_slice session with --check-memory on Linux x64 using
+the LLVM 19 toolchain and the verified native towerc. The old overlap
+rule failed the new scatter case 11. The new build passed all 16 cases
+with 1,024 proposals each, 22,528 chain proposals, every possible
+highest destination slot, both directions across three visits and the
+two disjoint boundary controls. Checked comparison lengths 0 through
+36 and all 666 individual byte mutations, with an inactive comparison
+sharing the producers and a movable read whose index is itself a load.
+check_binary passed 2,715 proposals each for branches, occupied-branches,
+contacts, occupied-contacts and routes, generated and single-step.
+
+Under build/lookup-repair, see branch-final, visit-audit, scan-coverage
+and limits. Four independent recordings with the previous bounds
+supported 38, 30, 38 and 30 of 2,048 proposals. Different early
+recordings already supported over 900. The new bounds yielded 910,
+914, 922 and 918. All supported source and Foundation pairs agreed
+with independent references. Scan 13 gave the visit at 648 the full
+[0, 1024) range in each. Layout sensitivity elsewhere is still open.
+
+For limits/final use the message sweep in the experiment README with
+SLICE_AUDIT, SLICE_SEAL and SLICE_READERS enabled. Ran the session on
+CPU 14 with unbuffered output, 0000.tower main.foundation decimal 2048.
+
+* Initial recording 25.30 seconds. User, system and wall for the full
+  sweep were 25.44, 0.23 and 25.68 seconds. Peak RSS was 227,668 KiB.
+  Frozen history occupied 5,329,181 of 24,040,084 bytes. Generated
+  helpers executed 62,763 operations in 29,190 calls. Overall the 918
+  supported proposals executed 81,585 operations across 51,023 blocks.
+  Median and p95 repair times were 42.06 and 61.54 µs for that subset.
+* 829 published and 89 cancelled candidates matched the independently
+  compiled Foundation. All 14 additional comparison cases from the
+  preceding scan-coverage recording remained supported. Of the 1,130
+  refusals, 525 stopped at store site 47437, 433 at store site 47400,
+  140 at read site 47395 and 32 at read site 36986.
+* In limits/final/out, check_messages TOWERC ../session.log 12 compared
+  fresh Linux x64 executables and exact stdout for all 918 pairs, including
+  cancellations. All matched in 167.25 s. No backend time is included in
+  the repair figures.
+* Chromium resolved 12,941 links in 17 inspector reports and navigated
+  one per report. Proposal 9 checked 14 byte dependencies and changed a
+  byte in 81 operations. Proposal 462 checked 16, changed two bytes in
+  150 operations and cancelled.
+
+The previous full local hook on tree 77c0fab32a and base 96aa2b029
+timed out after 900 seconds at 21:43 UTC. All five core lanes passed.
+Playwright started at 220 s and reached 155 of 228. The release was
+incomplete. See build/logs/temporal-publish/hook-77c0fab32a-212845.checkpoints.
+Inspect the first-edit and graphics cases (1,098 and 971 worker seconds)
+for shared setup and simpler fixtures while retaining their separate
+transport, platform and rendering coverage. No tests were removed.
+
+### 2026-12-19 22:37 UTC — Lookup qualification and serial recorder integration
+
+The normal git commit through .githooks/pre-commit on tree
+340ba4d3b1f2c1728872e59d161f5fe594d078f4 and base
+4b48385f689202ff3aae4e9ef52aec9ddfd3f4b6 ran from 22:12:41 to
+22:27:41 UTC. internal.sh timed out at 900 seconds with exit 124.
+See build/logs/temporal-publish/hook-340ba4d3b1-221241.checkpoints
+and its .log and .meta files. The run used 14 build jobs, LLVM 19,
+Node 22.23.5 for Playwright and six browser workers. All five core
+lanes passed including the sanitizers, six Temporal cases and 99
+native language cases. WASI passed in 320 seconds. Node passed 555
+with two skips in 656 seconds. Playwright started at 206 seconds and
+reached 172/228. The remaining release checks were incomplete.
+No commit or push. Jenkins 806 passed on the upstream base only.
+
+Inspect the three first-edit cases (1,038 worker seconds) and the
+25 graphics cases (952 worker seconds) first. Share setup and simplify
+fixtures where that can preserve each failure mode, both platforms,
+clean compilation, the 503 and missing-index cases and the shader
+control. No tests removed. The local quota is 15.36 CPUs.
+
+An isolated experiment in build/lookup-repair/zero-witness tried to
+justify a missing observation using a retained zero memory version.
+The initial synthetic check accessed the watch directory without
+pinning the store first. After fixing the fixture, --check-memory
+passed including partial overwrites, alias moves, reuse and disjoint
+reads. Across the 2,048 message proposals none of the missing operands
+had zero tags. At pc 105, 215 carried a known nonzero tag without the
+original word. At pc 63 and 72, 188 and 31 respectively were untagged
+eight-byte reads. At pc 80 another 95 were untagged single bytes. The
+same 918 candidates matched the earlier results. Discarded the change.
+Next trace the earlier writer of each missing operand at pc 63 and
+establish which fields that writer observed before the later hit.
+Missing bytes must remain unknown without a producer proof.
+
+Integrated main 0433404ddb7c105fb7b28aa14e179699e736358a, preserving
+both journal additions and checking the other staged blobs. Built the
+configured native opcode fixture using the existing native towerc and
+ran bash scaffolding/tests/native_opcodes/run.sh with that compiler,
+separate output directories, each target and the configured fixture.
+The x86_64-pc-linux-gnu and Wasm runs passed concurrently in 212.83
+and 160.29 seconds, with 86 and 55 traces respectively in
+build/lookup-repair/opcodes-0433404dd. Both verified the trailing LF
+digest result 153 and zero repeat dispatches. The suites also covered
+serial resize, select, tail and preview capacity, stale proposals,
+undo, typed records and the blank-project parser. These are focused
+correctness checks, separate from full release qualification.
+
+### 2026-12-19 22:57 UTC — Retain fields reached through fixed entries on watched pages
+
+The second load can follow a different writer. In the private direct
+trial, 81 missing operands at local instruction 63 followed a fixed
+entry and 86 followed another movable store. The recorder had retained
+fields of the original movable store only. An experiment retaining fields
+for every tagged fixed store in the same table lost 23 previously
+supported edits on one recording. A separate table avoids eviction of
+movable fields. Limit the new search to stores on watched pages so the
+recorder only examines plausible entries. Page membership alone proves
+nothing. Each hit still needs its exact key, generation, observed lanes,
+intervening writes and dynamic byte producers checked.
+
+The new four-way recording table allocates 224 KiB on demand on x64.
+It dies at the end of recording. Both field tables expire on overlapping
+writes, reallocation, address reuse and epoch wrap. The page-filter
+regression checks a watched and unwatched writer through slice_writer,
+then loses the direct table to a disjoint bulk write. Disabling the new
+table must refuse. Enabling it yields a byte from producer 1. Overwriting
+a byte of the pointer must refuse again. No unobserved memory is read.
+
+In build/lookup-repair/fixed-fields, used the existing dynamic guest
+with the runtime from the session build in temporal_slice/build.sh
+(LLVM 19, towerc --jobs 1, opt, llc and clang). Ran session --check-memory,
+then the README message workload on CPU 14 with SLICE_AUDIT, SLICE_READERS,
+SLICE_SEAL and 2,048 decimal proposals. The classification in each run
+depends on the guest allocation layout. Only the audit compares the
+two lookup policies on identical recorded data.
+
+* separate retained fields for every fixed store in a second table and
+  evaluated 968 proposals. watched examined 327 stores and evaluated 961.
+  checked included the lifetime controls and evaluated 977. All three
+  matched independent Foundation. The checked executable and stdout
+  comparisons took 177.86 s. The final test adds the watched-page case.
+* final examined 121 of 1,149,787 fixed stores. Of 12,592 trials, 12,289
+  proved the same null result. The direct control admitted 6,907, and
+  579 needed the new fields. The control that excludes fixed fields
+  checks successful proofs for identical byte producers, contributing
+  writers, comparison and exit. No control populates the evidence table.
+* final matched Foundation for the 918 previous sources, checking each
+  source against the previous one first, and 54 further sources compiled
+  with towerc --jobs 1 --emit foundation. Of the 972 candidates, 875
+  published and 97 cancelled. check_messages TOWERC ../session.log 12
+  compared fresh executable pairs and exact stdout for all 972 in
+  175.95 s. The native backend still runs in full.
+* Recording took 22.70 s and retained 5,346,010 of 24,064,524 bytes
+  (77.8% less). Peak RSS was 229,600 KiB. Supported repairs had a 44.65
+  microsecond median and 61.76 microsecond p95 excluding code generation
+  downstream of Foundation. 85,985 operations ran in 53,930 blocks,
+  with 62,833 generated operations in 29,256 calls. No claim of lower
+  latency relative to the previous run.
+* Chromium verified all 9,986 links and navigated one in each of 16
+  reports. Proposal 24 previously lacked the field at instruction 63.
+  In final/out/0000024.html store 98345 moves from the previous published
+  byte 448 to 120. Its initial position was 648. The reader sees the
+  false comparison, checks one byte and reaches a vacancy at 136.
+  The proposal changed one output byte in 73 operations and 45 blocks.
+* Relinked the five binary guests against the final runtime and ran
+  check_binary for routes, branches, contacts and both occupied variants.
+  Single-step and generated execution matched 13,575 proposals including
+  cancellation and undo. The negative cases still refused a real match.
+
+Remaining 1,076 refusals include 904 store guards and 172 load guards.
+Among failures with a fill diagnostic there were 43 missing observations,
+all at instruction 105, and 14 instruction limits. No missing reads were
+reported at 63, 72 or 80. Next separate tag loss from fixed-word table
+eviction at 105 and investigate the 333 readers that consumed another
+store. Keep refusing a new path without matching producer evidence.
+Jenkins 807 passed on upstream 0433404dd only. The staged work still
+requires complete qualification.
+
+### 2026-12-19 23:07 UTC — Fixed words displaced by unrelated stores
+
+Stopped the tracked pre-commit hook on e68aeb64c8fc8f059893cc2ad6d6024b5d82d175
+after main advanced from 0433404dd to 6ee9a6fe2. The run took 237 seconds.
+The native inputs and site packaging succeeded. Playwright began at
+210 seconds. The remaining checks were interrupted. Kept timings in
+build/logs/temporal-publish/hook-e68aeb64c8-225751.checkpoints and
+verified process cleanup. Both journal appends survived the fast-forward.
+Verified all other staged changes and reconstructed tree 0000da15f1
+in a clean index. No commit or push.
+
+The baseline in fixed-fields/final showed 43 missing aligned reads at
+local instruction 105. The full address still had a solid occupancy
+tag, but an unrelated store had displaced its value from the 4,096
+entry fixed store table. For watched addresses only, save the word
+in the existing slot used to track the reaching writer. No extra page
+or guest read is needed. A full or partial overwrite clears that slot
+together with the reaching writer. Refuse recovery when the tag is
+absent, the stored word is zero, the address is unaligned, a movable
+writer owns the slot or another store could have moved there. Forced
+collision controls cover late watch creation, disjoint bulk writes,
+overlapping byte stores, tag replacement and changed ownership.
+
+The private diagnostic under build/lookup-repair/pinned-words/first
+matched ordinary Foundation for 986 proposals. All 14 additional edits
+had previously stopped at instruction 105. In final the compiled runtime
+includes the control assertions and removes the temporary miss logging.
+In both cases used the same dynamic/guest.o, the LLVM 19 session build
+from temporal_slice/build.sh and the README 2,048-proposal message run.
+Compared each source and repaired Foundation with its clean counterpart.
+Reused a previous clean image only after checking identical source.
+The final recording retained all 972 baseline candidates and matched
+29 more, all previously stopped at 105. Address layout affects which
+revisions can be evaluated. There were 64 trials requiring a watched
+word on this recording and all 64 proved the original null result.
+
+The final recorder took 25.11 s. Frozen history was 5,358,716 bytes
+versus 24,089,860 before freezing (77.8% smaller), peak RSS 230,056 KiB.
+Repair median was 46.50 microseconds, p95 66.68 for supported candidates.
+Reconciled the detailed decisions with the totals. The session ran
+88,375 operations in 55,509 blocks and changed 1,256 output bytes
+across candidates. 29,250 generated calls handled 62,791 operations.
+Of 1,047 refusals, 875 were store guards and 172 were load guards.
+333 showed another store reaching a reader. The remaining 28 bounded
+proofs with a fill diagnostic hit the instruction limit. Investigate
+these readers and preserve a real change from miss to hit. No generic
+rebuild or speedup through the native backend has been established.
+
+Compiled the checkers with --library --emit object and linked to the
+runtime as documented. An old single-worker checker rejected the jobs
+argument and ran no checks. The current check_messages TOWERC ../session.log
+12 verified all 902 publications and 99 cancellations against clean Linux
+x64 executables and exact stdout in 182.69 seconds. The five check_binary
+guests passed 13,575 proposals against single-step and generated replay.
+Chromium resolved 18,117 internal links and navigated one in each of the
+30 inspector reports. In final/out/0000360.html follow store 98348 from
+456 to 952. The comparison failed and the reader reached a vacancy at
+984. One Foundation byte changed in 69 operations and 41 blocks.
+
+### 2026-12-20 00:19 UTC · Follow a displaced writer through the original lookup
+
+The previous full hook on 5f09573afa on 6ee9a6fe2 timed out at 900 s.
+See build/logs/temporal-publish/hook-5f09573afa-230924.checkpoints.
+Playwright started at 206 s and 159 of the 228 scheduled cases passed
+before interruption. Inspect compiler-first-edit, graphics-projects
+and the entity and schedule matrix timings. Share setup where the
+independent cold controls and the failure modes can still be checked.
+No commit. Fast-forwarded through Stronghold and serial recorder work to
+ce5468460, keeping each journal and checking the other staged files.
+
+Built in build/lookup-repair/hit on Linux x64 with LLVM 19. Used the
+session steps of temporal_slice/build.sh and the same instrumented
+dynamic/guest.o as the previous message run. Ran --check-memory,
+the README decimal message sweep (2,048 edits starting at 20000 with
+SLICE_BRANCHES, CONTACTS, ROUTES, FIXED_PROBES, FIXED_EXTEND, SEAL,
+READERS and AUDIT enabled) and check_messages TOWERC ../session.log 12.
+No compiler names or input patterns select these paths in the runtime.
+
+A read-only lookup can still find the exact item after an incoming
+writer displaced it. Evaluate the generated continuation with invariant
+live-ins and observed words while recording. Group alternatives only when
+the obligations match. The guard returns the selected store occurrence.
+A second guard requires either the original position or proof of a hit.
+If an occupied prefix stays full, resume from its recorded terminal and
+follow checked writers to a vacancy. The prefix can still stop earlier.
+
+* With one guard per alternative, attempt1 evaluated 1,090 proposals
+  using 7,959,536 frozen bytes. Fusing equivalent checks used 7,172,776.
+  Prefix repair recovered another 51. The prefix run retained 7,175,568.
+  All 1,141 evaluated copies including 107 cancellations compared equal to
+  clean Foundation, fresh native executables and exact stdout in 220.69 s
+  with 12 oracle workers. This is a correctness check, not a speed test.
+* The ordered run kept the same 1,141 revision IDs. Compared all input
+  and repaired files byte for byte against that checked set. No prior
+  candidate was lost. Compared a wide unpruned history in the same session
+  for every edit, including refusals and producer values. Reflecting
+  both occurrence IDs if the producer is in the upper half leaves a
+  19-bit link in seven bytes. Round-tripped all nine lanes at every
+  producer ID, rewrote links and checked the two neighboring records.
+  Pruned 24,156 edges, leaving 329,853. The same recording saves another
+  329,854 bytes from the narrower layout, including the spare record.
+* Recorded 153,903 rows in 26.64 s. The run used 26.77 s user and 0.44 s
+  system CPU, peak RSS 242,192 KiB, frozen 6,829,450 of 29,359,348 bytes.
+  The 76.7% reduction is relative to recording. The new obligations
+  increase absolute retention compared to the earlier 1,001-edit run.
+  Median supported repair was 82.70 µs, p95 136.31 µs. The 1,034 published
+  and 107 cancelled candidates used 103,630 operations in 66,864 blocks.
+  Generated calls handled 63,886 operations. These figures exclude fresh
+  code generation. 907 were refused, including 667 store and 147 read
+  guards. Proposal 31 now finds the original item but still stops on
+  table growth. General reordering during a scan remains open.
+* Ran record_guest.sh and check_binary for routes, branches, contacts,
+  occupied-branches, occupied-contacts and displaced. Single-step and
+  generated replay matched the ordinary guest on all 16,290 proposals.
+  The two possible incoming stores in displaced shared one check. Loss
+  of the item, wrong landing slot or changed compared byte refused, then
+  the published input ran zero operations. The three new fixed suffix
+  modes each ran 1,024 cases including undo, cancellation, earlier exit,
+  crossing a fixed word and partial overwrite. The unmodified word
+  permitted 256 more proposals than either control.
+* Chromium resolved 15,747 local links in 17 inspector reports. Proposal
+  2 shows store 94243 arriving at byte 608, store 98749 reaching 648,
+  two byte dependencies and convergence. 112 operations, 84 blocks and
+  one changed Foundation byte. See hit/ordered/sweep/out/0000002.html.
+
+### 2026-12-20 01:19 UTC · Preserve scan order on newly occupied probes
+
+On ce5468460 the previous staged tree 94d4f3a6a1 ran the tracked
+pre-commit hook twice. Both normal git commit attempts timed out after
+901 seconds with status 124. No commit or push. Partial times are in
+build/logs/temporal-publish/hook-94d4f3a6a1-001939.checkpoints and
+hook-94d4f3a6a1-004242.checkpoints. LLVM 19, browser Node 22.23.5, 14
+build jobs, six Playwright workers, 15.36 CPU quota.
+
+* Cold run stopped at 170 of 228 browser cases. The independent native
+  and Wasm differentials passed in 259 and 167 seconds. Platform
+  handoffs and Node entity checks passed separately in 105 and 199 s.
+* Warm run passed core in 374 seconds, both opcode targets in 44 and
+  52 seconds and Node in 692 seconds with 555 passes and two skips.
+  Playwright started after 112 seconds and passed 202 before timeout.
+  Ran the remaining list on the same packaged site with
+  check-release-browser.sh --test-list and the two lists accounted for
+  227 passes and one configured skip. These disjoint runs do not qualify
+  a commit. Inspect the compiler first-edit cases (1,113 worker seconds)
+  and graphics projects (1,008). Simplify duplicate fixture work and
+  share related setup while keeping the independent clean controls,
+  failure modes and both editor profiles. No tests removed.
+
+Updated the base to 6de41c5ad. The only overlap was the journal.
+The retained session can now follow a new sequence of occupied slots
+while the source array itself is being traversed. At a load that
+originally saw an empty word, pair each possible earlier write with
+the recorded visit that supplied it. Check the current source positions
+before stepping past that write. A changed order input wakes the probe
+even when the destination stays put. An unpaired writer cannot justify
+a crossing. Final address and collision checks still apply. Pruning a
+replacement writer preserves the displaced item, comparison inputs and
+required reads until all possible replacements have been ruled out.
+
+Focused evidence is in build/lookup-repair/hit/scatterFinal and
+verifyFinal. Used the existing instrumented compiler guest from
+build/lookup-repair/dynamic, rebuilt the session with the runtime
+section of temporal_slice/build.sh and LLVM 19, and ran --check-memory.
+The scan test checked 1,024 proposals, including 128 cancellations and
+384 refused crossings. The pruning test kept two viable hit paths in
+ten edges. The inspector explains the stopping condition with the same
+check used in repair. Chromium checked 16,766 links in 17 compiler
+reports, plus four focused cases. In late.html store 8 moves to source
+byte 40, after byte 24. Reuse stops at destination byte 48 and the
+next repeat of the published parent executes no operations.
+
+Ran the README message sweep with SLICE_START=20000, SLICE_FIELD=55296,
+SLICE_ROUTES, SLICE_BRANCHES, SLICE_CONTACTS, SLICE_FIXED_PROBES,
+SLICE_FIXED_EXTEND, SLICE_SEAL and SLICE_AUDIT enabled. The audit compared
+all 2,048 proposals with the unpruned history. The same recording had
+401,762 original edges and 293,187 retained edges. The paired rows,
+sites and edges shrank from 7,927,968 to 6,765,580 bytes. Overall
+retention was 6,973,376 of 31,506,476 bytes (77.9% less). This is
+143,926 bytes more than the previous 1,141-candidate run. Retention
+excludes the audit copy, executable code and guest. Peak process RSS
+including the audit was 242,100 KiB. Total process wall time was 30.22 s,
+27.89 s user and 0.29 s system. Recording took 29.50 s. Supported repairs
+took 87.62 microseconds median and 131.84 microseconds p95 excluding
+native code generation. Layout-dependent counts differ between processes.
+
+All 1,204 supported proposals matched fresh Foundation, Linux x64
+executables and stdout. Ran check_messages TOWERC ../session.log 12
+from sweep/out in 222.07 seconds. The 1,091 publications and 113
+cancelled candidates included all previous successes and 63 additional
+repairs. They ran 111,243 operations in 72,715 blocks with 1,458 writes.
+Generated code handled 63,795 operations in 29,741 calls. Proposal 31
+now crosses store 101153 at destination byte 24, verifies the ordering
+of source bytes 24 and 40, and stops at the vacancy at byte 32. It
+changes two Foundation bytes in 138 operations and 91 blocks.
+The six binary guests in verifyFinal each matched their ordinary
+oracle over 2,715 proposals in both dispatch modes.
+
+844 proposals refused reuse. Two store guards account for 398 and 227,
+a growth probe for 113 and other lookups for 106. A separate fixed-word
+experiment in scatter3 recovered no new edits and was discarded.
+Arbitrary compiler edits, diagnostics and temporal code generation
+through the native backend are still open.
+
+## 2026-12-20 02:06 UTC · Lookup loop bounds, independent writers and qualification
+
+The unmodified pre-commit hook on b2123f2bb8f50bca70f013ee25238cd21e99668b
+based on 6de41c5adfda10e65d73fd5e910300141e2d6280 ran from 01:21:59
+to 01:37:00 UTC. It reached 157 of 228 browser cases with no reported
+failure before the 900 s timeout (inner exit 124, hook exit 1). Native
+inputs took 108 s, address 268 s, native artifacts 435 s, thread 499 s
+and native language 518 s. The six Temporal checks and compiler source
+WASI passed. No commit or push. See build/logs/temporal-publish/
+hook-b2123f2bb8-012159.{meta,log,checkpoints}. The prior warm run on
+94d4f3a6a1 got to 202/228. The outstanding set took 83 s separately
+(25 passed and one configured skip). Partial runs cannot qualify a tree.
+The slowest browser work remains compiler first edits and graphics.
+Inspect these checkpoints for repeated setup and simplify fixtures
+while keeping both device profiles and independent clean builds.
+
+Fast-forwarded the base to ebcf5aed8 (Intgine serial host). In
+build/lookup-repair/hit, relinked the pinned instrumented compiler
+guest from ../dynamic/guest.o with the runtime from the final steps
+of build.sh. The guest SHA-256 was
+233f6c0193d28ca7fd216dd3f97cdd00fc3e00853dae9ceefe019f15d4848572.
+The ordinary compiler used for comparisons had SHA-256
+85cb56685eaef66aaa2955732fa9a20b086a69a1c88189573b973405022de66e.
+Used the audited decimal sweep described in the fixture README with
+field 55296, first value 20000 and 2048 proposals on logical CPU 14.
+
+Separated the count of static registers from the work bound on an
+untaken read-only path. In long3, 1024 steps with the same 256 registers
+raised support from 1204 to 1226. Five synthetic phi loop cases include
+a late null, match, unavailable byte, success at 1022 steps and exhaustion
+at 1024. An earlier synthetic test in long2 lacked the store observation
+table. Pinning its producer before the read fixed the fixture. The
+experimental miss1 permitted more replacements but lost 14 earlier
+successes. The multi-read version miss2 retained 8,415,378 bytes for
+the same 1244 accepted candidates as widening the writer list alone.
+Discarded the two replacement experiments.
+
+The chosen wide2 implementation guards up to 16 independent writers.
+The session --check-memory test covered all 16 changes in isolation,
+a duplicate, a 17th distinct writer, 37 sizes and 666 byte checks,
+plus 1024 scan proposals. verifyWide ran check_binary on routes,
+branches, contacts, occupied-branches, occupied-contacts and displaced.
+All 16,290 proposals passed including 187 cancellations and 188 repeat
+checks per workload. The inspector now records the producer at the
+excluded read even if that store follows the writer under repair.
+
+In wide2/sweep, all 1204 old successes remained and another 40 passed.
+check_messages TOWERC ../session.log 12 from out took 221.24 s and
+confirmed clean Foundation, native Linux x64 binaries and stdout for
+1128 publications and 116 cancelled candidates. 804 edits were refused
+(621 at stores, 134 at a growth probe, 49 at other lookups). 401 checks
+exceeded 256 steps and the longest used 416. The recorder took 38.58 s.
+The process including audit ran for 39.22 s (38.86 user and 0.35 system)
+and peaked at 242204 KiB. Retained 7,083,757 of 31,772,444 bytes, 77.7%
+less after freezing and 110381 bytes more than scatterFinal. Supported
+replay median 83.68 us and p95 119.77 us exclude downstream native
+code generation. The recording had 162601 rows, 407676 edges before
+pruning and 299262 afterwards. Replay ran 116194 operations in 76547
+blocks and 1498 writes. Generated code handled 64076 operations in
+29873 calls. Chromium checked 25098 links in 25 reports plus two
+replacement reports. Revision 342 retains the null at 288 after a
+probe from 192. Revision 12 links the excluded slot at 840 to the
+later producer 96519. General compiler edits and backend reuse remain
+open.
+
+For the next full qualification, use Playwright shuffle seed 2412889.
+The previous order left the desktop compiler project in group 92 of
+121, with its first test finishing at 861 s. The new order schedules
+that group around position 21, keeping both graphics groups in the
+first eight. Compared the Playwright --list JSON for both seeds.
+All 228 cases, IDs, titles and project assignments match. Only the
+ordering changes. See build/lookup-repair/hit/placement.
+
+### 2026-12-20 02:13 UTC · Concurrent Stronghold change
+
+Stopped the ordinary commit hook for ac7f20bfc50c20a88cf913c85aec90421457b21c
+on ebcf5aed8 when main advanced to 26ceb872d. Elapsed 349 s, recipe exit
+143, no commit. The browser suite started at 209 s with all 228 cases,
+six workers and seed 2412889. At interruption 28 had passed. Cold reactor
+builds and site packaging took 89 and 81 seconds respectively. Review
+build/logs/temporal-publish/hook-ac7f20bfc5-020644.checkpoints. Reuse
+verified build inputs on retry, retaining all device profiles and fresh
+compiler checks. Stopped the two surviving core lanes and confirmed exit.
+Only this journal overlapped. Verified the other staged patches byte for
+byte after fast-forwarding. The focused evidence archive for ac7f20bfc5
+passed all 3862 file checksums.
+
+In an isolated diagnostic run in build/lookup-repair/hit/pathDiag, the
+15 unmodeled empty reads at 47432 have over 62 preceding stores. At
+47395 the same fallback instead occurs during a scan. Check both causes
+independently. The diagnostic print is outside the staged tree.
+
+### 2026-12-20 02:52 UTC · Operand counts for long probe loops
+
+Tree 6f305b8f99e54533197d6bba0012e26cbe5e6e8d on 26ceb872d went
+through the tracked git commit hook twice, 14 jobs, LLVM 19, Node
+22.23.5 for the browser, six Playwright workers and 228 tests. See
+build/logs/temporal-publish/hook-6f305b8f99-{021314,022842}.checkpoints.
+The first attempt timed out after 900 seconds. All five core lanes,
+the six Temporal tests, 104 language cases and 145 browser tests
+passed. The second had to finish display packaging. Both desktop
+compiler-project checks passed by 428 seconds. At 459 seconds the
+foreground completion in the slow hover case failed to appear. Main
+advanced to 410d72238. Stopped the invalid run at 588 seconds with
+78 browser passes, confirmed exit of all helpers and preserved the
+failure trace. No commit. Fast-forwarded and merged the two journal
+appends. Compared the remaining patch byte for byte. Inspect the
+compiler first edits and graphics next, simplify fixtures and combine
+related checks with shared setup. Retain both device profiles and
+independent full builds.
+
+The hover case passed 12 times with six workers on six CPUs. With
+the same six workers pinned to CPUs 3,5,9,11 it failed six out of six
+times on that same packaged site. A private instrumented copy showed
+the automatic completion arriving after Escape. An 18-byte speculative
+request then lost the worker to the second 17-byte completion. Both
+requests for the same prefix incurred worker startup. Share the editor
+paste path with completion.spec and keep Control+Space, the 10 second
+limit and the visible option assertion. Check the exact pending worker
+was retired. Same four-CPU load, 12 passes in 31.9 s. Start the two
+manual trace and removal fixtures with the existing preference.
+The scratch copy initially lacked src and later foreach.tower. Supplied
+the missing files and reran all 29 hover, completion, stdout-edits
+and nested-source-trace cases. All passed in 53.4 s with six workers
+via check-release-browser.sh. No case removed. Logs under
+build/lookup-repair/hit/hover.
+
+The recorder used to fall back to a fixed guard once its stack array
+of 62 prior operands filled. In build/lookup-repair/hit, the pinnedRoute
+experiment recovered 22 proposals using pinned writer facts. Instead
+keep all the writer dependencies, validating base and count first and
+then emitting the immutable prefix in order. The spanRoute experiment
+retained 1305 proposals. The final endMarker version dispenses with
+the temporary array. Rows store counts through 62 inline. The escape
+value 63 uses consecutive first-edge offsets. Check contiguity during
+freezing, and account for one extra 24 byte row per history to bound
+the last edge slice. No added per-row allocation. The probe bound is
+1024 earlier writers, with one additional source-order edge per writer
+when checking a scan. The 62-element array-load bound is unchanged.
+
+The endMarker private session used the compiler guest whose SHA-256
+starts 233f6c0193d2 and towerc 0faafafabe2f. Ran --check-memory on the
+relinked session. Cases of 61, 62, 63, 64 and 257 writers ran 1024
+proposals each with 128 cancellations and 128 refused collisions per
+size. Exercised the last emitted dependency, a wide final row, no-op
+repeat and two offsets outside the visited prefix. Six generated vs
+single-step binary checks passed in verifyMarker after restoring missing
+.reject inputs to the scratch copies. Each matched 2715 proposals,
+including 187 cancellations and 188 no-ops. The separate matching-item
+control correctly refused the loss of the original writer.
+
+Ran the temporal_slice README message sweep with branch, contact,
+route, sealing, read and audit checks, field 55296, start 20000 and
+2048 proposals. Pinned the retained session to CPU 14 on an idle
+machine. The final 1305 supported IDs match spanRoute and contain
+all 1244 from wide2. Compared every repaired file with the corresponding
+clean reference after checking the source bytes. From sweep/out ran
+check_messages TOWERC ../session.log 12. All 1186 publications and
+119 cancelled candidates matched Foundation, rebuilt Linux x64 native
+executables and stdout in 234.16 s. 560 stores, 134 growth probes
+and 49 other lookups blocked 743 proposals. The native backend ran in
+full as an oracle. No claim of arbitrary compiler edit coverage.
+
+Recording took 25.02 s, process 25.77 s wall, 25.24 user, 0.37 system,
+peak RSS 243360 KiB. Froze 33095108 bytes to 7401420, including 167290
+rows. Sealing reduced 438914 edges to 320439. All 2048 decisions were
+audited. Median successful replay 97.55 us, p95 161.83 us. These timings
+exclude native generation. Replay dispatched 119371 operations in 78035
+blocks with 1558 writes. Generated helpers handled 64107 operations in
+29918 calls. Chromium checked 34469 links and unique IDs in 37 reports.
+On revisions 41 and 136 the final links from the 80- and 74-input
+lookups both opened the indexed store numbered 101114.
+
+### 2026-12-20 · A null lookup after two writers change position
+
+A read that originally saw a nonzero word can still miss if its writer
+moves. An incoming writer at the same address used to pin that slot.
+For a fixed address and fixed live inputs, use the pending read-only
+branch plan and the observed full-word producer. Check the incoming
+word first. If its continuation would end on the displaced writer's
+new slot, evaluate the same plan with both words overlaid. The second
+proof keeps the later vacancy and the remaining writer and comparison
+dependencies. Remove an identical prefix only after checking every
+producer and expected byte. Compare complete remaining inputs before
+sharing that guard. Selecting a different arm checks its current inputs.
+A conflict, lost observation or changed comparison still prevents reuse.
+
+The field tables for fixed and movable writers now each permit eight
+colliding keys. Four-way replacement lost 20 otherwise valid proofs on
+one allocation layout. Increasing the recording scratch by up to 448
+KiB total restored the same set on four separate launches. A synthetic
+collision test in both tables invalidates a single overlapping word and
+retains all disjoint observations. Release both tables at freeze.
+
+Ran the Linux x64 message workload from the Temporal slice README
+against the instrumented compiler guest with SLICE_BRANCHES, CONTACTS,
+ROUTES, FIXED_PROBES, FIXED_EXTEND, SEAL, AUDIT and READERS enabled
+(all names prefixed SLICE_). Used SLICE_START=20000, SLICE_FIELD=55296,
+decimal 2048 and one CPU for recording and replay. Checked all accepted
+IDs against fresh Foundation files and ran check_messages with 12 oracle
+workers. Builds and executions of original Tower and repaired Foundation
+matched on all 1454 candidates, including 133 cancellations. The oracle
+took 260.07 seconds. No lost successes, 149 new. Native emission remains
+a separate clean build. The 594 refusals include 394 stores, 151 growth
+probes, 32 indexed reads and 17 branch checks. No fallback ran.
+
+In build/lookup-repair/hit/landing6/sweep the audited recording took
+26.20 seconds. Frozen history 8927604 of 35372252 bytes, peak RSS
+245820 KiB. Successful repair median 119.56 us, p95 190.09 us. Over
+all proposals 142660 operations, 97190 blocks, 1705 changed bytes.
+The first two-writer prototype used 331412 operations and 285942
+blocks for the same 1705 bytes. Generated and single-step results agreed
+on six binary fixtures of 2715 proposals each. The real-match and
+alias-collision controls refused and the following repeats ran zero
+guest operations. The memory check covers 32 combinations of prior
+and next selections and failed proofs. Chromium verified 51532 links
+in 42 reports. The failure detail follows the selected arm down to a
+byte or a later occupancy. Revision 4 shows the displaced writer at
+byte 1360 and the successful null at 1368.
+
+The full warm hook on b229d50142 and main 4c6d4fbf9 passed all tests
+(227 browser, 555 Node, three configured skips) but packaging and
+verification took the total to 906 seconds. No receipt, commit or push.
+See build/logs/temporal-publish/hook-b229d50142-035712.checkpoints.
+Playwright took 799 seconds. Three compiler first edits used about
+17 worker minutes. Source registration measured separately with 4408
+files took 177 ms, so that path stays unchanged. Opening the compiler
+workbench created a program runner even though it builds through a
+separate worker and retires runners on activation. Both browser
+profiles caught that startup. After omitting it in compiler projects,
+six focused checks passed including saved Wasm preferences, syntax-only
+warmup and ordinary execution worker reuse. No test removed. Integrated
+upstream d382dc311 before the next full run.
+
+### 2026-12-20 · A fixed destination can have a moving source
+
+A scan can store an invariant, aligned, nonzero word into a fixed
+destination even though the input visit can move. Keep its source row
+in the recording table beside the observed value and fill serial. At
+a later probe, require the exact address and serial, same source base,
+allocation and traversal, and an earlier visit. Retain the constant
+destination and the source position as a pair. Replay checks strict
+order for each crossed slot. Missing evidence, a collision or an order
+reversal stops reuse. An order change only wakes a probe that depended
+on that part of the accepted path. The scratch table closes after
+recording.
+
+The new fixed case failed at the first crossing with the previous
+recorder. Run the four reports in the temporal_slice README with
+--check-memory. Both fixed and movable variants passed 1,024 proposals
+each including 128 cancellations and 384 refusals per variant. Separate
+cases checked a one-byte overwrite, identical bits after a fresh fill,
+and a different scan. Generated and single-step results matched 16,290
+proposals on six binary workloads. Chromium followed the two long
+operand lists and checked 52,471 links across 44 reports.
+
+One audited compiler run retained 8,926,620 of 35,359,532 history bytes.
+Recording took 26.64 s and peak RSS was 246,180 KiB. The same 1,454
+candidate IDs as the preceding trial matched clean Foundation, with
+142,660 operations, 97,190 blocks and 1,705 changed output bytes. No
+compiler coverage gain. Edit 8 moves the source for destination 616 to
+648, after the probing visit at 616. The new report shows that specific
+ordering conflict. See build/lookup-repair/hit/fixedOrder1.
+
+The cold full hook on ea5d52f4e5 timed out after 900 s with 172
+browser passes. The warm attempt passed all five core lanes and the
+native, Wasm and WASI suites. Stopped it after 726 s and 131 browser
+passes when main advanced to 3d0d393dc. Both have partial timings under
+build/logs/temporal-publish/hook-ea5d52f4e5-{042053,043943}.checkpoints.
+Kept the incoming native callback change, tests and journal. Inspected
+the slow browser checks for redundant setup. The same 13 archive and
+script cases passed with both start conditions, 90.48 s originally and
+92.46 s opening at file readiness. Kept the original independent
+fixtures and checks. No release receipt from either attempt.
+
+### December 20 · Resume at the next recorded read
+
+The hook on a7e909b425 and main 3d0d393dc timed out with 167
+Playwright passes. Node passed 555 with two configured skips. Windows
+and Apple handoffs took 638 s. Separate native and Wasm differentials
+finished in 231.40 and 164.48 s. The warm retry passed both again in
+48 and 60 s, all core lanes in 395 s and deployment in 146 s. Stopped
+at 688 s with 94 browser passes when main moved to fc7af4f63.
+Timings are in build/logs/temporal-publish/hook-a7e909b425-050116.checkpoints
+and hook-a7e909b425-052031.checkpoints. Neither run qualified a commit.
+
+A displaced item sometimes has another read before the hit. The
+recorder keeps the live registers at each of up to eight pending loads.
+It interprets the checked read-only path through the loop phi transfers.
+A visit can stop before the same static load only when it computes the
+next recorded address and every live input matches. The next occurrence
+retains its own writer, comparison and control obligations. If the
+changed path returns earlier, even a superficially matching result
+cannot establish convergence at that visit.
+
+For a final hit, try the first intervening writer position in addition
+to the previously proven endpoint. The position must be reachable and
+the checked code must consume the displaced word there. The two guards
+respond independently to incoming and displaced writer moves. Leave the
+parent guard active even if pruning removes all alternative edges. The
+frozen queue and the inspector use the same operand checks.
+
+Ran the [message sweep](../scaffolding/tests/temporal_slice/README.md#rejoining-a-later-visit-of-a-lookup)
+in build/lookup-repair/hit. nextVisit1 recovered 13 candidates from
+fixedOrder1. nextVisit2 recovered 28 more but lost 20 because an extra
+endpoint counted against the writer budget. nextVisit3 and nextVisit4
+allow 62 incoming writers with up to two endpoints each. Both preserved
+every previous success and agreed on all 2,048 decisions, operation
+counts, block counts and write sizes. All 1,495 supported source and
+Foundation pairs matched byte for byte. The 12-process check_messages
+run on nextVisit3 verified fresh Foundation, Linux x64 executable bytes
+and exact stdout in 265.78 s. Checked the same source and repair file
+digests for nextVisit4 after adding the guard tests.
+
+The isolated nextVisit4/quiet run took 25.16 s to record. Whole process
+wall time was 26.11 s and user/system CPU time was 25.78/0.32 s.
+Peak RSS was 245,644 KiB. Frozen history took 9,689,880 of 38,539,964
+bytes, down 74.9% against that recording, up 763,260 bytes against
+fixedOrder1. Supported repairs had median 146.26 µs and p95 243.52 µs
+through Foundation. They used 169,571 operations in 122,991 blocks,
+including 65,011 generated chain operations and 28,347 grouped ones.
+There were 1,360 publications and 135 cancellations. Among 553
+refusals, 315 stopped at stores, 189 at growth probes, 32 at indexed
+reads and 17 at read-only branch checks. The benchmark excludes clean
+native compilation and linking. This is a coverage gain with higher
+retained memory and more guard dispatches.
+
+The memory checks passed all six live-in cases and 24 endpoint changes,
+including nine required refusals. A real match, an alias collision and
+a changed comparison blocked invalid reuse. Six binary workloads each
+passed 2,715 proposals in generated and single-step modes. Chromium
+checked 84,576 links on 51 reports, including the continuation and
+displaced writer at bytes 840 and 848 on revision 51. The change ran
+242 operations in 195 blocks and changed two output bytes.
+
+### 2026-12-20 06:39 UTC · Null results across several occupied reads
+
+The compiler guest, input and flags follow the preceding lookup trial.
+Sources, checksums and logs are under build/lookup-repair/hit. The
+bothPositions1 control requires both candidate positions before waking
+a dormant branch. The producer arriving second sees the first in the
+proposal. Departure from a previously active arm still wakes that arm.
+The unsealed control uses the original eager scheduling. The supported
+set stayed at 1,495 with the same 1,744 output bytes. Dispatches dropped
+from 169,571 to 150,412 and blocks from 122,991 to 103,832.
+
+In missPrefix1, a read-only call with a constant null result tries its
+earlier occupied reads in reverse order. A replacement must still return
+null and retain every byte, writer and vacancy consulted on that path.
+The first unproved prefix retains its original exclusions. Supported
+proposals rose to 1,539, including 137 cancelled. The full native check
+took 274.07 s. The extra proof obligations took frozen history to
+10,288,584 bytes and dispatches to 177,641.
+
+In missPrefix3, a replaced read can instead converge before the next
+checked read. Both instruction plans belong to the same activation.
+Compare the instruction and constant tables before using a different
+load's live register list. At the handoff the pointer, width and live
+values must agree, including phi transfers. No vacancy may already have
+been assumed. That next read checks its own dependencies. Otherwise try
+the full path. Revision 14 reaches byte 240 and resumes at 248. Revision
+127 still requires a writer at 648 and refuses 632. A missing plan and
+a true match both prevent unsound reuse.
+
+Built the Tower session using the last stage of temporal_slice/build.sh
+with the same instrumented guest object as nextVisit4. The first build
+of the extra plan check needed byte casts for memcmp. An unsorted list
+of report IDs exited 2 before applying edits. Repeated with increasing
+IDs. Ran session --check-memory, then the README Linux message sweep
+with SLICE_FIELD=55296, SLICE_START=20000, branches, contacts, routes,
+fixed probes, fixed extension, seal and audit enabled. CPU 21, no
+competing builds. The sweep spent 24.861 s recording, 26.13 s wall,
+25.74 s user and 0.35 s system, peak RSS 247,640 KiB. The raw history
+was 39,319,116 bytes and frozen was 10,072,568 bytes, a reduction of
+74.4%. This retains 382,688 more bytes than nextVisit4.
+
+The recorder rejoined 2,430 of 3,462 attempted prefixes. All 1,552
+supported proposals matched clean Foundation, including 1,414 published
+and 138 cancelled. This gains 57 over nextVisit4 with no losses. The
+other 496 were refused at growth probes (195), stores (235), indexed
+reads (32) and read-only checks (34). Median supported repair through
+Foundation was 158.42 µs and p95 was 250.98 µs. The 163,286 operations
+ran in 115,129 blocks with 65,324 generated chain operations, 28,224
+grouped operations and 1,800 changed bytes. This improves coverage and
+reduces dispatches but does not establish a latency improvement.
+
+The 12-process check_messages run in missPrefix3/sweep/out checked
+Foundation, native executable bytes and stdout for every supported
+proposal in 276.15 s. Native generation and linking still run in full.
+All six check_binary workloads passed 2,715 proposals each in generated
+and single-step modes. Chromium checked 115,271 links in 62 inspectors.
+The four miss_prefix modes passed 24 proposals with nine expected
+refusals, including a later writer moving when live values disagreed.
+
+The full git commit hook on 86f03bdfe7 and main fc7af4f63 timed out at
+901 s. All core lanes passed, Node passed 555 with two configured skips,
+and 166 of 228 browser cases passed before timeout. The warm attempt
+passed core in 388 s, native in 43 s and Wasm in 54 s. Stopped at 602 s
+with 83 browser passes when main advanced to c60f779c8. Retained
+build/logs/temporal-publish/hook-86f03bdfe7-{055003,060911}.checkpoints.
+Inspect slow browser fixtures for redundant work and combine related
+checks with shared setup. The server now answers HEAD from stat, avoiding
+a 9,763,939-byte read of the compiler project per picker. The editor
+starts in manual mode for infinite-loop cancellation, compile and runtime
+errors, and the compute archive check. All eight focused Playwright cases
+passed in 25.7 s, including both navigation profiles, loading cancellation
+and saved auto-execute. No tests, platforms or assertions were removed.

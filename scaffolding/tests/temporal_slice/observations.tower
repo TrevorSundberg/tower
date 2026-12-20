@@ -1,0 +1,295 @@
+import tower;
+import ..library.testing;
+
+// Recording scratch holds only observed values. Each entry covers a
+// whole word. Overwriting even one byte retires every copy of the word.
+var WitnessBuckets: usize = 65536;
+var ProofBuckets: usize = 4096;
+var FieldBuckets: usize = 8192;
+var FieldWays: usize = 8;
+struct Witness {
+    key: usize;
+    word: u64;
+    epoch: u32;
+    lanes: u8;
+    producers: u32[8];
+}
+struct Observations {
+    cells: Witness*;
+    evidence: Witness*;
+    fields: Witness*;
+    fixed_fields: Witness*;
+    epoch: u32;
+    direct_only: bool;
+    without_fixed: bool;
+    used_field: bool;
+}
+fn open_observations(o: Observations*): void {
+    o.cells = alloc(Witness,WitnessBuckets);
+    o.evidence = alloc(Witness,ProofBuckets);
+    assert(o.cells != null && o.evidence != null);
+    fill(o.evidence,0,ProofBuckets*sizeof(Witness));
+    fill(o.cells,0,WitnessBuckets*sizeof(Witness));
+    o.epoch = 1;
+}
+fn close_observations(o: Observations*): void {
+    if o.fixed_fields != null { free(o.fixed_fields); }
+    if o.fields != null { free(o.fields); }
+    if o.cells != null { free(o.cells); free(o.evidence); *o = default; }
+}
+fn witness(o: Observations*, word: usize): Witness* {
+    return &o.cells[(word ^ (word >> 16)) & (WitnessBuckets-1)];
+}
+fn proof_word(o: Observations*, word: usize): Witness* {
+    return &o.evidence[(word ^ (word >> 12)) & (ProofBuckets-1)];
+}
+// Keep colliding fields from unrelated stores in the same set.
+// A returned replacement slot is never evidence until its full key matches.
+fn field_word(o: Observations*, key: usize): Witness* {
+    return field_slot(o.fields,o.epoch,key);
+}
+fn field_slot(table: Witness*, epoch: u32, key: usize): Witness* {
+    var group = (key ^ (key >> 12)) & ((FieldBuckets / FieldWays)-1);
+    var start = &table[group * FieldWays];
+    var spare = start;
+    for (var i: usize = 0; i < FieldWays; i++) {
+        if start[i].key == key { return &start[i]; }
+        if start[i].epoch != epoch { spare = &start[i]; }
+    }
+    return spare;
+}
+fn retain_word(o: Observations*, key: usize, whole: bool): Witness* {
+    return retain_in(o,&o.fields,key,whole);
+}
+fn retain_in(o: Observations*, table: Witness**, key: usize, whole: bool): Witness* {
+    var seen = witness(o,key);
+    if seen.key != key || seen.epoch != o.epoch || (whole && seen.lanes != 255) {
+        seen = proof_word(o,key);
+        if seen.key != key || seen.epoch != o.epoch || (whole && seen.lanes != 255) { return null; }
+    }
+    if *table == null {
+        *table = alloc(Witness,FieldBuckets);
+        assert(*table != null);
+        fill(*table,0,FieldBuckets*sizeof(Witness));
+    }
+    *field_slot(*table,o.epoch,key) = *seen;
+    return seen;
+}
+// A later reader can follow a stored pointer to fields and then to bytes
+// of another object. Use the stored bits only as keys into recording
+// scratch. The bounded search never dereferences or validates a pointer.
+fn retain_fields(o: Observations*, value: usize): void {
+    retain_reachable(o,&o.fields,value);
+}
+fn retain_reachable(o: Observations*, table: Witness**, value: usize): void {
+    if value == 0 || (value & 7) != 0 || value > maxof(usize)-31 { return; }
+    for (var offset: usize = 0; offset < 4; offset++) {
+        var seen = retain_in(o,table,(value >> 3)+offset,true);
+        if seen == null { continue; }
+        var fixed = true;
+        for (var j: usize = 0; j < 8; j++) {
+            if seen.producers[j] != 0 { fixed = false; break; }
+        }
+        var base = convert(usize,seen.word);
+        if !fixed || base == 0 || base > maxof(usize)-15 { continue; }
+        for (var key = base >> 3; key <= (base+15) >> 3; key++) {
+            retain_in(o,table,key,false);
+        }
+    }
+}
+// A lookup may consult a recently consumed word only when the direct
+// table lacks that observation. Never merge two partial producer sets.
+fn lookup_word(o: Observations*, key: usize, lanes: u8): Witness* {
+    var cell = witness(o,key);
+    if cell.key == key && cell.epoch == o.epoch && (cell.lanes & lanes) == lanes {
+        if !o.direct_only && !o.without_fixed { *proof_word(o,key) = *cell; }
+        return cell;
+    }
+    if o.direct_only { return cell; }
+    var saved = proof_word(o,key);
+    if saved.key == key && saved.epoch == o.epoch && (saved.lanes & lanes) == lanes { return saved; }
+    if o.fields != null {
+        var field = field_word(o,key);
+        if field.key == key && field.epoch == o.epoch && (field.lanes & lanes) == lanes {
+            o.used_field = true;
+            return field;
+        }
+    }
+    if o.fixed_fields != null && !o.without_fixed {
+        var field = field_slot(o.fixed_fields,o.epoch,key);
+        if field.key == key && field.epoch == o.epoch && (field.lanes & lanes) == lanes {
+            o.used_field = true;
+            return field;
+        }
+    }
+    return cell;
+}
+fn forget_observations(o: Observations*, address: usize, size: usize): void {
+    if o.cells == null || size == 0 { return; }
+    if size >= 65536 || address > maxof(usize)-size {
+        // Only the field tables survive disjoint bulk writes.
+        // Rollover and unrepresentable intervals invalidate every entry.
+        if o.epoch != maxof(u32) && address <= maxof(usize)-size {
+            var first = address >> 3;
+            var last = (address+size-1) >> 3;
+            for (var j: usize = 0; j < 2; j++) {
+                var table = j == 0 ? o.fields : o.fixed_fields;
+                if table == null { continue; }
+                for (var i: usize = 0; i < FieldBuckets; i++) {
+                    var field = &table[i];
+                    if field.epoch == o.epoch && (field.key < first || field.key > last) { field.epoch++; }
+                }
+            }
+        }
+        if o.epoch == maxof(u32) {
+            fill(o.cells,0,WitnessBuckets*sizeof(Witness));
+            fill(o.evidence,0,ProofBuckets*sizeof(Witness));
+            if o.fields != null { fill(o.fields,0,FieldBuckets*sizeof(Witness)); }
+            if o.fixed_fields != null { fill(o.fixed_fields,0,FieldBuckets*sizeof(Witness)); }
+            o.epoch = 0;
+        }
+        o.epoch++;
+        return;
+    }
+    var end = (address+size-1) >> 3;
+    for (var key = address >> 3; key <= end; key++) {
+        var cell = witness(o,key);
+        if cell.key == key { cell.epoch = 0; }
+        cell = proof_word(o,key);
+        if cell.key == key { cell.epoch = 0; }
+        if o.fields != null {
+            cell = field_word(o,key);
+            if cell.key == key { cell.epoch = 0; }
+        }
+        if o.fixed_fields != null {
+            cell = field_slot(o.fixed_fields,o.epoch,key);
+            if cell.key == key { cell.epoch = 0; }
+        }
+    }
+}
+fn remember_observation(o: Observations*, address: usize, size: usize, value: usize, producer: usize): void {
+    if size != 1 && (size != 8 || producer != 0 || (address & 7) != 0) { return; }
+    var key = address >> 3;
+    var cell = witness(o,key);
+    if size == 8 {
+        *cell = {key:key,word:convert(u64,value),lanes:255,epoch:o.epoch,..default};
+        return;
+    }
+    if cell.key != key || cell.epoch != o.epoch { *cell = {key:key,epoch:o.epoch,..default}; }
+    var lane = address & 7;
+    var shift = 8*lane;
+    cell.word = (cell.word & ~(convert(u64,255) << shift)) | (convert(u64,value) << shift);
+    cell.lanes |= convert(u8,1 << lane);
+    cell.producers[lane] = convert(u32,producer);
+}
+fn verify_field_observations(fixed: bool): void {
+    var o: Observations = default;
+    open_observations(&o);
+    defer close_observations(&o);
+    var addr: usize = 4088;
+    var data: usize = 120003;
+    var bit = convert(u8,1 << (data & 7));
+    var table = fixed ? &o.fixed_fields : &o.fields;
+    // Synthetic addresses are never valid guest pointers here.
+    retain_reachable(&o,table,addr);
+    retain_reachable(&o,table,maxof(usize)-7);
+    assert(*table == null);
+    remember_observation(&o,addr,8,data,0);
+    remember_observation(&o,addr+8,8,172,0);
+    remember_observation(&o,data,1,66,43);
+    retain_reachable(&o,table,addr);
+    var displaced = (addr+8) ^ (8*(WitnessBuckets+1));
+    remember_observation(&o,displaced,8,51,0);
+    o.direct_only = true;
+    assert(lookup_word(&o,(addr+8) >> 3,255).key != (addr+8) >> 3);
+    o.direct_only = false;
+    o.without_fixed = true;
+    assert((lookup_word(&o,(addr+8) >> 3,255).key == (addr+8) >> 3) == !fixed);
+    o.without_fixed = false;
+    var field = lookup_word(&o,(addr+8) >> 3,255);
+    assert(o.used_field && field.word == 172 && field.epoch == o.epoch);
+    forget_observations(&o,addr+16,65536);
+    assert(field.epoch == o.epoch);
+    var nested = lookup_word(&o,data >> 3,bit);
+    assert(nested.key == data >> 3 && nested.epoch == o.epoch && nested.producers[data & 7] == 43);
+    assert(lookup_word(&o,data >> 3,255) != nested);
+    forget_observations(&o,data+1,1);
+    assert(nested.epoch != o.epoch);
+    forget_observations(&o,addr+7,65536);
+    assert(field.epoch != o.epoch && field_slot(*table,o.epoch,addr >> 3).epoch != o.epoch);
+    remember_observation(&o,addr,8,39,0);
+    retain_reachable(&o,table,addr);
+    forget_observations(&o,maxof(usize)-1,8);
+    assert(field_slot(*table,o.epoch,addr >> 3).epoch != o.epoch);
+    o.epoch = maxof(u32);
+    remember_observation(&o,addr,8,37,0);
+    retain_reachable(&o,table,addr);
+    assert(field_slot(*table,o.epoch,addr >> 3).epoch == o.epoch);
+    forget_observations(&o,addr+8,65536);
+    assert(o.epoch == 1 && field_slot(*table,o.epoch,addr >> 3).epoch == 0);
+}
+fn verify_colliding_fields(fixed: bool): void {
+    var o: Observations = default;
+    open_observations(&o);
+    defer close_observations(&o);
+    var table = fixed ? &o.fixed_fields : &o.fields;
+    // The same low and high bits cancel in the set index. No address
+    // here refers to actual guest memory.
+    for (var i: usize = 1; i <= 8; i++) {
+        var key = i*4097;
+        remember_observation(&o,key << 3,8,100+i,0);
+        assert(retain_in(&o,table,key,true) != null);
+    }
+    // Drop the entire direct table. A one-byte write kills only its
+    // containing word, even if the other seven share the same set.
+    forget_observations(&o,1 << 20,65536);
+    forget_observations(&o,5*4097*8+7,1);
+    for (var i: usize = 1; i <= 8; i++) {
+        var key = i*4097;
+        var cell = lookup_word(&o,key,255);
+        if i == 5 { assert(cell.epoch != o.epoch || cell.key != key); }
+        else { assert(cell.key == key && cell.epoch == o.epoch && cell.word == convert(u64,100+i)); }
+    }
+}
+fn verify_observations(): void {
+    verify_colliding_fields(false);
+    verify_colliding_fields(true);
+    verify_field_observations(false);
+    verify_field_observations(true);
+    var o: Observations = default;
+    open_observations(&o);
+    defer close_observations(&o);
+    var addr: usize = 4088;
+    var a = witness(&o,addr >> 3);
+    var b = witness(&o,(addr+8) >> 3);
+    remember_observation(&o,addr,8,39,0);
+    remember_observation(&o,addr+8,8,172,0);
+    assert(a.lanes == 255 && a.word == 39 && b.word == 172);
+    forget_observations(&o,addr+7,2);
+    assert(a.epoch != o.epoch && b.epoch != o.epoch);
+    remember_observation(&o,addr+2,1,7,123);
+    assert(a.epoch == o.epoch && a.lanes == 4 && a.word == 7 << 16 && a.producers[2] == 123);
+    var other = addr ^ (8*(WitnessBuckets+1));
+    assert(witness(&o,other >> 3) == a);
+    assert(lookup_word(&o,addr >> 3,4) == a);
+    remember_observation(&o,other,8,23,0);
+    assert(a.key == other >> 3 && a.word == 23 && a.producers[2] == 0);
+    var saved = lookup_word(&o,addr >> 3,4);
+    assert(saved != a && saved.epoch == o.epoch && saved.key == addr >> 3 && saved.producers[2] == 123);
+    assert(lookup_word(&o,addr >> 3,255) != saved,"A witnessed byte cannot supply a whole word");
+    // A colliding observation at the old address can recover only the
+    // independently recorded lane. The two observations cannot be joined.
+    remember_observation(&o,addr+1,1,9,81);
+    assert(lookup_word(&o,addr >> 3,4) == saved && lookup_word(&o,addr >> 3,6) == a && a.lanes == 2);
+    forget_observations(&o,addr+7,2);
+    assert(a.epoch != o.epoch && saved.epoch != o.epoch);
+    remember_observation(&o,other,8,23,0);
+    assert(lookup_word(&o,other >> 3,255) == a);
+    forget_observations(&o,0,65536);
+    assert(a.epoch != o.epoch && proof_word(&o,other >> 3).epoch != o.epoch);
+    o.epoch = maxof(u32);
+    remember_observation(&o,addr,8,37,0);
+    assert(lookup_word(&o,addr >> 3,255) == a);
+    forget_observations(&o,0,65536);
+    assert(o.epoch == 1 && a.epoch == 0 && proof_word(&o,addr >> 3).epoch == 0);
+}

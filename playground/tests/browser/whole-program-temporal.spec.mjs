@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {expect, test} from './failure-diagnostics.mjs';
-import {downloadedProject} from './project-helpers.mjs';
+import {downloadedProject, openManualEditor} from './project-helpers.mjs';
 
 const rot13 = (await readFile(new URL('./whole-program-rot13.tower', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 const numeric = (await readFile(new URL('../../../scaffolding/tests/whole_program_numeric_fixture.tower', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
@@ -203,9 +203,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
   }
 
   try {
-    await page.goto('/playground/');
-    await expect(page.locator('#status')).toContainText('Complete');
-    await page.locator('#auto-execute').uncheck();
+    await openManualEditor(page);
     await project.selectOption('example:base64');
     await expect(toggle).toBeChecked();
     await page.locator('#build-targets summary').click();
@@ -318,9 +316,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
 });
 
 async function openTemporalProject(page, name, source) {
-  await page.goto('/playground/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
+  await openManualEditor(page);
   page.once('dialog',dialog => dialog.accept(name));
   await page.locator('#new-project').click();
   const editor = page.getByRole('textbox',{name:'Tower source'});

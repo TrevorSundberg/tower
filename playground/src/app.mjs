@@ -173,6 +173,8 @@ const diagnosticDelay = new DiagnosticDelay((channel, value) => {
 const reportProblem = (channel, value) => diagnosticDelay.update(channel, value, documentRevision);
 let foundation = '', bundledFoundation = '', editingModule = '', bedrock = '', bundledBedrock = '', bundledBuiltins = {};
 let documentLoadId = 0;
+const compilerProjectId = 'tower:compiler';
+let compilerOnDemand = false, compilerRequest;
 const replacedStdinExamples = new Set(['example:fare','example:byte_inspector']);
 let editorExtensions, projects = [], project, storage, activePath = '', saveSequence = 0;
 const exampleSources = new Map(), noRestoreSources = new Map();
@@ -187,6 +189,9 @@ const errorId = backend => backend === 'interpreter' ? 'execution-error' : backe
 function isExecuting() { return projectRunPending || Object.values(runners).some(runner => runner.worker); }
 function cancelState() { $('cancel-execution').disabled = !busy && !isExecuting(); }
 function warmSelectedTargets() {
+  // Rebuilding and activating the compiler uses its own worker and
+  // retires idle program runners when the compiler generation changes.
+  if (project?.compilerProject) return;
   for (const backend of ['llvm','native']) {
     if (!(backend === 'llvm' ? selectedTargets.wasm : selectedNativeKeys().length) || idleExecutionWorkers.has(backend) || runners[backend]?.worker) continue;
     const worker = createCompilerWorker(new URL(backend === 'llvm' ? './execution-worker.js' : './target-worker.js',import.meta.url),{type:'module'});
@@ -1116,6 +1121,7 @@ async function persist() {
   }
 }
 window.addEventListener('pagehide', () => {
+  cancelCompilerOpen();
   retainedCompilerObjects = undefined;
   cancelCompilerBuild();
   storage?.checkpoint();
@@ -1182,7 +1188,8 @@ $('script-path').onchange = () => submitScriptInput('load');
 function renderFiles() {
   const visible = projects.filter(p => !replacedStdinExamples.has(p.id) || p === project);
   $('project-kind').replaceChildren(...visible.map(p => new Option(p.name, p.id)));
-  $('project-kind').value = project.id;
+  if (compilerOnDemand) $('project-kind').add(new Option('Tower Compiler', compilerProjectId));
+  $('project-kind').value = compilerRequest ? compilerProjectId : project.id;
   const tree = $('file-tree');
   const opened = new Map([...tree.querySelectorAll('details')].map(el => [el.dataset.path, el.open]));
   tree.replaceChildren();
@@ -1251,7 +1258,41 @@ function showPosition(state) {
   const location=documentLocation(state.doc,state.selection.main.head,activePath);
   $('position').textContent=sourceLocation(location.file,location.line,location.column);
 }
+function cancelCompilerOpen() {
+  if (!compilerRequest) return;
+  compilerRequest.abort();
+  compilerRequest = undefined;
+  $('project-kind').value = project.id;
+  $('project-kind').removeAttribute('aria-busy');
+  $('compiler-open').hidden = true;
+}
+async function openBundledCompiler() {
+  // Keep the displayed document and its execution session until the complete
+  // project is available. A later picker change or ZIP Open owns the selection.
+  ++documentLoadId;
+  const request = compilerRequest = new AbortController();
+  $('project-kind').setAttribute('aria-busy','true');
+  const status = $('compiler-open');
+  status.textContent = 'Loading Tower Compiler…';
+  status.hidden = false;
+  try {
+    const recipe = await loadCompilerRecipe(request.signal);
+    if (request.signal.aborted) return;
+    if (!Array.isArray(recipe?.files) || !recipe.files.length) throw new Error('Compiler project unavailable');
+    installBundledCompiler(recipe);
+  } catch (error) {
+    if (request.signal.aborted) return;
+    cancelCompilerOpen();
+    status.textContent = 'Could not open Tower Compiler. ' + error.message;
+    status.hidden = false;
+    return;
+  }
+  selectProject(compilerProjectId);
+}
 function selectProject(id) {
+  cancelCompilerOpen();
+  $('compiler-open').hidden = true;
+  if (id === compilerProjectId && compilerOnDemand) return openBundledCompiler();
   const next = projects.find(p => p.id === id); if (!next || next === project) return;
   if (project) persist();
   ++documentLoadId; ++generation;
@@ -1494,6 +1535,7 @@ $('restore').onclick = () => replaceSource(editingModule ? bundledBuiltins[editi
 $('open').onclick = () => $('file').click();
 $('file').onchange = async () => {
   const file = $('file').files[0]; if (!file) return;
+  cancelCompilerOpen();
   const ticket = ++documentLoadId;
   try {
     const next = await importProject(file);
@@ -1582,6 +1624,26 @@ async function loadCompilerRecipe(signal) {
   const response = await fetch('./compiler/project.json', {signal});
   if (response.ok) return response.json();
 }
+function installBundledCompiler(recipe) {
+  const next = newProject('Tower Compiler', bundledBuiltins, recipe.files);
+  for (const file of recipe.files) compilerSources.set(file.path,file.text);
+  Object.assign(next,{id:compilerProjectId,compilerProject:true,library:'.'});
+  next.sourceBaseline = Object.fromEntries(compilerSources);
+  compilerBuildSnapshot = JSON.stringify(next.files);
+  projects.push(next);
+  compilerOnDemand = false;
+}
+
+async function compilerCatalog(signal) {
+  // A new workspace needs only a picker entry. Saved workspaces also need
+  // the source baseline during startup to merge local edits after upgrades.
+  let selected;
+  try { selected = localStorage.getItem('tower-project-selected-v1'); } catch {}
+  if (selected === compilerProjectId) return loadCompilerRecipe(signal);
+  const response = await fetch('./compiler/project.json',{method:'HEAD',signal});
+  if (response.status === 405 || response.status === 501) return loadCompilerRecipe(signal);
+  compilerOnDemand = response.ok;
+}
 
 async function start() {
   const detection = await browserTarget;
@@ -1596,28 +1658,23 @@ async function start() {
   const recipeRequest = new AbortController();
   const [examples, compiler] = await Promise.allSettled([
     loadExampleProjects().catch(error => { recipeRequest.abort(); throw error; }),
-    loadCompilerRecipe(recipeRequest.signal),
+    compilerCatalog(recipeRequest.signal),
   ]);
   if (examples.status === 'rejected') throw examples.reason;
   if (compiler.status === 'rejected') throw compiler.reason;
-  const builtins = examples.value, recipe = compiler.value;
-  if (recipe !== undefined) {
-    for (const file of recipe.files) compilerSources.set(file.path,file.text);
-    let compilerProject = projects.find(p => p.id === 'tower:compiler');
-    if (!compilerProject) {
-      // The bundled project is reproducible. Opening it persists the first
-      // editable snapshot through selectFile, just like other projects.
-      compilerProject = newProject('Tower Compiler', builtins, recipe.files);
-      Object.assign(compilerProject,{id:'tower:compiler',compilerProject:true,library:'.'});
-      compilerProject.sourceBaseline = Object.fromEntries(compilerSources);
-      projects.push(compilerProject);
-    } else {
+  const builtins = examples.value;
+  const compilerProject = projects.find(p => p.id === compilerProjectId);
+  if (compilerProject) {
+    const recipe = compilerOnDemand ? await loadCompilerRecipe(recipeRequest.signal) : compiler.value;
+    compilerOnDemand = false;
+    if (recipe) {
+      for (const file of recipe.files) compilerSources.set(file.path,file.text);
       refreshCompilerSources(compilerProject, recipe);
       if (storage) try { await storage.save(compilerProject); }
       catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
+      compilerBuildSnapshot = JSON.stringify(compilerProject.files);
     }
-    compilerBuildSnapshot = JSON.stringify(compilerProject.files);
-  }
+  } else if (compiler.value) installBundledCompiler(compiler.value);
   // One-time migration leaves localStorage documents intact as backup.
   try {
     if (!localStorage.getItem('tower-project-migrated-v1')) {

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {expect, test} from './failure-diagnostics.mjs';
-import {downloadedProject, expectGraphWork, expectBackendReceipts} from './project-helpers.mjs';
+import {downloadedProject, expectGraphWork, expectBackendReceipts, openManualEditor} from './project-helpers.mjs';
 
 test.describe.configure({mode:'parallel'});
 
@@ -63,8 +63,7 @@ async function blank(page, text) {
 
 async function openCheckedEditor(page) {
   await page.addInitScript(observe);
-  await page.goto('/playground/');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await openManualEditor(page);
 }
 
 async function newCheckedProject(page,text,name = 'Checked stdin') {

@@ -13,11 +13,15 @@ async function serve(request, response) {
     const file = path.resolve(root, '.' + pathname, pathname.endsWith('/') ? 'index.html' : '');
     if (file !== root && !file.startsWith(root + path.sep)) { response.writeHead(403).end(); return; }
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return; }
-    if (!(await stat(file)).isFile()) { response.writeHead(404).end(); return; }
-    const bytes = await readFile(file);
+    const entry = await stat(file);
+    if (!entry.isFile()) { response.writeHead(404).end(); return; }
+    // The project picker checks availability before opening the compiler.
+    // A HEAD request needs only the file metadata, even for large projects.
+    const bytes = request.method === 'HEAD' ? undefined : await readFile(file);
     response.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream',
+      'Content-Length': bytes?.length ?? entry.size,
       'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
-    response.end(request.method === 'HEAD' ? undefined : bytes);
+    response.end(bytes);
   } catch { response.writeHead(404).end('Not found'); }
 }
 

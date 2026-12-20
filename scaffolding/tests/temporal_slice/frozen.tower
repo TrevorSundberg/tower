@@ -1,0 +1,870 @@
+import tower;
+import indexed;
+import ..library.work_vector;
+import ..library.testing;
+import ..library.vector;
+import ..compiler.temporal_opcode_types;
+import ..compiler.temporal_opcode_repair;
+import ..compiler.temporal_opcodes;
+extern fn getenv(name: u8*): u8*;
+
+// A serial trace with a fixed topology needs no backward unlink pointer,
+// allocation descriptors, argument stack, order map or spare capacity.
+// The module outlives these borrowed function names and switch tables.
+struct FrozenRow {
+    value: u64;
+    first: u32;
+    users: u32;
+    meta: u32;
+    helper: u16;
+    flags: u8;
+    kind: TemporalOpcode;
+}
+// The next row starts immediately after a wide operand slice. Keep the
+// common arities inline and share one end marker across the whole trace.
+var FrozenChain: u8 = 64;
+var FrozenGroup: u8 = 128;
+fn arity(row: FrozenRow*): usize {
+    var n = row.flags & 63;
+    return n == 63 ? convert(usize,row[1].first-row.first) : convert(usize,n);
+}
+struct FrozenUse {
+    operand: u32;
+    consumer: u32;
+    next: u32;
+}
+struct FrozenSite { name: void*; table: usize; site: u32; detail: u32; }
+// The link is one-based. Reserve zero for the end of a list even
+// after fanout reversal. The seven-byte layouts use 20/16/20 bits
+// or 21/17/18 bits for the packed operand, consumer and next link.
+// Above 17 row bits, the 9 legal projections and both endpoints fit
+// in 38 bits at a stride of 174762 (floor(sqrt(2^38 / 9))).
+fn endpoint_stride(): u64 { return 174762; }
+fn compact_width(rows: usize, uses: usize): u8 {
+    if OpcodeLaneBits != 4 { return 0; }
+    if rows < 512 && uses < 1024 { return 4; }
+    if rows < 65536 && uses < (1 << 20) { return 7; }
+    // Two more row bits (one per endpoint) fit when the link needs
+    // only 18 bits. Preserve the 20-bit link for narrower recordings.
+    if rows < (1 << 17) && uses < (1 << 18) { return 7; }
+    if convert(u64,rows) < endpoint_stride() && uses < (1 << 18) && TemporalWholeWord == 8 { return 7; }
+    if convert(u64,rows) <= endpoint_stride() && uses < (1 << 19) && TemporalWholeWord == 8 { return 7; }
+    return 0;
+}
+// Producers precede consumers in this trace. For denser histories use
+// the empty lower triangle as well. Reflect both one-based row numbers
+// when the producer is in the second half. The producer now fits in
+// half the stride and its order relative to the consumer tells us
+// whether to reflect back. 9 * (174762/2) * 174762 fits in 37 bits,
+// leaving a 19-bit next link, even when a fanout list is reversed.
+fn ordered_uses(f: Frozen*): bool {
+    return f.compact == 7 && f.length >= 65536 && (f.uses >= (1 << 18) || f.length == endpoint_stride());
+}
+// Four lane bits and three 20-bit indices fit in one native word.
+// Decide once per trace before allocating. The next link stays writable
+// while generated fanout groups reverse their use lists.
+fn fits_short_uses(rows: usize, uses: usize): bool {
+    return OpcodeLaneBits == 4 && rows < (1 << 20) && uses < (1 << 20);
+}
+// Larger traces keep the operand (26 bits), consumer (22 bits) and
+// low 16 link bits in one aligned word. Only link traversal needs the
+// high byte. The byte array follows the words in the same allocation.
+fn fits_medium_uses(rows: usize, uses: usize): bool {
+    return OpcodeLaneBits == 4 && rows < (1 << 22) && uses < (1 << 24);
+}
+fn high_links(f: Frozen*): u8* { return bits(u8*,f.short_uses+f.uses+1); }
+fn use_size(f: Frozen*): usize {
+    if f.compact != 0 { return f.compact; }
+    return f.short_uses == null ? sizeof(FrozenUse) : (f.medium ? 9 : 8);
+}
+fn put_use(f: Frozen*, at: usize, edge: FrozenUse): void {
+    if f.compact == 4 {
+        assert(edge.operand < 8192 && edge.consumer < 512 && edge.next < 1024);
+        bits(u32*,f.short_uses)[at] = edge.operand | (edge.consumer << 13) | (edge.next << 22);
+        return;
+    }
+    if f.compact == 7 {
+        var word = convert(u64,edge.operand);
+        if f.length < 65536 {
+            assert(edge.operand < (1 << 20) && edge.consumer < 65536 && edge.next < (1 << 20));
+            word |= (convert(u64,edge.consumer) << 20) | (convert(u64,edge.next) << 36);
+        } else if ordered_uses(f) {
+            var lane = word & 15;
+            var p = word >> 4;
+            var c = convert(u64,edge.consumer);
+            assert(p != 0 && p < c && c <= endpoint_stride() && lane < 9 && edge.next < (1 << 19));
+            if p > endpoint_stride()/2 {
+                p = endpoint_stride()+1-p;
+                c = endpoint_stride()+1-c;
+            }
+            word = ((p-1)*endpoint_stride()+c-1)*9+lane;
+            word |= convert(u64,edge.next) << 37;
+        } else if f.length < (1 << 17) {
+            assert(edge.operand < (1 << 21) && edge.consumer < (1 << 17) && edge.next < (1 << 18));
+            word |= (convert(u64,edge.consumer) << 21) | (convert(u64,edge.next) << 38);
+        } else {
+            var lane = word & 15;
+            var producer = word >> 4;
+            assert(producer < endpoint_stride() && convert(u64,edge.consumer) < endpoint_stride() &&
+                lane < 9 && edge.next < (1 << 18));
+            word = (convert(u64,edge.consumer)*endpoint_stride()+producer)*9+lane;
+            word |= convert(u64,edge.next) << 38;
+        }
+        // The private Linux x64 recorder is little-endian. Leave the
+        // neighboring edge intact when the planner rewrites a link.
+        copy(bits(u8*,f.short_uses)+7*at,&word,7);
+        return;
+    }
+    if f.short_uses == null { f.edges[at] = edge; return; }
+    if f.medium {
+        assert(edge.operand < (1 << 26) && edge.consumer < (1 << 22) && edge.next < (1 << 24));
+        f.short_uses[at] = convert(u64,edge.operand) | (convert(u64,edge.consumer) << 26) | (convert(u64,edge.next & 65535) << 48);
+        high_links(f)[at] = convert(u8,edge.next >> 16);
+        return;
+    }
+    assert(edge.operand < (1 << 24) && edge.consumer < (1 << 20) && edge.next < (1 << 20));
+    f.short_uses[at] = convert(u64,edge.operand) | (convert(u64,edge.consumer) << 24) | (convert(u64,edge.next) << 44);
+}
+fn frozen_use(f: Frozen*, at: usize): FrozenUse {
+    if f.compact == 4 {
+        var packed = bits(u32*,f.short_uses)[at];
+        return {operand:packed & 8191,consumer:(packed >> 13) & 511,next:packed >> 22};
+    }
+    if f.compact == 7 {
+        // Every array has one spare record. The unaligned read includes
+        // a byte of its successor which is always masked out.
+        var packed: u64 = 0;
+        copy(&packed,bits(u8*,f.short_uses)+7*at,8);
+        packed &= (convert(u64,1) << 56)-1;
+        if ordered_uses(f) {
+            var encoded = packed & ((convert(u64,1) << 37)-1);
+            var pair = encoded/9;
+            var p = pair/endpoint_stride()+1;
+            var c = pair%endpoint_stride()+1;
+            if p > c {
+                p = endpoint_stride()+1-p;
+                c = endpoint_stride()+1-c;
+            }
+            return {operand:convert(u32,(p << 4) | (encoded%9)),consumer:convert(u32,c),
+                next:convert(u32,packed >> 37)};
+        }
+        if f.length >= (1 << 17) {
+            var encoded = packed & ((convert(u64,1) << 38)-1);
+            var pair = encoded/9;
+            return {operand:convert(u32,((pair%endpoint_stride()) << 4) | (encoded%9)),
+                consumer:convert(u32,pair/endpoint_stride()),next:convert(u32,packed >> 38)};
+        }
+        if f.length >= 65536 {
+            return {operand:convert(u32,packed & 2097151),consumer:convert(u32,(packed >> 21) & 131071),
+                next:convert(u32,packed >> 38)};
+        }
+        return {operand:convert(u32,packed & 1048575),consumer:convert(u32,(packed >> 20) & 65535),
+            next:convert(u32,packed >> 36)};
+    }
+    if f.short_uses == null { return f.edges[at]; }
+    var word = f.short_uses[at];
+    if f.medium {
+        return {operand:convert(u32,word & 67108863),consumer:convert(u32,(word >> 26) & 4194303),
+            next:convert(u32,word >> 48) | (convert(u32,high_links(f)[at]) << 16)};
+    }
+    return {operand:convert(u32,word & 16777215),consumer:convert(u32,(word >> 24) & 1048575),next:convert(u32,word >> 44)};
+}
+fn verify_short_uses(): void {
+    assert(compact_width(511,1023) == 4 && compact_width(512,0) == 7 && compact_width(1,1024) == 7);
+    assert(compact_width(65535,1048575) == 7 && compact_width(65536,1) == 7 && compact_width(1,1048576) == 0);
+    assert(compact_width(131071,262143) == 7 && compact_width(131072,1) == 7 && compact_width(65536,262144) == 7);
+    assert(compact_width(174761,262143) == 7 && compact_width(174762,1) == 7 && compact_width(131072,262144) == 7);
+    assert(compact_width(174762,524287) == 7 && compact_width(174763,1) == 0 && compact_width(65536,524288) == 0);
+    var dense_storage: u64[4] = default;
+    var dense: Frozen = {short_uses:&dense_storage[0],length:174762,uses:524287,compact:7,..default};
+    var boundary: FrozenUse = {operand:(87381 << 4) | 8,consumer:174762,next:524287};
+    for (var at: usize = 0; at <= 2; at += 2) { put_use(&dense,at,boundary); }
+    bits(u8*,dense.short_uses)[21] = 239;
+    for (var lane: u32 = 0; lane <= 8; lane++) {
+        for (var k: u32 = 1; k < 174762; k++) {
+            var op = (k << 4) | lane;
+            var target = k%2 == 0 ? k+1 : 174762;
+            var next = 524287-k;
+            put_use(&dense,1,init(FrozenUse){operand:op,consumer:target,next:next});
+            var got = frozen_use(&dense,1);
+            assert(got.operand == op && got.consumer == target && got.next == next);
+            got.next = 0;
+            put_use(&dense,1,got);
+            assert(frozen_use(&dense,1).next == 0);
+        }
+    }
+    for (var at: usize = 0; at <= 2; at += 2) {
+        var edge = frozen_use(&dense,at);
+        assert(edge.operand == boundary.operand && edge.consumer == boundary.consumer && edge.next == boundary.next);
+    }
+    assert(bits(u8*,dense.short_uses)[21] == 239);
+    var tall_storage: u64[4] = default;
+    var tall: Frozen = {short_uses:&tall_storage[0],length:174761,uses:3,compact:7,..default};
+    bits(u8*,tall.short_uses)[21] = 255;
+    var sentinel: FrozenUse = {operand:(174761 << 4) | 8,consumer:174761,next:262143};
+    put_use(&tall,0,sentinel);
+    put_use(&tall,2,sentinel);
+    for (var lane: u32 = 0; lane <= 8; lane++) {
+        for (var k: u32 = 0; k <= 174761; k += 1) {
+            var op = (k << 4) | lane;
+            var target = 174761-k;
+            put_use(&tall,1,init(FrozenUse){operand:op,consumer:target,next:262143-k});
+            var got = frozen_use(&tall,1);
+            assert(got.operand == op && got.consumer == target && got.next == 262143-k);
+        }
+    }
+    for (var at: usize = 0; at <= 2; at += 2) {
+        var neighbor = frozen_use(&tall,at);
+        assert(neighbor.operand == sentinel.operand && neighbor.consumer == sentinel.consumer && neighbor.next == sentinel.next);
+    }
+    assert(bits(u8*,tall.short_uses)[21] == 255);
+    // Exercise the extra bits above 16 in all three fields. Reverse a
+    // link and check both adjacent edges and the unused trailing byte.
+    var pairs: u64[4] = default;
+    var mid: Frozen = {short_uses:&pairs[0],length:131071,uses:3,compact:7,..default};
+    bits(u8*,mid.short_uses)[21] = 255;
+    put_use(&mid,0,init(FrozenUse){operand:2097151,consumer:131071,next:262143});
+    put_use(&mid,2,init(FrozenUse){operand:0,consumer:0,next:0});
+    for (var high: u32 = 0; high < 256; high++) {
+        var source = ((high & 31) << 16) | 17185;
+        var target = (((high >> 5) & 1) << 16) | 4660;
+        var next = ((high >> 6) << 16) | 43981;
+        put_use(&mid,1,init(FrozenUse){operand:source,consumer:target,next:next});
+        var saved = frozen_use(&mid,1);
+        assert(saved.operand == source && saved.consumer == target && saved.next == next);
+        saved.next = 0;
+        put_use(&mid,1,saved);
+        saved = frozen_use(&mid,1);
+        assert(saved.operand == source && saved.consumer == target && saved.next == 0);
+        saved = frozen_use(&mid,0);
+        assert(saved.operand == 2097151 && saved.consumer == 131071 && saved.next == 262143);
+        saved = frozen_use(&mid,2);
+        assert(saved.operand == 0 && saved.consumer == 0 && saved.next == 0);
+        assert(bits(u8*,mid.short_uses)[21] == 255);
+    }
+    var storage: u64[3] = default;
+    for (var width: u8 = 4; width <= 7; width += 3) {
+        var small: Frozen = {short_uses:&storage[0],uses:2,compact:width,..default};
+        var op: u32 = width == 4 ? 8191 : 1048575;
+        var consumer: u32 = width == 4 ? 511 : 65535;
+        var link: u32 = width == 4 ? 1023 : 1048575;
+        put_use(&small,0,init(FrozenUse){operand:op,consumer:consumer,next:link});
+        put_use(&small,1,init(FrozenUse){operand:1,consumer:2,next:link});
+        var saved = frozen_use(&small,0);
+        assert(saved.operand == op && saved.consumer == consumer && saved.next == link);
+        saved.next = 0;
+        put_use(&small,0,saved);
+        assert(frozen_use(&small,0).next == 0 && frozen_use(&small,0).operand == op);
+        saved = frozen_use(&small,1);
+        assert(saved.operand == 1 && saved.consumer == 2 && saved.next == link);
+    }
+    var last: usize = (1 << 20)-1;
+    assert(fits_short_uses(last,last));
+    assert(!fits_short_uses(last+1,0) && !fits_short_uses(1,last+1));
+    var word: u64 = 0;
+    var full: FrozenUse = default;
+    var f: Frozen = {short_uses:&word,..default};
+    put_use(&f,0,init(FrozenUse){operand:16777215,consumer:1048575,next:1048575});
+    assert(word == maxof(u64));
+    var edge = frozen_use(&f,0);
+    assert(edge.operand == 16777215 && edge.consumer == 1048575 && edge.next == 1048575);
+    edge.next = 0;
+    put_use(&f,0,edge);
+    assert(word == (convert(u64,1) << 44)-1);
+    assert(fits_medium_uses(4194303,16777215));
+    assert(!fits_medium_uses(4194304,1) && !fits_medium_uses(1,16777216));
+    var words: u64[3] = default;
+    f.short_uses = &words[0];
+    f.uses = 1;
+    f.medium = true;
+    assert(use_size(&f) == 9);
+    put_use(&f,0,init(FrozenUse){operand:67108863,consumer:4194303,next:16777215});
+    put_use(&f,1,init(FrozenUse){operand:16777216,consumer:1048576,next:65536});
+    assert(words[0] == maxof(u64) && high_links(&f)[0] == 255 && high_links(&f)[1] == 1);
+    edge = frozen_use(&f,0);
+    assert(edge.operand == 67108863 && edge.consumer == 4194303 && edge.next == 16777215);
+    edge.next = 0;
+    put_use(&f,0,edge);
+    assert(frozen_use(&f,0).next == 0);
+    edge = frozen_use(&f,1);
+    assert(edge.operand == 16777216 && edge.consumer == 1048576 && edge.next == 65536);
+    f.medium = false;
+    f.short_uses = null;
+    f.edges = &full;
+    put_use(&f,0,init(FrozenUse){operand:maxof(u32),consumer:1048576,next:1048577});
+    edge = frozen_use(&f,0);
+    assert(edge.operand == maxof(u32) && edge.consumer == 1048576 && edge.next == 1048577);
+}
+struct Frozen {
+    sites: vector(FrozenSite);
+    rows: FrozenRow*;
+    edges: FrozenUse*;
+    short_uses: u64*;
+    medium: bool;
+    eager_positions: bool;
+    compact: u8;
+    length: usize;
+    uses: usize;
+    chains: usize;
+}
+// Byte ports have no instruction location. Keep their unique offset in
+// meta instead of allocating one site per input and output byte.
+fn frozen_site(f: Frozen*, row: FrozenRow*): FrozenSite {
+    if row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.Write {
+        return {detail:row.meta,..default};
+    }
+    return f.sites.data[row.meta];
+}
+fn release_frozen(f: Frozen*): void {
+    vector_dispose(&f.sites);
+    if f.rows != null { free(f.rows); }
+    if f.edges != null { free(f.edges); }
+    if f.short_uses != null { free(f.short_uses); }
+    *f = default;
+}
+// A reader later in the trace can permanently pin the writer or a
+// destination. Check the sealed mask, including the original position
+// which is always allowed even when the movable mask is empty.
+fn sealed_position(h: TemporalOpcodeHistory*, edge: usize, target: usize): bool {
+    var op = opcode_edge_operand(h,edge);
+    var source = &h.rows.data[op.producer-1];
+    if op.lane != TemporalWholeWord || source.kind != TemporalOpcode.Guard ||
+        source.detail != 130 || source.extent == 0 { return true; }
+    var p = bits(Proof*,source.extent);
+    return p.recorded == target || proves_zero(p,convert(u64,target));
+}
+
+// A hit may represent several possible replacement writers. Its tail
+// (the displaced item, comparison inputs and other reads) is shared.
+// Keep that tail as long as even one writer can reach the tested word.
+fn live_hit(h: TemporalOpcodeHistory*, edge: usize): bool {
+    var op = opcode_edge_operand(h,edge);
+    var row = &h.rows.data[op.producer-1];
+    if row.kind != TemporalOpcode.Guard || row.detail != BranchHit { return true; }
+    var n = hit_alternatives(row.extent);
+    assert(n < row.count || hit_continues(row.extent) && n == row.count);
+    for (var j: usize = 0; j < n; j++) {
+        if sealed_position(h,convert(usize,row.first)+j,branch_offset(row.extent)) { return true; }
+    }
+    return false;
+}
+
+// Keep occurrence IDs, source locations, observation masks and every
+// live input unchanged. Visit consumers before their producers so that
+// alternate paths that share an occupancy test keep it until the last
+// user disappears. An empty guard has value zero and cannot be woken.
+fn seal_branch_edges(h: TemporalOpcodeHistory*): usize {
+    var before = h.edges.length;
+    var removed: usize = 0;
+    for (var i = h.rows.length; i != 0; i--) {
+        var row = &h.rows.data[i-1];
+        if row.kind != TemporalOpcode.Guard || row.count == 0 { continue; }
+        var first = convert(usize,row.first);
+        var count = convert(usize,row.count);
+        var keep: usize = 0;
+        var width: usize = 0;
+        if row.detail == BranchRejoin {
+            if sealed_position(h,first,branch_offset(row.extent)) { continue; }
+            assert(row.users == 0 && row.value == 0);
+        } else if row.detail == BranchLanding {
+            if row.users != 0 { continue; }
+        } else if row.detail == BranchOccupied {
+            if row.users != 0 { keep = row.extent & 1; }
+        } else if row.detail == BranchFound {
+            // The recorded writer is always needed, including when no
+            // replacement can reach it. A move then refuses reuse.
+            keep = 1;
+        } else if row.detail == BranchHit {
+            width = hit_alternatives(row.extent);
+            assert(width != 0 && (width < count || hit_continues(row.extent) && width == count) && row.value == 0);
+        } else { continue; }
+        var start = keep;
+        for (var j = start; j < count; j++) {
+            var k = first+j;
+            var retain = false;
+            if row.detail == BranchOccupied && row.users != 0 {
+                retain = sealed_position(h,k,row.extent & ~convert(usize,1));
+            } else if row.detail == BranchFound {
+                retain = live_hit(h,k);
+            } else if row.detail == BranchHit {
+                if j < width { retain = sealed_position(h,k,branch_offset(row.extent)); }
+                else { retain = keep != 0; }
+            }
+            if retain {
+                if keep != j { h.edges.data[first+keep].packed_operand = h.edges.data[k].packed_operand; }
+                keep++;
+            } else {
+                opcode_unlink_use(h,k+1);
+                removed++;
+            }
+            if width != 0 && j+1 == width {
+                // Rejoined visits may have no tail after the position operands.
+                assert(keep != 0 || row.users == 0);
+                row.extent = (row.extent & ~(convert(usize,63) << 21)) | (keep << 21);
+            }
+        }
+        row.count = convert(u32,keep);
+    }
+    if removed == 0 { return 0; }
+    // This history contains only byte inputs and whole-word results.
+    // Rebuild both directions after moving operand slices.
+    h.edges.length = 0;
+    for (var i: usize = 0; i < h.rows.length; i++) {
+        var row = &h.rows.data[i];
+        assert(row.kind != TemporalOpcode.InputWord && row.kind != TemporalOpcode.TransferWord);
+        row.users = 0;
+        var start = convert(usize,row.first);
+        assert(h.edges.length <= start);
+        row.first = convert(u32,h.edges.length);
+        var count = row.count;
+        row.count = 0;
+        for (var j: usize = 0; j < count; j++) {
+            assert(h.edges.data[start+j].consumer == i+1);
+            opcode_append_reserved_edge(h,i+1,h.edges.data[start+j].packed_operand);
+        }
+    }
+    assert(!h.failed && h.edges.length+removed == before);
+    return removed;
+}
+fn freeze_trace(f: Frozen*, h: TemporalOpcodeHistory*): void {
+    freeze_uses(f,h,true);
+}
+fn freeze_uses(f: Frozen*, h: TemporalOpcodeHistory*, pack_tall: bool): void {
+    var locations: TemporalEditRows = default;
+    defer locations.entries.dispose();
+    defer locations.buckets.dispose();
+    assert(!h.failed && h.rows.length <= (maxof(u32) >> 4) && h.edges.length <= maxof(u32));
+    f.length = h.rows.length;
+    f.uses = h.edges.length;
+    f.rows = alloc(FrozenRow,f.length+1);
+    f.compact = compact_width(f.length,f.uses);
+    if !pack_tall && (f.length >= (1 << 17) || ordered_uses(f)) { f.compact = 0; }
+    if f.compact != 0 { f.short_uses = bits(u64*,alloc(u8,use_size(f)*(f.uses+1))); }
+    else if fits_short_uses(f.length,f.uses) { f.short_uses = alloc(u64,f.uses+1); }
+    else if fits_medium_uses(f.length,f.uses) {
+        f.medium = true;
+        f.short_uses = bits(u64*,alloc(u8,9*(f.uses+1)));
+    }
+    else { f.edges = alloc(FrozenUse,f.uses+1); }
+    assert(f.rows != null && (f.edges != null || f.short_uses != null));
+    f.rows[f.length] = {first:convert(u32,f.uses),..default};
+    if f.compact == 7 { bits(u8*,f.short_uses)[7*f.uses] = 0; }
+    var audit = getenv("SLICE_AUDIT") != null;
+    for (var j: usize = 0; j < f.uses; j++) {
+        var e = &h.edges.data[j];
+        var op = opcode_unpack_operand(e.packed_operand);
+        assert(op.producer != 0 && op.producer < e.consumer && e.consumer <= f.length);
+        put_use(f,j,init(FrozenUse){operand:convert(u32,e.packed_operand),consumer:convert(u32,e.consumer),next:e.next});
+    }
+    // Decode only after all writes so overlap with a later field cannot
+    // escape verification. Compare before the planner reorders links.
+    if audit {
+        for (var j: usize = 0; j < f.uses; j++) {
+            var e = &h.edges.data[j];
+            var saved = frozen_use(f,j);
+            assert(saved.operand == e.packed_operand && saved.consumer == e.consumer && saved.next == e.next);
+        }
+    }
+    for (var j: usize = 0; j < f.length; j++) {
+        var row = &h.rows.data[j];
+        assert(row.detail <= maxof(u32) && row.operation <= maxof(u32) && row.value_length == 0);
+        if row.count >= 63 {
+            var end = j+1 == f.length ? f.uses : convert(usize,h.rows.data[j+1].first);
+            assert(convert(usize,row.first)+row.count == end);
+        }
+        var port = row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.Write;
+        var meta = port ? convert(u32,row.detail) : retain_site(f,&locations,row);
+        f.rows[j] = {value:row.value,meta:meta,first:row.first,users:row.users,
+            flags:convert(u8,row.count < 63 ? row.count : 63),kind:row.kind,..default};
+        // Given one use and only constant siblings, the consumer is ready
+        // immediately. A second live operand must still go through the heap.
+        if row.users == 0 { continue; }
+        var edge = &h.edges.data[row.users-1];
+        if edge.next != 0 { continue; }
+        var consumer = &h.rows.data[edge.consumer-1];
+        var ready = true;
+        for (var k: usize = 0; k < consumer.count; k++) {
+            var p = opcode_edge_operand(h,convert(usize,consumer.first)+k).producer;
+            if p != j+1 && h.rows.data[p-1].kind != TemporalOpcode.Constant { ready = false; break; }
+        }
+        if ready { f.rows[j].flags |= FrozenChain; f.chains++; }
+    }
+}
+fn frozen_bytes(f: Frozen*): usize {
+    return f.sites.capacity*sizeof(FrozenSite)+(f.length+1)*sizeof(FrozenRow)+(f.uses+1)*use_size(f);
+}
+fn frozen_operand(f: Frozen*, r: TemporalOpcodeRepair*, at: usize): u64 {
+    var op = opcode_unpack_operand(convert(usize,frozen_use(f,at).operand));
+    var edit = opcode_edit_find(&r.edits,op.producer);
+    var value = edit != null && edit.changed ? edit.value : f.rows[op.producer-1].value;
+    return opcode_projection(value,op.lane);
+}
+// Report the exact stopping condition using the same operands as repair.
+// A slot where the proof stopped is not evidence of a vacancy.
+enum RouteStop: u8 { None, Bounds, Unknown, Fixed, Order, Collision, Value, Full }
+fn check_route(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, start: u64, value: u64*, contact: usize*): RouteStop {
+    var route = bits(ProbeRoute*,f.sites.data[row.meta].table);
+    var first = convert(usize,row.first);
+    if route.terminal != 0 {
+        if start != 0 { *value = start-1; return RouteStop.None; }
+        start = convert(u64,route.terminal-1);
+    }
+    if (start & 7) != 0 || start >= route.capacity*8 { return RouteStop.Bounds; }
+    var slot = convert(usize,start >> 3);
+    var stride = route_stride(route);
+    for (var j: usize = 0; j < route.capacity; j++) {
+        *value = convert(u64,8*slot);
+        var state = route_state(route,slot);
+        if state == 0 { return RouteStop.Unknown; }
+        var occupied = state == RouteSolid;
+        if route.scan && occupied { return RouteStop.Fixed; }
+        for (var k = stride; k < arity(row); k += stride) {
+            if frozen_operand(f,r,first+k) != *value { continue; }
+            if route.scan && frozen_operand(f,r,first+k+1) >= frozen_operand(f,r,first+1) {
+                if contact != null { *contact = first+k; }
+                return RouteStop.Order;
+            }
+            var writer = opcode_unpack_operand(convert(usize,frozen_use(f,first+k).operand)).producer;
+            if occupied { return RouteStop.Collision; }
+            if f.rows[writer-1].kind == TemporalOpcode.Constant {
+                if !route.scan || state != RouteOrdered { return RouteStop.Fixed; }
+            } else {
+                if state == RouteOrdered { return RouteStop.Collision; }
+                var proof = &f.sites.data[f.rows[writer-1].meta];
+                assert(proof.detail == 130);
+                if !bits(Proof*,proof.table).constant_nonzero { return RouteStop.Value; }
+            }
+            occupied = true;
+        }
+        if state == RouteOrdered && !occupied { return RouteStop.Fixed; }
+        if !occupied { return RouteStop.None; }
+        slot = (slot+1)%route.capacity;
+    }
+    return RouteStop.Full;
+}
+// Only count dependencies of a proven comparison. A changing element
+// index can itself be a load, so skip all of the position operands.
+fn branch_read_count(f: Frozen*, row: FrozenRow*): usize {
+    var site = &f.sites.data[row.meta];
+    var first = convert(usize,row.first);
+    var start = first+1+((site.table >> 31) & 1)+((site.table >> 30) & 1);
+    if site.detail == BranchContact || site.detail == BranchLanding { start++; }
+    if site.detail == BranchHit {
+        start = first+hit_alternatives(site.table)+(hit_continues(site.table) ? 0 : 1);
+    }
+    var reads: usize = 0;
+    for (var j = start; j < first+arity(row); j++) {
+        var op = opcode_unpack_operand(convert(usize,frozen_use(f,j).operand));
+        if f.rows[op.producer-1].kind == TemporalOpcode.Load { reads++; }
+    }
+    return reads;
+}
+// Use the very same operand checks for replay and for the inspector.
+// Failure details are reconstructed from the proposal before rollback.
+enum BranchNeed: u8 { Index, Vacancy, Writer, Byte }
+struct BranchFailure { need: BranchNeed; producer: usize; required: u64; actual: u64; }
+fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u64,
+    value: u64*, failure: BranchFailure*): bool {
+    var site = &f.sites.data[row.meta];
+    *value = 0;
+    if site.detail != BranchHit && offset != branch_offset(site.table) { return true; }
+    var first = convert(usize,row.first);
+    var next = first+1;
+    var element = ((site.table >> 31) & 1) != 0;
+    var occupied = ((site.table >> 30) & 1) != 0;
+    if site.detail == BranchContact && frozen_operand(f,r,next++) != offset { return true; }
+    if site.detail == BranchLanding { next++; }
+    if site.detail == BranchHit {
+        next = first+hit_alternatives(site.table);
+        // Return the selected occurrence, not a boolean. The final
+        // exclusion pass also rejects two writers at the same address.
+        var selected = first;
+        while selected < next && frozen_operand(f,r,selected) != branch_offset(site.table) { selected++; }
+        if selected == next { return true; }
+        *value = convert(u64,opcode_unpack_operand(convert(usize,frozen_use(f,selected).operand)).producer);
+        if !hit_continues(site.table) {
+            var required = convert(u64,8*(branch_vacancy(site.table)-1));
+            var actual = frozen_operand(f,r,next);
+            if actual != required {
+                // Only the proof selected by BOTH positions is active.
+                // BranchFound still requires at least one successful arm.
+                if hit_choice(site.table) { *value = 0; return true; }
+                if failure != null {
+                    var op = opcode_unpack_operand(convert(usize,frozen_use(f,next).operand));
+                    *failure = {need:BranchNeed.Writer,producer:op.producer,required:required,actual:actual};
+                }
+                return false;
+            }
+            next++;
+        }
+    }
+    if site.detail != BranchHit { *value = 1; }
+    var bytes = site.table >> 32;
+    for (var j = next; j < first+arity(row); j++) {
+        var need: BranchNeed = BranchNeed.Vacancy;
+        var required: u64 = 0;
+        if element {
+            element = false;
+            need = BranchNeed.Index;
+            required = offset >> 3;
+        } else if occupied {
+            occupied = false;
+        } else {
+            var input = opcode_unpack_operand(convert(usize,frozen_use(f,j).operand)).producer;
+            var source = &f.rows[input-1];
+            // Only the immutable expected bytes are packed. Each load
+            // still wakes this guard and is checked in candidate order.
+            if source.kind == TemporalOpcode.Constant {
+                bytes = convert(usize,source.value);
+                continue;
+            }
+            if source.kind == TemporalOpcode.Guard {
+                var anchor = &f.sites.data[source.meta];
+                assert(anchor.detail == 130);
+                need = BranchNeed.Writer;
+                required = convert(u64,bits(Proof*,anchor.table).recorded);
+            } else {
+                assert(source.kind == TemporalOpcode.Load);
+                need = BranchNeed.Byte;
+                required = bytes & 255;
+                bytes >>= 8;
+            }
+        }
+        var actual = frozen_operand(f,r,j);
+        if actual == required { continue; }
+        if failure != null {
+            var op = opcode_unpack_operand(convert(usize,frozen_use(f,j).operand));
+            *failure = {need:need,producer:op.producer,required:required,actual:actual};
+        }
+        return false;
+    }
+    return true;
+}
+// Only the prefix through the accepted exit has been consumed. When
+// another store changes that prefix the row runs anyway and reads all
+// candidate positions. A preceding vacancy is a separate operand.
+fn observed_probe_word(table: usize, exit: u64, offset: u64): bool {
+    var cap = table >> 32;
+    var start = (table >> 16) & 65535;
+    return on_probe_path(cap,start,exit,offset);
+}
+fn on_probe_path(cap: usize, start: usize, exit: u64, offset: u64): bool {
+    if offset >= cap*8 { return false; }
+    return ((offset >> 3)+cap-start)%cap <= ((exit >> 3)+cap-start)%cap;
+}
+// A dormant two-position guard cannot become active until both positions
+// match. Read the current proposal, including any queued producer updates.
+// If the other position arrives later it will check this position in turn.
+// A previously active guard must always run when a position leaves.
+fn positions_meet(f: Frozen*, r: TemporalOpcodeRepair*, user: FrozenRow*, site: FrozenSite*, index: usize): bool {
+    var first = convert(usize,user.first);
+    var at = branch_offset(site.table);
+    if site.detail == BranchContact { return frozen_operand(f,r,first+1-index) == at; }
+    var width = hit_alternatives(site.table);
+    if index < width { return frozen_operand(f,r,first+width) == 8*(branch_vacancy(site.table)-1); }
+    for (var j: usize = 0; j < width; j++) {
+        if frozen_operand(f,r,first+j) == at { return true; }
+    }
+    return false;
+}
+// Inputs and joins enter the same sparse ready queue as a mutable trace.
+// Single-use ready chains follow their next edge up to the first convergence.
+fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, inline_next: bool): usize {
+    var row = &f.rows[id-1];
+    var old = row.value;
+    if value == old { return 0; }
+    var edit = opcode_edit_touch(&r.edits,id);
+    if edit == null { return 0; }
+    assert(!edit.changed);
+    edit.changed = true;
+    edit.value = value;
+    var next = row.users;
+    if (row.flags & FrozenGroup) != 0 {
+        var first = convert(usize,frozen_use(f,next-1).consumer);
+        if inline_next { return first; }
+        queue_unique(r,first);
+        return 0;
+    }
+    while next != 0 {
+        r.edges_checked++;
+        var edge = frozen_use(f,next-1);
+        var lane = opcode_unpack_operand(convert(usize,edge.operand)).lane;
+        if opcode_projection(old,lane) != opcode_projection(value,lane) {
+            // Keep both potential edges in the fixed graph. Only the accepted
+            // writer wakes the reader. A selector change independently queues
+            // it, so simultaneous edits still see the final candidate value.
+            var user = &f.rows[edge.consumer-1];
+            if user.kind == TemporalOpcode.Load && arity(user) == 1 {
+                var detail = f.sites.data[user.meta].detail;
+                if detail != 0 && load_slice(old,detail) == load_slice(value,detail) { next = edge.next; continue; }
+            }
+            // A terminal single-source byte has no scheduling dependencies
+            // after this projection changes. Collect its edge once.
+            if r.track_write_bytes && user.kind == TemporalOpcode.Write && arity(user) == 1 && user.users == 0 {
+                if !r.write_edges.push(null,next-1) { r.queue_failed = true; return 0; }
+                next = edge.next;
+                continue;
+            }
+            // An array index change always schedules the read. Only the
+            // previously selected store can wake it through a value edge.
+            if user.kind == TemporalOpcode.Guard && f.sites.data[user.meta].detail == 141 && next-1 != user.first {
+                var index = opcode_unpack_operand(convert(usize,frozen_use(f,user.first).operand)).producer;
+                var offset = f.rows[index-1].value;
+                if next-1 != user.first+1+convert(u32,offset >> 2) { next = edge.next; continue; }
+            }
+            if user.kind == TemporalOpcode.Guard {
+                var site = &f.sites.data[user.meta];
+                if site.detail == RouteExit && next-1 != user.first {
+                    // Only positions consumed before the accepted exit
+                    // can matter. A changed start wakes the row separately.
+                    var key = opcode_unpack_operand(convert(usize,frozen_use(f,user.first).operand)).producer;
+                    var route = bits(ProbeRoute*,site.table);
+                    var start = convert(usize,f.rows[key-1].value >> 3);
+                    if route.terminal != 0 {
+                        if f.rows[key-1].value != 0 { next = edge.next; continue; }
+                        start = (route.terminal-1) >> 3;
+                    }
+                    var cap = route.capacity;
+                    if route.scan && ((next-1-user.first) & 1) != 0 {
+                        // The order input is a source position, not a
+                        // destination. A changed key or writer wakes any
+                        // newly consumed prefix through its own edge.
+                        if user.value == start*8 { next = edge.next; continue; }
+                        if next-1 != user.first+1 {
+                            var dest = opcode_unpack_operand(convert(usize,frozen_use(f,next-2).operand)).producer;
+                            var at = f.rows[dest-1].value;
+                            if at == user.value || !on_probe_path(cap,start,user.value,at) { next = edge.next; continue; }
+                        }
+                    } else if !on_probe_path(cap,start,user.value,old) && !on_probe_path(cap,start,user.value,value) {
+                        next = edge.next; continue;
+                    }
+                }
+                if site.detail == 149 && next-1 != user.first {
+                    var prior = opcode_unpack_operand(convert(usize,frozen_use(f,user.first).operand)).producer;
+                    if f.rows[prior-1].value != 0 || !observed_probe_word(site.table,user.value,old) &&
+                        !observed_probe_word(site.table,user.value,value) { next = edge.next; continue; }
+                }
+                if site.detail == BranchLanding {
+                    // The accepted position selects either the vacancy or
+                    // the alternate proof. A change of arm wakes the row
+                    // independently and sees every current operand.
+                    var target = branch_offset(site.table);
+                    if next-1 == user.first {
+                        if old != target && value != target { next = edge.next; continue; }
+                    } else {
+                        var seen = opcode_unpack_operand(convert(usize,frozen_use(f,user.first).operand)).producer;
+                        var active = f.rows[seen-1].value == target;
+                        if active == (next-1 == user.first+1) { next = edge.next; continue; }
+                    }
+                }
+                if site.detail == BranchRejoin || site.detail == BranchContact || site.detail == BranchHit {
+                    var offset = branch_offset(site.table);
+                    var position = next-1 == user.first || (site.detail == BranchContact && next-1 == user.first+1);
+                    if site.detail == BranchHit {
+                        var index = next-1-user.first;
+                        position = index < hit_alternatives(site.table);
+                        if hit_choice(site.table) && index == hit_alternatives(site.table) {
+                            position = true;
+                            offset = (branch_vacancy(site.table)-1)*8;
+                        }
+                    }
+                    if position ? old != offset && value != offset : user.value == 0 {
+                        next = edge.next; continue;
+                    }
+                    if position && user.value == 0 && !f.eager_positions &&
+                        (site.detail == BranchContact || site.detail == BranchHit && hit_choice(site.table)) &&
+                        (value != offset || !positions_meet(f,r,user,site,next-1-user.first)) {
+                        next = edge.next; continue;
+                    }
+                }
+                if site.detail == 147 || site.detail == BranchOccupied {
+                    var prior = site.table & 1;
+                    var slot = site.table-prior;
+                    if prior == 0 || next-1 != user.first {
+                        if old != slot && value != slot { next = edge.next; continue; }
+                        if prior != 0 {
+                            var earlier = opcode_unpack_operand(convert(usize,frozen_use(f,user.first).operand)).producer;
+                            if f.rows[earlier-1].value != 0 { next = edge.next; continue; }
+                        }
+                    }
+                }
+            }
+            if user.kind == TemporalOpcode.Select && next-1 != user.first {
+                var selector = opcode_unpack_operand(convert(usize,frozen_use(f,user.first).operand)).producer;
+                var arm: u32 = f.rows[selector-1].value == 1 ? 1 : 2;
+                if next-1 != user.first+arm { next = edge.next; continue; }
+            }
+            if inline_next && (row.flags & FrozenChain) != 0 { return convert(usize,edge.consumer); }
+            if arity(user) == 1 { queue_unique(r,convert(usize,edge.consumer)); }
+            else { opcode_queue(r,convert(usize,edge.consumer)); }
+        }
+        next = edge.next;
+    }
+    return 0;
+}
+
+// Most dynamic visits share the same location. A proof or probe may
+// carry different state on each visit, so compare the payload as well.
+fn retain_site(f: Frozen*, locations: TemporalEditRows*, row: TemporalOccurrence*): u32 {
+    var key = opcode_edit_touch(locations,convert(usize,row.operation)+1);
+    assert(key != null);
+    var table = row.kind == TemporalOpcode.Guard ? row.extent : 0;
+    if key.value != 0 {
+        var index = convert(u32,key.value-1);
+        var prior = &f.sites.data[index];
+        if prior.name == row.node && prior.table == table && prior.detail == row.detail { return index; }
+    }
+    var index = convert(u32,f.sites.length);
+    assert(vector_push(&f.sites,init(FrozenSite){name:row.node,table:table,site:convert(u32,row.operation),detail:convert(u32,row.detail)}));
+    key.value = convert(u64,index)+1;
+    return index;
+}
+
+// A single incoming edge or a planned group has one possible wakeup.
+// The immutable trace processes each producer at most once. Defer the
+// edit-table insertion until the result actually changes.
+fn queue_unique(r: TemporalOpcodeRepair*, id: usize): void {
+    if !r.ready.push(r.edits.budget,id) { r.queue_failed = true; return; }
+    r.pending++;
+}
+
+// A frozen trace never inserts occurrences. Its IDs already give the
+// priority order, including across joins. Restore the heap only when a
+// pop is needed, after all new children of the previous block arrived.
+fn frozen_next(r: TemporalOpcodeRepair*): usize {
+    var q = &r.ready;
+    while r.heap_length < q.length {
+        var at = r.heap_length++;
+        var id = q.data[at];
+        while at != 0 {
+            var parent = (at-1)/2;
+            if q.data[parent] <= id { break; }
+            q.data[at] = q.data[parent];
+            at = parent;
+        }
+        q.data[at] = id;
+    }
+    var first = q.data[0];
+    var last = q.data[--q.length];
+    r.heap_length = q.length;
+    var at: usize = 0;
+    while at < q.length/2 {
+        var child = at*2+1;
+        if child+1 < q.length && q.data[child+1] < q.data[child] { child++; }
+        if last <= q.data[child] { break; }
+        q.data[at] = q.data[child];
+        at = child;
+    }
+    if q.length != 0 { q.data[at] = last; }
+    return first;
+}
+// A nonzero load detail describes a contiguous slice of a single word.
+// Low byte is the first lane, next byte is the number of lanes.
+fn load_mask(detail: u32): u64 {
+    var size = detail >> 8;
+    if size == 8 { return maxof(u64); }
+    return (convert(u64,1) << (size*8))-1;
+}
+fn load_slice(word: u64, detail: u32): u64 {
+    return (word >> ((detail & 255)*8)) & load_mask(detail);
+}

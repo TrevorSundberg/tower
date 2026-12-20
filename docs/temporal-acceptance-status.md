@@ -1,0 +1,522 @@
+# Temporal opcode acceptance status
+
+This page lists the acceptance tests, the backends they cover and the
+remaining gaps. Dates refer to local runs on this machine. The
+[research journal](temporal-opcode-research-journal.md) records the
+measurements.
+
+### December 20 · Repair a lookup that still returns null
+
+The [message sweep](../scaffolding/tests/temporal_slice/README.md#rejoining-a-later-visit-of-a-lookup)
+now accepts 1,552 of 2,048 proposals, including 138 cancelled candidates.
+All matched clean Foundation, Linux executable bytes and stdout. Another
+496 stopped before publication. The new checks let the lookup rejoin a
+later read when its address and live values agree. In revision 14 the
+changed writer reaches byte 240 and the loop resumes at byte 248.
+
+Frozen history held 10,072,568 of 39,319,116 recorded bytes, down 74.4%
+from the recording and up 382,688 bytes from the preceding trial.
+Supported edits used 163,286 operations in 115,129 blocks. Median repair
+through Foundation was 158.42 µs. Native generation and linking still
+run in full. This fixed-width edit workload leaves general compiler
+edits, diagnostic recovery and end-to-end incremental builds open.
+
+### December 20 · Rejoin the next lookup visit
+
+The compiler repaired 1,495 of 2,048 message proposals, up 41 with no
+previous success lost. All 1,360 publications and 135 cancelled
+candidates matched clean Foundation, native executable bytes and stdout.
+The other 553 were refused. The inspector shows where the changed
+loop path reaches the next recorded read with identical live inputs.
+See [revision 51](../scaffolding/tests/temporal_slice/README.md#rejoining-a-later-visit-of-a-lookup).
+
+The audited run retained 9,689,880 of 38,539,964 history bytes, a 74.9%
+reduction. This costs 763,260 additional retained bytes compared with
+the previous trial. Median supported repair took 146.26 µs through
+Foundation. Initial recording took 25.16 s. Native generation and
+linking still ran from scratch. This leaves general edits, diagnostics
+and end-to-end incremental code generation open.
+
+### December 20 · Fixed destinations in a changing scan
+
+The recorder now tracks the source visit for invariant nonzero
+destinations. In 1,024 fixed-destination trials, 512 proposals were
+published, 128 cancelled and 384 refused because the visit order
+changed. A second run with a movable destination gave the same counts.
+In compiler proposal 8 the source of the occupied word moves to byte
+648, after the visit at 616. The inspector links to the producer that
+prevents reuse. The compiler still supports 1,454 of 2,048 proposals.
+
+### December 20 · Lookup continues after a second writer moves
+
+The retained compiler evaluated 1,454 of 2,048 fixed-width message
+edits through Foundation. The new lookup checks preserved all 1,305
+previous successes and admitted 149 more. The 1,321 publications and
+133 cancelled candidates matched fresh Foundation, native Linux x64
+executables and stdout. The remaining 594 proposals stopped at 394
+store guards, 151 growth probes, 32 indexed reads and 17 branch
+checks. Native emission and linking ran separately for each comparison.
+
+The audited recording took 26.20 seconds. The frozen history occupied
+8,927,604 of 35,372,252 bytes, down 74.8% from the recording and up
+1,526,184 bytes from the earlier frozen representation. Peak RSS was
+245,820 KiB. For supported candidates, median repair through Foundation
+took 119.56 µs and p95 took 190.09 µs. This experiment trades memory
+and repair time for coverage. See the [displaced writer
+example](../scaffolding/tests/temporal_slice/README.md#following-a-displaced-writer-during-a-miss).
+
+### December 20 · Probe loops with more than 62 prior writes
+
+The private compiler session evaluated 1,305 of 2,048 fixed-width
+message edits. All 1,186 publications and 119 cancelled candidates
+matched fresh Foundation, native Linux x64 executables and stdout.
+The 61 extra repairs preserved every previous success. The other 743
+proposals stopped at a store (560), a growth probe (134) or another
+lookup (49). Revision 41 now follows 80 inputs to a probe and repairs
+two bytes in 161 operations. Revision 136 follows 74 inputs and repairs
+one byte in 76 operations.
+
+The audited recording took 25.02 seconds and retained 7,401,420 of
+33,095,108 bytes after freezing, a 77.6% reduction. The additional
+dependencies increased absolute retention by 317,663 bytes. Peak RSS
+was 243,360 KiB. Median supported repair took 97.55 µs and p95
+161.83 µs through Foundation. These measurements include the audit
+run's environment. Native compilation remains a separate full build.
+The six binary fixtures retained 54–60% less history after freezing.
+Generated and single-step replay agreed on all 16,290 proposals.
+
+### December 20 · Longer read-only loops and writer dependencies
+
+The retained compiler processed 1,244 of 2,048 message edits. All
+1,128 publications and 116 cancelled candidates matched clean
+Foundation, native Linux x64 executables and stdout. The longer loop
+proof admitted 22 additional edits. Tracking up to 16 writer positions
+admitted another 18. The original 1,204 all stayed supported.
+
+Proposal 342 exercised nine additional indexed stores and four byte
+dependencies in one guard. The lookup starting at byte 192 still
+returned null at byte 288. Proposal 12 remained blocked. Its report
+links the contested read at site 37019 to the later store at byte 840.
+The replay refused 804 proposals in total, including 621 at store
+guards, 134 at a growth probe and 49 at other lookup guards.
+
+The audited recording took 38.58 s and retained 7,083,757 of 31,772,444
+bytes after freezing, a 77.7% reduction. Peak RSS was 242,204 KiB.
+Median supported replay took 83.7 µs, p95 119.8 µs. Native generation
+still runs separately for each oracle comparison. These timings cover
+the retained compiler through Foundation on the fixed-width message
+workload. General source edits and incremental native code generation
+remain open.
+
+### December 20 · Scan order during a changed insertion
+
+The compiler repaired 1,204 of 2,048 message proposals. That includes
+1,091 published edits and 113 cancelled candidates. All 1,204 agreed
+with fresh Foundation, native Linux x64 executables and stdout. The
+scan order check added 63 repairs and preserved every previous one.
+Proposal 31 now checks that the write from source byte 24 occurs before
+the visit at byte 40. The latter finds its first vacancy at byte 32.
+It changes two Foundation bytes in 138 operations and 91 blocks.
+
+The final run retained 6,973,376 of 31,506,476 recording bytes, a 77.9%
+reduction. The audit process peaked at 242,100 KiB. One recording took
+29.50 seconds. Median successful repair took 87.6 microseconds before
+code generation. The additional dependencies increased the absolute
+history size. The native backend still runs separately in full.
+
+844 proposals still refused reuse. Of these, 625 stopped at a store,
+113 at a probe in the growing table and 106 at a lookup. These results
+cover a constrained message workload in the private compiler session.
+General compiler editing, diagnostics and incremental native code
+generation remain open.
+
+### December 20 · Reusing a successful lookup after a collision
+
+The compiler repaired 1,141 of 2,048 message proposals. The 1,034
+publications and 107 cancelled candidates agreed with clean Foundation,
+native Linux x64 binaries and stdout. The other 907 were refused.
+In proposal 2 store 94243 took byte 608 and store 98749 moved to byte
+648. The lookup checked two byte dependencies, found the same item and
+stopped propagation. The edit changed one Foundation byte in 112
+operations and 84 blocks.
+
+Frozen history occupied 6,829,450 of 29,359,348 recording bytes, a
+76.7% reduction. Supporting more edits grew absolute retained memory
+compared with December 19. Recording took 26.64 s. The median supported
+repair took 82.70 µs, with p95 of 136.31 µs. These measurements end at
+Foundation. The native builds are independent correctness checks.
+General compiler edits and incremental native code generation remain open.
+
+### December 19 · Recovering a displaced value from a watched page
+
+This compiler message run evaluated 1,001 of 2,048 proposals.
+All 902 publications and 99 cancelled candidates matched ordinary
+Foundation, fresh native Linux x64 executables and stdout. The 29 new
+cases relative to the 972 below previously stopped at a missing
+observation at instruction 105. Proposal 360 shows store 98348 moving
+from byte 456 to 952 and the lookup finding an empty slot at 984.
+One Foundation byte changed in 69 operations.
+
+The recording took 25.11 s. Frozen history consumed 5,358,716 of
+24,089,860 bytes (77.8% less), with peak process memory of 230,056 KiB.
+Supported repairs had a median of 46.50 µs. Native code generation
+still runs in full and is excluded from repair timing. Store and load
+guards refused 1,047 proposals. The experiment remains short of
+general minimal compiler rebuilds.
+
+### December 19 · Fields reached through a second lookup entry
+
+The compiler experiment can follow a moved entry to another entry whose
+position is fixed. Proposal 24 in that message recording moved the
+store from byte 448 to 120. The comparison still failed and the lookup
+reached an empty slot at 136. The inspector links the reader to store
+98345. Temporal ran 73 operations and changed one output byte.
+
+All 875 published and 97 cancelled candidates matched ordinary Foundation,
+fresh Linux x64 executables and stdout. This recording covered the earlier
+918 candidates and 54 more. Another 1,076 proposals were refused. Different
+address layouts still affect the set that can be evaluated. A control on
+the same recording isolated 579 branch proofs that needed fields saved
+from fixed stores. These are proof counts, separate from edit counts.
+
+Frozen history used 5,346,010 of 24,064,524 bytes (77.8% less). Peak
+process memory was 229,600 KiB. The 44.65 µs median for supported repairs
+excludes the initial 22.70 s recording and native compilation. Incremental
+compilation still ends at Foundation.
+
+### December 19 · Loop read limits and longer comparisons
+
+The compiler experiment now checks whether a read overlaps any location
+the stores in a group can reach, including the original locations. It
+also preserves up to 36 byte producers through a comparison. Open the
+inspector on message proposal 9 to see scan 13, its permitted range
+[0, 1024) and the 14 byte dependencies of the comparison. Proposal 462
+checks 16 byte dependencies and cancels before publication.
+
+In that 2,048-proposal recording, 829 published and 89 cancelled
+candidates matched ordinary Foundation, native Linux x64 executables
+and stdout. Of 1,130 refusals, 958 stopped at store guards and 172 at
+load guards. The retained history was 5,329,181 of 24,040,084 bytes
+(77.8% less). Peak process memory was 227,668 KiB. The 42.06 µs median
+for supported repairs excludes the initial 25.30 s recording and fresh
+native code generation. General compiler repair remains open.
+
+### December 19 · Distinct loop traversals
+
+The compiler recorder now preserves a separate number for each scan.
+The inspector displays that number and the eligible byte range on a
+reused visit or proposed move. In the initial 2,048-message recording,
+scan 13 permitted the first proposal's move within [0, 1024). A later
+read at site 37019 blocked the second proposal's destination at byte 608.
+The first repair ran 252 operations across 148 blocks and changed five
+bytes. All 822 published and 86 cancelled proposals matched fresh
+Foundation, Linux x64 executables and stdout. The other 1,140 stopped
+at guards. A separate recording supported 898. Independent recordings
+can have different address layouts and proof coverage.
+
+That recording retained 5,322,248 of 24,028,108 bytes (77.8% less).
+Peak process memory was 231,280 KiB. The retained part of compilation
+ends at Foundation. Neither the native backend nor rejected syntax
+changes have general incremental repair.
+
+### December 19 · Conditional reads in the compiler experiment
+
+In the [lookup experiment](../scaffolding/tests/temporal_slice/README.md#repairing-a-lookup-that-encounters-a-new-writer),
+814 published and 86 cancelled message edits matched independently built
+Foundation, Linux x64 executables and stdout. The other 1,148 proposals
+were refused. An edit that changes a miss to a match still needs a new
+continuation. Native code generation still runs afresh for each image.
+
+The session retained 5,775,356 of 24,061,788 recording bytes,
+a 76.0% reduction. Peak process memory was 231,732 KiB. Initial recording
+took 29.17 s. The first edit dispatched 252 operations in 148 blocks
+and changed five bytes in 161 µs. Across the 900 supported proposals,
+median repair time was 36.66 µs and p95 was 56.02 µs. These times omit
+native generation. During recording,
+two temporary tables of 224 KiB each preserved observations for branches
+and indirect reads. A third table of 96 KiB preserved fixed words tied
+to their original allocation and fill. Auditing the same 12,542 branch
+attempts against the direct table alone confirmed all 7,379 original
+proofs and recovered 4,638 more. Of these, 3,308 used field observations.
+Multiple attempts can concern the same edit.
+
+Coverage varied between recordings. The three-function workload published
+only 19 changed sources, plus 29 repeats that ran zero guest operations.
+It also checked two cancellations and refused 374 proposals.
+This remains an experimental session.
+
+The five binary lookup workloads each passed 2,715 proposals in both
+single-step and generated modes. A separate test traverses two occupied
+cells, refuses a real match or a moved second writer, and verifies the
+published input still needs zero work. The inspector identifies the
+failed dependency and links its proposed value to the recorded producer.
+
+### December 19 update on compiler replay
+
+The experimental Linux x64 session repairs both earlier and later exits in
+a fixed-start probe. Two binary corpora passed 5,430 proposals against
+ordinary execution in both single-step and generated modes, including 374
+cancellations per mode. With later exits enabled, the generated runs kept
+6,992 and 6,896 bytes of 17,456 recording bytes each. This measures frozen
+history and excludes JIT code, recording scratch and guest memory.
+The later-exit option remains off by default. It adds dispatches when
+the earlier exit alone suffices. See the
+[session guide](../scaffolding/tests/temporal_slice/README.md#a-fixed-starting-index-with-a-moving-loop-exit).
+
+The compiler still refuses many edits. It published five changed sources
+out of 320 edits to a three-function program. Counting cancellation
+attempts, repeats and undo gives 424 proposals, 390 refusals and 34
+publications. All 29 repeats of the last published parent executed zero
+guest instructions. All 34 results matched ordinary Foundation output.
+The session retained 5,282,974 of 23,281,207 bytes. Recording and all
+proposals together took 21.49 s and peaked at 227,128 KiB RSS.
+The refusal count excludes those cases from any speedup claim. General
+compiler repair and consistent behavior across the production execution
+engines remain open.
+
+On 2,048 diagnostic string proposals, 166 publications and 26 cancelled
+candidates matched fresh Foundation output. The compiler refused 1,856.
+With the later-exit option and in-session reports, the inspector identified
+a read of the proposed store destination on 974 of those refusals. Of
+these reads, 763 saw zero fill and 211 saw a previous store. Different
+recordings may stop at different guards. These counts describe one sweep.
+Freezing reduced recorded history from 9,931,909 to 2,097,788 bytes.
+The [inspector guide](../scaffolding/tests/temporal_slice/README.md#explain-a-blocked-store-destination)
+describes the difference between an observed destination and a pinned
+original address.
+
+The original diagnostic guest prints a pointer on Linux. A separate
+[message guest](../scaffolding/tests/temporal_slice/README.md#exact-message-output-on-linux-x64)
+writes string bytes directly. On 2,048 edits from one compiler recording,
+161 publications and 21 cancelled candidates matched fresh Foundation,
+native executables and the expected stdout. The other 1,866 edits were
+refused. The session retained 4,394,835 of 20,582,716 recorded bytes.
+Building executables from repaired Foundation still invokes LLVM.
+
+With two tracked modules, changing the producer reached through an alias
+changed six output bytes. The compiler ran 212 rows dependent only on the
+edited line and 57 shared rows. All 21,200 rows exclusive to the later
+function stayed reusable in this recording. A separate native replay
+checked edit, repeat, undo and redo. Repeating the same edit ran no guest
+operations. The final executable and stdout matched a clean build.
+
+## Required acceptance tests
+
+| Test | Fixture | Graph | Fast | LLVM x64 | LLVM Wasm | Open |
+| --- | --- | --- | --- | --- | --- | --- |
+| Parser with one bulk read, edit left then right | `whole_program_bulk_expression_fixture.tower` through `temporal_opcode_graph_test.tower` (Graph, Fast) and `native_opcodes/check.tower parser 41 83 1` (compiled) | pass | pass | pass | pass | |
+| Convergence (parity 3 to 5) | `whole_program_parity_fixture.tower`, same drivers | pass | pass | pass | pass | |
+| Blank-project Base64 and ROT13 | Browser: `whole-program-temporal.spec.mjs`, `checked_graph_editor.spec.mjs`, `stdout-edits.spec.mjs`, `repair-source-trace.spec.mjs`; compiled: `whole_program_rot13_fixture.tower` (`extension`, `restore-write`), `whole_program_digest_fixture.tower` | pass (browser) | pass (browser) | pass | pass | browser cases cover identical input, insertion, deletion, EOF and undo on the shipped site; helper rename and inlining are exercised by the editor cases, not by a dedicated fixture |
+| Heap, control flow and effects | `whole_program_heap_move_fixture.tower` (overlapping copies both directions), `heap_regions`, `heap_entry` (address reuse), `retained_resize`, `local_resize`, `branch_arms` (branch flip removing a write), `repair_regions` | pass (heap oracle) | pass (heap oracle) | pass | pass | |
+| Compiler self-application | `tests/compiler_source_repair` (Graph decoder in the compiler), `tests/temporal_units` (retained units), `tests/temporal_slice` (sliced LLVM recording of the whole compiler) | partial | n/a | partial | n/a | see below |
+
+## Graph and Fast evidence, 2026-12-19
+
+`tower-execution-tests <scaffolding> temporal-opcodes` on the native build of
+4a048f9ed runs the bulk-read parser and the parity fixture through the Graph
+interpreter and the Fast interpreter at guest width 4, with the Graph
+checkpoint path as the baseline on the same inputs. Each revision compares
+output, entry result and every guest byte with a fresh run of the same
+fixture. Counts are dynamic occurrences dispatched in the repair; the left
+and right columns count occurrences inside `evaluate_left` and
+`evaluate_right` for the parser and inside `parity` and `format_parity` for
+the convergence fixture.
+
+| Engine | Fixture | Revision | Left | Right | Dispatched | Cold |
+| --- | --- | --- | --- | --- | --- | --- |
+| Graph | parser `(2+3)*(7-4)` to `(2+8)*(7-4)` | 2 | 4 | 0 | 65 | 1,241 |
+| Graph | parser, identical input | 3 | 0 | 0 | 0 | |
+| Graph | parser `(2+3)*(9-4)` | 5 | 0 | 4 | 65 | |
+| Graph checkpoint baseline | parser, same edits | 1, 2 | | | 451, 434 | |
+| Graph | parity `3` to `5` | 2 | 3 | 0 | 19 | 155 |
+| Graph | parity, identical input | 3 | 0 | 0 | 0 | |
+| Graph checkpoint baseline | parity, same edits | 1, 2 | | | 83, 66 | |
+| Fast | parser `(2+8)*(7-4)` | 2 | 4 | 0 | 65 | 997 |
+| Fast | parser `(2+3)*(9-4)` | 5 | 0 | 4 | 65 | |
+| Fast | parity `3` to `5` | 2 | 3 | 0 | 19 | 127 |
+
+Left-edit repairs also dispatched 7 `parse_digit`, 4 to 5 `parse_group` and
+3 `evaluate_product` occurrences; the right subtree executed zero evaluation
+instructions after a left edit and the left subtree zero after a right edit.
+The parity edit reevaluated `parity` to the same result and dispatched zero
+`format_parity` occurrences. The checkpoint baseline replayed 434 and 66
+suffix steps for the same edits. Retained index bytes: 324,648 for the parser
+history on Graph (1,750 rows), 349,448 on Fast (1,806 rows); 36,312 and
+38,312 for parity. The eight CTest cases
+`tower-temporal-oracles-{interpret,interpret-fast}` and
+`tower-temporal-heap-{opcodes,retirement,fast,fast-retirement,checkpoint,checkpoint-retirement}`
+passed in 1.5 to 2.7 s each. Log: build/logs/acceptance/graph-fast-temporal-opcodes.log.
+
+## Compiled evidence, 2026-12-19
+
+`scaffolding/tests/native_opcodes/run.sh` builds every whole-program fixture
+twice, plain and instrumented, links both with the recorder and runs the
+differential checks; the recipe runs it for x86_64-pc-linux-gnu and
+wasm32-unknown-unknown. For the parser and parity fixtures `check.tower`
+asserts per revision that the changed site dispatched exactly once, that the
+independent site dispatched zero times, that an identical image dispatched
+nothing and marked nothing, and that compensating operand edits (revisions
+11 to 14) converged before the product and the print. It also rejects a
+changed branch (`(2+!)*(7-4)`), refuses to publish a stale or rejected
+candidate, and rejects a recorder with false SSA provenance. Guest counts
+are compiled occurrences, so they are far smaller than Graph's.
+
+x86_64, `bulk_expression.trace` (retained 22,576 bytes, 29 recorder rows):
+
+| Revision | Input | Guest dispatched | Edges | Changed memory bytes |
+| --- | --- | --- | --- | --- |
+| cold | `(2+3)*(7-4)` | 64 | 95 | |
+| 1 | `(2+8)*(7-4)` | 13 | 16 | 3 |
+| 2 | identical | 0 | 0 | 0 |
+| 4 | `(2+3)*(9-4)` | 11 | 11 | 2 |
+| 6 | `(8+9)*(6-2)` | 35 | 41 | 9 |
+| 11 to 14 | compensating edits | 15 to 30 | 16 to 32 | product 0, writes 0 |
+| 8 | identical after rejections | 0 | 0 | 0 |
+
+x86_64, `parity.trace` (retained 7,120 bytes, 12 recorder rows): cold 13
+guest dispatches; `3` to `5` dispatched 4 with the format call reusable;
+identical 0; `4` (parity 0) dispatched 6; identical 0.
+
+wasm32, same checks: `bulk_expression` cold 64 guest dispatches, revision 1
+(`(2+8)*(7-4)`) 13, identical 0, revision 4 (`(2+3)*(9-4)`) 11, compensating
+edits converged with product 0 and writes 0, retained 13,728 bytes;
+`parity` cold 13, `3` to `5` dispatched 4, identical 0, retained 4,432 bytes.
+The complete wasm32 suite passed in 167 s wall (log:
+build/logs/acceptance/native-wasm32.log); x86_64 in
+build/logs/acceptance/native-x86_64.log.
+
+Heap, control flow and effects on both targets: `heap_move` reported
+"Overlapping moves, realloc and renewed heap lifetimes matched both fresh
+streams" (overlapping copies in both directions, a realloc, an aliased
+16-bit store, a free, and a new allocation reusing the address, with stdout
+and stderr compared against fresh execution); `branch_arms` reported
+"Inactive select, stream change and undo matched fresh ordered writes" (a
+branch flip that removes a prior write and moves a write between streams);
+`heap_branches`, `heap_regions`, `heap_entry`, `retained_resize` and
+`local_resize` passed their revision sequences; `rot13` passed its
+extension receipt and `rot13_unoptimized` restored five writes
+(`restored_write_edits=5`) after reopening an arm.
+
+Browser evidence for the blank-project cases comes from the complete release
+suite run alone on the packaged site of 4a048f9ed on 2026-12-19 (239 passed,
+one configured skip): "regular Graph execution repairs stdin and preserves
+guest state", "blank project attributes short and clipped Base64 removals to
+the previous writes in every pane", "blank editor checked Base64", "blank
+editor repairs only the affected bulk expression subtree", "Fast repairs the
+rolling hash across EOF, a top-level return and bulk digest with a trailing
+newline", "automatic stdin edits highlight the changed stdout bytes in all
+three panes", "Graph shows disjoint removals at their previous display
+coordinates" and "a retained script shows Graph operations from the current
+input repair". Log: build/logs/temporal-publish/browser-w6.log.
+
+## Definitions and instrumentation
+
+Every engine records which dynamic occurrence produced each consumed value,
+byte version, address and control decision in the shared
+`TemporalOpcodeHistory` (`scaffolding/compiler/temporal_opcode_types.tower`),
+and the repair queue reevaluates consumers of changed producers until
+results converge (`temporal_opcode_repair.tower`). Instrumentation is an
+ordinary compiler request: `temporal_opcode_request` binds the checked
+top-level entry; the Playground's whole-program switch issues it for the
+project entry (`playground/src/app.mjs`, `execution-worker.mjs`), and the
+compiled profile `tower.temporal.opcodes.v1` emits
+`tower_native_record_v1` for LLVM targets (`scaffolding/backend/native_opcodes.tower`).
+The differential checks above count recorder work (`recorder_rows`,
+`edges`, `validated`) separately from guest dispatches and require zero
+guest dispatches for an identical input.
+
+## Compiler self-application
+
+Three clients exist and none yet meets the criterion in full.
+
+- `scaffolding/tests/compiler_source_repair`: the compiler's UTF-8 decoder
+  and two checked Graph entries (root scan and import validator) run as
+  temporal guests inside a native compiler session; operand edits converge,
+  a NUL replacement retries after cancellation, undo restores. Its separate
+  `minimal` control still fails: the compiler rechecks and lowers an
+  independent body after an operand edit.
+- `scaffolding/tests/temporal_units`: two retained native units with
+  temporal file histories; a one-digit edit in a library of single-line
+  exported functions is repaired by body admission. Other shapes recompile
+  the unit.
+- `scaffolding/tests/temporal_slice`: the whole compiler linked as one LLVM
+  guest with a dynamic slice recorder. Fixed-width literal edits replay in
+  microseconds with exact Foundation and object matches; string, length and
+  mixed edits are refused when a tainted branch changes and need a 12 to
+  18 s re-recording. The journal entries of 2026-12-17 to 19 give the
+  sweeps (for example 166 of 2,048 string edits accepted from one history,
+  2,046 of 2,048 fixed-width edits with 24 histories) and the store
+  statistics that show why retaining a separate large record for every
+  store is expensive (1.3×10^8 scalar stores per small compile).
+  In a later message sweep, one recording supported 900 of 2,048
+  proposals through Foundation emission, including 86 cancelled
+  candidates. The other 1,148 stopped at memory guards. A longer
+  read-only lookup can now prove that a different search still returns
+  null, provided every dependent byte, writer and vacancy is valid.
+  Native code generation still runs separately in full.
+  `SLICE_ACTIVATIONS=1` adds the actual call tree to the HTML inspector.
+  The 181-byte diagnostic fixture attributed 288 dispatches to compiler
+  calls and another five to output writes. The repeat had zero dispatches.
+  The history retained 2,493,706 bytes including the call index, down
+  from 10,200,133 bytes before freezing.
+  In the two-module alias fixture the imported producer and its caller's
+  folded value both changed. Of 269 dispatches, 212 depended exclusively
+  on the edited line and 57 on several lines. None of the 21,192 rows
+  exclusive to the later function's line ran. A sweep with just the
+  producer tracked handled only 270 of 65,536 consecutive operand changes.
+  Those 270 sources matched clean Foundation, executables and stdout.
+  Tracking both files for the selected edits gave 335 publications and
+  25 cancellations with no refusals. The HTML report distinguishes
+  shared input dependencies from those exclusive to a single line.
+  Repeating that selection 32 times in one recording exercised 11,489
+  proposals including 789 cancellations and 800 identical inputs.
+  The results matched the independent Foundation references. The
+  inspector shows which later read prevents moving a recorded store.
+  Two different guard failures remain on the first two consecutive
+  operand changes. The first now stops at the read before insertion
+  at offset 320. A later fixed read pins the earlier writer there.
+  The second cannot vacate
+  offset 1896 because a later lookup reads it. The larger count
+  measures repeated use of the same 270 supported edits.
+
+Open work includes following a changed branch inside the compiler without
+re-recording the whole run, resolving the remaining cross-file guard
+refusals, and comparing syntax error, repair and undo sequences with
+clean builds at each revision.
+
+## Performance and completion
+
+Measured on this machine (Xeon Gold 6130, 15.36-CPU quota, LLVM 19):
+
+- Graph and Fast parser repair: 65 dispatches against a 1,241 (Graph) or
+  997 (Fast) cold run and 434 for the checkpoint baseline's suffix replay;
+  parity 19 against 155 cold and 66 checkpoint.
+- Compiled parser repair: 11 to 13 guest dispatches, 0.1 to 0.17 ms wall on
+  x86_64 (first wasm32 edit 2.5 ms, later edits 10 to 21 µs), 22,576 bytes
+  retained (13,728 on wasm32).
+- Compiler harness: 79% history compression on text-small (7,467,930 to
+  1,498,980 bytes), replay median 3.35 µs per accepted proposal, recording
+  17.9 s per source.
+- The two-module compiler recording retained 3,058,257 of 14,243,747
+  bytes including the call index. The recorder verified every packed
+  dependency and all 5,360 calls before releasing the original arrays.
+  Peak process memory still reached 205,252 KiB in the repeated test.
+  Rejecting reads of pinned slots earlier saved 1,841 operations over
+  280 refused proposals. It did not increase the number of supported edits.
+- The [vacated word fixture](../scaffolding/tests/temporal_slice/README.md#a-store-moves-away-from-an-indexed-read)
+  reduced refusals from 1,587 to zero on 2,715 binary proposals.
+  All candidates matched independent native executions. Repeating
+  the compiler alias sweep still supported only 270 of 65,536 edits.
+- Signed arithmetic and returned records matched fresh runs over 2,715
+  binary proposals in all three scheduling modes. Grouping cut repair
+  time from 9.237 to 7.845 ms, but generating the helpers took 6.537 ms.
+  Whole-process time was 0.11 s in each mode.
+- Selected alias edits with native emission and linking took 212.97 s
+  including the initial recording against 411.58 s for 310 clean builds.
+  Peak RSS was 203,452 versus 108,272 KiB. The comparison covers supported
+  fixed-width changes on Linux x64. LLVM reran on each changed image.
+
+Not yet measured as the criterion asks: worker overlap during repair, a
+representative compiler edit end to end against a clean build including
+object emission and linking, and peak memory across repeated edit and undo
+cycles on the production engines.

@@ -1558,6 +1558,13 @@ are in `dist/THIRD-PARTY-NOTICES.txt`; versions are pinned in `package-lock.json
 
 ## Editing Tower Compiler in the browser
 
+In a fresh workspace the picker checks whether the optional compiler bundle
+is available. Select **Tower Compiler** to download its sources. Selecting
+another project while the download runs cancels the switch. If the download
+fails, the current document stays open and you can retry from the picker.
+The editor loads the bundle at startup for saved compiler projects so it can
+merge updated sources with local edits.
+
 The **Tower Compiler** project contains the compiler, interpreter, host and backend
 Tower sources plus the real build's import-unit manifests. Edit any file to
 schedule a rebuild, or choose **Rebuild compiler**. Compilation and linking run

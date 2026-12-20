@@ -1,0 +1,11 @@
+import tower;
+fn status_text(code: usize): u8* {
+    if code == 0 { return "ok"; }
+    if code == 1 { return "diagnostic 55296"; }
+    return "unexpected";
+}
+extern fn platform_write(fd: i32, data: u8*, length: usize): i64;
+var message = status_text(1);
+var length: usize = 0;
+while message[length] != 0 { length++; }
+platform_write(1, message, length);

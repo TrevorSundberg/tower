@@ -1,0 +1,12 @@
+import tower;
+// Keep the serial worker sentinel even if its argument has no producer.
+extern fn tracked_scalar(a: usize,b: usize,x: usize,y: usize,value: usize,tag: usize,name: usize,site: usize): usize;
+extern fn tracked_guard(key: usize,code: usize,name: usize,site: usize): usize;
+export fn slice_scalar(a: usize,b: usize,x: usize,y: usize,value: usize,tag: usize,name: usize,site: usize): usize {
+    if a == 0 && b == 0 { return 0; }
+    return tracked_scalar(a,b,x,y,value,tag,name,site);
+}
+export fn slice_guard(key: usize,code: usize,name: usize,site: usize): usize {
+    if code != 999 && key == 0 { return 0; }
+    return tracked_guard(key,code,name,site);
+}

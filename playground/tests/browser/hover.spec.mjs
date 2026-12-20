@@ -1,6 +1,6 @@
 import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
-import {renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
+import {pasteEditorText,renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
 
 // Each case owns its page and installs its own worker and editor fixtures.
 test.describe.configure({mode:'parallel'});
@@ -43,6 +43,7 @@ test.beforeEach(async({page})=>{
     Worker.prototype.postMessage=function(data,...rest) {
       if(data.method==='document') {
         const query={source:data.source};window.documentQueries.push(query);
+        if(window.hoverRequests)window.hoverRequests.set(this,query);
         const receive=event=>{
           if(event.data.id!==data.id)return;
           if(data.editingModule==='foundation' && data.activePath==='.tower/foundation.tower') {
@@ -472,8 +473,12 @@ test('late document replies cannot show a tooltip from the previous source', {ta
 
 test('a slow background inspection yields the worker when typing needs completion', {tag:'@desktop-only'}, async({page})=>{
   await page.addInitScript(()=>{
-    window.retiredWorkers=0;const terminate=Worker.prototype.terminate;
-    Worker.prototype.terminate=function(){window.retiredWorkers++;return terminate.call(this);};
+    window.hoverRequests=new WeakMap();const terminate=Worker.prototype.terminate;
+    Worker.prototype.terminate=function(){
+      const query=window.hoverRequests.get(this);
+      if(query)query.retired=true;
+      return terminate.call(this);
+    };
   });
   const text='import tower;\nvar value:i32 = 42;';
   // The isolation service worker can fetch this script on behalf of the page.
@@ -494,10 +499,15 @@ self.onmessage=event=>{
     source(page,text),
   ]);
   await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text&&!query.done),text);
-  const retired=await page.evaluate(()=>window.retiredWorkers);
-  await source(page,'import tower; pri');await page.keyboard.press('Control+Space');
+  // Escape after insertText would dismiss an automatic completion for
+  // the same prefix, then race its replacement with speculative queries.
+  const editor=page.getByRole('textbox',{name:'Tower source'});
+  await editor.press('ControlOrMeta+a');
+  await pasteEditorText(editor,'import tower; pri');
+  await page.keyboard.press('Control+Space');
   await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-  expect(await page.evaluate(()=>window.retiredWorkers)).toBeGreaterThan(retired);
+  expect(await page.evaluate(text=>window.documentQueries.some(query=>
+    query.source===text&&!query.done&&query.retired),text)).toBe(true);
 });
 
 test('hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin',async({page},info)=>{

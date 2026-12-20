@@ -1,0 +1,45 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+struct Pair { low: u64; high: u64; }
+struct Window { lanes: Pair; samples: u64[2]; }
+
+fn advance(last: Window, byte: u8): Window {
+    var next: Window = default;
+    next.lanes.low = (last.lanes.low << 8) | convert(u64,byte);
+    next.lanes.high = last.lanes.low;
+    next.samples[0] = next.lanes.low ^ next.lanes.high;
+    next.samples[1] = last.samples[0];
+    return next;
+}
+
+// A 513-byte file starts with a capacity selector. Every allocation and
+// record is part of the ordinary guest. Only the byte stream changes.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 512 && input.length != 513 { return 1; }
+    var start = input.length-512;
+    var capacity: usize = start == 0 ? 4 : 4+convert(usize,input.data[0] & 7);
+    var records = alloc(Window,capacity);
+    if records == null { return 1; }
+    defer free(records);
+    var last: Window = default;
+    for (var i: usize = 0; i < 512; i++) {
+        if i == capacity {
+            capacity *= 2;
+            var grown = realloc(Window,records,capacity);
+            if grown == null { return 1; }
+            records = grown;
+        }
+        last = advance(last,input.data[start+i]);
+        records[i] = last;
+    }
+    if !driver_write_file(argv[7],bits(u8*,records),512*sizeof(Window)) { return 1; }
+    return 0;
+}

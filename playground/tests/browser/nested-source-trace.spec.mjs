@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
+import {openManualEditor} from './project-helpers.mjs';
 
 const source = await readFile(new URL('../fixtures/nested_trace.tower', import.meta.url), 'utf8');
 const bytes = Buffer.from(source);
@@ -20,9 +21,7 @@ test('Graph distinguishes entered blocks from reached expressions in each invoca
       }
     };
   });
-  await page.goto('/playground/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#auto-execute').uncheck();
+  await openManualEditor(page);
   await page.locator('#build-targets summary').click();
   await page.getByLabel('Trace execution', {exact:true}).check();
   await page.locator('#build-targets summary').click();

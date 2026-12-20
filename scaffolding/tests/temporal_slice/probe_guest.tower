@@ -1,0 +1,33 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+fn seek(words: u64*, cap: usize, start: usize): usize {
+    var h = start;
+    loop {
+        var i = h%cap;
+        if words[i] == 0 { return i*8; }
+        h = i+1;
+    }
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 5 { return 1; }
+    var words = alloc(u64,16);
+    if words == null { return 1; }
+    defer free(words);
+    fill(words,0,16*sizeof(u64));
+    words[1] = convert(u64,input.data[2]^4);
+    if input.data[1] < 16 { words[3] = 5; }
+    words[5] = 1; words[6] = 2;
+    words[convert(usize,input.data[1] & 15)] = 9;
+    words[0] = convert(u64,input.data[3]);
+    var result = seek(&words[0],7,convert(usize,input.data[0])) | (convert(usize,input.data[4]) << 8);
+    if !driver_write_file(argv[7],bits(u8*,&result),sizeof(usize)) { return 1; }
+    return 0;
+}

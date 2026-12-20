@@ -1,0 +1,126 @@
+import tower;
+import corpus;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+import ..library.testing;
+
+extern fn fork(): i32;
+extern fn execv(file: u8*, argv: u8**): i32;
+extern fn _exit(code: i32): void;
+extern fn waitpid(pid: i32, status: i32*, flags: i32): i32;
+extern fn __errno_location(): i32*;
+extern fn rename(from: u8*, to: u8*): i32;
+extern fn driver_read_file(path: u8*, data: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn dlopen(file: u8*, flags: i32): void*;
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn dlclose(handle: void*): i32;
+var CompilerMain: type = function(i32,i32,u8**);
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+fn now(): usize {
+    var stamp: usize[2];
+    assert(clock_gettime(1,&stamp[0]) == 0);
+    return stamp[0]*1000000000+stamp[1];
+}
+
+// Both calls use the same uninstrumented compiler in the same process.
+// The source run is a control only. Never pass its result to repair.
+fn compile_unit(state: NativeResult*, source: u8*, destination: u8*): bool {
+    var args: u8*[10] = {state.compiler,source,"--jobs","1","--emit","object","-o",destination,state.library ? "--library" : null,null};
+    return state.entry(state.library ? 9 : 8,&args[0]) == 0;
+}
+fn compare_unit(state: NativeResult*, source: u8*, oracle: ByteBuffer*): bool {
+    var begin = now();
+    if !compile_unit(state,source,"control.o") { return false; }
+    state.direct += now()-begin;
+    var control: ByteBuffer = default;
+    defer bytes_dispose(&control);
+    return driver_read_file("control.o",&control) && control.length == oracle.length &&
+        memcmp(control.data,oracle.data,control.length) == 0;
+}
+
+struct NativeResult {
+    handle: void*;
+    entry: CompilerMain;
+    direct: usize;
+    lowered: usize;
+    fallbacks: usize;
+    fallback_ns: usize;
+    detached: bool;
+    compiler: u8*;
+    library: bool;
+    builds: usize;
+    hits: usize;
+    elapsed: usize;
+}
+fn build_native(compiler: u8*, library: bool): bool {
+    var args: u8*[10] = {compiler,"candidate.foundation","--jobs","1","--emit",library ? "object" : "exe","-o",library ? "candidate.o" : "candidate.exe",library ? "--library" : null,null};
+    var pid = fork();
+    if pid == 0 {
+        execv(compiler,&args[0]);
+        _exit(127);
+    }
+    if pid < 0 { return false; }
+    var status: i32 = 0;
+    loop {
+        var result = waitpid(pid,&status,0);
+        if result == pid { return status == 0; }
+        if result >= 0 || *__errno_location() != 4 { return false; }
+    }
+}
+// The backend is opaque. Execute it for every changed input and reuse
+// only the current committed result when its entire input is unchanged.
+// Call in a private working directory with fixed compiler and options.
+fn verify_native(state: NativeResult*, data: u8*, length: usize, changed: bool, reference: u8*, source: u8*): bool {
+    if state.compiler == null { return true; }
+    var rebuild = changed || state.detached;
+    if rebuild {
+        var begin = now();
+        if !driver_write_file("candidate.foundation",data,length) { return false; }
+        if state.handle != null {
+            if !compile_unit(state,"candidate.foundation","candidate.o") { return false; }
+        } else if !build_native(state.compiler,state.library) { return false; }
+        state.lowered += now()-begin;
+        state.builds++;
+    } else { state.hits++; }
+    var actual: ByteBuffer = default;
+    var oracle: ByteBuffer = default;
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&actual);
+    defer bytes_dispose(&oracle);
+    defer bytes_dispose(&name);
+    append(&name,reference);
+    var object = state.library || state.handle != null;
+    append(&name,object ? ".o" : ".exe");
+    var pending = object ? "candidate.o" : "candidate.exe";
+    var accepted = object ? "accepted.o" : "accepted.exe";
+    assert(bytes_push(&name,0));
+    if !driver_read_file(rebuild ? pending : accepted,&actual)
+        || !driver_read_file(name.data,&oracle) || actual.length == 0 || actual.length != oracle.length
+        || memcmp(actual.data,oracle.data,actual.length) != 0 { return false; }
+    if state.handle != null && !compare_unit(state,source,&oracle) { return false; }
+    if rebuild && rename(pending,accepted) != 0 { return false; }
+    state.detached = false;
+    return true;
+}
+
+// On a miss keep the last usable history intact. Publish only an independently
+// checked full build. Its object no longer corresponds to the retained history,
+// so even an undo with zero dispatches must materialize the retained result.
+fn full_unit(state: NativeResult*, source: u8*, reference: u8*): bool {
+    var name: ByteBuffer = default;
+    var oracle: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    defer bytes_dispose(&oracle);
+    append(&name,reference);
+    append(&name,".o");
+    assert(bytes_push(&name,0));
+    var before = state.direct;
+    if !driver_read_file(name.data,&oracle) || oracle.length == 0 ||
+        !compare_unit(state,source,&oracle) || rename("control.o","accepted.o") != 0 { return false; }
+    state.detached = true;
+    state.fallbacks++;
+    state.fallback_ns += state.direct-before;
+    return true;
+}

@@ -6,7 +6,7 @@ import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
-import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts, observeTemporalGraph} from './project-helpers.mjs';
+import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts, observeTemporalGraph, openManualEditor} from './project-helpers.mjs';
 
 // Each case owns its browser storage, project and downloads. Keep the
 // edits within each project together while other projects run independently.
@@ -19,11 +19,7 @@ async function edit(page,text) {
 async function prompt(page,button,text) { page.once('dialog', d => d.accept(text)); await page.locator(button).click(); }
 test.beforeEach(async({page}) => {
   await page.addInitScript(observeTemporalGraph);
-  const manual = await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
-  await page.goto('/playground/');
-  await manual.dispose();
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#auto-execute')).not.toBeChecked();
+  await openManualEditor(page);
 });
 async function expectSavedFiles(page, active, files) {
   await expect(page.locator('#filename')).toHaveText(active);
@@ -47,9 +43,9 @@ function recordedWrites() {
 }
 async function executeProject(page, output) {
   await page.locator('#execute').click();
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 }
 async function selectStronghold(page, example) {
   await page.locator('#project-kind').selectOption('example:stronghold_' + example);
@@ -543,11 +539,14 @@ test('whole project ZIP imports large files and exports every file and link inpu
   expect(exported.files).toEqual(project.files); expect(exported.links).toEqual(project.links);
 });
 test('switching projects cancels an infinite loop and discards stale output', {tag:'@mobile-only'}, async({page}) => {
+  test.setTimeout(60000);
   await edit(page,'import tower; print(17); loop {}'); await page.locator('#execute').click();
-  await expect(page.locator('#execution-output')).toHaveText('17\n');
+  await expect(page.locator('#execution-output')).toHaveJSProperty('textContent', '17\n', {timeout:30000});
   await page.locator('#project-kind').selectOption('example:execution');
+  await expect(page.locator('#filename')).toHaveText('execution.tower');
   await expect(page.locator('#execution-output')).toBeEmpty();
-  await page.locator('#execute').click(); await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await executeProject(page, '15\n16\n');
 });
 test('errors in another project file are named without marking the active source', {tag:'@desktop-only'}, async({page}) => {
   await prompt(page,'#new-project','Errors');
@@ -557,8 +556,8 @@ test('errors in another project file are named without marking the active source
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
 });
 test('file moves, rename and delete persist, and invalid paths keep the project intact', {tag:'@mobile-only'}, async({page}) => {
-  // Five runs on all three backends and two reloads share this workflow's deadline.
-  test.setTimeout(45_000);
+  // Five successful executions, a missing import and two cold reloads.
+  test.setTimeout(90_000);
   const main = {path:'main.tower', text:'import tower; import src.second; print(1);'};
   const second = {path:'src/second.tower', text:'import tower; print(2);'};
   const renamed = {...second, path:'lib/second.tower'};
@@ -582,6 +581,7 @@ test('file moves, rename and delete persist, and invalid paths keep the project 
   await page.reload();
   await expect(page.locator('#project-kind')).toHaveValue(files.id);
   await expectSavedFiles(page, renamed.path, [renamed, main]);
+  await expect(page.locator('#status')).toContainText('Complete');
   await executeProject(page, '2\n');
 
   await page.locator('[data-path="main.tower"]').click();
@@ -604,6 +604,7 @@ test('file moves, rename and delete persist, and invalid paths keep the project 
   await page.reload();
   await expect(page.locator('#project-kind')).toHaveValue(files.id);
   await expectSavedFiles(page, main.path, [standalone]);
+  await expect(page.locator('#status')).toContainText('Complete');
   await executeProject(page, '1\n');
 });
 test('pending link-file reads cannot leak into a different project', {tag:'@desktop-only'}, async({page}) => {
@@ -691,6 +692,20 @@ test('module aliases isolate names and dependency edits update both backends', {
 });
 
 test('the picker retires the stock Tests fixture and keeps a saved edit', {tag:'@desktop-only'}, async ({page, request}) => {
+  const compiler = 'tower:compiler', picker = page.locator('#project-kind');
+  const held = Promise.withResolvers(), release = Promise.withResolvers();
+  let downloads = 0;
+  await page.context().route('**/compiler/project.json', async route => {
+    if (route.request().method() === 'GET') {
+      if (++downloads === 1) return route.fulfill({status:503});
+      if (downloads === 2) {
+        held.resolve();
+        await release.promise;
+        return route.fulfill({json:{files:[{path:'late.tower',text:'print(7);'}]}});
+      }
+    }
+    await route.continue();
+  });
   const catalog = await request.get('/examples.json');
   await expect(catalog).toBeOK();
   const ids = [...(await catalog.json()).map(project => project.id), 'tower:compiler'];
@@ -729,4 +744,30 @@ test('the picker retires the stock Tests fixture and keeps a saved edit', {tag:'
   await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort())).toEqual([...ids, id].sort());
   await expect.poll(() => outputText(page, 'editor')).toBe(files[0].text);
   await expect(page.getByRole('button', {name:'Run tests', exact:true})).toHaveCount(0);
+
+  await test.step('only a successful compiler selection can replace the saved project', async () => {
+    expect(downloads).toBe(0);
+    await picker.selectOption(compiler);
+    await expect(page.locator('#compiler-open')).toContainText('Could not open');
+    await expect(picker).toHaveValue(id);
+    try {
+      await picker.selectOption(compiler);
+      await held.promise;
+      await expect(picker).toHaveAttribute('aria-busy','true');
+      await picker.selectOption(id);
+    } finally {
+      release.resolve();
+    }
+    await expect(page.locator('#compiler-open')).toBeHidden();
+    expect(await outputText(page, 'editor')).toBe(files[0].text);
+    expect(await savedProject(page,compiler)).toBeUndefined();
+    await picker.selectOption(compiler);
+    await expect(page.locator('#compiler-controls')).toBeVisible();
+    await expect(page.locator('#filename')).toHaveText('units/compiler_parser_nodes.tower');
+    await picker.selectOption(id);
+    await expect.poll(() => outputText(page, 'editor')).toBe(files[0].text);
+    await picker.selectOption(compiler);
+    await expect(page.locator('#compiler-controls')).toBeVisible();
+    expect(downloads).toBe(3);
+  });
 });

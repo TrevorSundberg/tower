@@ -1,0 +1,286 @@
+import tower;
+import indexed;
+import observations;
+import ..library.testing;
+
+// Interpret the actual read-only arm only while sealing a recording. No
+// guest address is dereferenced here. An alternate arm is reusable iff it
+// reaches the same result and all of its obligations hold on the edit.
+struct BranchProof {
+    zeros: Zeros*;
+    writer: Proof*;
+    destination: usize;
+    word: u64;
+    // On a hit the lookup can meet the displaced writer after passing
+    // the replacement. The runtime must check both writer positions.
+    displaced: Proof*;
+    required: u64;
+    // A second pass can try the original writer at the first vacancy.
+    // A successful proof still needs its position checked on each edit.
+    landing: usize;
+    landed_word: u64;
+    comparison: usize;
+    result: bool;
+    vacant: usize;
+    count: usize;
+    // Four inline bytes and four words of expected values. At maximum
+    // arity a guard has 36 byte loads, 4 constants, 16 writer positions
+    // and 4 other operands, leaving 3 slots under the frozen row limit.
+    reads: usize[36];
+    writers: usize[16];
+    writer_count: usize;
+    bytes: u32;
+    extra: u64[4];
+    steps: usize;
+    pc: usize;
+    stop: ArmStop;
+    recovered_word: bool;
+    read_landing: bool;
+}
+
+// A fixed observation must not rely on a cell that *any* prior moving
+// store can change. A complete intervening overwrite ends that interval.
+fn stable_observation(z: Zeros*, address: usize): bool {
+    var page = watches(z,address,false);
+    if page == null { return true; }
+    var closed = page.closed[(address >> 3) & 511];
+    if closed == z.stamp { return true; }
+    for (var p = z.proofs; p != null; p = p.next) {
+        if p.stamp == 0 { continue; }
+        if p.stamp <= closed { break; }
+        if address >= p.base && (address-p.base == p.recorded || proves_zero(p,convert(u64,address-p.base))) { return false; }
+    }
+    return true;
+}
+fn branch_read(b: BranchProof*, address: usize, size: usize, result: u64*): bool {
+    b.stop = ArmStop.Address;
+    if address == 0 || (size != 1 && (size != 8 || (address & 7) != 0)) { return false; }
+    var z = b.zeros;
+    var aligned = address & ~convert(usize,7);
+    if aligned == b.destination {
+        if size != 8 { return false; }
+        *result = b.word;
+        return true;
+    }
+    if b.landing != 0 && aligned == b.landing {
+        if size != 8 { return false; }
+        b.read_landing = true;
+        *result = b.landed_word;
+        return true;
+    }
+    if size == 8 && address >= b.writer.base && address-b.writer.base < 8192 {
+        var page = watches(z,address,false);
+        var slot = (address >> 3) & 511;
+        var prior: Proof* = page == null ? null : page.reaching[slot];
+        if zero_tag(z,address) == b.writer.region.serial || prior == b.writer {
+            // A moved writer vacates its own original slot. Other
+            // writers that could take its place must remain subscribed.
+            if b.vacant != 0 && b.vacant != address { b.stop = ArmStop.Vacancy; return false; }
+            if b.displaced != null {
+                if !proves_zero(b.displaced,convert(u64,address-b.writer.base)) {
+                    b.stop = ArmStop.Writer; return false;
+                }
+                b.vacant = address;
+                *result = b.required;
+                return true;
+            }
+            b.vacant = address;
+            *result = 0;
+            return true;
+        }
+        if prior != null && prior.region == b.writer.region {
+            if !prior.constant_nonzero || prior.base != b.writer.base { b.stop = ArmStop.Writer; return false; }
+            *result = convert(u64,page.words[slot]);
+            for (var i: usize = 0; i < b.writer_count; i++) {
+                if b.writers[i] == prior.row { return true; }
+            }
+            if b.writer_count == 16 { b.stop = ArmStop.Writers; return false; }
+            b.writers[b.writer_count++] = prior.row;
+            return true;
+        }
+    }
+    var key = address >> 3;
+    var lanes: u8 = size == 8 ? 255 : convert(u8,1 << (address & 7));
+    var cell = lookup_word(&z.observed,key,lanes);
+    b.stop = ArmStop.Missing;
+    if cell.key != key || cell.epoch != z.observed.epoch {
+        // The direct-only audit must still stop at the first missing load.
+        if z.observed.direct_only || size != 8 { return false; }
+        var saved = fixed_observation(z,address);
+        if saved == 0 {
+            saved = watched_observation(z,address);
+            if saved == 0 { return false; }
+            b.recovered_word = true;
+        }
+        if !stable_observation(z,aligned) { b.stop = ArmStop.Unstable; return false; }
+        *result = convert(u64,saved);
+        return true;
+    }
+    if !stable_observation(z,aligned) { b.stop = ArmStop.Unstable; return false; }
+    if size == 8 {
+        if cell.lanes != 255 { b.stop = ArmStop.Partial; return false; }
+        b.stop = ArmStop.Dynamic;
+        for (var j: usize = 0; j < 8; j++) { if cell.producers[j] != 0 { return false; } }
+        *result = cell.word;
+        return true;
+    }
+    var lane = address & 7;
+    if (cell.lanes & convert(u8,1 << lane)) == 0 { return false; }
+    *result = (cell.word >> (8*lane)) & 255;
+    var producer = cell.producers[lane];
+    if producer != 0 {
+        if b.count == 36 { b.stop = ArmStop.Bytes; return false; }
+        b.reads[b.count] = producer;
+        if b.count < 4 { b.bytes |= convert(u32,*result) << (8*b.count); }
+        else { b.extra[(b.count-4)/8] |= *result << (8*((b.count-4)%8)); }
+        b.count++;
+    }
+    return true;
+}
+
+struct BranchValues { code: usize*; valid: bool[256]; words: u64[256]; }
+// A proof recovered from the secondary table must carry the same
+// runtime obligations as a direct proof of this particular branch.
+fn check_branch_proof(a: BranchProof*, b: BranchProof*): void {
+    assert(same_obligations(a,b));
+}
+// The first proof always runs when the incoming writer selects its arm.
+// Keep only the obligations added by following a second writer at the
+// first vacancy. A different prefix is safe to keep in full.
+fn drop_checked_prefix(parent: BranchProof*, more: BranchProof*): void {
+    if parent.count > more.count || parent.writer_count > more.writer_count { return; }
+    for (var j: usize = 0; j < parent.writer_count; j++) {
+        if more.writers[j] != parent.writers[j] { return; }
+    }
+    for (var j: usize = 0; j < parent.count; j++) {
+        if more.reads[j] != parent.reads[j] || compared_byte(more,j) != compared_byte(parent,j) { return; }
+    }
+    var full = *more;
+    more.writer_count -= parent.writer_count;
+    for (var j: usize = 0; j < more.writer_count; j++) { more.writers[j] = full.writers[parent.writer_count+j]; }
+    more.count -= parent.count;
+    more.bytes = 0;
+    for (var j: usize = 0; j < 4; j++) { more.extra[j] = 0; }
+    for (var j: usize = 0; j < more.count; j++) {
+        var i = parent.count+j;
+        more.reads[j] = full.reads[i];
+        var byte = compared_byte(&full,i);
+        if j < 4 { more.bytes |= convert(u32,byte) << (8*j); }
+        else { more.extra[(j-4)/8] |= byte << (8*((j-4)%8)); }
+    }
+}
+fn compared_byte(b: BranchProof*, j: usize): u64 {
+    return j < 4 ? convert(u64,(b.bytes >> (8*j)) & 255) : (b.extra[(j-4)/8] >> (8*((j-4)%8))) & 255;
+}
+// A group is local to one load in a single activation. Each replacement
+// has already executed its own path through the read-only continuation.
+// Share the final check only if the dynamic operands and obligations agree.
+fn same_obligations(a: BranchProof*, b: BranchProof*): bool {
+    return a.steps == b.steps && same_inputs(a,b);
+}
+fn same_inputs(a: BranchProof*, b: BranchProof*): bool {
+    if a.vacant != b.vacant || a.bytes != b.bytes ||
+        a.count != b.count || a.writer_count != b.writer_count ||
+        a.comparison != b.comparison || a.result != b.result { return false; }
+    for (var i: usize = 0; i < 4; i++) { if a.extra[i] != b.extra[i] { return false; } }
+    for (var j: usize = 0; j < a.count; j++) { if a.reads[j] != b.reads[j] { return false; } }
+    for (var j: usize = 0; j < a.writer_count; j++) { if a.writers[j] != b.writers[j] { return false; } }
+    return true;
+}
+fn take_value(v: BranchValues*, ref: usize, result: u64*): bool {
+    if ref >= 256 { *result = convert(u64,v.code[ref-256]); return true; }
+    if !v.valid[ref] { return false; }
+    *result = v.words[ref];
+    return true;
+}
+fn branch_phis(v: BranchValues*, from: usize, target: usize): usize {
+    var code = v.code;
+    var incoming: u64[16];
+    var count: usize = 0;
+    while code[4*(target+count)] == 44 {
+        if count == 16 { return 0; }
+        var at = 4*(target+count);
+        var first = code[at+1];
+        var end = first+2*code[at+2];
+        while first < end && code[first] != from { first += 2; }
+        if first == end || !take_value(v,code[first+1],&incoming[count]) { return 0; }
+        count++;
+    }
+    for (var j: usize = 0; j < count; j++) {
+        v.words[target+j] = incoming[j];
+        v.valid[target+j] = true;
+    }
+    return target+count;
+}
+// The instruction numbers address static registers. A loop can execute a
+// register many times. Bound that work independently of the register count.
+var BranchStepLimit: usize = 1024;
+fn prove_branch(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool,usize,u64,u64,u64*)): bool {
+    return prove_path(b,code,live,scalar,0,null,null);
+}
+// A changed visit can hand off to the next recorded execution of
+// this load. Check the address before reading it. Its own occurrence
+// will check the writer and the remaining path independently.
+fn prove_path(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool,usize,u64,u64,u64*),
+    resume_address: usize, resume_code: usize*, resume_live: usize*): bool {
+    var v: BranchValues = {code:code,..default};
+    v.valid[0] = true;
+    for (var j: usize = 0; j < code[3]; j++) {
+        var reg = code[code[2]+j];
+        v.words[reg] = convert(u64,live[j+1]);
+        v.valid[reg] = true;
+    }
+    var origin = code[1];
+    v.words[origin] = b.word;
+    v.valid[origin] = true;
+    var pc = origin+1;
+    while pc != 0 && pc <= code[0] && b.steps < BranchStepLimit {
+        b.steps++;
+        b.pc = pc;
+        b.stop = ArmStop.Instruction;
+        var at = pc*4;
+        var tag = code[at];
+        var op = tag & 255;
+        var x: u64 = 0;
+        if op == 0 || !take_value(&v,code[at+1],&x) { return false; }
+        if op == 1 {
+            b.stop = ArmStop.Match;
+            return resume_live == null && x == b.required && (b.displaced == null || b.vacant != 0);
+        }
+        var second = code[at+2];
+        var third = code[at+3];
+        if op == 2 {
+            pc = branch_phis(&v,pc,third == 0 || x != 0 ? second : third);
+            if pc == 0 { b.stop = ArmStop.Phi; return false; }
+            continue;
+        }
+        var out = &v.words[pc];
+        if op == 46 {
+            if !take_value(&v,x != 0 ? second : third,out) { return false; }
+        } else if op == 27 {
+            if resume_live != null && pc == resume_code[1] {
+                if x != resume_address || b.vacant != 0 || second != 8 { return false; }
+                for (var j: usize = 0; j < resume_code[3]; j++) {
+                    var input: u64 = 0;
+                    if !take_value(&v,resume_code[resume_code[2]+j],&input) || input != resume_live[j+1] { return false; }
+                }
+                return true;
+            }
+            if !branch_read(b,convert(usize,x),second,out) { return false; }
+        } else {
+            var y: u64 = 0;
+            if !take_value(&v,second,&y) { return false; }
+            if op == 29 {
+                if y > maxof(u64)-x { return false; }
+                *out = x+y;
+            } else {
+                if !scalar(tag,x,y,out) { b.stop = ArmStop.Scalar; return false; }
+                if op >= 96 && op <= 105 && x != y { b.comparison = pc; b.result = *out != 0; }
+            }
+        }
+        v.valid[pc] = true;
+        pc++;
+    }
+    b.stop = ArmStop.Limit;
+    return false;
+}

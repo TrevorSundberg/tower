@@ -149,6 +149,7 @@ main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:6px;
 .target-downloads{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;min-height:26px}
 .target-downloads span{min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .target-downloads a{flex:none}
+#compiler-open{font-size:11px;padding:4px 8px;overflow-wrap:anywhere}
 #project-storage{min-height:23px}
 .statusbar{position:relative;flex-direction:row;align-items:center;gap:12px;height:24px;min-height:24px}
 .statusbar>a{margin-left:auto;color:var(--muted);flex:none}

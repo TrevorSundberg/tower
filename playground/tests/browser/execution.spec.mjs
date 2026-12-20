@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {expectWorkspaceViewport, selectDocument, savedSource, revealDiagnostics} from './project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument, savedSource, revealDiagnostics, openManualEditor} from './project-helpers.mjs';
 import { test, expect } from './failure-diagnostics.mjs';
 import { readFile } from 'node:fs/promises';
 const grammar = 'import foundation;'; // These fixtures exercise basic operations.
@@ -12,6 +12,7 @@ async function setSource(page, text) {
   await revealDiagnostics(page);
 }
 test.beforeEach(async ({ page, request }, info) => {
+  if (info.annotations.some(note => note.type === 'manualEditor')) return openManualEditor(page);
   const syntaxOnly = info.annotations.find(note => note.type === 'syntaxOnly');
   if (syntaxOnly) {
     test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
@@ -109,8 +110,9 @@ test('grammar and semicolon diagnostics recover into a working increment program
   await expect(page.locator('#execution-output')).toHaveText('42\n');
 });
 
-test('infinite execution stays responsive, cancels, and rejects results after edits', async ({ page }) => {
-  await page.locator('#auto-execute').uncheck();
+test('infinite execution stays responsive, cancels, and rejects results after edits', {
+  annotation:{type:'manualEditor'},
+}, async ({ page }) => {
   await setSource(page, grammar + '\nloop { print(7); }');
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText('Updating…');
@@ -131,8 +133,9 @@ test('infinite execution stays responsive, cancels, and rejects results after ed
   await expect(page.locator('#execution-output')).toHaveText('42\n');
 });
 
-test('compile and runtime errors appear inline and clear after editing', {tag:'@mobile-only'}, async ({ page }, info) => {
-  await page.locator('#auto-execute').uncheck();
+test('compile and runtime errors appear inline and clear after editing', {
+  tag:'@mobile-only', annotation:{type:'manualEditor'},
+}, async ({ page }, info) => {
   await setSource(page, grammar + '\nvar a: i32; var b: u32; a = b;');
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toContainText('Failed');

@@ -1,0 +1,55 @@
+import tower;
+import ..library.testing;
+import ..library.bytes;
+import ..host.driver_files;
+extern fn strtoul(source: u8*, end: u8**, radix: i32): usize;
+extern fn printf(format: u8*,a: usize,b: usize,c: usize,d: usize): i32;
+extern fn strstr(a: u8*, b: u8*): u8*;
+fn field(line: u8*, key: u8*): usize {
+    var p = strstr(line,key);
+    assert(p != null);
+    while *key != 0 { p++; key++; }
+    return strtoul(p,null,10);
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var buffer: ByteBuffer = default;
+    assert(driver_read_file(argv[1],&buffer));
+    defer bytes_dispose(&buffer);
+    assert(bytes_push(&buffer,10));
+    var slots: usize[96] = default;
+    var first: usize = 0;
+    var total: usize = 0;
+    var peak: usize = 0;
+    var pending: usize = 0;
+    var start: usize = 0;
+    var replacements: usize = 0;
+    var verified = false;
+    for (var i: usize = 0; i < buffer.length; i++) {
+        if buffer.data[i] != 10 { continue; }
+        buffer.data[i] = 0;
+        var line = &buffer.data[start];
+        start = i+1;
+        if strstr(line,"checks=") == line {
+            assert(!verified && total != 0 && pending == 0);
+            assert(field(line,"final_retained=") == total+field(line,"plans="));
+            verified = true;
+        }
+        if strstr(line,"history=") == line {
+            assert(!verified && pending == 0);
+            pending = field(line,"frozen=");
+        }
+        if strstr(line,"capture=") != line && strstr(line,"recorded=") != line { continue; }
+        var slot = field(line,"=");
+        assert(slot < 96 && pending != 0);
+        if slots[slot] == 0 { first += pending; }
+        else { replacements++; }
+        total = total-slots[slot]+pending;
+        if total > peak { peak = total; }
+        slots[slot] = pending;
+        pending = 0;
+    }
+    assert(verified);
+    printf("initial=%zu final=%zu peak=%zu replacements=%zu\n",first,total,peak,replacements);
+    return 0;
+}

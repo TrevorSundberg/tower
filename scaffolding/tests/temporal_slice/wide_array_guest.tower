@@ -1,0 +1,27 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+// Both indices and elements change. The first result feeds the second
+// read, and a later overwrite must not change either retained result.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 5 { return 1; }
+    var words = alloc(u32,62);
+    if words == null { return 1; }
+    defer free(words);
+    for (var i: usize = 0; i < 62; i++) {
+        words[i] = convert(u32,input.data[i % 4])+convert(u32,i)*16843009;
+    }
+    var index = convert(usize,input.data[4] % 62);
+    var a = words[index];
+    var b = words[convert(usize,a % 62)];
+    words[61] = convert(u32,input.data[2])+17;
+    var output: u32[3] = {a,b,words[index]};
+    return driver_write_file(argv[7],bits(u8*,&output[0]),sizeof(output)) ? 0 : 1;
+}

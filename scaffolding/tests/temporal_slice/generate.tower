@@ -1,0 +1,505 @@
+import tower;
+import corpus;
+import ..library.testing;
+import ..library.bytes;
+import ..host.driver_files;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+fn save(dir: u8*, file: usize, suffix: u8*, example: ByteBuffer*): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    append(&path,dir);
+    append(&path,"/");
+    digits(&path,file,4);
+    append(&path,suffix);
+    assert(bytes_push(&path,0));
+    assert(driver_write_file(path.data,example.data,example.length));
+}
+// One retained compilation, with an unedited third function following
+// both targets. Keep the widths fixed and generate before running replay.
+fn mixed_source(out: ByteBuffer*, revision: usize): void {
+    var a: usize = 22222222;
+    var tag: usize = 100000;
+    var name: usize = 1000;
+    var b: usize = 44444444;
+    if revision <= 100 { a += revision*7919; }
+    else if revision <= 200 { tag += (revision-100)*1009; }
+    else if revision <= 250 { name += revision-200; }
+    else if revision <= 300 { b += (revision-250)*3571; }
+    else {
+        var i = revision-300;
+        a += i*1237;
+        tag += i*431;
+        name += i;
+        b += i*911;
+    }
+    append(out,"import tower;\nfn compute_a(x: i32): i32 {\n    var loc_");
+    digits(out,name,4);
+    append(out,": i32 = x + ");
+    digits(out,a,8);
+    append(out,";\n    var tag = \"msg_");
+    digits(out,tag,6);
+    append(out,"\";\n    return loc_");
+    digits(out,name,4);
+    append(out," + convert(i32, tag[4]);\n}\nfn compute_b(y: i32): i32 {\n    var mid: i32 = y * 3 + ");
+    digits(out,b,8);
+    append(out,";\n    return mid ^ 17;\n}\nfn compute_c(z: i32): i32 {\n    return (z + 101) * 7 - 19;\n}\n");
+    append(out,"print(compute_a(11) + compute_b(13) + compute_c(17));\n");
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 1028 && (strcmp(argv[2],"imports") == 0 || strcmp(argv[2],"revisions") == 0 || strcmp(argv[2],"modules") == 0) {
+        split_modules(argv[1],argv,strcmp(argv[2],"revisions") == 0,strcmp(argv[2],"modules") == 0);
+        return 0;
+    }
+    if argc > 4 && strcmp(argv[2],"compose") == 0 { compose(argv[1],argc,argv); return 0; }
+    if argc != 4 { return 2; }
+    if strcmp(argv[2],"aliases") == 0 && strcmp(argv[3],"operand") == 0 {
+        // The main module and the later function stay byte-identical.
+        // A compile-time call also carries the new operand into the consumer.
+        var entry: ByteBuffer = default;
+        defer bytes_dispose(&entry);
+        append(&entry,"import tower;\nimport dep as origin;\n");
+        append(&entry,"fn consume(): i32 { return comptime(origin.plus(7)); }\n");
+        append(&entry,"fn later(x: i32): i32 { return x + 86543217; }\n");
+        append(&entry,"print(consume());\nprint(later(2));\n");
+        var source: ByteBuffer = default;
+        defer bytes_dispose(&source);
+        // Preserve all the intervening refusals up to the first supported edit.
+        for (var i: usize = 0; i <= 281; i++) {
+            source.length = 0;
+            append(&source,"import tower;\nfn plus(x: i32): i32 { return x + ");
+            digits(&source,33333333+i,8);
+            append(&source,"; }\n");
+            save(argv[1],i,"/dep.tower",&source);
+            save(argv[1],i,"/main.tower",&entry);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"native") == 0 && strcmp(argv[3],"objects") == 0 {
+        var example: ByteBuffer = default;
+        defer bytes_dispose(&example);
+        for (var i: usize = 0; i <= 256; i++) {
+            example.length = 0;
+            append(&example,"import tower;\n// note ");
+            digits(&example,i,4);
+            append(&example,"\nprint(");
+            digits(&example,22222222+(i/2)%4,8);
+            append(&example,");\n");
+            save(argv[1],i,".tower",&example);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"schedules") == 0 {
+        var seed: usize = 49721;
+        var data: u8[513] = default;
+        for (var i: usize = 1; i <= 512; i++) { data[i] = convert(u8,random(&seed)%256); }
+        var out: ByteBuffer = {data:&data[0],length:513,..default};
+        for (var i: usize = 0; i < 2048; i++) {
+            // First change only the schedule, then also change payload.
+            data[0] = convert(u8,i < 16 ? i%8 : random(&seed)%256);
+            if i >= 16 { data[1+random(&seed)%512] ^= convert(u8,1+random(&seed)%255); }
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"window") == 0 {
+        var seed: usize = 85017;
+        var data: u8[512];
+        for (var i: usize = 0; i < 512; i++) { data[i] = convert(u8,random(&seed)%256); }
+        var out: ByteBuffer = {data:&data[0],length:512,..default};
+        save(argv[1],0,".bin",&out);
+        for (var i: usize = 1; i < 2048; i++) {
+            var at = i <= 512 ? i-1 : random(&seed)%512;
+            var delta = convert(u8,1+random(&seed)%255);
+            data[at] ^= delta;
+            save(argv[1],i,".bin",&out);
+            if i <= 512 { data[at] ^= delta; }
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"exits") == 0 {
+        var seed: usize = 14997;
+        for (var i: usize = 0; i < 2048; i++) {
+            // Visit 5, 6, 0, 1, 2. Slots 0 and 1 can independently
+            // become empty. Slot 4 is a proven outside restart.
+            var starts: u8[6] = {5,6,0,1,2,4};
+            var data: u8[5] = {starts[random(&seed)%6],8,i%2 == 0 ? 4 : 0,
+                i%4 < 2 ? 0 : 3,convert(u8,random(&seed)%256)};
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"visits") == 0 {
+        var seed: usize = 8951;
+        for (var i: usize = 0; i < 2048; i++) {
+            var start = random(&seed)%7;
+            var word = random(&seed)%256;
+            if start == 3 { start = 1; }
+            if start == 5 || start == 6 || start == 0 { word |= 1; }
+            else if i%2 == 0 { word = 0; }
+            var data: u8[5] = {convert(u8,start),8,0,convert(u8,word),convert(u8,random(&seed)%256)};
+            if i == 6 { data[4] = 8; }
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"walk") == 0 {
+        // The first probe wraps from 6 to 0 and stops at 1. A relocated
+        // writer can occupy 2 while 1 fills, moving the exit to 3.
+        var seed: usize = 31781;
+        var starts: u8[6] = {5,6,0,1,2,4};
+        for (var i: usize = 0; i < 2048; i++) {
+            var data: u8[5] = {5,24,4,3,convert(u8,random(&seed)%256)};
+            if i != 0 {
+                if i > 1 { data[0] = starts[random(&seed)%6]; }
+                if i%2 == 1 { data[1] = 18; }
+                if i%8 < 6 { data[2] = 0; }
+                if i%5 == 4 { data[3] = 0; }
+            }
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"probes") == 0 {
+        var starts: u8[13] = {5,6,0,1,2,12,3,4,5,255,4,5,5};
+        for (var i: usize = 0; i < 13; i++) {
+            var data: u8[5] = {starts[i],i >= 10 ? 4 : 8,0,i == 8 ? 0 : 3,convert(u8,i)};
+            if i == 12 { data[1] = 8; data[2] = 4; }
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    // The initial scan stops at 5 without advancing. Move the other
+    // writes onto 5, 6 and 0 in different orders and wrap to slot 1.
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"fixed-suffix") == 0 {
+        var seed: usize = 619022;
+        for (var i: usize = 0; i < 2048; i++) {
+            var data: u8[5] = {9,10,11,0,255};
+            if i != 0 {
+                var first = random(&seed)%3;
+                for (var j: usize = 0; j < 3; j++) {
+                    if (i & (1 << j)) != 0 { data[(first+j)%3] = convert(u8,(5+j)%7); }
+                }
+                data[3] = convert(u8,random(&seed) & 255);
+                data[4] = convert(u8,random(&seed) & 255);
+            }
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"displaced") == 0 {
+        var seed: usize = 68917;
+        for (var i: usize = 0; i < 2048; i++) {
+            var data: u8[7] = {9,10,12,65,66,67,0};
+            if i != 0 {
+                // Consecutive displacements select different producers.
+                // No unrelated entry may occupy the landing slot zero.
+                data[0] = i%4 == 1 ? 12 : convert(u8,1+random(&seed)%5);
+                data[1] = i%4 == 2 ? 12 : convert(u8,6+random(&seed)%6);
+                data[2] += convert(u8,13*(random(&seed)%19));
+                data[3] = convert(u8,i & 255);
+                data[4] = convert(u8,random(&seed) & 255);
+            }
+            var out: ByteBuffer = {data:&data[0],length:7,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        // Lost item, unexpected landing slot, changed witnessed byte.
+        var bad: u8[7] = {9,10,8,65,66,67,0};
+        var control: ByteBuffer = {data:&bad[0],length:7,..default};
+        save(argv[1],1,".reject",&control);
+        bad = {12,0,12,65,66,67,0};
+        save(argv[1],2,".reject",&control);
+        bad = {12,10,12,65,66,68,0};
+        save(argv[1],3,".reject",&control);
+        return 0;
+    }
+    var contacts = strcmp(argv[3],"contacts") == 0;
+    if strcmp(argv[2],"binary") == 0 && (contacts || strcmp(argv[3],"branches") == 0) {
+        var seed: usize = 81763;
+        var width: usize = contacts ? 6 : 5;
+        for (var i: usize = 0; i < 2048; i++) {
+            var data: u8[6] = {9,10,65,66,0,5};
+            if i == 1 { data[0] = 5; }
+            if i == 2 { data[1] = 5; }
+            if i == 3 { data = {5,10,0,0,0,5}; }
+            if i >= 4 {
+                // Only owner 5 compares the two labels. Other edits can
+                // replace either byte without changing this result.
+                data[0] = convert(u8,random(&seed)%5);
+                data[1] = convert(u8,11+random(&seed)%5);
+                if i%3 == 0 { data[0] = 5; }
+                if i%3 == 1 { data[1] = 5; }
+                else {
+                    data[2] = convert(u8,random(&seed)%256);
+                    data[3] = convert(u8,random(&seed)%256);
+                }
+            }
+            if contacts {
+                data[5] = data[1] == 5 ? 11 : (data[0] == 5 ? 9 : 5);
+                data[0] = i > 3 && i%4 == 0 ? 1 : 9;
+                data[1] = 11;
+                // Vary a separate upper nibble even on consecutive equal
+                // starts. Its change must converge at the bit mask.
+                data[5] |= convert(u8,(i%16) << 4);
+            }
+            var out: ByteBuffer = {data:&data[0],length:width,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        // These controls deliberately change an active label comparison
+        // to a match or fill the secondary word. Keep out of the batch.
+        var match_data: u8[6] = {9,5,0,0,0,11};
+        var next_data: u8[6] = {6,5,65,66,0,11};
+        if contacts { match_data[1] = 11; next_data[0] = 12; next_data[1] = 11; }
+        var negative: ByteBuffer = {data:&match_data[0],length:width,..default};
+        save(argv[1],1,".reject",&negative);
+        negative.data = &next_data[0];
+        save(argv[1],2,".reject",&negative);
+        if contacts {
+            next_data[0] = 9;
+            next_data[1] = 10;
+            save(argv[1],3,".reject",&negative);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"routes") == 0 {
+        var seed: usize = 87321;
+        for (var i: usize = 0; i < 2048; i++) {
+            var data: u8[5] = {60,61,5,0,255};
+            if i != 0 {
+                var slot = convert(u8,random(&seed)%58);
+                data[0] = slot;
+                data[1] = slot+1;
+                data[2] = slot;
+                if i%4 == 1 { data[0] = 0; data[1] = 1; data[2] = 70; }
+                if i%4 == 2 { data[0] = 0; data[1] = 2; data[2] = 70; }
+                if i%4 == 3 { data[2] = convert(u8,random(&seed)%256); }
+                data[3] = convert(u8,random(&seed) & 255);
+                data[4] = convert(u8,random(&seed) & 255);
+            }
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"fixed-probes") == 0 {
+        var seed: usize = 683061;
+        for (var i: usize = 0; i < 2048; i++) {
+            var data: u8[5] = {9,5,6,0,255};
+            if i != 0 {
+                // Move either or both original writers. The earlier
+                // writer can occupy the same slot that a later one left.
+                if (i & 1) != 0 { data[1] = convert(u8,1+random(&seed)%4); }
+                if (i & 2) != 0 { data[2] = convert(u8,10+random(&seed)%6); }
+                if i%8 == 5 { data[0] = 5; }
+                if i%8 == 6 { data[0] = 6; }
+                data[3] = convert(u8,random(&seed) & 255);
+                data[4] = convert(u8,random(&seed) & 255);
+            }
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"vacancies") == 0 {
+        var seed: usize = 511017;
+        for (var i: usize = 0; i < 2048; i++) {
+            var data: u8[5] = {1,6,2,255,255};
+            if i != 0 {
+                data[0] = convert(u8,2+random(&seed)%4);
+                data[1] = convert(u8,7+random(&seed)%9);
+                data[2] = i%3 == 1 ? 1 : (i%3 == 2 ? 6 : convert(u8,random(&seed)%16));
+                if data[2] == data[0] || data[2] == data[1] { data[2] = 0; }
+                data[3] = convert(u8,random(&seed) & 255);
+                data[4] = convert(u8,random(&seed) & 255);
+            }
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"binary") == 0 && strcmp(argv[3],"words") == 0 {
+        var seed: usize = 298537;
+        for (var i: usize = 0; i < 2048; i++) {
+            var data: u8[5] = {1,6,1,255,255};
+            if i == 1 || i == 2 || i == 3 { data[2] = 6; }
+            if i >= 2 { data[3] = 0; }
+            if i >= 3 { data[4] = 5; }
+            if i >= 5 {
+                data[0] = convert(u8,random(&seed)%6);
+                data[1] = convert(u8,6+random(&seed)%10);
+                data[2] = data[random(&seed)%2];
+                data[3] = convert(u8,random(&seed) & 255);
+                data[4] = i%9 == 0 ? data[3] : convert(u8,random(&seed) & 255);
+            }
+            var out: ByteBuffer = {data:&data[0],length:5,..default};
+            save(argv[1],i,".bin",&out);
+        }
+        return 0;
+    }
+    if strcmp(argv[2],"operand") == 0 && strcmp(argv[3],"resize") == 0 {
+        var seed: usize = 28491;
+        for (var i: usize = 0; i < 1024; i++) {
+            var out: ByteBuffer = default;
+            defer bytes_dispose(&out);
+            append(&out,"import foundation_syntax;\nprint(");
+            var width = 5 + random(&seed)%4;
+            for (var j: usize = 0; j < width; j++) {
+                assert(bytes_push(&out,convert(u8,50+random(&seed)%8)));
+            }
+            append(&out,");\nprint(10000000);\nprint(20000000);\n");
+            save(argv[1],i,".tower",&out);
+        }
+        return 0;
+    }
+    var text = strcmp(argv[2],"text") == 0;
+    var mixed = strcmp(argv[2],"mixed") == 0 && strcmp(argv[3],"functions") == 0;
+    var operand = strcmp(argv[2],"operand") == 0;
+    var held_out = strcmp(argv[2],"held-out") == 0 && strcmp(argv[3],"decimal") == 0;
+    if held_out { operand = true; }
+    var distinct = strcmp(argv[3],"distinct") == 0;
+    var large = distinct || strcmp(argv[3],"large") == 0;
+    if !mixed && !operand && (!text && strcmp(argv[2],"number") != 0 || !large && strcmp(argv[3],"small") != 0) { return 2; }
+    for (var revision: usize = held_out ? 321 : 0; revision <= (held_out ? 2368 : 320); revision++) {
+        var out: ByteBuffer = default;
+        defer bytes_dispose(&out);
+        if mixed { mixed_source(&out,revision); }
+        else if operand { source_operand(&out,revision,argv[3]); }
+        else { program(&out,text,large,revision,distinct); }
+        save(argv[1],revision,".tower",&out);
+    }
+    return 0;
+}
+// Build combinations from the independently verified single-edit sweep.
+// Keep the inputs, including all refusals during the combined run, fixed
+// before the instrumented compiler starts.
+fn compose(dir: u8*, argc: i32, argv: u8**): void {
+    var base: ByteBuffer = default;
+    defer bytes_dispose(&base);
+    assert(driver_read_file(argv[3],&base));
+    var starts: usize[24];
+    var sites: usize = 0;
+    var marker = "return value + ";
+    var length = strlen(marker);
+    for (var i: usize = 0; i+length+8 <= base.length; i++) {
+        if memcmp(&base.data[i],marker,length) != 0 { continue; }
+        assert(sites < 24);
+        starts[sites] = i+length;
+        sites++;
+    }
+    assert(sites == 24);
+    var options: ByteBuffer[24] = default;
+    defer { for (var i: usize = 0; i < 24; i++) { bytes_dispose(&options[i]); } }
+    for (var i: i32 = 4; i < argc; i++) {
+        var src: ByteBuffer = default;
+        defer bytes_dispose(&src);
+        assert(driver_read_file(argv[i],&src) && src.length == base.length);
+        var first: usize = 0;
+        while first < base.length && base.data[first] == src.data[first] { first++; }
+        var site: usize = 0;
+        while site < 24 && first >= starts[site]+8 { site++; }
+        assert(site < 24 && first >= starts[site],"Expected one new constant");
+        var start = starts[site];
+        var end = start+8;
+        assert(memcmp(&src.data[end],&base.data[end],base.length-end) == 0,"Unexpected second edit");
+        for (var j = start; j < end; j++) { assert(src.data[j] >= 50 && src.data[j] <= 57); }
+        assert(bytes_append(&options[site],&src.data[start],8));
+    }
+    var indices: usize[24];
+    for (var i: usize = 0; i < 24; i++) {
+        assert(options[i].length >= 16,"Need at least two alternatives for every function");
+        indices[i] = i;
+    }
+    save(dir,0,".tower",&base);
+    var seed: usize = 68255;
+    var widths: usize[8] = {2,3,4,6,8,12,16,24};
+    var seen: ByteBuffer = default;
+    defer bytes_dispose(&seen);
+    var example: ByteBuffer = default;
+    defer bytes_dispose(&example);
+    var attempts: usize = 0;
+    var revision: usize = 0;
+    while revision < 1024 {
+        attempts++;
+        assert(attempts <= 4096,"Insufficient distinct combinations");
+        example.length = 0;
+        assert(bytes_append(&example,base.data,base.length));
+        for (var j: usize = 0; j < widths[revision%8]; j++) {
+            var k = j+random(&seed)%(24-j);
+            var site = indices[k];
+            indices[k] = indices[j];
+            indices[j] = site;
+            var choice = &options[site];
+            var offset = 8*(random(&seed)%(choice.length/8));
+            copy(&example.data[starts[site]],&choice.data[offset],8);
+        }
+        var duplicate = false;
+        for (var j: usize = 0; j < seen.length; j += base.length) {
+            if memcmp(&seen.data[j],example.data,base.length) == 0 { duplicate = true; break; }
+        }
+        if duplicate { continue; }
+        assert(bytes_append(&seen,example.data,example.length));
+        revision++;
+        save(dir,revision,".tower",&example);
+    }
+}
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+
+// Keep the entry point byte-identical while editing a dependency.
+fn split_modules(dir: u8*, argv: u8**, revisions: bool, modules: bool): void {
+    var root: ByteBuffer = default;
+    defer bytes_dispose(&root);
+    append(&root,"import tower;\nimport dep;\n");
+    if modules { append(&root,"import other;\n"); }
+    var prefix = root.length;
+    for (var i: usize = 0; i <= 1024; i++) {
+        var src: ByteBuffer = default;
+        defer bytes_dispose(&src);
+        assert(driver_read_file(argv[3+i],&src));
+        var offset: usize = 0;
+        while offset+12 <= src.length && memcmp(&src.data[offset],"print(step00",12) != 0 { offset++; }
+        assert(offset+12 <= src.length);
+        var tail = src.length-offset;
+        if i == 0 { assert(bytes_append(&root,&src.data[offset],tail)); }
+        assert(root.length == prefix+tail && memcmp(&root.data[prefix],&src.data[offset],tail) == 0);
+        src.length = offset;
+        if modules {
+            var cut: usize = 0;
+            while cut+9 <= offset && memcmp(&src.data[cut],"fn step12",9) != 0 { cut++; }
+            assert(cut+9 <= offset);
+            for (var part: usize = 0; part < 2; part++) {
+                var begin: usize = part == 0 ? 0 : cut;
+                var end = part == 0 ? cut : offset;
+                var at = begin;
+                while at+12 <= end && memcmp(&src.data[at],"return value",12) != 0 { at++; }
+                assert(at+12 <= end);
+                var body: ByteBuffer = default;
+                defer bytes_dispose(&body);
+                if part == 1 { append(&body,"import tower;\n"); }
+                assert(bytes_append(&body,&src.data[begin],at-begin));
+                if i%3 == part+1 { append(&body,"if value > 4 { value *= 2; }\n    "); }
+                assert(bytes_append(&body,&src.data[at],end-at));
+                save(dir,i,part == 0 ? "/dep.tower" : "/other.tower",&body);
+            }
+        } else if revisions {
+            // Exercise both length changes and new control flow inside
+            // an imported function, interleaved with the constant edits.
+            var at: usize = 0;
+            while at+12 <= offset && memcmp(&src.data[at],"return value",12) != 0 { at++; }
+            assert(at+12 <= offset);
+            var body: ByteBuffer = default;
+            defer bytes_dispose(&body);
+            assert(bytes_append(&body,src.data,at));
+            if i%3 == 1 { append(&body,"value += 17;\n    "); }
+            if i%3 == 2 { append(&body,"if value > 4 { value *= 2; }\n    "); }
+            assert(bytes_append(&body,&src.data[at],offset-at));
+            save(dir,i,"/dep.tower",&body);
+        } else { save(dir,i,"/dep.tower",&src); }
+        save(dir,i,"/main.tower",&root);
+    }
+}

@@ -1,0 +1,1164 @@
+import tower;
+import modules;
+import frozen;
+import indexed;
+import ..library.vector;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+import ..library.testing;
+import ..compiler.temporal_opcode_types;
+import ..compiler.temporal_opcode_repair;
+import ..compiler.temporal_opcodes;
+
+extern fn strlen(s: u8*): usize;
+extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
+// A dynamic activation of an instrumented guest function. Frames are the
+// open calls; an activation is retained when it created a row or a retained
+// child, so the frozen rows can be attributed to the calls that made them.
+struct Activation {
+    name: usize;
+    parent: u32;
+    depth: u32;
+    retained: u32;
+    rows: u32;
+    guards: u32;
+    stores: u32;
+    allocations: u32;
+    calls: u32;
+    untainted_loads: usize;
+    untainted_bytes: usize;
+    // Totals over the dynamic extent: this activation plus every callee,
+    // retained or not, accumulated when each callee returns.
+    extent_loads: usize;
+    extent_bytes: usize;
+    extent_stores: usize;
+    extent_allocations: usize;
+    extent_calls: usize;
+}
+
+// Calls can recur at the same static site. Coalesce only consecutive rows
+// owned by the same dynamic call. Gaps (e.g. a shared literal) have no owner.
+struct CallSpan { first: u32; last: u32; owner: u32; }
+// The inspector needs random access by call number on a refusal. Keep
+// one fixed header per closed call, followed by its variable-width counts
+// in a shared tail. The active frame's retained index is recording scratch.
+struct FrozenCall { name: usize; parent: u32; offset: u32; }
+struct CallHistory {
+    calls: vector(Activation);
+    spans: vector(CallSpan);
+    frozen: FrozenCall*;
+    count: usize;
+    bytes: usize;
+}
+fn call_bytes(trace: CallHistory*): usize {
+    return trace.bytes+trace.calls.capacity*sizeof(Activation)+trace.spans.capacity*sizeof(CallSpan);
+}
+fn call_count(trace: CallHistory*): usize {
+    return trace.frozen == null ? trace.calls.length : trace.count;
+}
+fn release_calls(trace: CallHistory*): void {
+    vector_dispose(&trace.calls);
+    vector_dispose(&trace.spans);
+    free(trace.frozen);
+    *trace = default;
+}
+fn add_count(data: u8*, start: usize, value: usize): usize {
+    var at = start;
+    loop {
+        if data != null { data[at] = convert(u8,(value & 127) | (value >= 128 ? 128 : 0)); }
+        at++;
+        value >>= 7;
+        if value == 0 { return at; }
+    }
+}
+fn encode_call(data: u8*, first: usize, a: Activation*): usize {
+    var at = add_count(data,first,a.depth);
+    at = add_count(data,at,a.rows);
+    at = add_count(data,at,a.guards);
+    at = add_count(data,at,a.stores);
+    at = add_count(data,at,a.allocations);
+    at = add_count(data,at,a.calls);
+    at = add_count(data,at,a.untainted_loads);
+    at = add_count(data,at,a.untainted_bytes);
+    at = add_count(data,at,a.extent_loads);
+    at = add_count(data,at,a.extent_bytes);
+    at = add_count(data,at,a.extent_stores);
+    at = add_count(data,at,a.extent_allocations);
+    return add_count(data,at,a.extent_calls);
+}
+fn freeze_calls(trace: CallHistory*, audit: bool): void {
+    var count = trace.calls.length;
+    if count == 0 || count > maxof(u32)/sizeof(FrozenCall) { return; }
+    var first = count*sizeof(FrozenCall);
+    var size = first;
+    foreach (var &a in &trace.calls) {
+        size = encode_call(null,size,a);
+        if size > maxof(u32) { return; }
+    }
+    if size >= trace.calls.capacity*sizeof(Activation) { return; }
+    var data = alloc(u8,size);
+    if data == null { return; }
+    var heads = bits(FrozenCall*,data);
+    var at = first;
+    for (var i: usize = 0; i < count; i++) {
+        var a = &trace.calls.data[i];
+        heads[i] = {name:a.name,parent:a.parent,offset:convert(u32,at)};
+        at = encode_call(data,at,a);
+    }
+    assert(at == size);
+    trace.frozen = heads;
+    trace.count = count;
+    trace.bytes = size;
+    if audit {
+        // Compare inside one recording. Counts in separate guest runs can
+        // legitimately vary with addresses and allocation order.
+        for (var i: usize = 0; i < count; i++) {
+            var old = &trace.calls.data[i];
+            var a = call_at(trace,i);
+            assert(old.name == a.name && old.parent == a.parent && old.depth == a.depth);
+            assert(old.rows == a.rows && old.guards == a.guards && old.calls == a.calls);
+            assert(old.stores == a.stores && old.allocations == a.allocations);
+            assert(old.untainted_loads == a.untainted_loads && old.untainted_bytes == a.untainted_bytes);
+            assert(old.extent_loads == a.extent_loads && old.extent_bytes == a.extent_bytes);
+            assert(old.extent_stores == a.extent_stores && old.extent_allocations == a.extent_allocations);
+            assert(old.extent_calls == a.extent_calls);
+        }
+    }
+    vector_dispose(&trace.calls);
+}
+fn take_count(data: u8*, at: usize*): usize {
+    var value: usize = 0;
+    var shift: usize = 0;
+    loop {
+        var byte = data[*at];
+        *at += 1;
+        value |= convert(usize,byte & 127) << shift;
+        if byte < 128 { return value; }
+        shift += 7;
+    }
+}
+fn call_at(trace: CallHistory*, index: usize): Activation {
+    if trace.frozen == null { return trace.calls.data[index]; }
+    var head = &trace.frozen[index];
+    var data = bits(u8*,trace.frozen);
+    var at = convert(usize,head.offset);
+    var a: Activation = {name:head.name,parent:head.parent,..default};
+    a.depth = convert(u32,take_count(data,&at));
+    a.rows = convert(u32,take_count(data,&at));
+    a.guards = convert(u32,take_count(data,&at));
+    a.stores = convert(u32,take_count(data,&at));
+    a.allocations = convert(u32,take_count(data,&at));
+    a.calls = convert(u32,take_count(data,&at));
+    a.untainted_loads = take_count(data,&at);
+    a.untainted_bytes = take_count(data,&at);
+    a.extent_loads = take_count(data,&at);
+    a.extent_bytes = take_count(data,&at);
+    a.extent_stores = take_count(data,&at);
+    a.extent_allocations = take_count(data,&at);
+    a.extent_calls = take_count(data,&at);
+    assert(at == (index+1 < trace.count ? convert(usize,trace.frozen[index+1].offset) : trace.bytes));
+    return a;
+}
+fn call_owner(trace: CallHistory*, id: usize): u32 {
+    var lo: usize = 0;
+    var hi = trace.spans.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        var span = &trace.spans.data[mid];
+        if id < span.first { hi = mid; }
+        else if id > span.last { lo = mid+1; }
+        else { return span.owner; }
+    }
+    return 0;
+}
+struct CallActivity { ran: usize; converged: usize; first: usize; stopped: bool; }
+fn count_calls(trace: CallHistory*, r: TemporalOpcodeRepair*, stopped: usize, counts: CallActivity*): usize {
+    var total: usize = 0;
+    foreach (var id in &r.dispatched) {
+        var owner = call_owner(trace,id);
+        if owner == 0 { continue; }
+        var item = &counts[owner-1];
+        if item.first == 0 { item.first = id; }
+        item.ran++;
+        total++;
+        var edit = opcode_edit_find(&r.edits,id);
+        if id != stopped && (edit == null || !edit.changed) { item.converged++; }
+    }
+    var owner = call_owner(trace,stopped);
+    if owner != 0 { counts[owner-1].stopped = true; }
+    return total;
+}
+fn call_view(doc: ByteBuffer*, trace: CallHistory*, r: TemporalOpcodeRepair*, stopped: usize): void {
+    var count = call_count(trace);
+    if count == 0 { return; }
+    var counts = alloc(CallActivity,count);
+    assert(counts != null);
+    defer free(counts);
+    fill(counts,0,sizeof(CallActivity)*count);
+    var total = count_calls(trace,r,stopped,counts);
+    html(doc,"<details id=calls><summary>Dynamic calls · "); html_number(doc,count);
+    html(doc," retained · "); html_number(doc,total); html(doc," dispatches attributed</summary>");
+    html(doc,"<p>Each call has its own number, including repeated calls to the same function. Counts cover only the call’s own rows. A zero means no dispatches in this proposal. A failed check is marked separately. Memory counts cover the call and its children during recording.</p>");
+    html(doc,"<article><table><thead><tr><th>Call<th>Function<th>Caller<th>Rows<th>Dispatched<th>Converged<th>Stores<th>Allocations</tr></thead><tbody>");
+    for (var i: usize = 0; i < count; i++) {
+        var a = call_at(trace,i);
+        var c = &counts[i];
+        html(doc,"<tr id=c"); html_number(doc,i+1);
+        if c.stopped { html(doc," class=stop"); }
+        else if c.ran == 0 { html(doc," class=same"); }
+        html(doc,"><td>"); html_number(doc,i+1);
+        html(doc,"<td>"); html_name(doc,bits(u8*,a.name));
+        if c.stopped {
+            html(doc," · <a href=#r"); html_number(doc,stopped); html(doc,">Failed check</a>");
+        }
+        html(doc,"<td>");
+        if a.parent != 0 {
+            html(doc,"<a href=#c"); html_number(doc,a.parent); html(doc,">"); html_number(doc,a.parent); html(doc,"</a>");
+        }
+        html(doc,"<td>"); html_number(doc,a.rows);
+        html(doc,"<td>");
+        if c.first != 0 { html(doc,"<a href=#r"); html_number(doc,c.first); html(doc,">"); }
+        html_number(doc,c.ran);
+        if c.first != 0 { html(doc,"</a>"); }
+        html(doc,"<td>"); html_number(doc,c.converged);
+        html(doc,"<td>"); html_number(doc,a.extent_stores);
+        html(doc,"<td>"); html_number(doc,a.extent_allocations);
+        html(doc,"</tr>\n");
+    }
+    html(doc,"</tbody></table></article></details>");
+}
+fn memory_bar(doc: ByteBuffer*, label: u8*, bytes: usize, total: usize): void {
+    html(doc,"<label>"); html(doc,label);
+    html(doc,"<meter min=0 max="); html_number(doc,total);
+    html(doc," value="); html_number(doc,bytes);
+    html(doc,"></meter>"); html_number(doc,bytes); html(doc," B</label>");
+}
+fn retained_view(doc: ByteBuffer*, f: Frozen*, retained: usize, original: usize, shared: usize, proofs: Zeros*, calls: CallHistory*): void {
+    html(doc,"<details><summary>Memory by component</summary>");
+    var rows = (f.length+1)*sizeof(FrozenRow);
+    var edges = (f.uses+1)*use_size(f);
+    var sites = f.sites.capacity*sizeof(FrozenSite);
+    assert(rows+edges+sites <= retained);
+    memory_bar(doc,"Instruction metadata",sites,retained);
+    memory_bar(doc,"Occurrences",rows,retained);
+    if shared != 0 {
+        html(doc,"<p>Reused immutable literals "); html_number(doc,shared);
+        html(doc," times, avoiding "); html_number(doc,shared*sizeof(FrozenRow));
+        html(doc," bytes of occurrence rows. Each use keeps its own dependency.</p>");
+    }
+    memory_bar(doc,"Dependencies",edges,retained);
+    html(doc,"<p>Each dependency uses "); html_number(doc,use_size(f));
+    html(doc,f.short_uses == null ? " bytes with full indices.</p>" : " bytes with packed indices.</p>");
+    if f.short_uses != null {
+        html(doc,"<p>Compared with full indices, packing saves ");
+        html_number(doc,(f.uses+1)*sizeof(FrozenUse)-edges);
+        html(doc," bytes across "); html_number(doc,f.uses); html(doc," dependencies.");
+        if f.compact == 4 { html(doc," One 32-bit word holds the lane, producer, consumer and next link."); }
+        if f.compact == 7 {
+            html(doc,ordered_uses(f) ? " Ordered endpoints and the lane share 37 bits. The next link uses 19 bits."
+                : f.length >= (1 << 17) ? " The producer, consumer and lane share 38 bits. The next link uses 18 bits."
+                : f.length < 65536 ? " The operand, consumer and next link use 20, 16 and 20 bits."
+                : " The operand, consumer and next link use 21, 17 and 18 bits.");
+        }
+        if f.medium { html(doc," Each aligned word holds the operand, consumer and low 16 link bits. A separate byte holds the high link bits."); }
+        html(doc,"</p>");
+    }
+    var attribution = call_bytes(calls);
+    assert(rows+edges+sites+proofs.bytes+attribution <= retained);
+    if attribution != 0 { memory_bar(doc,"Dynamic calls and row ranges",attribution,retained); }
+    if calls.frozen != null {
+        html(doc,"<p>Call headers and counters use "); html_number(doc,calls.bytes);
+        html(doc," bytes, down from "); html_number(doc,calls.count*sizeof(Activation));
+        html(doc,". Row ranges use "); html_number(doc,calls.spans.capacity*sizeof(CallSpan));
+        html(doc," bytes in both layouts.</p>");
+    }
+    var reasons = proofs.blocked.capacity*sizeof(BlockedSlot);
+    if proofs.bytes != 0 { memory_bar(doc,"Lookup proofs and tables",proofs.bytes-reasons,retained); }
+    if reasons != 0 { memory_bar(doc,"Blocked destinations in the inspector",reasons,retained); }
+    if proofs.shared != 0 {
+        html(doc,"<p>Sharing identical slot masks avoided "); html_number(doc,proofs.shared);
+        html(doc," duplicate allocations and saved "); html_number(doc,proofs.shared*16*sizeof(u64));
+        html(doc," bytes. Each lookup keeps its own recorded address and dependencies.</p>");
+    }
+    if proofs.trimmed != 0 {
+        html(doc,"<p>Omitting trailing zero words from slot masks saved ");
+        html_number(doc,proofs.trimmed);
+        html(doc," bytes. All omitted slots are disallowed.</p>");
+    }
+    memory_bar(doc,"Other retained data",retained-rows-edges-sites-proofs.bytes-attribution,retained);
+    html(doc,"<p>Before freezing, the recording used "); html_number(doc,original);
+    html(doc," bytes. Other retained data includes output, session state and helper entries. JIT code and temporary recording pages are excluded.</p></details>");
+}
+// Resolve against the original trace. A previous accepted revision may
+// already have moved this writer, even if it did no work in this edit.
+fn recorded_writer(p: Proof*, offset: u64): Proof* {
+    if offset >= 8192 || (offset & 7) != 0 || offset > maxof(usize)-p.base { return null; }
+    var address = p.base+convert(usize,offset);
+    for (var prior = p.writer; prior != null; prior = prior.writer) {
+        if prior.base+convert(usize,prior.recorded) == address { return prior; }
+    }
+    return null;
+}
+fn writer_link(doc: ByteBuffer*, writer: Proof*): void {
+    html(doc,"<a href=#h"); html_number(doc,writer.row);
+    html(doc,">Store #"); html_number(doc,writer.row); html(doc,"</a>");
+}
+fn route_writer_link(doc: ByteBuffer*, f: Frozen*, at: usize): void {
+    var writer = opcode_unpack_operand(convert(usize,frozen_use(f,at).operand)).producer;
+    if f.rows[writer-1].kind == TemporalOpcode.Constant {
+        html(doc,"Fixed nonzero word supplied by ");
+        writer = opcode_unpack_operand(convert(usize,frozen_use(f,at+1).operand)).producer;
+    }
+    writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
+}
+// Bound standalone reports even for guests with millions of occurrences.
+fn history_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, proposed: u64, peer: usize, files: ModuleSet*, proofs: Zeros*): void {
+    var partial = f.length > 4096;
+    var seen = alloc(u8,f.length+1);
+    assert(seen != null);
+    defer free(seen);
+    fill(seen,0,f.length+1);
+    foreach (var id in &r.dispatched) { seen[id] = 1; }
+    if stopped != 0 { seen[stopped] = 1; }
+    if peer != 0 && seen[peer] == 0 { seen[peer] = 2; }
+    // A read may observe a later insert. Include that producer before
+    // walking the recording backwards, even if it never dispatched.
+    if partial && stopped != 0 && peer == 0 {
+        var blocked = blocked_slot(proofs,stopped,proposed);
+        if blocked != null && blocked.source != 0 && blocked.source <= f.length &&
+            seen[blocked.source] == 0 { seen[blocked.source] = 2; }
+    }
+    foreach (var &edit in &r.edits.entries) {
+        if edit.changed && f.rows[edit.id-1].kind == TemporalOpcode.InputByte { seen[edit.id] = 1; }
+    }
+    visit_view(doc,f,r,seen,stopped);
+    // For large histories show every replayed record and its immediate
+    // operands. Mark unchanged producers separately so the traversal stops
+    // at the boundary of the repair, including untouched select arms.
+    if partial {
+        var included: usize = 0;
+        for (var id: usize = f.length; id > 0; id--) {
+            if seen[id] == 0 { continue; }
+            included++;
+            if seen[id] == 2 { continue; }
+            var row = &f.rows[id-1];
+            if row.kind == TemporalOpcode.Guard && (stopped == 0 || id == stopped) {
+                var site = frozen_site(f,row);
+                if site.detail == 129 || (site.detail == 130 && id == stopped) {
+                    var edit = opcode_edit_find(&r.edits,id);
+                    if id == stopped || edit != null && edit.changed {
+                        var writer = recorded_writer(bits(Proof*,site.table),id == stopped ? proposed : edit.value);
+                        if writer != null && seen[writer.row] == 0 { seen[writer.row] = 2; }
+                    }
+                }
+            }
+            for (var k: usize = 0; k < arity(row); k++) {
+                var op = opcode_unpack_operand(convert(usize,frozen_use(f,convert(usize,row.first)+k).operand));
+                if seen[op.producer] == 0 { seen[op.producer] = 2; }
+            }
+        }
+        html(doc,"<p>Showing "); html_number(doc,included);
+        html(doc," records from the repair and its direct inputs. Retained inputs show the values reused from earlier work.</p>");
+    }
+    html(doc,"<details><summary>");
+    html(doc,partial ? "Repair and direct dependencies" : "Full recording and dependencies");
+    html(doc,"</summary><article><table><thead><tr><th>Record<th>Operation<th>Recorded value<th>Activity<th>All operands</tr></thead><tbody>");
+    for (var id: usize = 1; id <= f.length; id++) {
+        if partial && seen[id] == 0 { continue; }
+        var row = &f.rows[id-1];
+        var edit = opcode_edit_find(&r.edits,id);
+        var changed = edit != null && edit.changed;
+        html(doc,"<tr id=h"); html_number(doc,id);
+        html(doc,"><td>"); html_number(doc,id);
+        html(doc,"<td>"); html(doc,kind(f,row));
+        if row.kind == TemporalOpcode.InputByte && files.files.length != 0 {
+            html(doc,"<br>"); module_offset(doc,files,id-1);
+        }
+        html(doc,"<td>"); html_number(doc,convert(usize,row.value));
+        html(doc,"<td>");
+        if seen[id] == 1 {
+            html(doc,"<a href=#r"); html_number(doc,id); html(doc,">");
+            html(doc,id == stopped ? "Stopped" : (changed ? "Changed" : "Converged"));
+            html(doc,"</a>");
+        } else { html(doc,"Retained"); }
+        html(doc,"<td>");
+        for (var k: usize = 0; k < arity(row); k++) {
+            var op = opcode_unpack_operand(convert(usize,frozen_use(f,convert(usize,row.first)+k).operand));
+            if seen[id] == 2 { html(doc,"Earlier work"); break; }
+            html(doc,"<a href=#h"); html_number(doc,op.producer);
+            html(doc,">#"); html_number(doc,op.producer);
+            if op.lane != TemporalWholeWord { html(doc,"["); html_number(doc,op.lane); html(doc,"]"); }
+            load_range(doc,f,row);
+            html(doc,"</a> ");
+        }
+        html(doc,"</tr>");
+    }
+    html(doc,"</tbody></table></article></details>");
+}
+
+fn html(doc: ByteBuffer*, text: u8*): void {
+    assert(bytes_append(doc,text,strlen(text)));
+}
+fn html_number(doc: ByteBuffer*, n: usize): void {
+    if n >= 10 { html_number(doc,n/10); }
+    assert(bytes_push(doc,convert(u8,48+n%10)));
+}
+fn html_name(doc: ByteBuffer*, text: u8*): void {
+    if text == null { return; }
+    while *text != 0 {
+        if *text == 38 { html(doc,"&amp;"); }
+        else if *text == 60 { html(doc,"&lt;"); }
+        else if *text == 62 { html(doc,"&gt;"); }
+        else { assert(bytes_push(doc,*text)); }
+        text++;
+    }
+}
+fn kind(f: Frozen*, row: FrozenRow*): u8* {
+    var site = frozen_site(f,row);
+    if row.kind == TemporalOpcode.InputByte { return "Source byte"; }
+    if row.kind == TemporalOpcode.Load { return "Memory read"; }
+    if row.kind == TemporalOpcode.Select { return site.detail == 0 ? "Integer select" : (site.detail == 1 ? "Computed select" : "Selected memory read"); }
+    if row.kind == TemporalOpcode.Write { return "Output byte"; }
+    if row.kind == TemporalOpcode.Constant { return "Constant"; }
+    if row.kind == TemporalOpcode.Guard {
+        if site.detail == 29 { return "Address check"; }
+        if site.detail == 129 { return "Indexed read"; }
+        if site.detail == 145 { return "Extend probe past terminal"; }
+        if site.detail == 146 { return "Probe past relocated stores"; }
+        if site.detail == 147 { return "Test slot after writer moves"; }
+        if site.detail == 148 { return "Select first empty slot"; }
+        if site.detail == 149 { return "Find empty slot after insertion"; }
+        if site.detail == RouteExit { return bits(ProbeRoute*,site.table).terminal != 0 ? "Resume after occupied prefix" : "Follow probe from changed input"; }
+        if arity(row) == 0 && site.detail == BranchOccupied { return "No movable writer can affect this read"; }
+        if arity(row) == 0 && (site.detail == BranchRejoin || site.detail == BranchHit) { return "Writer cannot reach this alternative"; }
+        if site.detail == BranchOccupied { return "Secondary read occupancy"; }
+        if site.detail == BranchLanding { return "Displaced writer at a later read"; }
+        if site.detail == BranchRejoin { return "Read-only branch convergence"; }
+        if site.detail == BranchContact { return "Moving read meets a writer"; }
+        if site.detail == BranchHit { return hit_continues(site.table) ? "Rejoin next loop visit" : "Follow displaced writer"; }
+        if site.detail == BranchFound { return "Lookup returns the same item"; }
+        if site.detail == 143 { return "Indexed read from retained table"; }
+        if site.detail == 142 { return "Upper bound in retained table"; }
+        if site.detail == 141 { return "Array read from recorded stores"; }
+        if site.detail == 130 { return bits(Proof*,site.table).scan == 0 ? "Indexed store" : "Store read by scan"; }
+        if site.detail == 131 { return "Read follows store"; }
+        if site.detail == 134 { return "Byte comparison convergence"; }
+        if site.detail == 135 { return site.table == 0 ? "Retained probe" : "Probe exit"; }
+        if site.detail == 136 { return "Recorded probe prefix"; }
+        if site.detail == 137 { return "Probe visit reachability"; }
+        if site.detail == 138 { return "First reachable empty slot"; }
+        if site.detail == 139 || site.detail == 140 { return "Selected probe exit"; }
+        if site.detail == 133 { return "Probe convergence"; }
+        if site.detail == 132 { return "Choose reaching store"; }
+        if site.detail == 2 || site.detail == 3 { return "Branch check"; }
+        if site.detail == 46 { return "Select check"; }
+        return "Boundary check";
+    }
+    var op = site.detail & 255;
+    if op == 8 { return "Add"; }
+    if op == 10 { return "Subtract"; }
+    if op == 12 { return "Multiply"; }
+    if op == 14 { return "Divide"; }
+    if op == 15 { return "Signed divide"; }
+    if op == 17 { return "Remainder"; }
+    if op == 18 { return "Signed remainder"; }
+    if op == 20 || op == 21 { return "Shift"; }
+    if op == 22 { return "Arithmetic shift right"; }
+    if op == 24 { return "OR"; }
+    if op == 25 { return "XOR"; }
+    if op >= 96 { return "Compare"; }
+    if op >= 30 { return "Convert"; }
+    return "Scalar";
+}
+fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize, stopped: usize, proposed: u64, files: ModuleSet*, calls: CallHistory*): void {
+    var row = &f.rows[id-1];
+    var edit = opcode_edit_find(&r.edits,id);
+    var now = id == stopped ? proposed : (edit != null && edit.changed ? edit.value : row.value);
+    html(doc,"<tr id=r"); html_number(doc,id);
+    if id == stopped { html(doc," class=stop"); }
+    else if row.kind == TemporalOpcode.Write && stopped == 0 { html(doc," class=output"); }
+    else if now == row.value { html(doc," class=same"); }
+    html(doc,"><td>"); html_number(doc,id);
+    html(doc,"<td><a href=#h"); html_number(doc,id); html(doc,"><b>"); html(doc,kind(f,row)); html(doc,"</b></a><br>");
+    var site = frozen_site(f,row);
+    if site.name != null { html_name(doc,bits(u8*,site.name)); html(doc," · "); html_number(doc,site.site); }
+    else if row.kind == TemporalOpcode.InputByte { module_offset(doc,files,id-1); }
+    else { html(doc,"Offset "); html_number(doc,site.detail); }
+    var owner = call_owner(calls,id);
+    if owner != 0 {
+        html(doc," · <a href=#c"); html_number(doc,owner); html(doc,">Call "); html_number(doc,owner); html(doc,"</a>");
+    }
+    html(doc,"<td>"); html_number(doc,convert(usize,row.value));
+    html(doc,"<td>"); html_number(doc,convert(usize,now));
+    html(doc,"<td>");
+    if row.kind == TemporalOpcode.InputByte { html(doc,"Edited input"); }
+    else if id == stopped { html(doc,"Reuse stopped"); }
+    else if row.kind == TemporalOpcode.Guard && site.detail == 141 {
+        var slot = convert(usize,frozen_operand(f,r,row.first) >> 2);
+        var selected = opcode_unpack_operand(convert(usize,frozen_use(f,convert(usize,row.first)+1+slot).operand));
+        html(doc,"Read element "); html_number(doc,slot);
+        html(doc," from <a href=#h"); html_number(doc,selected.producer);
+        html(doc,">#"); html_number(doc,selected.producer); html(doc,"</a>");
+        if now == row.value { html(doc," · converged"); }
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == BranchHit {
+        if now == 0 { html(doc,"Alternative inactive"); }
+        else {
+            writer_link(doc,bits(Proof*,f.sites.data[f.rows[convert(usize,now)-1].meta].table));
+            html(doc," reaches byte "); html_number(doc,branch_offset(site.table));
+            if hit_continues(site.table) {
+                html(doc," · Same live values before the next read");
+            } else {
+                var prior = opcode_unpack_operand(convert(usize,frozen_use(f,row.first+hit_alternatives(site.table)).operand)).producer;
+                html(doc," · Found "); writer_link(doc,bits(Proof*,f.sites.data[f.rows[prior-1].meta].table));
+            }
+            html(doc," at byte "); html_number(doc,(branch_vacancy(site.table)-1)*8);
+            html(doc," · Byte dependencies checked "); html_number(doc,branch_read_count(f,row));
+        }
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == BranchFound {
+        html(doc,now == 0 ? "Original position restored" : "Same item after displacement");
+        html(doc," · Return value converged");
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == BranchLanding {
+        var offset = frozen_operand(f,r,row.first);
+        if offset != branch_offset(site.table) {
+            html(doc,now == 0 ? "Vacant at byte " : "Another writer at byte ");
+            html_number(doc,branch_offset(site.table));
+        } else {
+            var id = opcode_unpack_operand(convert(usize,frozen_use(f,row.first).operand)).producer;
+            writer_link(doc,bits(Proof*,f.sites.data[f.rows[id-1].meta].table));
+            html(doc," reaches byte "); html_number(doc,branch_offset(site.table));
+            var next = branch_vacancy(site.table);
+            if now != 0 { html(doc," · Continuation unproven"); }
+            else if next != 0 { html(doc," · Empty at byte "); html_number(doc,(next-1)*8); }
+        }
+    }
+    else if row.kind == TemporalOpcode.Guard && (site.detail == BranchRejoin || site.detail == BranchContact) {
+        var writer = opcode_unpack_operand(convert(usize,frozen_use(f,row.first).operand)).producer;
+        writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
+        html(doc,now == 0 ? " · Alternative inactive at byte " : " reaches byte ");
+        html_number(doc,branch_offset(site.table));
+        if id == stopped { html(doc," · Continuation unproven"); }
+        else if now != 0 {
+            var comparison = (site.table >> 21) & 255;
+            if comparison != 0 {
+                html(doc," · Local comparison "); html_number(doc,comparison);
+                html(doc,((site.table >> 29) & 1) != 0 ? " true" : " false");
+            }
+            var reads = branch_read_count(f,row);
+            if reads != 0 {
+                html(doc," · Byte dependencies checked ");
+                html_number(doc,reads);
+            }
+            var next = branch_vacancy(site.table);
+            if next != 0 && site.detail == BranchRejoin && ((site.table >> 30) & 1) != 0 {
+                var dependency = opcode_unpack_operand(convert(usize,frozen_use(f,row.first+1).operand)).producer;
+                var choice = &f.rows[dependency-1];
+                if f.sites.data[choice.meta].detail == BranchLanding &&
+                    frozen_operand(f,r,choice.first) == branch_offset(f.sites.data[choice.meta].table) {
+                    html(doc," · Displaced writer at byte "); html_number(doc,(next-1)*8);
+                    next = branch_vacancy(f.sites.data[choice.meta].table);
+                }
+            }
+            if next != 0 { html(doc," · Empty at byte "); html_number(doc,(next-1)*8); }
+            html(doc," · Proven null return");
+        }
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == BranchOccupied {
+        html(doc,now == 0 ? "Vacant at byte " : "Occupied at byte "); html_number(doc,site.table & ~convert(usize,1));
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == RouteExit {
+        var route = bits(ProbeRoute*,site.table);
+        var start = convert(usize,frozen_operand(f,r,row.first) >> 3);
+        if route.terminal != 0 {
+            if frozen_operand(f,r,row.first) != 0 {
+                html(doc,"Earlier exit at byte "); html_number(doc,convert(usize,now));
+                return;
+            }
+            start = (route.terminal-1) >> 3;
+        }
+        var passed = (convert(usize,now >> 3)+route.capacity-start)%route.capacity;
+        html(doc,"Start at byte "); html_number(doc,start*8);
+        for (var j: usize = 0; j < passed && j < 16; j++) {
+            var slot = (start+j)%route.capacity;
+            html(doc," · "); html_number(doc,slot*8); html(doc,": ");
+            if route_state(route,slot) == RouteSolid { html(doc,"fixed nonzero word"); continue; }
+            var stride = route_stride(route);
+            for (var k = stride; k < arity(row); k += stride) {
+                var at = convert(usize,row.first)+k;
+                if frozen_operand(f,r,at) == slot*8 {
+                    route_writer_link(doc,f,at);
+                    if route.scan {
+                        html(doc," from source byte "); html_number(doc,convert(usize,frozen_operand(f,r,at+1)));
+                        html(doc," before byte "); html_number(doc,convert(usize,frozen_operand(f,r,row.first+1)));
+                    }
+                }
+            }
+        }
+        if passed > 16 { html(doc," …"); }
+        html(doc," · Empty at byte "); html_number(doc,convert(usize,now));
+        if now == row.value { html(doc," · converged"); }
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == 147 {
+        var prior = site.table & 1;
+        var offset = site.table-prior;
+        if prior != 0 && frozen_operand(f,r,row.first) != 0 { html(doc,"Earlier exit precedes byte "); }
+        else if now != 0 { html(doc,"Vacated byte offset "); }
+        else { html(doc,"Still occupied at byte "); }
+        html_number(doc,offset);
+        if now == row.value { html(doc," · converged"); }
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == 148 {
+        html(doc,now == site.table ? "Use terminal offset " : "Earlier exit at byte ");
+        html_number(doc,convert(usize,now));
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == 149 {
+        var old = ((site.table >> 16) & 65535)*8;
+        if frozen_operand(f,r,row.first) != 0 { html(doc,"Earlier exit at byte "); }
+        else if now == old { html(doc,"Still empty at byte "); }
+        else { html(doc,"Passed occupied slots to reach byte "); }
+        html_number(doc,convert(usize,now));
+        if now == row.value { html(doc," · converged"); }
+    }
+    else if row.kind == TemporalOpcode.Guard && (site.detail == 145 || site.detail == 146) {
+        if frozen_operand(f,r,row.first) != 0 { html(doc,"Exit early at byte "); }
+        else {
+            var cap = site.table >> 32;
+            var start = (site.table >> 16) & 65535;
+            var candidate = convert(usize,frozen_operand(f,r,convert(usize,row.first)+1));
+            var visits = site.table & 65535;
+            var outside = (candidate+cap-start)%cap >= visits;
+            var next = outside ? candidate : (start+visits)%cap;
+            if site.detail == 146 && (outside || frozen_operand(f,r,convert(usize,row.first)+2) == 0) && now/8 != next {
+                html(doc,"Passed invariant stores · empty byte offset ");
+            }
+            else if outside { html(doc,"Restart at proven empty byte offset "); }
+            else if frozen_operand(f,r,convert(usize,row.first)+2) == 0 { html(doc,"Continue to proven empty byte offset "); }
+            else { html(doc,"Use terminal offset "); }
+        }
+        html_number(doc,convert(usize,now));
+    }
+    else if row.kind == TemporalOpcode.Guard && (site.detail == 139 || site.detail == 140) {
+        if site.detail == 140 && frozen_operand(f,r,convert(usize,row.first)+2) == 0 { html(doc,"Skipped occupied terminal. "); }
+        html(doc,frozen_operand(f,r,row.first) == 0 ? "Use terminal offset " : "Exit early at byte ");
+        html_number(doc,convert(usize,now));
+    }
+    else if row.kind == TemporalOpcode.Guard && (site.detail == 137 || site.detail == 138) {
+        var cap = site.table >> 32;
+        var start = (site.table >> 16) & 65535;
+        var visit = site.table & 65535;
+        var candidate = frozen_operand(f,r,convert(usize,row.first)+1);
+        if (candidate+cap-start)%cap >= visit { html(doc,"Skipped prefix slot "); }
+        else if arity(row) == 3 && frozen_operand(f,r,convert(usize,row.first)+2) != 0 { html(doc,"Earlier exit precedes slot "); }
+        else if now != 0 { html(doc,"New empty slot "); }
+        else { html(doc,"Still occupied at slot "); }
+        html_number(doc,(start+visit-1)%cap);
+    }
+    else if row.kind == TemporalOpcode.Select && now == row.value { html(doc,"Same word"); }
+    else if now == row.value { html(doc,"Converged"); }
+    else if stopped == 0 && row.kind == TemporalOpcode.Guard && site.detail == 129 {
+        var read = bits(Proof*,site.table);
+        var writer = recorded_writer(read,now);
+        var store = writer == null ? null : opcode_edit_find(&r.edits,writer.row);
+        if read.contacts && writer != null && (store != null && store.changed ? store.value : f.rows[writer.row-1].value) == now {
+            html(doc,"Occupied · "); writer_link(doc,writer);
+            html(doc," · Checked read-only return");
+        } else {
+            html(doc,"Zero from fill "); html_number(doc,read.region.serial);
+            if writer != null {
+                html(doc," · "); writer_link(doc,writer);
+                html(doc," vacated this slot");
+            }
+        }
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == 132 {
+        html(doc,now == 1 ? "First writer" : "Second writer");
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == 130 && bits(Proof*,site.table).scan != 0 {
+        var scan_proof = bits(Proof*,site.table);
+        html(doc,stopped == 0 ? "Reused loop visit" : "Proposed move");
+        html(doc," · Scan "); html_number(doc,scan_proof.scan);
+        html(doc," · Byte range ["); html_number(doc,scan_proof.first-scan_proof.base);
+        html(doc,", "); html_number(doc,scan_proof.end-scan_proof.base); html(doc,")");
+        if scan_proof.ordered { html(doc," · Must preserve probe order"); }
+    }
+    else if row.kind == TemporalOpcode.Write { html(doc,stopped == 0 ? "New byte" : "Discarded byte"); }
+    else { html(doc,"Changed"); }
+    html(doc,"<td>");
+    for (var k: usize = 0; k < arity(row); k++) {
+        if row.kind == TemporalOpcode.Guard && site.detail == 141 && k != 0
+            && (id == stopped || k != 1+convert(usize,frozen_operand(f,r,row.first) >> 2)) { continue; }
+        if row.kind == TemporalOpcode.Select && k != 0 && k != (frozen_operand(f,r,row.first) == 1 ? 1 : 2) { continue; }
+        var op = opcode_unpack_operand(convert(usize,frozen_use(f,convert(usize,row.first)+k).operand));
+        var source = opcode_edit_find(&r.edits,op.producer);
+        if source == null || !source.changed { continue; }
+        var old = f.rows[op.producer-1].value;
+        var proposed = source.value;
+        if row.kind == TemporalOpcode.Load && site.detail != 0 {
+            old = load_slice(old,site.detail);
+            proposed = load_slice(proposed,site.detail);
+        }
+        if opcode_projection(old,op.lane) == opcode_projection(proposed,op.lane) { continue; }
+        html(doc,"<a href=#r"); html_number(doc,op.producer); html(doc,">#"); html_number(doc,op.producer);
+        if op.lane != TemporalWholeWord { html(doc,"["); html_number(doc,op.lane); html(doc,"]"); }
+        load_range(doc,f,row);
+        html(doc,"</a> ");
+        html_number(doc,convert(usize,opcode_projection(old,op.lane)));
+        html(doc," → "); html_number(doc,convert(usize,opcode_projection(proposed,op.lane))); html(doc,"  ");
+    }
+    html(doc,"</tr>\n");
+}
+fn inspector(path: u8*, f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, proposed: u64, original: usize, retained: usize, blocks: usize, cancel: bool, conflict: Conflict, shared: usize, proofs: Zeros*, files: ModuleSet*, calls: CallHistory*): void {
+    var doc: ByteBuffer = default;
+    defer bytes_dispose(&doc);
+    html(&doc,"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Temporal · Guest replay</title>");
+    html(&doc,"<style>aside{padding:1em;background:#fff3e6;border-left:4px solid #ae480c}aside p{margin:.3em 0}body{background:#f5f6f8;color:#17273b;font:16px/1.5 system-ui;margin:0 auto;max-width:1190px;padding:3vw}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #cbd3da;padding-bottom:1em}strong{letter-spacing:.12em;font-size:.85em}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-.04em;margin:.7em 0 .25em}section{display:flex;flex-wrap:wrap;gap:2em;background:#17273b;color:white;padding:1.2em 1.6em;border-radius:10px;margin:1em 0}span{color:#cbdbed}em{display:block;font:600 21px/1.6 system-ui;color:white}details{margin:1em 0;background:white;padding:.8em;border-radius:8px}summary{cursor:pointer;font-weight:600}label{display:grid;grid-template-columns:1fr 2fr 1fr;gap:1em;margin:.7em 0}meter{width:100%}article,main{overflow:auto;max-height:70vh;background:white;border:1px solid #cbd3da;border-radius:10px}table{width:100%;border-collapse:collapse;text-align:left;font:13px/1.55 monospace;white-space:nowrap}td,th{padding:.7em .75em;border-bottom:1px solid #e0e4e8}th{position:sticky;top:0;background:#e8eef5;font:600 14px system-ui}tr{scroll-margin-top:48px}tr:target{outline:3px solid #3085ca;outline-offset:-3px;background:#e0f1ff}b{font:600 14px system-ui}.stop{background:#ffe1d7}.output{background:#d2f6e9}.same{color:#66717e}a{color:#075b9c}p{max-width:84ch}</style>");
+    html(&doc,"<header><strong>TOWER &nbsp; / &nbsp; TEMPORAL</strong>Recorded guest · Linux x64</header><h1>");
+    if stopped != 0 {
+        html(&doc,f.rows[stopped-1].kind == TemporalOpcode.BackendScalar ? "Replay stopped at an arithmetic check" : "Replay stopped at a guard");
+        html(&doc,"</h1><p>The proposal was discarded. <a href=#r"); html_number(&doc,stopped);
+        html(&doc,">Jump to the first failed check</a>.</p>");
+        conflict_view(&doc,f,r,stopped,proposed,conflict,proofs);
+    } else {
+        html(&doc,cancel ? "Cancelled proposal" : "Repaired guest output");
+        html(&doc,"</h1>");
+    }
+    html(&doc,"<section><span>Recorded operations<em>"); html_number(&doc,f.length);
+    html(&doc,"</em></span><span>Dependencies<em>"); html_number(&doc,f.uses);
+    html(&doc,"</em></span><span>Retained bytes<em>"); html_number(&doc,retained);
+    html(&doc,"</em></span><span>Saved<em>"); html_number(&doc,(original-retained)*100/original);
+    html(&doc,"%</em></span><span>Replayed<em>"); html_number(&doc,r.dispatched.length);
+    html(&doc,"</em></span><span>Queue pops<em>"); html_number(&doc,blocks);
+    html(&doc,"</em></span></section><p>Follow a producer number to the earlier operation that changed an input. Brackets identify a byte within its value. A converged result wakes no further readers. Values are unsigned bit patterns.</p>");
+    module_view(&doc,files,f,r);
+    line_view(&doc,files,f,r);
+    retained_view(&doc,f,retained,original,shared,proofs,calls);
+    call_view(&doc,calls,r,stopped);
+    history_view(&doc,f,r,stopped,proposed,conflict.peer,files,proofs);
+    html(&doc,"<main><table><thead><tr><th>Record<th>Operation and site<th>Before<th>Proposed<th>Result<th>Changed operands</tr></thead><tbody>");
+    foreach (var &edit in &r.edits.entries) {
+        if edit.changed && f.rows[edit.id-1].kind == TemporalOpcode.InputByte { inspect_row(&doc,f,r,edit.id,stopped,proposed,files,calls); }
+    }
+    foreach (var id in &r.dispatched) { if id != stopped { inspect_row(&doc,f,r,id,stopped,proposed,files,calls); } }
+    if stopped != 0 { inspect_row(&doc,f,r,stopped,stopped,proposed,files,calls); }
+    html(&doc,"</tbody></table></main></html>");
+    assert(driver_write_file(path,doc.data,doc.length));
+}
+enum ConflictKind: u8 { Collision, Writer, Order }
+struct Conflict { peer: usize; reason: ConflictKind; }
+// A proof trial uses a writer at its original slot. A later collision
+// at another slot must not inherit the result of that trial.
+fn failed_contact(f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, conflict: Conflict, proofs: Zeros*): u32 {
+    if stopped == 0 || conflict.peer == 0 || conflict.reason != ConflictKind.Collision || proofs.blocked.length == 0 { return 0; }
+    var read = stopped;
+    var writer = conflict.peer;
+    if frozen_site(f,&f.rows[read-1]).detail == 130 { read = conflict.peer; writer = stopped; }
+    var load = frozen_site(f,&f.rows[read-1]);
+    var store = frozen_site(f,&f.rows[writer-1]);
+    if load.detail != 129 || store.detail != 130 { return 0; }
+    var prior = bits(Proof*,store.table);
+    var current = bits(Proof*,load.table);
+    if prior.region != current.region || prior.base != current.base { return 0; }
+    // During a later proposal the published offset may already be
+    // different. Consult the edit, then the published row, on each side.
+    var ids: usize[2] = {read,writer};
+    for (var i: usize = 0; i < 2; i++) {
+        var edit = opcode_edit_find(&r.edits,ids[i]);
+        var value = edit != null && edit.changed ? edit.value : f.rows[ids[i]-1].value;
+        if value != prior.recorded { return 0; }
+    }
+    return contact_stop(proofs,read,writer);
+}
+fn conflict_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, proposed: u64, conflict: Conflict, proofs: Zeros*): void {
+    if conflict.peer == 0 { guard_view(doc,f,r,stopped,proposed,proofs); return; }
+    html(doc,"<aside><b>");
+    if conflict.reason == ConflictKind.Collision { html(doc,"Two accesses now share a slot"); }
+    else if conflict.reason == ConflictKind.Writer { html(doc,"The read lost its recorded writer"); }
+    else { html(doc,"The loop would visit the stores in a different order"); }
+    html(doc,"</b><p>Each offset is in bytes from its recorded base.</p>");
+    var ids: usize[2] = {stopped,conflict.peer};
+    for (var k: usize = 0; k < 2; k++) {
+        var id = ids[k];
+        var row = &f.rows[id-1];
+        var edit = opcode_edit_find(&r.edits,id);
+        var changed = edit != null && edit.changed;
+        html(doc,"<div><a href=#"); html(doc,changed ? "r" : "h"); html_number(doc,id);
+        html(doc,">#"); html_number(doc,id); html(doc," · "); html(doc,kind(f,row)); html(doc,"</a> &nbsp; ");
+        html_number(doc,convert(usize,row.value));
+        if changed { html(doc," → "); html_number(doc,convert(usize,edit.value)); }
+        else { html(doc," (retained)"); }
+        html(doc,"</div>");
+    }
+    var reason = failed_contact(f,r,stopped,conflict,proofs);
+    if reason != 0 {
+        html(doc,"<p>The recorder tested this reader against this store at the proposed offset. ");
+        explain_arm(doc,reason);
+        html(doc,"</p>");
+    }
+    html(doc,"</aside>");
+}
+fn explain_arm(doc: ByteBuffer*, reason: u32): void {
+    if (reason & 255) != 0 {
+        html(doc,"The alternate path stopped at local instruction ");
+        html_number(doc,reason & 255);
+        html(doc,". ");
+    }
+    html(doc,arm_message(reason));
+}
+// Explain the proof kept by the recorder. A missing bit means there is
+// no permission to reuse the slot, not that it necessarily contains data.
+fn guard_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize, proposed: u64, proofs: Zeros*): void {
+    var row = &f.rows[id-1];
+    if row.kind == TemporalOpcode.BackendScalar {
+        var detail = frozen_site(f,row).detail;
+        var flags = detail >> 24;
+        html(doc,"<aside><b>"); html(doc,kind(f,row)); html(doc," on ");
+        html_number(doc,(detail >> 8) & 255); html(doc,"-bit input</b><p>");
+        if flags == 8 { html(doc,"This conversion requires a nonnegative input."); }
+        else if flags == 16 { html(doc,"The operands share a set bit. This OR requires disjoint bits."); }
+        else if flags >= 1 && flags <= 3 && (detail & 255) != 20 {
+            html(doc,"The result must fit the "); html_number(doc,(detail >> 16) & 255);
+            html(doc,"-bit "); html(doc,flags == 1 ? "unsigned" : (flags == 2 ? "signed" : "signed and unsigned"));
+            html(doc," range. The displayed candidate is the wrapped value.");
+        } else { html(doc,"The candidate failed the recorded instruction’s arithmetic constraints."); }
+        html(doc,"</p></aside>");
+        return;
+    }
+    if row.kind != TemporalOpcode.Guard { return; }
+    var site = frozen_site(f,row);
+    if site.detail == 141 {
+        html(doc,"<aside>The byte offset must be a multiple of four in [0, ");
+        html_number(doc,4*(arity(row)-1)); html(doc,").</aside>");
+        return;
+    }
+    if site.detail == 129 || site.detail == 130 {
+        var p = bits(Proof*,site.table);
+        html(doc,"<aside><b>The proposed offset has no reuse proof</b><p>Recorded byte offset ");
+        html_number(doc,convert(usize,p.recorded));
+        html(doc," · Proposed "); html_number(doc,convert(usize,proposed));
+        html(doc," · Zero fill "); html_number(doc,p.region.serial);
+        if p.scan != 0 {
+            html(doc," · Scan "); html_number(doc,p.scan);
+            html(doc," · Loop visit bounds ["); html_number(doc,p.first-p.base);
+            html(doc,", "); html_number(doc,p.end-p.base); html(doc,")");
+        }
+        html(doc,"</p><p>");
+        var blocked = blocked_slot(proofs,id,proposed);
+        if p.pinned_by != 0 {
+            html(doc,"A later read");
+            if p.pinned_by != maxof(u32) {
+                html(doc," at site "); html_number(doc,p.pinned_by);
+            }
+            html(doc," observes the original slot. Moving this store would invalidate that read’s producer.");
+        } else if blocked != null && blocked.reader == 0 {
+            html(doc,"The destination is outside the visits that this loop can safely reuse.");
+        } else if blocked != null {
+            html(doc,"A later read");
+            if blocked.reader != maxof(u32) {
+                html(doc," at site "); html_number(doc,blocked.reader);
+            }
+            html(doc," observes the proposed destination.");
+            if blocked.source == maxof(u32) {
+                html(doc," The read saw an untouched word from the zero fill.");
+            } else if is_stopped_arm(blocked.source) {
+                html(doc," The read saw zero. ");
+                explain_arm(doc,blocked.source);
+            } else if blocked.source != 0 && blocked.source <= f.length {
+                html(doc," The read consumed bytes from <a href=#h"); html_number(doc,blocked.source);
+                html(doc,">Store #"); html_number(doc,blocked.source); html(doc,"</a>.");
+            }
+            html(doc," Moving the store could change that read’s producer.");
+        } else if (proposed & 7) != 0 {
+            html(doc,"The proposed offset is unaligned. This proof covers whole eight-byte words.");
+        } else if proposed >= 8192 {
+            html(doc,"The proposed offset is outside the 1,024 slots covered by this proof.");
+        } else if site.detail == 129 {
+            html(doc,"No retained evidence establishes that the proposed slot still contains zero from this fill.");
+        } else {
+            html(doc,"The recorder could not prove that this store can move to the proposed slot.");
+        }
+        var prior = recorded_writer(p,proposed);
+        if prior != null {
+            html(doc,"</p><p>"); writer_link(doc,prior);
+            html(doc," wrote to the proposed slot during recording.");
+            if prior.pinned_by != 0 {
+                html(doc," A later read");
+                if prior.pinned_by != maxof(u32) {
+                    html(doc," at site "); html_number(doc,prior.pinned_by);
+                }
+                html(doc," depends on that store.");
+            }
+        }
+        html(doc,"</p>Offsets allowed before checking other accesses");
+        var total: usize = 0;
+        for (var i: usize = 0; i < 1024; i++) {
+            var offset = convert(u64,i*8);
+            if offset == p.recorded || proves_zero(p,offset) {
+                if total < 16 { html(doc," &nbsp; "); html_number(doc,i*8); }
+                total++;
+            }
+        }
+        if total > 16 { html(doc," … ("); html_number(doc,total); html(doc," total)"); }
+        html(doc,"</aside>");
+    } else if site.detail == 2 || site.detail == 3 {
+        html(doc,"<aside>The edit would take a different branch from the recorded execution.</aside>");
+    } else if site.detail == 132 {
+        html(doc,"<aside>The proposed read must match exactly one recorded writer.</aside>");
+    } else if (site.detail == 145 || site.detail == 146) {
+        html(doc,"<aside>The next slot is unproved or a candidate store reaches it.</aside>");
+    } else if site.detail == 140 {
+        html(doc,"<aside>No earlier slot is empty and the retained terminal is now occupied.</aside>");
+    } else if site.detail == 149 {
+        html(doc,"<aside>The recorded empty interval ends or a store has no proof of nonzero occupancy.</aside>");
+    } else if site.detail == RouteExit {
+        var start = frozen_operand(f,r,row.first);
+        var last = start;
+        var contact: usize = 0;
+        var stop = check_route(f,r,row,start,&last,&contact);
+        assert(stop != RouteStop.None && last == proposed);
+        html(doc,"<aside>Probe stopped at byte "); html_number(doc,convert(usize,last)); html(doc,". ");
+        if stop == RouteStop.Order {
+            route_writer_link(doc,f,contact);
+            var prior = opcode_unpack_operand(convert(usize,frozen_use(f,contact+1).operand)).producer;
+            var current = opcode_unpack_operand(convert(usize,frozen_use(f,row.first+1).operand)).producer;
+            if prior == current { html(doc," has no source in this scan."); }
+            else {
+                html(doc," now visits source byte "); html_number(doc,convert(usize,frozen_operand(f,r,contact+1)));
+                html(doc,". It must run before source byte "); html_number(doc,convert(usize,frozen_operand(f,r,row.first+1))); html(doc,".");
+            }
+        } else if stop == RouteStop.Unknown { html(doc,"No full word is known for this allocation."); }
+        else if stop == RouteStop.Fixed { html(doc,"The fixed word has no scan order proof."); }
+        else if stop == RouteStop.Bounds { html(doc,"The offset is outside the aligned probe slots."); }
+        else if stop == RouteStop.Collision { html(doc,"Two stores may reach the same word."); }
+        else if stop == RouteStop.Value { html(doc,"The writer may store zero."); }
+        else { html(doc,"Every slot was occupied."); }
+        html(doc,"</aside>");
+    } else if site.detail == BranchFound {
+        html(doc,"<aside>The original writer left byte "); html_number(doc,site.table);
+        html(doc,". No active path proves the original lookup result.</aside>");
+    } else if site.detail == BranchRejoin || site.detail == BranchContact || site.detail == BranchHit {
+        var failure: BranchFailure = default;
+        var result: u64 = 0;
+        var offset = frozen_operand(f,r,row.first);
+        assert(!branch_check(f,r,row,offset,&result,&failure));
+        html(doc,"<aside>The lookup at byte "); html_number(doc,branch_offset(site.table));
+        // The parent sees a single bit from the selected continuation.
+        // Report the failing byte, writer or vacancy inside that arm.
+        if failure.need == BranchNeed.Vacancy {
+            var child = &f.rows[failure.producer-1];
+            var child_site = frozen_site(f,child);
+            if child.kind == TemporalOpcode.Guard && child_site.detail == BranchLanding &&
+                frozen_operand(f,r,child.first) == branch_offset(child_site.table) {
+                html(doc," followed <a href=#h"); html_number(doc,failure.producer);
+                html(doc,">the displaced writer</a> at byte "); html_number(doc,branch_offset(child_site.table));
+                html(doc," and");
+                site = child_site;
+                assert(!branch_check(f,r,child,frozen_operand(f,r,child.first),&result,&failure));
+            }
+        }
+        if failure.need == BranchNeed.Index { html(doc," needs the original element index"); }
+        else if failure.need == BranchNeed.Writer { html(doc," needs a writer at a particular byte offset"); }
+        else if failure.need == BranchNeed.Byte { html(doc," depends on a comparison byte"); }
+        else {
+            html(doc," needs an empty slot at byte ");
+            html_number(doc,(branch_vacancy(site.table)-1)*8);
+        }
+        html(doc,". <a href=#h"); html_number(doc,failure.producer);
+        html(doc,">Record #"); html_number(doc,failure.producer);
+        html(doc,"</a> supplied "); html_number(doc,convert(usize,failure.actual));
+        html(doc,". Reuse requires "); html_number(doc,convert(usize,failure.required));
+        html(doc,".</aside>");
+    } else if site.detail == 137 {
+        html(doc,"<aside>The new probe reaches an occupied visit that now exits early.</aside>");
+    } else if site.detail == 133 {
+        html(doc,"<aside>The new probe start lies outside the retained visits.</aside>");
+    } else if site.detail == 134 {
+        html(doc,"<aside>The retained byte pairs no longer prove a mismatch.</aside>");
+    }
+}
+
+// Count visits in recording order. A site can also repeat through calls,
+// so its ordinal is local to the recorded site, not a source loop index.
+struct SiteVisits {
+    total: usize;
+    replayed: usize;
+    first: usize;
+    last: usize;
+    first_id: usize;
+    converged: usize;
+}
+fn visit_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, seen: u8*, stopped: usize): void {
+    if f.sites.length == 0 { return; }
+    var visits = alloc(SiteVisits,f.sites.length);
+    assert(visits != null);
+    defer free(visits);
+    fill(visits,0,f.sites.length*sizeof(SiteVisits));
+    for (var i: usize = 0; i < f.length; i++) {
+        var row = &f.rows[i];
+        if row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.Write ||
+            row.kind == TemporalOpcode.Constant || f.sites.data[row.meta].name == null { continue; }
+        var site = &visits[row.meta];
+        site.total++;
+        if seen[i+1] != 1 || i+1 == stopped { continue; }
+        if site.replayed == 0 { site.first = site.total; site.first_id = i+1; }
+        site.replayed++;
+        site.last = site.total;
+        var edit = opcode_edit_find(&r.edits,i+1);
+        if site.converged == 0 && (edit == null || !edit.changed) { site.converged = i+1; }
+    }
+    var shown: usize = 0;
+    for (var i: usize = 0; i < f.sites.length; i++) {
+        var site = &visits[i];
+        if site.total < 2 || site.replayed == 0 { continue; }
+        if shown == 0 {
+            html(doc,"<details open><summary>Repeated instructions</summary><p>Visits count from one within each recorded site. The bar shows the fraction replayed. First and last visits can have gaps. Follow a link to inspect the first replay or the first unchanged result.</p><table><thead><tr><th>Site<th>Replayed<th>First visit<th>Last visit<th>First convergence</tr></thead><tbody>");
+        }
+        shown++;
+        if shown > 32 { continue; }
+        html(doc,"<tr><td>"); html_name(doc,bits(u8*,f.sites.data[i].name));
+        html(doc," · "); html_number(doc,f.sites.data[i].site);
+        html(doc,"<td><meter min=0 max="); html_number(doc,site.total);
+        html(doc," value="); html_number(doc,site.replayed); html(doc,"></meter> ");
+        html_number(doc,site.replayed); html(doc," of "); html_number(doc,site.total);
+        html(doc,"<td><a href=#r"); html_number(doc,site.first_id); html(doc,">");
+        html_number(doc,site.first); html(doc,"</a><td>"); html_number(doc,site.last);
+        html(doc,"<td>");
+        if site.converged == 0 { html(doc,"—"); }
+        else {
+            html(doc,"<a href=#r"); html_number(doc,site.converged); html(doc,">#");
+            html_number(doc,site.converged); html(doc,"</a>");
+        }
+        html(doc,"</tr>");
+    }
+    if shown != 0 {
+        html(doc,"</tbody></table>");
+        if shown > 32 { html(doc,"<p>Showing 32 of "); html_number(doc,shown); html(doc," sites.</p>"); }
+        html(doc,"</details>");
+    }
+}
+fn module_offset(doc: ByteBuffer*, files: ModuleSet*, offset: usize): void {
+    foreach (var &file in &files.files) {
+        if offset < file.offset || offset-file.offset >= file.length { continue; }
+        html_name(doc,&file.path.data[file.relative]);
+        html(doc," · byte ");
+        html_number(doc,offset-file.offset);
+        return;
+    }
+    html(doc,"Offset ");
+    html_number(doc,offset);
+}
+// Attribute a row only when all its transitive input edges come from one
+// recorded line. Multiple origins stay shared, including inactive select
+// arms. This is an inspector query over the frozen DAG, never a reuse rule.
+struct SourceLine {
+    file: usize;
+    line: usize;
+    rows: usize;
+    ran: usize;
+    writes: usize;
+    first: usize;
+}
+fn source_lines(f: Frozen*, r: TemporalOpcodeRepair*, files: ModuleSet*, lines: vector(SourceLine)*): void {
+    var owner = alloc(u32,f.length+1);
+    assert(owner != null);
+    defer free(owner);
+    assert(vector_push(lines,init(SourceLine){rows:0,..default})); // No input edges
+    assert(vector_push(lines,init(SourceLine){rows:0,..default})); // Several lines
+    var start: usize = 0;
+    for (var i: usize = 0; i < files.files.length; i++) {
+        var file = &files.files.data[i];
+        assert(file.offset == start && file.length <= f.length-start);
+        var number: usize = 1;
+        for (var at: usize = 0; at < file.length; at++) {
+            var row = &f.rows[start+at];
+            assert(row.kind == TemporalOpcode.InputByte && convert(usize,row.meta) == start+at);
+            if at == 0 || f.rows[start+at-1].value == 10 {
+                assert(vector_push(lines,init(SourceLine){file:i,line:number,..default}));
+                number++;
+            }
+            owner[start+at+1] = convert(u32,lines.length-1);
+        }
+        start += file.length;
+    }
+    for (var id = start+1; id <= f.length; id++) {
+        var row = &f.rows[id-1];
+        var from: u32 = 0;
+        for (var k: usize = 0; k < arity(row); k++) {
+            var input = opcode_unpack_operand(convert(usize,frozen_use(f,convert(usize,row.first)+k).operand)).producer;
+            assert(input != 0 && input < id);
+            var which = owner[input];
+            if which == 0 { continue; }
+            if from == 0 { from = which; }
+            else if from != which { from = 1; break; }
+        }
+        owner[id] = from;
+        if row.kind != TemporalOpcode.Constant { lines.data[from].rows++; }
+    }
+    foreach (var id in &r.dispatched) {
+        var line = &lines.data[owner[id]];
+        line.ran++;
+        if line.first == 0 { line.first = id; }
+        if f.rows[id-1].kind == TemporalOpcode.Write { line.writes++; }
+    }
+}
+fn line_view(doc: ByteBuffer*, files: ModuleSet*, f: Frozen*, r: TemporalOpcodeRepair*): void {
+    if files.files.length == 0 { return; }
+    var lines: vector(SourceLine) = default;
+    defer vector_dispose(&lines);
+    source_lines(f,r,files,&lines);
+    html(doc,"<details><summary>Dependencies by input line</summary><p>Each operation counts once, under the line that supplied its input bytes. Shared rows have edges from several lines, including potential inputs of selects. Line numbers refer to the image before this edit. Counts exclude constants and input bytes. Dispatched rows include output writes.</p>");
+    html(doc,"<article><table><thead><tr><th>Input<th>Recorded<th>Dispatched<th>Writes</tr></thead><tbody>");
+    for (var i: usize = 0; i < lines.length; i++) {
+        var line = &lines.data[i];
+        if line.rows == 0 { continue; }
+        html(doc,line.ran == 0 ? "<tr class=same><td>" : "<tr><td>");
+        if i < 2 { html(doc,i == 0 ? "No input edges" : "Shared"); }
+        else {
+            var file = &files.files.data[line.file];
+            html_name(doc,&file.path.data[file.relative]);
+            html(doc," · line "); html_number(doc,line.line);
+        }
+        html(doc,"<td>"); html_number(doc,line.rows);
+        html(doc,"<td>");
+        if line.first != 0 { html(doc,"<a href=#r"); html_number(doc,line.first); html(doc,">"); }
+        html_number(doc,line.ran);
+        if line.first != 0 { html(doc,"</a>"); }
+        html(doc,"<td>"); html_number(doc,line.writes);
+        html(doc,"</tr>");
+    }
+    html(doc,"</tbody></table></article></details>");
+}
+fn module_view(doc: ByteBuffer*, files: ModuleSet*, f: Frozen*, r: TemporalOpcodeRepair*): void {
+    if files.files.length == 0 { return; }
+    html(doc,"<details open><summary>Source files</summary><p>Byte offsets start at zero within each file. Select a count to see the first edit.</p>");
+    foreach (var &file in &files.files) {
+        var count: usize = 0;
+        var first: usize = 0;
+        foreach (var &edit in &r.edits.entries) {
+            if !edit.changed || f.rows[edit.id-1].kind != TemporalOpcode.InputByte { continue; }
+            if edit.id <= file.offset || edit.id-file.offset > file.length { continue; }
+            if first == 0 || edit.id < first { first = edit.id; }
+            count++;
+        }
+        html(doc,"<p><b>");
+        html_name(doc,&file.path.data[file.relative]);
+        html(doc,"</b> · ");
+        html_number(doc,file.length);
+        html(doc," bytes · ");
+        if first != 0 {
+            html(doc,"<a href=#r"); html_number(doc,first); html(doc,">");
+            html_number(doc,count); html(doc," changed</a>");
+        } else { html(doc,"Unchanged"); }
+        html(doc,"</p>");
+    }
+    html(doc,"</details>");
+}
+fn load_range(doc: ByteBuffer*, f: Frozen*, row: FrozenRow*): void {
+    if row.kind != TemporalOpcode.Load { return; }
+    var detail = frozen_site(f,row).detail;
+    if detail == 0 { return; }
+    var lane = detail & 255;
+    html(doc," bytes ["); html_number(doc,lane); html(doc,", ");
+    html_number(doc,lane+(detail >> 8)); html(doc,")");
+}

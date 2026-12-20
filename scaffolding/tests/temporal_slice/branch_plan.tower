@@ -1,0 +1,189 @@
+import tower;
+import ..backend.bindings;
+import ..backend.import_bindings;
+import ..backend.native_value_index;
+import ..library.vector;
+import ..library.testing;
+
+extern fn LLVMGetNUW(i: void*): i32;
+extern fn LLVMGetNSW(i: void*): i32;
+extern fn LLVMGetExact(i: void*): i32;
+extern fn LLVMGetNNeg(i: void*): i32;
+extern fn LLVMGetIsDisjoint(i: void*): i32;
+extern fn LLVMGEPGetNoWrapFlags(i: void*): u32;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMGetInstructionParent(inst: void*): void*;
+extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
+extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
+
+// The normal recorder and the unvisited arm use the same scalar semantics.
+fn scalar_tag(inst: void*, operation: usize, bits_in: usize, bits_out: usize): usize {
+    var tag = operation | (bits_in << 8) | (bits_out << 16);
+    if operation == 8 || operation == 10 || operation == 12 || operation == 20 || operation == 30 {
+        if LLVMGetNUW(inst) != 0 { tag |= 1 << 24; }
+        if LLVMGetNSW(inst) != 0 { tag |= 1 << 25; }
+    }
+    if (operation == 14 || operation == 15 || operation == 21 || operation == 22)
+        && LLVMGetExact(inst) != 0 { tag |= 1 << 26; }
+    if operation == 31 && LLVMGetNNeg(inst) != 0 { tag |= 1 << 27; }
+    if operation == 24 && LLVMGetIsDisjoint(inst) != 0 { tag |= 1 << 28; }
+    return tag;
+}
+fn width(value: void*): usize {
+    var type = LLVMTypeOf(value);
+    if LLVMGetTypeKind(type) == 8 { return convert(usize,LLVMGetIntTypeWidth(type)); }
+    if LLVMGetTypeKind(type) == 12 { return 64; }
+    return 0;
+}
+
+// A continuation starts immediately after one checked load. Index zero
+// denotes literal zero, 1..239 are original instruction results followed
+// by arguments, 255 is unavailable, 256+ indexes an immutable constant.
+// Each instruction has a tag and three fields. Branches use the actual
+// successor indices; phi lists are keyed by the predecessor terminator.
+struct BranchPlan {
+    load: void*;
+    code: void*;
+    live: vector(void*);
+}
+struct BranchBuilder {
+    regs: NativeValueIndex;
+    words: vector(usize);
+}
+fn register_id(b: BranchBuilder*, value: void*): usize {
+    return bits(usize,native_index_get(&b.regs,value));
+}
+fn reference(b: BranchBuilder*, value: void*): usize {
+    var id = register_id(b,value);
+    if id != 0 { return id; }
+    if LLVMIsNull(value) != 0 { return 0; }
+    if LLVMIsAConstantInt(value) == null || width(value) > 64 { return 255; }
+    id = 256+b.words.length;
+    assert(vector_push(&b.words,convert(usize,LLVMConstIntGetZExtValue(value))));
+    return id;
+}
+fn lower_read_step(b: BranchBuilder*, i: void*, pc: usize): void {
+    var op = convert(usize,LLVMGetInstructionOpcode(i));
+    var x: usize = 0;
+    var y: usize = 0;
+    var z: usize = 0;
+    if op == 44 {
+        x = b.words.length;
+        y = LLVMCountIncoming(i);
+        for (var j: u32 = 0; j < y; j++) {
+            var term = LLVMGetBasicBlockTerminator(LLVMGetIncomingBlock(i,j));
+            assert(vector_push(&b.words,register_id(b,term)) && vector_push(&b.words,0));
+        }
+        for (var j: u32 = 0; j < y; j++) {
+            var input = reference(b,LLVMGetIncomingValue(i,j));
+            b.words.data[x+2*convert(usize,j)+1] = input;
+        }
+    } else if op == 2 {
+        y = register_id(b,LLVMGetFirstInstruction(LLVMGetSuccessor(i,0)));
+        if LLVMGetNumSuccessors(i) == 2 {
+            x = reference(b,LLVMGetCondition(i));
+            z = register_id(b,LLVMGetFirstInstruction(LLVMGetSuccessor(i,1)));
+        }
+    } else if op == 1 || op == 27 || op == 29 || op == 46 || op == 42 || op >= 8 && op <= 25 || op >= 30 && op <= 32 {
+        var first = LLVMGetOperand(i,0);
+        x = reference(b,first);
+        if op == 27 {
+            if LLVMGetVolatile(i) != 0 || LLVMGetOrdering(i) != 0 || width(i) != 64 && width(i) != 8 { return; }
+            y = width(i)/8;
+        } else if op == 29 {
+            var element = LLVMGetGEPSourceElementType(i);
+            if LLVMGetNumOperands(i) != 2 || LLVMGetTypeKind(element) != 8 || LLVMGetIntTypeWidth(element) != 8 ||
+                width(LLVMGetOperand(i,1)) != 64 || LLVMGEPGetNoWrapFlags(i) != 0 { return; }
+            y = reference(b,LLVMGetOperand(i,1));
+        } else if op == 46 {
+            y = reference(b,LLVMGetOperand(i,1));
+            z = reference(b,LLVMGetOperand(i,2));
+        } else if op != 1 {
+            if width(first) == 0 || width(first) > 64 || width(i) == 0 || width(i) > 64 { return; }
+            if LLVMGetNumOperands(i) == 2 { y = reference(b,LLVMGetOperand(i,1)); }
+            if op == 42 { op = 64+convert(usize,LLVMGetICmpPredicate(i)); }
+            op = scalar_tag(i,op,width(first),width(i));
+        }
+    } else { return; } // Unsupported path, including traps and calls.
+    b.words.data[4*pc] = op;
+    b.words.data[4*pc+1] = x;
+    b.words.data[4*pc+2] = y;
+    b.words.data[4*pc+3] = z;
+}
+
+// A live-in has a use reachable from the resume point before a new
+// definition. A phi reads its inputs on the incoming edge, in parallel.
+// SSA dominance then guarantees the live-in is available at the load.
+fn live_after(code: usize*, origin: usize, id: usize): bool {
+    var seen: bool[256] = default;
+    var pending: usize[256];
+    pending[0] = origin+1;
+    seen[origin+1] = true;
+    var count: usize = 1;
+    for (var at: usize = 0; at < count; at++) {
+        var pc = pending[at];
+        var op = code[pc*4] & 255;
+        if pc == id || op == 0 { continue; }
+        var x = code[pc*4+1];
+        var y = code[pc*4+2];
+        var z = code[pc*4+3];
+        if op != 44 && (x == id || op != 27 && op != 2 && (y == id || z == id)) { return true; }
+        if op == 1 { continue; }
+        if op == 2 {
+            for (var edge: usize = 0; edge < 2; edge++) {
+                var target = edge == 0 ? y : z;
+                if target == 0 { continue; }
+                for (var k = target; code[4*k] == 44; k++) {
+                    var list = code[4*k+1];
+                    for (var j: usize = 0; j < code[4*k+2]; j++) {
+                        if code[list+2*j] == pc && code[list+2*j+1] == id { return true; }
+                    }
+                }
+                if !seen[target] { pending[count++] = target; seen[target] = true; }
+            }
+        } else if !seen[pc+1] { pending[count++] = pc+1; seen[pc+1] = true; }
+    }
+    return false;
+}
+fn build_branch_plans(module: void*, word: void*, f: void*, instructions: vector(void*)*,
+    reads: NativeValueIndex*, plans: vector(BranchPlan)*): void {
+    if reads.entries.length == 0 || instructions.length > 223 || LLVMCountParams(f) > 16 { return; }
+    var b: BranchBuilder = default;
+    defer native_index_dispose(&b.regs);
+    defer vector_dispose(&b.words);
+    var n = instructions.length;
+    for (var i: usize = 0; i < n; i++) {
+        assert(native_index_add(&b.regs,instructions.data[i],bits(void*,i+1)));
+    }
+    for (var j: u32 = 0; j < LLVMCountParams(f); j++) {
+        assert(native_index_add(&b.regs,LLVMGetParam(f,j),bits(void*,n+1+convert(usize,j))));
+    }
+    for (var i: usize = 0; i < (n+1)*4; i++) { assert(vector_push(&b.words,0)); }
+    for (var i: usize = 0; i < n; i++) { lower_read_step(&b,instructions.data[i],i+1); }
+    var base = b.words.length;
+    foreach (var load in instructions) {
+        if native_index_get(reads,load) == null { continue; }
+        var origin = register_id(&b,load);
+        var plan: BranchPlan = {load:load,..default};
+        b.words.length = base;
+        for (var id: usize = 1; id <= n+convert(usize,LLVMCountParams(f)); id++) {
+            if id == origin || !live_after(b.words.data,origin,id) { continue; }
+            var value = id <= n ? instructions.data[id-1] : LLVMGetParam(f,convert(u32,id-1-n));
+            assert(vector_push(&plan.live,value) && vector_push(&b.words,id));
+        }
+        if plan.live.length > 16 { vector_dispose(&plan.live); continue; }
+        b.words.data[0] = n;
+        b.words.data[1] = origin;
+        b.words.data[2] = base;
+        b.words.data[3] = plan.live.length;
+        var values: vector(void*) = default;
+        defer vector_dispose(&values);
+        foreach (var v in &b.words) { assert(vector_push(&values,LLVMConstInt(word,convert(u64,v),0))); }
+        var table = LLVMConstArray2(word,values.data,convert(u64,values.length));
+        plan.code = LLVMAddGlobal(module,LLVMTypeOf(table),"temporal.continuation");
+        LLVMSetInitializer(plan.code,table);
+        LLVMSetGlobalConstant(plan.code,1);
+        LLVMSetLinkage(plan.code,8);
+        assert(vector_push(plans,plan));
+    }
+}

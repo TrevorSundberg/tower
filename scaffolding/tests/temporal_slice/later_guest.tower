@@ -1,0 +1,44 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import branch_lookup;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+// Either of two earlier writers can displace the third across the
+// wrap. The lookup must follow that exact third writer in both cases.
+fn place(table: Item**, size: usize, start: usize, item: Item*): usize {
+    var h = start;
+    loop {
+        var i = h%size;
+        if table[i] == null {
+            table[i] = item;
+            return i*8;
+        }
+        h = i+1;
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 7 { return 1; }
+    var table = alloc(Item*,16);
+    if table == null { return 1; }
+    defer free(table);
+    fill(table,0,16*sizeof(Item*));
+    var first: Item = {label:input.data+3,owner:3};
+    var second: Item = {label:input.data+4,owner:4};
+    var third: Item = {label:input.data+5,owner:5};
+    var a = place(table,13,convert(usize,input.data[0]),&first);
+    var b = place(table,13,convert(usize,input.data[1]),&second);
+    var c = place(table,13,convert(usize,input.data[2]),&third);
+    // Keep the lookup call boundary visible after optimization.
+    var lookup: function(Item*,Item**,usize,usize,usize,u8*) = input.data[6] == 0 ? find_label : disabled;
+    var found = lookup(table,13,12,5,input.data+5);
+    var result: usize[4] = {a,b,c,0};
+    if found != null { result[3] = found.owner; }
+    return driver_write_file(argv[7],bits(u8*,&result[0]),sizeof(result)) ? 0 : 1;
+}

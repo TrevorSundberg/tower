@@ -1,0 +1,29 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+struct Results {
+    quotient: i32;
+    remainder: i32;
+    shifted: i32;
+    combined: i32;
+}
+
+// Use the binary words corpus. Include negative dividends and divisors,
+// sign extension, independent fields and a consumer of all three values.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 5 { return 1; }
+    var x = convert(i32,bits(i8,input.data[3]))*256 + convert(i32,input.data[4]);
+    var y = convert(i32,bits(i8,input.data[4]))*256 + convert(i32,input.data[3]);
+    var q = x / -7;
+    var r = y % 13;
+    var shifted = x >> 3;
+    var result: Results = {quotient:q,remainder:r,shifted:shifted,combined:q+r+shifted};
+    return driver_write_file(argv[7],bits(u8*,&result),sizeof(Results)) ? 0 : 1;
+}

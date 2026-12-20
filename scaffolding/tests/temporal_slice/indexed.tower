@@ -1,0 +1,1136 @@
+import tower;
+import observations;
+import ..library.testing;
+import ..library.vector;
+
+// Immutable word snapshots belong to the history, independent of guest lifetimes.
+struct SearchTable { data: u32*; length: usize; next: SearchTable*; }
+
+// Two bits per slot at a particular load. A tracked slot starts empty
+// and is overlaid with the preceding writers' candidate addresses. A
+// solid slot has an invariant full-word nonzero store. Unknown is neither.
+var RouteExit: u32 = 150;
+var BranchOccupied: u32 = 151;
+var BranchRejoin: u32 = 152;
+var BranchContact: u32 = 153;
+var BranchHit: u32 = 154;
+var BranchFound: u32 = 155;
+var BranchLanding: u32 = 156;
+fn hit_alternatives(table: usize): usize { return (table >> 21) & 63; }
+fn hit_continues(table: usize): bool { return (table & (1 << 27)) != 0; }
+fn hit_choice(table: usize): bool { return (table & (1 << 28)) != 0; }
+fn branch_offset(table: usize): usize { return (table & 1023)*8; }
+fn branch_vacancy(table: usize): usize { return (table >> 10) & 2047; }
+var RouteTracked: u64 = 1;
+var RouteSolid: u64 = 2;
+// A solid destination in a scan can only be crossed when the visit
+// supplying it is still earlier. Its operand pair carries that order.
+var RouteOrdered: u64 = 3;
+// A fixed prefix contributes its first vacancy as operand zero. If it
+// stays occupied, resume at the recorded terminal (one based).
+// A route in a reorderable scan pairs each destination with the source
+// position of the visit that writes it. Its first pair is the probe start
+// and the probing visit's source position.
+struct ProbeRoute { next: ProbeRoute*; capacity: usize; words: u64*; terminal: usize; scan: bool; }
+fn route_stride(route: ProbeRoute*): usize { return route.scan ? 2 : 1; }
+fn route_state(route: ProbeRoute*, slot: usize): u64 {
+    return (route.words[slot >> 5] >> (2*(slot & 31))) & 3;
+}
+
+// Record only the destinations removed when the watch pages close.
+// A zero reader means the address fails the loop visit check. These
+// explanations never participate in deciding whether an edit is valid.
+// 4,000,000 rows need 22 bits. The remaining ten hold a word index.
+// A zero source means unknown. The maximum marks a known zero fill.
+// A zero key is reserved for a failed conditional read. Such a record
+// describes one dynamic reader and writer, never a veto on any slot.
+struct BlockedSlot { key: u32; reader: u32; source: u32; }
+// Writer IDs occupy at most 22 bits. For a zero observed by a read-only
+// continuation, retain its first unproved instruction with the reason.
+// Keep the original all-ones sentinel for ordinary zero-fill reads.
+enum ArmStop: u8 {
+    Unknown, Writer, Instruction, Limit, Match, Address, Missing, Unstable,
+    Partial, Dynamic, Vacancy, Writers, Bytes, Scalar, Phi
+}
+fn stopped_arm(reason: ArmStop, pc: usize): u32 {
+    assert(pc < 256);
+    return 2147483648 | (convert(u32,reason) << 8) | convert(u32,pc);
+}
+fn is_stopped_arm(source: u32): bool {
+    return source != maxof(u32) && (source >> 31) != 0;
+}
+fn arm_message(source: u32): u8* {
+    var reason = convert(ArmStop,(source >> 8) & 255);
+    if reason == ArmStop.Writer { return "The original writer no longer supplies an invariant nonzero word."; }
+    if reason == ArmStop.Instruction { return "The next instruction or its operand is unsupported."; }
+    if reason == ArmStop.Limit { return "The continuation exceeded the instruction limit."; }
+    if reason == ArmStop.Match { return "The continuation would return a non-null value."; }
+    if reason == ArmStop.Address { return "The load address or width is unsupported."; }
+    if reason == ArmStop.Missing { return "The recorder has no current observation for the load."; }
+    if reason == ArmStop.Unstable { return "A movable store may change the observed value."; }
+    if reason == ArmStop.Partial { return "Only part of the requested word was observed."; }
+    if reason == ArmStop.Dynamic { return "The word depends on a changing value."; }
+    if reason == ArmStop.Vacancy { return "The continuation needs another empty slot."; }
+    if reason == ArmStop.Writers { return "The continuation exceeds the retained writer limit."; }
+    if reason == ArmStop.Bytes { return "The continuation exceeds the retained byte limit."; }
+    if reason == ArmStop.Scalar { return "A scalar operation failed its arithmetic checks."; }
+    if reason == ArmStop.Phi { return "The incoming control edge could not supply all phi values."; }
+    return "The null result could not be established.";
+}
+fn blocked_key(row: usize, offset: u64): u32 {
+    assert(row != 0 && row < (1 << 22) && offset < 8192 && (offset & 7) == 0);
+    return convert(u32,(row << 10) | convert(usize,offset >> 3));
+}
+
+// A direct-mapped cache of zero-fill identities. A collision discards
+// evidence. It can only reduce the number of reusable reads. No recorded
+// guest pointer is dereferenced when building or using a proof.
+struct Zeros {
+    shared: usize;
+    trimmed: usize;
+    tables: SearchTable*;
+    routes: ProbeRoute*;
+    observed: Observations;
+    occupied_words: OccupiedWord*;
+    fixed_count: usize;
+    fixed_hits: usize;
+    fixed_replaced: usize;
+    interest: u8*;
+    serial: u32;
+    pages: ZeroPage*;
+    proofs: Proof*;
+    bytes: usize;
+    count: usize;
+    times: WatchPage**;
+    stamp: u32;
+    regions: Region*;
+    eligible: usize;
+    scan: Scan;
+    scans: usize;
+    reused: usize;
+    moving: bool;
+    visit: Visit;
+    commute: bool;
+    probe_groups: bool;
+    null_exits: bool;
+    explain: bool;
+    pending_reads: Proof*[8];
+    pending_plan: usize*[8];
+    pending_live: usize[136];
+    pending_count: usize;
+    reader: usize;
+    read_sites: usize[8];
+    misses: usize;
+    blocked: vector(BlockedSlot);
+}
+// Scratch belongs to the recorder. The only surviving data are the checked
+// offsets for the store and the row used to explain the retained visit.
+struct Scan {
+    start: usize;
+    owner: usize;
+    limit: usize;
+    cursor: usize;
+    number: u32;
+    active: bool;
+    gap: usize;
+    previous: Proof*;
+    pending: Proof*;
+    begin: usize;
+    run: usize;
+    // Relative bounds for all visits in this run, including fixed writes.
+    written_end: usize;
+    read_limit: usize;
+    bound: usize;
+    empty: usize;
+    occupied: bool;
+    destinations: u16[1024];
+}
+struct ZeroPage { key: usize; tags: u32[64]; }
+struct Region { serial: u32; next: Region*; latest: Proof*; writer: Proof*; }
+struct Proof {
+    next: Proof*;
+    earlier: Proof*;
+    writer: Proof*;
+    matched: Proof*;
+    region: Region*;
+    base: usize;
+    recorded: u64;
+    row: usize;
+    stamp: u32;
+    scan: u32;
+    group: usize;
+    first: usize;
+    end: usize;
+    slots: u64*;
+    slot_words: u8;
+    shared: bool;
+    ordered: bool;
+    constant_nonzero: bool;
+    // A later fixed read at the original store prevents *all* moves.
+    // Fit the site in tail padding. The sentinel also covers bulk readers.
+    pinned_by: u32;
+    // This read has conditional writer edges. Do not prune its possible
+    // contacts before the address and branch decisions have both run.
+    contacts: bool;
+    // Store row that supplied this visit, only for reorderable scans.
+    origin: u32;
+}
+var ZeroSlots: usize = 32768;
+// A fixed full overwrite closes the interval of movable stores that a
+// subsequent read can observe. An older read still constrains its own
+// interval. Keep only intervals that actually had a reader.
+struct ReadInterval {
+    next: ReadInterval*;
+    after: u32;
+    through: u32;
+    site: usize;
+}
+fn close_word(page: WatchPage*, slot: usize, stamp: u32): void {
+    if page.closed[slot] == stamp { return; }
+    if page.stamps[slot] > page.closed[slot] {
+        var interval = alloc(ReadInterval,1);
+        assert(interval != null);
+        *interval = {next:page.previous[slot],after:page.closed[slot],through:page.stamps[slot],site:page.sites[slot]};
+        page.previous[slot] = interval;
+    }
+    page.closed[slot] = stamp;
+}
+struct WatchPage {
+    number: usize;
+    next: WatchPage*;
+    stamps: u32[512];
+    closed: u32[512];
+    previous: ReadInterval*[512];
+    sites: usize[512];
+    reaching: Proof*[512];
+    words: usize[512];
+    scan: u32[512];
+}
+var TimeSlots: usize = 16384;
+// Recording-only negative filter. Tags only accumulate. A collision
+// costs a table lookup and can never suppress a tracked operation.
+fn interest_slot(address: usize): usize {
+    var key = address >> 9;
+    return (key ^ (key >> 15)) & 32767;
+}
+fn note_interest(z: Zeros*, address: usize, kind: u8): void {
+    if z.interest != null { z.interest[interest_slot(address)] |= kind; }
+}
+fn watches(z: Zeros*, address: usize, add: bool): WatchPage* {
+    var number = address >> 12;
+    var bucket = (number ^ (number >> 12)) & (TimeSlots-1);
+    var p = z.times[bucket];
+    while p != null {
+        if p.number == number { return p; }
+        p = p.next;
+    }
+    if !add { return null; }
+    p = alloc(WatchPage,1);
+    assert(p != null);
+    *p = {number:number,next:z.times[bucket],..default};
+    z.times[bucket] = p;
+    for (var i: usize = 0; i < 4096; i+=512) { note_interest(z,(number << 12)+i,2); }
+    return p;
+}
+// A moved store may not change a later recorded read. Round partial reads
+// and transfers out to full words. Fixed full overwrites separate reader lifetimes.
+fn observe(z: Zeros*, address: usize, length: usize, site: usize): void {
+    if z.times == null || length == 0 { return; }
+    var last = address+length-1;
+    assert(last >= address);
+    var at = address >> 3;
+    var end = (last >> 3)+1;
+    while at < end {
+        var page = watches(z,at << 3,false);
+        var stop = (at | 511)+1;
+        if page == null { at = stop; continue; }
+        while at < end && at < stop {
+            page.stamps[at & 511] = z.stamp;
+            var slot = at & 511;
+            var reader = site == 0 || site >= maxof(u32) ? convert(usize,maxof(u32)) : site;
+            // Capture the reaching writer at the observation, before a
+            // later store, partial overwrite or address reuse can erase it.
+            // This is only a diagnostic. The low word always names the read.
+            if z.explain {
+                var store = page.reaching[slot];
+                if store != null && store.row != 0 && store.row < maxof(u32) {
+                    reader |= store.row << 32;
+                } else if store == null && z.pages != null && zero_tag(z,at << 3) != 0 {
+                    reader |= convert(usize,maxof(u32)) << 32;
+                }
+            }
+            page.sites[slot] = reader;
+            at++;
+        }
+    }
+}
+fn pin_store(z: Zeros*, p: Proof*): void {
+    if z.times == null {
+        z.times = alloc(WatchPage*,TimeSlots);
+        assert(z.times != null);
+        fill(z.times,0,sizeof(WatchPage*)*TimeSlots);
+    }
+    assert(z.stamp < maxof(u32));
+    z.stamp++;
+    p.stamp = z.stamp;
+    p.region.writer = p;
+    for (var j: usize = 0; j <= 8192; j+=4096) { watches(z,p.base+j,true); }
+    var addr = p.base+convert(usize,p.recorded);
+    watches(z,addr,false).reaching[(addr >> 3) & 511] = p;
+}
+fn limit_destinations(z: Zeros*, store: Proof*): void {
+    // Every alternate address must still be untouched in the recording.
+    // A partial store or a fresh fill ends the previous slot's lifetime.
+    for (var j: usize = 0; j < 1024; j++) {
+        if zero_tag(z,store.base+8*j) != store.region.serial {
+            store.slots[j >> 6] &= ~(convert(u64,1) << (j & 63));
+        }
+    }
+}
+// An indexed read with the recorded writer still reaching every lane can
+// follow that writer. A partial overwrite ends the whole-word proof.
+fn follows(z: Zeros*, base: usize, address: usize): Proof* {
+    if z.times == null || (address & 7) != 0 || base > address { return null; }
+    var page = watches(z,address,false);
+    if page == null { return null; }
+    var store = page.reaching[(address >> 3) & 511];
+    if store == null || store.base != base { return null; }
+    var region = store.region;
+    limit_destinations(z,store);
+    var p = alloc(Proof,1);
+    assert(p != null);
+    *p = {next:z.proofs,region:region,base:base,recorded:convert(u64,address-base),
+        earlier:region.latest,writer:region.writer,matched:store,..default};
+    region.latest = p;
+    z.proofs = p;
+    z.bytes += sizeof(Proof);
+    z.count++;
+    return p;
+}
+fn invalidate(z: Zeros*, address: usize, length: usize): void {
+    if z.times == null || length == 0 { return; }
+    var last = address+length-1;
+    assert(last >= address);
+    var scan = &z.scan;
+    if scan.active && (address < scan.owner+8 && last >= scan.owner
+        || address < scan.limit+8 && last >= scan.limit) {
+        scan.active = false;
+        scan.pending = null;
+    }
+    var at = address >> 3;
+    var end = (last >> 3)+1;
+    while at < end {
+        var page = watches(z,at << 3,false);
+        var stop = (at | 511)+1;
+        if page == null { at = stop; continue; }
+        while at < end && at < stop {
+            var start = at << 3;
+            if !z.moving && start >= address && last-start >= 7 { close_word(page,at & 511,z.stamp); }
+            page.reaching[at & 511] = null;
+            page.words[at & 511] = 0;
+            at++;
+        }
+    }
+}
+fn blocking_observation(z: Zeros*, address: usize, stamp: u32): usize {
+    var page = watches(z,address,false);
+    if page == null { return 0; }
+    var slot = (address >> 3) & 511;
+    if stamp > page.closed[slot] { return page.stamps[slot] >= stamp ? page.sites[slot] : 0; }
+    for (var span = page.previous[slot]; span != null; span = span.next) {
+        if stamp > span.through { return 0; }
+        if stamp > span.after { return span.site; }
+    }
+    return 0;
+}
+fn blocking_read(z: Zeros*, address: usize, stamp: u32): usize {
+    return blocking_observation(z,address,stamp) & maxof(u32);
+}
+fn scan_slot(z: Zeros*, address: usize): u32 {
+    var page = watches(z,address,false);
+    return page == null ? 0 : page.scan[(address >> 3) & 511];
+}
+// Group consecutive independent visits. Each visit must perform exactly
+// one empty test and store through the same offset, on a separate array.
+// Ordinary reads are accumulated until the destination base is known.
+struct Visit {
+    active: bool;
+    read: usize;
+    key: usize;
+    target: usize;
+    written: bool;
+    written_end: usize;
+    storing: bool;
+    count: usize;
+    reads: usize[64];
+    dependencies: usize;
+    probes: u64[16];
+}
+fn visit_read(v: Visit*, address: usize, size: usize): void {
+    if !v.active { return; }
+    if address > maxof(usize)-8 || size > 8 || v.count == 64 { v.active = false; return; }
+    v.reads[v.count++] = address;
+}
+fn visit_probe(v: Visit*, groups: bool, base: usize, key: usize, address: usize, value: usize): void {
+    if !v.active { return; }
+    if v.read != 0 || (v.target != 0 && v.target != base) || address == 0 || base == 0 || address < base ||
+        address-base >= 8192 || (address & 7) != 0 || (base & 7) != 0 { v.active = false; return; }
+    v.target = base;
+    if value != 0 {
+        if !groups { v.active = false; return; }
+        var slot = (address-base) >> 3;
+        v.probes[slot >> 6] |= convert(u64,1) << (slot & 63);
+        v.dependencies++;
+        return;
+    }
+    v.read = address;
+    v.key = key;
+}
+// The store's mask already includes any vacated slots. Subsequent proofs
+// can only remove destinations. Always include its original position, even
+// for a fixed store or a mask whose high words have become empty.
+fn visit_write_end(offset: usize, p: Proof*): usize {
+    var end = offset+8;
+    if p == null { return end; }
+    var i = convert(usize,p.slot_words);
+    while i != 0 {
+        i--;
+        var word = p.slots[i];
+        if word == 0 { continue; }
+        var bound = i*512;
+        while word != 0 { word >>= 1; bound += 8; }
+        if bound > end { end = bound; }
+        break;
+    }
+    return end;
+}
+fn finish_visit(z: Zeros*): void {
+    var scan = &z.scan;
+    var v = &z.visit;
+    var addr = scan.start+scan.cursor-8;
+    var target = v.target;
+    var valid = v.active && v.written && scan.active && target <= maxof(usize)-8192 &&
+        scan.start <= maxof(usize)-8192 && scan.owner <= maxof(usize)-8 && scan.limit <= maxof(usize)-8 &&
+        (target+8192 <= scan.start || target >= scan.start+8192) &&
+        (target+8192 <= scan.owner || target >= scan.owner+8) &&
+        (target+8192 <= scan.limit || target >= scan.limit+8);
+    // A read outside the writable prefix does not constrain this crossing.
+    // Both directions matter. A later visit may write farther than this one,
+    // or read a byte that an earlier store can still reach.
+    var end = v.written_end;
+    var limit: usize = 8192;
+    if scan.run == target {
+        if scan.written_end > end { end = scan.written_end; }
+        limit = scan.read_limit;
+    }
+    for (var k: usize = 0; valid && k < v.count; k++) {
+        var read = v.reads[k];
+        if read+8 <= target || read >= target+limit { continue; }
+        limit = read < target ? 0 : read-target;
+    }
+    v.active = false;
+    if !valid || end > limit {
+        scan.run = 0;
+        scan.bound = addr+8;
+        return;
+    }
+    if scan.run != target { scan.run = target; scan.bound = scan.empty; }
+    scan.written_end = end;
+    scan.read_limit = limit;
+    scan.destinations[(addr-scan.start) >> 3] = convert(u16,(v.read-target) >> 3);
+    var current = watches(z,addr,false);
+    var reader: Proof* = null;
+    if current != null { reader = current.reaching[(addr >> 3) & 511]; }
+    if reader != null && (reader.scan != scan.number || reader.base+convert(usize,reader.recorded) != addr) { reader = null; }
+    var matched: usize = 0;
+    // Earlier eligible writers can cross this visit. Only slots originally
+    // zero are candidates. Existing checks still enforce final disjointness.
+    for (var at = scan.bound; at <= addr; at += 8) {
+        var page = watches(z,at,false);
+        if page == null { continue; }
+        var p = page.reaching[(at >> 3) & 511];
+        if p == null || p.scan != scan.number || p.base+convert(usize,p.recorded) != at { continue; }
+        // Only proofs in one fill participate in the same final address
+        // check. Preserve relative order there, and pin unmatched endpoints.
+        if v.dependencies != 0 && at != addr {
+            var slot = convert(usize,scan.destinations[(at-scan.start) >> 3]);
+            if ((v.probes[slot >> 6] >> (slot & 63)) & 1) != 0 {
+                if reader != null && reader.region == p.region {
+                    p.ordered = true;
+                    reader.ordered = true;
+                    matched++;
+                } else {
+                    fill(p.slots,0,16*sizeof(u64));
+                    if reader != null { fill(reader.slots,0,16*sizeof(u64)); }
+                }
+            }
+        }
+        p.group = scan.bound+1;
+        p.first = scan.bound;
+        p.end = addr+8;
+    }
+    if reader != null && matched != v.dependencies {
+        fill(reader.slots,0,16*sizeof(u64));
+    }
+}
+fn verify_visit_limits(): void {
+    var mask: u64[16] = default;
+    var proof: Proof = {slots:&mask[0],slot_words:16,..default};
+    assert(visit_write_end(8184,null) == 8192);
+    assert(visit_write_end(40,&proof) == 48);
+    for (var slot: usize = 0; slot < 1024; slot++) {
+        mask[slot >> 6] |= convert(u64,1) << (slot & 63);
+        assert(visit_write_end(0,&proof) == (slot+1)*8);
+    }
+    // Only the first and last visits conflict. Check both orders and the
+    // adjacent case, where the read begins just past the writable prefix.
+    var source: usize = 16384;
+    var target: usize = 32768;
+    var z: Zeros = default;
+    var region: Region = default;
+    var tracked: Proof = {region:&region,base:source,recorded:8,..default};
+    pin_store(&z,&tracked);
+    defer close_zeros(&z);
+    for (var mode: usize = 0; mode < 4; mode++) {
+        z.scan = {active:true,number:1,start:source,owner:6000,limit:6008,empty:source,..default};
+        var reading: usize = (mode & 1) == 0 ? 0 : 2;
+        for (var j: usize = 0; j < 3; j++) {
+            z.scan.cursor = (j+1)*8;
+            z.visit = {active:true,written:true,target:target,read:target+j*8,written_end:(j+1)*8,..default};
+            if j == reading { visit_read(&z.visit,target+64,8); }
+            if j == 2-reading { z.visit.written_end = mode < 2 ? 72 : 64; }
+            finish_visit(&z);
+            assert(z.scan.run == (j == 2 && mode < 2 ? 0 : target));
+        }
+    }
+}
+fn scan_visit(z: Zeros*, base: usize, address: usize, value: usize, owner: usize, limit: usize): bool {
+    if z.times == null || (base & 7) != 0 || address < base || address-base >= 8192 { return false; }
+    var scan = &z.scan;
+    if base == address {
+        z.visit = default;
+        if scan.number >= maxof(u32)-1 { scan.active = false; return false; }
+        // Initializing the aggregate clears its destination. Read the
+        // previous identity first, before clearing this scan's scratch.
+        var next_number = scan.number+1;
+        *scan = {start:base,owner:owner,limit:limit,active:true,number:next_number,..default};
+        // Header fields can straddle shadow pages outside the watched array.
+        note_interest(z,owner,4);
+        note_interest(z,owner+7,4);
+        note_interest(z,limit,4);
+        note_interest(z,limit+7,4);
+        z.scans++;
+    }
+    if !scan.active || base != scan.start || owner != scan.owner || limit != scan.limit ||
+        address != scan.start+scan.cursor { scan.active = false; return false; }
+    if z.commute && scan.occupied { finish_visit(z); }
+    scan.occupied = value != 0;
+    if scan.occupied {
+        scan.empty = base+scan.gap;
+        z.visit = {active:z.commute,..default};
+    }
+    // Reaching the following header proves the body returned to this loop
+    // with its owner and limit intact. Never move a final unconfirmed visit.
+    if scan.pending != null {
+        scan.previous = scan.pending;
+        if scan.previous.group == 0 { scan.previous.first = scan.begin; }
+        scan.pending = null;
+    }
+    scan.cursor += 8;
+    var page = watches(z,address,false);
+    var slot = (address >> 3) & 511;
+    var tag = zero_tag(z,address);
+    if page == null || page.scan[slot] != 0 {
+        z.visit.active = false; scan.run = 0;
+        scan.gap = scan.cursor; scan.previous = null; return false;
+    }
+    page.scan[slot] = scan.number;
+    if value == 0 && tag == 0 { scan.run = 0; }
+    if value == 0 && tag != 0 {
+        if scan.run != 0 {
+            for (var at = scan.bound; at < address; at += 8) {
+                var peer = watches(z,at,false);
+                if peer == null { continue; }
+                var prior = peer.reaching[(at >> 3) & 511];
+                if prior != null && prior.scan == scan.number && prior.group == scan.bound+1 { prior.end = address+8; }
+            }
+        }
+        if scan.previous != null && scan.previous.region.serial == tag {
+            scan.previous.end = address+8;
+        } else { scan.previous = null; }
+        return true;
+    }
+    var p = page.reaching[slot];
+    scan.previous = null;
+    if value != 0 && p != null && p.scan == 0 {
+        p.scan = scan.number;
+        p.first = address;
+        p.end = address+8;
+        scan.begin = address;
+        while scan.begin > base+scan.gap && zero_tag(z,scan.begin-8) == p.region.serial { scan.begin -= 8; }
+        scan.pending = p;
+    }
+    scan.gap = scan.cursor;
+    return scan.pending != null;
+}
+fn allowed_scan(z: Zeros*, p: Proof*, address: usize): bool {
+    var source = p.base+convert(usize,p.recorded);
+    var old_scan = scan_slot(z,source);
+    var new_scan = scan_slot(z,address);
+    if old_scan == 0 && new_scan == 0 { return true; }
+    return p.scan != 0 && old_scan == p.scan && new_scan == p.scan &&
+        address >= p.first && address < p.end;
+}
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+extern fn getenv(name: u8*): u8*;
+// No other writer before this read may fill the vacated slot. A
+// previous loop exit can itself be a replacement, so include stores
+// recorded after the one that originally reached this read.
+fn exclude_replacements(z: Zeros*, store: Proof*, site: usize): void {
+    var addr = store.base+convert(usize,store.recorded);
+    for (var prior = store.region.writer; prior != null; prior = prior.writer) {
+        if prior == store { continue; }
+        if addr < prior.base || addr-prior.base >= 8192 { continue; }
+        var slot = (addr-prior.base) >> 3;
+        // Save the exact producer at this read. It can be a later store
+        // than the one being restricted, so a walk backwards from that
+        // store alone cannot identify the reason its offset was excluded.
+        if z.explain && z.blocked.length < 65536 && prior.row != 0 && prior.row < (1 << 22) &&
+            store.row != 0 && store.row < (1 << 22) && proves_zero(prior,convert(u64,slot*8)) {
+            var reader = site == 0 || site >= maxof(u32) ? maxof(u32) : convert(u32,site);
+            assert(vector_push(&z.blocked,init(BlockedSlot){key:blocked_key(prior.row,slot*8),
+                reader:reader,source:convert(u32,store.row)}));
+        }
+        prior.slots[slot >> 6] &= ~(convert(u64,1) << (slot & 63));
+    }
+}
+// Delay fixed reads until the unique return of a read-only call.
+fn end_lookup(z: Zeros*, name: usize, invariant_null: bool): void {
+    for (var i: usize = 0; i < z.pending_count; i++) {
+        var store = z.pending_reads[i];
+        var addr = store.base+convert(usize,store.recorded);
+        if !invariant_null || name != z.reader {
+            observe(z,addr,8,z.read_sites[i]);
+            continue;
+        }
+        exclude_replacements(z,store,z.read_sites[i]);
+        z.misses++;
+    }
+    z.pending_count = 0;
+}
+fn defer_lookup(z: Zeros*, base: usize, addr: usize, name: usize, site: usize): bool {
+    if z.times == null || (addr & 7) != 0 { return false; }
+    var page = watches(z,addr,false);
+    if page == null { return false; }
+    var store = page.reaching[(addr >> 3) & 511];
+    if store == null || store.base != base { return false; }
+    // A selected offset can probe the same slot again before walking
+    // the occupied suffix. A read-only call cannot change the writer.
+    if z.pending_count != 0 && z.reader != name { end_lookup(z,0,false); }
+    for (var i: usize = 0; i < z.pending_count; i++) {
+        if z.pending_reads[i] == store { return true; }
+    }
+    if z.pending_count == 8 { return false; }
+    z.reader = name;
+    z.pending_reads[z.pending_count] = store;
+    z.pending_plan[z.pending_count] = null;
+    z.read_sites[z.pending_count++] = site;
+    return true;
+}
+fn blocked_slot(z: Zeros*, row: usize, offset: u64): BlockedSlot* {
+    if row == 0 || row >= (1 << 22) || offset >= 8192 || (offset & 7) != 0 { return null; }
+    var key = blocked_key(row,offset);
+    foreach (var &slot in &z.blocked) {
+        if slot.key == key { return slot; }
+    }
+    return null;
+}
+fn record_blocked_contact(z: Zeros*, read: usize, writer: usize, reason: ArmStop, pc: usize): void {
+    if !z.explain || z.blocked.length >= 65536 || read == 0 || writer == 0 ||
+        read >= (1 << 22) || writer >= (1 << 22) { return; }
+    // Both row IDs fit in 22 bits. Keep the instruction and stop code
+    // in the free bits, within the existing diagnostic memory budget.
+    assert(pc < 256);
+    assert(vector_push(&z.blocked,init(BlockedSlot){key:0,reader:convert(u32,read | (pc << 22)),
+        source:convert(u32,writer | (convert(usize,reason) << 22))}));
+}
+fn contact_stop(z: Zeros*, read: usize, writer: usize): u32 {
+    if read == 0 || writer == 0 || read >= (1 << 22) || writer >= (1 << 22) { return 0; }
+    var mask: u32 = (1 << 22)-1;
+    foreach (var &slot in &z.blocked) {
+        if slot.key == 0 && (slot.reader & mask) == read && (slot.source & mask) == writer {
+            return stopped_arm(convert(ArmStop,slot.source >> 22),slot.reader >> 22);
+        }
+    }
+    return 0;
+}
+fn close_zeros(z: Zeros*): void {
+    finish_watches(z,z.explain);
+}
+fn finish_watches(z: Zeros*, explain: bool): void {
+    end_lookup(z,0,false);
+    if z.occupied_words != null { free(z.occupied_words); z.occupied_words = null; }
+    close_observations(&z.observed);
+    if z.interest != null { free(z.interest); z.interest = null; }
+    if z.times != null {
+        for (var p = z.proofs; p != null; p = p.next) {
+            if p.stamp == 0 { continue; }
+            var reader = blocking_read(z,p.base+convert(usize,p.recorded),p.stamp);
+            var old_seen = reader != 0;
+            p.pinned_by = reader >= maxof(u32) ? maxof(u32) : convert(u32,reader);
+            if old_seen && getenv("SLICE_READERS") != null {
+                printf("store=%zu slot=%zu last_read=%zu region=%zu stamp=%zu\n",p.row,convert(usize,p.recorded),reader,p.region.serial,p.stamp,0);
+            }
+            var enabled = false;
+            if p.scan != 0 && getenv("SLICE_READERS") != null {
+                printf("visit=%zu slot=%zu first=%zu end=%zu n=%zu old_seen=%zu\n",p.row,convert(usize,p.recorded),
+                    p.first-p.base,p.end-p.base,p.scan,convert(usize,old_seen));
+            }
+            for (var j: usize = 0; j < 1024; j++) {
+                var offset = convert(u64,j*8);
+                if !proves_zero(p,offset) { continue; }
+                var observed = old_seen ? 0 : blocking_observation(z,p.base+8*j,p.stamp);
+                var site = observed & maxof(u32);
+                if old_seen || site != 0 || !allowed_scan(z,p,p.base+8*j) {
+                    if explain && !old_seen && offset != p.recorded && z.blocked.length < 65536 && p.row < (1 << 22) {
+                        assert(vector_push(&z.blocked,init(BlockedSlot){key:blocked_key(p.row,offset),
+                            reader:convert(u32,site),source:convert(u32,observed >> 32)}));
+                    }
+                    p.slots[j >> 6] &= ~(convert(u64,1) << (j & 63));
+                } else if offset != p.recorded { enabled = true; }
+            }
+            if enabled { z.eligible++; }
+            if enabled && p.scan != 0 { z.reused++; }
+        }
+        // A fixed reader may have appeared after a zero read borrowed
+        // a writer's slot. That writer cannot move in any revision.
+        // Remove the impossible destination before sharing the masks.
+        // Movable writers still need the final collision check.
+        for (var read = z.proofs; read != null; read = read.next) {
+            if read.stamp != 0 || read.slots == null || read.contacts { continue; }
+            for (var p = read.writer; p != null; p = p.writer) {
+                if p.pinned_by == 0 { continue; }
+                var address = p.base+convert(usize,p.recorded);
+                if address < read.base || address-read.base >= 8192 { continue; }
+                var slot = (address-read.base) >> 3;
+                read.slots[slot >> 6] &= ~(convert(u64,1) << (slot & 63));
+            }
+        }
+        z.bytes += z.blocked.capacity*sizeof(BlockedSlot);
+        for (var j: usize = 0; j < TimeSlots; j++) {
+            var page = z.times[j];
+            while page != null {
+                for (var k: usize = 0; k < 512; k++) {
+                    var span = page.previous[k];
+                    while span != null { var following = span.next; free(span); span = following; }
+                }
+                var next = page.next; free(page); page = next;
+            }
+        }
+        free(z.times); z.times = null;
+    }
+    if z.pages != null { free(z.pages); z.pages = null; }
+    z.scan = default;
+}
+fn close_proofs(z: Zeros*): void {
+    vector_dispose(&z.blocked);
+    while z.routes != null { var route = z.routes; z.routes = route.next; free(route.words); free(route); }
+    while z.tables != null { var table = z.tables; z.tables = table.next; free(table.data); free(table); }
+    while z.proofs != null {
+        var p = z.proofs;
+        z.proofs = p.next;
+        if !p.shared && p.slots != null { free(p.slots); }
+        free(p);
+    }
+    while z.regions != null { var next = z.regions.next; free(z.regions); z.regions = next; }
+}
+fn zero_page(z: Zeros*, addr: usize): ZeroPage* {
+    var key = addr >> 9;
+    return &z.pages[(key ^ (key >> 16)) & (ZeroSlots-1)];
+}
+fn mark(z: Zeros*, address: usize, length: usize, serial: u32): void {
+    if z.observed.cells != null { forget_observations(&z.observed,address,length); }
+    if length == 0 || z.pages == null { return; }
+    invalidate(z,address,length);
+    var end = address + length;
+    assert(end >= address);
+    var pos = address & ~convert(usize,7);
+    while pos < end {
+        var page = zero_page(z,pos);
+        var key = pos >> 9;
+        var boundary = (key+1) << 9;
+        // Even the initially zero-keyed page needs a tag on first fill.
+        if serial != 0 { note_interest(z,pos,4); }
+        if page.key != key && serial != 0 { *page = {key:key,..default}; }
+        if page.key != key { pos = boundary; continue; }
+        while pos < end && pos < boundary {
+            page.tags[(pos >> 3) & 63] = serial;
+            pos += 8;
+        }
+    }
+}
+// A fixed occupied word is useful for a loop test, never as a zero
+// proof or a store destination. Normal invalidation clears both kinds.
+var SolidWord: u32 = 2147483648;
+// Only a fixed, aligned, nonzero store replacing zero can create this tag.
+// A second store destroys it. A fresh fill always receives a new serial.
+// Use the original tag to validate the observed bits at read time.
+struct OccupiedWord { address: usize; value: usize; tag: u32; origin: u32; }
+var OccupiedBuckets: usize = 4096;
+fn occupied_index(address: usize): usize {
+    return ((address >> 3) ^ (address >> 15)) & (OccupiedBuckets-1);
+}
+fn record_fixed(z: Zeros*, address: usize, tag: u32, value: usize): bool {
+    assert(value != 0 && (address & 7) == 0 && tag != 0 && tag < SolidWord);
+    if z.occupied_words == null {
+        z.occupied_words = alloc(OccupiedWord,OccupiedBuckets);
+        assert(z.occupied_words != null);
+        fill(z.occupied_words,0,OccupiedBuckets*sizeof(OccupiedWord));
+    }
+    var saved = &z.occupied_words[occupied_index(address)];
+    if saved.tag != 0 && saved.address != address { z.fixed_replaced++; }
+    *saved = {address:address,value:value,tag:tag | SolidWord,origin:0};
+    z.fixed_count++;
+    // A watched word can belong to a movable writer or a fixed store.
+    // invalidate cleared the previous owner before this fixed store.
+    if z.times == null { return false; }
+    var page = watches(z,address,false);
+    if page == null { return false; }
+    var slot = (address >> 3) & 511;
+    assert(page.reaching[slot] == null && word_tag(z,address) == (tag | SolidWord));
+    page.words[slot] = value;
+    return true;
+}
+// The occupied bit cannot supply a value. A page that was installed
+// after this fixed store still has an empty word and must decline.
+fn watched_observation(z: Zeros*, address: usize): usize {
+    if z.times == null || z.pages == null || (address & 7) != 0 || word_tag(z,address) <= SolidWord { return 0; }
+    var page = watches(z,address,false);
+    if page == null { return 0; }
+    var slot = (address >> 3) & 511;
+    if page.reaching[slot] != null { return 0; }
+    return page.words[slot];
+}
+fn fixed_observation(z: Zeros*, address: usize): usize {
+    if z.occupied_words == null || z.pages == null || (address & 7) != 0 { return 0; }
+    var saved = &z.occupied_words[occupied_index(address)];
+    if saved.address != address || saved.tag == 0 || word_tag(z,address) != saved.tag { return 0; }
+    z.fixed_hits++;
+    return saved.value;
+}
+fn verify_occupied_words(): void {
+    var z: Zeros = default;
+    defer close_proofs(&z);
+    defer close_zeros(&z);
+    var a: usize = 4088;
+    var other = a ^ ((OccupiedBuckets+1) << 3);
+    assert(occupied_index(a) == occupied_index(other));
+    reset_zeros(&z,a,128);
+    mark(&z,a,8,z.serial | SolidWord);
+    assert(fixed_observation(&z,a) == 0);
+    record_fixed(&z,a,z.serial,713);
+    assert(fixed_observation(&z,a+1) == 0);
+    mark(&z,a+8,65536,0);
+    assert(fixed_observation(&z,a) == 713);
+    mark(&z,a+7,1,0);
+    assert(fixed_observation(&z,a) == 0);
+    reset_zeros(&z,a,128);
+    mark(&z,a,8,z.serial | SolidWord);
+    assert(fixed_observation(&z,a) == 0);
+    record_fixed(&z,a,z.serial,714);
+    assert(fixed_observation(&z,a) == 714);
+    reset_zeros(&z,other,128);
+    mark(&z,other,8,z.serial | SolidWord);
+    record_fixed(&z,other,z.serial,715);
+    assert(fixed_observation(&z,a) == 0 && fixed_observation(&z,other) == 715);
+    assert(watched_observation(&z,a) == 0);
+    var region: Region = default;
+    var writer: Proof = {base:4096,region:&region,..default};
+    pin_store(&z,&writer);
+    watches(&z,a,true);
+    assert(watched_observation(&z,a) == 0);
+    var target: usize = 4120;
+    var conflict = target ^ ((OccupiedBuckets+1) << 3);
+    reset_zeros(&z,target,128);
+    mark(&z,target,8,z.serial | SolidWord);
+    assert(record_fixed(&z,target,z.serial,519));
+    reset_zeros(&z,conflict,128);
+    mark(&z,conflict,8,z.serial | SolidWord);
+    assert(!record_fixed(&z,conflict,z.serial,914));
+    assert(fixed_observation(&z,target) == 0 && watched_observation(&z,target) == 519);
+    assert(watched_observation(&z,target+1) == 0);
+    mark(&z,target+8,65536,0);
+    assert(watched_observation(&z,target) == 519);
+    mark(&z,target+7,1,0);
+    assert(watched_observation(&z,target) == 0);
+    reset_zeros(&z,target,128);
+    mark(&z,target,8,z.serial | SolidWord);
+    assert(watched_observation(&z,target) == 0);
+    record_fixed(&z,target,z.serial,701);
+    assert(watched_observation(&z,target) == 701);
+    var moved: Proof = {base:target,region:&region,..default};
+    pin_store(&z,&moved);
+    assert(watched_observation(&z,target) == 0);
+    reset_zeros(&z,target,128);
+    assert(watched_observation(&z,target) == 0);
+    mark(&z,other-1,65536,0);
+    assert(fixed_observation(&z,other) == 0);
+}
+fn reset_zeros(z: Zeros*, address: usize, length: usize): void {
+    if (address & 7) != 0 || length < 128 || length > 8192 || (length & (length-1)) != 0 { return; }
+    if z.pages == null {
+        z.pages = alloc(ZeroPage,ZeroSlots);
+        assert(z.pages != null);
+        fill(z.pages,0,sizeof(ZeroPage)*ZeroSlots);
+    }
+    if z.serial == SolidWord-1 { return; }
+    z.serial++;
+    mark(z,address,length,z.serial);
+}
+fn word_tag(z: Zeros*, addr: usize): u32 {
+    var page = zero_page(z,addr);
+    return page.key == (addr >> 9) ? page.tags[(addr >> 3) & 63] : 0;
+}
+fn zero_tag(z: Zeros*, addr: usize): u32 {
+    var tag = word_tag(z,addr);
+    return tag < SolidWord ? tag : 0;
+}
+fn route_slot(z: Zeros*, tag: u32, address: usize): u64 {
+    var word = word_tag(z,address);
+    if word == tag { return RouteTracked; }
+    if word == (tag | SolidWord) { return RouteSolid; }
+    if z.times == null { return 0; }
+    var page = watches(z,address,false);
+    if page == null { return 0; }
+    var reaching = page.reaching[(address >> 3) & 511];
+    return reaching != null && reaching.region.serial == tag ? RouteTracked : 0;
+}
+fn retain_route(z: Zeros*, base: usize, tag: u32, capacity: usize): ProbeRoute* {
+    var count = (capacity+31) >> 5;
+    var route = alloc(ProbeRoute,1);
+    assert(route != null);
+    *route = {next:z.routes,capacity:capacity,words:alloc(u64,count),..default};
+    assert(route.words != null);
+    fill(route.words,0,count*sizeof(u64));
+    for (var j: usize = 0; j < capacity; j++) {
+        route.words[j >> 5] |= route_slot(z,tag,base+8*j) << (2*(j & 31));
+    }
+    z.routes = route;
+    z.bytes += sizeof(ProbeRoute)+count*sizeof(u64);
+    return route;
+}
+fn zero_proof(z: Zeros*, base: usize, address: usize): Proof* {
+    if z.pages == null || ((address | base) & 7) != 0 || address < base || address-base >= 8192 { return null; }
+    var tag = zero_tag(z,address);
+    if tag == 0 { return null; }
+    var p = alloc(Proof,1);
+    assert(p != null);
+    var region = z.regions;
+    while region != null && region.serial != tag { region = region.next; }
+    if region == null {
+        region = alloc(Region,1);
+        assert(region != null);
+        *region = {serial:tag,next:z.regions,..default};
+        z.regions = region;
+        z.bytes += sizeof(Region);
+    }
+    *p = {next:z.proofs,region:region,base:base,recorded:convert(u64,address-base),
+        earlier:region.latest,writer:region.writer,..default};
+    region.latest = p;
+    p.slot_words = 16;
+    p.slots = alloc(u64,16);
+    assert(p.slots != null);
+    fill(p.slots,0,16*sizeof(u64));
+    z.bytes += 16*sizeof(u64);
+    for (var j: usize = 0; j < 1024; j++) {
+        if zero_tag(z,base+j*8) == tag { p.slots[j >> 6] |= convert(u64,1) << (j & 63); }
+    }
+    z.proofs = p;
+    z.bytes += sizeof(Proof);
+    z.count++;
+    return p;
+}
+// A movable store started on zero and is still the only writer of
+// this whole word. If the candidate vacates it, the fill reaches the
+// load once more. A partial overwrite or a new fill clears reaching.
+// Loads and stores at a proven earlier loop exit can use that slot.
+// After the queue drains, isolated() checks all earlier stores, even
+// if only the writer changed.
+fn include_vacated_slots(z: Zeros*, read: Proof*): void {
+    for (var p = read.writer; p != null; p = p.writer) {
+        var address = p.base+convert(usize,p.recorded);
+        if address < read.base || address-read.base >= 8192 { continue; }
+        var page = watches(z,address,false);
+        if page == null || page.reaching[(address >> 3) & 511] != p { continue; }
+        var i = (address-read.base) >> 3;
+        read.slots[i >> 6] |= convert(u64,1) << (i & 63);
+    }
+}
+fn proves_zero(p: Proof*, offset: u64): bool {
+    var i = convert(usize,offset >> 3);
+    return (offset & 7) == 0 && (i >> 6) < p.slot_words && ((p.slots[i >> 6] >> (i & 63)) & 1) != 0;
+}
+// Only freeze after the last scan and the last blocking read. Writers
+// own independent 1024-bit masks until then. A missing suffix is all
+// zero. Require equal lengths and compare every remaining word.
+fn share_slots(z: Zeros*): void {
+    var cache: Proof*[256] = default;
+    for (var p = z.proofs; p != null; p = p.next) {
+        if p.slot_words != 16 || p.shared { continue; }
+        var words: usize = 16;
+        while words != 0 && p.slots[words-1] == 0 { words--; }
+        var hash: u64 = 0;
+        for (var i: usize = 0; i < words; i++) {
+            hash = (hash ^ p.slots[i])*16777619;
+        }
+        var bucket = convert(usize,(hash ^ (hash >> 32)) & 255);
+        var prior = cache[bucket];
+        if prior != null && prior.slot_words == words {
+            var i: usize = 0;
+            while i < words && prior.slots[i] == p.slots[i] { i++; }
+            if i == words {
+                free(p.slots);
+                p.slots = prior.slots;
+                p.slot_words = prior.slot_words;
+                p.shared = true;
+                z.bytes -= 16*sizeof(u64);
+                z.shared++;
+                continue;
+            }
+        }
+        if words < 16 {
+            var compact: u64* = null;
+            if words != 0 {
+                compact = alloc(u64,words);
+                if compact == null { continue; }
+                copy(compact,p.slots,words*sizeof(u64));
+            }
+            free(p.slots);
+            p.slots = compact;
+            p.slot_words = convert(u8,words);
+            z.bytes -= (16-words)*sizeof(u64);
+            z.trimmed += (16-words)*sizeof(u64);
+            if words == 0 { continue; }
+        }
+        cache[bucket] = p;
+    }
+}
+
+// The same rejected destinations must be visible with or without the
+// explanation index. A fixed overwrite ends just the covered lifetime.
+fn verify_blocked_slots(): void {
+    var arm = stopped_arm(ArmStop.Missing,203);
+    var reasons: Zeros = default;
+    defer close_proofs(&reasons);
+    record_blocked_contact(&reasons,4000000,1,ArmStop.Missing,203);
+    assert(reasons.blocked.length == 0);
+    reasons.explain = true;
+    record_blocked_contact(&reasons,4000000,1,ArmStop.Missing,203);
+    record_blocked_contact(&reasons,4000000,2,ArmStop.Match,255);
+    record_blocked_contact(&reasons,1 << 22,1,ArmStop.Limit,79);
+    assert(reasons.blocked.length == 2);
+    assert(contact_stop(&reasons,4000000,1) == arm);
+    assert(contact_stop(&reasons,4000000,2) == stopped_arm(ArmStop.Match,255));
+    assert(contact_stop(&reasons,1,4000000) == 0 && contact_stop(&reasons,3999999,1) == 0);
+    assert(blocked_slot(&reasons,4000000,0) == null);
+    assert(sizeof(BlockedSlot) == 12 && is_stopped_arm(arm) && (arm & 255) == 203);
+    assert(!is_stopped_arm(maxof(u32)) && !is_stopped_arm(3999999) && !is_stopped_arm(0));
+    assert(sizeof(BlockedSlot) == 12);
+    assert(blocked_key(4000000,8184) != blocked_key(4000000,0));
+    assert(blocked_key(1,8184) != blocked_key(2,0));
+    for (var pass: usize = 0; pass < 2; pass++) {
+        var z: Zeros = {explain:pass == 1,..default};
+        defer close_proofs(&z);
+        var base: usize = 4096-16;
+        reset_zeros(&z,base,128);
+        var store = zero_proof(&z,base,base);
+        assert(store != null);
+        store.row = 11;
+        pin_store(&z,store);
+        observe(&z,base+15,2,43);
+        invalidate(&z,base+8,8);
+        observe(&z,base+8,1,47);
+        invalidate(&z,base+24,8);
+        observe(&z,base+24,1,48);
+        mark(&z,base+32,7,0);
+        observe(&z,base+39,1,0);
+        watches(&z,base+40,false).scan[((base+40) >> 3) & 511] = 1;
+        var later = zero_proof(&z,base,base+56);
+        assert(later != null);
+        later.row = 12;
+        z.moving = true;
+        mark(&z,base+56,8,0);
+        z.moving = false;
+        pin_store(&z,later);
+        observe(&z,base+57,1,49);
+        mark(&z,base+56,8,0);
+        observe(&z,base+56,8,50);
+        var before = z.bytes;
+        finish_watches(&z,pass == 1);
+        assert(z.bytes == before+z.blocked.capacity*sizeof(BlockedSlot));
+        assert(proves_zero(store,24) && proves_zero(store,48));
+        assert(!proves_zero(store,8) && !proves_zero(store,16));
+        assert(!proves_zero(store,32) && !proves_zero(store,40));
+        if pass == 0 { assert(z.blocked.capacity == 0); continue; }
+        assert(z.blocked.length == 5);
+        assert(blocked_slot(&z,11,56).reader == 49 && blocked_slot(&z,11,56).source == 12);
+        assert(blocked_slot(&z,11,8).source == maxof(u32));
+        assert(blocked_slot(&z,11,32).source == 0 && blocked_slot(&z,11,40).source == 0);
+        assert(blocked_slot(&z,11,8).reader == 43 && blocked_slot(&z,11,16).reader == 43);
+        assert(blocked_slot(&z,11,32).reader == maxof(u32) && blocked_slot(&z,11,40).reader == 0);
+        assert(blocked_slot(&z,11,24) == null && blocked_slot(&z,11,15) == null);
+        assert(blocked_slot(&z,12,8) == null && blocked_slot(&z,11,65544) == null);
+    }
+}
+// The high bit in the last word changes neither low hash byte. Even
+// colliding masks from one region must preserve different permissions.
+fn verify_shared_masks(): void {
+    var z: Zeros = default;
+    defer close_proofs(&z);
+    var base: usize = 16384;
+    reset_zeros(&z,base,8192);
+    var first = zero_proof(&z,base,base);
+    var second = zero_proof(&z,base,base+8);
+    var third = zero_proof(&z,base,base+16);
+    assert(first != null && second != null && third != null);
+    assert(first.slots != second.slots && second.slots != third.slots);
+    first.slots[15] &= maxof(u64) >> 1;
+    close_zeros(&z);
+    var original = z.bytes;
+    share_slots(&z);
+    assert(z.shared == 1 && z.bytes+16*sizeof(u64) == original);
+    assert(second.slots == third.slots && first.slots != second.slots);
+    for (var i: usize = 0; i <= 8192; i++) {
+        var offset = convert(u64,i);
+        assert(proves_zero(first,offset) == (i < 8184 && i%8 == 0));
+        assert(proves_zero(second,offset) == (i < 8192 && i%8 == 0));
+        assert(proves_zero(third,offset) == proves_zero(second,offset));
+    }
+}
+// Every possible retained length including an empty mask. Two equal
+// masks must agree at both sides of the boundary even after sharing.
+fn verify_short_masks(): void {
+    for (var words: usize = 0; words <= 16; words++) {
+        var z: Zeros = default;
+        defer close_proofs(&z);
+        var base: usize = 16384;
+        reset_zeros(&z,base,8192);
+        var a = zero_proof(&z,base,base);
+        var b = zero_proof(&z,base,base+8);
+        assert(a != null && b != null);
+        for (var j = words; j < 16; j++) { a.slots[j] = 0; b.slots[j] = 0; }
+        close_zeros(&z);
+        var original = z.bytes;
+        share_slots(&z);
+        assert(a.slot_words == words && b.slot_words == words && a.slots == b.slots);
+        assert((a.slots == null) == (words == 0));
+        assert(z.bytes+(32-words)*sizeof(u64) == original);
+        assert(z.trimmed+z.shared*16*sizeof(u64) == original-z.bytes);
+        for (var i: usize = 0; i <= 8192; i++) {
+            var offset = convert(u64,i);
+            assert(proves_zero(a,offset) == (i < words*512 && i%8 == 0));
+            assert(proves_zero(b,offset) == proves_zero(a,offset));
+        }
+        assert(!proves_zero(a,maxof(u64)-7));
+    }
+}

@@ -1,0 +1,153 @@
+import tower;
+import corpus;
+import ..library.bytes;
+import ..library.testing;
+import ..host.driver_files;
+import ..tools.tool_process_linux;
+import ..tools.tool_capture_linux;
+
+extern fn mkdtemp(path: u8*): u8*;
+extern fn rmdir(path: u8*): i32;
+extern fn unlink(path: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn strstr(text: u8*, pattern: u8*): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+extern fn puts(text: u8*): i32;
+
+fn metric(line: u8*, key: u8*): usize {
+    var p = strstr(line,key);
+    assert(p != null);
+    p += strlen(key);
+    var end: u8* = null;
+    var n = strtoul(p,&end,10);
+    assert(end != p && (*end == 0 || *end == 32));
+    return n;
+}
+
+fn sample(name: ByteBuffer*, id: usize, suffix: u8*): void {
+    digits(name,id,7);
+    append(name,suffix);
+    assert(bytes_push(name,0));
+}
+
+fn identical(a: u8*, b: u8*): bool {
+    var left: ByteBuffer = default;
+    var right: ByteBuffer = default;
+    defer bytes_dispose(&left);
+    defer bytes_dispose(&right);
+    return driver_read_file(a,&left) && driver_read_file(b,&right) &&
+        left.length != 0 && left.length == right.length && memcmp(left.data,right.data,left.length) == 0;
+}
+
+fn build_and_run(tc: u8*, input: u8*, program: u8*, message: ByteBuffer*): bool {
+    var build: u8*[9] = {tc,input,"--jobs","1","--emit","exe","-o",program,null};
+    if tool_process_status(tool_process(tc,&build[0])) != 0 { return false; }
+    var run: u8*[2] = {program,null};
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&output);
+    return tool_capture(program,&run[0],message.length+1,&output) == 0 &&
+        output.length == message.length && memcmp(output.data,message.data,message.length) == 0;
+}
+
+fn check_revision(tc: u8*, id: usize, ordinary: u8*, replay: u8*): bool {
+    var original: ByteBuffer = default;
+    var cold: ByteBuffer = default;
+    var repaired: ByteBuffer = default;
+    var message: ByteBuffer = default;
+    defer bytes_dispose(&original);
+    defer bytes_dispose(&cold);
+    defer bytes_dispose(&repaired);
+    defer bytes_dispose(&message);
+    sample(&original,id,".tower");
+    sample(&cold,id,".cold");
+    sample(&repaired,id,".repaired");
+    append(&message,"diagnostic ");
+    digits(&message,19999+id,5);
+    defer unlink(ordinary);
+    defer unlink(replay);
+    if !identical(cold.data,repaired.data) || !build_and_run(tc,original.data,ordinary,&message) ||
+        !build_and_run(tc,repaired.data,replay,&message) || !identical(ordinary,replay) {
+        puts(original.data);
+        return false;
+    }
+    return true;
+}
+
+// Each worker reconciles the entire log, but only builds its own
+// revisions. A missing candidate must fail even on a cancelled edit.
+fn check_log(tc: u8*, path: u8*, worker: usize, jobs: usize): i32 {
+    var log: ByteBuffer = default;
+    var dir: ByteBuffer = default;
+    var ordinary: ByteBuffer = default;
+    var replay: ByteBuffer = default;
+    defer bytes_dispose(&log);
+    defer bytes_dispose(&dir);
+    defer bytes_dispose(&ordinary);
+    defer bytes_dispose(&replay);
+    if !driver_read_file(path,&log) || log.length == 0 || log.data[log.length-1] != 10 { return 1; }
+    append(&dir,"./messages-XXXXXX");
+    assert(bytes_push(&dir,0) && mkdtemp(dir.data) != null);
+    defer rmdir(dir.data);
+    append(&ordinary,dir.data);
+    append(&ordinary,"/clean");
+    append(&replay,dir.data);
+    append(&replay,"/repaired");
+    assert(bytes_push(&ordinary,0) && bytes_push(&replay,0));
+    var last: usize = 0;
+    var count: usize = 0;
+    var cancelled: usize = 0;
+    var confirmed = false;
+    var start: usize = 0;
+    for (var i: usize = 0; i < log.length; i++) {
+        if log.data[i] != 10 { continue; }
+        log.data[i] = 0;
+        var row = &log.data[start];
+        start = i+1;
+        if strstr(row,"revision=") == row {
+            var id = metric(row,"revision=");
+            var cancel = metric(row,"cancel=");
+            if confirmed || id <= last || id > 2048 || cancel > 1 { return 1; }
+            if count%jobs == worker && !check_revision(tc,id,ordinary.data,replay.data) { return 1; }
+            last = id;
+            count++;
+            cancelled += cancel;
+        } else if strstr(row,"proposed=") == row {
+            if confirmed || count == cancelled || cancelled == 0 || metric(row,"proposed=") != 2048 ||
+                metric(row,"accepted=") != count-cancelled || metric(row,"cancelled=") != cancelled ||
+                metric(row,"refused=") != 2048-count { return 1; }
+            confirmed = true;
+        }
+    }
+    if !confirmed { return 1; }
+    return 0;
+}
+
+// Parallelism here is only for the independent native oracles, after
+// the single retained session has finished replaying all its edits.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 && argc != 4 { return 2; }
+    var jobs: usize = 1;
+    var children: i32[16] = default;
+    if argc == 4 {
+        var end: u8* = null;
+        jobs = strtoul(argv[3],&end,10);
+        if jobs < 1 || jobs > 16 || *end != 0 { return 2; }
+    }
+    var started: usize = 1;
+    while started < jobs {
+        var child = fork();
+        if child < 0 { break; }
+        if child == 0 {
+            _exit(check_log(argv[1],argv[2],started,jobs));
+            return 1;
+        }
+        children[started++] = child;
+    }
+    var ok = started == jobs && check_log(argv[1],argv[2],0,jobs) == 0;
+    for (var i: usize = 1; i < started; i++) {
+        if tool_process_status(tool_process_wait(children[i])) != 0 { ok = false; }
+    }
+    if !ok { return 1; }
+    puts("All supported message revisions matched fresh Foundation, native executables and exact stdout");
+    return 0;
+}

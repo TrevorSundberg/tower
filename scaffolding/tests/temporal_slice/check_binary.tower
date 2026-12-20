@@ -1,0 +1,385 @@
+import tower;
+import corpus;
+import ..library.bytes;
+import ..library.testing;
+import ..host.driver_files;
+import ..tools.tool_process_linux;
+
+extern fn open(path: u8*, flags: i32, mode: i32): i32;
+extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
+extern fn unsetenv(name: u8*): i32;
+extern fn strstr(text: u8*, pattern: u8*): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn puts(text: u8*): i32;
+
+struct Revision { operations: usize; changed: usize; }
+
+fn read_metric(line: u8*, name: u8*): usize {
+    var first = strstr(line,name);
+    assert(first != null);
+    first += strlen(name);
+    var end: u8* = null;
+    var n = strtoul(first,&end,10);
+    assert(end != first && (*end == 32 || *end == 0));
+    return n;
+}
+
+fn compare_proposals(log: u8*, reference: Revision*, record: bool): usize {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    assert(driver_read_file(log,&text) && bytes_push(&text,0));
+    assert(strstr(text.data,"parent_repeats=187\n") != null);
+    assert(strstr(text.data,"proposals=2715 accepted=2528 cancelled=187 refused=0 noops=188 changed=2527\n") != null);
+    var count: usize = 0;
+    var blocks: usize = 0;
+    var start: usize = 0;
+    for (var i: usize = 0; i < text.length; i++) {
+        if text.data[i] != 10 { continue; }
+        text.data[i] = 0;
+        var row = &text.data[start];
+        start = i+1;
+        if strstr(row,"ready=") != row { continue; }
+        assert(count < 2715 && strstr(row,"ready=1 same=1 ") == row);
+        var ops = read_metric(row,"ops=");
+        var bytes = read_metric(row,"bytes=");
+        if record { reference[count] = {operations:ops,changed:bytes}; }
+        else {
+            assert(reference[count].operations == ops,"Changed operation count");
+            assert(reference[count].changed == bytes,"Changed output attribution");
+        }
+        blocks += read_metric(row,"blocks=");
+        count++;
+    }
+    assert(count == 2715 && blocks != 0);
+    return blocks;
+}
+
+fn run_compared(args: u8**, name: u8*, width: usize, status: i32, baseline: u8*): void {
+    var fd = open(name,577,384);
+    assert(fd >= 0);
+    var result = tool_process_output(args[0],args,fd);
+    assert(close(fd) == 0 && tool_process_status(result) == status,"Unexpected binary guest replay status");
+    var initial: ByteBuffer = default;
+    var cold: ByteBuffer = default;
+    defer bytes_dispose(&initial);
+    defer bytes_dispose(&cold);
+    assert(driver_read_file(args[2],&initial) && driver_read_file(baseline,&cold));
+    assert(initial.length == width && cold.length == width && memcmp(initial.data,cold.data,width) == 0);
+}
+fn run(args: u8**, name: u8*, width: usize, status: i32): void {
+    run_compared(args,name,width,status,"0000.cold");
+}
+
+// The first request and both undos to it refuse without extension.
+// Check the recording after the first cancellation, then a published
+// edit after the second. Neither repeat can enter the guest.
+fn refused_parent(args: u8**): void {
+    var sequence: usize[13] = {1,2,4,6,0,2,4,6,0,2,6,1,4};
+    var trial: u8*[30] = default;
+    for (var i: usize = 0; i < 3; i++) { trial[i] = args[i]; }
+    for (var i: usize = 0; i < 13; i++) {
+        trial[3+2*i] = args[3+2*sequence[i]];
+        trial[4+2*i] = args[4+2*sequence[i]];
+    }
+    assert(unsetenv("SLICE_FIXED_EXTEND") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
+    run(&trial[0],"refused.log",8,3);
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    assert(driver_read_file("refused.log",&text) && bytes_push(&text,0));
+    assert(strstr(text.data,"proposals=19 accepted=13 cancelled=2 refused=4 noops=2 changed=13\n") != null);
+    assert(strstr(text.data,"parent_repeats=2\n") != null);
+    assert(unsetenv("SLICE_COVERAGE") == 0);
+}
+
+fn ordinary_contact(input: u8*, output: u8*, high: usize): void {
+    var execute: u8*[9] = {"./ordinary",input,"--jobs","1","--emit","foundation","-o",output,null};
+    assert(tool_process_status(tool_process(execute[0],&execute[0])) == 0);
+    var result: ByteBuffer = default;
+    defer bytes_dispose(&result);
+    assert(driver_read_file(output,&result) && result.length == 8);
+    // The upper bytes encode the matched owner and the independent read.
+    assert(convert(usize,result.data[3])+(convert(usize,result.data[4]) << 8) == high);
+}
+
+// Start with a published unequal comparison, then change only the
+// compared bytes, another writer, or the independently observed slot.
+// After refusal, the original contact must still be a zero-work repeat.
+fn check_contact(input: u8*, log: u8*, detail: u8*, high: usize): void {
+    ordinary_contact(input,"control.cold",high);
+    var trial: u8*[12] = {"./session","0000.bin","initial.out",
+        "0002.bin","0002.cold",input,"control.cold",
+        "0002.bin","0002.cold","0001.bin","0001.cold",null};
+    run(&trial[0],log,8,3);
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    assert(driver_read_file(log,&text) && bytes_push(&text,0));
+    assert(strstr(text.data,"proposals=4 accepted=3 cancelled=0 refused=1 noops=1 changed=2\n") != null);
+    var stop = strstr(text.data,"ready=0 same=0 ");
+    assert(stop != null && strstr(stop,detail) != null);
+    assert(strstr(stop,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") != null);
+}
+// Reach the second occupied cell through a different owner. Its bytes
+// and location must both remain valid while the new path is active.
+fn check_chain(moving: bool, detail: u8*): void {
+    var data: u8[6] = {9,6,65,66,0,5};
+    var width: usize = moving ? 6 : 5;
+    var high: usize = moving ? 256 : 0;
+    if moving { data[1] = 10; }
+    assert(driver_write_file("base.chain",&data[0],width));
+    ordinary_contact("base.chain","base.result",high);
+    if moving { data[5] = 9; } else { data[0] = 5; }
+    assert(driver_write_file("visit.chain",&data[0],width));
+    ordinary_contact("visit.chain","visit.result",high);
+    data[2] = 0;
+    data[3] = 0;
+    assert(driver_write_file("match.chain",&data[0],width));
+    ordinary_contact("match.chain","match.result",high+5);
+    data[2] = 65;
+    data[3] = 66;
+    data[1] = 14;
+    assert(driver_write_file("move.chain",&data[0],width));
+    ordinary_contact("move.chain","move.result",high);
+    data = {9,14,0,0,0,5};
+    assert(driver_write_file("leave.chain",&data[0],width));
+    ordinary_contact("leave.chain","leave.result",high);
+    var trial: u8*[16] = {"./session","base.chain","initial.out",
+        "visit.chain","visit.result","match.chain","match.result","visit.chain","visit.result",
+        "move.chain","move.result","visit.chain","visit.result","leave.chain","leave.result",null};
+    run_compared(&trial[0],"second.log",8,3,"base.result");
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    assert(driver_read_file("second.log",&text) && bytes_push(&text,0));
+    assert(strstr(text.data,"proposals=6 accepted=4 cancelled=0 refused=2 noops=2 changed=2\n") != null);
+    var start = text.data;
+    for (var i: usize = 0; i < 2; i++) {
+        var stop = strstr(start,"ready=0 same=0 ");
+        assert(stop != null);
+        var reason = strstr(stop,detail);
+        var next = strstr(stop+1,"ready=");
+        assert(reason != null && next != null && bits(usize,reason) < bits(usize,next));
+        assert(strstr(next,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") == next);
+        start = next;
+    }
+}
+// The owner fields were written before a disjoint 64 KiB allocation.
+// Without the occupied-word evidence both proposed paths must stop.
+fn occupied_control(moving: bool): void {
+    var trial: u8*[10] = {"./session","0000.bin","initial.out",
+        "0001.bin","0001.cold","0002.bin","0002.cold","0000.bin","0000.cold",null};
+    assert(unsetenv("SLICE_ROUTES") == 0);
+    run(&trial[0],"control.log",8,1);
+    var control: ByteBuffer = default;
+    defer bytes_dispose(&control);
+    assert(driver_read_file("control.log",&control) && bytes_push(&control,0));
+    assert(strstr(control.data,"branch_trials=2 proofs=0 ") != null);
+    assert(strstr(control.data,"proposals=3 accepted=1 cancelled=0 refused=2 noops=1 changed=0\n") != null);
+    var reason = moving ? " detail=129 " : " detail=130 ";
+    var first = strstr(control.data,reason);
+    assert(first != null && strstr(first+1,reason) != null);
+    assert(strstr(control.data,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") != null);
+    assert(setenv("SLICE_ROUTES","1",1) == 0);
+    run(&trial[0],"enabled.log",8,0);
+    var enabled: ByteBuffer = default;
+    defer bytes_dispose(&enabled);
+    assert(driver_read_file("enabled.log",&enabled) && bytes_push(&enabled,0));
+    assert(strstr(enabled.data,"hits=2 extra_proofs=2\n") != null);
+    assert(strstr(enabled.data,"direct_proofs=0 recovered_proofs=2 field_proofs=0\n") != null);
+    assert(strstr(enabled.data,"proposals=3 accepted=3 cancelled=0 refused=0 noops=0 changed=3\n") != null);
+}
+// The original lookup returned null from a vacant slot. Had it visited
+// slot eleven during recording, the compared bytes would have matched.
+// The inspector must explain this exact pair even though no continuation
+// was admitted. A repeat must keep the published parent.
+fn check_recorded_match(): void {
+    var data: u8[6] = {9,11,0,0,0,5};
+    assert(driver_write_file("empty.contact",&data[0],6));
+    ordinary_contact("empty.contact","empty.result",0);
+    ordinary_contact("0001.reject","matched.result",5);
+    var trial: u8*[6] = {"./session","empty.contact","initial.out","0001.reject","matched.result",null};
+    assert(setenv("SLICE_INSPECT","contact.html",1) == 0);
+    run_compared(&trial[0],"collision.log",8,1,"empty.result");
+    assert(unsetenv("SLICE_INSPECT") == 0);
+    var report: ByteBuffer = default;
+    var log: ByteBuffer = default;
+    defer bytes_dispose(&report);
+    defer bytes_dispose(&log);
+    assert(driver_read_file("contact.html",&report) && bytes_push(&report,0));
+    assert(driver_read_file("collision.log",&log) && bytes_push(&log,0));
+    assert(strstr(report.data,"Two accesses now share a slot") != null);
+    assert(strstr(report.data,"The alternate path stopped at local instruction ") != null);
+    assert(strstr(report.data,"The continuation would return a non-null value.") != null);
+    assert(strstr(log.data," reason=The continuation would return a non-null value.") != null);
+    var repeat: u8*[8] = {"./session","empty.contact","initial.out","0001.reject","matched.result",
+        "empty.contact","empty.result",null};
+    run_compared(&repeat[0],"collision-repeat.log",8,1,"empty.result");
+    bytes_dispose(&log);
+    assert(driver_read_file("collision-repeat.log",&log) && bytes_push(&log,0));
+    var refused = strstr(log.data,"ready=0 same=0 ");
+    assert(refused != null && strstr(refused,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") != null);
+}
+// The first writer moves to slot five. The previous occupant can
+// still miss at six, or occupy an unrelated slot. The two guards must
+// reject an actual match and a collision even if the output is equal.
+fn displaced_miss(): void {
+    var data: u8[5] = {9,5,65,66,0};
+    assert(driver_write_file("start.miss",&data[0],5));
+    ordinary_contact("start.miss","start.result",0);
+    data[0] = 5;
+    data[1] = 6;
+    assert(driver_write_file("past.miss",&data[0],5));
+    ordinary_contact("past.miss","past.result",0);
+    data[1] = 8;
+    assert(driver_write_file("away.miss",&data[0],5));
+    ordinary_contact("away.miss","away.result",0);
+    data[1] = 5;
+    assert(driver_write_file("both.miss",&data[0],5));
+    ordinary_contact("both.miss","both.result",0);
+    data = {5,6,0,0,0};
+    assert(driver_write_file("hit.miss",&data[0],5));
+    ordinary_contact("hit.miss","hit.result",5);
+    var first: u8*[6] = {"./session","start.miss","initial.out","past.miss","past.result",null};
+    assert(setenv("SLICE_INSPECT","moved.html",1) == 0);
+    run_compared(&first[0],"moved.log",8,0,"start.result");
+    assert(unsetenv("SLICE_INSPECT") == 0);
+    var report: ByteBuffer = default;
+    defer bytes_dispose(&report);
+    assert(driver_read_file("moved.html",&report) && bytes_push(&report,0));
+    assert(strstr(report.data,"Displaced writer at byte 48 · Empty at byte 56 · Proven null return") != null);
+    assert(strstr(report.data,"Empty at byte 48") == null);
+    var trial: u8*[20] = {"./session","start.miss","initial.out",
+        "past.miss","past.result","hit.miss","hit.result","past.miss","past.result",
+        "away.miss","away.result","past.miss","past.result","both.miss","both.result",
+        "past.miss","past.result","start.miss","start.result",null};
+    run_compared(&trial[0],"moved-chain.log",8,3,"start.result");
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    assert(driver_read_file("moved-chain.log",&text) && bytes_push(&text,0));
+    assert(strstr(text.data,"proposals=8 accepted=6 cancelled=0 refused=2 noops=2 changed=4\n") != null);
+    var cursor = text.data;
+    for (var i: usize = 0; i < 2; i++) {
+        var stopped = strstr(cursor,"ready=0 same=0 ");
+        assert(stopped != null);
+        var detail = strstr(stopped,i == 0 ? " detail=2 " : " detail=130 ");
+        var next = strstr(stopped+1,"ready=");
+        assert(detail != null && next != null && bits(usize,detail) < bits(usize,next));
+        assert(strstr(next,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") == next);
+        cursor = next;
+    }
+}
+fn contact_controls(moving: bool, occupied: bool): void {
+    assert(unsetenv("BATCH_SLICE") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
+    if occupied { occupied_control(moving); }
+    if moving { check_recorded_match(); }
+    if !moving && !occupied { displaced_miss(); }
+    var detail = moving ? " detail=153 " : " detail=152 ";
+    check_contact("0001.reject","match.log",detail,5);
+    check_contact("0002.reject","occupied.log",detail,0);
+    if moving { check_contact("0003.reject","pinned.log"," detail=130 ",256); }
+    check_chain(moving,detail);
+    assert(setenv("BATCH_SLICE","1",1) == 0 && unsetenv("SLICE_COVERAGE") == 0);
+}
+
+fn displaced_controls(): void {
+    assert(unsetenv("BATCH_SLICE") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
+    for (var i: usize = 1; i <= 3; i++) {
+        var input = i == 1 ? "0001.reject" : (i == 2 ? "0002.reject" : "0003.reject");
+        var command: u8*[9] = {"./ordinary",input,"--jobs","1","--emit","foundation","-o","control.cold",null};
+        assert(tool_process_status(tool_process(command[0],&command[0])) == 0);
+        var output: ByteBuffer = default;
+        defer bytes_dispose(&output);
+        assert(driver_read_file("control.cold",&output) && output.length == 32);
+        assert(output.data[24] == (i == 1 ? 0 : 5));
+        assert(output.data[16] == (i == 1 ? 64 : (i == 2 ? 8 : 0)));
+        var args: u8*[12] = {"./session","0000.bin","initial.out",
+            "0001.bin","0001.cold",input,"control.cold",
+            "0001.bin","0001.cold","0002.bin","0002.cold",null};
+        var name = i == 1 ? "lost.log" : (i == 2 ? "occupied.log" : "changed.log");
+        run(&args[0],name,32,3);
+        var text: ByteBuffer = default;
+        defer bytes_dispose(&text);
+        assert(driver_read_file(name,&text) && bytes_push(&text,0));
+        assert(strstr(text.data,"hit_arms=2 hit_groups=1 hit_reads=1") != null);
+        assert(strstr(text.data,"proposals=4 accepted=3 cancelled=0 refused=1 noops=1 changed=2") != null);
+        var refused = strstr(text.data,"ready=0 same=0 ");
+        assert(refused != null && strstr(refused,i == 1 ? " detail=155 " : " detail=154 ") != null);
+        assert(strstr(refused,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") != null);
+    }
+    assert(setenv("BATCH_SLICE","1",1) == 0 && unsetenv("SLICE_COVERAGE") == 0);
+}
+
+// Run in the directory prepared by record_guest.sh. Every proposed image,
+// including a cancellation, is compared with its ordinary native result.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var suffix = strcmp(argv[1],"fixed-suffix") == 0;
+    var fixed = suffix || strcmp(argv[1],"fixed-probes") == 0;
+    var displaced = strcmp(argv[1],"displaced") == 0;
+    var routes = displaced || strcmp(argv[1],"routes") == 0;
+    var moving = strcmp(argv[1],"contacts") == 0 || strcmp(argv[1],"occupied-contacts") == 0;
+    var occupied = strcmp(argv[1],"occupied-branches") == 0 || strcmp(argv[1],"occupied-contacts") == 0;
+    var branches = moving || occupied || strcmp(argv[1],"branches") == 0;
+    if !fixed && !routes && !branches && strcmp(argv[1],"signed") != 0 { return 2; }
+    var args: u8*[4100] = default;
+    args[0] = "./session";
+    args[1] = "0000.bin";
+    args[2] = "initial.out";
+    var names: ByteBuffer = default;
+    defer bytes_dispose(&names);
+    for (var i: usize = 0; i < 2048; i++) {
+        digits(&names,i,4);
+        append(&names,".bin");
+        assert(bytes_push(&names,0));
+        digits(&names,i,4);
+        append(&names,".cold");
+        assert(bytes_push(&names,0));
+    }
+    var at: usize = 0;
+    for (var i: usize = 3; i < 4099; i++) {
+        args[i] = &names.data[at];
+        at += strlen(args[i])+1;
+    }
+    assert(at == names.length);
+    var reference: Revision[2715];
+    assert(setenv("SLICE_AUDIT","1",1) == 0 && setenv("BATCH_SLICE","1",1) == 0);
+    assert(unsetenv("SINGLE_STEP") == 0 && unsetenv("SLICE_GROUPS") == 0);
+    if fixed || routes || branches {
+        assert(setenv("SLICE_INDEXED","1",1) == 0 && setenv("SLICE_PROBES","1",1) == 0);
+        assert(setenv("SLICE_FIXED_PROBES","1",1) == 0 && setenv("SLICE_BATCH_WRITES","1",1) == 0);
+        if suffix { refused_parent(&args[0]); }
+        if routes { assert(setenv("SLICE_ROUTES","1",1) == 0); }
+        if displaced {
+            assert(setenv("SLICE_BRANCHES","1",1) == 0 && setenv("SLICE_NULL_EXITS","1",1) == 0);
+            displaced_controls();
+        }
+        if branches {
+            assert(setenv("SLICE_BRANCHES","1",1) == 0 && setenv("SLICE_CONTACTS","1",1) == 0);
+            assert(setenv("SLICE_NULL_EXITS","1",1) == 0);
+            contact_controls(moving,occupied);
+        }
+        assert(setenv("SLICE_FIXED_EXTEND","1",1) == 0 && setenv("SINGLE_STEP","1",1) == 0);
+        run(&args[0],"single.log",displaced ? 32 : 8,0);
+        var single = compare_proposals("single.log",&reference[0],true);
+        assert(unsetenv("SINGLE_STEP") == 0 && setenv("SLICE_GROUPS","1",1) == 0);
+        run(&args[0],"replay.log",displaced ? 32 : 8,0);
+        assert(compare_proposals("replay.log",&reference[0],false) < single);
+        puts("Probe single-step and generated repairs matched all 2715 proposals");
+        return 0;
+    }
+    assert(setenv("SLICE_SCALAR","1",1) == 0);
+    run(&args[0],"scalar.log",16,0);
+    var baseline = compare_proposals("scalar.log",&reference[0],true);
+    assert(unsetenv("SLICE_SCALAR") == 0);
+    run(&args[0],"chain.log",16,0);
+    assert(compare_proposals("chain.log",&reference[0],false) <= baseline);
+    assert(setenv("SLICE_GROUPS","1",1) == 0 && setenv("SLICE_LLVM","signed.ll",1) == 0);
+    run(&args[0],"groups.log",16,0);
+    assert(compare_proposals("groups.log",&reference[0],false) < baseline);
+    var ir: ByteBuffer = default;
+    defer bytes_dispose(&ir);
+    assert(driver_read_file("signed.ll",&ir) && bytes_push(&ir,0));
+    assert(strstr(ir.data," sdiv i32 ") != null && strstr(ir.data," srem i32 ") != null);
+    assert(strstr(ir.data," ashr i32 ") != null);
+    puts("Signed scalar, chain and grouped repairs matched all 2715 proposals");
+    return 0;
+}

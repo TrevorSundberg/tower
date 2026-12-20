@@ -1,17 +1,11 @@
 import {test, expect} from './failure-diagnostics.mjs';
-import {selectDocument} from './project-helpers.mjs';
+import {selectDocument, openManualEditor as openEditor, pasteEditorText} from './project-helpers.mjs';
 
 async function source(page, text) {
   const editor = page.locator('#editor .cm-content');
   await editor.press('Escape');
   await editor.click(); await editor.press('ControlOrMeta+a');
-  // Use the editor's plain-text paste path. Chromium's insertText over a
-  // multiline selection can leave a final newline after the inserted text.
-  await editor.evaluate((element, text) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', text);
-    element.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles:true, cancelable:true}));
-  }, text);
+  await pasteEditorText(editor, text);
   await expect(editor.locator('.cm-line')).toHaveText(text.split('\n'));
   // Installing a fixture can itself start completion; each test triggers its
   // own query after this replacement, with the caret at the document end.
@@ -48,13 +42,6 @@ async function nextCompletion(page, source, hold = false) {
   }, {source, hold});
 }
 
-async function openEditor(page) {
-  const preference = await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
-  await page.goto('/playground/');
-  await preference.dispose();
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#auto-execute')).not.toBeChecked();
-}
 test('keyboard completion for typing, call arguments and inferred members', {tag:'@desktop-only'}, async ({page}) => {
   // Keep the editor open across ordinary queries. Worker replacement has its own test below.
   // Each result retains its own assertion deadline during a full release.

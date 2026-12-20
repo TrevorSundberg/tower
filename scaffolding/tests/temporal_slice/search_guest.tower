@@ -1,0 +1,44 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+// A variable-depth search with duplicate keys and an insertion index
+// that feeds both an output and a second search.
+export fn upper(values: u32*, length: usize, key: u32): usize {
+    if length == 0 || key < values[0] { return 0; }
+    var first: usize = 0;
+    var count = length;
+    loop {
+        if count == 0 { break; }
+        var half = count / 2;
+        var middle = half + first;
+        if key < values[middle] { count = half; }
+        else {
+            first = middle + 1;
+            count = count - half;
+            count--;
+        }
+    }
+    return first;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 5 { return 1; }
+    var values = alloc(u32,96);
+    if values == null { return 1; }
+    defer free(values);
+    var source: u32[96];
+    for (var i: usize = 0; i < 96; i++) { source[i] = convert(u32,(i/2)*5); }
+    copy(values,&source[0],32*sizeof(u32));
+    copy(values+32,&source[32],64*sizeof(u32));
+    var size = convert(usize,values[0]) + 96;
+    var a = upper(values,size,convert(u32,input.data[3]));
+    var b = upper(values,size,convert(u32,a)+convert(u32,input.data[4]));
+    var out: usize[3] = {a,b,convert(usize,values[b % 96])};
+    return driver_write_file(argv[7],bits(u8*,&out[0]),sizeof(out)) ? 0 : 1;
+}

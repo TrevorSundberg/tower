@@ -1,0 +1,72 @@
+import tower;
+import corpus;
+import ..compiler.module_read_status;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+import ..library.vector;
+
+extern fn driver_read_file(path: u8*, data: ByteBuffer*): bool;
+extern fn tower_utf8_validate(data: u8*, size: usize, reject_nul: u32): u32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// Keep a stable byte order independent of the order of guest file reads.
+// Paths belong to the original checkout. A revision supplies only the bytes.
+struct ModuleInput {
+    path: ByteBuffer;
+    relative: usize;
+    data: ByteBuffer;
+    offset: usize;
+    length: usize;
+    seen: bool;
+}
+struct ModuleSet { files: vector(ModuleInput); }
+
+fn release_modules(set: ModuleSet*): void {
+    foreach (var &file in &set.files) {
+        bytes_dispose(&file.path);
+        bytes_dispose(&file.data);
+    }
+    vector_dispose(&set.files);
+}
+fn module_bytes(set: ModuleSet*): usize {
+    var size = set.files.capacity*sizeof(ModuleInput);
+    foreach (var &file in &set.files) { size += file.path.capacity; }
+    return size;
+}
+fn same_layout(left: ModuleSet*, right: ModuleSet*): bool {
+    if left.files.length != right.files.length { return false; }
+    for (var i: usize = 0; i < left.files.length; i++) {
+        if left.files.data[i].length != right.files.data[i].length { return false; }
+    }
+    return true;
+}
+fn project_image(set: ModuleSet*, root: u8*, revision: u8*, names: u8*, image: ByteBuffer*): bool {
+    var start = names;
+    for (var i: usize = 0; i < maxof(usize); i++) {
+        if names[i] != 0 && names[i] != b':' { continue; }
+        var end = &names[i];
+        if start == end { return false; }
+        var empty: ModuleInput = default;
+        if !vector_push(&set.files,empty) { return false; }
+        var file = &set.files.data[set.files.length-1];
+        var source: ByteBuffer = default;
+        defer bytes_dispose(&source);
+        append(&file.path,root);
+        file.relative = file.path.length+1;
+        append(&source,revision);
+        var length = bits(usize,end)-bits(usize,start);
+        if !bytes_push(&file.path,b'/') || !bytes_append(&file.path,start,length) || !bytes_push(&file.path,0)
+            || !bytes_push(&source,b'/') || !bytes_append(&source,start,length) || !bytes_push(&source,0) { return false; }
+        for (var j: usize = 0; j+1 < set.files.length; j++) {
+            if strcmp(set.files.data[j].path.data,file.path.data) == 0 { return false; }
+        }
+        if !driver_read_file(source.data,&file.data) || file.data.length == 0 || file.data.length > ModuleMaximumSourceBytes
+            || tower_utf8_validate(file.data.data,file.data.length,1) == 0 { return false; }
+        file.offset = image.length;
+        file.length = file.data.length;
+        if !bytes_append(image,file.data.data,file.length) { return false; }
+        if names[i] == 0 { break; }
+        start = &names[i+1];
+    }
+    return true;
+}

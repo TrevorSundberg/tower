@@ -71,6 +71,23 @@ export async function openExample(page, id, url = '/playground/') {
   await expect(page.locator('#filename')).toHaveText(id + '.tower');
   await expect(page.locator('#status')).toContainText('Complete');
 }
+// Start analysis in the user's manual mode. These fixtures either exercise
+// the editor alone or supply their own program before requesting execution.
+export async function openManualEditor(page) {
+  const preference = await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
+  try { await page.goto('/playground/'); } finally { await preference.dispose(); }
+  await expect(page.locator('#status')).toContainText('Complete');
+  await expect(page.locator('#auto-execute')).not.toBeChecked();
+}
+// Replace the selection through CodeMirror's paste path. Unlike insertText
+// this preserves the exact final newline and does not type a completion prefix.
+export async function pasteEditorText(editor, text) {
+  await editor.evaluate((element, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    element.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles:true, cancelable:true}));
+  }, text);
+}
 export async function openIncrement(page) {
   await openExample(page, 'increment');
   await expect(page.locator('#file-tree button[data-path=".tower/foundation.tower"]')).toBeVisible();

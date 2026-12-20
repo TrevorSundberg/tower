@@ -1,0 +1,502 @@
+import tower;
+import frozen;
+import indexed;
+import ..backend.bindings;
+import ..library.testing;
+import ..library.vector;
+import ..compiler.temporal_opcode_types;
+import ..compiler.temporal_opcode_repair;
+import ..compiler.temporal_opcodes;
+
+extern fn LLVMLinkInMCJIT(): void;
+extern fn LLVMInitializeX86TargetInfo(): void;
+extern fn LLVMInitializeX86Target(): void;
+extern fn LLVMInitializeX86TargetMC(): void;
+extern fn LLVMInitializeX86AsmPrinter(): void;
+extern fn LLVMCreateJITCompilerForModule(engine: void**, module: void*, level: u32, error: u8**): i32;
+extern fn LLVMDisposeExecutionEngine(engine: void*): void;
+extern fn LLVMGetPointerToGlobal(engine: void*, symbol: void*): void*;
+extern fn LLVMPrintModuleToFile(module: void*, path: u8*, error: u8**): i32;
+extern fn LLVMBuildBinOp(b: void*, op: u32, left: void*, right: void*, name: u8*): void*;
+
+// One entry per distinct chain of typed operations. Constants and prior
+// results belong to each occurrence and never become machine code literals.
+// Each operation owns two disjoint side operands. Keep both indices and
+// the refusal code in sync with the maximum number of generated results.
+var RepairWidth: usize = 16;
+var RepairRefusal: usize = RepairWidth+1;
+struct ChainShape { tags: u32[RepairWidth]; length: usize; }
+struct ChainEntry {
+    shape: ChainShape;
+    symbol: void*;
+    call: function(usize,u64,u64,u64*,u64*,u64*);
+}
+struct Blocks {
+    entries: vector(ChainEntry);
+    context: void*;
+    engine: void*;
+    sites: usize;
+    calls: usize;
+    executed: usize;
+    groups: usize;
+    grouped_calls: usize;
+    grouped_ops: usize;
+}
+struct ChainOutput { values: u64[RepairWidth]; ids: usize[RepairWidth]; }
+fn release_blocks(b: Blocks*): void {
+    if b.engine != null { LLVMDisposeExecutionEngine(b.engine); }
+    if b.context != null { LLVMContextDispose(b.context); }
+    vector_dispose(&b.entries);
+    *b = default;
+}
+fn chain_tag(f: Frozen*, row: FrozenRow*): u32 {
+    // Only the integer select callback records two immutable word arms.
+    // A memory choice can have changing producers on either arm.
+    if row.kind == TemporalOpcode.Select && f.sites.data[row.meta].detail == 0 {
+        for (var k: usize = 1; k <= 2; k++) {
+            var arm = opcode_unpack_operand(convert(usize,frozen_use(f,convert(usize,row.first)+k).operand));
+            if arm.lane != TemporalWholeWord || f.rows[arm.producer-1].kind != TemporalOpcode.Constant { return 0; }
+        }
+        return 46;
+    }
+    if row.kind == TemporalOpcode.Load && arity(row) == 1 {
+        var detail = f.sites.data[row.meta].detail;
+        return detail == 0 ? 1 : 144 | (detail << 8);
+    }
+    if row.kind != TemporalOpcode.BackendScalar { return 0; }
+    var op = f.sites.data[row.meta].detail & 255;
+    var flags = f.sites.data[row.meta].detail >> 24;
+    if flags != 0 && !(flags <= 3 && (op == 8 || op == 10 || op == 12 || op == 20 || op == 30)
+        || flags == 4 && (op == 14 || op == 15 || op == 21 || op == 22)
+        || flags == 8 && op == 31 || flags == 16 && op == 24) { return 0; }
+    // LLVM shifts by the width or more produce poison. Require a fixed,
+    // valid count even when the shift starts a chain.
+    if op == 14 || op == 15 || op == 17 || op == 18 || op == 20 || op == 21 || op == 22 {
+        var rhs = opcode_unpack_operand(convert(usize,frozen_use(f,row.first+1).operand));
+        var count = &f.rows[rhs.producer-1];
+        if rhs.lane != TemporalWholeWord || count.kind != TemporalOpcode.Constant { return 0; }
+        var width = (f.sites.data[row.meta].detail >> 8) & 255;
+        if op < 20 {
+            // A nonzero divisor must survive narrowing. Leave signed -1
+            // to the scalar check because MIN / -1 and MIN % -1 are unsafe.
+            if count.value == 0 || width < 64 && (count.value >> width) != 0 { return 0; }
+            if (op == 15 || op == 18) && count.value == maxof(u64) >> (64-width) { return 0; }
+        } else if count.value >= width { return 0; }
+        return f.sites.data[row.meta].detail;
+    }
+    if op == 8 || op == 10 || op == 12 || op >= 23 && op <= 25
+        || op >= 30 && op <= 32 || op >= 96 && op <= 105 { return f.sites.data[row.meta].detail; }
+    return 0;
+}
+fn chain_match(a: ChainShape*, b: ChainShape*): bool {
+    if a.length != b.length { return false; }
+    for (var i: usize = 0; i < a.length; i++) { if a.tags[i] != b.tags[i] { return false; } }
+    return true;
+}
+fn chain_index(b: Blocks*, shape: ChainShape*): u16 {
+    for (var i: usize = 0; i < b.entries.length; i++) {
+        if chain_match(&b.entries.data[i].shape,shape) { return convert(u16,i+1); }
+    }
+    assert(vector_push(&b.entries,init(ChainEntry){shape:*shape,..default}));
+    return convert(u16,b.entries.length);
+}
+fn chain_next(f: Frozen*, previous: usize): usize {
+    return convert(usize,frozen_use(f,f.rows[previous-1].users-1).consumer);
+}
+// All users must be pure integer operations with one common dynamic argument.
+// Only that argument can wake them. The head of a use list is normally
+// the last instruction. Queue the earliest operation so another input
+// cannot wake an intervening join before the group has produced its data.
+fn plan_fanout(f: Frozen*, b: Blocks*): void {
+    for (var start: usize = 1; start <= f.length; start++) {
+        if b.entries.length >= maxof(u16)-1 { break; }
+        var row = &f.rows[start-1];
+        if row.kind == TemporalOpcode.Constant || row.users == 0 || frozen_use(f,row.users-1).next == 0 { continue; }
+        var shape: ChainShape = default;
+        var at = row.users;
+        while at != 0 && shape.length < RepairWidth {
+            var edge = frozen_use(f,at-1);
+            var op = &f.rows[edge.consumer-1];
+            var tag = chain_tag(f,op);
+            if tag <= 1 || (tag & 255) == 144 || (tag >> 24) != 0 || opcode_unpack_operand(convert(usize,edge.operand)).lane != TemporalWholeWord { break; }
+            if arity(op) == 2 {
+                var second = op.first != at-1;
+                var side = convert(usize,op.first)+(second ? 0 : 1);
+                var other = opcode_unpack_operand(convert(usize,frozen_use(f,side).operand));
+                if f.rows[other.producer-1].kind != TemporalOpcode.Constant { break; }
+                if second { tag |= 1 << 30; }
+            } else if tag == 46 {
+                // chain_tag proves both arms constant. Only the condition can wake this select.
+                if op.first != at-1 { break; }
+            } else if arity(op) != 1 { break; }
+            shape.tags[shape.length++] = tag | (1 << 29);
+            at = edge.next;
+        }
+        if at != 0 { continue; }
+        var original = shape;
+        at = row.users;
+        row.users = 0;
+        for (var j: usize = 0; j < shape.length; j++) {
+            var edge = frozen_use(f,at-1);
+            var next = edge.next;
+            var member = &f.rows[edge.consumer-1];
+            assert(member.helper == 0);
+            member.helper = maxof(u16);
+            edge.next = row.users;
+            put_use(f,at-1,edge);
+            row.users = at;
+            at = next;
+            shape.tags[j] = original.tags[shape.length-1-j];
+        }
+        var first = &f.rows[chain_next(f,start)-1];
+        // Bit 31 marks a producer evaluated before the parallel users.
+        // Preserve any helper already assigned by an earlier group.
+        var head = chain_tag(f,row);
+        if row.helper == 0 && head != 0 && shape.length < RepairWidth {
+            for (var j = shape.length; j > 0; j--) { shape.tags[j] = shape.tags[j-1]; }
+            shape.tags[0] = (1 << 31) | (1 << 29) | head;
+            shape.length++;
+            row.helper = chain_index(b,&shape);
+        } else { first.helper = chain_index(b,&shape); }
+        row.flags |= FrozenGroup;
+        b.groups++;
+    }
+}
+fn plan_chains(f: Frozen*, b: Blocks*): void {
+    for (var start: usize = 1; start <= f.length; start++) {
+        if b.entries.length >= maxof(u16)-1 { break; }
+        var row = &f.rows[start-1];
+        if row.helper != 0 || (row.flags & FrozenChain) == 0 || sequential_tag(f,row) == 0 { continue; }
+        var shape: ChainShape = default;
+        var id = start;
+        var previous: usize = 0;
+        while shape.length < RepairWidth {
+            var op = &f.rows[id-1];
+            var tag = sequential_tag(f,op);
+            if tag == 0 || op.helper != 0 { break; }
+            if previous != 0 {
+                var edge = frozen_use(f,f.rows[previous-1].users-1);
+                var lane = opcode_unpack_operand(convert(usize,edge.operand)).lane;
+                // A byte load can follow a scalar even if it observes only
+                // one lane. Encode its shift and stop on lane convergence.
+                if lane != TemporalWholeWord {
+                    if op.kind != TemporalOpcode.Load || lane >= 8 { break; }
+                    tag |= (lane+1) << 8;
+                }
+                if opcode_unpack_operand(convert(usize,frozen_use(f,op.first).operand)).producer != previous {
+                    assert(arity(op) == 2);
+                    tag |= 1 << 30;
+                }
+            }
+            shape.tags[shape.length++] = tag;
+            if (op.flags & FrozenChain) == 0 { break; }
+            previous = id;
+            id = chain_next(f,id);
+        }
+        if shape.length < 2 { continue; }
+        row.helper = chain_index(b,&shape);
+        b.sites++;
+        id = start;
+        for (var j: usize = 1; j < shape.length; j++) {
+            id = chain_next(f,id);
+            f.rows[id-1].helper = maxof(u16);
+        }
+    }
+}
+// Never attach no-wrap flags to candidate arithmetic. The wrapped value
+// is needed for diagnostics, even when the original operation would be
+// poison. Compare in twice the input width, including for 64-bit values.
+fn chain_violation(b: Blocks*, builder: void*, tag: u32, a: void*, c: void*, result: void*): void* {
+    var op = tag & 255;
+    var width = (tag >> 8) & 255;
+    var from = LLVMIntTypeInContext(b.context,width);
+    var zero = LLVMConstInt(from,0,0);
+    // Exact division and right shifts must discard no nonzero bits.
+    // The planner already proved the divisor or shift count safe.
+    if op == 14 || op == 15 || op == 21 || op == 22 {
+        var restored = LLVMBuildBinOp(builder,op < 20 ? 12 : 20,result,c,"");
+        return LLVMBuildICmp(builder,33,restored,a,"inexact");
+    }
+    if op == 31 { return LLVMBuildICmp(builder,40,a,zero,"negative"); }
+    if op == 24 { return LLVMBuildICmp(builder,33,LLVMBuildAnd(builder,a,c,""),zero,"overlap"); }
+    var wide = LLVMIntTypeInContext(b.context,width*2);
+    var failed: void* = null;
+    for (var mode: u32 = 0; mode < 2; mode++) {
+        if (tag & (1 << (24+mode))) == 0 { continue; }
+        var signed = convert(i32,mode);
+        var full = LLVMBuildIntCast2(builder,a,wide,signed,"");
+        if op != 30 {
+            full = LLVMBuildBinOp(builder,op,full,LLVMBuildIntCast2(builder,c,wide,signed,""),"");
+        }
+        var restored = LLVMBuildIntCast2(builder,result,wide,signed,"");
+        var bad = LLVMBuildICmp(builder,33,full,restored,"overflow");
+        failed = failed == null ? bad : LLVMBuildOr(builder,failed,bad,"");
+    }
+    return failed;
+}
+fn emit_chain(b: Blocks*, module: void*, entry: ChainEntry*, builder: void*): void {
+    var word = LLVMIntTypeInContext(b.context,64);
+    var ptr = LLVMPointerTypeInContext(b.context,0);
+    var params: void*[5] = {word,word,ptr,ptr,ptr};
+    var fn_type = LLVMFunctionType(word,&params[0],5,0);
+    var func = LLVMAddFunction(module,"temporal.repair",fn_type);
+    entry.symbol = func;
+    LLVMPositionBuilderAtEnd(builder,LLVMAppendBasicBlockInContext(b.context,func,"begin"));
+    var current = LLVMGetParam(func,0);
+    var right = LLVMGetParam(func,1);
+    var grouped = (entry.shape.tags[0] & (1 << 29)) != 0;
+    var shared = current;
+    var producer = grouped && (entry.shape.tags[0] >> 31) != 0;
+    for (var j: usize = 0; j < entry.shape.length; j++) {
+        if grouped { current = shared; }
+        var index = LLVMConstInt(word,convert(u64,j),0);
+        var tag = entry.shape.tags[j];
+        var op = tag & 255;
+        var swapped = (tag & (1 << 30)) != 0;
+        var violation: void* = null;
+        if op == 142 || op == 143 {
+            current = emit_table(b,func,builder,current,j,op == 142);
+        } else if op == 144 {
+            var detail = (tag >> 8) & 65535;
+            var shift = LLVMConstInt(word,convert(u64,(detail & 255)*8),0);
+            current = LLVMBuildBinOp(builder,21,current,shift,"");
+            current = LLVMBuildAnd(builder,current,LLVMConstInt(word,load_mask(detail),0),"");
+        } else if op == 1 {
+            var lane = (tag >> 8) & 255;
+            if lane > 1 {
+                current = LLVMBuildBinOp(builder,21,current,LLVMConstInt(word,convert(u64,(lane-1)*8),0),"");
+            }
+            current = LLVMBuildAnd(builder,current,LLVMConstInt(word,255,0),"");
+        } else if op == 46 {
+            var condition = LLVMBuildICmp(builder,32,current,LLVMConstInt(word,1,0),"");
+            var other = LLVMConstInt(word,convert(u64,j+RepairWidth),0);
+            var yes = LLVMBuildGEP2(builder,word,LLVMGetParam(func,2),&index,1,"");
+            var no = LLVMBuildGEP2(builder,word,LLVMGetParam(func,2),&other,1,"");
+            current = LLVMBuildSelect(builder,condition,LLVMBuildLoad2(builder,word,yes,""),LLVMBuildLoad2(builder,word,no,""),"");
+        } else {
+            var from = LLVMIntTypeInContext(b.context,(tag >> 8) & 255);
+            var to = LLVMIntTypeInContext(b.context,(tag >> 16) & 255);
+            current = LLVMBuildIntCast2(builder,current,from,0,"");
+            var input = current;
+            if op >= 30 && op <= 32 {
+                current = LLVMBuildIntCast2(builder,current,to,convert(i32,op == 32),"");
+            } else {
+                if j != 0 {
+                    var p = LLVMBuildGEP2(builder,word,LLVMGetParam(func,2),&index,1,"");
+                    right = LLVMBuildLoad2(builder,word,p,"");
+                }
+                right = LLVMBuildIntCast2(builder,right,from,0,"");
+                var a = swapped ? right : current;
+                var c = swapped ? current : right;
+                if op >= 96 { current = LLVMBuildICmp(builder,op-64,a,c,""); }
+                else { current = LLVMBuildBinOp(builder,op,a,c,""); }
+            }
+            if (tag & (31 << 24)) != 0 {
+                violation = chain_violation(b,builder,tag,swapped ? right : input,swapped ? input : right,current);
+            }
+            current = LLVMBuildIntCast2(builder,current,word,0,"");
+        }
+        if producer && j == 0 { shared = current; }
+        var dst = LLVMBuildGEP2(builder,word,LLVMGetParam(func,4),&index,1,"");
+        LLVMBuildStore(builder,current,dst);
+        if violation != null {
+            var reject = LLVMAppendBasicBlockInContext(b.context,func,"refuse");
+            var accept = LLVMAppendBasicBlockInContext(b.context,func,"valid");
+            LLVMBuildCondBr(builder,violation,reject,accept);
+            LLVMPositionBuilderAtEnd(builder,reject);
+            // 17..32 encode the first invalid instruction, 1..16 success.
+            LLVMBuildRet(builder,LLVMConstInt(word,convert(u64,j+RepairRefusal),0));
+            LLVMPositionBuilderAtEnd(builder,accept);
+        }
+        var done = LLVMConstInt(word,convert(u64,j+1),0);
+        if grouped && (!producer || j != 0) && j+1 < entry.shape.length { continue; }
+        if j+1 < entry.shape.length {
+            var old = LLVMBuildGEP2(builder,word,LLVMGetParam(func,3),&index,1,"");
+            var changed = LLVMBuildBinOp(builder,25,current,LLVMBuildLoad2(builder,word,old,""),"");
+            var successor = entry.shape.tags[j+1];
+            if (successor & 255) == 144 {
+                var detail = (successor >> 8) & 65535;
+                var mask = load_mask(detail) << ((detail & 255)*8);
+                changed = LLVMBuildAnd(builder,changed,LLVMConstInt(word,mask,0),"");
+            }
+            if (successor & 255) == 1 && (successor >> 8) != 0 {
+                var shift = ((successor >> 8)-1)*8;
+                changed = LLVMBuildAnd(builder,changed,LLVMConstInt(word,convert(u64,255) << shift,0),"");
+            }
+            var same = LLVMBuildICmp(builder,32,changed,LLVMConstInt(word,0,0),"");
+            var stop = LLVMAppendBasicBlockInContext(b.context,func,"converged");
+            var next = LLVMAppendBasicBlockInContext(b.context,func,"next");
+            LLVMBuildCondBr(builder,same,stop,next);
+            LLVMPositionBuilderAtEnd(builder,stop);
+            LLVMBuildRet(builder,done);
+            LLVMPositionBuilderAtEnd(builder,next);
+        } else { LLVMBuildRet(builder,done); }
+    }
+}
+fn compile_chains(f: Frozen*, b: Blocks*, dump: u8*, grouped: bool): void {
+    if grouped { plan_fanout(f,b); }
+    plan_chains(f,b);
+    if b.entries.length == 0 { return; }
+    LLVMLinkInMCJIT();
+    LLVMInitializeX86TargetInfo();
+    LLVMInitializeX86Target();
+    LLVMInitializeX86TargetMC();
+    LLVMInitializeX86AsmPrinter();
+    b.context = LLVMContextCreate();
+    var builder = LLVMCreateBuilderInContext(b.context);
+    defer LLVMDisposeBuilder(builder);
+    var module = LLVMModuleCreateWithNameInContext("temporal.chains",b.context);
+    foreach (var &entry in &b.entries) { emit_chain(b,module,entry,builder); }
+    var error: u8* = null;
+    assert(LLVMVerifyModule(module,2,&error) == 0,"Invalid generated repair chain");
+    if error != null { LLVMDisposeMessage(error); error = null; }
+    if dump != null { assert(LLVMPrintModuleToFile(module,dump,&error) == 0); }
+    assert(LLVMCreateJITCompilerForModule(&b.engine,module,2,&error) == 0,"Cannot compile repair chains");
+    foreach (var &entry in &b.entries) {
+        var raw = LLVMGetPointerToGlobal(b.engine,entry.symbol);
+        assert(raw != null);
+        entry.call = bits(function(usize,u64,u64,u64*,u64*,u64*),raw);
+    }
+}
+fn invoke_fanout(f: Frozen*, b: Blocks*, r: TemporalOpcodeRepair*, id: usize, ids: usize*, out: ChainOutput*): usize {
+    var first = &f.rows[id-1];
+    var entry = &b.entries.data[first.helper-1];
+    var producer = (entry.shape.tags[0] >> 31) != 0;
+    var input = convert(usize,first.first)+((entry.shape.tags[0] >> 30) & 1);
+    var source = opcode_unpack_operand(convert(usize,frozen_use(f,input).operand));
+    var at = producer ? first.users : f.rows[source.producer-1].users;
+    var sides: u64[2*RepairWidth];
+    if producer {
+        ids[0] = id;
+        sides[0] = arity(first) == 2 ? frozen_operand(f,r,input+1) : convert(u64,0);
+        if first.kind == TemporalOpcode.Select {
+            sides[0] = frozen_operand(f,r,input+1);
+            sides[RepairWidth] = frozen_operand(f,r,input+2);
+        }
+    }
+    for (var j: usize = producer ? 1 : 0; j < entry.shape.length; j++) {
+        var edge = frozen_use(f,at-1);
+        var member = &f.rows[edge.consumer-1];
+        ids[j] = convert(usize,edge.consumer);
+        sides[j] = 0;
+        if member.kind == TemporalOpcode.Select {
+            sides[j] = frozen_operand(f,r,convert(usize,member.first)+1);
+            sides[j+RepairWidth] = frozen_operand(f,r,convert(usize,member.first)+2);
+        } else if arity(member) == 2 {
+            var side = convert(usize,member.first)+(member.first == at-1 ? 1 : 0);
+            var op = opcode_unpack_operand(convert(usize,frozen_use(f,side).operand));
+            sides[j] = opcode_projection(f.rows[op.producer-1].value,op.lane);
+        }
+        at = edge.next;
+    }
+    assert(at == 0 && ids[0] == id);
+    var count = entry.call(frozen_operand(f,r,input),sides[0],&sides[0],&first.value,&out.values[0]);
+    // A checked producer can refuse before any sibling is evaluated.
+    if count == RepairRefusal {
+        assert(producer);
+        b.grouped_calls++;
+        return 0;
+    }
+    assert(count == entry.shape.length || producer && count == 1);
+    r.edges_checked += count-(producer ? 1 : 0);
+    b.grouped_calls++;
+    b.grouped_ops += count;
+    return count;
+}
+fn invoke_chain(f: Frozen*, b: Blocks*, r: TemporalOpcodeRepair*, id: usize, out: ChainOutput*): usize {
+    var start = &f.rows[id-1];
+    var entry = &b.entries.data[start.helper-1];
+    var sides: u64[2*RepairWidth];
+    var old: u64[RepairWidth];
+    var left = frozen_operand(f,r,start.first);
+    var right = arity(start) == 2 ? frozen_operand(f,r,convert(usize,start.first)+1) : convert(u64,0);
+    for (var j: usize = 0; j < entry.shape.length; j++) {
+        if j != 0 { id = chain_next(f,id); }
+        var row = &f.rows[id-1];
+        old[j] = row.value;
+        out.ids[j] = id;
+        if row.kind == TemporalOpcode.Guard {
+            var table = bits(SearchTable*,f.sites.data[row.meta].table);
+            assert(table.length != 0);
+            sides[j] = bits(u64,table.data);
+            sides[j+RepairWidth] = convert(u64,table.length);
+        }
+        if row.kind == TemporalOpcode.Select {
+            sides[j] = frozen_operand(f,r,convert(usize,row.first)+1);
+            sides[j+RepairWidth] = frozen_operand(f,r,convert(usize,row.first)+2);
+        }
+        if j != 0 && arity(row) == 2 {
+            var side = convert(usize,row.first)+((entry.shape.tags[j] >> 30) == 0 ? 1 : 0);
+            var op = opcode_unpack_operand(convert(usize,frozen_use(f,side).operand));
+            sides[j] = opcode_projection(f.rows[op.producer-1].value,op.lane);
+        }
+    }
+    var n = entry.call(left,right,&sides[0],&old[0],&out.values[0]);
+    assert(n != 0 && (n <= entry.shape.length || n >= RepairRefusal && n < RepairRefusal+entry.shape.length));
+    b.calls++;
+    b.executed += n >= RepairRefusal ? n-RepairRefusal : n;
+    return n;
+}
+// A helper shape can be shared across tables. Pass the immutable snapshot
+// and word count as side operands for each invocation, never a guest pointer.
+fn sequential_tag(f: Frozen*, row: FrozenRow*): u32 {
+    if row.kind == TemporalOpcode.Guard && arity(row) == 1 {
+        var op = f.sites.data[row.meta].detail;
+        if op == 142 || op == 143 { return op; }
+    }
+    return chain_tag(f,row);
+}
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+fn emit_table(b: Blocks*, func: void*, builder: void*, input: void*, j: usize, search: bool): void* {
+    var word = LLVMIntTypeInContext(b.context,64);
+    var elem = LLVMIntTypeInContext(b.context,32);
+    var zero = LLVMConstInt(word,0,0);
+    var one = LLVMConstInt(word,1,0);
+    var index = LLVMConstInt(word,convert(u64,j),0);
+    var extra = LLVMConstInt(word,convert(u64,j+RepairWidth),0);
+    var address = LLVMBuildGEP2(builder,word,LLVMGetParam(func,2),&index,1,"");
+    var extent = LLVMBuildGEP2(builder,word,LLVMGetParam(func,2),&extra,1,"");
+    var data = LLVMBuildIntToPtr(builder,LLVMBuildLoad2(builder,word,address,""),LLVMPointerTypeInContext(b.context,0),"");
+    var length = LLVMBuildLoad2(builder,word,extent,"");
+    if !search {
+        var offset = LLVMBuildBinOp(builder,21,input,LLVMConstInt(word,2,0),"");
+        var low = LLVMBuildAnd(builder,input,LLVMConstInt(word,3,0),"");
+        var aligned = LLVMBuildICmp(builder,32,low,zero,"");
+        var inside = LLVMBuildICmp(builder,36,offset,length,"");
+        var accept = LLVMAppendBasicBlockInContext(b.context,func,"table.read");
+        var reject = LLVMAppendBasicBlockInContext(b.context,func,"table.refuse");
+        LLVMBuildCondBr(builder,LLVMBuildAnd(builder,aligned,inside,""),accept,reject);
+        LLVMPositionBuilderAtEnd(builder,reject);
+        var dst = LLVMBuildGEP2(builder,word,LLVMGetParam(func,4),&index,1,"");
+        LLVMBuildStore(builder,input,dst);
+        LLVMBuildRet(builder,LLVMConstInt(word,convert(u64,j+RepairRefusal),0));
+        LLVMPositionBuilderAtEnd(builder,accept);
+        var slot = LLVMBuildGEP2(builder,elem,data,&offset,1,"");
+        return LLVMBuildZExt(builder,LLVMBuildLoad2(builder,elem,slot,""),word,"");
+    }
+    // The snapshot has positive length. Retain the original comparison
+    // direction and interval update even for unsorted or repeated words.
+    var before = LLVMGetInsertBlock(builder);
+    var key = LLVMBuildIntCast2(builder,input,elem,0,"");
+    var body = LLVMAppendBasicBlockInContext(b.context,func,"table.search");
+    var exit = LLVMAppendBasicBlockInContext(b.context,func,"table.done");
+    LLVMBuildBr(builder,body);
+    LLVMPositionBuilderAtEnd(builder,body);
+    var first = LLVMBuildPhi(builder,word,"first");
+    var count = LLVMBuildPhi(builder,word,"count");
+    var half = LLVMBuildBinOp(builder,21,count,one,"");
+    var mid = LLVMBuildAdd(builder,first,half,"");
+    var slot = LLVMBuildGEP2(builder,elem,data,&mid,1,"");
+    var less = LLVMBuildICmp(builder,34,LLVMBuildLoad2(builder,elem,slot,""),key,"");
+    var result = LLVMBuildSelect(builder,less,first,LLVMBuildAdd(builder,mid,one,""),"");
+    var rest = LLVMBuildSub(builder,LLVMBuildSub(builder,count,half,""),one,"");
+    var size = LLVMBuildSelect(builder,less,half,rest,"");
+    LLVMAddIncoming(first,&zero,&before,1);
+    LLVMAddIncoming(first,&result,&body,1);
+    LLVMAddIncoming(count,&length,&before,1);
+    LLVMAddIncoming(count,&size,&body,1);
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,size,zero,""),exit,body);
+    LLVMPositionBuilderAtEnd(builder,exit);
+    return result;
+}

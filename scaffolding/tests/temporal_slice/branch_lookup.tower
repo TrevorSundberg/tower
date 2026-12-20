@@ -1,0 +1,25 @@
+import tower;
+
+struct Item { label: u8*; owner: usize; }
+
+// A different writer at the first slot may lead to the same null
+// return, a later lookup, or a real match. Only the first two can
+// converge on the recorded return value.
+export fn find_label(table: Item**, size: usize, start: usize, owner: usize, wanted: u8*): Item* {
+    if table == null || size == 0 || start >= size { return null; }
+    var i = start;
+    loop {
+        var item = table[i];
+        if item == null { return null; }
+        if wanted == null {
+            if item.label == null && item.owner == owner { return item; }
+        } else if item.owner == owner && item.label != null {
+            for (var j: usize = 0; item.label[j] == wanted[j]; j++) {
+                if wanted[j] == 0 { return item; }
+            }
+        }
+        i = (i+1)%size;
+    }
+}
+
+fn disabled(table: Item**, size: usize, start: usize, owner: usize, wanted: u8*): Item* { return null; }

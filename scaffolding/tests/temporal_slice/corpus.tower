@@ -1,0 +1,82 @@
+import tower;
+import ..library.testing;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn strlen(s: u8*): usize;
+extern fn strcmp(a: u8*, b: u8*): i32;
+fn append(data: ByteBuffer*, text: u8*): void {
+    assert(bytes_append(data,text,strlen(text)));
+}
+fn digits(data: ByteBuffer*, n: usize, width: usize): void {
+    if width > 1 { digits(data,n/10,width-1); }
+    assert(bytes_push(data,convert(u8,48+n%10)));
+}
+fn random(seed: usize*): usize {
+    *seed = *seed * 6364136223846793005 + 1442695040888963407;
+    return *seed >> 24;
+}
+fn source_operand(out: ByteBuffer*, revision: usize, form: u8*): void {
+    var seed: usize = 14419+revision;
+    var print_only = strcmp(form,"print") == 0;
+    var many = strcmp(form,"many") == 0;
+    var decimal = strcmp(form,"decimal") == 0;
+    var assign = decimal || strcmp(form,"assign") == 0;
+    var function_body = strcmp(form,"body") == 0;
+    var sum = strcmp(form,"sum") == 0;
+    assert(print_only || many || assign || function_body || sum || strcmp(form,"call") == 0);
+    append(out,"import foundation_syntax;\n");
+    if !print_only && !many { append(out,"var i32: type = integer_type(32, 1);\n"); }
+    if print_only || many { append(out,"print("); }
+    else if assign { append(out,"var x: i32 = "); }
+    else if function_body { append(out,"fn step(): i32 { return "); }
+    else { append(out,"fn plus(value: i32): i32 { var v: i32 = value + "); }
+    if revision == 0 { append(out,"33333333"); }
+    else {
+        for (var j: usize = 0; j < 8; j++) {
+            var digit = decimal ? (j == 0 ? 49+random(&seed)%9 : 48+random(&seed)%10) : 50+random(&seed)%8;
+            assert(bytes_push(out,convert(u8,digit)));
+        }
+    }
+    if print_only || many {
+        append(out,");\n");
+        if many { append(out,"print(10000000);\nprint(20000000);\n"); }
+    } else if assign { append(out,";\nprint(x);\n"); }
+    else if function_body { append(out,"; }\nprint(step());\n"); }
+    else {
+        append(out,"; return v; }\n");
+        if !sum { append(out,"var x: i32 = plus(5);\nprint(x);\n"); }
+    }
+}
+fn program(out: ByteBuffer*, text: bool, large: bool, revision: usize, distinct: bool): void {
+    var seed: usize = 14419+revision;
+    var count: usize = large ? 24 : 1;
+    var changed = random(&seed)%count;
+    append(out,"import tower;\n\n");
+    for (var i: usize = 0; i < count; i++) {
+        var edit = changed == i && revision != 0;
+        append(out,"// Coefficient ");
+        digits(out,edit && text ? revision : 0,4);
+        append(out,"\nfn step");
+        digits(out,i,2);
+        append(out,"(x: i32): i32 {\n    var value = x;\n");
+        if i%3 == 1 { append(out,"    for (var i: i32 = 0; i < 5; i++) { value += i; }\n"); }
+        if i%3 == 2 { append(out,"    if value < 0 { value = 0; }\n"); }
+        append(out,"    return value + ");
+        if edit && !text {
+            for (var j: usize = 0; j < 8; j++) {
+                assert(bytes_push(out,convert(u8,50+random(&seed)%8)));
+            }
+        } else if distinct {
+            var value: usize = i;
+            for (var j: usize = 0; j < 8; j++) {
+                assert(bytes_push(out,convert(u8,50+value%8)));
+                value /= 8;
+            }
+        } else { append(out,"33333333"); }
+        append(out,";\n}\n\n");
+    }
+    for (var i: usize = 0; i < count; i++) {
+        append(out,"print(step"); digits(out,i,2); append(out,"(7));\n");
+    }
+}

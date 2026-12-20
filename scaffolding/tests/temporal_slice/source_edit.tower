@@ -1,0 +1,124 @@
+import tower;
+import ..library.temporal_stdin;
+import ..library.temporal_source_diff;
+import ..library.bytes_types;
+import ..library.testing;
+
+// The caller supplies the revision of the image it edited. Rejected
+// proposals leave both the accepted image and its revision untouched.
+fn source_edit(candidate: TemporalStdin*, prior: TemporalStdin*, base: u64,
+    offset: usize, removed: usize, inserted: SourceSnapshot): bool {
+    if base == 0 || base != prior.file.identity || base == maxof(u64) { return false; }
+    return temporal_stdin_splice(candidate,prior,base+1,offset,removed,inserted);
+}
+
+// A watcher supplies a complete image. Find one replacement without
+// letting the common suffix overlap the prefix on either side.
+fn source_image(candidate: TemporalStdin*, prior: TemporalStdin*, next: ByteBuffer*): bool {
+    var old = &prior.bytes;
+    var first: usize = 0;
+    while first < old.length && first < next.length && old.data[first] == next.data[first] { first++; }
+    var before = old.length;
+    var after = next.length;
+    while before > first && after > first && old.data[before-1] == next.data[after-1] {
+        before--;
+        after--;
+    }
+    var replacement: SourceSnapshot = {data:after == first ? null : next.data+first,size:after-first};
+    return source_edit(candidate,prior,prior.file.identity,first,before-first,replacement);
+}
+
+fn accept_source(prior: TemporalStdin*, candidate: TemporalStdin*): void {
+    assert(candidate.base == prior);
+    temporal_stdin_publish(candidate);
+    assert(temporal_stdin_close(prior));
+    *prior = *candidate;
+    *candidate = default;
+}
+
+fn verify_source_edits(): void {
+    var prior: TemporalStdin = default;
+    var candidate: TemporalStdin = default;
+    var data: u8[4] = {0,255,1,2};
+    var image: SourceSnapshot = {data:&data[0],size:4};
+    assert(temporal_stdin_opcode_image(&prior,1,image));
+    assert(!source_edit(&candidate,&prior,2,0,1,image));
+    assert(!source_edit(&candidate,&prior,1,5,0,image));
+    assert(!source_edit(&candidate,&prior,1,3,2,image));
+    assert(source_edit(&candidate,&prior,1,1,0,image));
+    assert(candidate.file.length == 8 && temporal_stdin_byte(&candidate,5) == 255);
+    assert(temporal_stdin_close(&candidate));
+    assert(prior.file.identity == 1 && prior.bytes.length == 4 && prior.bytes.data[1] == 255);
+    assert(source_edit(&candidate,&prior,1,1,0,image));
+    accept_source(&prior,&candidate);
+    assert(!source_edit(&candidate,&prior,1,1,4,default));
+    assert(source_edit(&candidate,&prior,2,1,4,default));
+    accept_source(&prior,&candidate);
+    for (var i: usize = 0; i < 4; i++) { assert(prior.bytes.data[i] == data[i]); }
+    assert(source_edit(&candidate,&prior,3,0,4,default));
+    accept_source(&prior,&candidate);
+    assert(prior.bytes.length == 0);
+    assert(temporal_stdin_close(&prior));
+}
+
+struct SourceSession {
+    shared: SharedEnds[96];
+    skipped: usize;
+    accepted: TemporalStdin;
+    pending: TemporalStdin;
+    proposals: usize;
+    inserted: usize;
+    removed: usize;
+    examined: usize;
+}
+fn discard_source(candidate: TemporalStdin*): void {
+    if candidate.opcode_image { assert(temporal_stdin_close(candidate)); }
+}
+fn source_byte(next: ByteBuffer*, edit: TemporalStdin*, index: usize): u8 {
+    if edit == null { return next.data[index]; }
+    return temporal_stdin_byte(edit,index);
+}
+
+// Prefix is measured from the start and suffix from EOF. Taking their
+// minima through each committed splice is valid across length changes.
+// The two proofs may overlap after deletion. Clamp only when reading.
+struct SharedEnds { prefix: usize; suffix: usize; }
+fn intersect_ends(ends: SharedEnds*, edit: TemporalStdin*): void {
+    if edit.removed == 0 && edit.bytes.length == 0 { return; }
+    var suffix = edit.file.length-edit.offset-edit.bytes.length;
+    if ends.prefix > edit.offset { ends.prefix = edit.offset; }
+    if ends.suffix > suffix { ends.suffix = suffix; }
+}
+fn publish_source(source: SourceSession*, count: usize, index: usize): void {
+    var edit = &source.pending;
+    for (var j: usize = 0; j < count; j++) {
+        intersect_ends(&source.shared[j],edit);
+    }
+    source.shared[index] = {prefix:edit.file.length,suffix:edit.file.length};
+    accept_source(&source.accepted,edit);
+}
+fn verify_shared_ends(): void {
+    var s: SourceSession = default;
+    var bytes: u8[6] = {11,22,33,44,55,66};
+    assert(temporal_stdin_opcode_image(&s.accepted,1,{data:&bytes[0],size:6}));
+    defer discard_source(&s.accepted);
+    s.shared[0] = {prefix:6,suffix:6};
+    assert(source_edit(&s.pending,&s.accepted,1,2,0,{data:&bytes[0],size:2}));
+    publish_source(&s,2,1);
+    assert(s.shared[0].prefix == 2 && s.shared[0].suffix == 4);
+    // Cancel an edit outside the previously changed interval.
+    assert(source_edit(&s.pending,&s.accepted,2,0,1,default));
+    discard_source(&s.pending);
+    assert(s.shared[0].prefix == 2 && s.shared[0].suffix == 4);
+    assert(source_edit(&s.pending,&s.accepted,2,4,2,default));
+    var ends = s.shared[0];
+    intersect_ends(&ends,&s.pending);
+    assert(ends.prefix == 2 && ends.suffix == 2);
+    assert(temporal_stdin_byte(&s.pending,2) != bytes[2]);
+    publish_source(&s,2,0);
+    assert(s.shared[0].prefix == 6 && s.shared[0].suffix == 6);
+    assert(s.shared[1].prefix == 4 && s.shared[1].suffix == 2);
+    assert(source_edit(&s.pending,&s.accepted,3,0,0,default));
+    publish_source(&s,2,0);
+    assert(s.shared[1].prefix == 4 && s.shared[1].suffix == 2);
+}

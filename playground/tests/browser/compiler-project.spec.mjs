@@ -24,8 +24,10 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
   // cancellation/persistence checks; it must fit inside the whole-test budget.
   lifecycleTest.setTimeout(120000);
   const builds = [];
+  const executions = [];
   page.on('worker', worker => {
     if (worker.url().endsWith('/compiler-build-worker.js')) builds.push(worker.url());
+    if (/\/(execution|target)-worker\.js$/.test(worker.url())) executions.push(worker.url());
   });
   await openCompilerProject(page);
   await expect(page.locator('#filename')).toHaveText('units/compiler_parser_nodes.tower');
@@ -50,6 +52,7 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
     await expect(page.locator('#auto-rebuild-compiler')).toBeChecked();
     await page.waitForTimeout(1200); // Allow any mistakenly armed rebuild debounce to fire.
     expect(builds).toEqual([]);
+    expect(executions).toEqual([]);
   });
   await page.locator('button[data-path="units/compiler_parser_nodes.tower"]').click();
   await page.screenshot({path:'../build/compiler-workbench/workbench-'+info.project.name+'.png'});

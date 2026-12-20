@@ -1,0 +1,34 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+// Ordinary guest with a dynamically allocated word array and a
+// structured output. The same binary interface serves both builds.
+struct Pair { chosen: u64; other: u64; selected: u64; mixed: u64; }
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 5 { return 1; }
+    var words = alloc(u64,16);
+    if words == null { return 1; }
+    defer free(words);
+    fill(words,0,16*sizeof(u64));
+    var left = convert(usize,input.data[0] & 15);
+    var right = convert(usize,input.data[1] & 15);
+    var read = convert(usize,input.data[2] & 15);
+    var x = convert(u64,input.data[3]);
+    var y = convert(u64,input.data[4]);
+    words[left] = x*72340172838076673;
+    words[right] = y*72340172838076673;
+    var chosen = words[read];
+    var mask: u64 = chosen < 128 ? 673 : 255;
+    var selected = read < 6 ? x : y;
+    var mixed: u64 = read < 6 ? 255 : y;
+    var result: Pair = {chosen:chosen,other:chosen ^ mask,selected:selected,mixed:mixed};
+    if !driver_write_file(argv[7],bits(u8*,&result),sizeof(Pair)) { return 1; }
+    return 0;
+}

@@ -1,0 +1,7 @@
+import tower;
+fn status_text(code: usize): u8* {
+    if code == 0 { return "ok"; }
+    if code == 1 { return "diagnostic 55296"; }
+    return "unexpected";
+}
+print(status_text(1));

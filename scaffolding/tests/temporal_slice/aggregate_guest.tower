@@ -1,0 +1,44 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+struct Point { x: u64; y: u64; }
+struct Record { position: Point; history: u64[3]; tag: u64; }
+
+fn advance(previous: Record, byte: u8, index: usize): Record {
+    var next = previous;
+    var value = convert(u64,byte);
+    next.position.x = previous.position.y ^ value;
+    next.position.y = previous.position.x + value;
+    next.history[index%3] = previous.tag;
+    next.tag = previous.tag*257 + value;
+    return next;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 5 { return 1; }
+    var records = alloc(Record,3);
+    if records == null { return 1; }
+    defer free(records);
+    records[0] = default;
+    for (var i: usize = 0; i < 2; i++) {
+        records[i+1] = advance(records[i],input.data[i],i);
+    }
+    var grown = realloc(Record,records,6);
+    if grown == null { return 1; }
+    records = grown;
+    var carry = records[2].tag;
+    for (var i: usize = 2; i < input.length; i++) {
+        records[i+1] = advance(records[i],input.data[i],i);
+        carry = carry*31 + convert(u64,input.data[i]);
+        records[i+1].position.x ^= carry;
+    }
+    if !driver_write_file(argv[7],bits(u8*,records),6*sizeof(Record)) { return 1; }
+    return 0;
+}
