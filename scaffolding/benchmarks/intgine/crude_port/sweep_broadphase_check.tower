@@ -201,9 +201,32 @@ fn check_retained_rectangles(): void {
     for (var count: i32 = 32; count <= 33; ++count) {
         require(set_component_enabled(last.node, kinds.static_rectangles, count == 33) &&
             open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) && view.count == count &&
-            group.bounds.min_x == -2*u - (count == 33 ? 13 : 0), "rectangle union kept the wrong membership");
+            group.bounds.min_x == -2*u - (count == 33 ? 13 : 0) && valid_sweep_order(view) &&
+            view.order[0] == (count == 33 ? 32 : 0), "rectangle order kept the wrong membership");
         close_sweep_world(&world);
     }
+    // The outer box stays fixed while an interior row leaves a dense tie.
+    // Repeat with exactly the same keys to exercise the retained order.
+    crude_transform_store_set_local(transforms, members[17].id, {position: {x: {raw: -1}, ..default}, ..default});
+    for (var pass: i32 = 0; pass < 2; ++pass) {
+        require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+            group.bounds.min_x == -2*u-13 && group.bounds.max_x == 2*u+11 && valid_sweep_order(view) &&
+            view.order[0] == 32 && view.order[1] == 17 && view.order[2] == 0, "interior rectangle lost its order");
+        close_sweep_world(&world);
+    }
+    // Interrupt preparation after changing a key. The next gather has the
+    // same rows as the partial prefix, which never published an order.
+    crude_transform_store_set_local(transforms, members[12].id, {position: {x: {raw: -2}, ..default}, ..default});
+    var stage = entity_stage_open(parent.node);
+    require(stage != null && entity_stage_lease(stage, last.node) &&
+        !open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+        world.pin == null && group.columns.view.count == 32 && !group.bounds.populated, "published partial rectangles");
+    entity_stage_discard(stage);
+    require(set_component_enabled(last.node, kinds.static_rectangles, false) &&
+        open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) && view.count == 32 &&
+        group.bounds.populated && group.bounds.min_x == -2*u-2 && valid_sweep_order(view) &&
+        view.order[0] == 12 && view.order[1] == 17, "reused an interrupted rectangle order");
+    close_sweep_world(&world);
     dispose_sweep_world(&world);
     release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
     close_scene(&scene);

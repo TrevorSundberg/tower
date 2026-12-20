@@ -110,12 +110,14 @@ fn refresh_static_rectangle(view: SweepGroup*, prior_count: i32, body: SweepBody
     return true;
 }
 
-// Publish the old union only after checking every live row. A changed
-// or removed extremal row can shrink the box as well as expand it.
-fn finish_rectangle_bounds(group: SweepWorldGroup*, prior: CollisionBounds, count: i32, unchanged: bool): void {
+// Matching centers and half sizes preserve every sort key (minimum x,
+// dense row) as well as the union. A shorter prefix can lose an extremum
+// and leave an out-of-range row in the old order.
+fn finish_rectangle_gather(group: SweepWorldGroup*, prior: CollisionBounds, count: i32, unchanged: bool): void {
     var view = &group.columns.view;
     if unchanged && view.count == count { group.bounds = prior; return; }
     for (var i: i32 = 0; i < view.count; ++i) { include_sweep_row(group, i, view.y[i].raw); }
+    refresh_sweep_order(view, count);
 }
 
 // The caller checked the live generation after the last gameplay callback.
@@ -201,8 +203,8 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
         group.receivers.data[group.receivers.length] = receiver;
         ++group.receivers.length;
     }
-    if check_boxes { finish_rectangle_bounds(group, prior_bounds, prior_count, unchanged); }
-    if retain_order { refresh_sweep_order(&group.columns.view, prior_count); }
+    if check_boxes { finish_rectangle_gather(group, prior_bounds, prior_count, unchanged); }
+    else if retain_order { refresh_sweep_order(&group.columns.view, prior_count); }
     return true;
 }
 

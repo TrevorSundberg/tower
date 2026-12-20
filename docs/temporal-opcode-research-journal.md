@@ -250413,3 +250413,151 @@ improve compiler coverage over the best prior recording. These runs
 shared the machine and establish no end-to-end latency gain. The
 compiler still needs broader control repair, full diagnostics and
 incremental native code generation.
+
+## 2026-12-20 — Reusing the sweep order for static rectangles
+
+In the 195-frame gameplay trace, `refresh_sweep_order` checked 99
+adjacent pairs in each of 194 consecutive gathers. The rectangle
+gather had already compared every fixed-point center and both signed
+half sizes. Those fields determine the conservative minimum X. With
+the same live count, the dense indices that break ties also match.
+Return from `finish_rectangle_gather` after restoring the bounds in
+that case. Continue to refresh the owner, rotation, filter, flags and
+receiver for each row.
+
+This uses the existing column layout check, a previous population of
+at least 32 and fewer than 256 registered rectangles. Clear the group
+bounds before a fallible gather. An interrupted gather can leave a
+prefix with the right geometry but an old order. Without a populated
+bound, the next gather must check the order. A change of count can
+also remove an extremum or invalidate an index. Keep the independent
+check for ordered right edges.
+
+### Reproduction
+
+Use the Linux x64 bootstrap at `8f92cd458` with Clang and LLVM 19.
+Compile `crude_port/project.tower`, run it with
+`INTGINE_EMIT_BITCODE=1` and verify each of the three modules with
+`opt-19 -passes=verify -disable-output`. The archive kept all 370
+public symbols including 302 Intgine entries. Six replay imports, three
+directory reads, the navigation results and 20,732,304 standalone
+output bytes matched the checked fixtures. The private C# reference
+was `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+The first draft expanded the whole bounds loop inside the generic
+gather. It passed the 128 public Intgine programs but exceeded the
+65,536-node expansion limit when compiling the independent hill
+capture. Keeping the loop in the existing concrete helper fixed that
+build with the same compiler settings.
+
+All 128 programs passed again. The broadphase and worker tests passed
+on x64, on ARM64 under QEMU, and with address, leak and thread
+sanitizers on x64. The broadphase test rejected four separate faults
+that ignored the count, trusted the outer box after an interior move,
+trusted an interrupted prefix or overwrote the first index on reuse.
+
+For all 32 forward cases at each of one, two and four workers the
+lengths and digests of the observed states matched C# across 1,020,319
+frames per worker count.
+All twelve detailed replay combinations agreed with the archived bytes
+and traces. The 60 recorded cases at two and four workers matched across
+92,000 physical frames and 19,190 accepted observations including 7,190
+corrections. Peak RSS was 2,876,080 KiB with a 4 GiB virtual memory limit.
+
+### Recorder work
+
+The 195-frame prediction fell from 13,312,890 to 12,830,024 operations.
+Its retained capacity fell from 516,787,784 to 504,202,912 bytes. The
+correction still dispatched 41,495 operations. The diagnostic host
+matched the normal output and per-frame counters. Labelling preserved
+the shapes of all 633,404 sites. Grouped by final compiled function,
+the entire change came from removing 482,866 visits to
+`refresh_sweep_order`. The checks remain available for changed groups.
+
+### Native rectangle gathers
+
+Populate the world with fixed rectangles centered at X equal to the
+dense row modulo eleven. Use unit half sizes with a negative horizontal
+half size. For the moving case alternate row 17 one raw unit either
+side of its center. Use the collision response path. Warm 32 gathers,
+then time opening and closing the world for the integer quotient of
+1,200,000 by the row count. Read one rotating index on each pass and
+compare the sums. These are medians of twelve alternating pairs on
+CPU 8 of the same i7-12700KF, with both versions compiled by the
+release bootstrap.
+
+| Rows | Previous ms | Revised ms | Faster pairs out of 12 |
+| --- | ---: | ---: | ---: |
+| 31 | 20.339 | 20.403 | 6 |
+| 32 | 16.082 | 15.220 | 12 |
+| 100 | 14.485 | 13.743 | 12 |
+| 255 | 16.471 | 15.678 | 10 |
+| 256 | 31.203 | 31.047 | 7 |
+| 100 with a moving row | 28.829 | 28.711 | 8 |
+
+The three stable groups in range took 4.8 to 5.4 percent less time.
+The two size controls and the moving case changed by at most 0.5
+percent in either direction. The gather adds no fields or allocations.
+
+### Complete windows and corrections
+
+Each process built nine independent histories of 195 frames, with
+three late inputs per history. Elapsed seconds include startup and
+cleanup. For corrections take the median of windows four through
+eight in each launch. Report medians over four alternating pairs in
+each mode. Pin direct submission to CPU 8 and four scheduled workers
+and their coordinator to CPUs 0, 2, 4, 6 and 8. Compare against
+`8f92cd458` first. Run a separate set of direct pairs against the
+pinned C# project with .NET 8 FSI and tiered compilation disabled.
+
+| Comparison | Nine windows, s | CPU s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.520 | 3.510 | 560,770 | 6.369 |
+| Revised batch | 3.425 | 3.420 | 548,240 | 5.317 |
+| Previous separate | 3.565 | 3.565 | 557,212 | 12.975 |
+| Revised separate | 3.515 | 3.510 | 544,916 | 12.861 |
+| Previous scheduled | 6.925 | 11.540 | 645,152 | 7.315 |
+| Revised scheduled | 6.820 | 11.385 | 631,000 | 7.238 |
+| C# batch | 1.680 | 1.640 | 945,182 | 12.359 |
+| Tower batch paired with C# | 3.440 | 3.430 | 548,256 | 5.803 |
+| C# separate | 1.905 | 1.865 | 945,658 | 36.933 |
+| Tower separate paired with C# | 3.495 | 3.495 | 544,936 | 12.617 |
+
+Against the previous build, the revised process finished sooner in
+eleven of twelve pairs and used less peak memory in all twelve.
+Scheduled corrections alone were faster in two of four pairs. Against
+C#, correction took less time in all eight pairs. C# finished every
+complete run sooner. Including the cost of creating the histories,
+Tower took 2.05 times as long in the batch comparison and 1.83 times
+as long for separate submissions.
+
+### Standalone measurements
+
+Across three rounds the ratio of Tower to C# median time was 0.499
+for bot input, 0.722 for fixed arrays, 0.738 for swept points, 0.694,
+0.647 and 0.680 for the three hill scenarios and 0.478 for the detailed
+correction. All 77 navigation medians favored Tower. The closest was
+the arena route at 0.946. Seven of 42 default-collection C# bundle
+runs reported 408 to 6,440 bytes against an expected zero. Excluding
+both sides of each affected pair left three to six pairs per level.
+All 21 blocking-collection controls passed separately.
+
+### Ordinary correction
+
+Repeat the flag, generator, hill, moving and pylons overlaps with
+a 100-frame delay, direct two-worker and scheduled four-worker
+submission, and preview disabled. All 40 launches matched, covering
+8,000 corrections. Compare the sums of the ten case means, with two
+launches per build per case. Recorded operations fell from
+618,246,847 to 616,056,798. Almost all the reduction came from hill
+and pylons. Recording took 25.878 and 25.807 seconds respectively.
+Acceptance took 257.674 and 255.957 ms.
+
+Correction took 14.960 seconds previously and 15.034 seconds with
+the change. Six cases were slower. The scheduled generator case
+accounted for 70 ms of the difference. Its four trials all
+dispatched 4,050,203 operations and the aggregate dispatch count
+remained 60,645,851. Keep the change for the smaller history and
+faster complete windows on the detailed workload. The cost of
+constructing history and the variation in ordinary corrections
+remain open.
