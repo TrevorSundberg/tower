@@ -1,0 +1,10 @@
+import tower;
+
+// This ordinary Tower witness is consumed by the executable Foundation
+// meaning audit. Stronghold's current admitted subset rejects raw allocation
+// nodes until the heap proof is connected to its borrow checker.
+var p = alloc(i32, 1);
+p[0] = 42;
+var q = realloc(i32, p, 4);
+print(q[0]);
+free(q);

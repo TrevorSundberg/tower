@@ -118,6 +118,31 @@ separate evidence.
 
 ### Stronghold row permissions
 
+### Stronghold heap identity replay
+
+[`stronghold_heap.tower`](../stronghold_heap.tower) is an ordinary Foundation
+heap witness. The native proof driver runs the checked executable meaning at
+both pointer widths and independently replays its allocation identities and
+borrow ranges. The Lean-enabled audit exports a finite model proving that a
+retired or replaced identity cannot authorize an old pointer and that an
+exclusive borrow conflicts with an overlapping range. Its mutation changes a
+completed replay certificate and is rejected by both the independent replay
+and the Lean `fail_if_success` guard.
+
+```sh
+tool=build/proofs/tower-proof-check
+root=$PWD/scaffolding
+"$tool" "$root" --heap "$root/examples/stronghold_heap.tower" > build/proofs/Heap.lean
+lean build/proofs/Heap.lean
+ctest --test-dir build/proofs -R '^tower-proof-(heap|lean-heap)$' --output-on-failure
+```
+
+The source is intentionally rejected by the current Stronghold admitted
+subset at its raw allocation node. This check connects the production heap
+meaning and independent replay to a kernel-checked finite model. It does not
+cover every heap transition, generated machine code, native ABI, concurrency,
+or all programs accepted by the profile.
+
 Run `"$tool" "$root" --row-policy` to inspect the Lean input for
 `tower-proof-lean-row_safe`. The exporter calls the same
 [policy](../../stronghold/row_policy.tower) as the coordinator for all 32

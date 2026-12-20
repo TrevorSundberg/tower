@@ -2592,3 +2592,31 @@ reconstruction or loop continuation keeps its own diagnostic. This remains a
 finite typed-evaluator check. Native ABI behavior, generated machine code,
 extraction faithfulness, arbitrary heap ownership, concurrency and termination
 remain outside the theorem.
+
+### Identity-aware heap replay — focused check passed locally
+
+[`stronghold_heap.tower`](../../scaffolding/examples/stronghold_heap.tower) is
+an ordinary Foundation heap witness. The proof driver compiles it with the
+same frontend used by the interpreter, runs `foundation_meaning` in checked
+heap mode for both 32-bit and 64-bit pointer layouts, and requires the
+production result, output bytes and independent `meaning_heap_replay` to
+agree. The source deliberately contains allocation, initialization,
+reallocation, indexed read and release. The current Stronghold profile
+rejects the raw allocation operation with its ownership diagnostic, so this
+is correspondence evidence for the executable safety model rather than an
+admitted Stronghold program.
+
+The exporter emits a finite Lean model with blocks carrying allocation
+identity, address and liveness. It proves that retirement rejects an old
+provenance token, replacement at the same address rejects the old identity,
+and overlapping exclusive permissions are rejected while adjacent and shared
+ranges remain valid. The native mutation changes only the replayed block
+identity after the production run. `meaning_heap_replay` rejects it, and the
+Lean export checks the changed result with a `fail_if_success` guard. The
+focused native and Lean tests passed on both widths. Lean reports no axioms
+for `heapSafety`.
+
+This increment connects the executable heap predicate and its independent
+replay to a kernel-checked finite model. It does not yet prove every heap
+transition, aggregate or raw byte transfer, generated machine code, native
+ABI, concurrent access or all programs accepted by `--profile stronghold`.

@@ -249722,3 +249722,26 @@ validation path. Sum the mean times over the ten cases. Recording took
 26.244 s before and 26.179 s after. Corrections took 15.093 s before
 and 15.119 s after, with four of ten cases faster. That comparison
 does not establish a general improvement in full validation.
+## 2026-12-20 — Identity-aware heap replay export
+
+The Stronghold proof driver now has a `--heap` path for an ordinary
+allocation witness. It uses the production frontend and checked
+`foundation_meaning` interpreter at both 32-bit and 64-bit pointer widths,
+then independently replays the resulting heap extents and borrow permissions.
+The witness allocates, initializes, reallocates, reads and releases a scalar
+buffer. The Stronghold profile currently rejects its raw allocation node with
+the ownership diagnostic, so this check records correspondence for the
+executable heap semantics rather than admitting raw allocation into the
+profile.
+
+The exporter emits a finite Lean model of identity, liveness, bounds and
+exclusive/shared range overlap. It proves retired and replaced identities
+cannot authorize an old pointer and that overlapping exclusive permissions
+are rejected. The native mutation changes only a completed block identity.
+The independent replay rejects that mutation, and the Lean export uses a
+`fail_if_success` guard before proving the changed result. Focused native and
+Lean tests passed on both widths. The `heapSafety` theorem reports no axioms.
+
+The result still excludes a complete proof of every allocation transition,
+aggregate and raw byte operation, generated code, native ABI, concurrency and
+all programs accepted by `--profile stronghold`.

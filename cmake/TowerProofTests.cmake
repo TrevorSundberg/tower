@@ -26,6 +26,8 @@ add_test(NAME tower-proof-void-saved-nested-progress COMMAND tower-proof-check -
   "${proof_root}" --progress "${proof_root}/examples/stronghold_void_saved_nested.tower")
 add_test(NAME tower-proof-void-saved-branch-nested-progress COMMAND tower-proof-check --mutations
   "${proof_root}" --progress "${proof_root}/examples/stronghold_void_saved_branch_nested.tower")
+add_test(NAME tower-proof-heap COMMAND tower-proof-check
+  "${proof_root}" --heap "${proof_root}/examples/stronghold_heap.tower")
 
 # The parser-only Linux CI build already owns a verified host compiler.
 # Replay with that compiler, the current grammar and only the recorded bytes.
@@ -160,6 +162,10 @@ if(TOWER_LEAN_EXECUTABLE)
         "-DEXPORT_SOURCE=${proof_root}/examples/${entry}.tower" "-DEXPORT_NAME=${export_name}"
         ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   endforeach()
+  add_test(NAME tower-proof-lean-heap
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DHEAP_SOURCE=${proof_root}/examples/stronghold_heap.tower"
+      -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-control_slots
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DTHEOREM=program_slots"

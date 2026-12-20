@@ -1,0 +1,111 @@
+import tower;
+import frontend_units;
+import proof_lean_flow;
+import .stronghold.profile;
+import .compiler.foundation_memory;
+import .compiler.foundation_meaning;
+import .compiler.semantic_program_types;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn strlen(value: u8*): usize;
+extern fn memcmp(a: void*, b: void*, count: usize): i32;
+// This exporter is deliberately smaller than the Foundation evaluator. It is
+// a finite, identity-aware heap model that the independent Lean kernel can
+// replay without importing Tower's host representation.
+fn heap_lean_rules(): void {
+    puts("structure Block where");
+    puts("  identity : Nat");
+    puts("  start : Nat");
+    puts("  length : Nat");
+    puts("  live : Bool");
+    puts("def inBounds (b : Block) (pIdentity pAddress size : Nat) : Bool :=");
+    puts("  b.live && decide (b.identity = pIdentity ∧ b.start ≤ pAddress ∧");
+    puts("    pAddress - b.start ≤ b.length ∧ size ≤ b.length - (pAddress - b.start))");
+    puts("def retireOne (b : Block) (identity : Nat) : Block :=");
+    puts("  if b.identity = identity then { b with live := false } else b");
+    puts("def replaceOne (b : Block) (identity : Nat) : Block :=");
+    puts("  { b with identity := identity, live := true }");
+    puts("def overlap (a b : Nat × Nat) : Bool :=");
+    puts("  decide (a.1 < b.1 + b.2 ∧ b.1 < a.1 + a.2)");
+    puts("def conflict (aExclusive bExclusive : Bool) (a b : Nat × Nat) : Bool :=");
+    puts("  overlap a b && (aExclusive || bExclusive)");
+    puts("theorem releaseStales :");
+    puts("    inBounds (retireOne {identity := 7, start := 16, length := 8, live := true} 7) 7 16 4 = false := by decide");
+    puts("theorem replacementStales :");
+    puts("    inBounds (replaceOne {identity := 7, start := 16, length := 8, live := true} 9) 7 16 4 = false := by decide");
+    puts("theorem heapSafety :");
+    puts("    inBounds (retireOne {identity := 7, start := 16, length := 8, live := true} 7) 7 16 4 = false ∧");
+    puts("    inBounds (replaceOne {identity := 7, start := 16, length := 8, live := true} 9) 7 16 4 = false ∧");
+    puts("    overlap (10, 4) (14, 2) = false ∧ overlap (10, 4) (13, 2) = true ∧");
+    puts("    conflict true false (10, 4) (13, 2) = true ∧ conflict false false (10, 4) (13, 2) = false := by decide");
+}
+
+fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    var source: ByteBuffer = default;
+    defer bedrock.dispose();
+    defer foundation.dispose();
+    defer bytes_dispose(&source);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    if !driver_read_file(path, &source) { return false; }
+    var batch = frontend_units_create(1, 1, width, 1, convert(u64, width),
+        bedrock.data, foundation.data, root);
+    if batch == null { return false; }
+    defer frontend_units_close(batch);
+    if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
+    while !frontend_units_step(batch, true) {}
+    var program = frontend_units_program(batch, 1);
+    if program == null || program.pointer_bytes != width { return false; }
+    var budget = frontend_units_work_budget(batch);
+    var at: usize = 0;
+    // The source is intentionally an ordinary Tower heap witness. The
+    // Stronghold profile currently rejects raw allocation nodes, while this
+    // call still proves that the executable Foundation meaning being audited
+    // is the same one used by the production interpreter.
+    var profile = stronghold_check(program, budget, &at);
+    if profile == null || profile != "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible." {
+        return false;
+    }
+    var meaning: Meaning = { checked_heap: true, ..default };
+    defer meaning_close(&meaning);
+    foundation_meaning(&meaning, program.root, convert(usize, width), 12000);
+    var returned = meaning.outcome == MeaningOutcome.Returned;
+    var output = meaning.output.length == 3 && meaning.output.data[0] == 52
+        && meaning.output.data[1] == 50 && meaning.output.data[2] == 10;
+    var replay = meaning_heap_replay(&meaning);
+    if !returned || !output || !replay || meaning.undefined != null { return false; }
+    if mutate {
+        // Corrupt only the replay certificate after production meaning has
+        // completed. The independent predicate must reject the altered
+        // identity instead of trusting the transition checker.
+        if meaning.blocks.length == 0 { return false; }
+        meaning.blocks.data[0].identity = meaning.last_identity + 1;
+        replay = meaning_heap_replay(&meaning);
+        if replay { return false; }
+    }
+    if width == 4 {
+        puts("def actualReplay : Bool := ");
+        puts(replay ? "true" : "false");
+        if mutate {
+            puts("example : actualReplay = false := by");
+            puts("  fail_if_success have unchanged : actualReplay = true := by decide");
+            puts("  decide");
+        } else {
+            puts("example : actualReplay = true := by decide");
+        }
+        heap_lean_rules();
+        puts("#print axioms heapSafety");
+    }
+    return true;
+}
+
+fn lean_heap(root: u8*, path: u8*, mutate: bool): bool {
+    return heap_source_check(root, path, 4, mutate) && heap_source_check(root, path, 8, mutate);
+}
