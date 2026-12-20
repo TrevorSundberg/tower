@@ -130,7 +130,12 @@ fn validated_sweep_pose(transforms: CrudeTransformStore*, entities: CrudeEntityS
         nodes.slots.data[id.index] != node || key.index != id.index || key.generation != id.generation {
         return crude_transform_store_world(transforms, entities, id);
     }
-    var local = lookup.view_component(column, node, transforms.rows.kind).value;
+    // The filter can select a different transform kind. Only use a published
+    // column for the current table and kind, always at this owner's row.
+    var local: CrudeTransform;
+    if column.kind == transforms.rows.kind.entity && column.table != null && column.table == node.table {
+        local = bits(SwitchableValue(CrudeTransform)*, entity_component_data(column.data[node.table_row])).value;
+    } else { local = lookup.view_component(column, node, transforms.rows.kind).value; }
     if entities.parents[id.index] < 0 { return local; }
     var parent = crude_entity_store_parent(entities, id);
     return apply_parent_transforms(transforms, entities, parent, local);

@@ -250950,3 +250950,182 @@ current restricted admission subset. It does not prove arbitrary raw copies,
 typed extraction, all allocation transitions by induction, ABI faithfulness,
 generated code, concurrency, termination, or every program admitted by
 `--profile stronghold`.
+
+## 2026-12-20 — Reading local transforms in pinned Intgine sweeps
+
+In the 195-frame input case at `88f9b3d61`, the two compiled component
+lookups for identity and transform accounted for 684,735 and 649,988
+recorded operations across all callers. Most lookups within each
+gather reused a table. The sweep already had a typed column for the
+local transform. Read that column directly in `validated_sweep_pose`
+when its kind matches and its published table still owns the node.
+The pin protects table storage. Read the owner's current row and the
+payload on every visit so that Temporal still observes the loads.
+
+The query retains the slot and generation check. It runs the filter
+before resolving the transform because the filter can change either
+the selected kind or the parent. A cold column, another table or a
+different kind still goes through `view_component`. Separate transform
+stores retain their own lookup.
+
+### Checks and alternatives
+
+Built the `crude_port/project.tower` entry using the checked-in Linux
+x64 bootstrap at `d04925101`, Clang and LLVM 19, and
+`INTGINE_EMIT_BITCODE=1`. Verified each module with
+`opt-19 -passes=verify -disable-output`. The private C# reference
+remains `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+The first draft cleared the pair of columns on a table change. It
+reduced recording work but slowed five of six ordinary gather cases.
+Pulling the fallback out of the shared library lookup also slowed
+alternating table and kind reads. Neither change is included. An
+intermediate draft exceeded the cumulative 65,536-node expansion
+limit in the gameplay entry even though all public checks compiled.
+The final implementation needs no new template instantiations.
+
+The regression check shares one context for the two filters. Four
+circles start with two local transform columns. The third circle's
+filter selects the other column and the fourth owner belongs to a
+different archetype. The check caught forced reuse of row zero, the
+previous transform kind and the previous table. The reparenting
+case also caught an unconditional return of the local pose. Both
+`static_sweep_bounds_check` and `sweep_workers_check` passed on x64,
+on ARM64 under QEMU, and under the x64 address, leak and thread
+sanitizers. The full deterministic fixture list passed all 128 programs.
+
+The static library kept all 370 public symbols, including 302 Intgine
+entries. Six imports, three replay directory reads, navigation and
+20,732,304 workload bytes matched the baseline. In 32 forward cases
+at each of one, two and four workers, lengths and digests of observed
+state matched C# over 1,020,319 frames per worker count. All twelve
+detailed combinations matched the expected bytes and traces.
+
+The 60 delayed-input cases at two and four workers matched across
+92,000 physical frames and 19,190 accepted observations, including
+7,190 corrections. Peak RSS was 2,905,828 KiB under a 4 GiB limit
+on virtual memory.
+
+### Prediction and repair
+
+Recording the 195-frame prediction took 12,768,841 operations, down
+from 12,830,024. Retained capacity fell from 504,202,912 to 502,689,880
+bytes. The correction dispatched 41,495 operations in both builds.
+The diagnostic host produced the same trace and output as the release
+host. Adding source labels kept the instruction shapes at all 633,490
+sites. Of 44,480 transform payload reads through the original compiled
+lookup, 31,869 moved into `validated_sweep_pose`. Counting by compiled
+function, the lookup lost 458,656 visits, the pose helper gained
+491,547 and the bucket without function names lost 94,074. The net
+saving was 61,183 visits. The gather needs no extra storage.
+
+### Rectangle gather cost
+
+Gather 100 enabled static rectangles centered at X equal to the row
+modulo eleven with signed half sizes of minus one and one. Warm 32
+passes, then time 12,000 openings and closings with response data
+enabled. Compare the sums of rotating indices across the two builds.
+Each row reports the median over twelve alternating pairs pinned to
+CPU 8 of an i7-12700KF. The second archetype adds a disabled rectangle.
+The late kind falls outside the table's first sixteen entries.
+
+| Layout | Previous ms | Revised ms | Faster pairs out of 12 |
+| --- | ---: | ---: | ---: |
+| One table | 13.719 | 13.153 | 11 |
+| Two blocks of 50 | 14.861 | 14.261 | 12 |
+| Alternating tables | 16.334 | 16.411 | 5 |
+| Late transform kind | 14.836 | 14.855 | 3 |
+| Separate store | 13.873 | 13.730 | 7 |
+| Alternating with parents | 38.307 | 38.135 | 5 |
+
+The two layouts with consecutive hits took about four percent less
+time. Alternating tables and the late kind took 0.47 and 0.13 percent
+more. Neither has consecutive hits. Their medians moved in the other
+direction during initial screening.
+
+### Replay cost
+
+Each process created nine independent 195-frame histories and submitted
+three late inputs per history, in one batch or individually. Wall time
+includes setup and cleanup. The correction column uses the median of
+windows four through eight per launch. Compare medians over four
+alternating pairs for each mode on the same machine. Pin direct runs
+to CPU 8 and the four workers and coordinator to CPUs 0, 2, 4, 6 and 8
+for scheduled runs. Compare against `88f9b3d61` and in separate pairs
+against the pinned C# reference on .NET 8 FSI with tiering disabled.
+
+| Comparison | Nine windows, s | CPU s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.440 | 3.435 | 547,994 | 5.457 |
+| Revised batch | 3.420 | 3.415 | 546,648 | 6.192 |
+| Previous separate | 3.490 | 3.480 | 545,100 | 12.720 |
+| Revised separate | 3.490 | 3.485 | 543,722 | 12.870 |
+| Previous scheduled | 6.885 | 11.360 | 632,784 | 5.909 |
+| Revised scheduled | 6.740 | 11.220 | 629,428 | 7.394 |
+| C# batch | 1.685 | 1.640 | 944,950 | 12.529 |
+| Tower paired with C# batch | 3.430 | 3.425 | 546,716 | 6.349 |
+| C# separate | 1.885 | 1.845 | 1,023,930 | 36.426 |
+| Tower paired with C# separate | 3.470 | 3.460 | 543,340 | 12.755 |
+
+Against the previous release, peak memory fell in eleven of twelve
+pairs and wall time fell in seven. Correction alone was slower in
+nine pairs. Scheduled correction in particular varied from 5.576
+to 7.594 ms in the previous build and 6.548 to 7.701 ms in this one.
+In the separate comparison with C#, Tower took less memory and
+corrected sooner in all eight pairs. C# finished every complete
+run sooner. Including startup and constructing the histories, Tower
+took 2.04 times as long in batch mode and 1.84 times as long for
+separate submissions.
+
+### Standalone timings
+
+Across three rounds, Tower's median elapsed time divided by the C#
+median was 0.499 for bot input, 0.721 for fixed arrays, 0.729 for
+swept points, 0.650, 0.654 and 0.669 for the three hill scenarios
+and 0.510 for the detailed correction. The managed
+`BenchmarkDotNet_RuntimeReplay` check passed.
+
+All 77 navigation medians favored Tower. The closest was the level
+two linear visibility test at 0.946. Two of 42 default-collection
+`SharedBundleLoading` runs failed the managed zero-allocation check.
+Level three reported 1,192 bytes and level four reported 328. After
+removing both sides of each affected pair, those levels had five
+pairs each and the rest had six. All 21 blocking-collection controls
+passed separately.
+
+### Full validation without preview
+
+Repeat overlapping edits with a 100-frame delay in flag, generator,
+hill, moving and pylons. Use two workers for direct submissions and
+four for scheduled submissions. All 40 launches matched across 8,000
+corrections. Sum the ten case means with two launches per build per
+case. All ten recorded fewer operations. The total fell from
+616,056,513 to 615,718,654. Corrections dispatched 60,645,851
+operations in both builds.
+
+Recording took 25.800 seconds previously and 25.896 with this change.
+Correction took 14.977 and 15.058 seconds, and acceptance took 259.659
+and 262.775 ms. Six of the ten case means rose for correction. The
+scheduled generator case accounted for 58 ms of the increase. Its
+individual correction times were 1.923 and 1.927 seconds previously,
+and 1.905 and 2.062 seconds with this change.
+
+### Recorder phases
+
+In a separate run with timers around the phases of
+`tw_native_record_next`, check every observation against the same
+output. For each phase separately, sum per-frame times per window,
+take the median of windows four through eight and compare medians
+across four pairs. The full recording interval has its own median.
+
+| Submission | Guest ms | Plan ms | Full recording ms | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 294.362 | 61.368 | 356.520 | 5.427 |
+| Revised batch | 292.744 | 61.608 | 354.007 | 6.310 |
+| Previous separate | 292.342 | 60.332 | 353.442 | 12.727 |
+| Revised separate | 292.580 | 60.583 | 354.334 | 12.929 |
+
+Keep the direct lookup for the faster native gather on consecutive
+rows and the smaller history. Correction latency and whole-process
+performance still need work. The instrumented game accounts for
+about 83 percent of recording time in both modes.

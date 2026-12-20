@@ -1603,7 +1603,7 @@ The reference revision is pinned above. The archived live-match comparison ran t
 | Physics and navigation | Ordered contacts matched in forward play and on the delayed wall map. All 470 movement segments and 92 wall contacts matched the 1,200-tick map audit at one, two and four workers. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. The five-round comparison at a 120-frame delay matched all 25,561 visits at both two and four workers. | Compare the same delay in additional multi-round modes. |
 | Prediction | All 13 recorded comparisons matched, including seven input cases, both projectile ID reuse cases, event replacement, the late shot, the thin-wall rewind and 234 ticks of direction changes. The stock recorded scene also passed. The single-lane guest matched 222,366 visits across the 48 delayed cases below. | Compare the retained histories on other supported hosts. |
 | Profiles | The public roster and replay functions matched 12 player profile cases and five saved replay cases, including older records with no profile. Both reconnect messages matched for three mid-match rosters, including legacy profiles. | Repeat the loss and reconnect checks across independent machines. |
-| Performance | On Linux x64 at `8f92cd458` the paired medians favored Tower for bot input, fixed-array access, swept points, all three hill workloads, all 77 navigation metrics and the 195-frame correction. C# finished the complete windows faster. | Reduce the cost of constructing prediction history and compare full validation across more workloads. |
+| Performance | On Linux x64 at `88f9b3d61` the paired medians favored Tower for bot input, fixed-array access, swept points, all three hill workloads, all 77 navigation metrics and the 195-frame correction. C# finished the complete windows faster. | Reduce the cost of constructing prediction history and compare full validation across more workloads. |
 
 On an i7-12700KF, each replay process ran nine fresh 195-frame windows.
 The table gives medians across four alternating pairs per mode.
@@ -1614,16 +1614,16 @@ The correction column measures just the submission of three late inputs
 in one batch or separately. For each process it uses the median of
 windows four through eight.
 
-| Replay at `8f92cd458` | Nine windows, s | Peak KiB | Correction, ms |
+| Replay at `88f9b3d61` | Nine windows, s | Peak KiB | Correction, ms |
 | --- | ---: | ---: | ---: |
-| C# batch | 1.670 | 960,986 | 12.211 |
-| Tower batch | 3.500 | 560,446 | 6.410 |
-| C# separate | 1.905 | 960,902 | 37.155 |
-| Tower separate | 3.580 | 557,324 | 13.152 |
+| C# batch | 1.680 | 945,182 | 12.359 |
+| Tower batch | 3.440 | 548,256 | 5.803 |
+| C# separate | 1.905 | 945,658 | 36.933 |
+| Tower separate | 3.495 | 544,936 | 12.617 |
 
-The managed navigation test failed its zero-allocation check in four
+The managed navigation test failed its zero-allocation check in seven
 of 42 attempts with default garbage collection. Both sides of each
-affected pair were excluded. Four to six pairs remained per level.
+affected pair were excluded. Three to six pairs remained per level.
 A separate three-round run with blocking
 collection passed on all seven levels. The project journal records
 the ordinary validation measurements separately.
@@ -1905,6 +1905,14 @@ coordinator joins the workers before writing contacts or correcting poses.
 A group with at least eight colliders can skip an initial range by binary
 search when its right bounds are also ordered. Groups with crossing right
 bounds retain the forward scan.
+
+During a pinned collision pass, the gather reads each local transform
+after the filter returns. The filter can select a different transform
+kind or reparent a collider. A published column can serve the next
+owner when both the transform kind and archetype table match. Each
+lookup reads the current owner's row, checks the slot and generation,
+and applies the current parent transforms. Independent transform
+stores use their own slot lookup.
 
 For static rectangles, a gather can reuse both the group bounds and the
 left-edge order when the column layout is unchanged, the last gather
