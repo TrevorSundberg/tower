@@ -253078,3 +253078,27 @@ before releasing the buffer. The same three cases then finished under
 4 GiB and matched the larger runs. The largest two-worker history
 fell to 2.60 GB. This encoding still needs independent timing, target
 coverage and lifecycle tests. It is excluded from this change.
+
+## 2026-12-21 — Conditional record sizes and alignment in array bounds
+
+A four-byte field declared as `u8[false ? sizeof(Packet) : 4]` previously
+made its owning record depend on itself during declaration discovery.
+The header already supplies the record identity. Checking a layout property
+now follows the same dependencies as its type operand. Value operands still
+wait for their static types, including field lookup. The staged interpreter
+requests size or alignment when execution reaches the read.
+
+The computed-type fixture checks a selected pointer-width result with an
+untaken self-alignment, and a forward reference to a record with an untaken
+read back to the first record. The native staging fixture also takes the
+recursive branch and checks the exact cycle at 32 and 64 bits with one and
+four workers. The array step in the diagnostic uses the original source span,
+including imported grammar spellings.
+
+A record returned by a type constructor already resolved its own name in an
+explicit type operand such as `type_layout(Row).size`. The expression form
+`sizeof(Row)` used a different classifier and reported an unknown local.
+Both paths now reuse the enclosing instantiated record lookup. A value that
+shadows a record still takes precedence in an expression operand. The
+computed-type fixture instantiates the same field with a byte and a target
+pointer, and a separate probe takes the recursive branch.

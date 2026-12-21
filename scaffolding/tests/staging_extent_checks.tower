@@ -198,6 +198,7 @@ fn staging_extent_checks(root: u8*): void {
         defer vector_dispose(&imported); defer vector_dispose(&existing); defer vector_dispose(&canonical);
         var offset: usize = 0;
         var layout_cycle_offset: usize = 0;
+        var conditional_cycle_offset: usize = 0;
         for(var workers: usize = 1; workers <= StagingExtentWorkers; workers *= StagingExtentWorkers) {
             body_runs_trial_output(aliased.data, workers, width, bedrock.data, foundation.data, root,
                 &aliased_canonical, aliased_output);
@@ -214,6 +215,10 @@ fn staging_extent_checks(root: u8*): void {
                 "import tower;fn bytes(T:type):usize{return sizeof(T);}struct R{data:u8[bytes(R)];}",
                 "Cannot resolve declaration type: initializer dependency cycle R -> u8[bytes(R)] -> R",
                 width, workers, &layout_cycle_offset);
+            integer_argument_failure(root, bedrock.data, foundation.data,
+                "import tower; struct Packet { data: u8[true ? sizeof(Packet) : 4]; }",
+                "Cannot resolve declaration type: initializer dependency cycle Packet -> u8[true ? sizeof(Packet) : 4] -> Packet",
+                width, workers, &conditional_cycle_offset);
             staging_extent_observe(root, bedrock.data, foundation.data, width, workers);
         }
         units_check(vector_push(&canonical, 0) && vector_push(&imported, 0), "Staging canonical terminators");

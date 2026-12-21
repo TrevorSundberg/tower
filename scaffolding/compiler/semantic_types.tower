@@ -748,6 +748,20 @@ fn sem_resolved_type(c: SemanticContext*, use: void*, declaration: void*, spelli
     return &sem_get(declaration).type;
 }
 
+// An instantiated record can name itself in its fields before their layouts
+// are known. Its header belongs to the enclosing clone, including in sizeof.
+fn sem_enclosing_record(c: SemanticContext*, node: void*, name: u8*): void* {
+    if generic_origin(c.generics, node) == null { return null; }
+    for (var parent = sem_parent(node); parent != null; parent = sem_parent(parent)) {
+        if sem_is(parent, "CoreStruct") && sem_get(parent) != null {
+            var record_name = sem_identifier(c, sem_member(parent, "name"));
+            if !sem_ok(c) { return null; }
+            if sem_equal(name, record_name) { return parent; }
+        }
+    }
+    return null;
+}
+
 fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
     n = sem_surface_unwrap(n);
     var prepared = sem_constructor_prepared(c, n);
@@ -864,25 +878,9 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
     }
     var text: u8* = sem_identifier(c, n);
     if !sem_ok(c) { return default; }
-    if generic_origin(c.generics, n) != null {
-        var parent: void* = sem_parent(n);
-        loop {
-            if parent == null {
-                break;
-            }
-            var step73 = sem_is(parent, "CoreStruct") && sem_get(parent) != null;
-            if step73 {
-                var step76 = sem_member(parent, "name");
-                step73 = sem_equal(text, sem_identifier(c, step76));
-                if !sem_ok(c) { return default; }
-            }
-            if step73 {
-                var step79 = sem_get(parent);
-                return &step79.type;
-            }
-            parent = sem_parent(parent);
-        }
-    }
+    var record = sem_enclosing_record(c, n, text);
+    if !sem_ok(c) { return null; }
+    if record != null { return &sem_get(record).type; }
     var bound: void* = generic_lookup(c.generics, n, n);
     if bound != null {
         var step83 = sem_get(bound);

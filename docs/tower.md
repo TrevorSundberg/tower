@@ -1242,6 +1242,27 @@ var pair_bytes: usize = storage_size(Pair);
 var with_tag: u8[pair_bytes + 1];
 ```
 
+A conditional array bound checks both branches and reads only the selected
+layout. This record occupies four bytes. Changing the condition to `true`
+requires the size of the record while computing its own field and reports a
+dependency cycle.
+
+```tower
+struct Packet { data: u8[false ? sizeof(Packet) : 4]; }
+```
+
+Inside a record returned by a type constructor, `sizeof` and `alignof`
+recognize that instance's own name in its fields. For example,
+`Row` in `sizeof(Row)` below refers to the record created for each call.
+
+```tower
+fn conditional_row(T: type, recursive: u32): type {
+    struct Row { bytes: u8[recursive != 0 ? sizeof(Row) : sizeof(T)]; }
+    return Row;
+}
+var row: conditional_row(u32, 0); // four bytes
+```
+
 `maxof(T)` and `minof(T)` give the largest and smallest values of an integer
 type on the selected target, typed as `T`. A signed minimum is the type's two's
 complement pattern, so `minof(i64) - 1 == maxof(i64)` under wrapping

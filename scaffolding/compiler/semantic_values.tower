@@ -329,9 +329,11 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
     var binding = sem_value_binding(c, node);
     if binding != null { return sem_type_query_binding(c, node, binding); }
     if sem_member(node, "base") != null && sem_namespace(c, node) == null { return false; }
+    var name = sem_identifier(c, node);
+    if !sem_ok(c) { return false; }
+    if sem_enclosing_record(c, node, name) != null { return true; }
     var bound = generic_lookup(c.generics, node, node);
     if bound != null { return sem_get(bound).kind == KType; }
-    var name = sem_identifier(c, node);
     return name == "type" || sem_resolve(c, c.types, node, name) != null;
 }
 

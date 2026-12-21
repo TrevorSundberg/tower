@@ -704,10 +704,9 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             continue;
         }
         if sem_is(node, "TowerTypeProperty") {
-            var operand = sem_member(node, "operand");
-            if operand != null { sem_declaration_location(c, operand, &waiting, layout, 0); }
             var type_input = false;
-            operand = sem_layout_input(c, node, &type_input);
+            var operand = sem_layout_input(c, node, &type_input);
+            if !type_input { sem_declaration_location(c, operand, &waiting, layout, 0); }
             sem_declaration_scan_push(c, &scan, operand, type_input);
             continue;
         }
@@ -810,13 +809,8 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
         if sem_is(node, "TowerTypeProperty") {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
-            if type_input {
-                var argument = sem_surface_unwrap(operand);
-                var nominal = sem_resolve(c, c.types, argument, sem_identifier(c, argument));
-                if !sem_ok(c) { return; }
-                var input = sem_declaration_query(c, nominal);
-                if input != 0 { sem_declaration_input(c, result, input); }
-            }
+            // Type operands use the ordinary named-type dependencies. The
+            // staged evaluator requests the record layout when execution reaches it.
             sem_declaration_scan_push(c, &scan, operand, type_input);
             continue;
         }
@@ -1118,16 +1112,14 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
             continue;
         }
         if sem_is(node, "TowerTypeProperty") {
-            var operand = sem_member(node, "operand");
-            if operand != null {
+            var type_input = false;
+            var operand = sem_layout_input(c, node, &type_input);
+            if !type_input {
                 var waiting: usize = 0;
                 var layout: void* = null;
                 sem_declaration_location(c, operand, &waiting, &layout, 0);
-                if waiting != 0 { return false; }
+                if waiting != 0 || !sem_declaration_expression(c, operand) { return false; }
             }
-            var type_input = false;
-            operand = sem_layout_input(c, node, &type_input);
-            if !type_input && !sem_declaration_expression(c, operand) { return false; }
             sem_declaration_scan_push(c, &pending, operand, type_input);
             staged = true;
             continue;
@@ -2565,6 +2557,19 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
     return sem_ok(c) ? SemanticPumpResult.Progress : SemanticPumpResult.Failed;
 }
 
+// The parser span preserves the user's array spelling across grammar replacements.
+fn sem_array_cycle_spelling(c: SemanticContext*, node: void*): u8* {
+    var span = sem_match(node);
+    if span == null || span.length == 0 { return null; }
+    var base = sem_source_base(c, node);
+    var piece = sem_source_layout(c, base);
+    var source = piece == null ? c.source : piece.text;
+    var length = piece == null ? sem_length(source) : piece.file_length;
+    if piece != null { base = 0; }
+    if base > length || span.start > length - base || span.length > length - base - span.start { return null; }
+    return sem_text(c, source + base + span.start, span.length);
+}
+
 fn sem_declaration_report(c: SemanticContext*, node: void*): void {
     if !sem_ok(c) || !sem_work_query(c, node, work_ok(&c.queries)) { return; }
     var id = sem_declaration_query(c, node);
@@ -2597,7 +2602,8 @@ fn sem_declaration_report(c: SemanticContext*, node: void*): void {
             if work != null && work.definition != null { subject = work.definition; }
         }
         var value = sem_get(subject);
-        var name = value != null ? sem_name(value) : sem_identifier(c, sem_member(subject, "name") ?? subject);
+        var name = task.query == ArrayTypeQuery ? sem_array_cycle_spelling(c, subject) : null;
+        if name == null { name = value != null ? sem_name(value) : sem_identifier(c, sem_member(subject, "name") ?? subject); }
         if !sem_ok(c) { return; }
         if name[0] == 0 { continue; }
         if chain[0] != 0 { chain = sem_cat(c, chain, " -> "); }

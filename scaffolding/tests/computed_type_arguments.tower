@@ -26,6 +26,16 @@ fn conditional_size(read: bool, T: type): usize {
     return 4;
 }
 struct RecursiveBound { bytes: u8[conditional_size(false, RecursiveBound)]; }
+struct InlineBound { bytes: u8[true ? sizeof(usize) : alignof(InlineBound)]; }
+struct ForwardBound { bytes: u8[sizeof(OtherBound)]; }
+struct OtherBound { bytes: u8[false ? sizeof(ForwardBound) : 6]; }
+
+fn conditional_row(T: type, recursive: u32): type {
+    struct Row { bytes: u8[recursive != 0 ? sizeof(Row) : sizeof(T)]; }
+    return Row;
+}
+var byte_row: conditional_row(u8, 0);
+var pointer_row: conditional_row(u8*, 0);
 
 fn unavailable(): i32 { return 9; }
 
@@ -137,6 +147,8 @@ fn verify(): i32 {
     if sizeof(decltype(header_captured)) != 3 || sizeof(decltype(generic_captured)) != 4 { failures++; }
     if countof(captured_extent) != 9 || countof(target_extent) != 2 * sizeof(usize) { failures++; }
     if countof(aligned_buffer.data) != 5 || sizeof(RecursiveBound) != 4 { failures++; }
+    if sizeof(InlineBound) != sizeof(usize) || sizeof(ForwardBound) != 6 || sizeof(OtherBound) != 6 { failures++; }
+    if sizeof(byte_row) != 1 || sizeof(pointer_row) != sizeof(usize) { failures++; }
     return failures;
 }
 print(verify());
