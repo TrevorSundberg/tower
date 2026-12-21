@@ -7,9 +7,15 @@ import .backend.native_opcodes;
 import .backend.temporal_scalar;
 import .backend.pipeline;
 
+enum RecordedStore: u8 { Separate, Unknown, Same }
+
+fn check_recorded_loads(): bool {
+    return recorded_load(RecordedStore.Separate) && recorded_load(RecordedStore.Unknown) && recorded_load(RecordedStore.Same);
+}
+
 // Reach the large indirect call path without building a gameplay module.
 // The entry and its 127 leaves all participate in the mandatory inlining.
-fn check_recorded_loads(may_alias: bool): bool {
+fn recorded_load(store: RecordedStore): bool {
     var b = backend_open("x86_64-pc-linux-gnu");
     if b == null { return false; }
     defer backend_close(b);
@@ -26,11 +32,12 @@ fn check_recorded_loads(may_alias: bool): bool {
         LLVMBuildCall2(b.builder, leaf_type, leaf, null, 0, "");
     }
     var source = LLVMAddGlobal(b.module, b.i32, "source");
-    var sink = LLVMAddGlobal(b.module, b.i32, "sink");
-    var destination = may_alias ? LLVMGetParam(entry, 1) : sink;
+    var destination = source;
+    if store == RecordedStore.Separate { destination = LLVMAddGlobal(b.module, b.i32, "sink"); }
+    if store == RecordedStore.Unknown { destination = LLVMGetParam(entry, 1); }
     var first = LLVMBuildLoad2(b.builder, b.i32, source, "");
-    // Fold both increments, and reuse the first load across the store only
-    // when the store cannot change the source.
+    // Consume the old value before the split so it is available on both paths.
+    LLVMBuildStore(b.builder, first, LLVMAddGlobal(b.module, b.i32, "original"));
     var write = LLVMAppendBasicBlockInContext(b.context, entry, "write");
     var join = LLVMAppendBasicBlockInContext(b.context, entry, "join");
     LLVMBuildCondBr(b.builder, LLVMGetParam(entry, 2), write, join);
@@ -43,22 +50,59 @@ fn check_recorded_loads(may_alias: bool): bool {
     var next = LLVMBuildLoad2(b.builder, b.i32, source, "");
     var output = LLVMAddGlobal(b.module, b.i32, "output");
     LLVMBuildStore(b.builder, next, output);
+    // On the matched path the value stored in the marker is known.
+    var matched = LLVMAppendBasicBlockInContext(b.context, entry, "matched");
+    var done = LLVMAppendBasicBlockInContext(b.context, entry, "done");
+    var marker = LLVMAddGlobal(b.module, b.i32, "marker");
+    var limit = LLVMConstInt(b.i32, 7, 0);
+    var same = LLVMBuildICmp(b.builder, 32, next, limit, "");
+    LLVMBuildCondBr(b.builder, same, matched, done);
+    LLVMPositionBuilderAtEnd(b.builder, matched);
+    LLVMBuildStore(b.builder, next, marker);
+    LLVMBuildBr(b.builder, done);
+    LLVMPositionBuilderAtEnd(b.builder, done);
     LLVMBuildCall2(b.builder, leaf_type, LLVMGetParam(entry, 0), null, 0, "");
     LLVMBuildRetVoid(b.builder);
     if !native_inline_entry(b, entry) || !backend_verify(b) { return false; }
     var loads = 0;
     var stores = 0;
     var additions = 0;
+    var original: void* = null;
+    var replacement: void* = null;
+    var result: void* = null;
+    var wrote = false;
     for (var block = LLVMGetFirstBasicBlock(entry); block != null; block = LLVMGetNextBasicBlock(block)) {
         for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
             var op = LLVMGetInstructionOpcode(inst);
-            if op == TemporalLoad { ++loads; }
-            if op == TemporalStore { ++stores; }
+            if op == TemporalLoad {
+                ++loads;
+                if block == body { original = inst; }
+                else if store == RecordedStore.Unknown && block == write && wrote { replacement = inst; }
+                else { return false; }
+            }
+            if op == TemporalStore {
+                ++stores;
+                if block == write && LLVMGetOperand(inst, 1) == destination { wrote = true; }
+                if LLVMGetOperand(inst, 1) == marker && LLVMGetOperand(inst, 0) != limit { return false; }
+                if LLVMGetOperand(inst, 1) == output { result = LLVMGetOperand(inst, 0); }
+            }
             if op == TemporalAdd {
                 if LLVMGetOperand(inst, 1) != LLVMConstInt(b.i32, 3, 0) { return false; }
+                if store == RecordedStore.Same { replacement = inst; }
                 ++additions;
             }
         }
     }
-    return additions == 1 && stores == 2 && loads == (may_alias ? 2 : 1);
+    if !wrote || additions != 1 || stores != 4 || loads != (store == RecordedStore.Unknown ? 2 : 1) { return false; }
+    if store == RecordedStore.Separate { return result == original; }
+    // Bypassing the store preserves the first value. A known write supplies
+    // its sum. A possible alias needs a load after the store on that edge.
+    if result == null || LLVMIsAInstruction(result) == null || LLVMGetInstructionOpcode(result) != TemporalPhi ||
+        LLVMCountIncoming(result) != 2 { return false; }
+    for (var i: u32 = 0; i < 2; ++i) {
+        var predecessor = LLVMGetIncomingBlock(result, i);
+        if predecessor != write && predecessor != body { return false; }
+        if LLVMGetIncomingValue(result, i) != (predecessor == write ? replacement : original) { return false; }
+    }
+    return true;
 }

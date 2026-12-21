@@ -252472,3 +252472,81 @@ performance claim. Run the compiler guest on the shared generic LLVM host
 when available. Compare each edit against an independent fresh history,
 including length changes, and report the [failure counts and cost limits](temporal-acceptance-status.md#acceptance-criteria-from-december-21)
 separately. Keep compiler-specific reuse out of the acceptance decision.
+
+## 2026-12-21 — Remove redundant loads and decisions before recording Intgine
+
+A conditional store can leave a value available on one or both paths
+through a join. Recording an unnecessary reload on every visit costs both
+history space and execution time. In the existing large indirect call path
+(at least 128 functions), thread edges, propagate facts and simplify
+control flow again before global value numbering. Disable both kinds of
+partial redundancy elimination in GVN. Keep these passes inside mandatory
+bottom-up inlining, before assigning temporal sites. The recorder, repair
+algorithm, small graphs and standalone gameplay code are unchanged.
+
+The backend fixture now saves the old value before branching. Without
+that use LLVM could sink the initial load into the writing block and
+the fixture missed the regression. Check a disjoint destination, the
+source itself and a possible alias. The last case must reload after the
+store on the writing path. Check the incoming values and predecessors at
+the join, arithmetic folding and the known value on an equality edge.
+The old compiler, GVN alone and the control-flow changes alone each fail
+the combined fixture. The combined passes satisfy it.
+
+Reproduced the control from f733a870d on Linux x64 with LLVM 19. Used the
+same linked interval bitcode and instrument_recovery.tower with
+`--serial`, verified the IR with `opt-19 -passes=verify` and lowered with
+`llc-19 -O1 -relocation-model=pic`. Held the host, library and inputs
+fixed. Sites count emitted serial steps. Visits count operations recorded
+while constructing one 195-frame history before three late inputs.
+
+| Passes added | Sites | Visits | Retained bytes before correction |
+| --- | ---: | ---: | ---: |
+| None | 628,005 | 12,300,342 | 474,977,176 |
+| GVN | 616,192 | 12,167,531 | 471,368,240 |
+| Control flow | 590,720 | 12,188,400 | 472,162,624 |
+| Both | 586,829 | 12,054,809 | 468,528,584 |
+
+Each version dispatched 41,495 operations during the batch correction.
+Retained capacity after correction fell from 483,265,528 to 476,816,936
+bytes. The extra passes cost compilation time. Concurrent instrumenter
+runs took 27.56 s for the control and 36.49 s for both changes, so the
+size of the isolated compile-time penalty remains unmeasured.
+
+All twelve combinations of direct and scheduled calls, one, two and four
+lanes, and batched and separate edits matched the checked observations
+and edits. The combined build also matched both reference streams for
+all 60 recorded cases under a 4 GiB address-space limit per process
+(92,000 physical frames, 19,190 visits including 7,190 corrections).
+Keep recordings and reference source private.
+
+On an i7-12700KF, alternate launch order and take the median over four
+accepted pairs per comparison. Each process constructs nine fresh
+histories. Elapsed time includes setup and exit. Correction time uses
+windows four through eight in each process. Direct runs use CPU 8 and
+scheduled four-lane runs use CPUs 0, 2, 4, 6 and 8. Exclude one busy
+scheduled pair and one busy managed batch pair from timings. Check
+outputs even for excluded launches.
+
+| Nine histories | Elapsed s | Peak KiB | Correction ms per window |
+| --- | ---: | ---: | ---: |
+| Control, direct batch | 2.895 | 515,628 | 5.272 |
+| Combined, direct batch | 2.835 | 507,248 | 5.220 |
+| Control, direct separate | 2.965 | 514,650 | 12.833 |
+| Combined, direct separate | 2.905 | 506,640 | 12.749 |
+| Control, scheduled four-lane batch | 4.855 | 532,954 | 6.299 |
+| Combined, scheduled four-lane batch | 4.730 | 524,812 | 5.734 |
+
+An independent pairing against the read-only C# reference at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` (.NET 8 Release, tiering off)
+gave 2.825 s in Tower versus 1.640 s in C# for batches and 2.900 s
+versus 1.880 s for separate edits. Corrections alone took 5.219 versus
+12.341 ms and 12.592 versus 36.445 ms respectively. History construction
+still dominates. Continue reducing the cost of recording while keeping
+the temporal repairs and the complete-window comparison.
+
+The rebuilt compiler kit produced byte-identical instrumented bitcode
+to the measured version. The address-sanitized backend tests passed with
+leak detection. The standalone check ran all 128 Intgine programs.
+The native opcode differential runs passed 86 Linux x64 traces and
+55 WebAssembly traces. All five platform handoffs verified.
