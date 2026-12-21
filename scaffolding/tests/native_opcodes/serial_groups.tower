@@ -1,0 +1,124 @@
+import tower;
+import ..backend.native_opcode_types;
+import ..host.native_opcode_serial;
+import ..library.vector;
+
+fn expect(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }
+
+// A synchronous provider lets the coordinator run between the worker
+// releasing the gate for its wait and taking it back after a signal.
+struct GroupProbe { host: Serial*; entries: usize; exits: usize; permits: usize; cancel: bool; closed: bool; }
+fn enter_group(raw: void*): void {
+    var p = bits(GroupProbe*,raw);
+    expect(p.entries == p.exits && !p.closed,"Nested recording gate");
+    ++p.entries;
+}
+fn leave_group(raw: void*): void {
+    var p = bits(GroupProbe*,raw);
+    expect(p.entries == p.exits+1 && !p.closed,"Unbalanced gate release");
+    ++p.exits;
+}
+fn close_group(raw: void*): void {
+    var p = bits(GroupProbe*,raw);
+    expect(p.entries == p.exits && !p.closed,"Closed a held gate");
+    p.closed = true;
+}
+fn post_group(raw: void*): void {
+    var p = bits(GroupProbe*,raw);
+    expect(p.entries == p.exits+1,"Posted outside gate");
+    ++p.permits;
+}
+fn try_group(raw: void*): bool {
+    var p = bits(GroupProbe*,raw);
+    if p.permits == 0 { return false; }
+    --p.permits;
+    return true;
+}
+fn group_signal(lane: Lane*, kind: NativeOpcode): u64 {
+    var s = acquire(lane);
+    defer release(s);
+    var signal = &s.signals.data[0];
+    var event: Boundary = {kind:kind,values:{convert(u64,bits(usize,signal.handle)),0},..default};
+    record_signal(s,&event,signal.provider);
+    return event.result;
+}
+fn group_worker(s: Serial*, event: Boundary*, workers: NativeWorkerProvider*): void {
+    acquire(&s.coordinator);
+    record_worker(s,event,workers);
+    release(s);
+}
+fn wait_group(raw: void*): void {
+    var p = bits(GroupProbe*,raw);
+    var lane = &p.host.coordinator;
+    expect(p.entries == p.exits && p.host.waiting_workers == 1,"Held gate across wait");
+    var workers = lane.next.provider;
+    var other: Boundary = {kind:NativeOpcode.ThreadStart,..default};
+    group_worker(p.host,&other,workers);
+    expect(tower_native_failed_v1(lane) == 0 && p.entries == p.exits,"Grouped with a second worker running");
+    other.kind = NativeOpcode.ThreadJoin;
+    other.values[0] = other.result;
+    group_worker(p.host,&other,workers);
+    var before = p.exits;
+    for (var i = 0; i < 31; ++i) {
+        expect(tower_native_failed_v1(lane) == 0 && p.entries == before+1 && p.exits == before,"Lost group");
+    }
+    expect(tower_native_failed_v1(lane) == 0 && p.exits == before+1,"Unbounded group");
+    expect(tower_native_serial_scalar_v1(lane,1,42) == 42 && p.entries == before+2 &&
+        p.exits == before+1,"Scalar escaped group");
+    if p.cancel {
+        tower_native_global_v1(lane,0,0);
+        expect(p.host.cancelled && p.permits == 1 && p.entries == p.exits,"Missed cancellation");
+        expect(tower_native_failed_v1(lane) == 1 && p.permits == 1 && p.entries == p.exits,"Double wake");
+    } else {
+        group_signal(lane,NativeOpcode.SignalPost);
+        expect(p.entries == before+2 && p.entries == p.exits,"Post did not release group");
+        group_signal(lane,NativeOpcode.SignalPost);
+        expect(group_signal(lane,NativeOpcode.SignalTry) == 1,"Lost a posted permit");
+        expect(tower_native_failed_v1(lane) == 0 && p.entries == p.exits,"Grouped with pending wake");
+    }
+    expect(p.permits == 1,"Wrong wake count");
+    --p.permits;
+}
+fn start_group(context: void*, run: function(void*, void*)): void* { return context; }
+fn join_group(handle: void*): void {
+    var p = bits(GroupProbe*,bits(Lane*,handle).owner.lock);
+    expect(p.entries == p.exits,"Held gate across join");
+}
+fn record_group(context: void*): void { trap("Unexpected concurrent worker",1); }
+
+fn check_serial_groups(cancel: bool): void {
+    var s = tw_native_open();
+    expect(s != null,"Missing group recorder");
+    defer tw_native_close(s);
+    defer release_work(s);
+    var steps: CompiledEntryStep[2] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,..default};
+    s.sites = countof(steps);
+    s.steps = &steps[0];
+    var lane = &s.coordinator;
+    lane.owner = s;
+    expect(open_lane(s,lane),"Missing coordinator");
+    var p: GroupProbe = {host:s,cancel:cancel,..default};
+    var gates: NativeGateProvider = {enter:enter_group,leave:leave_group,close:close_group,..default};
+    var workers: NativeWorkerProvider = {start:start_group,join:join_group,record:record_group};
+    var signals: NativeSignalProvider = {post:post_group,try_wait:try_group,wait:wait_group,..default};
+    s.lock = bits(void*,&p);
+    s.gates = &gates;
+    expect(vector_push(&s.signals,init(Signal){s.lock,&signals}),"Missing group signal");
+    var event: Boundary = {kind:NativeOpcode.ThreadStart,..default};
+    group_worker(s,&event,&workers);
+    expect(s.unjoined == 1 && tower_native_failed_v1(lane) == 0 && p.entries == p.exits,"Grouped with runnable worker");
+    group_signal(event.child,NativeOpcode.SignalWait);
+    expect(s.waiting_workers == 0 && s.outstanding_posts == 0 && (s.problem != null) == cancel &&
+        p.entries == p.exits,"Unbalanced worker wake");
+    if !cancel {
+        expect(group_signal(lane,NativeOpcode.SignalTry) == 0 && s.outstanding_posts == 0,"Spurious permit");
+        event.kind = NativeOpcode.ThreadJoin;
+        event.values[0] = event.result;
+        group_worker(s,&event,&workers);
+        expect(s.unjoined == 0 && tower_native_failed_v1(lane) == 0 && p.entries == p.exits,"Grouped after join");
+    }
+    s.signals.data[0].handle = null;
+    close_threads(s);
+    expect(p.closed && p.entries == p.exits,"Missing gate close");
+}

@@ -253835,3 +253835,52 @@ the changed-signature assertion. The finite-budget world finishes with
 all grants released. The scanner fixture uses two identifier definitions
 for the same replacement signature and a third at the call site. Its
 second body contains an identifier only the second definition recognizes.
+
+### Group coordinator visits while workers wait (2026-12-21)
+
+On Linux x64 a private Intgine recording probe counted 13,871,233
+entries to the recording gate per 195-frame window with four workers.
+In 13,285,968 of them the coordinator ran while every live worker was
+inside a signal wait. A worker that received a post can still be waiting
+to enter the gate. Checking only its wait handle misses that case.
+
+The serial host now keeps the gate through at most 32 ordinary
+coordinator callbacks when at least one worker is live, all are waiting
+and no signal post is outstanding. Starts, joins, signals, failures and
+end of recording release the gate. Successful waits consume a post
+after regaining the lock. A closed signal with spare permits can
+conservatively inhibit grouping. Recording and repair still use the
+same visit dependencies and input edits. Direct scalar and load calls
+can enter the visit code without saving registers for gate management.
+Stores and selects still compare the recorded operand to the guest word.
+
+The first trial grouped callbacks even without a live worker and failed
+the existing load check. Walking the list of all workers cost 285 ms
+for 100,000 failure queries after 2,048 simulated joins. Keeping counts
+under the gate reduced that to about 1 ms. The synchronous fixture in
+`serial_groups.tower` drives a second worker start during the first
+worker's wait, a post that precedes wakeup, the group bound, cancellation
+and joining. It runs inside `local_resize`. The existing and new checks
+rejected nine deliberate faults. Focused address and thread sanitizer
+runs also passed on x64.
+
+With the same gameplay module and objects, the bundled Linux compiler
+and LLVM 19, all 12 detailed combinations and 60 recorded scenarios
+matched the saved results at reference `5dee413fc`. The latter cover
+92,000 physical frames and 19,190 observations. Four accepted alternating
+pairs on an i7-12700KF compared the host with `5ce4715d0`. Each process
+prepared nine 195-frame windows and submitted three late inputs per
+window. The harness excluded two extra batch pairs and one scheduled
+pair for concurrent activity.
+
+| Mode | Previous elapsed | Grouped elapsed | Previous repair per window | Grouped repair per window |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.470 s | 2.440 s | 5.190 ms | 5.216 ms |
+| Direct separate | 2.525 s | 2.495 s | 12.169 ms | 12.229 ms |
+| Scheduled batch, four workers | 4.360 s | 3.645 s | 5.744 ms | 6.076 ms |
+
+Scheduled peak RSS rose from 496,038 to 501,114 KiB. Repair medians
+increased. The largest improvement was the scheduled run including
+prediction. Direct runs still take longer overall than the measured
+C# reference. More work is needed on prediction and memory under long
+corrections.

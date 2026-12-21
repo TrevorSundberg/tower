@@ -62,6 +62,9 @@ struct Lane {
     pc: usize; pred: usize; phi: usize; control: u32;
     map: Binding**;
     returned: bool;
+    // Only the owning lane reads this before taking the recording gate.
+    // A nonzero count means the coordinator still owns it.
+    held: u8;
     argument: u32;
     target: u32;
     completion: u32;
@@ -126,6 +129,9 @@ struct Serial {
     order: vector(Boundary);
     signals: vector(Signal);
     last: u32;
+    // A successful wait consumes its post only after reentering the gate.
+    // Closing a signal with spare posts can conservatively prevent grouping.
+    outstanding_posts: u32;
     lock: void*;
     gates: NativeGateProvider*;
     line_indices: u16*;
@@ -148,6 +154,8 @@ struct Serial {
     unchanged: bool;
     limit: usize;
     span_indices: u16[64];
+    unjoined: u32;
+    waiting_workers: u32;
 }
 
 fn fail(s: Serial*, reason: u8*): void {
@@ -976,8 +984,12 @@ export fn tower_native_global_v1(lane: Lane*, raw: u64, size: u64): void {
     release(s);
 }
 export fn tower_native_failed_v1(lane: Lane*): u32 {
+    if lane.owner.lock == null {
+        lane.owner.lane = lane;
+        return lane.owner.problem == null ? 0 : 1;
+    }
     var s = acquire(lane);
-    defer release(s);
+    defer release_visit(s);
     return s.problem == null ? 0 : 1;
 }
 export fn tower_native_next_repair_v2(batch: void*): u32 { trap("Unexpected serial batch",1); return 0; }
@@ -1008,36 +1020,35 @@ export fn tower_native_step_v3(lane: Lane*, site: u64, kind: NativeOpcode, width
     return dispatched_step(lane,site,kind,callback,observed,a);
 }
 
-// Scalar and load calls have no extra operands to check after the visit.
-// With a gate installed, both validate the site under the ordinary lane lock.
-fn gated_word(lane: Lane*, site: u64, kind: NativeOpcode, observed: u64): u64 {
-    var s = acquire(lane);
-    defer release(s);
-    if s.problem != null || !matches_step(s,site,kind) { return 0; }
-    return visit(s,kind,observed);
+// Both paths must compare the recorded operand with the observed word.
+fn observed_visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
+    var value = visit(s,kind,observed);
+    if (kind == NativeOpcode.Select || kind == NativeOpcode.Store) && value != observed { fail(s,"Mismatched operand"); }
+    return value;
 }
 
 export fn tower_native_serial_scalar_v1(lane: Lane*, site: u64, observed: u64): u64 {
-    if lane.owner.lock != null { return gated_word(lane,site,NativeOpcode.Scalar,observed); }
     return tower_native_serial_step_v1(lane,site,NativeOpcode.Scalar,null,observed,0);
 }
 export fn tower_native_serial_load_v1(lane: Lane*, site: u64, observed: u64): u64 {
-    if lane.owner.lock != null { return gated_word(lane,site,NativeOpcode.Load,observed); }
     return tower_native_serial_step_v1(lane,site,NativeOpcode.Load,null,observed,0);
 }
 
-// Before the first worker starts, these operations can return the visit
-// result directly. They cannot open a gate or need a post-visit operand
-// check. Once the gate exists, every lane takes it through dispatched_step.
+// These operations cannot open the gate or block on another lane.
+fn simple_visit(kind: NativeOpcode): bool {
+    return kind == NativeOpcode.Scalar || kind == NativeOpcode.Load ||
+        kind == NativeOpcode.Select || kind == NativeOpcode.Store ||
+        kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch || kind == NativeOpcode.IncomingPhi ||
+        kind == NativeOpcode.Phi || kind == NativeOpcode.JoinPhi;
+}
+
 export fn tower_native_serial_step_v1(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
     observed: u64, a: u64): u64 {
     var s = lane.owner;
-    if s.lock == null && (kind == NativeOpcode.Scalar || kind == NativeOpcode.Load ||
-        kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch || kind == NativeOpcode.IncomingPhi ||
-        kind == NativeOpcode.Phi || kind == NativeOpcode.JoinPhi) {
+    if s.lock == null && simple_visit(kind) {
         s.lane = lane;
         if s.problem != null || !matches_step(s,site,kind) { return 0; }
-        return visit(s,kind,observed);
+        return observed_visit(s,kind,observed);
     }
     return dispatched_step(lane,site,kind,callback,observed,a);
 }
@@ -1045,6 +1056,11 @@ export fn tower_native_serial_step_v1(lane: Lane*, site: u64, kind: NativeOpcode
 fn dispatched_step(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
     observed: u64, a: u64): u64 {
     var s = acquire(lane);
+    if simple_visit(kind) {
+        defer release_visit(s);
+        if s.problem != null || !matches_step(s,site,kind) { return 0; }
+        return observed_visit(s,kind,observed);
+    }
     defer release(s);
     if s.problem != null { return 0; }
     if kind == NativeOpcode.DeferredStore || kind == NativeOpcode.DeferredLoad || kind == NativeOpcode.DeferredBranch
@@ -1057,9 +1073,7 @@ fn dispatched_step(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
         return boundary(s,&step,callback);
     }
     if !matches_step(s,site,kind) { return 0; }
-    var value = visit(s,kind,observed);
-    if (kind == NativeOpcode.Select || kind == NativeOpcode.Store) && value != observed { fail(s,"Mismatched operand"); }
-    return value;
+    return observed_visit(s,kind,observed);
 }
 
 fn matches_step(s: Serial*, site: u64, kind: NativeOpcode): bool {
@@ -1476,13 +1490,27 @@ fn open_lane(s: Serial*, lane: Lane*): bool {
 
 fn acquire(lane: Lane*): Serial* {
     var s = lane.owner;
-    if s.lock != null { s.gates.enter(s.lock); }
+    if s.lock != null && lane.held == 0 { s.gates.enter(s.lock); }
     s.lane = lane;
     return s;
 }
 
+// Hold the real gate for at most 32 ordinary callbacks when all workers
+// are waiting. A posted worker may still be inside its wait. Use counts
+// under the gate so joined lanes add no work to later visits.
+fn release_visit(s: Serial*): void {
+    if s.lock == null { return; }
+    if s.lane == &s.coordinator && s.problem == null && s.unjoined != 0 &&
+        s.waiting_workers == s.unjoined && s.outstanding_posts == 0 {
+        s.coordinator.held++;
+        if s.coordinator.held < 32 { return; }
+    }
+    release(s);
+}
+
 fn release(s: Serial*): void {
     if s.lock == null { return; }
+    s.lane.held = 0;
     // Each blocked worker owns one wait. Wake it exactly once so a
     // failed recording can still join every child before releasing loans.
     if s.problem != null && !s.cancelled {
@@ -1504,6 +1532,7 @@ fn run_lane(payload: void*): void* {
 }
 
 fn close_threads(s: Serial*): void {
+    if s.coordinator.held != 0 { release(s); }
     if s.lock != null {
         for (var lane = s.coordinator.next; lane != null; lane = lane.next) {
             if lane.handle == null { continue; }
@@ -1547,17 +1576,24 @@ fn record_signal(s: Serial*, step: Boundary*, provider: NativeSignalProvider*): 
     if handle == null || index == s.signals.length || s.signals.data[index].provider != provider {
         fail(s,"Unknown signal"); return;
     }
-    if kind == NativeOpcode.SignalPost { provider.post(handle); }
-    else if kind == NativeOpcode.SignalTry { step.result = convert(u64,provider.try_wait(handle)); }
-    else if kind == NativeOpcode.SignalWait {
+    if kind == NativeOpcode.SignalPost {
+        ++s.outstanding_posts;
+        provider.post(handle);
+    } else if kind == NativeOpcode.SignalTry {
+        step.result = convert(u64,provider.try_wait(handle));
+        if step.result != 0 && s.outstanding_posts != 0 { --s.outstanding_posts; }
+    } else if kind == NativeOpcode.SignalWait {
         // The wait enters the history on completion. Another lane can
         // grow the trace or the signal table while we are asleep.
         var lane = s.lane;
         lane.waiting = handle;
         lane.blocked = provider;
+        if lane != &s.coordinator { ++s.waiting_workers; }
         release(s);
         provider.wait(handle);
         acquire(lane);
+        if lane != &s.coordinator { --s.waiting_workers; }
+        if s.outstanding_posts != 0 { --s.outstanding_posts; }
         lane.waiting = null;
     } else {
         for (var lane = &s.coordinator; lane != null; lane = lane.next) {
@@ -1583,6 +1619,7 @@ fn record_worker(s: Serial*, step: Boundary*, provider: NativeWorkerProvider*): 
         // The gate stays held until the launch and both inputs are bound.
         lane.handle = provider.start(lane,run_lane);
         if lane.handle == null { fail(s,"Failed to start worker"); return; }
+        ++s.unjoined;
         step.result = convert(u64,bits(usize,lane.handle));
     } else {
         var handle = bits(void*,convert(usize,step.values[0]));
@@ -1594,6 +1631,7 @@ fn record_worker(s: Serial*, step: Boundary*, provider: NativeWorkerProvider*): 
         provider.join(handle);
         acquire(&s.coordinator);
         lane.handle = null;
+        --s.unjoined;
     }
 }
 

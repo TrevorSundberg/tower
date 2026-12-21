@@ -126,6 +126,16 @@ is reusable when its consumed values are unchanged,
 including when an equal-valued producer was replaced. `tw_native_metrics`
 reports the number of inspected and executed visits for a preview.
 
+The first worker installs a shared recording gate. The coordinator can
+keep it for up to 32 ordinary callbacks while every unjoined worker is
+waiting on a signal and no post is outstanding. At least one worker must
+be waiting. A successful wait consumes its post only after reacquiring
+the gate, so a worker that is waking prevents a new group. Worker
+callbacks take and release the gate individually. The host releases the
+gate before blocking on a signal or joining a worker, on failure and
+before closing it. The [grouping checks](../scaffolding/tests/native_opcodes/serial_groups.tower)
+use synchronous callbacks to cover wakeup and cancellation.
+
 While recording a new interval, the host keeps 512 recent line indices
 in a 1 KiB table on the coordinator's stack. Access uses the existing
 worker gate. A hit must name a live row in the selected map with the
