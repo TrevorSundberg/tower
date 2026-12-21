@@ -252645,3 +252645,81 @@ both profiles while waiting for the completion status and completion hint,
 after all 280 local assets matched. The exact failure and timing are retained
 in build/logs/temporal-publish/hook-190e49f497-085527.log and its checkpoint
 file. No commit was made from that attempt.
+
+## 2026-12-21 · Recording scalar values and loads in Intgine
+
+The serial host looks up the producer list and repair callback in the
+compiled entry directory. Its scalar and load calls were also passing
+the callback, a producer and the opcode on every visit. In a 195-frame
+prediction, scalar operations and loads accounted for more than seven
+million of the 12,054,809 operations. `native_serial_calls.tower`
+now shortens these two calls after building the directory. The callee
+identifies the opcode. Each call takes the lane, site and observed word,
+retains its source metadata and still returns the result of that visit.
+Dynamic opcodes and worker boundaries keep the six-argument call.
+The general recording ABI is unchanged.
+
+The host uses the existing serial step before the first worker starts. Once the
+gate exists, the host enters it for each scalar and load, checks the site
+and kind and performs the original visit. It releases the gate on every
+exit, including cancellation. Neither operation needs a boundary action
+or a post-visit operand check. Load capture, byte writers and definition links still
+come from the recorder. Each instruction keeps its own visit.
+
+The backend fixture uses the existing phi selector setup and checks
+the lowered callees, each retained argument and the users of the calls.
+The previous lowering and separate mutations that substituted the wrong
+observed value or dropped a boundary producer failed this check. The
+`local_resize` fixture exercises the three scalar entry points, two gate
+entries for a repeated pointer and its load, a new reaching definition
+for that address and cancellation when a scalar call
+uses a load site or a load disagrees with memory.
+
+### Measurements
+
+Use the existing standalone interval build and `instrument-recovery`
+with `--serial`, verify with `opt-19 -passes=verify`, then use
+`llc-19 -O1 -relocation-model=pic` and the matching serial host. Keep
+the library, scenario and driver fixed. The Linux x64 guest shrank from
+76,879,312 to 71,774,352 bytes. The direct batch retained 468,528,584
+bytes before correction and 476,816,936 bytes afterwards. Each correction
+of three inputs still dispatched 41,495 operations.
+
+Early trials that also specialized control flow slowed direct correction
+from 5.25 to 5.75 ms. Forwarding every shorter call through general
+dispatch after a worker started raised four-lane elapsed time from
+4.725 to 4.795 s. This version keeps worker-boundary dispatch unchanged and
+takes the ordinary lane lock directly for these two operations.
+
+On a Linux x64 i7-12700KF, compare four accepted pairs of alternating
+launches per workload against `9ddd69665`. Each process builds nine fresh 195-frame histories.
+The process columns include startup and exit. For corrections, first
+take the median of windows four through eight in each process. The table
+gives medians across processes. Discard both runs of a pair when either
+has excess background activity.
+
+| Workload | Previous process | New process | Previous correction | New correction |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.840 s | 2.800 s | 5.247 ms | 5.199 ms |
+| Direct separate inputs | 2.905 s | 2.870 s | 12.681 ms | 12.727 ms |
+| Four workers, batch | 4.735 s | 4.735 s | 5.629 ms | 5.753 ms |
+
+Both direct modes finished sooner in every accepted pair. Four workers
+tied on elapsed time. Separate and four-worker corrections had slightly
+higher medians. Direct batch peak RSS fell from 505,846 to 504,280 KiB.
+
+In a second set of four pairs against C# at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` (.NET 8 Release with
+tiering disabled), direct batches took 2.810 s in Tower and 1.665 s in
+C#. Separate edits took 2.875 s versus 1.890 s. Correction alone took
+5.219 ms versus 12.425 ms for the batch and 12.605 ms versus 36.513 ms
+for separate edits. Tower still spends enough time recording predictions
+to lose both end-to-end comparisons.
+
+All twelve detailed runs matched the checked observations and edits.
+The new worker gate check failed when the host ignored an opcode mismatch
+or kept the gate on a failed visit. The fixture passed on Linux x64
+and WebAssembly. Both output streams for each of 60 private recorded
+cases matched the previous verified build under a 4 GiB address-space
+limit per process. These cover 92,000 physical frames and 19,190 accepted
+visits, including 7,190 corrections.

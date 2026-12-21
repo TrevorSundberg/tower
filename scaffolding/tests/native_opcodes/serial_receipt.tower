@@ -196,9 +196,10 @@ fn check_scalar_visits(): void {
         lane.pc = 1;
         lane.control = base;
         for (var j: usize = 1; j <= 3; ++j) {
-            // Both guest ABIs must preserve the same producer chain.
+            // All three guest calls must preserve the same producer chain.
             var site = convert(u64,j);
-            var result = base == 3 ? tower_native_step_v3(lane,site,NativeOpcode.Scalar,64,null,value,0,0,0)
+            var result = base == 6 ? tower_native_serial_scalar_v1(lane,site,value)
+                : base == 3 ? tower_native_step_v3(lane,site,NativeOpcode.Scalar,64,null,value,0,0,0)
                 : tower_native_serial_step_v1(lane,site,NativeOpcode.Scalar,null,value,0);
             require(result == value && s.problem == null && lane.pc == j+1,"Scalar callback failed");
         }
@@ -374,9 +375,36 @@ fn check_recorded_load(): void {
     require(t.uses.length == 2 && t.uses.data[0].reader == 2 && t.uses.data[1].reader == 4 &&
         t.uses.data[1].writer == 0 && t.stats.edges == 2 && t.stats.executed == 4 &&
         t.stats.occurrences == 4 && t.visits.data[1].next == 4,"Load lost a dependency");
+    // The shorter calls still take the gate separately and must load from
+    // the newest definition, even though the pointer has not changed.
+    var gate: VisitGate = {host:&s,entered:4,left:4};
+    var provider: NativeGateProvider = {enter:enter_visit,leave:leave_visit,..default};
+    s.gates = &provider;
+    s.lock = bits(void*,&gate);
+    lane.pc = 1;
+    require(tower_native_serial_scalar_v1(lane,1,convert(u64,addr)) == convert(u64,addr) &&
+        gate.left == 5 && tower_native_serial_load_v1(lane,2,513) == 513 && gate.left == 6 &&
+        s.problem == null && t.visits.length == 6 && read_visit(t,6).inputs[0] == 5 &&
+        t.uses.length == 3 && t.uses.data[2].reader == 6 && t.uses.data[2].writer == 0,
+        "Serial load lost its gate or producer");
+    lane.pc = 2;
+    tower_native_serial_scalar_v1(lane,2,513);
+    require(s.problem != null && strcmp(s.problem,"Instruction differs from compiled entry") == 0 &&
+        s.cancelled && gate.left == 7 && t.visits.length == 6 && lane.pc == 2,
+        "Accepted a scalar call at a load site");
+    gate = {host:&s,entered:6,left:6};
+    s.problem = null;
+    s.cancelled = false;
+    tower_native_serial_load_v1(lane,2,1);
+    require(s.problem != null && strcmp(s.problem,"Load differs from captured bytes") == 0 &&
+        s.cancelled && gate.left == 7,"Failed load did not release the gate");
+    s.lock = null;
+    s.problem = null;
+    s.cancelled = false;
     lane.pc = 2;
     tower_native_step_v3(lane,2,NativeOpcode.Load,16,null,1,0,0,0);
-    require(s.problem != null,"Accepted a load that disagreed with memory");
+    require(s.problem != null && strcmp(s.problem,"Load differs from captured bytes") == 0,
+        "Accepted a load that disagreed with memory");
 }
 
 // Each first read supplies only its exact, possibly unaligned, range.

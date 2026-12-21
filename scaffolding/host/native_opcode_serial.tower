@@ -959,6 +959,24 @@ export fn tower_native_step_v3(lane: Lane*, site: u64, kind: NativeOpcode, width
     return dispatched_step(lane,site,kind,callback,observed,a);
 }
 
+// Scalar and load calls have no extra operands to check after the visit.
+// With a gate installed, both validate the site under the ordinary lane lock.
+fn gated_word(lane: Lane*, site: u64, kind: NativeOpcode, observed: u64): u64 {
+    var s = acquire(lane);
+    defer release(s);
+    if s.problem != null || !matches_step(s,site,kind) { return 0; }
+    return visit(s,kind,observed);
+}
+
+export fn tower_native_serial_scalar_v1(lane: Lane*, site: u64, observed: u64): u64 {
+    if lane.owner.lock != null { return gated_word(lane,site,NativeOpcode.Scalar,observed); }
+    return tower_native_serial_step_v1(lane,site,NativeOpcode.Scalar,null,observed,0);
+}
+export fn tower_native_serial_load_v1(lane: Lane*, site: u64, observed: u64): u64 {
+    if lane.owner.lock != null { return gated_word(lane,site,NativeOpcode.Load,observed); }
+    return tower_native_serial_step_v1(lane,site,NativeOpcode.Load,null,observed,0);
+}
+
 // Before the first worker starts, these operations can return the visit
 // result directly. They cannot open a gate or need a post-visit operand
 // check. Once the gate exists, every lane takes it through dispatched_step.

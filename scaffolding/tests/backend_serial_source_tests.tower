@@ -4,6 +4,7 @@ import .backend.import_bindings;
 import .backend.context;
 import .backend.target;
 import .backend.native_opcodes;
+import .backend.native_opcode_types;
 import .backend.native_serial_calls as serial;
 import .backend.pipeline;
 
@@ -18,7 +19,9 @@ fn check_serial_sources(): bool {
     var signature = LLVMFunctionType(b.i64, &args[0], 3, 0);
     var hook = LLVMAddFunction(b.module, "tower_native_operand_v1", signature);
     var empty = LLVMFunctionType(b.i64, null, 0, 0);
-    LLVMAddFunction(b.module, "tower_native_step_v3", empty);
+    var types: void*[9] = {b.pointer_type, b.i64, b.i64, b.i64, b.pointer_type, b.i64, b.i64, b.i64, b.i64};
+    var full = LLVMFunctionType(b.i64, &types[0], 9, 0);
+    var step = LLVMAddFunction(b.module, "tower_native_step_v3", full);
     LLVMAddFunction(b.module, "tower_native_entries_v1", empty);
     args[2] = LLVMIntTypeInContext(b.context, 1);
     var record = LLVMAddFunction(b.module, "tower_native_record_v1", LLVMFunctionType(b.i64, &args[0], 3, 0));
@@ -50,6 +53,22 @@ fn check_serial_sources(): bool {
         sum = LLVMBuildAdd(b.builder, sum, source, "");
         sums[i] = sum;
     }
+
+    // Keep a use of each result. The final step has a dynamic opcode.
+    var session = LLVMGetParam(record, 0);
+    var kinds: NativeOpcode[9] = {
+        NativeOpcode.Scalar, NativeOpcode.Load, NativeOpcode.Store, NativeOpcode.Return,
+        NativeOpcode.ThreadCapacity, NativeOpcode.SignalWait, NativeOpcode.WorkerTarget, NativeOpcode.WorkerArgument,
+        NativeOpcode.Scalar};
+    var results: void*[countof(kinds)];
+    var codes: void*[countof(kinds)];
+    for (var i: usize = 0; i < countof(kinds); ++i) {
+        codes[i] = i+1 == countof(kinds) ? dynamic : LLVMConstInt(b.i64, convert(u64, kinds[i]), 0);
+        var fields: void*[9] = {session, plain, codes[i], plain, hook, dynamic, literal, plain, plain};
+        var value = LLVMBuildCall2(b.builder, full, step, &fields[0], 9, "");
+        sum = LLVMBuildAdd(b.builder, sum, value, "");
+        results[i] = sum;
+    }
     LLVMBuildRet(b.builder, sum);
     if !serial.lower_serial_calls(b.module) || !backend_verify(b) { return false; }
 
@@ -61,6 +80,20 @@ fn check_serial_sources(): bool {
         if i == 0 { if value != ids[i] { return false; } }
         else if LLVMIsACallInst(value) == null || LLVMGetCalledValue(value) != hook ||
             LLVMGetOperand(value, 1) != ids[i] { return false; }
+    }
+    // Thread boundaries still need the callback and the first producer.
+    var compact = LLVMGetNamedFunction(b.module, "tower_native_serial_step_v1");
+    var names: u8*[2] = {
+        "tower_native_serial_scalar_v1", "tower_native_serial_load_v1"};
+    for (var i: usize = 0; i < countof(kinds); ++i) {
+        var call = LLVMGetOperand(results[i], 1);
+        if LLVMIsACallInst(call) == null || LLVMGetOperand(call, 0) != session || LLVMGetOperand(call, 1) != plain { return false; }
+        if i < countof(names) {
+            if LLVMGetCalledValue(call) != LLVMGetNamedFunction(b.module, names[i]) ||
+                LLVMGetNumArgOperands(call) != 3 || LLVMGetOperand(call, 2) != dynamic { return false; }
+        } else if LLVMGetCalledValue(call) != compact || LLVMGetNumArgOperands(call) != 6 ||
+            LLVMGetOperand(call, 2) != codes[i] || LLVMGetOperand(call, 3) != hook ||
+            LLVMGetOperand(call, 4) != dynamic || LLVMGetOperand(call, 5) != literal { return false; }
     }
     return true;
 }

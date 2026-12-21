@@ -62,6 +62,8 @@ fn lower_serial_calls(m: void*): bool {
     var step = LLVMGetNamedFunction(m, "tower_native_step_v3");
     var name = "tower_native_serial_step_v1";
     if record == null || step == null || operand == null || LLVMGetNamedFunction(m, name) != null ||
+        LLVMGetNamedFunction(m, "tower_native_serial_scalar_v1") != null ||
+        LLVMGetNamedFunction(m, "tower_native_serial_load_v1") != null ||
         LLVMGetNamedFunction(m, "tower_native_entries_v1") == null { return false; }
 
     var ctx = LLVMGetModuleContext(m);
@@ -73,6 +75,11 @@ fn lower_serial_calls(m: void*): bool {
     var params: void*[6] = {pointer, word, word, pointer, word, word};
     var fn_type = LLVMFunctionType(word, &params[0], convert(u32, countof(params)), 0);
     var compact = LLVMAddFunction(m, name, fn_type);
+    // Ordinary steps take their producers and repair callback from the
+    // entry directory. Name the opcode in the callee for frequent kinds.
+    var simple_type = LLVMFunctionType(word, &params[0], 3, 0);
+    var scalar = LLVMAddFunction(m, "tower_native_serial_scalar_v1", simple_type);
+    var load = LLVMAddFunction(m, "tower_native_serial_load_v1", simple_type);
     var key = LLVMGetMDKindIDInContext(ctx, "tower.temporal.source", 21);
     for (var block = LLVMGetFirstBasicBlock(record); block != null; block = LLVMGetNextBasicBlock(block)) {
         var next: void* = null;
@@ -86,7 +93,19 @@ fn lower_serial_calls(m: void*): bool {
                 var args: void*[6] = {LLVMGetOperand(i, 0), LLVMGetOperand(i, 1), LLVMGetOperand(i, 2),
                     LLVMGetOperand(i, 4), LLVMGetOperand(i, 5), LLVMGetOperand(i, 6)};
                 LLVMPositionBuilderBefore(b, i);
-                var call = LLVMBuildCall2(b, fn_type, compact, &args[0], convert(u32, countof(args)), "");
+                var dest: void* = null;
+                if LLVMIsAConstantInt(args[2]) != null {
+                    var op = LLVMConstIntGetZExtValue(args[2]);
+                    if op == convert(u64, NativeOpcode.Scalar) { dest = scalar; }
+                    if op == convert(u64, NativeOpcode.Load) { dest = load; }
+                }
+                var call: void* = null;
+                if dest != null {
+                    args[2] = args[4];
+                    call = LLVMBuildCall2(b, simple_type, dest, &args[0], 3, "");
+                } else {
+                    call = LLVMBuildCall2(b, fn_type, compact, &args[0], convert(u32, countof(args)), "");
+                }
                 var span = LLVMGetMetadata(i, key);
                 if span != null { LLVMSetMetadata(call, key, span); }
                 LLVMReplaceAllUsesWith(i, call);
