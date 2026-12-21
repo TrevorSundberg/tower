@@ -235,6 +235,18 @@ gives the reader an owning reference in its usual active-version slot. The
 lender may subsequently discard its cache while the reader finishes. A miss
 uses ordinary installation. This lookup adds no cache entry, budget reservation
 or executable syntax owner to the environment.
+
+On a local grammar-cache miss, an import can also use the finished version
+of its last resolved dependency. The graph must still hold that dependency's
+reader. Its version must come directly from a declaration build in the same
+world and Bedrock revision, with the same rule names, ordered alternative
+entities and ordered token entities as the importing reader's grammar.
+The importer acquires its own reference and can cache the version locally.
+Only local construction increments the importer's build counter.
+A transparent wrapper that obtained its version from a cache cannot supply
+it through this path. A combined grammar with additional rules builds a
+version for the combined set.
+
 WorkGraph revision/profile/dispatch receipt validation remains a separate contract:
 `work_reset` requires drained terminal tasks and a new identity, and rejects a
 cancelled graph. `frontend_units_source` rejects started/finished batches;

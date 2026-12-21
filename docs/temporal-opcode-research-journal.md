@@ -253375,3 +253375,35 @@ Against the same C# revision, four alternating pairs on one core gave
 correction times were 5.227 versus 12.291 ms and 12.127 versus 36.530 ms.
 Median peak process memory for the batch was 479,926 versus 946,422 KiB.
 The whole-process cost still includes creating the prediction history.
+
+### Import the completed provider's grammar (2026-12-21)
+
+A cold one-worker compile of `import tower; print(42);` built 276 grammar
+versions. Three local import-cache misses rebuilt a version still pinned by
+the reader for the resolved dependency. The importer now checks that the
+reader finished a direct declaration build in the same world and Bedrock
+revision and that its original ordered declaration entities match. It takes
+an owning reference before the graph can reset the provider reader.
+
+With Clang/LLVM 19 on Linux x86-64, GDB counted 273 builds for the same
+input. Callgrind counted 4,214,529,385 whole-compile instructions against
+4,354,370,162. A client using staged syntax from a transitive grammar import
+went from 285 builds to 281. Draw's effect_slots.tower went from 290 to 287.
+Each pair ran from the same executable path with one resource directory
+and produced identical Foundation output.
+
+The native module-cache regression checks the exact version identity and
+a combined grammar that requires its own version. The parent fails the
+identity assertion. Removing the direct-declaration guard fails the
+existing redirected-provider assertion even when the ordered declarations
+match. The suspended reader and budget-drain checks pass with the guard.
+The parent and candidate also match on all 120 comparison inputs, including
+62 complete rejections. The declaration transitions themselves still build.
+
+A regression assertion caught the import cache charging an actual build
+for a local miss filled by the provider. The lookup now counts the build
+only if it needs construction after the miss. The pre-existing generic
+lookup retains its miss accounting. A separate Tower client kept two
+checked programs live while changing the grammar at the same module path.
+Each staged result resolved to its own parser entity, and the original
+named child and source span survived disposal of the edited program.

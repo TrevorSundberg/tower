@@ -294,10 +294,16 @@ fn frontend_cache_touch(cache: FrontendCache*, index: usize): void {
 
 export fn frontend_cache_find(cache: FrontendCache*, rules: SyntaxRuleView*, count: usize,
 tokens: void**, token_count: usize, kind: void*): usize {
+    return frontend_cache_lookup(cache, rules, count, tokens, token_count, kind, true);
+}
+
+// A caller with a ready version can fill a missing slot without a build.
+fn frontend_cache_lookup(cache: FrontendCache*, rules: SyntaxRuleView*, count: usize,
+tokens: void**, token_count: usize, kind: void*, build_on_miss: bool): usize {
     var i: usize = 0;
     loop {
         if i == cache.entries.length {
-            cache.builds++;
+            if build_on_miss { cache.builds++; }
             return lr_none();
         }
         var revision = cache.entries.data[i];

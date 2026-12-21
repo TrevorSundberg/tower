@@ -221,7 +221,13 @@ export fn module_first_import_leases(): void {
 
     var root = frontend_module_root_world(world, "import lang;import drain;parse Later = 'later';", env);
     var lender = bits(SyntaxSession*, frontend_module_session(root));
+    var builds_before_import = lender.cache.index.builds;
     module_cache_lease_next(bits(void*, lender), "import lang;");
+    var provider = bits(SyntaxSession*, root.graph.import_session);
+    module_cache_lease_check(provider != null && provider.pins.version == lender.pins.version
+        && frontend_revision_identical(provider.pins.grammar, lender.pins.grammar),
+        "Import pins the completed provider's exact declaration version");
+    module_cache_lease_check(lender.cache.index.builds == builds_before_import, "A completed provider adds no grammar build to the import cache");
     var original = lender.pins.version;
     module_first_import_order(lender.pins.grammar);
     var before: WorkBudgetSnapshot = default;
@@ -253,6 +259,9 @@ export fn module_first_import_leases(): void {
     // The transparent wrapper left the graph's idle import reader on this
     // version too. Its next file replaces that pin through ordinary reset.
     module_cache_lease_next(bits(void*, lender), "import drain;");
+    provider = bits(SyntaxSession*, root.graph.import_session);
+    module_cache_lease_check(provider != null && !frontend_revision_identical(provider.pins.grammar, lender.pins.grammar)
+        && provider.pins.version != lender.pins.version, "Combined imports require their own version");
     module_cache_lease_next(bits(void*, lender), "parse Later = 'later';");
     syntax_version_cache_dispose(&lender.cache);
     module_cache_lease_check(child.pins.version == original && original.references == 1, "Evict donor while suspended reader remains the last owner");

@@ -72,6 +72,8 @@ struct SyntaxSession {
     building_bedrock: bool;
     finalized: bool;
     declarations_only: bool;
+    // The active version was built directly from pins.grammar in this reader.
+    direct_declaration: bool;
     formatting: bool;
     comment_cursor: usize;
     cache: SyntaxVersionCache;

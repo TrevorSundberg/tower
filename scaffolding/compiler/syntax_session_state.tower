@@ -58,6 +58,7 @@ export fn syntax_session_progress(value: SyntaxSession*): void {
     value.cache.index.hits = 0;
     fill(&value.expansion_stats, 0, sizeof(SyntaxSessionExpansionStats));
     value.finalized = false;
+    value.direct_declaration = false;
     value.declarations_only = true;
     value.comment_cursor = 0;
     value.declaration = false;

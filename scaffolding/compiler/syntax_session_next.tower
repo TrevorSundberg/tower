@@ -126,6 +126,18 @@ fn syntax_first_import_version(value: SyntaxSession*, module: FrontendModule*, c
     return null;
 }
 
+// The graph keeps its last completed child reader alive. Only a direct
+// declaration build proves that its pinned grammar is the original build key.
+// A cache hit can represent structurally equal nodes from another source.
+fn syntax_imported_declaration_version(value: SyntaxSession*, module: FrontendModule*, candidate: FrontendRevision*): SyntaxVersion* {
+    if module == null || candidate == null || value.formatting || module.dependencies.length == 0 { return null; }
+    var child = bits(SyntaxSession*, module.graph.import_session);
+    if child == null || !child.finalized || !child.direct_declaration || child.inputs.world != value.inputs.world
+        || child.pins.bedrock != value.pins.bedrock || child.inputs.module != bits(void*, module.dependencies.data[module.dependencies.length - 1])
+        || !frontend_revision_identical(child.pins.grammar, candidate) { return null; }
+    return child.pins.version;
+}
+
 fn syntax_session_install(value: SyntaxSession*, candidate: FrontendRevision*, declarations: ParserStructureCache*, imported: FrontendModule*): bool {
     var diagnostic: SyntaxVersionDiagnostic = default;
     defer syntax_version_diagnostic_dispose(&diagnostic);
@@ -134,8 +146,9 @@ fn syntax_session_install(value: SyntaxSession*, candidate: FrontendRevision*, d
     if declarations == null {
         version = syntax_first_import_version(value, imported, candidate);
         if version == null {
-            version = syntax_version_cached_reusing(&value.cache, value.inputs.world, candidate, value.pins.bedrock,
-                &diagnostic, syntax_world_structures(value.inputs.world, value.pins.bedrock));
+            var donor = syntax_imported_declaration_version(value, imported, candidate);
+            version = syntax_version_cached_from(&value.cache, value.inputs.world, candidate, value.pins.bedrock,
+                &diagnostic, syntax_world_structures(value.inputs.world, value.pins.bedrock), donor);
         }
     } else {
         grammar_observe(value.inputs.world, GrammarPhase.Build, true, candidate.rules.length, candidate.tokens.length);
@@ -151,6 +164,7 @@ fn syntax_session_install(value: SyntaxSession*, candidate: FrontendRevision*, d
     }
     syntax_session_pin_version(&value.pins.version, version);
     syntax_session_pin_revision(&value.pins.grammar, candidate);
+    value.direct_declaration = declarations != null;
     value.revision++;
     return true;
 }

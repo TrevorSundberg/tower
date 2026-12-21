@@ -57,6 +57,11 @@ export fn syntax_version_cached(value: SyntaxVersionCache*, world: void*, defini
 // Explicit optional scope: old callers retain their session-cache lifetime.
 export fn syntax_version_cached_reusing(value: SyntaxVersionCache*, world: void*, definitions: FrontendRevision*,
     bedrock: FrontendRevision*, diagnostic: SyntaxVersionDiagnostic*, structures: ParserStructureCache*): SyntaxVersion* {
+    return syntax_version_cached_from(value, world, definitions, bedrock, diagnostic, structures, null);
+}
+
+fn syntax_version_cached_from(value: SyntaxVersionCache*, world: void*, definitions: FrontendRevision*,
+    bedrock: FrontendRevision*, diagnostic: SyntaxVersionDiagnostic*, structures: ParserStructureCache*, donor: SyntaxVersion*): SyntaxVersion* {
     diagnostic.resource_error = WorkBudgetError.None;
     if diagnostic.text_storage.data != null { syntax_version_diagnostic_dispose(diagnostic); }
     diagnostic.text.length = 0;
@@ -76,16 +81,21 @@ export fn syntax_version_cached_reusing(value: SyntaxVersionCache*, world: void*
         value.structures = {world: world, budget: budget, limit: FrontendCacheLimit, ..default};
     }
     grammar_observe(world, GrammarPhase.Lookup, true, definitions.rules.length, definitions.tokens.length);
-    var slot = frontend_cache_find(&value.index, definitions.rules.data, definitions.rules.length,
-    definitions.tokens.data, definitions.tokens.length, kind);
+    var slot = frontend_cache_lookup(&value.index, definitions.rules.data, definitions.rules.length,
+    definitions.tokens.data, definitions.tokens.length, kind, donor == null);
     grammar_observe(world, GrammarPhase.Lookup, false, definitions.rules.length, definitions.tokens.length);
     if slot != lr_none() {
         diagnostic.fallback = "";
         return syntax_version_retain(value.versions.data[slot]);
     }
-    grammar_observe(world, GrammarPhase.Build, true, definitions.rules.length, definitions.tokens.length);
-    var version = syntax_version_build_reusing(world, definitions, bedrock, diagnostic, structures ?? &value.structures);
-    grammar_observe(world, GrammarPhase.Build, false, definitions.rules.length, definitions.tokens.length);
+    var version = syntax_version_retain(donor);
+    if version == null {
+        grammar_observe(world, GrammarPhase.Build, true, definitions.rules.length, definitions.tokens.length);
+        version = syntax_version_build_reusing(world, definitions, bedrock, diagnostic, structures ?? &value.structures);
+        grammar_observe(world, GrammarPhase.Build, false, definitions.rules.length, definitions.tokens.length);
+    } else {
+        diagnostic.fallback = "";
+    }
     if version is null {
         return null;
     }
