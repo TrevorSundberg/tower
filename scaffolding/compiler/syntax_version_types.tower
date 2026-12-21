@@ -22,6 +22,20 @@ struct SyntaxVersion {
     kinds: FrontendKinds;
 }
 
+// These borrows last only for one static replacement plan in this version.
+struct SyntaxPreparedTemplate {
+    grammar: SyntaxVersion*;
+    category: u8*;
+    identifier: LexerTable*;
+    capture: void*; // Original term entity in the pinned revision.
+}
+
+struct SyntaxTemplateCache {
+    // Four slots cover the repeated zero- and one-hole grammars in Tower.
+    entries: SyntaxPreparedTemplate[4];
+    next: usize;
+}
+
 struct SyntaxVersionDiagnostic {
     current_source: SyntaxSource*; // Borrowed for this build. Its offsets are local to the caller.
     resource_error: WorkBudgetError;

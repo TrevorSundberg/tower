@@ -253805,3 +253805,33 @@ from 4.365 to 4.405 seconds, with both faster and slower pairs. One
 additional batch pair was excluded for background load. This change
 addresses retained history after edits. Whole-window performance
 against the managed reference remains open.
+
+### Prepare matching static replacement grammars once per plan (2026-12-21)
+
+Four expression replacements in the Tower prelude, including `comptime`
+and `countof`, have different bodies but use the same destination and
+named operand. A static replacement plan now retains up to four prepared
+template grammars. Lookup checks the destination rule and the identifier
+table bound at the definition. For a single capture it checks the term
+entity or its capture name, operand category and repetition. Those
+entities belong to the active grammar revision. Each body still gets its
+own source, recognition, diagnostic, capture-use counts and remapped tree.
+The plan releases its versions at the end. Finite byte budgets, multiple
+captures and computed quotations use the existing independent preparation.
+
+On 5ce4715d0 the trivial print produced byte-identical Foundation with
+one worker and both release compilers at the same executable path. GDB
+counted 144 calls to prepare typed-hole productions on the parent and 114
+with reuse. Both made 273 version builds and 217 remapping calls. Callgrind
+counted 4,215,013,880 and 4,132,109,241 whole-compile instructions. The
+initial general-purpose vector of capture signatures exceeded the checked-in
+bootstrap's 512-specialization limit. Four slots and at most one capture
+cover all 30 repeated preparations on this input.
+
+The frontend world test exercises a successful hole, an invalid body,
+literal recovery, distinct sibling entities, and changes to capture names,
+categories and repetitions. Removing the repetition comparison failed
+the changed-signature assertion. The finite-budget world finishes with
+all grants released. The scanner fixture uses two identifier definitions
+for the same replacement signature and a third at the call site. Its
+second body contains an identifier only the second definition recognizes.

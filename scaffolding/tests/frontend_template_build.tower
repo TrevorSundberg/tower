@@ -21,6 +21,7 @@ import frontend_baselines;
 
 extern fn syntax_replacement_attempt(owner: void*, category: u8*): u32;
 extern fn syntax_replacement_attempt_reusing(owner: void*, category: u8*, structures: ParserStructureCache*): u32;
+extern fn syntax_replacement_attempt_prepared(owner: void*, category: u8*, structures: ParserStructureCache*, cache: SyntaxTemplateCache*): u32;
 extern fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32;
 extern fn syntax_template_product_dispose(product: SyntaxTemplateProduct*): void;
 extern fn parser_structure_cache_dispose(cache: ParserStructureCache*): void;
@@ -96,7 +97,10 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
         var spelling = i == 0 ? "Atom" : "x";
         utility_check(bytes_assign_text(&term.text, spelling, strlen(spelling)), "template grammar term");
         utility_check(vector_push(&sequence.items, node), "template grammar sequence");
-        if i == 0 { capture = node; }
+        if i == 0 {
+            capture = node;
+            utility_check(bytes_assign_text(&term.capture, "value", 5), "template term capture name");
+        }
         rules[i].name = i == 0 ? "Statement" : "Atom";
         rules[i].name_length = strlen(rules[i].name);
         rules[i].alternatives = &alternatives[i];
@@ -143,7 +147,15 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     utility_check(bytes_append(text, "$value", strlen("$value")), "typed capture source");
     var structures: ParserStructureCache = default;
     defer parser_structure_cache_dispose(&structures);
-    utility_check(syntax_replacement_attempt_reusing(owner, "Statement", &structures) == 1, syntax_replacement_diagnostic(owner));
+    var prepared: SyntaxTemplateCache = default;
+    defer {
+        for (var i = 0 .. countof(prepared.entries)) { syntax_version_release(prepared.entries[i].grammar); }
+    }
+    var destination = "Statement";
+    utility_check(syntax_replacement_attempt_prepared(owner, destination, &structures, &prepared) == 1, syntax_replacement_diagnostic(owner));
+    var first = prepared.entries[0].grammar;
+    utility_check((first != null) == cacheable && prepared.next == convert(usize, cacheable),
+        "Only an unlimited plan retains the prepared grammar");
     utility_check(structures.entries.length == convert(usize, cacheable), "only preparations without a byte limit pin their table");
     var entry = cacheable ? structures.entries.data[0] : null;
     utility_check(syntax_replacement_resource_error(owner) == WorkBudgetError.None, "valid template has no resource error");
@@ -160,20 +172,58 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     frontend_format_text(syntax_replacement_diagnostic(owner), "");
     text.length = 0;
     utility_check(bytes_append(text, "$missing", strlen("$missing")), "invalid capture source");
-    utility_check(syntax_replacement_attempt_reusing(owner, "Statement", &structures) == 0, "invalid capture rejected");
+    utility_check(syntax_replacement_attempt_prepared(owner, destination, &structures, &prepared) == 0, "invalid capture rejected");
     utility_check(syntax_replacement_resource_error(owner) == WorkBudgetError.None, "invalid capture is an ordinary grammar diagnostic");
     utility_check(syntax_replacement_offset(owner) >= 120, "diagnostic offset retains source base");
     utility_check(syntax_replacement_diagnostic(owner)[0] != 0, "invalid capture diagnostic");
+    utility_check(prepared.next == convert(usize, cacheable) && prepared.entries[0].grammar == first,
+        "An invalid body uses its own diagnostic on the same prepared grammar");
     // Recovery replaces the earlier owned tree and resets the capture-use row.
     text.length = 0;
     utility_check(bytes_append(text, "x", 1), "recovery literal source");
-    utility_check(syntax_replacement_attempt_reusing(owner, "Statement", &structures) == 1, "literal template recovery");
+    utility_check(syntax_replacement_attempt_prepared(owner, destination, &structures, &prepared) == 1, "literal template recovery");
     utility_check(structures.entries.length == convert(usize, cacheable)
         && (!cacheable || structures.entries.data[0] == entry), "retry preserves the same prepared table and reparses the new literal");
     utility_check(syntax_replacement_resource_error(owner) == WorkBudgetError.None, "template recovery has no resource error");
     utility_check(candidate.tree is not null && compiler_node_world(candidate.tree) == world, "recovery tree stays in its world");
     utility_check(candidate.captures.data[0].uses == 0, "recovery clears capture uses");
     frontend_format_text(syntax_replacement_diagnostic(owner), "");
+    utility_check(prepared.next == convert(usize, cacheable) && prepared.entries[0].grammar == first,
+        "Reparsing a different body keeps the prepared grammar");
+
+    // A sibling declaration can have the same signature with a different ECS term.
+    var sibling = frontend_format_child(store, source, null);
+    var sibling_term = preview_syntax(world, sibling);
+    sibling_term.kind = convert(u32, SyntaxKind.Term);
+    utility_check(bytes_assign_text(&sibling_term.text, "Atom", 4) && bytes_assign_text(&sibling_term.capture, "value", 5),
+        "Second declaration of a named Atom");
+    var next_owner = syntax_replacement_owner_create(bits(void*, version), version.emission, version.kinds.syntax, version.kinds.`match`);
+    utility_check(next_owner != null, "sibling template owner");
+    defer syntax_replacement_owner_destroy(next_owner);
+    syntax_replacement_begin(next_owner, destination, alternatives[0], 360, 380);
+    syntax_replacement_capture(next_owner, "value", sibling);
+    utility_check(syntax_replacement_attempt_prepared(next_owner, destination, &structures, &prepared) == 1
+        && prepared.next == convert(usize, cacheable), "Different declaration reuses the exact hole signature");
+    utility_check(syntax_replacement_candidate(next_owner, destination).tree != candidate.tree,
+        "Separate bodies own distinct output trees");
+
+    for (var i = 0 .. 3) {
+        var name = i == 0 ? "other" : "value";
+        var operand = i == 1 ? "Statement" : "Atom";
+        var changed = frontend_format_child(store, source, null);
+        var term = preview_syntax(world, changed);
+        term.kind = convert(u32, SyntaxKind.Term);
+        term.repetition = i == 2 ? b'+' : 0;
+        utility_check(bytes_assign_text(&term.text, operand, strlen(operand)) && bytes_assign_text(&term.capture, name, strlen(name)),
+            "Set the changed capture declaration");
+        syntax_replacement_begin(next_owner, destination, alternatives[0], 360, 380);
+        syntax_replacement_capture(next_owner, name, changed);
+        var slot = prepared.next;
+        utility_check(syntax_replacement_attempt_prepared(next_owner, destination, &structures, &prepared) == 1,
+            syntax_replacement_diagnostic(next_owner));
+        utility_check(!cacheable || prepared.entries[slot].capture == changed,
+            "Changing a capture name, category or repetition prepares a new grammar");
+    }
     syntax_replacement_select(owner);
     syntax_replacement_commit(owner, 0);
     utility_check(syntax_replacement_freeze(owner), "publish inspected template");

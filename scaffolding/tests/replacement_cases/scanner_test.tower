@@ -42,9 +42,11 @@ fn origin(index: usize, label: u8*, start: usize, end: usize, body_start: usize,
 
 test() {
     accept("definition_identifier");
-    assert(statement_count() == 1);
+    assert(statement_count() == 2);
     select_statement(0);
     assert(label_count("original") == 1 && label_count("newName") == 1);
+    select_statement(1);
+    assert(label_count("@marker") == 1 && label_count("newTag") == 1);
 
     accept("scanner");
     assert(statement_count() == 2);

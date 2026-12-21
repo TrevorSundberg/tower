@@ -25,6 +25,7 @@ extern fn entity_retain(node: void*): usize;
 extern fn entity_release(node: void*): usize;
 extern fn bytes_assign_text(text: vector(u8)*, source: u8*, length: usize): bool;
 extern fn strlen(source: u8*): usize;
+extern fn strcmp(left: u8*, right: u8*): i32;
 extern fn compiler_buffer_free(memory: void*): void;
 extern fn frontend_revision_retain(value: FrontendRevision*): FrontendRevision*;
 extern fn frontend_revision_release(value: FrontendRevision*): void;
@@ -102,10 +103,32 @@ export fn syntax_replacement_attempt(context: void*, category: u8*): u32 {
 }
 
 export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, structures: ParserStructureCache*): u32 {
+    return syntax_replacement_attempt_prepared(context, category, structures, null);
+}
+
+fn template_prepared(cache: SyntaxTemplateCache*, version: SyntaxVersion*, text: SyntaxTemplateText*, capture: void*): SyntaxVersion* {
+    for (var i = 0 .. countof(cache.entries)) {
+        var entry = &cache.entries[i];
+        if entry.grammar == null || entry.category != text.category || entry.identifier != text.identifier { continue; }
+        if entry.capture == capture { return entry.grammar; }
+        if entry.capture == null || capture == null { continue; }
+        var previous = template_build_node(entry.capture, version);
+        var current = &text.captures[0];
+        if previous.repetition == current.repetition && strcmp(template_build_text(&previous.text), current.category) == 0
+            && strcmp(template_build_text(&previous.capture), current.name) == 0 { return entry.grammar; }
+    }
+    return null;
+}
+
+export fn syntax_replacement_attempt_prepared(context: void*, category: u8*, structures: ParserStructureCache*, cache: SyntaxTemplateCache*): u32 {
     var owner = context;
     var replacement = syntax_replacement_candidate(owner, category);
     if replacement is null { return TemplateAttemptFailed; }
     var version = bits(SyntaxVersion*, syntax_replacement_host(owner));
+    var table = bits(ParserHostTable*, version.table);
+    if cache != null && (replacement.captures.length > 1 || (table.budget != null && table.budget.bytes != maxof(usize))) {
+        cache = null;
+    }
     var sequence = template_build_node(syntax_replacement_sequence(owner), version);
     var source = template_build_node(sequence.replacement, version);
     var captures: vector(SyntaxTemplateCapture) = default;
@@ -113,9 +136,17 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
     if !captures.reserve(replacement.captures.length) {
         return template_build_memory(owner, "Unable to allocate replacement capture storage");
     }
+    var capture_key: void* = null;
     foreach (var &capture in &replacement.captures) {
         var term = template_build_node(capture.source, version);
-        captures.data[captures.length++] = {name: template_build_text(&capture.name), category: template_build_text(&term.text),
+        var name = template_build_text(&capture.name);
+        if cache != null {
+            // The plan owns this term. An independently supplied capture alias
+            // cannot use its declaration spelling as the lookup key.
+            if strcmp(name, template_build_text(&term.capture)) == 0 { capture_key = capture.source; }
+            else { cache = null; }
+        }
+        captures.data[captures.length++] = {name: name, category: template_build_text(&term.text),
             repetition: term.repetition, ..default};
     }
     var text: SyntaxTemplateText = {category: category, text: source.text.data, length: source.text.length,
@@ -123,7 +154,18 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
     if source.template_identifier != null { text.identifier = template_build_node(source.template_identifier, version).compiled.table; }
     var product: SyntaxTemplateProduct = default;
     defer syntax_template_product_dispose(&product);
-    var status = syntax_compile_template(version, &text, structures, &product);
+    var previous = cache == null ? null : template_prepared(cache, version, &text, capture_key);
+    var built: SyntaxVersion* = null;
+    defer syntax_version_release(built);
+    var status = template_compile(version, &text, structures, &product, previous, cache == null ? null : &built);
+    if built != null {
+        var entry = &cache.entries[cache.next];
+        syntax_session_pin_version(&entry.grammar, built);
+        entry.category = category;
+        entry.identifier = text.identifier;
+        entry.capture = capture_key;
+        cache.next = (cache.next + 1) % countof(cache.entries);
+    }
     if status != TemplateAttemptReady {
         replacement.error_offset = product.offset;
         template_build_resource(owner, product.resource_error, product.diagnostic.data ?? "Unable to allocate replacement diagnostic");
@@ -149,50 +191,9 @@ fn template_product_error(product: SyntaxTemplateProduct*, error: WorkBudgetErro
     return TemplateAttemptFailed;
 }
 
-// Both static replacements and computed quotations use the same LR grammar
-// with typed holes. `version` stays live until remapping completes; the
-// caller owns the detached tree only after the complete parse succeeds.
-export fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32 {
-    product.offset = text.base;
-    if text.length > maxof(usize) - text.base || text.count > convert(usize, SyntaxTokenId.End) - convert(usize, SyntaxTokenId.Hole)
-        || text.count != 0 && text.captures == null {
-        return template_product_error(product, WorkBudgetError.Invalid, "Invalid syntax template extent");
-    }
-    if text.ranges != null {
-        var previous: usize = 0;
-        for (var i = 0 .. text.count) {
-            var span = text.ranges[i];
-            if span.start < previous || span.end <= span.start || span.end > text.length || text.text[span.start] != b'$' {
-                return template_product_error(product, WorkBudgetError.Invalid, "Invalid syntax hole span");
-            }
-            previous = span.end;
-        }
-    }
-    var definitions = frontend_revision_retain(version.grammar);
-    defer frontend_revision_release(definitions);
-    var world = compiler_node_world(version.rules);
-    var resource_error = WorkBudgetError.None;
-    var grammar = syntax_version_create_result(world, definitions, version.bedrock, &resource_error);
-    if grammar is null { return template_product_error(product, resource_error, "Unable to allocate replacement grammar"); }
-    defer syntax_version_release(grammar);
-    var destination = version.emission;
-    if !syntax_version_seed_result(grammar, definitions, text.category, destination, &resource_error) {
-        return template_product_error(product, resource_error, "Unable to allocate replacement grammar");
-    }
-    // A template parses captured source, not an imported module. No module
-    // environment or process-global default world is needed for this session.
-    var session = syntax_session_allocate_result(world, null, &resource_error);
-    if session is null { return template_product_error(product, resource_error, "Unable to allocate replacement session"); }
-    defer syntax_destroy(bits(void*, session));
-    if !syntax_session_inputs_source(&session.inputs, text.text, text.length, "replacement") {
-        return template_product_error(product, WorkBudgetError.Memory, "Unable to allocate replacement source text");
-    }
-    syntax_session_progress(session);
-    syntax_session_pin_revision(&session.pins.grammar, definitions);
-    syntax_session_pin_revision(&session.pins.bedrock, version.bedrock);
-    syntax_session_pin_version(&session.pins.version, grammar);
+fn template_prepare_table(grammar: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32 {
     var emission = grammar.emission;
-    var input: SyntaxTemplateInput = { session: session, base: text.base, captures: bits(void*, text.captures), count: text.count, ranges: text.ranges };
+    var resource_error = WorkBudgetError.None;
     var holes: SyntaxTemplateGrammar = default;
     holes.emission.root = grammar.rules;
     holes.emission.syntax_kind = grammar.kinds.syntax;
@@ -213,7 +214,7 @@ export fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateT
     // A finite ledger must have the same headroom for a different next grammar.
     // Names, rule order, holes, terminals and parser profile are checked at lookup.
     if structures != null && (table.budget == null || table.budget.bytes == maxof(usize)) {
-        if structures.world == null { *structures = {world: world, budget: table.budget, limit: TemplateStructureSlots, ..default}; }
+        if structures.world == null { *structures = {world: compiler_node_world(grammar.rules), budget: table.budget, limit: TemplateStructureSlots, ..default}; }
         table.reuse = structures;
     }
     if table is not null { table.trace = entity_member_index(grammar.kinds.`match`, "parser.trace") != maxof(usize); }
@@ -231,6 +232,63 @@ export fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateT
     // Retain the destination production and terminal IDs while reading names
     // and capture holes using the lexical rule in effect at their definition.
     if text.identifier != null { lexicon_bind_identifier(grammar.lexicon, text.identifier); }
+    return TemplateAttemptReady;
+}
+
+// Both static replacements and computed quotations use the same LR grammar
+// with typed holes. `version` stays live until remapping completes; the
+// caller owns the detached tree only after the complete parse succeeds.
+export fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32 {
+    return template_compile(version, text, structures, product, null, null);
+}
+
+fn template_compile(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*,
+    previous: SyntaxVersion*, built: SyntaxVersion**): u32 {
+    product.offset = text.base;
+    if text.length > maxof(usize) - text.base || text.count > convert(usize, SyntaxTokenId.End) - convert(usize, SyntaxTokenId.Hole)
+        || text.count != 0 && text.captures == null {
+        return template_product_error(product, WorkBudgetError.Invalid, "Invalid syntax template extent");
+    }
+    if text.ranges != null {
+        var previous: usize = 0;
+        for (var i = 0 .. text.count) {
+            var span = text.ranges[i];
+            if span.start < previous || span.end <= span.start || span.end > text.length || text.text[span.start] != b'$' {
+                return template_product_error(product, WorkBudgetError.Invalid, "Invalid syntax hole span");
+            }
+            previous = span.end;
+        }
+    }
+    var definitions = frontend_revision_retain(version.grammar);
+    defer frontend_revision_release(definitions);
+    var world = compiler_node_world(version.rules);
+    var resource_error = WorkBudgetError.None;
+    var grammar = previous ?? syntax_version_create_result(world, definitions, version.bedrock, &resource_error);
+    if grammar is null { return template_product_error(product, resource_error, "Unable to allocate replacement grammar"); }
+    defer { if previous == null { syntax_version_release(grammar); } }
+    var destination = version.emission;
+    if previous == null && !syntax_version_seed_result(grammar, definitions, text.category, destination, &resource_error) {
+        return template_product_error(product, resource_error, "Unable to allocate replacement grammar");
+    }
+    // A template parses captured source, not an imported module. No module
+    // environment or process-global default world is needed for this session.
+    var session = syntax_session_allocate_result(world, null, &resource_error);
+    if session is null { return template_product_error(product, resource_error, "Unable to allocate replacement session"); }
+    defer syntax_destroy(bits(void*, session));
+    if !syntax_session_inputs_source(&session.inputs, text.text, text.length, "replacement") {
+        return template_product_error(product, WorkBudgetError.Memory, "Unable to allocate replacement source text");
+    }
+    syntax_session_progress(session);
+    syntax_session_pin_revision(&session.pins.grammar, definitions);
+    syntax_session_pin_revision(&session.pins.bedrock, version.bedrock);
+    syntax_session_pin_version(&session.pins.version, grammar);
+    var emission = grammar.emission;
+    var input: SyntaxTemplateInput = { session: session, base: text.base, captures: bits(void*, text.captures), count: text.count, ranges: text.ranges };
+    if previous == null {
+        var status = template_prepare_table(grammar, text, structures, product);
+        if status != TemplateAttemptReady { return status; }
+        if built != null { syntax_session_pin_version(built, grammar); }
+    }
     var stream = parser_stream_create(sizeof(SyntaxTemplateInput*), ParserInputService.Template);
     if stream is null { return template_product_error(product, WorkBudgetError.Memory, "Unable to allocate replacement input stream"); }
     defer parser_stream_destroy(stream);
