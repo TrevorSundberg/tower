@@ -79,8 +79,16 @@ fn valid_sweep_order(g: SweepGroup*): bool {
     return true;
 }
 
-fn refresh_sweep_order(g: SweepGroup*, prior_count: i32): void {
+fn refresh_sweep_order(owner: SweepGroupOwner*, prior_count: i32): void {
+    var g = &owner.view;
     if g.count == prior_count && valid_sweep_order(g) { return; }
+    if g.count >= 256 {
+        // Start from dense order so newly equal minima keep their tie break.
+        // Let the usual worker dispatch handle this disordered group.
+        for (var i: i32 = 0; i < g.count; ++i) { g.order[i] = i; }
+        owner.needs_order = true;
+        return;
+    }
     for (var i: i32 = 0; i < g.count; ++i) { insert_sweep_row(g, i, i, g.min_x[i].raw); }
 }
 
@@ -91,8 +99,14 @@ fn include_sweep_row(group: SweepWorldGroup*, dense: i32, y: i64): void {
         max_x: view.max_x[dense].raw, min_y: y - extent, max_y: y + extent, populated: true});
 }
 
-fn can_retain_sweep_order(owner: SweepGroupOwner*, count: usize, tag: ShapeKind, rectangle: bool, moving: bool): bool {
-    return owner.view.count >= 32 && count < 256 && convert(usize, owner.row_limit) == count &&
+fn can_retain_sweep_order(group: SweepWorldGroup*, count: usize, tag: ShapeKind, rectangle: bool, moving: bool): bool {
+    var owner = &group.columns;
+    if rectangle && !moving {
+        // A stopped gather may have a partial prefix. A failed worker batch
+        // can leave complete bounds with an unsorted permutation.
+        if !group.bounds.populated || owner.needs_order { return false; }
+    } else if count >= 256 { return false; }
+    return owner.view.count >= 32 && convert(usize, owner.row_limit) == count &&
         owner.view.kind == convert(u8, tag) && (owner.view.half_width != null) == rectangle &&
         (owner.view.contacts != null) == moving;
 }
@@ -117,7 +131,7 @@ fn finish_rectangle_gather(group: SweepWorldGroup*, prior: CollisionBounds, coun
     var view = &group.columns.view;
     if unchanged && view.count == count { group.bounds = prior; return true; }
     for (var i: i32 = 0; i < view.count; ++i) { include_sweep_row(group, i, view.y[i].raw); }
-    refresh_sweep_order(view, count);
+    refresh_sweep_order(&group.columns, count);
     return false;
 }
 
@@ -163,12 +177,12 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
     if !entity_view_query(pin, kind.row.entity, 0, n, &rows) { return false; }
     var keep_ordered = n < 256;
     var prior_count = group.columns.view.count;
-    var retain_order = can_retain_sweep_order(&group.columns, n, tag, T == RectangleShape || T == StaticRectangleShape,
+    var retain_order = can_retain_sweep_order(group, n, tag, T == RectangleShape || T == StaticRectangleShape,
         T == CircleShape || T == RectangleShape);
     var prior_bounds = group.bounds;
     var prior_ordered = group.ordered_max_x;
     var check_boxes = T == StaticRectangleShape && retain_order;
-    var unchanged = check_boxes && prior_bounds.populated;
+    var unchanged = check_boxes;
     // An interrupted insertion can leave a sorted prefix with valid
     // bounds but with right edges that have never been checked.
     group.ordered_max_x = false;
@@ -225,7 +239,7 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
     publish_sweep_lengths(group, response);
     if check_boxes {
         group.ordered_max_x = finish_rectangle_gather(group, prior_bounds, prior_count, unchanged) && prior_ordered;
-    } else if retain_order { refresh_sweep_order(&group.columns.view, prior_count); }
+    } else if retain_order { refresh_sweep_order(&group.columns, prior_count); }
     return true;
 }
 

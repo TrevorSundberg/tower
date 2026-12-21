@@ -253317,3 +253317,61 @@ and the instantiation note in the calling file. Browser cases check the
 source offsets of the two oversized dimensions. Native probes compared
 one and four workers on both pointer widths, including arrays exactly
 4 MiB, canonical type equality and the target-dependent size of pointers.
+
+### Reuse large static rectangle orders in Intgine (2026-12-21)
+
+A sweep with 256 registered boxes used to send the same static geometry
+to the sort on every tick. The gather now validates the prior live rows
+at and above that threshold. Reuse requires populated bounds, a completed
+sort, the same column layout and matching centers and signed half sizes.
+The gather still reads the ECS rows and publishes the current owner,
+rotation, layers, response and receiver. It still clears the right-edge
+search flag before the first row.
+
+A changed set of keys can leave the old order valid. If it does not,
+a large group starts in dense row order before normal sort dispatch.
+This matters when a move produces a tie. The worker fixture also closes
+the pool before an invalidated sort and retries with the same geometry.
+That retry must sort again, release its ECS view and survive disabling
+one row. The old code and six deliberate faults each failed a focused
+check. The three sweep checks passed on Linux x64, under ASan with leak
+detection and TSan, and under QEMU for Linux ARM64.
+
+For the timing fixture each box used an ECS transform, a center at
+`row % 11` on x and signed half sizes of -1 and 1. Each measurement
+prepared and closed the world floor(1,200,000 / rows) times after 32
+warmups. The changed case moved row 17 by one raw Q32 step on
+either side of its original x on alternate gathers. The table reports
+median milliseconds over 24 alternating pairs on one Linux x64 core,
+relative to 0efb65032. Order checksums agreed throughout.
+
+| Rows | Stationary before | Stationary after | Moving one before | Moving one after |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 12.15 | 11.89 | 26.90 | 24.16 |
+| 255 | 14.11 | 13.97 | | |
+| 256 | 29.83 | 13.79 | 30.02 | 28.73 |
+| 257 | 31.37 | 14.11 | | |
+| 512 | 31.10 | 13.37 | 32.82 | 30.55 |
+| 1,024 | 61.15 | 13.29 | 67.53 | 65.80 |
+| 2,048 | 75.59 | 13.04 | | |
+
+The rebuilt standalone archive retained all 370 public symbols. All
+32 forward scenes matched the private C# reference at 5dee413fc on
+one, two and four workers, totaling 1,020,319 frames per worker count.
+All 12 detailed replay combinations and all 60 recorded cases matched
+the saved controls, including 19,190 accepted visits across 92,000
+physical frames. The comparisons used instrumented input corrections.
+
+In the 195-frame detailed replay, four alternating pairs gave median
+nine-window process times of 2.495 to 2.490 s for batch corrections,
+2.555 to 2.555 s for separate corrections and 4.660 to 4.590 s for
+scheduled batches on four workers. The scheduled correction alone
+went from 6.023 to 6.108 ms, within the observed variation. These
+runs do not establish a speedup for the full replay.
+
+Against the same C# revision, four alternating pairs on one core gave
+2.490 versus 1.660 s for nine complete batch windows and 2.550 versus
+1.880 s for nine windows with separate submissions. The respective
+correction times were 5.227 versus 12.291 ms and 12.127 versus 36.530 ms.
+Median peak process memory for the batch was 479,926 versus 946,422 KiB.
+The whole-process cost still includes creating the prediction history.

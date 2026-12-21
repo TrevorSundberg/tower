@@ -1954,12 +1954,19 @@ Contact IDs use signed 16-bit storage, so a collider needs a slot in the
 range 0 through 32,767. The gather checks this before narrowing the index.
 
 For static rectangles, a gather can reuse the group bounds and the
-left-edge order when the column layout is unchanged, the previous view
-had at least 32 live rows and the registered count is below 256. It
-checks the center and both signed half sizes of each dense row and
+left-edge order when the column layout is unchanged and the previous
+view had at least 32 live rows, populated bounds and no pending sort.
+It checks the center and both signed half sizes of each dense row and
 requires the same live count. These fields determine both conservative
-edges, with the dense row breaking ties in the left-edge order. The
-gather still refreshes rotation, owner, filters and response data.
+edges. The gather still refreshes rotation, owner, filters and response
+data, including for groups large enough to sort on workers.
+
+If geometry or membership changes, the gather rebuilds the bounds and
+checks whether the old order still works. When a new sort is needed,
+groups of 256 or more live rows start in dense row order and use the
+usual worker or serial sort. This keeps equal left edges in dense row
+order even when a move creates a new tie. A failed worker batch leaves
+the sort pending, so the next gather cannot reuse an unsorted view.
 
 The contact search can also reuse a successful check that the right
 edges increase or stay equal in that order. A wider box can break this

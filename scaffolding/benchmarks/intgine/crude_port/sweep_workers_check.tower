@@ -207,6 +207,8 @@ for (var frame: usize = 0; frame < 16; ++frame) {
         candidate.ball_shape.hits.count != 1 || actual.other != ball_hit.other || actual.shape != ball_hit.shape ||
         actual.normal.x.raw != ball_hit.normal.x.raw || actual.normal.y.raw != ball_hit.normal.y.raw ||
         actual.overlap.raw != ball_hit.overlap.raw { trap("persistent threaded separation differs from serial physics", 1); }
+    // Row zero moves between groups of tied minima on every tick.
+    if !valid_sweep_order(&parallel.groups[3].columns.view) { trap("moving box broke dense tie order", 1); }
     if seen.jobs[0] != frame + 2 || workers.pool.running != 0 || candidate.receiver.hits.count != serial_hits.count ||
         parallel_totals.pairs[1].hits != serial_totals.pairs[1].hits { trap("collision tick changed the hit count", 1); }
     if parallel_totals.swept.hits != 1 || candidate.point.hit.count != 1 || candidate.point.hit.contact.other != impact.contact.other ||
@@ -223,11 +225,40 @@ for (var frame: usize = 0; frame < 16; ++frame) {
         }
     }
 }
+// The wall geometry is unchanged. Refresh policy and receivers without
+// sending a fourth sorting job. The other three groups are disordered.
+var boxes = &parallel.groups[3];
+var first = &candidate.members[0];
+var box = enabled_component(first.node, candidate.kinds.static_rectangles);
+box.rotation.raw = 71;
+box.flags = 42;
+var jobs = seen.jobs[3];
+if !prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities,
+    &candidate.scene.sim.world.transforms, &context, null, true, ordering) ||
+    seen.groups != 3 || seen.jobs[3] != jobs || !valid_sweep_order(&parallel.views[3]) ||
+    parallel.views[3].rotation[0].raw != 71 || boxes.response.data[0] != 42 ||
+    boxes.receivers.data[0].entity.index != first.id.index { trap("unchanged boxes lost policy or repeated the sort", 1); }
+close_sweep_world(&parallel);
+
+// Move the first dense row into the leftmost tie. Refuse the sort before
+// any worker can start, then gather the same geometry again.
+crude_transform_store_set_local(&candidate.scene.sim.world.transforms, first.id, default);
 close_sweep_workers(&workers);
 if prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null, false, ordering) ||
-    parallel.pin != null || candidate.scene.store.views != 0 { trap("failed sweep ordering retained the world view", 1); }
+    parallel.pin != null || candidate.scene.store.views != 0 || !boxes.columns.needs_order {
+    trap("failed sweep ordering retained the view or lost the pending sort", 1);
+}
 if !open_sweep_world(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null) {
     trap("could not prepare world after discarding failed order", 1);
+}
+if !valid_sweep_order(&parallel.views[3]) || parallel.views[3].order[0] != 0 {
+    trap("reused unsorted boxes after a failed worker batch", 1);
+}
+close_sweep_world(&parallel);
+if !set_component_enabled(first.node, candidate.kinds.static_rectangles, false) ||
+    !open_sweep_world(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null) ||
+    parallel.views[3].count != convert(i32, size - 1) || !valid_sweep_order(&parallel.views[3]) {
+    trap("large box order kept a disabled row", 1);
 }
 close_sweep_world(&parallel);
 dispose_sweep_world(&parallel); dispose_sweep_world(&serial);
