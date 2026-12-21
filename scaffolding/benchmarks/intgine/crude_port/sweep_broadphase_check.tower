@@ -174,6 +174,7 @@ fn check_retained_rectangles(): void {
     var group = &world.groups[3];
     var calls: i32 = 0;
     require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle), "initial rectangles");
+    require(!group.ordered_max_x, "query-only gather published a contact search");
     close_sweep_world(&world);
     require(set_component_enabled(members[32].node, kinds.static_rectangles, false) &&
         set_component_enabled(last.node, kinds.static_rectangles, true), "exchange equal boxes");
@@ -181,26 +182,36 @@ fn check_retained_rectangles(): void {
     box.rotation.raw = 17; box.layer = 2; box.collides = 4; box.flags = 8;
     require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true), "refresh rectangle policy");
     var view = &world.views[3];
-    require(view.count == 33 && view.entities[32] == convert(i16, last.id.index) && view.rotation[32].raw == 17 &&
+    require(group.ordered_max_x && view.count == 33 && view.entities[32] == convert(i16, last.id.index) && view.rotation[32].raw == 17 &&
         view.layers[32] == 2 && view.collides[32] == 4 && group.response.data[32] == 8 &&
         group.receivers.data[32].entity.index == last.id.index && group.bounds.populated &&
         group.bounds.max_x == 2*u && group.bounds.min_y == -2*u, "equal boxes kept stale metadata or lost bounds");
     close_sweep_world(&world);
+    require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        group.ordered_max_x, "unchanged right edges lost their search order");
+    close_sweep_world(&world);
+    // Moving left preserves right-edge order. Widening the first box
+    // crosses the following right edge without changing the permutation.
     for (var change: i32 = 0; change < 4; ++change) {
         if change == 0 { crude_transform_store_set_local(transforms, parent.id, {position: {x: {raw: -1}, ..default}, ..default}); }
         if change == 1 { crude_transform_store_set_local(transforms, parent.id, {position: {x: {raw: -1}, y: {raw: 2}}, ..default}); }
         if change == 2 { box.half_width.raw -= 4; }
         if change == 3 { box.half_height.raw += 8; }
         var extent = 2*u + (change >= 2 ? 4 : 0) + (change == 3 ? 8 : 0);
-        require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+        require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+            group.ordered_max_x == (change < 2) &&
             group.bounds.min_x == -1 - extent && group.bounds.max_y == (change == 0 ? 0 : 2) + extent &&
             view.order[0] == 32 && view.extent[32].raw == extent && view.max_x[32].raw == extent - 1,
             "stale rectangle after changing one fixed-point input");
         close_sweep_world(&world);
     }
+    require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        !group.ordered_max_x, "unchanged crossing edges enabled binary search");
+    close_sweep_world(&world);
     for (var count: i32 = 32; count <= 33; ++count) {
         require(set_component_enabled(last.node, kinds.static_rectangles, count == 33) &&
-            open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) && view.count == count &&
+            prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+            group.ordered_max_x == (count == 32) && view.count == count &&
             group.bounds.min_x == -2*u - (count == 33 ? 13 : 0) && valid_sweep_order(view) &&
             view.order[0] == (count == 33 ? 32 : 0), "rectangle order kept the wrong membership");
         close_sweep_world(&world);
@@ -226,6 +237,24 @@ fn check_retained_rectangles(): void {
         open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) && view.count == 32 &&
         group.bounds.populated && group.bounds.min_x == -2*u-2 && valid_sweep_order(view) &&
         view.order[0] == 12 && view.order[1] == 17, "reused an interrupted rectangle order");
+    close_sweep_world(&world);
+    // Below the retention threshold an interrupted gather builds a sorted
+    // prefix with populated bounds. Its right edges were never checked.
+    var edge = members[31].node;
+    require(set_component_enabled(edge, kinds.static_rectangles, false) &&
+        prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        view.count == 31 && group.ordered_max_x, "expected ordered prefix before insertion");
+    close_sweep_world(&world);
+    require(set_component_enabled(edge, kinds.static_rectangles, true), "enable crossing box");
+    enabled_component(edge, kinds.static_rectangles).half_height.raw += 4;
+    stage = entity_stage_open(parent.node);
+    require(stage != null && entity_stage_lease(stage, last.node) &&
+        !prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        world.pin == null && group.columns.view.count == 32 && group.bounds.populated, "missing partial prefix");
+    entity_stage_discard(stage);
+    require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        valid_sweep_order(view) && !group.ordered_max_x && !sweep_max_x_ordered(view),
+        "reused right edges after interrupted insertion");
     close_sweep_world(&world);
     dispose_sweep_world(&world);
     release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);

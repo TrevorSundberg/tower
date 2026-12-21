@@ -1917,14 +1917,22 @@ lookup reads the current owner's row, checks the slot and generation,
 and applies the current parent transforms. Independent transform
 stores use their own slot lookup.
 
-For static rectangles, a gather can reuse both the group bounds and the
-left-edge order when the column layout is unchanged, the last gather
+For static rectangles, a gather can reuse the group bounds and the
+left-edge order when the column layout is unchanged, the previous view
 had at least 32 live rows and the registered count is below 256. It
-checks the center and both half sizes of each dense row and requires
-the same live count. These fields determine the conservative left edge,
-with the dense row breaking ties. The gather still refreshes rotation,
-owner, filters and response data. A failed gather that writes a partial
-group leaves its bounds unset, forcing the next gather to check the order.
+checks the center and both signed half sizes of each dense row and
+requires the same live count. These fields determine both conservative
+edges, with the dense row breaking ties in the left-edge order. The
+gather still refreshes rotation, owner, filters and response data.
+
+The contact search can also reuse a successful check that the right
+edges increase or stay equal in that order. A wider box can break this
+property even if its position in the sorted list stays the same. The
+gather clears the search flag before filling any rows. An interruption
+during insertion can leave a sorted prefix with valid bounds whose
+right edges still need checking. Only a complete match restores the
+previous check. Otherwise the contact pass checks the current right
+edges after sorting and falls back to a scan if they cross.
 
 When the moving and obstacle groups each contain at least 1,024 rows, the
 coordinator sends the obstacle sort to a persistent worker, sorts the moving

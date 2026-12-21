@@ -252219,3 +252219,103 @@ Frozen history used 17,956,060 of 65,578,799 bytes. There were
 generated calls and 2,001 changed output bytes. These are correctness
 runs under load. The preceding paired timing experiment is unchanged.
 Evidence is under build/lookup-repair/hit/earlierExit.
+
+## 2026-12-21 — Keep the right-edge check for unchanged static rectangles
+
+The collision pass orders rows by the left edge of each conservative
+box. Binary search also needs right edges in nondecreasing order.
+Widening the leftmost box by a few raw fixed-point units can break
+this second property without moving the row. When the existing
+rectangle check proves the same centers, signed half sizes and count
+in dense order, the left-edge permutation and all right edges match.
+In that case the gather can retain a positive result from the
+previous contact pass. Rotation, layers, flags, owners and receivers
+are still read from the current ECS rows.
+
+Clear the flag before writing any rows. Below 32 active rows the
+insertion path builds bounds incrementally. A failed insertion can
+leave 32 sorted rows with populated bounds before the right edges
+have been checked. A later gather of the same 32 rows must check
+the new order. A first draft that cleared the flag at the end of
+the gather failed this case. The test now interrupts insertion by
+leasing a later entity, discards the stage and retries. It also
+covers a query-only pass, equal boxes with different owners,
+crossing edges on unchanged and changed rows, and a shorter prefix.
+
+The x64 and emulated ARM64 checks for broadphase, sweep workers and
+static bounds returned equal output. Address, leak and thread
+sanitizers passed on the broadphase and worker fixtures. Five
+separate faults in a private copy failed the intended checks,
+including a guard that rejected rescanning unchanged ordered rows.
+The library retained its exported symbols. All six replay inputs
+and three directory reads matched the previous results.
+
+Private comparisons used the read-only C# reference at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. Each of 32 forward
+scenarios matched per-tick lengths and digests at one, two and four
+workers, covering 1,020,319 ticks per worker count. All 60 recorded
+cases matched both files under a 4 GiB per-process address-space
+limit, including 7,190 corrected observations. All 12 detailed
+configurations matched output and edits. The 195-frame direct case
+went from 12,568,635 to 12,300,342 recorded operations. Both versions
+dispatched 41,495 operations during correction. Retained capacity
+fell from 481,937,920 to 474,977,176 bytes before the edit and from
+490,226,272 to 483,265,528 bytes afterwards.
+
+On the same Linux x64 i7-12700KF, compare against `31a2f5bf0`
+with four alternating pairs of nine fresh 195-frame windows per
+mode. Each window submits three late inputs. Use CPU 8 directly or
+CPUs 0, 2, 4, 6 and 8 for the coordinator and four scheduled
+workers. Check outputs even on discarded runs. Exclude both arms
+of a pair on excess host or cgroup activity. For corrections take
+the median of windows four through eight, then the median across
+processes. Elapsed and CPU time include history construction and
+process exit. The C# pairs use .NET 8 Release with tiering off.
+
+| Run | Elapsed s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 2.965 | 2.955 | 521,088 | 5.225 |
+| Reused batch | 2.915 | 2.900 | 515,916 | 5.285 |
+| Previous separate | 3.035 | 3.030 | 520,448 | 12.693 |
+| Reused separate | 2.985 | 2.980 | 515,224 | 12.734 |
+| Previous scheduled batch | 4.915 | 5.625 | 537,932 | 5.942 |
+| Reused scheduled batch | 4.885 | 5.605 | 532,542 | 5.918 |
+| C# batch | 1.690 | 1.645 | 945,150 | 12.326 |
+| Tower batch paired with C# | 2.900 | 2.890 | 515,864 | 5.301 |
+| C# separate | 1.895 | 1.860 | 1,008,464 | 36.869 |
+| Tower separate paired with C# | 2.970 | 2.965 | 515,022 | 12.764 |
+
+All 12 accepted pairs against the previous build finished sooner.
+One direct separate pair and five scheduled pairs were excluded.
+The improvement in scheduled time is small. The two direct
+correction medians rose by 0.060 and 0.042 ms. The complete
+workloads still took longer than C# despite lower correction time
+and peak memory. Building the initial history remains the priority.
+
+The six other standalone workload medians favored Tower across
+three rounds. Ratios to C# were 0.494 for bot input, 0.723 for
+fixed arrays, 0.732 for swept points and 0.649, 0.677 and 0.696
+for the three hill configurations. With preview planning disabled
+in a private recorder build, both outputs for each of ten overlapping
+100-frame corrections matched the normal recorder. This covers the
+ordinary path with two direct and four scheduled workers.
+
+A separate x64 gather test used 32 warm passes and then
+`floor(1,200,000 / count)` gathers per launch on CPU 8. The
+dense order checksum matched throughout. In 36 alternating pairs,
+stationary groups of 32, 100 and 255 rows went from 15.162, 13.805
+and 15.801 ms to 14.979, 13.491 and 15.730 ms. Controls outside the
+reuse condition were mixed. The 31-row and 256-row medians increased
+from 20.319 and 31.110 ms to 20.415 and 31.382 ms. A 100-row group
+with one moving row went from 28.742 to 29.013 ms. The change targets
+the cost of recording stable geometry.
+
+All 77 navigation medians favored Tower. The closest ratio was
+0.939 for arena route planning. Six grouped C# bundle cases failed
+their own zero-allocation assertions. Their paired Tower results
+were excluded. All 21 isolated level runs passed in the accepted
+rounds. One isolated round ran under excess host load and was
+repeated in full, including a level that reported an allocation
+during the excluded round. The final comparison contains 36
+matched bundle pairs. The arena comparison uses three fresh
+pairs after host activity affected two early measurements.
