@@ -253217,3 +253217,87 @@ The scheduled runs ranged from 4.46 to 4.79 seconds on the previous
 host and 4.44 to 4.57 seconds on this host. Each host won two pairs.
 The short batch uses previews and its direct correction median increased
 by 0.028 ms. Whole-window parity with C# remains open.
+
+
+## 2026-12-21 · Looking up tracked bytes during Intgine prediction
+
+A 195-frame replay issued 3,116,562 line lookups during recording. A
+diagnostic build counted 2,618,982 possible hits (84.0%) using the low
+nine bits of the line number. This identified a way to avoid probing the
+hash table again for recently touched lines. The diagnostic was separate
+from both timed builds.
+
+The recording coordinator now supplies a zeroed table of 512 unsigned
+16-bit indices until recording returns. The recorder serializes access
+with the same gate that protects the maps. Each hint selects a candidate
+row in the current map. Even index zero must pass the length, address,
+owner and generation checks. Rows can move when the vector grows. Using
+indices keeps the lookup independent of the previous storage address.
+The ordinary lookup still controls growth and reports allocation failure.
+Only representable indices replace a hint. A correction does not use
+this table.
+
+### Checks
+
+At `8ab3cff33` and with this change, run the following from the root.
+Keep each object in a separate build directory.
+
+```sh
+bootstrap/linux-x64/towerc scaffolding/host/native_opcode_serial.tower \
+  --library --emit object --target x86_64-pc-linux-gnu --cc clang-19 \
+  --jobs 1 -o "$out/serial.o"
+```
+
+Link the same guest,
+library, runtime and drivers with Clang and LLD 19. The rebuilt control
+binaries matched their prior versions byte for byte. The reference
+remained at `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+- The native and Wasm `serial_preview` fixture exercises two maps, row
+  removal, coincident addresses, allocation reuse, reindexing, and
+  indices 65,535 and 65,536. It checks transfers and both exits from a
+  recording. Eleven deliberate faults failed, including a checked
+  overflow and silent truncation. Address, leak and thread checks passed.
+- Twelve detailed comparisons matched their output and edit streams.
+  Five 390-observation runs also matched the prior recorder's operation
+  counts. The capacity of individual buffers can vary with allocation
+  layout. The table adds 1 KiB of temporary stack space.
+- The same 60 two- and four-worker cases passed under a 4 GiB address
+  limit. Across 92,000 physical frames, 19,190 observations including
+  7,190 revisions matched the managed public and dense state checks.
+  Ordered ECS rows matched the on-time Tower runs.
+
+### Timings
+
+On a Core i7-12700KF, alternate launch order over four quiet pairs per
+workload. Each process runs nine 195-frame windows. Report elapsed time
+for the process and the median correction time from windows four through
+eight. All twelve pairs passed the host load checks and the revised
+recorder finished sooner in each pair.
+
+| Workload | Previous elapsed | Revised elapsed | Previous correction | Revised correction |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.610 s | 2.490 s | 5.248 ms | 5.206 ms |
+| Direct separate edits | 2.650 s | 2.565 s | 12.140 ms | 12.136 ms |
+| Four workers, batch | 4.580 s | 4.395 s | 6.057 ms | 5.707 ms |
+
+Four more pairs per direct workload compared the revised recorder on
+CPU 8 with .NET 8 Release on that CPU with tiered compilation disabled.
+Batched windows took 2.495 s versus 1.665 s for C#, and separate inputs
+took 2.560 s versus 1.880 s. A batch correction took 5.251 ms versus
+12.334 ms, with peak process memory of 478,790 versus 929,986 KiB.
+Prediction still leaves the whole process slower than C#.
+
+A previous 256-entry design used the table during correction too.
+Scheduled batch correction rose from 5.812 to 6.448 ms, and from 5.554
+to 6.355 ms on a second comparison. Keeping the table in each session
+also increased retained storage. Those variants were discarded.
+
+In the 51,166-frame match from the preceding entry, two reversed pairs
+on four workers reduced the 120-tick prediction from 5.428 to 5.370 s
+and from 5.426 to 5.378 s. Including correction and the next tick gave
+10.396 to 10.437 s and 10.500 to 10.466 s. The entire processes took
+35.09 to 35.12 s and 35.11 to 35.30 s. Neither pair demonstrates a
+whole-match gain. All 241 observations and both terminal receipts
+matched the corresponding controls. Further work should target the
+remaining cost of recording instructions and preparing dependencies.

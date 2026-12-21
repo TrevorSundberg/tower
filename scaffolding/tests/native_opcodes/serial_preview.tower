@@ -39,6 +39,7 @@ fn start(prior:Serial*,ptr:u8*,data:u8*):Serial* {
             vector_reserve(&s.draft.tails,8192),"History reservation");
     }
     require(tw_native_record_next(prior,s,data,sizeof(ptr)+4,&loan,1),tw_native_problem(s) ?? "record failed");
+    require(s.line_indices == null,"Accepted recording kept temporary indices");
     if prior != null {
         require(s.old.visits.capacity == s.old.visits.length && s.old.uses.capacity == s.old.uses.length &&
             s.old.tails.capacity == s.old.tails.length,"Unused history retained");
@@ -484,11 +485,15 @@ fn smaller_interval(prior: Trace*, count: usize): void {
 
     var data: u8[513*LineSize] = default;
     var owner = (bits(usize,&data[0])+LineSize-1)/LineSize*LineSize;
+    var indices: u16[512] = default;
+    s.line_indices = &indices[0];
     if count != 0 { claim(&s,owner,count*LineSize,Area.Loan,7); }
     for (var i: usize = 0; i < count; ++i) {
         var value = convert(u8,i%251+1);
         transfer(&s,owner+i*LineSize,1,&value,convert(u32,i+1));
+        require(indices[(owner/LineSize+i)&511] == convert(u16,i),"Store did not remember its line");
     }
+    s.line_indices = null;
     s.coordinator.returned = true;
     require(finish(&s) && s.draft.stats.history == history_storage(&s,&s.draft),"Stale history size");
     require(pages.lines.length == count && pages.sources.length == count,"Lost lines or writers");
@@ -748,7 +753,81 @@ fn check_corrected_words(): void {
     }
 }
 
+// Colliding indices can name a different owner, a later allocation at
+// the same address, another map, or a row past this vector's new end.
+fn check_line_indices(): void {
+    var page: PageMap = default;
+    var temp: PageMap = default;
+    defer clear_map(&page);
+    defer clear_map(&temp);
+    var slots: u16[512] = default;
+    var hints = &slots[0];
+    var first: usize = 4096;
+    var adjacent = first+8;
+    var far = first+512*LineSize;
+    var a = indexed_line(&page,first,first,1,hints);
+    require(a != null,"First allocation line");
+    a.after[0] = 11;
+    var b = indexed_line(&page,first,adjacent,1,hints);
+    require(b != null && b.after[0] == 0 && page.lines.length == 2,"Different owner shared a line");
+    b.after[8] = 12;
+    var c = indexed_line(&page,first,adjacent,2,hints);
+    require(c != null && c.after[8] == 0 && page.lines.length == 3,"Reused a released allocation");
+    c.after[8] = 13;
+    var d = indexed_line(&page,far,adjacent,2,hints);
+    require(d != null && d.after[8] == 0 && page.lines.length == 4,"Reused a different line");
+    d.after[8] = 14;
+    var other = indexed_line(&temp,far,adjacent,2,hints);
+    require(other != null && temp.lines.length == 1 && other.after[8] == 0,"Index escaped to another map");
+    other.after[8] = 15;
+    temp.lines.length = 0;
+    reindex_lines(&temp);
+    other = indexed_line(&temp,far,adjacent,2,hints);
+    require(other != null && temp.lines.length == 1 && other.after[8] == 0,"Reused a discarded line");
+    other.after[8] = 15;
+    for (var i: usize = 1; i <= 124; ++i) {
+        require(get_line(&page,first+i*LineSize,adjacent,2) != null,"Could not grow line vector");
+    }
+    require(page.slots.length == 256 && page.lines.length == 128,"Expected a full index");
+    require(indexed_line(&page,first,first,1,hints) == &page.lines.data[0] && page.slots.length == 512,
+        "A hit must still grow the index on schedule");
+    for (var i: usize = 0; i < 2; ++i) {
+        require(indexed_line(&page,first,first,1,hints).after[0] == 11 &&
+            indexed_line(&page,first,adjacent,1,hints).after[8] == 12 &&
+            indexed_line(&page,first,adjacent,2,hints).after[8] == 13 &&
+            indexed_line(&page,far,adjacent,2,hints).after[8] == 14 &&
+            indexed_line(&temp,far,adjacent,2,hints).after[8] == 15,
+            "Aliased line after vector growth");
+    }
+    require(page.lines.length == 128 && temp.lines.length == 1,"Duplicated line after reindex");
+
+    // Only the hint has a 16-bit limit. Keep a colliding hint when
+    // the next line index needs another bit.
+    require(vector_reserve(&page.lines,65537),"Large line vector");
+    for (var i: usize = page.lines.length; i < 65535; ++i) {
+        require(get_line(&page,first+i*LineSize,first,3) != null,"Large page index");
+    }
+    var last = first+65535*LineSize;
+    var next = last+512*LineSize;
+    var at = (last/LineSize)&511;
+    require(indexed_line(&page,last,first,3,hints) == &page.lines.data[65535] &&
+        slots[at] == 65535,"Last compact line index");
+    require(indexed_line(&page,next,first,3,hints) == &page.lines.data[65536] &&
+        slots[at] == 65535 && find_line(&page,next,first,3) == &page.lines.data[65536],
+        "Truncated line index");
+
+    var s = tw_native_open();
+    require(s != null,"Missing session for rejected loans");
+    defer tw_native_close(s);
+    var overlap: Region[2];
+    overlap[0] = {first,16};
+    overlap[1] = {adjacent,16};
+    require(!tw_native_record_next(null,s,null,0,&overlap[0],2) && s.problem != null &&
+        s.line_indices == null,"Rejected recording kept temporary indices");
+}
+
 fn check_serial_preview(): i32 {
+    check_line_indices();
     check_corrected_words();
     span_lookups();
     scalar_peers();

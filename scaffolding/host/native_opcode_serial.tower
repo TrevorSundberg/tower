@@ -120,6 +120,7 @@ struct Serial {
     later: u32;
     eligible: bool;
     staged: bool;
+    cancelled: bool;
     coordinator: Lane;
     lane: Lane*;
     order: vector(Boundary);
@@ -127,7 +128,7 @@ struct Serial {
     last: u32;
     lock: void*;
     gates: NativeGateProvider*;
-    cancelled: bool;
+    line_indices: u16*;
     prior: Serial*;
     follows: Serial*;
     loans: vector(Region);
@@ -226,6 +227,23 @@ fn get_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
         *slot = convert(u32,p.lines.length);
     }
     return &p.lines.data[*slot-1];
+}
+
+// The lookup belongs to the current recording. A line index can name
+// another map, another allocation or another generation at this address.
+fn indexed_line(p: PageMap*, base: usize, owner: usize, generation: u32, recent: u16*): Line* {
+    var at = (base/LineSize)&511;
+    var i = convert(usize,recent[at]);
+    if i < p.lines.length && p.lines.length*2 < p.slots.length {
+        var hit = &p.lines.data[i];
+        if hit.base == base && hit.owner == owner && hit.generation == generation { return hit; }
+    }
+    var line = get_line(p,base,owner,generation);
+    if line != null {
+        var index = (bits(usize,line)-bits(usize,p.lines.data))/sizeof(Line);
+        if index <= 65535 { recent[at] = convert(u16,index); }
+    }
+    return line;
 }
 
 fn span_index(t: Trace*, ptr: usize): usize {
@@ -349,7 +367,8 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
     for (var done: usize = 0; done < n;) {
         var a = addr+done;
         var index = a%LineSize;
-        var line = get_line(pages,a-index,area.start,area.generation);
+        var line = s.line_indices == null ? get_line(pages,a-index,area.start,area.generation)
+            : indexed_line(pages,a-index,area.start,area.generation,s.line_indices);
         if line == null { fail(s,"Cannot retain byte versions"); return; }
         var width = n-done < LineSize-index ? n-done : LineSize-index;
         // Untouched bytes all have the incoming producer. Allocate a
@@ -1217,6 +1236,9 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
         }
     }
     s.coupled = prior == null ? 0 : prior.accepted;
+    var indices: u16[512] = default;
+    s.line_indices = &indices[0];
+    defer { s.line_indices = null; }
     for (var i: usize = 0; i < count; ++i) { if !vector_push(&s.loans,regions[i]) { return false; } }
     defer release_work(s);
     if !begin(s,input,length) { return false; }

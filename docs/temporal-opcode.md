@@ -126,6 +126,14 @@ is reusable when its consumed values are unchanged,
 including when an equal-valued producer was replaced. `tw_native_metrics`
 reports the number of inspected and executed visits for a preview.
 
+While recording a new interval, the host keeps 512 recent line indices
+in a 1 KiB table on the coordinator's stack. Access uses the existing
+worker gate. A hit must name a live row in the selected map with the
+same aligned address, allocation start and generation. A full index
+still goes through the normal growth check. Rows past index 65,535
+remain available through the map. The host clears the table pointer
+on success and on failure. Validation and repair use the regular map.
+
 During ordinary validation the host matches each visit to the corresponding
 visit of the same site and lane in the previous accepted revision. For a
 scalar word with up to two inputs it can compare the operands directly
