@@ -354,12 +354,15 @@ fn chain(far:usize, preview:bool):void {
         require(lines == l.tail.old.pages.lines.length && slots_consistent(l.tail),"Rejected edit added line");
         proof(l.tail,ptr,&l.tail_bytes[0]);
         require(stage_tail(&l,i*3+1,n) && l.tail.staged == preview && tw_native_discard(l.tail,i*3+1),"Discard second");
+        require(l.head.old.deltas.length == n,"Discard consumed the predecessor edits");
         require(lines == l.tail.old.pages.lines.length && slots_consistent(l.tail),"Discard added line");
         proof(l.tail,ptr,&l.tail_bytes[0]);
         var next:u8[BlockSize];
         expect_tail(&l,&l.head_bytes[0],&next[0]);
         require(stage_tail(&l,i*3+2,n) && l.tail.staged == preview,"Change second");
+        require(l.head.old.deltas.length == n,"Staging consumed the predecessor edits");
         settle_tail(&l,i*3+2,&next[0]);
+        if preview { require(l.head.old.deltas.capacity == 0,"Retained consumed edits"); }
         proof(l.head,ptr,&l.head_bytes[0]);
     }
 }
@@ -402,9 +405,11 @@ fn chain_late(far:usize, gap:bool):void {
     var last:u8[BlockSize];
     expect_tail(&l,&l.head_bytes[0],&last[0]);
     settle_tail(&l,2,&middle[0]);
+    require(l.head.old.deltas.length == m,"Late acceptance lost newer edits");
     if !gap {
         require(stage_tail(&l,3,m) && l.tail.staged,"Late accept lost the next preview");
         settle_tail(&l,3,&last[0]);
+        require(l.head.old.deltas.capacity == 0,"Late successor retained consumed edits");
         return;
     }
     // The tail never applied the head's third revision. Edits of the fourth name bytes it still knows
@@ -491,6 +496,32 @@ fn line_growth(): void {
     }
 }
 
+// A pending head may still accept or discard its draft. An accepted
+// head can have a newer list of edits waiting for its first projection.
+fn chain_in_flight(pending: bool): void {
+    var l: Link;
+    open_link(&l,0);
+    defer close_link(&l);
+    var ptr = &l.block[0];
+    var n = change_head(&l,2);
+    var want: u8[BlockSize];
+    expect_tail(&l,&l.head_bytes[0],&want[0]);
+    require(stage_tail(&l,2,n) && l.tail.staged,"Stage second before head changes");
+    if !pending { set_head(&l,3); }
+    require(tw_native_heap_image(l.head,2,3,&l.head_packet[0],sizeof(l.head_packet),null,0),"Next head revision");
+    if !pending { require(l.head.staged && tw_native_accept(l.head,3),"Unprojected head"); }
+    settle_tail(&l,2,&want[0]);
+    if pending {
+        require(l.head.old.deltas.length == n,"Modified a pending predecessor");
+        require(tw_native_accept(l.head,3) && project(l.head,ptr,&l.edits[0]) == 0,"Accept quiet head");
+    } else {
+        require(project(l.head,ptr,&l.edits[0]) != 0,"Lost unprojected edits");
+        l.head_bytes = l.initial;
+        model(&l.head_bytes[0],&l.head_packet[0]);
+    }
+    proof(l.head,ptr,&l.head_bytes[0]);
+}
+
 // Equal length does not imply equal site order or visit counts. Cover
 // two lanes with overlapping blocks and a block unique to the worker.
 fn scalar_peers(): void {
@@ -542,6 +573,8 @@ export fn main(argc:i32,argv:u8**):i32 {
     chain(60,true);
     chain(64,true);
     chain(128,true);
+    chain_in_flight(true);
+    chain_in_flight(false);
     chain_quiet(0);
     chain_quiet(128);
     for (var far:usize=0;far<=128;far+=128) {

@@ -251232,3 +251232,88 @@ builds dispatched 41,495 operations in that correction and retained
 remains open. Tower corrects the history faster than C# in these
 samples, but still spends more time on the complete process. Focus
 next on the cost of executing and recording the instrumented guest.
+
+## 2026-12-21 — Release projected edits after a serial preview accepts them
+
+### Why keep an edit list?
+
+In `12843a84d` the serial recorder kept every interval's outgoing byte
+edits until its next edit or close. The successor uses that list to
+check the address and both byte values of each incoming edit. Releasing
+it on projection would lose the evidence needed on a rejected preview
+or a discard and retry.
+
+The chain has one successor per interval. The caller serializes
+operations and can project an accepted revision only once. After
+publishing a preview, check that its predecessor still owns exactly
+the projected revision that the preview reflects and has no pending
+change. Release only that list and update the predecessor's retained
+history count. A late acceptance can leave a newer list waiting for
+its first projection. The accepted heap, effects, dependency checks
+and ordinary validation stay unchanged.
+
+### Measurement and regression checks
+
+Instrument separate copies of the previous builds with a monotonic
+clock and Linux minor fault counts. All observed batch corrections
+dispatched 41,495 operations. In the middle five windows per process,
+ten samples with about 1,318 faults each averaged 3.417 ms receiving
+edits, against 2.410 ms for twenty samples with zero faults. Evaluation
+averaged 1.352 and 1.351 ms respectively. The correlation pointed to
+the edit buffers. The timing order between the previous builds varied.
+
+Rebuild `native_opcode_serial.tower` without probes using the checked-in
+bootstrap with `--target x86_64-pc-linux-gnu --cc clang-19 --jobs 1
+--library --emit object`. Link the same guest, library and drivers.
+Compare outputs, edits and visit counts for all 12 combinations of
+one, two and four workers, dispatch and submission mode. All matched.
+All 60 delayed cases matched across 92,000 physical frames and 19,190
+accepted visits, including 7,190 corrections.
+
+The Linux x64 and Wasm `serial_preview` fixture checks staging, discard,
+late acceptance, pending and unprojected revisions, retained capacity
+and projected reads. Five deliberate faults failed on x64. The fixture
+and scheduled two- and four-worker runs passed AddressSanitizer with
+leak detection and ThreadSanitizer. LLVM 19 instrumented the x64 driver,
+recorder and runtime. The linked game archive and guest shared object
+remained uninstrumented.
+
+Query all 195 intervals **after** the chain accepts the correction.
+Direct prediction stayed at 502,689,880 retained bytes. After the batch
+the total fell from 510,978,232 to 505,261,656 bytes, removing 69% of
+the additional storage. Two and four scheduled workers saved the same
+5,716,576 bytes. After separate submissions the direct total fell from
+506,885,608 to 504,287,912. Summing receipts at projection misses space
+released by a later acceptance.
+
+### Nine complete windows per process
+
+Repeat the preceding four-pair measurement on the same i7-12700KF.
+Alternate order, exclude both launches on excess load, check all
+outputs and use the median of windows four through eight for each
+process's correction sample. Use CPU 8 directly or CPUs 0, 2, 4, 6 and
+8 for four workers and their coordinator. Compare separately against
+the private C# reference at `5dee413fc` on .NET 8 Release with tiered
+compilation disabled. Wall and CPU seconds include process startup
+and fresh histories. Corrections are in milliseconds.
+
+| Run | Wall | CPU | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.225 | 3.225 | 546,202 | 6.110 |
+| Revised batch | 3.225 | 3.215 | 541,260 | 5.257 |
+| Previous separate | 3.285 | 3.285 | 542,542 | 12.719 |
+| Revised separate | 3.285 | 3.285 | 540,682 | 12.820 |
+| Previous scheduled batch | 6.755 | 11.245 | 632,706 | 7.724 |
+| Revised scheduled batch | 6.660 | 11.160 | 622,410 | 6.426 |
+| C# batch | 1.670 | 1.635 | 1,008,872 | 12.345 |
+| Revised paired with C# batch | 3.215 | 3.210 | 541,370 | 5.230 |
+| C# separate | 1.890 | 1.855 | 945,610 | 36.432 |
+| Revised paired with C# separate | 3.280 | 3.280 | 540,430 | 12.655 |
+
+Direct wall medians tied at this resolution. The direct batch
+correction improved, while separate corrections took 0.101 ms longer.
+The scheduled batch took less time in three of four pairs and its peak
+varied across launches. Keep the change for the reduction in retained
+storage. C# still finished complete windows sooner even though Tower
+handled the corrections faster. The instrumented guest took about
+292 ms in a single profiled history. Focus next on recording visits.

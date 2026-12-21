@@ -99,6 +99,14 @@ interval with those regions. Corrections are submitted with a strictly
 increasing revision. Apply only the final interval's projected edits to the
 physical heap before extending the chain.
 
+A serial interval keeps its projected edits so its successor can check
+each incoming byte against them. When the successor accepts a preview
+that reflects that revision, the host can release the edit list.
+The predecessor must still own the same projected revision and have
+no pending edit. Staging or discarding a preview leaves the list intact.
+A later `tw_native_metrics` query on the predecessor can therefore report
+fewer retained history bytes. Its projected heap stays readable.
+
 On Linux the first recording runs the guest on its own workers. Each lane
 has its own stack roots, control predecessor and value bindings. The lanes
 share byte writers. The coordinator starts and joins leaf workers and owns
