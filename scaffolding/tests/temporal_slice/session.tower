@@ -110,6 +110,12 @@ struct Slice {
     moved_starts: bool;
     shifted_exits: bool;
     contact_exits: bool;
+    filled_exits: bool;
+    fill_trials: usize;
+    fill_joins: usize;
+    fill_saved: usize;
+    audit_fills: bool;
+    fill_arms: usize;
     moved_trials: usize;
     moved_returns: usize;
     moved_relations: usize;
@@ -1685,10 +1691,14 @@ fn record_route(s: Slice*, base: usize, key: usize, address: usize, name: usize,
 // that visits more occupied cells needs its own vacancy dependency.
 // All writers that could reach the vacancy participate. Reuse this row
 // only within the same dynamic read, with exactly the same writer prefix.
-fn branch_occupied(s: Slice*, region: Region*, base: usize, address: usize, name: usize, site: usize): usize {
+struct Vacancy { address: usize; guard: usize; }
+struct Vacancies { entries: Vacancy[8]; }
+fn branch_occupied(s: Slice*, region: Region*, base: usize, address: usize, name: usize, site: usize, seen: Vacancies*): usize {
     var h = s.history;
     var row: usize = 0;
     var offset = address-base;
+    var entry = &seen.entries[(offset >> 3) & 7];
+    if entry.address == address { return entry.guard; }
     for (var p = region.writer; p != null; p = p.writer) {
         if p.recorded == offset || !proves_zero(p,convert(u64,offset)) { continue; }
         assert(p.base == base);
@@ -1699,6 +1709,7 @@ fn branch_occupied(s: Slice*, region: Region*, base: usize, address: usize, name
         }
         opcode_arg(h,row,p.row);
     }
+    *entry = {address,row};
     return row;
 }
 // Project the byte address back to the element index only when it is
@@ -1858,6 +1869,138 @@ fn fixed_alternatives(s: Slice*, read: Proof*, name: usize, site: usize, code: u
         s.tests++;
     }
 }
+// Continue a null-return proof through a writer at the old exit. No
+// other writer than the one selected at that byte can use this proof.
+struct FillPlan { writer: usize; path: BranchProof; grouped: bool; }
+struct FillCache { plans: vector(FillPlan); offset: usize; busy: usize; result: usize; missing: usize; }
+fn filled_exit(s: Slice*, b: BranchProof*, code: usize*, live: usize*, name: usize, site: usize, busy: usize,
+    cache: FillCache*, vacancies: Vacancies*): usize {
+    var z = b.zeros;
+    var h = s.history;
+    var base = b.writer.base;
+    var offset = b.vacant-base;
+    var region = b.writer.region;
+    var condition = busy;
+    var endpoint: usize = 0;
+    var later: usize = 0;
+    var plans: vector(FillPlan) = default;
+    defer vector_dispose(&plans);
+    var extra_plan: usize = 0;
+    var same = cache.result != 0 && cache.busy == busy && cache.offset == offset;
+    var shared: usize = 0;
+    for (var p = region.writer; p != null; p = p.writer) {
+        if !p.constant_nonzero || p.recorded == offset || p.recorded >= 8192 ||
+            !proves_zero(p,convert(u64,offset)) { continue; }
+        var old = base+convert(usize,p.recorded);
+        var page = watches(z,old,false);
+        if page == null || page.reaching[(old >> 3) & 511] != p ||
+            blocking_read(z,old,p.stamp) != 0 || blocking_read(z,b.vacant,p.stamp) != 0 { continue; }
+        var used = false;
+        for (var j: usize = 0; j < b.writer_count; j++) {
+            if b.writers[j] == p.row { used = true; break; }
+        }
+        if used { continue; }
+        // A combined position cannot be selected with this particular
+        // parent. Its alternative is immaterial to this consumer.
+        if p == b.writer { continue; }
+        var path: BranchProof = {zeros:z,writer:b.writer,destination:b.destination,
+            word:b.word,landing:b.vacant,landed_word:convert(u64,page.words[(old >> 3) & 511]),departed:old,..default};
+        s.fill_trials++;
+        var ok = false;
+        if can_continue(b,&path) {
+            var control = path;
+            ok = prove_continuation(b,&path,code,evaluate);
+            if s.audit_fills {
+                var complete = prove_branch(&control,code,live,evaluate);
+                assert(complete == ok && path.stop == control.stop && path.pc == control.pc &&
+                    path.read_landing == control.read_landing && path.read_departure == control.read_departure &&
+                    same_obligations(&path,&control),"Lookup continuation changed the path or its dependencies");
+            }
+            s.fill_joins++;
+            s.fill_saved += b.arrival.steps;
+        } else { ok = prove_branch(&path,code,live,evaluate); }
+        count_proof(s,&path,ok);
+        if !ok || !path.read_landing { continue; }
+        if path.read_departure {
+            if path.vacant != 0 { continue; }
+            path.vacant = old;
+        }
+        drop_checked_prefix(b,&path);
+        assert(vector_push(&plans,init(FillPlan){p.row,path,false}));
+        if !same { continue; }
+        if p.row == cache.missing { extra_plan = plans.length; continue; }
+        var found = false;
+        foreach (var &prior in &cache.plans) {
+            if prior.writer == p.row { found = same_inputs(&prior.path,&path); break; }
+        }
+        if found { shared++; }
+        else { same = false; }
+    }
+    if same && shared != cache.plans.length {
+        foreach (var &prior in &cache.plans) {
+            if prior.writer == b.writer.row { shared++; break; }
+        }
+        same = shared == cache.plans.length;
+    }
+    if same {
+        if extra_plan == 0 { return cache.result; }
+        condition = cache.result;
+    }
+    // Each arm supplies a positive proof. An arrival at the vacancy
+    // no longer flows through a chain of inactive alternatives.
+    var arms: vector(usize) = default;
+    defer vector_dispose(&arms);
+    for (var k: usize = 0; k < plans.length; k++) {
+        if same && k+1 != extra_plan { continue; }
+        var entry = &plans.data[k];
+        if entry.grouped { continue; }
+        var path = entry.path;
+        if endpoint != path.vacant {
+            endpoint = path.vacant;
+            later = endpoint == 0 ? 0 : branch_occupied(s,region,base,endpoint,name,site,vacancies);
+        }
+        var end = endpoint == 0 ? 0 : 1+((endpoint-base) >> 3);
+        var extra = branch_words(h,&path);
+        var arm = opcode_row(h,TemporalOpcode.Guard,bits(void*,name),0,BranchFill);
+        opcode_arg(h,arm,entry.writer);
+        var group: usize = 1;
+        if !same {
+            for (var j = k+1; j < plans.length && group < 255; j++) {
+                var member = &plans.data[j];
+                if member.grouped || !same_obligations(&path,&member.path) { continue; }
+                member.grouped = true;
+                opcode_arg(h,arm,member.writer);
+                group++;
+            }
+        }
+        location(h,arm,site).extent = (offset >> 3) | (end << 10) | (group << 21) |
+            (convert(usize,later != 0) << 30) | (convert(usize,path.bytes) << 32);
+        if later != 0 { opcode_arg(h,arm,later); }
+        for (var j: usize = 0; j < path.writer_count; j++) { opcode_arg(h,arm,path.writers[j]); }
+        branch_bytes(h,arm,&path,&extra);
+        assert(vector_push(&arms,arm));
+        s.tests++;
+        s.fill_arms++;
+    }
+    if arms.length != 0 {
+        var choice = opcode_row(h,TemporalOpcode.Guard,bits(void*,name),0,BranchChoice);
+        location(h,choice,site).extent = offset;
+        opcode_arg(h,choice,condition);
+        foreach (var arm in &arms) { opcode_arg(h,choice,arm); }
+        condition = choice;
+        s.tests++;
+    }
+    if same {
+        assert(vector_push(&cache.plans,plans.data[extra_plan-1]));
+        cache.missing = 0;
+        cache.result = condition;
+        return condition;
+    }
+    vector_dispose(&cache.plans);
+    *cache = {plans:plans,offset:offset,busy:busy,result:condition,missing:b.writer.row};
+    plans = default;
+    return condition;
+}
 fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usize, site: usize, code: usize*, live: usize*, seen: Proof*, following: usize, existing: Proof*): bool {
     var z = &s.zeros;
     var fixed = s.fixed_contacts && key != 0 && seen == null && existing == null && s.contacts && base <= maxof(usize)-8192;
@@ -1921,6 +2064,10 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
     }
     var vacancy: usize = 0;
     var occupied: usize = 0;
+    var cache: FillCache = default;
+    var vacancies: Vacancies = default;
+    var arrival: BranchArrival = default;
+    defer vector_dispose(&cache.plans);
     var short_writer: Proof* = null;
     var short_busy: usize = 0;
     var last: BranchProof = default;
@@ -1994,6 +2141,8 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
                     continue;
                 }
             }
+            arrival.valid = false;
+            if s.filled_exits && read == null { arrival.prefix = default; }
             if s.audit {
                 // Use the same addresses, writers and live inputs. A second
                 // compiler run would have a different allocation layout.
@@ -2010,6 +2159,7 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
                     z.observed.used_field = false;
                     z.fixed_hits = hits;
                 }
+                if s.filled_exits && read == null { b.arrival = &arrival; }
                 valid = prove_branch(&b,code,live,evaluate);
                 if direct {
                     assert(valid,"A branch proof was lost despite direct evidence");
@@ -2025,7 +2175,10 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
                         if !earlier && z.observed.fixed_fields != null { s.fixed_field_branches++; }
                     }
                 }
-            } else { valid = prove_branch(&b,code,live,evaluate); }
+            } else {
+                if s.filled_exits && read == null { b.arrival = &arrival; }
+                valid = prove_branch(&b,code,live,evaluate);
+            }
             if b.recovered_word {
                 s.watched_recoveries++;
                 if valid { s.watched_proofs++; }
@@ -2049,7 +2202,7 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
         }
         if b.vacant != 0 && vacancy != b.vacant {
             vacancy = b.vacant;
-            occupied = branch_occupied(s,region,base,vacancy,name,site);
+            occupied = branch_occupied(s,region,base,vacancy,name,site,&vacancies);
         }
         var next = b.vacant == 0 ? 0 : 1+((b.vacant-base) >> 3);
         var check = next != 0 && occupied != 0;
@@ -2069,7 +2222,7 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
                 if shared == 0 || last.landing != vacancy || !same_inputs(&last,&again) {
                     if again.vacant != endpoint {
                         endpoint = again.vacant;
-                        later = endpoint == 0 ? 0 : branch_occupied(s,region,base,endpoint,name,site);
+                        later = endpoint == 0 ? 0 : branch_occupied(s,region,base,endpoint,name,site,&vacancies);
                     }
                     var end = again.vacant == 0 ? 0 : 1+((again.vacant-base) >> 3);
                     var extra = branch_words(h,&again);
@@ -2094,9 +2247,12 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
         if (read == null || s.contact_exits && existing == null) && seen == null && check {
             final_writer = shorter_lookup(s,&b,code,live);
             if final_writer != null {
+                if s.filled_exits && read == null {
+                    condition = filled_exit(s,&b,code,live,name,site,condition,&cache,&vacancies);
+                }
                 if short_writer != final_writer {
                     short_writer = final_writer;
-                    short_busy = branch_occupied(s,region,base,base+convert(usize,final_writer.recorded),name,site);
+                    short_busy = branch_occupied(s,region,base,base+convert(usize,final_writer.recorded),name,site,&vacancies);
                     if short_busy == 0 { short_busy = producer(h,0,0); }
                 }
                 b.writer_count--;
@@ -3446,6 +3602,22 @@ fn dispatch(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64*): bool 
             *value = 0;
             for (var j: usize = prior; j < arity(row); j++) {
                 if frozen_operand(f,r,first+j) == site.table-prior { *value = 1; break; }
+            }
+            return true;
+        }
+        if site.detail == BranchFill {
+            *value = 0;
+            if fill_selected(f,r,row,site.table) != 0 &&
+                branch_check(f,r,row,convert(u64,branch_offset(site.table)),value,null) {
+                *value = 1;
+            } else { *value = 0; }
+            return true;
+        }
+        if site.detail == BranchChoice {
+            *value = x;
+            if x == 0 { return true; }
+            for (var j: usize = 1; j < arity(row); j++) {
+                if frozen_operand(f,r,first+j) != 0 { *value = 0; break; }
             }
             return true;
         }
@@ -6271,7 +6443,7 @@ fn sweep(s: Slice*, dir: u8*, large: bool, count: usize, distinct: bool, field: 
                     assert(row.kind == TemporalOpcode.Guard && arity(row) == 0 && row.users == 0,
                         "Compaction lost a live edit");
                     var detail = s.frozen.sites.data[row.meta].detail;
-                    assert(detail == BranchOccupied || detail == BranchLanding,
+                    assert(detail == BranchOccupied || detail == BranchLanding || detail == BranchFill || detail == BranchChoice,
                         "Compaction removed an observable guard");
                 }
                 if !cancel { publish(control,&test,bytes); }
@@ -7733,7 +7905,153 @@ fn verify_next_visit(): void {
     }
     printf("next_visit=6 rejoined=1 refused=5\n",0,0,0,0,0,0);
 }
+fn verify_join_inputs(): void {
+    var base: usize = 16384;
+    var writer: Proof = {base:base,..default};
+    var a: BranchArrival = {valid:true,..default};
+    var parent: BranchProof = {writer:&writer,arrival:&a,vacant:base+40,..default};
+    var path: BranchProof = {landing:base+40,departed:base+8184,..default};
+    assert(can_continue(&parent,&path));
+    note_prefix_word(&a,base,base+8191);
+    assert(!can_continue(&parent,&path));
+    path.departed = base+8184-512;
+    assert(can_continue(&parent,&path));
+    note_prefix_word(&a,base,base+47);
+    assert(!can_continue(&parent,&path));
+    a.prefix = default;
+    parent.count = 1;
+    assert(!can_continue(&parent,&path));
+    parent.count = 0;
+    parent.writer_count = 1;
+    assert(!can_continue(&parent,&path));
+    parent.writer_count = 0;
+    // A later comparison consumes a live operand of the load. Changing
+    // just that operand must change which result can be reused.
+    var code: usize[20] = {
+        4,1,0,0,
+        27,0,8,0,
+        96 | (64 << 8) | (1 << 16),1,5,0,
+        46,2,1,0,
+        1,3,0,0
+    };
+    var v: BranchValues = {code:&code[0],..default};
+    parent.pc = 1;
+    a.valid = false;
+    save_arrival(&parent,&v);
+    assert(!a.valid);
+    v.valid[5] = true;
+    for (var i: usize = 0; i < 2; i++) {
+        v.words[5] = convert(u64,50+i);
+        save_arrival(&parent,&v);
+        assert(a.valid && a.count == 1 && a.regs[0] == 5 && can_continue(&parent,&path));
+        var trial = path;
+        trial.landed_word = 51;
+        assert(prove_continuation(&parent,&trial,&code[0],evaluate) == (i == 0));
+    }
+}
+// The original read at 24 saw zero. A move to 24 passes the occupied
+// word at 32 and can meet another writer at 40. That writer previously
+// occupied 56. A third writer must not take its place there.
+fn verify_filled_exit(matches: bool): void {
+    var s: Slice = {inputs:5,size:1,track_zeros:true,audit:true,early_holes:true,filled_exits:true,audit_fills:true,..default};
+    open_recording(&s);
+    defer close_recording(&s);
+    defer close_proofs(&s.zeros);
+    defer release_frozen(&s.frozen);
+    open_pages(&s,true);
+    open_observations(&s.zeros.observed);
+    s.zeros.null_exits = true;
+    var h = s.history;
+    h.limit = 256;
+    var base: usize = 16384;
+    var accepted: u8 = 8;
+    s.output = &accepted;
+    active = &s;
+    var start: u8[5] = {8,56,72,32,48};
+    for (var i: usize = 0; i < 5; i++) {
+        assert(opcode_row(h,TemporalOpcode.InputByte,null,start[i],convert(u32,i)) == i+1);
+    }
+    bind(&s,8192,8);
+    slice_zeroed(base,128,0);
+    slice_writer(base,1,base+8,0,0,1,11);
+    // Record the third input first so it may legally reach 56 before
+    // the second input writes there. The moved second writer then
+    // exposes the vacancy check instead of a store admission failure.
+    slice_writer(base,3,base+72,0,0,3,33);
+    slice_writer(base,2,base+56,0,0,2,22);
+    slice_writer(base,4,base+32,0,0,4,44);
+    slice_writer(base,5,base+48,0,0,5,55);
+    var code: usize[45] = {
+        9,2,43,2,
+        44,40,1,0,
+        27,1,8,0,
+        96 | (64 << 8) | (1 << 16),2,0,0,
+        2,3,9,5,
+        96 | (64 << 8) | (1 << 16),2,10,0,
+        2,5,9,7,
+        29,1,256+42,0,
+        2,0,1,0,
+        1,2,0,0,
+        8,7,8,1,10
+    };
+    var live: usize[3] = {0,base+24,matches ? 22 : 33};
+    slice_resume(base,0,base+24,0,0,(1 << 61) | 6,bits(usize,&code[0]),bits(usize,&live[0]));
+    assert(s.fill_joins != 0 && s.fill_saved != 0);
+    opcode_arg(h,opcode_row(h,TemporalOpcode.Write,null,8,0),1);
+    active = null;
+    finish_recording(&s);
+    seal_branch_edges(h);
+    share_slots(&s.zeros);
+    freeze_trace(&s.frozen,h);
+    close_recording(&s);
+    for (var i: usize = 0; i < 12; i++) {
+        var data: u8[5] = {24,40,72,32,48};
+        if i == 0 || i == 8 { data[1] = 56; }
+        if i == 1 || i == 7 { data[0] = 8; }
+        if i == 4 { data[2] = 56; }
+        if i == 5 { data[2] = 40; }
+        if i == 6 { data[3] = 80; }
+        if i >= 10 { data = start; }
+        var candidate: ByteBuffer = {data:&data[0],length:5,..default};
+        var r: TemporalOpcodeRepair = default;
+        defer opcode_repair_close(&r);
+        var out: u8 = 0;
+        var ok = attempt(&s,&candidate,&r,&out,false,true);
+        var active_path = i >= 2 && i <= 5 || i == 9;
+        assert(ok == (!active_path || !matches && i != 4 && i != 5),"Changed vacancy needs a proven null return");
+        if i == 4 && !matches {
+            var doc: ByteBuffer = default;
+            defer bytes_dispose(&doc);
+            assert(s.stops != 0);
+            guard_view(&doc,&s.frozen,&r,s.stops,s.proposed,&s.zeros);
+            assert(bytes_push(&doc,0));
+            assert(strstr(doc.data,"the writer at the former exit") != null);
+            assert(strstr(doc.data,"needs an empty slot at byte 56") != null);
+        }
+        if i == 2 && !matches {
+            var doc: ByteBuffer = default;
+            defer bytes_dispose(&doc);
+            foreach (var id in &r.dispatched) {
+                var row = &s.frozen.rows[id-1];
+                if row.kind == TemporalOpcode.Guard && has_short_exit(frozen_site(&s.frozen,row).detail) {
+                    inspect_row(&doc,&s.frozen,&r,id,0,0,&s.modules,&s.trace);
+                }
+            }
+            assert(bytes_push(&doc,0));
+            assert(strstr(doc.data,"Continued past ") != null && strstr(doc.data,"Empty at byte 56") != null);
+        }
+        if !ok { continue; }
+        assert(out == data[0]);
+        if i == 2 { assert(accepted == 8); continue; }
+        if i == 11 { assert(r.dispatched.length == 0); }
+        publish(&s,&r,&out);
+    }
+    printf("filled_exit=12 match=%zu\n",convert(usize,matches),0,0,0,0,0);
+}
 fn verify_branch_bytes(): void {
+    verify_join_inputs();
+    verify_filled_exit(false);
+    verify_filled_exit(true);
     verify_next_visit();
     for (var i: usize = 0; i < 4; i++) { verify_miss_prefix(i); }
     printf("miss_prefix=4 proposals=24 refused=9\n",0,0,0,0,0,0);
@@ -7919,6 +8237,8 @@ fn record_path(argc: i32, argv: u8**, paths: Slice**, index: usize, count: usize
     s.moved_starts = getenv("SLICE_MOVED_STARTS") != null;
     s.shifted_exits = getenv("SLICE_SHIFTED_EXITS") != null;
     s.contact_exits = getenv("SLICE_CONTACT_EXITS") != null;
+    s.filled_exits = getenv("SLICE_FILLED_EXITS") != null;
+    s.audit_fills = getenv("SLICE_AUDIT_FILLS") != null;
     s.early_holes = getenv("SLICE_EARLY_HOLES") != null;
     s.return_prefixes = getenv("SLICE_RETURN_PREFIXES") != null;
     defer vector_dispose(&s.tracked_reads);
@@ -8005,7 +8325,9 @@ fn record_path(argc: i32, argv: u8**, paths: Slice**, index: usize, count: usize
         printf("hit_trials=%zu hit_arms=%zu hit_groups=%zu hit_reads=%zu\n",s.hit_trials,s.hit_arms,s.hit_groups,s.hit_reads,0,0);
     }
     if s.branch_trials != 0 {
-        printf("branch_trials=%zu proofs=%zu recorder_steps=%zu\n",s.branch_trials,s.branch_joins,s.proof_steps,0,0,0);
+        if s.filled_exits { printf("fill_trials=%zu fill_arms=%zu joins=%zu saved_steps=%zu audit=%zu\n",
+            s.fill_trials,s.fill_arms,s.fill_joins,s.fill_saved,convert(usize,s.audit_fills),0); }
+        printf("branch_trials=%zu proofs=%zu recorder_steps=%zu\n",s.branch_trials,s.branch_joins,s.proof_steps-s.fill_saved,0,0,0);
         if s.prefix_visits != 0 { printf("prefix_visits=%zu rejoined=%zu\n",s.prefix_visits,s.prefix_resumes,0,0,0,0); }
         printf("long_trials=%zu proofs=%zu longest=%zu\n",s.long_trials,s.long_proofs,s.longest_proof,0,0,0);
         if s.audit {

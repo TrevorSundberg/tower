@@ -49,14 +49,24 @@ fn field_word(o: Observations*, key: usize): Witness* {
     return field_slot(o.fields,o.epoch,key);
 }
 fn field_slot(table: Witness*, epoch: u32, key: usize): Witness* {
-    var group = (key ^ (key >> 12)) & ((FieldBuckets / FieldWays)-1);
+    var mask = (FieldBuckets / FieldWays)-1;
+    var group = (key ^ (key >> 12)) & mask;
     var start = &table[group * FieldWays];
-    var spare = start;
+    var spare: Witness* = null;
     for (var i: usize = 0; i < FieldWays; i++) {
         if start[i].key == key { return &start[i]; }
         if start[i].epoch != epoch { spare = &start[i]; }
     }
-    return spare;
+    // Aligned objects can exhaust one set while the adjacent sets are
+    // nearly empty. Look for the exact word in both sets even when a
+    // primary slot is free, so invalidation reaches displaced fields.
+    var other = group ^ (((key >> 12) | 1) & mask);
+    var alternate = &table[other * FieldWays];
+    for (var i: usize = 0; i < FieldWays; i++) {
+        if alternate[i].key == key { return &alternate[i]; }
+        if spare == null && alternate[i].epoch != epoch { spare = &alternate[i]; }
+    }
+    return spare == null ? start : spare;
 }
 fn retain_word(o: Observations*, key: usize, whole: bool): Witness* {
     return retain_in(o,&o.fields,key,whole);
@@ -235,19 +245,21 @@ fn verify_colliding_fields(fixed: bool): void {
     var table = fixed ? &o.fixed_fields : &o.fields;
     // The same low and high bits cancel in the set index. No address
     // here refers to actual guest memory.
-    for (var i: usize = 1; i <= 8; i++) {
-        var key = i*4097;
+    var stride: usize = 4097*1024;
+    for (var i: usize = 1; i <= 16; i++) {
+        var key = i*stride;
         remember_observation(&o,key << 3,8,100+i,0);
         assert(retain_in(&o,table,key,true) != null);
     }
-    // Drop the entire direct table. A one-byte write kills only its
-    // containing word, even if the other seven share the same set.
+    // Remove a primary entry before touching a displaced one. A hole
+    // in the primary set must never hide an observation in the other.
     forget_observations(&o,1 << 20,65536);
-    forget_observations(&o,5*4097*8+7,1);
-    for (var i: usize = 1; i <= 8; i++) {
-        var key = i*4097;
+    forget_observations(&o,5*stride*8+7,1);
+    forget_observations(&o,11*stride*8+7,1);
+    for (var i: usize = 1; i <= 16; i++) {
+        var key = i*stride;
         var cell = lookup_word(&o,key,255);
-        if i == 5 { assert(cell.epoch != o.epoch || cell.key != key); }
+        if i == 5 || i == 11 { assert(cell.epoch != o.epoch || cell.key != key); }
         else { assert(cell.key == key && cell.epoch == o.epoch && cell.word == convert(u64,100+i)); }
     }
 }

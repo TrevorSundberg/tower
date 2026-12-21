@@ -2021,3 +2021,55 @@ The `replaced_last=13` checks run with and without a matching earlier
 comparison. They count dispatches at both reads, cancel and retry the
 edits, undo the move and check identical input. A gap before the match
 or two writes to the same destination must still block reuse.
+
+## When another writer occupies the exit
+
+Use the mixed corpus in **Comparing all supported candidates**. Build
+the guest with `SLICE_BRANCHES=1 SLICE_ZERO_PATHS=1 SLICE_FILTERED_SCANS=1`.
+Use the lookup settings through `SLICE_CONTACT_EXITS` from **Measuring
+linked executables from one compiler history**, including
+`SLICE_EARLY_HOLES=1` and `SLICE_SEAL=1`. Keep the batch settings
+`BATCH_SLICE=1 SLICE_COVERAGE=1` for this test. Add the following
+before recording in a fresh candidate directory.
+
+```bash
+export SLICE_FILLED_EXITS=1
+export SLICE_AUDIT_FILLS=1
+```
+
+The first option allows a previously empty slot to have a new writer
+when a read-only lookup can still prove the same null result. Each
+alternative checks the incoming writer's position, additional bytes,
+intervening producers and the new vacancy. The original search still
+checks its own prefix. An earlier return can make the extension idle.
+Guard 163 identifies a proven alternative. Guard 164 blocks an occupied
+exit when no alternative holds. A changed match or conflicting store
+must still stop publication.
+
+The second option checks the recorder's continuation against interpreting
+the complete alternate arm. It adds recording work. Unset it for timing.
+The temporary continuation holds at most 16 live scalar inputs at the
+load. It is used only while constructing the guards for this read. A
+write that could change a previously read byte precludes that join.
+The recorder then checks the complete arm. The inspector links both
+writers and names the vacancy that ends the lookup.
+
+Run `"$p/session" --check-memory` for the matching and nonmatching
+cases, partial overlap, a change to a live input, cancellation, retry,
+undo and no-op checks. To inspect the first recovered path
+from the initial source, run the following with the same lookup settings.
+
+```bash
+(
+    unset BATCH_SLICE SLICE_COVERAGE SLICE_CANDIDATES
+    d="$p/mixed-functions"
+    SLICE_INSPECT="$d/filled-exit.html" "$p/session" \
+        "$d/0000.tower" "$d/filled-exit.foundation" "$d/0192.tower" "$d/0192.cold"
+    cmp "$d/0000.cold" "$d/filled-exit.foundation"
+)
+```
+
+For this edit, follow the store at byte 1736 through the new occupant
+at 1760 to the empty slot at 1776. Dynamic row numbers can vary by
+recording. The extra alternatives increase recording time and retained
+memory. Leave `SLICE_FILLED_EXITS` unset to measure the control.

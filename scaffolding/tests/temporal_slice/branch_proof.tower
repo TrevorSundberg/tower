@@ -1,4 +1,5 @@
 import tower;
+import branch_live;
 import indexed;
 import observations;
 import ..library.testing;
@@ -26,9 +27,9 @@ struct BranchProof {
     result: bool;
     vacant: usize;
     count: usize;
-    // Four inline bytes and four words of expected values. At maximum
-    // arity a guard has 36 byte loads, 4 constants, 16 writer positions
-    // and 4 other operands, leaving 3 slots under the frozen row limit.
+    // Four inline bytes and four words of expected values. A guard
+    // can depend on 36 byte loads, 4 constants and 16 writer positions.
+    // A group of alternatives can use the extended frozen row arity.
     reads: usize[36];
     writers: usize[16];
     writer_count: usize;
@@ -40,6 +41,59 @@ struct BranchProof {
     recovered_word: bool;
     read_landing: bool;
     relations: BranchRelations*;
+    arrival: BranchArrival*;
+}
+
+// Resolve the scalar inputs to the continuation after an empty load.
+// This table is local to one dynamic read. No heap or register file is
+// retained. Only values used before redefinition cross the join.
+struct BranchArrival {
+    pc: usize;
+    count: usize;
+    regs: u8[16];
+    values: u64[16];
+    prefix: u64[16];
+    steps: usize;
+    bytes: usize;
+    stores: usize;
+    comparison: usize;
+    result: bool;
+    valid: bool;
+}
+fn prefix_reads(a: BranchArrival*, base: usize, address: usize): bool {
+    if address < base || address-base >= 8192 { return true; }
+    var i = (address-base) >> 3;
+    return (a.prefix[i >> 6] & (convert(u64,1) << (i & 63))) != 0;
+}
+fn note_prefix_word(a: BranchArrival*, base: usize, address: usize): void {
+    if address < base || address-base >= 8192 { return; }
+    var i = (address-base) >> 3;
+    a.prefix[i >> 6] |= convert(u64,1) << (i & 63);
+}
+fn save_arrival(b: BranchProof*, v: BranchValues*): void {
+    var a = b.arrival;
+    if v.code[0] > 223 || b.pc >= v.code[0] { return; }
+    if a.pc != b.pc {
+        a.pc = b.pc;
+        a.count = 0;
+        for (var id: usize = 1; id <= v.code[0]+16; id++) {
+            if id == b.pc || !live_after(v.code,b.pc,id) { continue; }
+            if a.count == 16 { a.count++; return; }
+            a.regs[a.count++] = convert(u8,id);
+        }
+    }
+    if a.count > 16 { return; }
+    for (var j: usize = 0; j < a.count; j++) {
+        var id = a.regs[j];
+        if !v.valid[id] { return; }
+        a.values[j] = v.words[id];
+    }
+    a.steps = b.steps;
+    a.bytes = b.count;
+    a.stores = b.writer_count;
+    a.comparison = b.comparison;
+    a.result = b.result;
+    a.valid = true;
 }
 
 // A fixed observation must not rely on a cell that *any* prior moving
@@ -317,18 +371,46 @@ fn prove_branch(b: BranchProof*, code: usize*, live: usize*, scalar: function(bo
 // will check the writer and the remaining path independently.
 fn prove_path(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool,usize,u64,u64,u64*),
     resume_address: usize, resume_code: usize*, resume_live: usize*): bool {
+    return prove_from(b,code,live,scalar,resume_address,resume_code,resume_live,null);
+}
+// Continue the interpreter with a new producer at the first vacancy.
+// The parent supplies every obligation up to that read. The writer
+// leaving its original slot must be disjoint from the entire prefix.
+fn can_continue(parent: BranchProof*, path: BranchProof*): bool {
+    var a = parent.arrival;
+    return a != null && a.valid && parent.vacant == path.landing && a.bytes == parent.count &&
+        a.stores == parent.writer_count &&
+        !prefix_reads(a,parent.writer.base,path.departed) && !prefix_reads(a,parent.writer.base,path.landing);
+}
+fn prove_continuation(parent: BranchProof*, path: BranchProof*, code: usize*, scalar: function(bool,usize,u64,u64,u64*)): bool {
+    var a = parent.arrival;
+    path.reads = parent.reads;
+    path.writers = parent.writers;
+    path.count = a.bytes;
+    path.writer_count = a.stores;
+    path.bytes = parent.bytes;
+    path.extra = parent.extra;
+    path.comparison = a.comparison;
+    path.result = a.result;
+    path.steps = a.steps;
+    path.read_landing = true;
+    return prove_from(path,code,null,scalar,0,null,null,a);
+}
+fn prove_from(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool,usize,u64,u64,u64*),
+    resume_address: usize, resume_code: usize*, resume_live: usize*, arrival: BranchArrival*): bool {
     // Rejoining a visit requires all its live values, not just their
     // comparison results. Only complete return paths use relations.
     if b.relations != null && resume_live != null { return false; }
     var v: BranchValues = {code:code,..default};
     v.valid[0] = true;
-    for (var j: usize = 0; j < code[3]; j++) {
-        var reg = code[code[2]+j];
-        v.words[reg] = convert(u64,live[j+1]);
+    var inputs = arrival == null ? code[3] : arrival.count;
+    for (var j: usize = 0; j < inputs; j++) {
+        var reg = arrival == null ? code[code[2]+j] : convert(usize,arrival.regs[j]);
+        v.words[reg] = arrival == null ? convert(u64,live[j+1]) : arrival.values[j];
         v.valid[reg] = true;
     }
-    var origin = code[1];
-    v.words[origin] = b.word;
+    var origin = arrival == null ? code[1] : arrival.pc;
+    v.words[origin] = arrival == null ? b.word : b.landed_word;
     v.valid[origin] = true;
     var pc = origin+1;
     while pc != 0 && pc <= code[0] && b.steps < BranchStepLimit {
@@ -380,7 +462,14 @@ fn prove_path(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool
                 return true;
             }
             var before = b.count;
+            var vacancy = b.vacant;
             if !branch_read(b,convert(usize,x),second,out) { return false; }
+            if b.arrival != null && vacancy == 0 {
+                // Both possible changes lie inside the aligned window.
+                // Even a one-byte overlap can change the prefix.
+                if b.vacant != 0 { save_arrival(b,&v); }
+                else { note_prefix_word(b.arrival,b.writer.base,convert(usize,x)); }
+            }
             if b.count != before { result = convert(u8,b.count); }
         } else {
             var y: u64 = 0;

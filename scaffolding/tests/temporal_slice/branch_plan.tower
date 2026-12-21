@@ -1,4 +1,5 @@
 import tower;
+import branch_live;
 import ..backend.bindings;
 import ..backend.import_bindings;
 import ..backend.native_value_index;
@@ -130,41 +131,6 @@ fn lower_read_step(b: BranchBuilder*, i: void*, pc: usize, zero_exit: bool): voi
     b.words.data[4*pc+3] = z;
 }
 
-// A live-in has a use reachable from the resume point before a new
-// definition. A phi reads its inputs on the incoming edge, in parallel.
-// SSA dominance then guarantees the live-in is available at the load.
-fn live_after(code: usize*, origin: usize, id: usize): bool {
-    var seen: bool[256] = default;
-    var pending: usize[256];
-    pending[0] = origin+1;
-    seen[origin+1] = true;
-    var count: usize = 1;
-    for (var at: usize = 0; at < count; at++) {
-        var pc = pending[at];
-        var op = code[pc*4] & 255;
-        if pc == id || op == 0 { continue; }
-        var x = code[pc*4+1];
-        var y = code[pc*4+2];
-        var z = code[pc*4+3];
-        if op != 44 && (x == id || op != 27 && op != 2 && op != 3 && (y == id || z == id)) { return true; }
-        if op == 1 { continue; }
-        if op == 2 || op == 3 {
-            var successors = op == 3 ? z : 2;
-            for (var edge: usize = 0; edge < successors; edge++) {
-                var target = op == 3 ? code[y+2*edge] : (edge == 0 ? y : z);
-                if target == 0 { continue; }
-                for (var k = target; code[4*k] == 44; k++) {
-                    var list = code[4*k+1];
-                    for (var j: usize = 0; j < code[4*k+2]; j++) {
-                        if code[list+2*j] == pc && code[list+2*j+1] == id { return true; }
-                    }
-                }
-                if !seen[target] { pending[count++] = target; seen[target] = true; }
-            }
-        } else if !seen[pc+1] { pending[count++] = pc+1; seen[pc+1] = true; }
-    }
-    return false;
-}
 fn build_branch_plans(module: void*, word: void*, f: void*, instructions: vector(void*)*,
     reads: NativeValueIndex*, plans: vector(BranchPlan)*, zero_exit: bool): void {
     if reads.entries.length == 0 || instructions.length > 223 || LLVMCountParams(f) > 16 { return; }

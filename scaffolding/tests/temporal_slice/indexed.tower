@@ -22,6 +22,9 @@ var BranchFixed: u32 = 159;
 var BranchTravel: u32 = 160;
 var BranchShift: u32 = 161;
 var BranchShortContact: u32 = 162;
+var BranchFill: u32 = 163;
+var BranchChoice: u32 = 164;
+fn fill_width(table: usize): usize { return (table >> 21) & 255; }
 fn contact_guard(detail: u32): bool {
     return detail == BranchContact || detail == BranchShortContact;
 }

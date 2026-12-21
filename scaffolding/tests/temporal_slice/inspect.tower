@@ -321,6 +321,22 @@ fn route_writer_link(doc: ByteBuffer*, f: Frozen*, at: usize): void {
     }
     writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
 }
+// The last occupied slot can lead to another proof. Follow the
+// candidate's selected writer, even if all the proof results stayed zero.
+fn chosen_fill(f: Frozen*, r: TemporalOpcodeRepair*, id: usize): usize {
+    while id != 0 {
+        var row = &f.rows[id-1];
+        var site = frozen_site(f,row);
+        if row.kind != TemporalOpcode.Guard || site.detail != BranchChoice { break; }
+        for (var j: usize = 1; j < arity(row); j++) {
+            var arm = scan_argument(f,convert(usize,row.first)+j);
+            var source = &f.rows[arm-1];
+            if fill_selected(f,r,source,f.sites.data[source.meta].table) != 0 { return arm; }
+        }
+        id = scan_argument(f,row.first);
+    }
+    return 0;
+}
 // Bound standalone reports even for guests with millions of occurrences.
 fn history_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped: usize, proposed: u64, peer: usize, files: ModuleSet*, proofs: Zeros*): void {
     var partial = f.length > 4096;
@@ -344,6 +360,17 @@ fn history_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, stopped:
         var row = &f.rows[id-1];
         if row.kind != TemporalOpcode.Guard { continue; }
         var site = frozen_site(f,row);
+        if has_short_exit(site.detail) && arity(row) != 0 && !shorter_exit(f,r,row) {
+            var chosen = chosen_fill(f,r,scan_argument(f,shorter_position(row,&site)+2));
+            if chosen != 0 {
+                if seen[chosen] == 0 { seen[chosen] = 2; }
+                var arm = &f.rows[chosen-1];
+                for (var k: usize = 0; k < arity(arm); k++) {
+                    var operand = scan_argument(f,convert(usize,arm.first)+k);
+                    if seen[operand] == 0 { seen[operand] = 2; }
+                }
+            }
+        }
         if site.detail != RouteExit { continue; }
         var block = bits(ProbeRoute*,site.table);
         if block.barrier == 0 { continue; }
@@ -488,6 +515,8 @@ fn kind(f: Frozen*, row: FrozenRow*): u8* {
         if arity(row) == 0 && (site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchHit) { return "Writer cannot reach this alternative"; }
         if site.detail == BranchOccupied { return "Secondary read occupancy"; }
         if site.detail == BranchLanding { return "Displaced writer at a later read"; }
+        if site.detail == BranchFill { return "Writer at a previously empty exit"; }
+        if site.detail == BranchChoice { return "Check the occupied exit"; }
         if site.detail == BranchRejoin { return "Read-only branch convergence"; }
         if site.detail == BranchShort { return "Lookup with an earlier empty exit"; }
         if site.detail == BranchShift { return "Lookup with a replaceable writer"; }
@@ -679,6 +708,22 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
         html(doc,now == 0 ? "Original position restored" : "Same item after displacement");
         html(doc," · Return value converged");
     }
+    else if row.kind == TemporalOpcode.Guard && site.detail == BranchChoice {
+        html(doc,now == 0 ? "Return value converged at byte " : "No proven continuation at byte ");
+        html_number(doc,site.table);
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == BranchFill {
+        var writer = fill_selected(f,r,row,site.table);
+        if writer == 0 { html(doc,"No writer selected"); }
+        else {
+            writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
+            html(doc," reaches byte "); html_number(doc,branch_offset(site.table));
+            if now == 0 { html(doc," · Continuation unproven"); }
+            else if branch_vacancy(site.table) != 0 {
+                html(doc," · Empty at byte "); html_number(doc,(branch_vacancy(site.table)-1)*8);
+            }
+        }
+    }
     else if row.kind == TemporalOpcode.Guard && site.detail == BranchLanding {
         var offset = frozen_operand(f,r,row.first);
         if offset != branch_offset(site.table) {
@@ -736,6 +781,17 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
                         html(doc," now at byte ");
                         html_number(doc,convert(usize,frozen_operand(f,r,row.first+4)));
                     }
+                }
+            } else if next != 0 && has_short_exit(site.detail) {
+                var chosen = chosen_fill(f,r,scan_argument(f,shorter_position(row,&site)+2));
+                if chosen != 0 {
+                    var arm = &f.rows[chosen-1];
+                    var table = f.sites.data[arm.meta].table;
+                    var writer = fill_selected(f,r,arm,table);
+                    html(doc," · Continued past ");
+                    writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
+                    html(doc," at byte "); html_number(doc,(next-1)*8);
+                    next = branch_vacancy(table);
                 }
             } else if next != 0 && (site.detail == BranchRejoin || site.detail == BranchContact) && ((site.table >> 30) & 1) != 0 {
                 var at = convert(usize,row.first)+1;
@@ -1195,6 +1251,14 @@ fn guard_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize,
         // The parent sees a single bit from the selected continuation.
         // Report the failing byte, writer or vacancy inside that arm.
         if failure.need == BranchNeed.Vacancy {
+            var chosen = chosen_fill(f,r,failure.producer);
+            if chosen != 0 {
+                html(doc," followed <a href=#h"); html_number(doc,chosen);
+                html(doc,">the writer at the former exit</a> and");
+                var arm = &f.rows[chosen-1];
+                site = frozen_site(f,arm);
+                assert(!branch_check(f,r,arm,convert(u64,branch_offset(site.table)),&result,&failure));
+            }
             var child = &f.rows[failure.producer-1];
             var child_site = frozen_site(f,child);
             if child.kind == TemporalOpcode.Guard && child_site.detail == BranchLanding &&

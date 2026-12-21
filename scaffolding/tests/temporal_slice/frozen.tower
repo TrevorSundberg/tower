@@ -596,7 +596,7 @@ fn seal_branch_edges(h: TemporalOpcodeHistory*): usize {
         if row.detail == BranchRejoin || row.detail == BranchShort || row.detail == BranchShift {
             if sealed_position(h,first,branch_offset(row.extent)) { continue; }
             assert(row.users == 0 && row.value == 0);
-        } else if row.detail == BranchLanding {
+        } else if row.detail == BranchLanding || row.detail == BranchFill || row.detail == BranchChoice {
             if row.users != 0 { continue; }
         } else if row.detail == BranchOccupied {
             if row.users != 0 { keep = row.extent & 1; }
@@ -874,6 +874,7 @@ fn branch_read_count(f: Frozen*, row: FrozenRow*): usize {
     var first = convert(usize,row.first);
     var start = first+1+((site.table >> 31) & 1)+((site.table >> 30) & 1);
     if contact_guard(site.detail) || site.detail == BranchLanding { start++; }
+    if site.detail == BranchFill { start += fill_width(site.table)-1; }
     if has_short_exit(site.detail) || site.detail == BranchTravel { start += 2; }
     if site.detail == BranchHit {
         start = first+hit_alternatives(site.table)+(hit_continues(site.table) ? 0 : 1);
@@ -904,6 +905,13 @@ fn shorter_writer(f: Frozen*, row: FrozenRow*): Proof* {
 fn shorter_exit(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*): bool {
     return frozen_operand(f,r,shorter_position(row,&f.sites.data[row.meta])) != shorter_writer(f,row).recorded;
 }
+fn fill_selected(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, table: usize): usize {
+    for (var i: usize = 0; i < fill_width(table); i++) {
+        var at = convert(usize,row.first)+i;
+        if frozen_operand(f,r,at) == branch_offset(table) { return scan_argument(f,at); }
+    }
+    return 0;
+}
 struct BranchFailure { need: BranchNeed; producer: usize; required: u64; actual: u64; }
 fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u64,
     value: u64*, failure: BranchFailure*): bool {
@@ -922,6 +930,7 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
         next = first+3;
     }
     if site.detail == BranchLanding { next++; }
+    if site.detail == BranchFill { next = first+fill_width(site.table); }
     // The arriving writer selected this path. Check only the vacancy
     // observed by this visit. The other address may have any occupant.
     if has_short_exit(site.detail) {
@@ -1145,6 +1154,23 @@ fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, in
                     var prior = opcode_unpack_operand(convert(usize,frozen_use(f,user.first).operand)).producer;
                     if f.rows[prior-1].value != 0 || !observed_probe_word(site.table,user.value,old) &&
                         !observed_probe_word(site.table,user.value,value) { next = edge.next; continue; }
+                }
+                if site.detail == BranchFill {
+                    var target = branch_offset(site.table);
+                    var width = fill_width(site.table);
+                    var index = next-1-user.first;
+                    if index < width {
+                        if old != target && value != target { next = edge.next; continue; }
+                    } else {
+                        var active = false;
+                        for (var k: usize = 0; k < width; k++) {
+                            if f.rows[scan_argument(f,convert(usize,user.first)+k)-1].value == target {
+                                active = true;
+                                break;
+                            }
+                        }
+                        if !active { next = edge.next; continue; }
+                    }
                 }
                 if site.detail == BranchLanding {
                     // The accepted position selects either the vacancy or

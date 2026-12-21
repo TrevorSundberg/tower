@@ -252342,3 +252342,111 @@ witness tied to the current relocation trace. It leaves arbitrary scalar
 accesses, raw operations, typed extraction, ABI behavior, generated code,
 concurrency, termination and all programs admitted by `--profile stronghold`
 for later proof work.
+
+## December 21 · Continue a lookup when another writer occupies its exit
+
+### Previous publication and current scope
+
+On Linux x64 the full git commit hook ran `bash internal.sh` on
+b45ff4e700c703a5da0c694f89868b3b61c1b3db over d95a18a0a with 14 jobs,
+LLVM 19, browser Node 22.23.5 and npm Node 24.22.3. The first cold attempt
+stopped after 225 s with the browser suite still to start. After verifying
+the individual rebuilt inputs, the complete run on CPUs 16–31 took 861 s.
+Core took 406 s, bootstrap comparison 421 s, Node 570 s (555 passed,
+2 skipped), Playwright 693 s (227 passed, 1 skipped) and local deployment
+checks 52 s. The push hook verified the same base, tree and package.
+Normal push of 207ebbcc1 finished at 869 s. Timings and logs are in
+build/logs/temporal-publish/hook-b45ff4e700-042210.*. Jenkins 866 succeeded,
+including the archive stage. Of its 1356.566 s, the last observed queue
+wait and the first release phase bound the queue at about 375–403 s
+and the remaining build at 954–982 s. As of 05:15 UTC the public receipt
+still named d9eec2ad. The publisher checksum for 207ebbcc1 remains
+unverified. The following experiment uses the retained compiler harness
+on d6db80999. It does not change Playground defaults.
+
+### Why the earlier proof failed
+
+With the mixed corpus, the edit from 0000 to 0192 moves a writer to
+byte 1736. The lookup used to miss. It now passes another store at
+1760, a slot previously required to be empty. A miss is still correct
+at 1776. Inferring this from the final bytes would lose the intervening
+comparisons. SLICE_FILLED_EXITS uses the original guest instructions
+to check for a null return at the new exit. The runtime guards depend
+on the exact writer positions, intervening stores, consumed bytes
+and vacancy. Group writers that have the same additional obligations.
+If the earlier lookup returns before the extension, the extension
+cannot veto that return. Conflicting stores still fail independently.
+
+A first attempt recorded a separate guard for each candidate pair,
+costing 2848600 dispatches. Separate choice guards reduced that to
+197095 but still needed about 67.2 million recorder steps. Reusing
+identical alternatives reduced the steps to 57.4 million. The current
+implementation shares the transform's phi-aware liveness walk and
+supplies up to 16 scalar inputs to the continuation after the first
+empty load. It can join only when both changed slots are disjoint
+from earlier reads. Track those reads in a 1024-bit set over the
+aligned window. Even a partial overlap prevents the join. This scratch
+lives only during the proof for one read. Each vacancy guard can be
+reused only at the identical address for that read. No machine image
+or chain of earlier visits is restored.
+
+A diagnostic run (hit/scanJoin) lost six more proposals at guard 129
+in sem_text_owners. Repeating without the extra tracing recovered all
+six. For proposal 411 the correct cancellation parent depended on
+whether 408 was accepted. Aligned fields can exhaust a set despite
+space in other sets. Probe two sets within the same 8192-entry table.
+Check both for the exact key even after freeing a primary slot.
+Both field tables now test 16 colliding words and individual byte
+invalidations. Seven missing fields still occurred on one layout.
+This change does not guarantee identical capacity on every layout.
+
+### Verification
+
+See the temporal_slice README section on occupied exits. Use
+`session --check-memory`, `check_binary` and `check_workloads mixed`.
+Evidence is in build/lookup-repair/hit/finalJoin. Regenerating the
+instrumented compiler produced identical traced.bc to published207.
+Four binary guests (contacts, occupied-contacts, zero-exit, displaced)
+each matched single-step and generated execution for 2715 proposals.
+The shift guest also passed. The two 12-step memory tests cover an
+actual match, a miss, collisions, vacancy changes, early return,
+cancellation, retry, undo, repeat and inspector explanations. A first
+fixture accidentally prohibited the third writer from reaching the
+vacancy. Recording it earlier made the test exercise the intended
+guard. Chromium followed the second store at #h215870 from the proof
+and verified all 12650 links in guard192.html.
+
+With SLICE_AUDIT_FILLS, all 316658 continuations agreed with full
+interpretation of the alternate path on the outcome, stop, instruction,
+step count and dependencies. Candidate files were identical with the
+audit disabled. The audit itself is extra work. Normal recording
+saved 29201889 interpreted proof steps. For all 406 supported proposals
+the Tower checker compared Foundation, fresh native executable bytes
+and expected stdout, including 28 cancelled candidates and 29 parent
+checks with zero operations. All 46 undos, 150 operand changes, 100
+messages, 39 of 50 renames and 14 of 20 combined changes passed.
+The other 18 proposals stopped explicitly (13 at sem_insert, 5 at
+sem_find). The control had 20 refusals. Only proposals 255 and 421,
+sources 0192 and 0318, were added. No common candidate bytes changed.
+
+Two serial runs on CPU 20 with identical settings except for
+SLICE_FILLED_EXITS measured the following. Times include rejected
+attempts. Repair times exclude initial recording and native emission.
+
+| Measure | Off | On |
+| --- | ---: | ---: |
+| Initial recording in seconds | 39.730 | 48.050 |
+| Session wall seconds | 40.23 | 48.58 |
+| User plus system seconds | 40.21 | 48.56 |
+| Peak RSS in KiB | 289420 | 313888 |
+| History before freezing in bytes | 65122191 | 68129655 |
+| Retained history in bytes | 17838461 | 18787216 |
+| Recorder proof steps | 18800098 | 38036718 |
+| Operations / blocks | 181604 / 114997 | 188954 / 121800 |
+| Output bytes written | 2001 | 2017 |
+| Median / p95 repair in microseconds | 451 / 1326 | 488 / 1468 |
+
+The extra coverage costs both time and space. Keep it opt-in.
+The 72.4% reduction measures freezing within the enabled recording.
+Native LLVM and the linker still execute as opaque calls. Next examine
+the remaining insertion stops and the cost of building alternatives.
