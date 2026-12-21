@@ -2,6 +2,7 @@ import tower;
 import frontend_revision_types;
 import grammar_types;
 import parser_table_types;
+import syntax_types;
 import .library.vector;
 import .library.work_budget_types;
 
@@ -22,6 +23,7 @@ struct SyntaxVersion {
 }
 
 struct SyntaxVersionDiagnostic {
+    current_source: SyntaxSource*; // Borrowed for this build. Its offsets are local to the caller.
     resource_error: WorkBudgetError;
     text: vector(u8);
     // Optional detached session diagnostic; text is then a borrowed view.

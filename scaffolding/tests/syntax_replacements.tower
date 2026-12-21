@@ -47,7 +47,9 @@ fn syntax_replacement_source_tests(): usize {
     if !ok {
         return 102;
     }
-    ok = replacement_test_source("parse A = 'named' => replace { 9 };parse B = AttributeInteger | A;parse C = AttributeInteger | A;parse Statement = 'b' B ';' | 'c' C ';';", 3, "Ambiguous replacement destination for A; attach the handler to its destination rule");
+    // AOnly cannot parse the numeric body. Only successful peers at the
+    // nearest depth can appear as the two competing destinations.
+    ok = replacement_test_source("parse A = 'named' => replace { 9 };parse AOnly = Identifier | A;parse B = AttributeInteger | A;parse C = AttributeInteger | A;parse Statement = 'a' AOnly ';' | 'b' B ';' | 'c' C ';';", 4, "Ambiguous replacement destination for A. Both B and C accept the template. Attach the replacement to the intended rule.");
     if !ok {
         return 103;
     }

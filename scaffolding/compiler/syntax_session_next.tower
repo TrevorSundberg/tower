@@ -139,7 +139,7 @@ fn syntax_imported_declaration_version(value: SyntaxSession*, module: FrontendMo
 }
 
 fn syntax_session_install(value: SyntaxSession*, candidate: FrontendRevision*, declarations: ParserStructureCache*, imported: FrontendModule*): bool {
-    var diagnostic: SyntaxVersionDiagnostic = default;
+    var diagnostic: SyntaxVersionDiagnostic = { current_source: value.inputs.source, ..default };
     defer syntax_version_diagnostic_dispose(&diagnostic);
     diagnostic.offset = value.error_offset;
     var version: SyntaxVersion*;
@@ -712,6 +712,7 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
         var grammar = frontend_module_grammar(module);
         var candidate = syntax_revision_create(grammar.rules.data, grammar.rules.length, grammar.tokens.data, grammar.tokens.length);
         defer frontend_revision_release(candidate);
+        value.error_offset = start;
         if !syntax_session_install(value, candidate, null, module) { return null; }
     }
     if lexical || rule {

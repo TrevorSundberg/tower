@@ -304,6 +304,25 @@ If a caller changes that rule, names written inside the replacement and
 its `$operand` still have their original spelling. The caller's argument
 and subsequent declarations use the caller's current identifier rule.
 
+For a static replacement, Tower first tries to parse the template as the
+rule that declares it. It then tries successively more distant rules whose
+alternatives consist of that rule alone. If two rules at the nearest
+successful distance accept the template, the diagnostic names both.
+For example, if `Rows` and `Columns` each accept a number or a `Preset`,
+put each replacement on the alternative whose rule should receive it.
+
+```tower
+parse Preset = 'standard';
+parse Rows = Number;
+parse Rows |= Preset => replace { 9 };
+parse Columns = Number;
+parse Columns |= Preset => replace { 12 };
+```
+
+When a declaration or import activates an invalid replacement from another
+source, the primary location points to that declaration or import. The
+diagnostic also gives the file, line and column in the replacement source.
+
 Template-introduced local variables and labels belong to one expansion.
 Names passed through holes keep their original bindings. A statement rule can
 also compute its output at compile time with `=> run { … }`. Its captures are

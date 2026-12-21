@@ -119,6 +119,7 @@ fn syntax_version_replacements(value: SyntaxVersion*, diagnostic: SyntaxVersionD
     value.replacements = bits(void*, owner);
     var plan: SyntaxReplacementPlan = {
         rules: value.grammar.rules.data, count: value.grammar.rules.length,
+        current_source: diagnostic.current_source,
         kind: value.kinds.syntax, host: bits(void*, owner), offset: lr_none(), ..default
     };
     defer syntax_replacements_dispose(&plan);

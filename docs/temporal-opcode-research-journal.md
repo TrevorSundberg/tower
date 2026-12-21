@@ -253407,3 +253407,35 @@ lookup retains its miss accounting. A separate Tower client kept two
 checked programs live while changing the grammar at the same module path.
 Each staged result resolved to its own parser entity, and the original
 named child and source span survived disposal of the edited program.
+
+### Diagnose competing replacement destinations across source snapshots (2026-12-21)
+
+The static replacement walker already knew which unit-rule parents parsed
+the template at its nearest successful depth. It kept a Boolean after the
+first success. On a second success the error named only the rule declaring
+the replacement. The walker now retains the first successful rule index
+until that depth ends and reports the names of the first two successful
+peers. Rejected candidates and more distant ancestors are excluded.
+
+When an import or declaration makes a replacement reachable, its template
+can belong to a different source. The previous diagnostic applied its
+byte offset to the active file. The session now supplies its source
+snapshot during version installation. For a foreign template the primary
+offset stays on the activating declaration or import. A second location
+uses the template source's name and UTF-8 line and column. The source is
+borrowed during preparation. The error owns the resulting message bytes.
+
+In the two-module fixture, the previous compiler reported the client's
+line 3, column 39 and no competing names. The corrected compiler reports
+the activation at 3:1 and the template at units.tower:3:39, identifying
+Columns and Rows. The diamond fixture activates on the second import and
+reports 2:1 in the client. The driver regression failed against the parent.
+The source repair attaches separate replacements to Rows and Columns.
+The graph and fast interpreters on both widths, native Linux and WASI
+agreed on the staged syntax identities and eight-byte source span.
+
+With one worker and both compilers at the same path, Callgrind counted
+4,863,284,156 versus 4,863,294,922 instructions for Draw's effect_slots.tower
+and 7,437,330,871 versus 7,437,342,336 for the repaired capture client.
+Both pairs emitted identical Foundation. The cross-file failure used
+4,983,467,868 versus 4,983,651,223 instructions including the new diagnostic.

@@ -101,6 +101,11 @@ fn driver_mount_imports(files: DriverImportFiles*, resources: u8*): bool {
 }
 
 fn driver_import_checks(files: DriverImportFiles*, compiler: u8*): bool {
+    var presets = "import tower;\nparse Preset = 'standard' => replace { 9 };\nparse Rows = Number | Preset;\nparse Columns = Number | Preset;";
+    var activate = "import presets; parse Statement |= 'take_rows' Rows ';' | 'take_columns' Columns ';';";
+    if !driver_import_add(files, "/a/b/presets.tower", presets)
+        || !driver_import_run(files, compiler, activate, "", "/main.tower:1:17: Ambiguous replacement destination for Preset. Both Columns and Rows accept the template.") { return false; }
+    driver_test_read("driver stderr.txt", "/presets.tower:2:39\n", false);
     if !driver_import_add(files, "/a/b/script", null)
         || !driver_import_add(files, "/a/b/script/tools.tower", "import tower; fn ordinary(): i32 { return 4; }")
         || !driver_import_add(files, "/CaseDir/value.tower", "import tower; fn amount(): i32 { return 19; }")

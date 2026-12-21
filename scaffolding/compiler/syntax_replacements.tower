@@ -5,9 +5,11 @@ import lr_analysis;
 import parser_nodes;
 import regex_lowering;
 import syntax_reader;
+import syntax_source;
 import syntax_types;
 import syntax_validation;
 import .library.vector;
+import .library.decimal_text;
 import .library.work_budget_types;
 
 // Validate replacements when their rules become reachable from Statement.
@@ -18,6 +20,7 @@ struct SyntaxReplacementPlan {
     count: usize;
     kind: void*;
     host: void*;
+    current_source: SyntaxSource*;
     error: vector(u8);
     offset: usize;
     resource_error: WorkBudgetError;
@@ -333,7 +336,7 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
             return false;
         }
         var end = state.pending.length;
-        var selected = false;
+        var selected = lr_none();
         loop {
             done = cursor == end;
             if done {
@@ -354,15 +357,19 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
             state.plan.resource_error = syntax_replacement_resource_error(state.plan.host);
             if state.plan.resource_error != WorkBudgetError.None { return false; }
             if status == 1 {
-                if selected {
+                if selected != lr_none() {
                     replacement_text(state, "Ambiguous replacement destination for ");
                     replacement_text(state, rule.name);
-                    replacement_text(state, "; attach the handler to its destination rule");
+                    replacement_text(state, ". Both ");
+                    replacement_text(state, state.plan.rules[selected].name);
+                    replacement_text(state, " and ");
+                    replacement_text(state, state.plan.rules[category].name);
+                    replacement_text(state, " accept the template. Attach the replacement to the intended rule.");
                     state.plan.offset = body.start;
                     return false;
                 }
                 syntax_replacement_select(state.plan.host);
-                selected = true;
+                selected = category;
             } else if state.original.length == 0 {
                 state.allocated = node_text_set(&state.original, syntax_replacement_diagnostic(state.plan.host));
                 if !state.allocated {
@@ -387,7 +394,7 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
                 parent++;
             }
         }
-        if selected {
+        if selected != lr_none() {
             syntax_replacement_commit(state.plan.host, alternative);
             return true;
         }
@@ -410,6 +417,25 @@ fn replacement_prepare_handler(state: ReplacementPlanState*, index: usize, alter
     syntax_replacement_commit(state.plan.host, alternative);
     state.plan.resource_error = syntax_replacement_resource_error(state.plan.host);
     return state.plan.resource_error == WorkBudgetError.None;
+}
+
+// The caller's offset is local to the declaration or import being read.
+// Keep it when the template belongs to another immutable source snapshot.
+fn replacement_definition_location(state: ReplacementPlanState*, body: SyntaxNode*): void {
+    if !state.allocated || state.plan.resource_error != WorkBudgetError.None
+        || state.plan.current_source == null || body.source == null || body.source == state.plan.current_source
+        || state.plan.offset == lr_none() || state.plan.error.length == 0 { return; }
+    var line: usize;
+    var column: usize;
+    syntax_source_location(body.source, state.plan.offset, &line, &column);
+    replacement_text(state, "\nReplacement defined at ");
+    replacement_append(state, body.source.name.data, body.source.name.length);
+    var digits: DecimalDigits;
+    replacement_text(state, ":");
+    replacement_append(state, &digits[0], decimal_unsigned(&digits[0], convert(u64, line)));
+    replacement_text(state, ":");
+    replacement_append(state, &digits[0], decimal_unsigned(&digits[0], convert(u64, column)));
+    state.plan.offset = lr_none();
 }
 
 fn replacement_prepare_all(state: ReplacementPlanState*): bool {
@@ -474,6 +500,7 @@ fn replacement_prepare_all(state: ReplacementPlanState*): bool {
                     ok = body.kind == SyntaxKind.RunTemplate ? replacement_prepare_handler(state, index, alternative, body)
                         : replacement_prepare_one(state, index, alternative);
                     if !ok {
+                        replacement_definition_location(state, body);
                         return false;
                     }
                 } else if sequence.check != null {
