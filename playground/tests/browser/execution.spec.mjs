@@ -12,6 +12,7 @@ async function setSource(page, text) {
   await revealDiagnostics(page);
 }
 test.beforeEach(async ({ page, request }, info) => {
+  if (info.annotations.some(note => note.type === 'ownsNavigation')) return;
   if (info.annotations.some(note => note.type === 'manualEditor')) return openManualEditor(page);
   const syntaxOnly = info.annotations.find(note => note.type === 'syntaxOnly');
   if (syntaxOnly) {
@@ -459,25 +460,33 @@ test('superseded compilation cannot execute while waiting for its UI permit', {
   for(const id of ['execution-output','fast-output','llvm-output'])await expect(page.locator('#'+id)).toHaveText('720\n721\n');
 });
 
-test('LLVM loading can be cancelled without obsolete results replacing a new run', {tag:'@mobile-only'}, async ({ page, request }) => {
+test('LLVM loading can be cancelled without obsolete results replacing a new run', {
+  tag:'@mobile-only', annotation:{type:'ownsNavigation'},
+}, async ({ page, context, request }) => {
   test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
-  await page.locator('#auto-execute').uncheck();
-  await page.locator('#build-targets summary').click();
-  await page.locator('#target-wasm').uncheck();
-  await page.locator('#build-targets summary').click();
-  await setSource(page, grammar + '\nprint(12);');
-  let release; const gate = new Promise(resolve => { release = resolve; });
-  await page.route('**/tower-llvm.wasm.gz', async route => { await gate; await route.continue().catch(() => {}); });
-  await page.locator('#build-targets summary').click();
-  await page.locator('#target-wasm').check();
-  await page.locator('#execute').click();
-  await expect(page.locator('#llvm-phase')).toHaveText('Loading…');
-  await expect(page.locator('#execution-output')).toHaveText('12\n');
-  await expect(page.locator('#interpreter-phase')).toBeHidden();
-  await expect(page.locator('#cancel-execution')).toBeEnabled();
-  await page.locator('#cancel-execution').click();
-  await expect(page.locator('#execution-status')).toHaveText('Cancelled');
-  release(); await page.unroute('**/tower-llvm.wasm.gz');
+  // Intercept the worker's first fetch, including a preload begun during navigation.
+  const held = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  await context.route('**/tower-llvm.wasm.gz', async route => {
+    held.resolve();
+    await resume.promise;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await openManualEditor(page);
+    await setSource(page, grammar + '\nprint(12);');
+    await page.locator('#execute').click();
+    await held.promise;
+    await expect(page.locator('#llvm-phase')).toHaveText('Loading…');
+    await expect(page.locator('#execution-output')).toHaveText('12\n');
+    await expect(page.locator('#interpreter-phase')).toBeHidden();
+    await expect(page.locator('#cancel-execution')).toBeEnabled();
+    await page.locator('#cancel-execution').click();
+    await expect(page.locator('#execution-status')).toHaveText('Cancelled');
+  } finally {
+    resume.resolve();
+    await context.unroute('**/tower-llvm.wasm.gz');
+  }
   await setSource(page, grammar + '\nprint(34);');
   await page.locator('#execute').click();
   await expect(page.locator('#execution-output')).toHaveText('34\n');

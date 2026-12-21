@@ -1,0 +1,88 @@
+import tower;
+import library.testing;
+import sizeof_array_schema as schema;
+
+struct Header {
+    tag: u8;
+    count: u32;
+    items: u16[3];
+}
+
+var buffer: u8[sizeof(Header)];
+var padded: u8[sizeof(Header) + 1];
+var scaled: u32[sizeof(Header) / 4];
+
+// Each first layout request must stand on its own.
+struct Aligned {
+    tag: u8;
+    value: u32;
+}
+
+var by_alignment: u8[alignof(Aligned)* 3];
+
+struct Pair {
+    a: u32;
+    b: u32;
+}
+
+var pair: Pair;
+var by_type: u8[sizeof(decltype(pair)) + 1];
+var from_module: u8[record_bytes(schema.Entry) + 1];
+
+var forward: u8[sizeof(Later)* 2];
+
+struct Later {
+    inner: Inner;
+    flag: u8;
+}
+
+struct Inner {
+    value: u64;
+}
+
+struct Packet {
+    raw: u8[sizeof(Header)];
+    trailer: u8[sizeof(Later) + 1];
+}
+
+fn raw_bytes(T: type): type {
+    struct Raw {
+        data: u8[sizeof(T)];
+    }
+    return Raw;
+}
+
+var typed_raw: raw_bytes(Header);
+var nested: u8[sizeof(Packet)][2];
+
+struct Cursor {
+    tag: u8;
+    payload: u8*;
+    count: u32;
+}
+
+var after_offset: u8[offsetof(Cursor, count) + 1];
+
+struct Link {
+    bytes: u8[sizeof(Link*)];
+}
+
+test() {
+    assert(countof(buffer) == 16 && countof(padded) == 17, "padded record size in a byte extent");
+    assert(countof(scaled) == 4 && sizeof(scaled) == 16, "record size scaled to words");
+    assert(countof(by_alignment) == 12, "alignment in an extent");
+    assert(countof(by_type) == 9, "record type from an unevaluated operand");
+    assert(countof(from_module) == 9, "layout projection from an imported grammar");
+    assert(countof(after_offset) == 2 * sizeof(usize) + 1, "field offset on this target");
+    assert(sizeof(Link) == sizeof(usize), "pointer size within its own record");
+}
+
+test() {
+    var packet: Packet;
+    assert(countof(forward) == 32, "forward declaration with a nested record");
+    assert(countof(packet.raw) == 16 && countof(packet.trailer) == 17, "array fields");
+    assert(sizeof(typed_raw) == 16, "record type argument");
+    assert(countof(nested) == 2 && countof(nested[0]) == 33, "nested array dimensions");
+    var local: u8[sizeof(Header) + 4];
+    assert(countof(local) == 20, "function-local array length");
+}

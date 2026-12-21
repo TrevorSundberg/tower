@@ -1215,8 +1215,8 @@ print(sizeof(&pixels[0]));    // 4 on wasm32, 8 on x86-64
 
 `offsetof(Record, field)` gives the byte offset of a named field as a `usize`.
 The ordinary record layout query accounts for the target's alignment and padding.
-The record or its type alias can be declared later in the module. The offset
-can be used as an array bound.
+The record or its type alias can be declared later in the module. Array bounds can use
+the record's size, alignment or field offsets, including at module scope.
 
 ```tower
 struct Header {
@@ -1228,6 +1228,7 @@ struct Header {
 print(offsetof(Header, tag));     // 0 on both targets
 print(offsetof(Header, payload)); // 4 on wasm32, 8 on x86-64
 var prefix: u8[offsetof(Header, count)];
+var packet: u8[sizeof(Header) + 1]; // room for the whole record and a trailing byte
 ```
 
 `maxof(T)` and `minof(T)` give the largest and smallest values of an integer

@@ -178,6 +178,8 @@ fn sem_declaration_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
     if result.constructor != null { sem_constructor_roots(c, result, scan); return; }
     if result.array_type {
         sem_declaration_scan_push(c, scan, result.array_base, true);
+        // The extent is an expression too: `sizeof(Header)` in it waits for the layout of Header.
+        sem_declaration_scan_push(c, scan, result.array_count, false);
         return;
     }
     if sem_type_binding(c, subject) {
@@ -318,6 +320,20 @@ fn sem_declaration_operator(c: SemanticContext*, node: void*): bool {
     var left = sem_member(node, "left");
     if left == null { return sem_surface_operator(c, node, null) == "-"; }
     return sem_operator_text_function(sem_surface_operator(c, node, left)) != null;
+}
+
+fn sem_declaration_layout_ready(c: SemanticContext*, record: void*, waiting: usize*, layout: void**): bool {
+    var query = sem_declaration_layout_waiting(c, record);
+    if query != 0 {
+        *waiting = query;
+        return false;
+    }
+    var ready = work_find(&c.queries, record, SemanticQuery.Layout, 0);
+    if ready == 0 || work_task(&c.queries, ready).state != WorkState.Succeeded {
+        *layout = record;
+        return false;
+    }
+    return true;
 }
 
 fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, layout: void**, depth: usize): FoundationType* {
@@ -502,16 +518,7 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
     if type.scalar != SStruct || type.record == null { return null; }
     // Field offsets consume the entire containing layout, including by-value
     // records beyond the selected field. Never cache their unfinished headers.
-    var query = sem_declaration_layout_waiting(c, type.record);
-    if query != 0 {
-        *waiting = query;
-        return null;
-    }
-    var ready = work_find(&c.queries, type.record, SemanticQuery.Layout, 0);
-    if ready == 0 || work_task(&c.queries, ready).state != WorkState.Succeeded {
-        *layout = type.record;
-        return null;
-    }
+    if !sem_declaration_layout_ready(c, type.record, waiting, layout) { return null; }
     var name = sem_identifier(c, sem_member(node, "field"));
     if !sem_ok(c) { return default; }
     var record = sem_get(type.record);
@@ -573,6 +580,24 @@ fn sem_declaration_conversions_waiting(c: SemanticContext*, result: SemanticDecl
         if query != 0 { sem_declaration_input(c, result, query); return query; }
     }
     return 0;
+}
+
+// Array extents fold these properties during declaration checking.
+fn sem_declaration_property_layout(c: SemanticContext*, node: void*, operand: void*, type_input: bool, type: FoundationType*, waiting: usize*, layout: void**): void {
+    var property = sem_identifier(c, sem_member(node, "property"));
+    if !sem_ok(c) || (property != "size" && property != "alignment") { return; }
+    if type_input {
+        var query = sem_surface_unwrap(operand);
+        while sem_is(query, "CoreType") && sem_child_count(query) == 1 { query = sem_child(query, 0); }
+        if sem_is(query, "CoreExpressionType") {
+            type = sem_declaration_location(c, sem_member(query, "value"), waiting, layout, 0);
+        } else {
+            type = sem_declaration_type_projection(c, operand, 0);
+        }
+    }
+    if type != null && semantic_aggregate(type) && type.record != null {
+        sem_declaration_layout_ready(c, type.record, waiting, layout);
+    }
 }
 
 fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, layout: void**): usize {
@@ -698,10 +723,15 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             continue;
         }
         if sem_is(node, "TowerTypeProperty") {
-            var operand = sem_member(node, "operand");
-            if operand != null { sem_declaration_location(c, operand, &waiting, layout, 0); }
             var type_input = false;
-            operand = sem_layout_input(c, node, &type_input);
+            var operand = sem_layout_input(c, node, &type_input);
+            var projected: FoundationType* = null;
+            if sem_member(node, "operand") != null {
+                projected = sem_declaration_location(c, operand, &waiting, layout, 0);
+            }
+            if result.array_type && waiting == 0 && *layout == null {
+                sem_declaration_property_layout(c, node, operand, type_input, projected, &waiting, layout);
+            }
             sem_declaration_scan_push(c, &scan, operand, type_input);
             continue;
         }

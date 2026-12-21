@@ -252843,3 +252843,35 @@ history construction and do not establish full-suite parity.
 | Crowded hill, no pieces or reads | 20.466 µs/frame | 13.015 µs/frame |
 | Crowded hill, eight pieces and one read | 48.578 µs/frame | 32.570 µs/frame |
 | Crowded hill, eight pieces and two reads | 57.883 µs/frame | 40.150 µs/frame |
+
+## 2026-12-21 — Record layout dependencies in array bounds
+
+On 717f4d223 a module-level byte array with bound `sizeof(Header) + 1`
+had length 1 for a header containing two u32 fields. The same source
+with a direct `sizeof(Header)` bound failed the minimum-length check.
+The array declaration folded the extent before record layout was ready.
+
+Array declaration discovery now visits the extent and requests the same
+layout dependency used by field access for direct size and alignment
+queries. For a type selected by `decltype`, discovery projects the
+unevaluated operand's type. A pointer to the record can still be sized
+inside its own definition. An imported grammar can use the same layout
+projection in its own array-bound spelling.
+
+The eight-byte header probe now prints 9. Run the two
+`tower-sizeof-array-bounds` CTest cases for one- and four-worker coverage.
+Independent interpreter, native, wasm32 and diagnostic probes passed.
+The three indirect cases in the Language audit (a staged function returning
+the size, a template value argument and a separate variable holding the
+size) still need evaluation-time dependency tracking.
+
+Two full qualification attempts exposed a race in the existing mobile LLVM
+cancellation test. The first trace shows Cancel becoming disabled between
+the enabled assertion and the click. In the second the displayed run had
+already finished. The test registered its page route after starting an
+executable project. It now holds the worker's LLVM request at the browser
+context before opening the manual editor and waits for that request before
+cancelling. This removes the target toggles formerly used for setup. The
+graph result, cancellation, and subsequent matching LLVM result and download
+checks remain. Eight repetitions passed with four workers. Swallowing the
+Cancel click in a disposable copy failed the retained Cancelled assertion.

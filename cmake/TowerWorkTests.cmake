@@ -343,6 +343,7 @@ if(TARGET towerc)
     tower_companion_test(tower-generic-call-inference compiler/semantic_call_inference_test.tower ${workers})
     tower_companion_test(tower-decltype-lazy-body tests/decltype_lazy_body.tower ${workers})
     tower_companion_test(tower-decltype-field-types tests/decltype_type_fields.tower ${workers})
+    tower_companion_test(tower-sizeof-array-bounds tests/sizeof_array_bounds.tower ${workers})
     tower_companion_test(tower-template-specializations compiler/generics_test.tower ${workers})
     tower_companion_test(tower-forward-bindings tests/forward.tower ${workers})
     add_test(NAME tower-semantic-defer-companion-${workers}

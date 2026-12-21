@@ -1,0 +1,9 @@
+import tower;
+
+struct Entry {
+    tag: u8;
+    value: u32;
+}
+
+parse TowerExpression |= 'record_bytes' '(' $type:CoreType ')'
+    => replace { type_layout($type).size };
