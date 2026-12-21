@@ -4,6 +4,17 @@ import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
 
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn semantic_alignment(t: FoundationType*): usize;
+
+fn memory_scalar_mask(t: FoundationType*): u64 {
+    var size = semantic_size(t);
+    if size == 1 { return 255; }
+    if size == 2 { return 65535; }
+    if size == 4 { return 4294967295; }
+    return maxof(u64);
+}
+
 // Executable model for a checked, single-threaded Foundation program.
 // Guest addresses are offsets, never host addresses. Bytes are a witness
 // for the raw runtime even when the portable meaning is undefined.
@@ -41,6 +52,8 @@ struct MeaningHeapEvent {
     address: u64;
     capacity: usize;
     length: usize;
+    element_scalar: u32;
+    element_pointer_bytes: usize;
 }
 // Relocations copy raw storage after a fresh destination lifetime is created.
 // Keep this witness separate from allocation metadata because the source
@@ -70,6 +83,26 @@ struct MeaningHeapCopyByte {
     source_initialized: u8;
     destination_initialized: u8;
 }
+// A typed heap load or store is recorded after its provenance, bounds,
+// alignment and element-type checks have succeeded.  The event count lets
+// replay reconstruct the allocation lifetime that was live at the access,
+// even when a later realloc or free retires that identity.
+struct MeaningHeapScalar {
+    kind: u8;
+    identity: u64;
+    address: u64;
+    size: usize;
+    alignment: usize;
+    scalar: u32;
+    pointer_bytes: usize;
+    value: u64;
+    mask: u64;
+    element_scalar: u32;
+    element_pointer_bytes: usize;
+    initialized_before: u8;
+    initialized_after: u8;
+    event_count: usize;
+}
 struct MeaningLiteral { node: void*; address: usize; }
 struct Meaning {
     width: usize;
@@ -83,6 +116,7 @@ struct Meaning {
     events: vector(MeaningHeapEvent);
     copies: vector(MeaningHeapCopy);
     copy_bytes: vector(MeaningHeapCopyByte);
+    heap_scalars: vector(MeaningHeapScalar);
     last_identity: u64;
     checked_heap: bool;
     slots: vector(MeaningSlot);
@@ -123,6 +157,7 @@ fn meaning_close(m: Meaning*): void {
     m.blocks.dispose(); m.events.dispose(); m.strings.dispose(); m.functions.dispose(); m.types.dispose();
     m.copies.dispose();
     m.copy_bytes.dispose();
+    m.heap_scalars.dispose();
     bytes_dispose(&m.output);
 }
 
@@ -173,11 +208,34 @@ fn meaning_heap_event(m: Meaning*, kind: MeaningHeapEventKind, identity: u64,
         meaning_fail(m, MeaningOutcome.Undefined, "Heap event source mismatch", 0);
         return false;
     }
+    var element_scalar: u32 = 0;
+    var element_pointer_bytes: usize = 0;
+    var wanted = kind == MeaningHeapEventKind.Release ? old_identity : identity;
+    foreach (var &block in &m.blocks) {
+        if block.live && block.identity == wanted {
+            element_scalar = block.element.scalar;
+            element_pointer_bytes = convert(usize, block.element.pointer_bytes);
+            break;
+        }
+    }
     var event: MeaningHeapEvent = { kind: kind, identity: identity,
         old_identity: old_identity, previous_last: previous_last,
-        address: address, capacity: capacity, length: length };
+        address: address, capacity: capacity, length: length,
+        element_scalar: element_scalar, element_pointer_bytes: element_pointer_bytes };
     if !m.events.push(event) { meaning_resource(m); return false; }
     return true;
+}
+
+// Allocation callers publish the element type immediately after the extent
+// is created. Keep the event witness tied to the same fresh identity instead
+// of inferring its type from the final block table.
+fn meaning_heap_event_type(m: Meaning*, identity: u64, t: FoundationType*): void {
+    if !m.checked_heap || m.events.length == 0 { return; }
+    var event = &m.events.data[m.events.length - 1];
+    if event.identity == identity || event.old_identity == identity {
+        event.element_scalar = t.scalar;
+        event.element_pointer_bytes = convert(usize, t.pointer_bytes);
+    }
 }
 
 // Record a relocation only after both live extents have been established.
@@ -257,6 +315,69 @@ fn meaning_heap_copy_bytes(m: Meaning*, copy_index: usize, source_address: u64,
     }
     m.copies.data[copy_index].byte_start = start;
     m.copies.data[copy_index].byte_count = count;
+    return true;
+}
+
+// Record a typed scalar access after its heap checks have succeeded.  The
+// witness deliberately carries the source element type and representation
+// mask, so replay can distinguish a valid scalar access from a same-sized
+// access through a different element type.
+fn meaning_heap_scalar_event(m: Meaning*, kind: u8, span: MeaningExtent*, address: u64,
+    t: FoundationType*, size: usize, value: u64, initialized_before: bool, at: usize): bool {
+    if !m.checked_heap { return true; }
+    if span == null || size == 0 || size > 8 || t.pointers != 0 || t.record != null
+        || t.pointer_bytes != m.width || semantic_size(t) != size
+        || semantic_alignment(t) == 0 || address % convert(u64, semantic_alignment(t)) != 0
+        || value > memory_scalar_mask(t) { meaning_fail(m, MeaningOutcome.Undefined, "Heap scalar witness mismatch", at); return false; }
+    var witness: MeaningHeapScalar = {
+        kind: kind, identity: span.identity, address: address, size: size,
+        alignment: semantic_alignment(t), scalar: t.scalar, pointer_bytes: t.pointer_bytes,
+        value: value, mask: memory_scalar_mask(t), element_scalar: span.element.scalar,
+        element_pointer_bytes: convert(usize, span.element.pointer_bytes),
+        initialized_before: initialized_before ? 1 : 0,
+        initialized_after: 1, event_count: m.events.length };
+    if !m.heap_scalars.push(witness) { meaning_resource(m); return false; }
+    return true;
+}
+
+// Reconstruct the allocation that was live at a typed access from the event
+// prefix captured at that access.  Final extents are insufficient because a
+// later realloc or free may retire the identity.
+fn meaning_heap_scalar_extent(m: Meaning*, event_count: usize, identity: u64,
+    address: u64, size: usize): bool {
+    if event_count > m.events.length || identity == 0 || size == 0 { return false; }
+    var found = false;
+    var start: u64 = 0;
+    var length: usize = 0;
+    for (var i = 0 .. event_count) {
+        var event = &m.events.data[i];
+        if event.kind == MeaningHeapEventKind.Allocate || event.kind == MeaningHeapEventKind.Renew {
+            if event.old_identity == identity { found = false; }
+            if event.identity == identity {
+                found = true; start = event.address; length = event.length;
+            }
+        } else if event.kind == MeaningHeapEventKind.Release && event.old_identity == identity {
+            found = false;
+        }
+    }
+    return found && address >= start && address - start <= convert(u64, length)
+        && size <= length - convert(usize, address - start);
+}
+
+fn meaning_heap_scalars_valid(m: Meaning*): bool {
+    if !m.checked_heap { return true; }
+    for (var i = 0 .. m.heap_scalars.length) {
+        var access = &m.heap_scalars.data[i];
+        if (access.kind != 0 && access.kind != 1) || access.identity == 0
+            || access.size == 0 || access.size > 8 || access.pointer_bytes != m.width
+            || access.alignment == 0 || (access.alignment & (access.alignment - 1)) != 0
+            || access.address % convert(u64, access.alignment) != 0
+            || access.value > access.mask || access.element_scalar != access.scalar
+            || access.element_pointer_bytes != access.pointer_bytes || access.initialized_after != 1
+            || access.kind == 0 && access.initialized_before != 1
+            || !meaning_heap_scalar_extent(m, access.event_count, access.identity,
+                access.address, access.size) { return false; }
+    }
     return true;
 }
 
@@ -436,6 +557,7 @@ fn meaning_heap_assert(m: Meaning*, at: usize): bool {
 fn meaning_heap_replay(m: Meaning*): bool {
     if !meaning_heap_events_valid(m) { return false; }
     if !meaning_heap_copies_valid(m) { return false; }
+    if !meaning_heap_scalars_valid(m) { return false; }
     if m.memory.length != m.initialized.length || m.memory.length > MeaningLimit { return false; }
     var previous_end: usize = 0;
     for (var i = 0 .. m.blocks.length) {
@@ -594,6 +716,7 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
     }
     if !meaning_heap_event(m, MeaningHeapEventKind.Release, 0, retired.identity, previous_last,
         convert(u64, retired.start), retired.capacity, retired.length) { return; }
+    meaning_heap_event_type(m, retired.identity, &retired.element);
     meaning_heap_assert(m, offset);
 }
 
@@ -627,6 +750,7 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
         var destination_index = meaning_find(m, convert(u64, at));
         var destination_capacity = m.blocks.data[destination_index].capacity;
         m.blocks.data[destination_index].element = old.element;
+        meaning_heap_event_type(m, m.last_identity, &old.element);
         if !meaning_heap_copy(m, old.identity, m.last_identity,
             convert(u64, old.start), convert(u64, at), old.capacity, destination_capacity, old.capacity, offset) {
             return 0;

@@ -252319,3 +252319,26 @@ repeated in full, including a level that reported an allocation
 during the excluded round. The final comparison contains 36
 matched bundle pairs. The arena comparison uses three fresh
 pairs after host activity affected two early measurements.
+## 2026-12-21 · Typed heap scalar witness
+
+The Stronghold heap meaning now records typed scalar loads and stores with
+identity, address, size, alignment, scalar and pointer-width metadata, value
+mask, initialization transition and the event prefix at which the extent was
+live. Allocation, renewal and release events carry the element metadata so a
+later lifetime transition cannot erase the type attached to an earlier
+access.
+
+The Lean heap export carries that metadata on every event and reconstructs the
+recorded little-endian scalar from the production copy rows. The independent
+predicate checks the reconstructed value, address range, type metadata,
+alignment, width and initialization conditions. A changed scalar value is
+rejected even when it still satisfies the scalar mask. All hand-written event
+and block literals include the new fields.
+
+The focused native heap test and pinned Lean 4.37 heap audit passed on both
+32-bit and 64-bit layouts. The normal and mutation certificates report no
+axioms for `heapSafety` and `heapTransition`. This is a finite typed-access
+witness tied to the current relocation trace. It leaves arbitrary scalar
+accesses, raw operations, typed extraction, ABI behavior, generated code,
+concurrency, termination and all programs admitted by `--profile stronghold`
+for later proof work.

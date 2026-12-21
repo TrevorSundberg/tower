@@ -2835,3 +2835,31 @@ This is a disjointness condition for the recorded finite relocation trace. It
 does not prove arbitrary copy implementations, typed extraction, byte-level
 induction for all allocations, ABI faithfulness, generated code, concurrency,
 termination or every program accepted by `--profile stronghold`.
+
+### Typed heap scalar access witness — focused check passed locally
+
+The checked heap meaning now records each typed scalar load and store with its
+allocation identity, guest address, size, alignment, scalar type, pointer
+width, representation mask, initialization transition, and event-prefix
+position. The event metadata is updated at allocation, renewal and release so
+the access witness retains the element type even after a later lifetime
+change. The executable replay validates the access kind, width, alignment,
+representation range, initialization state and extent reconstructed from the
+event prefix.
+
+The Lean exporter now carries element type metadata on every heap event and
+checks each scalar witness against the byte rows emitted by the production
+copy trace. Its recursive `scalarValueFrom` relation reconstructs the recorded
+little-endian value at the access address. A value mutation therefore fails
+the independent predicate even when the value remains within its scalar mask.
+The exporter also carries the metadata through synthetic transition records
+and compares it in final block equality.
+
+The native `tower-proof-heap` test and pinned Lean 4.37
+`tower-proof-lean-heap` audit pass on the current tree. The normal and mutation
+exports pass for the 32-bit and 64-bit pointer layouts. `heapSafety` and
+`heapTransition` remain axiom-free. This result is a finite typed-access
+witness for the recorded heap trace. It does not establish a general theorem
+for all scalar accesses, arbitrary Foundation instructions, typed extraction,
+all allocation transitions, ABI faithfulness, generated code, concurrency,
+termination or every program admitted by `--profile stronghold`.

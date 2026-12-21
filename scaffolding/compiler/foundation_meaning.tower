@@ -41,7 +41,10 @@ fn meaning_heap_resize(m: Meaning*, old: MeaningPointer, t: FoundationType*, cou
         return meaning_resize_pointer(m, old, bytes, at);
     }
     var pointer = meaning_new_pointer(m, bytes);
-    if pointer.identity != 0 { m.blocks.data[meaning_find(m, pointer.address)].element = *t; }
+    if pointer.identity != 0 {
+        m.blocks.data[meaning_find(m, pointer.address)].element = *t;
+        meaning_heap_event_type(m, pointer.identity, t);
+    }
     return pointer;
 }
 
@@ -63,7 +66,18 @@ fn meaning_heap_store(m: Meaning*, pointer: MeaningPointer, t: FoundationType*, 
         meaning_undefined(m, "Invalid scalar representation", at);
         return false;
     }
+    var before = false;
+    var span: MeaningExtent* = null;
+    foreach (var &candidate in &m.blocks) {
+        if candidate.live && candidate.identity == pointer.identity { span = candidate; break; }
+    }
+    if span == null { return false; }
+    for (var i: usize = 0 .. semantic_size(t)) {
+        if m.initialized.data[convert(usize, pointer.address) + i] != 0 { before = true; }
+    }
     meaning_write(m, pointer.address, semantic_size(t), bits_value, at);
+    if m.outcome == MeaningOutcome.Running && m.undefined == null
+        && !meaning_heap_scalar_event(m, 1, span, pointer.address, t, semantic_size(t), bits_value, before, at) { return false; }
     return m.outcome == MeaningOutcome.Running && m.undefined == null;
 }
 
@@ -74,6 +88,11 @@ fn meaning_heap_load(m: Meaning*, pointer: MeaningPointer, t: FoundationType*, v
         meaning_undefined(m, "Invalid boolean representation", at);
         return false;
     }
+    var span: MeaningExtent* = null;
+    foreach (var &candidate in &m.blocks) {
+        if candidate.live && candidate.identity == pointer.identity { span = candidate; break; }
+    }
+    if span == null || !meaning_heap_scalar_event(m, 0, span, pointer.address, t, semantic_size(t), result, true, at) { return false; }
     *value = result;
     return true;
 }

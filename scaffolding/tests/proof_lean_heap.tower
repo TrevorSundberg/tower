@@ -25,6 +25,8 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  start : Nat");
     puts("  capacity : Nat");
     puts("  length : Nat");
+    puts("  elementScalar : Nat");
+    puts("  elementPointerBytes : Nat");
     puts("  live : Bool");
     puts("structure Borrow where");
     puts("  identity : Nat");
@@ -39,6 +41,8 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  start : Nat");
     puts("  capacity : Nat");
     puts("  length : Nat");
+    puts("  elementScalar : Nat");
+    puts("  elementPointerBytes : Nat");
     puts("structure HeapCopy where");
     puts("  sourceIdentity : Nat");
     puts("  destinationIdentity : Nat");
@@ -62,6 +66,21 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  destinationValue : Nat");
     puts("  sourceInitialized : Nat");
     puts("  destinationInitialized : Nat");
+    puts("structure HeapScalar where");
+    puts("  kind : Nat");
+    puts("  identity : Nat");
+    puts("  address : Nat");
+    puts("  size : Nat");
+    puts("  alignment : Nat");
+    puts("  scalar : Nat");
+    puts("  pointerBytes : Nat");
+    puts("  value : Nat");
+    puts("  mask : Nat");
+    puts("  elementScalar : Nat");
+    puts("  elementPointerBytes : Nat");
+    puts("  initializedBefore : Nat");
+    puts("  initializedAfter : Nat");
+    puts("  eventCount : Nat");
     // Raw byte operations are outside the admitted Stronghold fragment. Keep
     // this predicate in the exported model so the finite heap theorem states
     // the same boundary as the executable checker.
@@ -142,7 +161,7 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  | b :: bs => (if releaseMatch e b then 1 else 0) + countRelease e bs");
     puts("def updateRenew (e : HeapEvent) : List Block → List Block");
     puts("  | [] => []");
-    puts("  | b :: bs => (if renewMatch e b then {b with identity := e.identity, length := e.length}");
+    puts("  | b :: bs => (if renewMatch e b then {b with identity := e.identity, length := e.length, elementScalar := e.elementScalar, elementPointerBytes := e.elementPointerBytes}");
     puts("    else b) :: updateRenew e bs");
     puts("def updateReleaseRaw (e : HeapEvent) : List Block → List Block");
     puts("  | [] => []");
@@ -170,7 +189,7 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("    guard (e.previousLast = s.last ∧ e.identity = s.last + 1 ∧ e.oldIdentity = 0 ∧ e.identity ≠ 0 ∧");
     puts("      e.start ≥ 16 ∧ e.start = s.memory ∧ e.capacity > 0 ∧ e.length ≤ e.capacity)");
     puts("    let next := {s with memory := e.start + e.capacity, last := e.identity, blocks := s.blocks ++");
-    puts("      [{identity := e.identity, start := e.start, capacity := e.capacity, length := e.length, live := true}]}");
+    puts("      [{identity := e.identity, start := e.start, capacity := e.capacity, length := e.length, elementScalar := e.elementScalar, elementPointerBytes := e.elementPointerBytes, live := true}]}");
     puts("    publish next");
     puts("  | 1 => do");
     puts("    guard (e.previousLast = s.last ∧ e.identity = s.last + 1 ∧ e.identity ≠ 0 ∧ countRenew e s.blocks = 1 ∧");
@@ -282,6 +301,41 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("def copyBytesValid (copies : List HeapCopy) (bytes : List HeapCopyByte) : Bool :=");
     puts("  copyByteScans copies bytes && copyBytesKnown copies bytes &&");
     puts("    copies.all copyDisjoint");
+    puts("def scalarLiveFrom (identity : Nat) (current : Option HeapEvent) : List HeapEvent → Option HeapEvent");
+    puts("  | [] => current");
+    puts("  | e :: es =>");
+    puts("    if e.kind = 2 && e.oldIdentity = identity then none");
+    puts("    else if (e.kind = 0 || e.kind = 1) && e.identity = identity then");
+    puts("      scalarLiveFrom identity (some e) es");
+    puts("    else scalarLiveFrom identity current es");
+    puts("def scalarObserved (bytes : List HeapCopyByte) (a : HeapScalar) (offset : Nat) : Option Nat :=");
+    puts("  match bytes with");
+    puts("  | [] => none");
+    puts("  | b :: rest => if b.offset = offset &&");
+    puts("      ((a.kind = 0 && b.destinationAddress + b.offset = a.address + offset) ||");
+    puts("        (a.kind = 1 && b.sourceAddress + b.offset = a.address + offset)) then");
+    puts("      if a.kind = 0 then some b.destinationValue else some b.sourceValue");
+    puts("    else scalarObserved rest a offset");
+    puts("def scalarValueFrom (bytes : List HeapCopyByte) (a : HeapScalar) (offset remaining : Nat) : Option Nat :=");
+    puts("  match remaining with");
+    puts("  | 0 => some 0");
+    puts("  | n + 1 => do");
+    puts("    let byte <- scalarObserved bytes a offset");
+    puts("    let rest <- scalarValueFrom bytes a (offset + 1) n");
+    puts("    some (byte * (2 ^ (offset * 8)) + rest)");
+    puts("def scalarAccessValid (events : List HeapEvent) (bytes : List HeapCopyByte) (a : HeapScalar) : Bool :=");
+    puts("  a.kind < 2 && a.identity ≠ 0 && a.size > 0 && a.size ≤ 8 && a.pointerBytes > 0 &&");
+    puts("    a.alignment > 0 && a.address % a.alignment = 0 && a.value ≤ a.mask &&");
+    puts("    a.initializedAfter = 1 && (a.kind = 1 || a.initializedBefore = 1) &&");
+    puts("    scalarValueFrom bytes a 0 a.size = some a.value &&");
+    puts("    match scalarLiveFrom a.identity none (events.take a.eventCount) with");
+    puts("    | none => false");
+    puts("    | some e => decide (e.elementScalar = a.scalar ∧ e.elementPointerBytes = a.pointerBytes ∧");
+    puts("        e.start ≤ a.address ∧ a.address - e.start ≤ e.length ∧");
+    puts("        a.size ≤ e.length - (a.address - e.start))");
+    puts("def scalarScalarsValid (events : List HeapEvent) (bytes : List HeapCopyByte) : List HeapScalar → Bool");
+    puts("  | [] => true");
+    puts("  | a :: rest => scalarAccessValid events bytes a && scalarScalarsValid events bytes rest");
     // A successful scan is more than a count check.  These lemmas expose the
     // byte-level facts that the production exporter relies on for every row.
     // They are generic over the emitted certificate, so a changed value or
@@ -326,18 +380,19 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("    have hu := eventStepValid hstep");
     puts("    exact ih hu hrest");
     puts("def blockSame (a b : Block) : Bool := decide (a.identity = b.identity ∧ a.start = b.start ∧");
-    puts("  a.capacity = b.capacity ∧ a.length = b.length ∧ a.live = b.live)");
+    puts("  a.capacity = b.capacity ∧ a.length = b.length ∧ a.elementScalar = b.elementScalar ∧");
+    puts("  a.elementPointerBytes = b.elementPointerBytes ∧ a.live = b.live)");
     puts("def blocksSame (as bs : List Block) : Bool :=");
     puts("  as.length == bs.length && (as.zip bs).all (fun p => blockSame p.1 p.2)");
     puts("def stateSame (a b : HeapState) : Bool :=");
     puts("  decide (a.memory = b.memory ∧ a.last = b.last) && blocksSame a.blocks b.blocks");
     puts("theorem releaseStales :");
-    puts("    inBounds (retireOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 7) 7 16 4 = false := by decide");
+    puts("    inBounds (retireOne {identity := 7, start := 16, capacity := 8, length := 8, elementScalar := 0, elementPointerBytes := 4, live := true} 7) 7 16 4 = false := by decide");
     puts("theorem replacementStales :");
-    puts("    inBounds (replaceOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 9) 7 16 4 = false := by decide");
+    puts("    inBounds (replaceOne {identity := 7, start := 16, capacity := 8, length := 8, elementScalar := 0, elementPointerBytes := 4, live := true} 9) 7 16 4 = false := by decide");
     puts("theorem heapModelLaws :");
-    puts("    inBounds (retireOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 7) 7 16 4 = false ∧");
-    puts("    inBounds (replaceOne {identity := 7, start := 16, capacity := 8, length := 8, live := true} 9) 7 16 4 = false ∧");
+    puts("    inBounds (retireOne {identity := 7, start := 16, capacity := 8, length := 8, elementScalar := 0, elementPointerBytes := 4, live := true} 7) 7 16 4 = false ∧");
+    puts("    inBounds (replaceOne {identity := 7, start := 16, capacity := 8, length := 8, elementScalar := 0, elementPointerBytes := 4, live := true} 9) 7 16 4 = false ∧");
     puts("    overlap (10, 4) (14, 2) = false ∧ overlap (10, 4) (13, 2) = true ∧");
     puts("    conflict true false (10, 4) (13, 2) = true ∧ conflict false false (10, 4) (13, 2) = false := by decide");
 }
@@ -353,6 +408,8 @@ fn lean_heap_events(m: Meaning*): void {
         lean_text(", start := "); lean_decimal(e.address);
         lean_text(", capacity := "); lean_decimal(convert(u64, e.capacity));
         lean_text(", length := "); lean_decimal(convert(u64, e.length));
+        lean_text(", elementScalar := "); lean_decimal(convert(u64, e.element_scalar));
+        lean_text(", elementPointerBytes := "); lean_decimal(convert(u64, e.element_pointer_bytes));
         if (i + 1 < m.events.length) { puts("},"); }
         else { puts("}"); }
     }
@@ -411,9 +468,35 @@ fn lean_heap_blocks(m: Meaning*): void {
         lean_text(", start := "); lean_decimal(convert(u64, b.start));
         lean_text(", capacity := "); lean_decimal(convert(u64, b.capacity));
         lean_text(", length := "); lean_decimal(convert(u64, b.length));
+        lean_text(", elementScalar := "); lean_decimal(convert(u64, b.element.scalar));
+        lean_text(", elementPointerBytes := "); lean_decimal(convert(u64, b.element.pointer_bytes));
         lean_text(", live := "); puts(b.live ? "true" : "false");
         if (i + 1 < m.blocks.length) { puts("  },"); }
         else { puts("  }"); }
+    }
+    puts("]");
+}
+
+fn lean_heap_scalars(m: Meaning*): void {
+    puts("def actualScalars : List HeapScalar := [");
+    for (var i = 0 .. m.heap_scalars.length) {
+        var a = &m.heap_scalars.data[i];
+        lean_text("  {kind := "); lean_decimal(convert(u64, a.kind));
+        lean_text(", identity := "); lean_decimal(a.identity);
+        lean_text(", address := "); lean_decimal(a.address);
+        lean_text(", size := "); lean_decimal(convert(u64, a.size));
+        lean_text(", alignment := "); lean_decimal(convert(u64, a.alignment));
+        lean_text(", scalar := "); lean_decimal(convert(u64, a.scalar));
+        lean_text(", pointerBytes := "); lean_decimal(convert(u64, a.pointer_bytes));
+        lean_text(", value := "); lean_decimal(a.value);
+        lean_text(", mask := "); lean_decimal(a.mask);
+        lean_text(", elementScalar := "); lean_decimal(convert(u64, a.element_scalar));
+        lean_text(", elementPointerBytes := "); lean_decimal(convert(u64, a.element_pointer_bytes));
+        lean_text(", initializedBefore := "); lean_decimal(convert(u64, a.initialized_before));
+        lean_text(", initializedAfter := "); lean_decimal(convert(u64, a.initialized_after));
+        lean_text(", eventCount := "); lean_decimal(convert(u64, a.event_count));
+        if (i + 1 < m.heap_scalars.length) { puts("},"); }
+        else { puts("}"); }
     }
     puts("]");
 }
@@ -512,6 +595,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         lean_heap_events(&meaning);
         lean_heap_copies(&meaning);
         lean_heap_copy_bytes(&meaning);
+        lean_heap_scalars(&meaning);
         puts("def actualMemory : Nat := ");
         lean_decimal(convert(u64, meaning.memory.length)); puts("");
         puts("def actualLastIdentity : Nat := ");
@@ -522,7 +606,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         lean_decimal(convert(u64, KBits)); lean_text(" = false && rawBytesAdmitted ");
         lean_decimal(convert(u64, KCopy)); lean_text(" = false && rawBytesAdmitted ");
         lean_decimal(convert(u64, KFill));
-        puts(" = false && heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies && copyBytesValid actualCopies actualCopyBytes");
+        puts(" = false && heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies && copyBytesValid actualCopies actualCopyBytes && scalarScalarsValid actualEvents actualCopyBytes actualScalars");
         puts("def badCopies : List HeapCopy := match actualCopies with");
         puts("  | c :: cs => {c with count := c.count + 1} :: cs");
         puts("  | [] => []");
@@ -539,13 +623,17 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         puts("  | c :: cs => {c with destinationAddress := c.sourceAddress + c.count - 1} :: cs");
         puts("  | [] => []");
         puts("def badCopyOverlapResult : Bool := copyBytesValid badCopyOverlap actualCopyBytes");
+        puts("def badScalars : List HeapScalar := match actualScalars with");
+        puts("  | a :: rest => {a with value := a.value + 1} :: rest");
+        puts("  | [] => []");
+        puts("def badScalarResult : Bool := scalarScalarsValid actualEvents actualCopyBytes badScalars");
         puts("def initialHeap : HeapState := {memory := 4194304, last := 0, blocks := []}");
         puts("def replayedHeap : Option HeapState := replayHeap initialHeap actualEvents");
         puts("def transitionReplay : Bool := match replayedHeap with");
         puts("  | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
         puts("  | none => false");
         puts("def badEvents : List HeapEvent := match actualEvents with");
-        puts("  | _ :: es => {kind := 1, identity := 1, oldIdentity := 0, previousLast := 0, start := 4194304, capacity := 16, length := 4} :: es");
+        puts("  | _ :: es => {kind := 1, identity := 1, oldIdentity := 0, previousLast := 0, start := 4194304, capacity := 16, length := 4, elementScalar := 0, elementPointerBytes := 4} :: es");
         puts("  | [] => []");
         puts("def badProvenance : Bool := match actualEvents with");
         puts("  | e :: es => match replayHeap initialHeap ({e with previousLast := e.previousLast + 1} :: es) with");
@@ -568,6 +656,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badCopyByte = false := by decide");
             puts("example : badCopyInitializationResult = false := by decide");
             puts("example : badCopyOverlapResult = false := by decide");
+            puts("example : badScalarResult = false := by decide");
             puts("theorem heapSafety : actualReplay = false := by decide");
             puts("theorem heapTransition : transitionReplay = false := by decide");
         } else {
@@ -580,6 +669,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badCopyByte = false := by decide");
             puts("example : badCopyInitializationResult = false := by decide");
             puts("example : badCopyOverlapResult = false := by decide");
+            puts("example : badScalarResult = false := by decide");
             puts("theorem heapSafety : actualReplay = true := by decide");
         }
         puts("#print axioms heapSafety");
