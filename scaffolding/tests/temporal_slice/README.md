@@ -2,6 +2,26 @@
 
 This Linux x64 test links the ordinary compiler driver, parser, semantic workers, Foundation formatter, C emitter and Tower native backend into one LLVM guest. By default the guest runs once with one worker and returns. The test then submits equal-length changes to the entry source. Its only compiler interfaces at replay time are the source and result byte buffers. No compiler stage, spelling lookup or program-specific patcher runs in the repair loop.
 
+## Direction
+
+This experiment must [accept every edit](../../../docs/temporal-opcode.md#direction-general-re-execution)
+through the shared Temporal engine. The fixed-width inputs and refusals
+described below are limitations of earlier experiments. Do not extend the
+list of lookup, probe or scan patterns to decide whether to accept an edit.
+
+On a changed decision, execute the affected region to its immediate
+post-dominator using recorded producers. Compare the live-ins and the union
+of written bytes there. Transfer readers even when the value converges.
+Reuse shifted occurrences only while their inputs match. A failed shortcut
+continues through ordinary execution at the affected occurrence, without
+restarting the compiler or replaying the rest of the run.
+
+Use the compiler as a guest of the generic LLVM host when it lands. Retire
+redundant special cases. Keep fresh builds outside repair as independent
+oracles. Report the [acceptance checks](../../../docs/temporal-acceptance-status.md#acceptance-criteria-from-december-21)
+for every edit, including changes in length. A correct artifact from a full
+rebuild still counts as a fallback.
+
 ## Run locally
 
 Use a Release native build with `towerc`, the sibling objects and its `share` directory. Each output directory must be new. LLVM 19 tools, clang, lld and GNU time are required.

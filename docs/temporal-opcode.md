@@ -1,5 +1,41 @@
 # Temporal-Opcode Concept
 
+## Direction: general re-execution
+
+Accept every edit, including insertions, deletions and length changes. Apply
+the same rule to the compiler and to ordinary programs. Repair starts at
+the changed observations and works forward in dynamic occurrence order.
+Never move backward, restore a checkpoint or snapshot, replay a chronological
+suffix, or record the whole program again as a fallback.
+
+1. **Values.** Re-evaluate an operation when its inputs change. Stop value
+   propagation when the result is bit-identical. Signed zeros, NaN payloads
+   and padding bytes count. Even when the bits match, reconnect readers to
+   the current producer so a later edit reaches the right consumers.
+2. **Decisions.** When a comparison, branch, loop exit, call target or
+   thread operation changes, execute the newly selected region from the
+   decision to its immediate post-dominator. Read prior state from the
+   recorded producers. Create newly reached occurrences and retire displaced
+   ones. Derive schedule state from thread operations and rejoin at the first
+   equal state, without saving thread or fiber images.
+3. **Joins.** At the first point both paths must reach, compare the region's
+   live-ins and every byte written by either path. For a byte only the old
+   path wrote, recover the preceding producer. Propagate differences to
+   exactly the affected readers and preserve the order and identity of
+   observable effects. A trap ends the history at the trapping occurrence.
+4. **Shifted suffixes.** Find a matching occurrence in the old suffix using
+   its recorded inputs. Reuse contiguous stretches while their inputs match.
+   Derive input positions from order. The cost of finding a match must be
+   independent of suffix length. A linear search for the next match fails
+   this requirement.
+
+[Typed repair blocks](#direction-typed-repair-blocks) are one way to execute
+re-evaluated operations. An occurrence no block can take runs through
+ordinary execution at that point. A shortcut must give the same history
+and effects as re-execution. If its conditions fail, re-execute the affected
+work. A failed check never authorizes refusing the edit. See the
+[per-edit acceptance criteria](temporal-acceptance-status.md#acceptance-criteria-from-december-21).
+
 ## Where whole-program history lives
 
 The recorder stores the execution of a program in ordinary process memory.

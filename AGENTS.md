@@ -156,6 +156,47 @@ from any base commit recorded by a packaging script.
   change, retain their original build-source identity and publication receipts.
   Run the full recipe on the documentation tree before committing.
 
+## Temporal re-execution direction
+
+- Accept every edit. Repair re-executes the operations an edit affects. It
+  never refuses an edit, never limits edits to equal-length changes and
+  never records the whole program again as a fallback. A trap or recording
+  limit is a valid result only when a fresh run of the edited input reaches
+  it too.
+- Propagate changes through the recorded operations. Re-evaluate an
+  operation whose inputs changed and stop where its result is bit-identical
+  (-0 and +0, NaN payloads and padding differ), but still move its readers
+  to the new producer. A changed decision re-executes from the decision to
+  its immediate post-dominator, reading earlier state from history. At that
+  join, compare every byte either path wrote plus the region's live-ins, and
+  continue only from the differences. Process work in occurrence order.
+  Never restart from an earlier point or move backward.
+- Reuse a shifted part of the old run only where its recorded inputs match.
+  Search the old suffix, reuse contiguous stretches and derive input
+  positions from order rather than absolute offsets. The cost of finding a
+  match must not grow with the length of the suffix.
+- Do not add reuse rules for particular access patterns, such as hash-table
+  probes, scans or lookups, that refuse an edit when they do not apply. A
+  pattern-specific shortcut is acceptable only as an optimization proven
+  equal to re-execution, with re-execution handling every case it does not
+  cover.
+- Keep no state checkpoints or snapshots, including thread or fiber states,
+  and never replay a chronological suffix. Derive a thread schedule's state
+  from its recorded thread operations and rejoin the old run at the first
+  equal state.
+- After every accepted edit the live history must equal a fresh run's
+  history for the edited input: the same occurrences and semantic digest,
+  with live history bytes at most 9/8 of a fresh recording plus 4 KiB. A
+  trapped history ends at the trap. Check this after every edit in fuzz and
+  regression suites that include insertions, deletions and length changes.
+- When an edit re-executes at least 90% of a fresh run, repair may take at
+  most 1.5 times the fresh run plus 0.5 ms, and peak memory may reach the
+  accepted history plus one fresh history. Report wrong results, refusals
+  and fallbacks separately. Each one fails acceptance.
+- Interpreted and compiled engines must produce identical output for the
+  same program and input, including heap addresses and thread limits.
+  See [general re-execution](docs/temporal-opcode.md#direction-general-re-execution).
+
 ## Platform edits for temporal files and Playground stdin
 
 - For [generated replay helpers](docs/temporal-opcode.md#restart-and-rejoin-in-a-generated-helper),

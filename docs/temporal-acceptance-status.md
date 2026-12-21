@@ -1,5 +1,32 @@
 # Temporal opcode acceptance status
 
+### Acceptance criteria from December 21
+
+[General re-execution](temporal-opcode.md#direction-general-re-execution)
+applies to every edit. Report **wrong results, refusals and fallbacks**
+as three separate counts. Any nonzero count fails. Earlier refusals are
+open failures, including the 31 in the 393-of-424 mixed run and the 18
+still present with the later optional optimization. The 21 full builds
+in the linked comparison also fail the fallback criterion.
+
+Check each revision in the mixed, message, import, numeric and function
+sweeps and in new insertion, deletion and length-changing sweeps. Use a
+separate fresh execution as the oracle. Keep cancellation and undo checks
+and verify the accepted parent after cancellation.
+
+- Compare results across interpreters and compiled engines, including
+  observed heap addresses and thread limits. A trap or recording limit is
+  valid only when the fresh run reaches it too. Stop a trapped history at
+  the trap.
+- Compare live occurrences and the semantic digest with the fresh history.
+  Bound live bytes by `9/8 × fresh history bytes + 4096`.
+- When repair executes at least 90% of the fresh run, require repair time
+  at most `1.5 × fresh time + 0.5 ms` and peak memory at most the accepted
+  history plus one fresh history. Count violations of each limit separately.
+  Each mismatch or limit violation fails acceptance.
+
+### Historical measurements
+
 This page lists the acceptance tests, the backends they cover and the
 remaining gaps. Dates refer to local runs on this machine. The
 [research journal](temporal-opcode-research-journal.md) records the

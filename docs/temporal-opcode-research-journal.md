@@ -252450,3 +252450,25 @@ The extra coverage costs both time and space. Keep it opt-in.
 The 72.4% reduction measures freezing within the enabled recording.
 Native LLVM and the linker still execute as opaque calls. Next examine
 the remaining insertion stops and the cost of building alternatives.
+
+### December 21 · Accept every edit through general re-execution
+
+The owner superseded the plan to prove additional lookup paths. The 31
+refusals in the earlier mixed run and the 18 remaining in the optional
+occupied-exit run are failures. A correct result after a full rebuild also
+fails. The interrupted recorder experiment on tree `a2d7d70b4a` retained
+those 18 refusals. Its staged files remain separate from this decision.
+
+Follow [general re-execution](temporal-opcode.md#direction-general-re-execution).
+Re-evaluate changed inputs in occurrence order. Retarget equal-valued
+readers, re-execute changed decisions through their immediate post-dominator
+and propagate only differences at the join. Match shifted stretches by
+their recorded inputs and derive positions from order. Use typed blocks
+where available and ordinary execution elsewhere. Never restart, snapshot
+state or replay a chronological suffix.
+
+This entry records a direction change. It adds no runtime behavior or
+performance claim. Run the compiler guest on the shared generic LLVM host
+when available. Compare each edit against an independent fresh history,
+including length changes, and report the [failure counts and cost limits](temporal-acceptance-status.md#acceptance-criteria-from-december-21)
+separately. Keep compiler-specific reuse out of the acceptance decision.
