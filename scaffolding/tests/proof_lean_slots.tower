@@ -13,6 +13,7 @@ import proof_lean_loops;
 import proof_lean_external;
 import .stronghold.profile;
 import .compiler.foundation_tags;
+import .compiler.foundation_types;
 import .compiler.foundation_memory;
 import .compiler.semantic_program_types;
 import .library.work_budget_types;
@@ -124,6 +125,44 @@ fn lean_scope_rules(): void {
 
 // Allocate stable ordinals by first occurrence. Never serialize host
 // addresses, identifiers or source text into a proof.
+fn lean_slot(program: SemanticProgram*, ids: vector(void*)*, id: usize, t: FoundationType*, corrupt: bool): bool {
+    var binding = ids.data[id];
+    var owner = lean_frame_owner(program, binding);
+    if owner == null { return false; }
+    lean_text("⟨"); lean_index(id); lean_text(", ");
+    var scalar = lean_scalar(t);
+    if corrupt { scalar++; }
+    lean_index(scalar); lean_text(", ");
+    lean_index(convert(usize, t.pointers)); lean_text(", ");
+    lean_index(convert(usize, t.pointer_bytes));
+    // The linear visit has no runtime call stack. Compare relative
+    // locations here and use absolute locations in the path proof.
+    var relative: FlowFrame = {base:0, size:sem_get(owner).frame_size, ..default};
+    lean_region(relative, binding, t);
+    if !lean_target(ids, binding, relative, 0) { return false; }
+    lean_text("⟩");
+    return true;
+}
+
+// Keep the physical layout from Foundation. The proof derives the containing
+// frame, pointer targets and fixed callback identities from the instructions.
+fn lean_shapes(ids: vector(void*)*, name: u8*): void {
+    lean_text("def "); lean_text(name); puts(" : List SlotShape := [");
+    for (var i = 0 .. ids.length) {
+        if i != 0 { puts(","); }
+        var binding = sem_get(ids.data[i]);
+        var t = &binding.type;
+        lean_text("  ⟨"); lean_index(i); lean_text(", ");
+        lean_index(lean_scalar(t)); lean_text(", ");
+        lean_index(convert(usize, t.pointers)); lean_text(", ");
+        lean_index(convert(usize, t.pointer_bytes)); lean_text(", ");
+        lean_index(binding.byte_offset); lean_text(", ");
+        lean_index(semantic_size(t)); lean_text(", "); lean_index(semantic_alignment(t));
+        lean_text("⟩");
+    }
+    puts("]");
+}
+
 fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, name: u8*, corrupt: bool): bool {
     var ids: vector(void*) = default;
     defer ids.dispose();
@@ -137,21 +176,10 @@ fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, 
         if id == ids.length && !ids.push(e.binding) { return false; }
         if e.action == StrongholdAction.Retire { lean_text("  .retire "); lean_index(id); continue; }
         var use_slot = e.action == StrongholdAction.Use;
-        lean_text(use_slot ? "  .use ⟨" : "  .init ⟨");
-        lean_index(id); lean_text(", ");
-        var scalar = lean_scalar(&e.type);
-        if corrupt && use_slot && !changed { scalar++; changed = true; }
-        lean_index(scalar); lean_text(", ");
-        lean_index(convert(usize, e.type.pointers)); lean_text(", ");
-        lean_index(convert(usize, e.type.pointer_bytes));
-        // The linear visit has no runtime call stack. Compare relative
-        // locations here and use absolute locations in the path proof.
-        var owner = lean_frame_owner(program, e.binding);
-        if owner == null { return false; }
-        var relative: FlowFrame = {base:0, size:sem_get(owner).frame_size, ..default};
-        lean_region(relative, e.binding, &e.type);
-        if !lean_target(&ids, e.binding, relative, 0) { return false; }
-        lean_text("⟩");
+        lean_text(use_slot ? "  .use " : "  .init ");
+        var alter = corrupt && use_slot && !changed;
+        if !lean_slot(program, &ids, id, &e.type, alter) { return false; }
+        if alter { changed = true; }
     }
     puts("]");
     if corrupt {
@@ -866,7 +894,9 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
     var seats = fixture == WriteFixture.Seats;
     var public_test = seats || fixture == WriteFixture.Admission || fixture == WriteFixture.Fees || fixture == WriteFixture.Tickets || fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
-    var all_roots = public_test || fixture == WriteFixture.AllRoots;
+    var pair = fixture == WriteFixture.LocalAddress;
+    var derive = fixture == WriteFixture.AllRoots || pair;
+    var all_roots = public_test || derive;
     var reentrant = loop_test || recursive_sum || fixture == WriteFixture.ClosedEntry || all_roots;
     if reentrant && !progress { return false; }
     if (recursive_sum || public_test || loop_test) && !mutate { return false; }
@@ -886,6 +916,20 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         lean_execution_rules();
         lean_public_rules();
         lean_image_rules(reentrant && !recursive_sum);
+        if derive {
+            puts("structure Projected where");
+            puts("  functions : List Definition");
+            puts("  frameSize : Nat");
+            puts("  entry : Instruction");
+            puts("structure SlotShape where");
+            puts("  id : Nat");
+            puts("  scalar : Nat");
+            puts("  pointers : Nat");
+            puts("  width : Nat");
+            puts("  offset : Nat");
+            puts("  size : Nat");
+            puts("  alignment : Nat");
+        }
     }
     puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[],[]⟩");
     if mutate {
@@ -1153,7 +1197,9 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         var declarations: work_vector(void*) = default;
         defer declarations.dispose();
         var budget = frontend_units_work_budget(batch);
-        var image: WalkImage = {events:&events, ..default};
+        var image: WalkImage = {events:&events, infer_loads:derive, ..default};
+        if fixture == WriteFixture.AllRoots { image.events = null; }
+        defer image.accesses.dispose();
         defer image.frames.dispose();
         defer image.steps.dispose();
         defer image.ids.dispose();
@@ -1205,11 +1251,15 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
                 return false;
             }
         } else if !lean_program_flow(program, budget, name, mutate, fixture, observer.public_functions, &image.ids) { return false; }
-        if progress && !lean_image(program, &image, name, reentrant && !recursive_sum) {
+        if progress && !lean_image(program, &image, name, reentrant && !recursive_sum, derive) {
             puts("Cannot reconstruct all checked Stronghold instructions in their original frames.");
             return false;
         }
-        if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        if derive {
+            lean_shapes(&image.ids, width == 4 ? "shapes32" : "shapes64");
+            if !lean_checked_referents(&image, width == 4 ? "checked32" : "checked64") { return false; }
+            if pair && !lean_trace(program, &events, width == 4 ? "observed32" : "observed64", false) { return false; }
+        } else if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
         if fixture == WriteFixture.Admission && !lean_check_admission_calls(program, budget, &image) {
             puts("Expected two callback choices, a recursive handoff and two dispatches.");
             return false;

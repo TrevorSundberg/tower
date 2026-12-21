@@ -53,7 +53,7 @@ ctest --test-dir build/proofs --no-tests=error -R '^tower-proof-' --output-on-fa
 ```
 
 For the independent audit, configure with an absolute path to Lean 4
-(tested with 4.37.0). The six extra tests generate proofs, ask Lean
+(tested with 4.37.0). The extra tests generate proofs, ask Lean
 to reject invalid alternatives, and check the output of
 `#print axioms`. No Mathlib download is needed.
 
@@ -116,32 +116,427 @@ algorithm on those inputs. Host token authentication, parsing, the
 JavaScript and native implementations, and a bound on runtime require
 separate evidence.
 
-### Stronghold row permissions
+### Prove a local read and write
+
+In [Stronghold local address](../stronghold_local_address.tower), two people
+join a queue. The expression `&count` takes the address of this call's
+local variable. The right side of `*(&count) = *(&count) + 2` reads its
+current value. The left side writes the new count through the address.
+In ordinary code, `count = count + 2` is simpler. This example uses the
+address twice so you can see both accesses in the proof.
+
+Run the example using a current compiler, then replay its proof using
+the proof build described [below](#stronghold-heap-identity-replay).
+
+```sh
+towerc scaffolding/examples/stronghold_local_address.tower --profile stronghold --interpret
+ctest --test-dir build/proofs --no-tests=error --output-on-failure \
+  -R '^tower-proof-lean-export-stronghold_local_address$'
+leanchecker --from-export build/proofs/export_stronghold_local_address.ndjson
+```
+
+Try changing the initial count from 40 to 8. The program now prints 10.
+In the generated Lean file, look for `flow32Source` and `flow64Source`.
+Both contain an indirect read and an indirect store. The proof checks
+that each address resolves to the live, initialized slot with the right
+type. Running the example checks the output separately.
+
+The `export` on `count_pair` lets a caller supply any `i32`. The
+same test also checks `pairReturnsAndCleansUp` for every possible
+input on both targets. It proves the call starts, the first step
+stores that input in the live parameter slot, every reachable state
+is safe, and the call delivers a typed result and clears the stack.
+The model is still running after ten steps and finishes on step
+eleven. Each step is a Foundation model transition. The theorem leaves
+the numeric result unspecified.
+
+Generate the statements from the repository root.
+
+```sh
+build/proofs/tower-proof-check "$PWD/scaffolding" --all-roots \
+  "$PWD/scaffolding/examples/stronghold_local_address.tower" count-pair
+```
+
+The final argument selects a proof
+specific to this function's name, signature and sequence of local
+operations. Changing the initial count in the call keeps that sequence
+intact. After changing the function body, omit `count-pair` to check
+the general safety statement for the new program.
+
+The Playground runs ordinary Tower. The current Stronghold profile
+accepts this direct form but rejects some equivalent programs. For
+example, declaring `var place = &count;` and then writing
+`*place = *place + 2;` creates a pointer copy that the profile cannot
+yet verify. A profile check alone does not run the proof.
+
+You can also check the saved Foundation program. From the repository
+root, keep this replay separate from the earlier proof directory.
+
+```sh
+B="$PWD/build/proofs"
+R="$PWD/scaffolding"
+work=$(mktemp -d)
+towerc "$R/examples/stronghold_local_address.tower" --profile stronghold \
+  --emit foundation -o "$work/counter.foundation" &&
+"$B/tower-proof-check" "$R" --all-roots "$work/counter.foundation" count-pair \
+  > "$work/export_stronghold_local_address.lean" &&
+(
+  cd "$work" &&
+  f=export_stronghold_local_address &&
+  lean -o "$f.olean" "$f.lean" &&
+  LEAN_PATH=. leanexport "$f" -- program_slots pairVisits pairReturnsAndCleansUp > Counter.ndjson &&
+  leanchecker --from-export Counter.ndjson &&
+  IN=Counter.ndjson TOWER_LEAN_JOBS=4 "$B/tower-check-lean"
+)
+```
+
+Compare the first three declarations in `shapes32` in both Lean files.
+The saved program makes a temporary explicit. Its position can change
+the offset of the local count. The two pointers still have to identify
+that count and carry its address in the current frame. The negative
+test takes an address from a different live slot so it stays wrong
+on either layout.
+
+### Replay a program from its declarations
+
+For your own program, use the general command from the repository root.
+The proof build needs Lean and the two proof tools described below.
+
+```sh
+build/proofs/tower-proof-check "$PWD/scaffolding" --all-roots \
+  "$PWD/scaffolding/examples/stronghold_admission.tower" > build/proofs/Museum.lean &&
+(
+  cd build/proofs &&
+  lean -o Museum.olean Museum.lean &&
+  LEAN_PATH=. leanexport Museum -- program_slots program_layout program_bindings program_links program_targets program_accesses Recover.sourceExactly > Museum.ndjson &&
+  leanchecker --from-export Museum.ndjson &&
+  IN=Museum.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
+)
+```
+
+In the museum example a group copies a pricing function, calls itself
+for the next group and uses the saved price again. A proof needs to
+track which binding each instruction reads. Inspect `shapes32` or
+`shapes64` in the output. Each lists 44 declarations in order. Each
+row gives the binding number, scalar type, pointer depth, pointer
+width, byte offset, size and alignment. In `flow32Template`, declaration
+6 names function 4. Slot 11 is a callback parameter. Slots 14 through
+16 copy it. They get the function chosen for the current invocation.
+
+The proof reconstructs the declaring frame, its size and any saved
+target for each slot. It then uses the resulting `layout32` or
+`layout64` to rebuild the other 96 visits from the instructions and the
+stack of live slots, including visits in both branches. These counts
+describe the compiler's static walk. A call at runtime can take either
+branch and execute a different number of instructions.
+
+`Recover.sourceExactly` proves that a list passes precisely when
+there is a layout satisfying the binding rules, the initializations
+agree with that layout and the full original checker accepts that
+list. `program_bindings` proves uniqueness of the reconstructed rows
+and visits and safety in the model. The simpler `program_slots`
+statement still covers entry and public calls.
+
+For a pointer, matching the number of a slot declared earlier is
+insufficient. Its scope may have ended. `program_links` shows that
+at every use in the static walk the slot is live and matches the
+declaration at that number. A pointer has exactly one matching live
+scalar target in its frame or at the root. Each has the right storage
+size and alignment and fits in its frame. The pointer's saved address
+is the target's offset in that frame. Follow `StaticWalk.EveryUse`
+for the precise statement. The dynamic machine checks concrete
+addresses separately when it allocates each call's frame.
+
+To follow a load, open the counter's `flow32Template`. Slot 2 holds
+the count. Slots 3 and 4 take its address. The read that initializes
+slot 5 says `_load 4`, and the later store says `_load 3`. Neither
+names slot 2. The proof looks up the pointer's declaration to find
+its target. It first locates declarations using a plain read at each
+load site. It fills in the actual loads, requires the same layout and
+checks the whole resulting program. A missing target fails the check.
+
+Compare the separate report in `checked32` or `checked64`.
+
+| Visit, starting at zero | Pointer slot | Target slot | Scalar tag | Store destination |
+| --- | --- | --- | --- | --- |
+| 9 | 4 | 2 | 0 (i32) | false |
+| 14 | 3 | 2 | 0 (i32) | true |
+
+The counter reads through slot 4 and writes through slot 3. Even
+though both pointers address the same integer, interchanging them
+in the report fails. Try changing just the last field in either row
+of `checkReports`. The proof reconstructs which operand was the
+destination from the store instruction. It never uses the report to
+choose a target, type or operation. `program_accesses` proves that
+the complete report is unique. For each row, `AccessLog.locate`
+identifies the exact visit and the two live slots of matching type.
+The museum has no pointer accesses, so both lists are empty.
+
+`program_targets` connects this lookup to the live slots, including
+after a call moves its frame. In every reachable state of the entry
+and each successful public call, a direct load into a new scalar
+records preparation, a pointer read, a target read and initialization.
+The new scalar receives the target's decoded value. Earlier live
+slots keep their values. An indirect store reads the pointer before
+the source operands, writes the computed value and preserves all
+other live values. Follow `OperandTarget.loadAt` and
+`OperandTarget.storeAt` for the precise instruction forms. The history
+proof replays each transition from its starting memory and checks the
+result, including each byte's initialization flag.
+
+Try `OperandTarget.targetTests`. Redirecting either access to the
+neighboring integer fails even though its type fits. Try
+`StaticWalk.probes` in the counter proof. Two integers can both
+have offset zero in different frames. Retiring the first and using
+the second at that offset cannot keep a pointer to the first alive.
+The old scope check accepts each probe in isolation. The added
+check rejects the stale target and a change of frame, even when
+both the offset and the type still match.
+
+For the queue regression, `pairVisits` also compares every field with a
+separately recorded walk. Try following `bindingTests`. Replacing
+`&count` with the address of a different live integer passes the
+local address checks. The store still expects the original count.
+The full check rejects the mismatch. The other controls include a
+declaration moved to another frame of equal size, a duplicate binding,
+a forward reference, an empty program with a stray slot, and a callback
+copy that would use the wrong invocation.
+
+The proof still assumes that the compiler supplies the code being
+built, its types, physical layout, operand identities such as the
+pointer used by a load, and public signatures. The extra replay checks
+the projected code against the pointer uses the observer reports.
+It still trusts the observer to describe what the compiler checked.
+A profile build alone does not establish this correspondence.
+
+### From a report to an address
+
+Open `program_addresses` in the generated file. For a checked row,
+`RuntimeAccess.Along` considers every reachable state of the entry
+and every accepted exported call. If the next instruction is a
+matching direct load into a new scalar or a matching indirect store,
+the pointer and target are live. The decoded address equals the
+target's offset plus the base of the frame that owns it. The access
+fits inside that frame. The pointer and the target can have different
+owners. Appending the result slot for a public call preserves each
+earlier lookup.
+
+Follow `PairAccess.Steps` for the counter. After five steps from
+launch, the program is about to read through slot 4. After that
+load and the addition it writes through slot 3. The theorem follows
+the actual evaluator steps and identifies the same live target,
+in the same invocation, at both visits. It covers every i32 input
+on both layouts. The checked result is typed and the stack is
+cleaned up. The printed 42 is a separate test of the arithmetic.
+
+The general statement requires a matching row and instruction.
+A pointer can be used twice in the same way. Matching operands alone
+does not distinguish those two visits. The counter proof uses the
+specific instruction sequence to establish the correspondence.
+
+### Compare a repeated access with an imported call
+
+In [the Foundation example](stronghold_access/repeated.tower) one
+pointer reads, writes, reads again, then writes again. The four
+visits are numbered 5, 10, 11 and 16. Check `checked32` and
+`checked64` in the generated file. The pointer, target and scalar
+tag stay the same. The destination flag alternates. The program
+prints 42.
+
+In [the import example](stronghold_access/imported.tower) one
+branch calls [a helper](stronghold_access/helpers.tower) once.
+The other calls it twice. Try different starting values. There
+are two static accesses in the helper even when it executes several
+times. The example prints 42 and 1.
+
+From the repository root with the proof build and Lean tools above,
+run both programs and replay the proofs.
+
+```sh
+set -eu
+R="$PWD/scaffolding"
+B="$PWD/build/proofs"
+for name in imported repeated
+do
+  source="$R/examples/proofs/stronghold_access/$name.tower"
+  towerc "$source" --profile stronghold --interpret
+  "$B/tower-proof-check" "$R" --all-roots "$source" > "$B/Access.lean"
+  (
+    cd "$B"
+    lean -o Access.olean Access.lean
+    LEAN_PATH=. leanexport Access -- program_slots program_accesses program_addresses AccessLog.locate > Access.ndjson
+    leanchecker --from-export Access.ndjson
+    IN=Access.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean
+    IN=Access.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
+  )
+done
+```
 
 ### Stronghold heap identity replay
 
-[`stronghold_heap.tower`](../stronghold_heap.tower) is an ordinary Foundation
-heap witness. The native proof driver runs the checked executable meaning at
-both pointer widths and independently replays its allocation identities and
-borrow ranges. The Lean-enabled audit exports a finite model proving that a
-retired or replaced identity cannot authorize an old pointer and that an
-exclusive borrow conflicts with an overlapping range. Its mutation changes a
-completed replay certificate and is rejected by both the independent replay
-and the Lean `fail_if_success` guard.
+When an allocator hands out the same address twice, can an old pointer
+read the new value? Open [reused_address.tower](../../tests/proof_invalid/reused_address.tower).
+The program writes 42 to both allocations. The checked Foundation
+evaluator prints 42 through the new pointer. It stops at `saved[0]`
+because `saved` still names the first allocation, which was freed.
+The proof changes only the allocation identity of the successful read
+and shows that this suffices to make the read invalid.
+
+All four programs initially print 42. The replay checks which operation
+comes next on both 32-bit and 64-bit targets.
+
+| Program | What the checker establishes |
+| --- | --- |
+| [Heap example](../stronghold_heap.tower) | The retained element survives relocation and the program finishes. |
+| [Discarded element](../../tests/proof_invalid/discarded_element.tower) | Growth puts the index back in range. The discarded bytes still need initialization. |
+| [Reused address](../../tests/proof_invalid/reused_address.tower) | The saved pointer's allocation has expired. |
+| [Outside element](../../tests/proof_invalid/outside_element.tower) | The second element lies past the new length even though storage remains reserved. |
+
+Use the proof driver for these ordinary Tower examples. The last three
+deliberately attempt invalid reads. Keep them in the checked evaluator.
+The Stronghold profile currently rejects all four at the raw allocation.
+For an admitted program with a separate proof, try
+[museum admission](#pass-a-price-to-a-recursive-function).
+
+After the [initial build](#run-the-checks), put Lean 4.37 and `leanexport`
+from the same installation on your path. Run the registered tests to
+check the projection, the altered examples and both Tower worker counts.
+
+```sh
+cmake -S . -B build/proofs -DTOWER_LEAN_EXECUTABLE="$(command -v lean)" -DTOWER_LEAN_KERNEL=ON
+cmake --build build/proofs --target tower-proof-check tower-check-lean --parallel 4
+ctest --test-dir build/proofs --no-tests=error -R '^tower-proof-(heap|lean-heap|lean-inferred-heap|lean-offset-heap)$' --output-on-failure
+leanchecker --from-export build/proofs/heap.ndjson
+leanchecker --from-export build/proofs/inferred.ndjson
+leanchecker --from-export build/proofs/inferred_offset.ndjson
+```
+
+To inspect the generated statements without the mutation checks, run
 
 ```sh
 tool=build/proofs/tower-proof-check
 root=$PWD/scaffolding
-"$tool" "$root" --heap "$root/examples/stronghold_heap.tower" > build/proofs/Heap.lean
+bad=$root/tests/proof_invalid
+"$tool" "$root" --heap-program "$root/examples/stronghold_heap.tower" \
+  "$bad/discarded_element.tower" "$bad/reused_address.tower" \
+  "$bad/outside_element.tower" > build/proofs/Heap.lean
 lean build/proofs/Heap.lean
-ctest --test-dir build/proofs -R '^tower-proof-(heap|lean-heap)$' --output-on-failure
 ```
 
-The source is intentionally rejected by the current Stronghold admitted
-subset at its raw allocation node. This check connects the production heap
-meaning and independent replay to a kernel-checked finite model. It does not
-cover every heap transition, generated machine code, native ABI, concurrency,
-or all programs accepted by the profile.
+`--heap` checks a history alone. `--heap-program` also checks that the
+projected instructions consume that history in order. For the same
+instructions, frame limit, pointer width and preceding actions, the
+theorem `noSafeExtension` rules out every way of appending actions that
+would make the program pass after a proven invalid read. This assumes
+faithful projection from Foundation. The proof covers straight-line
+scalar operations with an empty borrow table. Native code generation
+and concurrent access remain outside this result.
+
+### Follow borrows through a resize
+
+The two registered heap tests use `--heap-permissions` to include
+borrow checks in the same run. To inspect the generated proof, use
+that option in place of `--heap-program` above. For the successful
+example, the test driver borrows the second word exclusively while
+the program writes to the first. It returns that borrow before the
+resize. After relocation it borrows the first word twice for reading.
+Returning just one of the two still leaves a write conflict.
+
+`permissionProgramSafe` connects this schedule to the same ordered
+actions as the instruction proof. At every step the live allocations
+must still contain all borrowed ranges. Releasing or resizing a
+borrowed allocation is forbidden. `rejectedPermissions` checks the
+recorded grants and returns against the expected ones, including
+their order. The test supplies the six explicit grants and returns.
+
+### Check exactly where a read stops
+
+Run the `--heap-permissions` version of the command above with the
+three invalid examples. Each prints 42 in the model before the first
+forbidden read. The discarded element lacks initialized bytes, the
+saved pointer refers to an allocation that has ended, and the last
+example reads beyond the shortened array. Look for `outcomeDenied32`,
+`outcomeReused32` and `outcomeOutside32` and their 64-bit counterparts.
+
+The proof checks every earlier instruction and its inferred permissions.
+At the reported index it reconstructs the exact pointer and proves the
+machine cannot take another step. For the same projected program, frame
+limit and certificate, `agrees` proves that any two accepted outcomes
+have the same output and agree on success or the first fault and its
+reason. The registered test also moves a pointer copy across a write.
+The stale read would still occur, but the earlier write now conflicts
+with the copy. The result check rejects that history.
+
+### Check a pointer copy without annotations
+
+Open [shared_heap.tower](shared_heap.tower). Both copies read the first
+element. The write to the second element can happen between the reads.
+After the last read through the copy, the original pointer can write
+the first element again. The program prints 14 three times and then 81.
+
+Use the proof driver built above to check your own version. The first
+command generates the proof obligations for both pointer widths.
+Lean checks the proof, including the inferred reads and writes.
+
+```sh
+root=$PWD/scaffolding
+build/proofs/tower-proof-check "$root" --infer-heap "$root/examples/proofs/shared_heap.tower" > build/proofs/Shared.lean &&
+  lean build/proofs/Shared.lean
+```
+
+Try changing `values[1] = 7` to `values[0] = 7`. The fourth access
+would write the word still needed for the fifth access through `right`.
+The driver reports both access numbers and emits no proof. Move the
+write after `print(right[0])` to resolve the conflict.
+
+The driver follows pointer copies backwards from their last uses.
+For each copy it compares later uses through that copy with intervening
+uses through other pointers. Overlapping bytes of the same allocation
+can be shared by readers. A write needs exclusive access to its range.
+The proof reconstructs this check independently from the projected
+instructions. Every claim must match an actual load or store in order.
+The [conflict example](../../tests/proof_invalid/loan_conflict.tower)
+has the same output and heap history as the resize example. Moving the
+copies changes which writes are legal under this rule.
+
+The theorem also tracks future accesses through allocation changes.
+From the creation of an allocation until a promised read or write, its
+bytes must stay in a live block with that same identity. Even if a
+resize keeps the same address, a claim on the old allocation cannot
+carry over to the replacement.
+
+### Follow a pointer into an array
+
+In [offset_heap.tower](offset_heap.tower), `first` points at the second
+element and `second` at the third. The copy named `handle` points at that
+same third element. Reading `handle[1]` therefore reads `cells[3]`.
+This is 12 bytes from the start on a 32-bit target and 24 bytes on a
+64-bit target. The program prints 55, then 81.
+
+Try these changes one at a time with the same `--infer-heap` command.
+
+| Replace | With | Reason the check stops |
+| --- | --- | --- |
+| `cells[1] = 3` | `cells[3] = 3` | The write overlaps the pending read through the copy. |
+| `print(handle[1])` | `print(handle[3])` | The read starts at the end of the allocation. |
+| `print(handle[1])` | `print(handle[0])` | The third element has no initial value. |
+
+The generated theorem `verifiedHeap` covers every reachable instruction
+in the successful replay. A load or store must use the source slot's
+actual scalar type and the address given by its index. Each step keeps
+slots aligned, inside the frame and separate. Execution can advance or
+finish with the recorded output. No proof or lifetime annotations are
+needed in the example.
+
+This experimental command covers closed, straight-line top-level code,
+constant indices, scalar reads, literal stores, pointer copies, printing
+loaded values, allocation, resizing and release. It checks the scalar
+accesses for the recorded execution. It assumes faithful projection
+from typed Foundation. It does not infer the explicit grant schedule,
+prove cleanup on arbitrary paths, cover other entry points or certify
+machine code. The production profile still rejects raw allocation.
+
+### Stronghold row permissions
 
 Run `"$tool" "$root" --row-policy` to inspect the Lean input for
 `tower-proof-lean-row_safe`. The exporter calls the same

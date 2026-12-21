@@ -1,0 +1,115 @@
+import tower;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .compiler.foundation_memory;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Proof search for the straight-line scalar heap projection. The input
+// history comes from the checked evaluator. The proof independently
+// reconstructs each use from the projected instruction and its operands.
+struct HeapUse {
+    via: void*;
+    claim: MeaningBorrow;
+}
+
+enum HeapLoans: u8 { Ready, Conflict, Unsupported }
+
+struct HeapLoanSearch {
+    // Last use first. Propagating a copy changes the binding, never the
+    // allocation identity, byte range or permission of a future use.
+    uses: vector(HeapUse);
+    earlier: usize;
+    later: usize;
+}
+
+fn loan_operand(node: void*): void* {
+    if node == null { return null; }
+    var n = sem_get(node);
+    if n == null || n.kind != KOperand || n.constant || n.type.pointers != 1 { return null; }
+    return n.binding;
+}
+
+fn loan_place(node: void*): void* {
+    if node == null { return null; }
+    var n = sem_get(node);
+    if n == null { return null; }
+    if n.kind == KLoad { return loan_operand(n.value); }
+    if n.kind == KIndex && n.indirect { return loan_operand(n.left); }
+    return null;
+}
+
+fn loan_before_copy(search: HeapLoanSearch*, dst: void*, src: void*): HeapLoans {
+    if src == null { return HeapLoans.Unsupported; }
+    // For each use through the new copy, check other paths up to that
+    // use. Sequential accesses through the same binding may overlap.
+    var count = search.uses.length;
+    for (var i = 0 .. count) {
+        var later = &search.uses.data[i];
+        if later.via != dst { continue; }
+        for (var j = i + 1; j < count; j++) {
+            var earlier = &search.uses.data[j];
+            if earlier.via != dst && (earlier.claim.exclusive || later.claim.exclusive)
+                && meaning_borrow_overlaps(&earlier.claim, &later.claim) {
+                search.earlier = count - j;
+                search.later = count - i;
+                return HeapLoans.Conflict;
+            }
+        }
+    }
+    foreach (var &use in &search.uses) {
+        if use.via == dst { use.via = src; }
+    }
+    return HeapLoans.Ready;
+}
+
+// Call only after the projection has validated all nodes and operands.
+// Keep unsupported input and resource failure distinct from a proven
+// conflict, including when the driver is expecting a negative example.
+fn infer_heap_loans(search: HeapLoanSearch*, root: void*, m: Meaning*): HeapLoans {
+    var entry = sem_get(root);
+    if entry == null || entry.kind != KProgram || search.uses.length != 0 { return HeapLoans.Unsupported; }
+    var cursor = m.heap_scalars.length;
+    var i = entry.items.length;
+    while i != 0 {
+        i--;
+        var item = entry.items.data[i];
+        var n = sem_get(item);
+        if n == null { return HeapLoans.Unsupported; }
+        if n.kind == KPrint || n.kind == KFree || n.kind == KType || n.kind == KFunction { continue; }
+        var write = n.kind == KAssign;
+        if !write && n.kind != KDeclare { return HeapLoans.Unsupported; }
+        if write || n.type.pointers == 0 {
+            if cursor == 0 { return HeapLoans.Unsupported; }
+            cursor--;
+            var a = &m.heap_scalars.data[cursor];
+            var via = loan_place(write ? n.target : n.value);
+            if via == null || a.index != cursor || a.kind != (write ? 1 : 0) { return HeapLoans.Unsupported; }
+            var access: HeapUse = { via: via,
+                claim: {identity: a.identity, address: a.address, length: a.size, exclusive: write} };
+            if !search.uses.push(access) { return HeapLoans.Unsupported; }
+            continue;
+        }
+        var rhs = sem_get(n.value);
+        if rhs == null { return HeapLoans.Unsupported; }
+        if rhs.kind == KAllocate || rhs.kind == KReallocate {
+            foreach (var &use in &search.uses) {
+                if use.via == item { use.via = null; }
+            }
+        } else {
+            var src = rhs.kind == KAddress ? loan_place(rhs.value) : loan_operand(n.value);
+            var result = loan_before_copy(search, item, src);
+            if result != HeapLoans.Ready {
+                search.earlier = search.earlier + cursor;
+                search.later = search.later + cursor;
+                return result;
+            }
+        }
+    }
+    if cursor != 0 { return HeapLoans.Unsupported; }
+    foreach (var &use in &search.uses) {
+        if use.via != null { return HeapLoans.Unsupported; }
+    }
+    return HeapLoans.Ready;
+}

@@ -93,10 +93,11 @@ test('locals, types and members complete on unfinished code, including a touch s
   await openEditor(page);
   const prefix = 'fn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; ';
   const editor = await towerSource(page, prefix);
+  const options = page.locator('.cm-tooltip-autocomplete').getByRole('option');
+  const local = options.filter({hasText:'local'});
   await page.keyboard.type('loc');
-  await expect(page.getByRole('option').filter({hasText:'local'})).toBeVisible();
-  await expect(page.getByRole('option').filter({hasText:'localElsewhere'})).toHaveCount(0);
-  const local = page.getByRole('option').filter({hasText:'local'});
+  await expect(local).toBeVisible();
+  await expect(options.filter({hasText:'localElsewhere'})).toHaveCount(0);
   if (hasTouch) await local.tap();
   else await local.click();
   await expect(editor).toContainText('1; local');
@@ -104,17 +105,17 @@ test('locals, types and members complete on unfinished code, including a touch s
   await expect(editor.locator('.cm-line')).toHaveText(('import tower;\n' + prefix + 'local = 2; print(local); }').split('\n'));
   await towerSource(page, 'struct Point { x: i32; y: i32; } var point: Point; point');
   await page.keyboard.type('.');
-  await expect(page.getByRole('option').filter({hasText:/^x/})).toBeVisible();
-  await expect(page.locator('.cm-tooltip-autocomplete [role=option]')).toHaveCount(2);
+  await expect(options.filter({hasText:/^x/})).toBeVisible();
+  await expect(options).toHaveCount(2);
   await towerSource(page, 'var count: '); await page.keyboard.type('u');
-  await expect(page.getByRole('option').filter({hasText:'usize'})).toBeVisible();
-  await expect(page.getByRole('option').filter({hasText:'print'})).toHaveCount(0);
+  await expect(options.filter({hasText:'usize'})).toBeVisible();
+  await expect(options.filter({hasText:'print'})).toHaveCount(0);
   await towerSource(page, 'fn demo(local: i32): void { { { { ');
   await page.keyboard.type('loc');
-  await expect(page.getByRole('option').filter({hasText:'local'})).toBeVisible();
+  await expect(local).toBeVisible();
   await towerSource(page, 'fn demo(value: ');
   await page.keyboard.type('i');
-  await expect(page.getByRole('option').filter({hasText:'i32'})).toBeVisible();
+  await expect(options.filter({hasText:'i32'})).toBeVisible();
 });
 test('completion rejects superseded replies, comments and stale document results', {tag:'@mobile-only'}, async ({page}) => {
   test.setTimeout(45000);

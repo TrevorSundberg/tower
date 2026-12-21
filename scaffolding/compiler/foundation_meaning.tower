@@ -7,16 +7,6 @@ import .library.vector;
 
 extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
 
-// Typed scalar arrays in the lifetime model. The allocation owns the
-// element description. A pointer cannot change it by requesting a new type.
-fn meaning_heap_scalar(m: Meaning*, t: FoundationType*): bool {
-    var s = t.scalar;
-    return (m.width == 4 || m.width == 8) && convert(usize, t.pointer_bytes) == m.width
-        && t.pointers == 0 && t.record == null && t.denied_arithmetic == 0
-        && (s == SBool || s == SUSize || s == SI8 || s == SU8 || s == SI16 || s == SU16
-            || s == SI32 || s == SU32 || s == SI64 || s == SU64);
-}
-
 fn meaning_heap_array(m: Meaning*, t: FoundationType*, count: u64, at: usize): MeaningPointer {
     return meaning_heap_resize(m, default, t, count, at);
 }

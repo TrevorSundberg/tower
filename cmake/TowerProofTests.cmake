@@ -26,8 +26,12 @@ add_test(NAME tower-proof-void-saved-nested-progress COMMAND tower-proof-check -
   "${proof_root}" --progress "${proof_root}/examples/stronghold_void_saved_nested.tower")
 add_test(NAME tower-proof-void-saved-branch-nested-progress COMMAND tower-proof-check --mutations
   "${proof_root}" --progress "${proof_root}/examples/stronghold_void_saved_branch_nested.tower")
-add_test(NAME tower-proof-heap COMMAND tower-proof-check
-  "${proof_root}" --heap "${proof_root}/examples/stronghold_heap.tower")
+add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
+  "${proof_root}" --heap-permissions "${proof_root}/examples/stronghold_heap.tower"
+  "${proof_root}/tests/proof_invalid/discarded_element.tower"
+  "${proof_root}/tests/proof_invalid/reused_address.tower"
+  "${proof_root}/tests/proof_invalid/outside_element.tower"
+  "${proof_root}/tests/proof_invalid/loan_conflict.tower")
 
 # The parser-only Linux CI build already owns a verified host compiler.
 # Replay with that compiler, the current grammar and only the recorded bytes.
@@ -154,7 +158,7 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_control)
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_local_address stronghold_control)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
@@ -165,7 +169,21 @@ if(TOWER_LEAN_EXECUTABLE)
   add_test(NAME tower-proof-lean-heap
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DHEAP_SOURCE=${proof_root}/examples/stronghold_heap.tower"
-      -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+      "-DHEAP_DENIED=${proof_root}/tests/proof_invalid/discarded_element.tower"
+      "-DHEAP_REUSED=${proof_root}/tests/proof_invalid/reused_address.tower"
+      "-DHEAP_OUTSIDE=${proof_root}/tests/proof_invalid/outside_element.tower"
+      "-DHEAP_CONFLICT=${proof_root}/tests/proof_invalid/loan_conflict.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-inferred-heap
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DINFER_SOURCE=${proof_examples}/shared_heap.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-offset-heap
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DINFER_SOURCE=${proof_examples}/offset_heap.tower" "-DINFER_SUFFIX=_offset"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-control_slots
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DTHEOREM=program_slots"

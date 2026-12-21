@@ -1,0 +1,19 @@
+import foundation_syntax;
+
+// Four visits use one saved pointer. The second read follows a write.
+var i32: type = integer_type(32, 1);
+
+export fn count_pair(start: i32): i32 {
+    var total: i32 = start;
+    var count: i32* = &total;
+    var first: i32 = *count;
+    var next: i32 = first + 1;
+    *count = next;
+    var second: i32 = *count;
+    var last: i32 = second + 1;
+    *count = last;
+    return total;
+}
+
+var result: i32 = count_pair(40);
+print(result);

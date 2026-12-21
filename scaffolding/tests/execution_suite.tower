@@ -44,6 +44,9 @@ fn execution_heap_lifetimes(modules: void*): void {
         execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[0]=42; var q=realloc(i32,p,16); print(q[0]); free(q);", null);
         execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[0]=42; var q=realloc(i32,p,2); print(p[0]);", stale);
         execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[0]=42; var q=realloc(i32,p,16); print(q[1]);", "Uninitialized read");
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,2); p[1]=57; p[0]=41; p[0]=42; var q=realloc(i32,p,1); var r=realloc(i32,q,8); print(r[0]); r[0]=99; free(r);", null);
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,2); p[1]=57; var q=realloc(i32,p,1); var r=realloc(i32,q,8); print(r[1]);", "Uninitialized read");
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,2); p[1]=57; var q=realloc(i32,p,1); var r=realloc(i32,q,2); print(r[1]);", "Uninitialized read");
         execution_heap_case(modules, width, "import tower; fn keep(p:i32*):i32* {return p;} var p=alloc(i32,2); p[1]=42; var q=keep(p); print(q[1]); free(p);", null);
         execution_heap_case(modules, width, "import tower; fn read(p:i32*):i32 {return p[0];} var p=alloc(i32,2); p[0]=42; var old=p; free(p); var q=alloc(i32,2); q[0]=77; print(read(old));", stale);
         execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); var old=p; free(p); var q=alloc(i32,1); old[0]=77; print(42);", stale);

@@ -26,6 +26,11 @@ if(EXPORT_SOURCE)
     list(APPEND inputs callback)
   elseif(EXPORT_NAME STREQUAL "stronghold_recursive")
     list(APPEND inputs recursive-sum)
+  elseif(EXPORT_NAME STREQUAL "stronghold_local_address")
+    set(mutations)
+    set(inputs --all-roots "${EXPORT_SOURCE}" count-pair)
+    list(APPEND THEOREM pairVisits pairReturnsAndCleansUp)
+    string(APPEND expected "\n'pairVisits' does not depend on any axioms\n'pairReturnsAndCleansUp' does not depend on any axioms")
   elseif(EXPORT_NAME STREQUAL "stronghold_box_office")
     set(inputs --all-roots "${EXPORT_SOURCE}" box-office)
   elseif(EXPORT_NAME STREQUAL "stronghold_rides")
@@ -59,11 +64,46 @@ if(EXPORT_SOURCE)
 elseif(SLOT_SOURCE)
   set(module "control_slots")
   set(inputs --slots "${SLOT_SOURCE}" control)
-elseif(HEAP_SOURCE)
-  set(module "heap")
-  set(inputs --heap "${HEAP_SOURCE}")
-  set(mutations --mutations)
-  set(expected "'heapSafety' does not depend on any axioms\n'heapTransition' does not depend on any axioms\n'eventStepValid' depends on axioms: [propext]\n'replayValid' depends on axioms: [propext]")
+elseif(HEAP_SOURCE OR INFER_SOURCE)
+  set(THEOREM scalarAccounts silentRelease stepAccounts allAccesses claimsExactly
+    scheduleAccounts uniqueUses projectedUses claimsEqual verifiedUses
+    reservedUse lifetimeProtected inferSound allDemands inferenceSafe
+    pairsComplete onlyReserved lifetimeComplete inferComplete noOtherLoans
+    allOriginated checkedLoans
+    uniqueOffset elementChain copiedFrom boundClaims trackedProgram
+    heapPreservation heapProgress readySite checkedPrefixes verifiedHeap)
+  if(INFER_SOURCE)
+    set(module "inferred${INFER_SUFFIX}")
+    set(mutations)
+    set(inputs --infer-heap "${INFER_SOURCE}")
+    list(APPEND THEOREM inferred_heap)
+  else()
+    set(module "heap")
+    set(inputs --heap-permissions "${HEAP_SOURCE}" "${HEAP_DENIED}" "${HEAP_REUSED}" "${HEAP_OUTSIDE}" "${HEAP_CONFLICT}")
+    list(APPEND THEOREM
+      heapSafety program32 program64 programSafety
+      pairsSeparate noActiveBorrow oneReturned eventKeeps foundLive activeGrant activeDrop
+      activeEvent activeScalar permissionsSafe permissionProgramSafe permissions32 permissions64
+      rejectedPermissions uses32 uses64 inferred32 inferred64 checkedBoundaries conflict32 conflict64
+      denied32 denied64 denialSafe
+      firstFaultStops faultWitness faultDenies stepMore safeTail faultBlocksMore noSafeExtension
+      missingWitness missingDenies reused32 reused64 replacement32 replacement64 reuseSafe
+      outside32 outside64 rejectedDenials distinctReasons
+      consumesRebuild loadCannotStep earlierFault siteCons consumeNext splitFirst
+      faultBeforeNext faultAddress noFurther blockedNow liveNotExpired missingInside
+      missingNotOutside reasonUnique faultUnique denialUnique stoppedProgress reachedStop
+      arrivesAtFault checkedStop resultSafe executedResult resultUnique agrees
+      outcomeHeap32 outcomeHeap64 outcomeDenied32 outcomeDenied64 outcomeReused32
+      outcomeReused64 outcomeOutside32 outcomeOutside64 earlierConflictRejected
+      heapTransition eventStepValid
+      replayValid auditSafe heapAccesses rejectedCode heapRejects
+      rawBytesRejected heapModelLaws copyByteScanEqual copyByteScanBound copyDisjointOfCheck)
+  endif()
+  set(expected "")
+  foreach(name IN LISTS THEOREM)
+    list(APPEND expected "'${name}' does not depend on any axioms")
+  endforeach()
+  list(JOIN expected "\n" expected)
 endif()
 set(output "${CMAKE_CURRENT_BINARY_DIR}/${module}.lean")
 execute_process(COMMAND "${CHECKER}" ${mutations} "${ROOT}" ${inputs}

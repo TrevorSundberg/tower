@@ -1,0 +1,15 @@
+import tower;
+
+// Both copies read the first word. Try writing to values[0] instead
+// of values[1] before the last read through right.
+var values = alloc(i32, 2);
+values[0] = 14;
+var left = values;
+var right = left;
+print(values[0]);
+print(left[0]);
+values[1] = 7;
+print(right[0]);
+values[0] = 81;
+print(values[0]);
+free(values);

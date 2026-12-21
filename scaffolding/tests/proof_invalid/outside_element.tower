@@ -1,0 +1,10 @@
+import tower;
+
+// Both words fit in the reserved storage, but only the first is live.
+var p = alloc(i32, 2);
+p[0] = 42;
+p[1] = 42;
+var smaller = realloc(i32, p, 1);
+print(smaller[0]);
+print(smaller[1]);
+free(smaller);

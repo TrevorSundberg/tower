@@ -1,0 +1,12 @@
+import tower;
+
+// A pair joins the queue. Try starting at 8 to get 10.
+// &count takes the address of this call's local count.
+// * reads or writes the value at that address.
+export fn count_pair(start: i32): i32 {
+    var count = start;
+    *(&count) = *(&count) + 2;
+    return count;
+}
+
+print(count_pair(40));

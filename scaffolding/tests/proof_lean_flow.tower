@@ -3328,7 +3328,7 @@ struct ProjectedAccess {
     address: u64;
     size: usize;
 }
-enum WriteFixture: u8 { None, Counter, Control, RangeError, Entry, Callback, RecursiveSum, ClosedEntry, AllRoots, BoxOffice, Rides, Parcel, LoopCounter, Seats, Tickets, Fees, Admission }
+enum WriteFixture: u8 { None, Counter, Control, RangeError, Entry, Callback, RecursiveSum, ClosedEntry, AllRoots, BoxOffice, Rides, Parcel, LoopCounter, Seats, Tickets, Fees, Admission, LocalAddress }
 struct AccessAudit {
     derive_writes: bool;
     events: vector(TraceEvent);

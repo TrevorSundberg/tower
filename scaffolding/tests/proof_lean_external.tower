@@ -1,6 +1,7 @@
 import tower;
 import utility_checks;
 import proof_lean_flow;
+import proof_lean_layout;
 
 // The entry, function bodies and public signatures come from the same
 // Stronghold walk. Reuse the entry scanner for calls from outside.
@@ -976,12 +977,7 @@ fn lean_external_result(): void {
 fn lean_external_program(): void {
     puts("end Reentrant");
     puts("end");
-    puts("open Reentrant");
-    puts("theorem program_slots :");
-    puts("    CoversProgram 4 flow32Image slots32 flow32Decls ∧");
-    puts("    CoversProgram 8 flow64Image slots64 flow64Decls :=");
-    puts("  ⟨allRootsSafe (n := 1024) (by decide +kernel),allRootsSafe (n := 1024) (by decide +kernel)⟩");
-    puts("#print axioms program_slots");
+    lean_reconstruct_visits();
 }
 
 // The examples below use specific function names and concrete results.

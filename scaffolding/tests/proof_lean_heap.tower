@@ -1,7 +1,16 @@
 import tower;
 import frontend_units;
 import proof_lean_flow;
+import .library.platform;
+import .library.decimal_text;
+import proof_lean_heap_code;
+import proof_lean_heap_extension;
+import proof_lean_heap_permissions;
+import proof_lean_heap_accesses;
+import proof_lean_heap_loans;
+import proof_lean_heap_results;
 import .stronghold.profile;
+import .stronghold.heap_loans;
 import .compiler.foundation_memory;
 import .compiler.foundation_meaning;
 import .compiler.foundation_tags;
@@ -37,6 +46,8 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  kind : Nat");
     puts("  identity : Nat");
     puts("  oldIdentity : Nat");
+    puts("  movedFrom : Nat");
+    puts("  scalarCount : Nat");
     puts("  previousLast : Nat");
     puts("  start : Nat");
     puts("  capacity : Nat");
@@ -67,6 +78,7 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  sourceInitialized : Nat");
     puts("  destinationInitialized : Nat");
     puts("structure HeapScalar where");
+    puts("  index : Nat");
     puts("  kind : Nat");
     puts("  identity : Nat");
     puts("  address : Nat");
@@ -81,6 +93,15 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  initializedBefore : Nat");
     puts("  initializedAfter : Nat");
     puts("  eventCount : Nat");
+    puts("  byteStart : Nat");
+    puts("  byteCount : Nat");
+    puts("structure HeapScalarByte where");
+    puts("  accessIndex : Nat");
+    puts("  offset : Nat");
+    puts("  identity : Nat");
+    puts("  address : Nat");
+    puts("  value : Nat");
+    puts("  initialized : Nat");
     // Raw byte operations are outside the admitted Stronghold fragment. Keep
     // this predicate in the exported model so the finite heap theorem states
     // the same boundary as the executable checker.
@@ -149,8 +170,10 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  blocks : List Block");
     puts("def stateValid (s : HeapState) : Bool := blocksValid s.memory s.last 16 s.blocks");
     puts("def renewMatch (e : HeapEvent) (b : Block) : Bool :=");
+    puts("  b.elementScalar == e.elementScalar && b.elementPointerBytes == e.elementPointerBytes &&");
     puts("  b.live && decide (e.kind = 1 ∧ b.identity = e.oldIdentity ∧ b.start = e.start ∧ b.capacity = e.capacity)");
     puts("def releaseMatch (e : HeapEvent) (b : Block) : Bool :=");
+    puts("  b.elementScalar == e.elementScalar && b.elementPointerBytes == e.elementPointerBytes &&");
     puts("  b.live && decide (e.kind = 2 ∧ b.identity = e.oldIdentity ∧ b.start = e.start ∧");
     puts("    b.capacity = e.capacity ∧ b.length = e.length)");
     puts("def countRenew (e : HeapEvent) : List Block → Nat");
@@ -167,15 +190,26 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  | [] => []");
     puts("  | b :: bs => (if releaseMatch e b then {b with identity := 0, length := 0, live := false}");
     puts("    else b) :: updateReleaseRaw e bs");
+    puts("def mergeRight (b : Block) : List Block → List Block");
+    puts("  | [] => [b]");
+    puts("  | t :: rest =>");
+    puts("    if !b.live && !t.live && b.start + b.capacity = t.start then");
+    puts("      {b with capacity := b.capacity + t.capacity} :: rest");
+    puts("    else b :: t :: rest");
     puts("def mergeFreeBlocks : List Block → List Block");
     puts("  | [] => []");
-    puts("  | [b] => [b]");
-    puts("  | b :: t :: rest =>");
-    puts("    if !b.live && !t.live && b.start + b.capacity = t.start then");
-    puts("      ({b with capacity := b.capacity + t.capacity} :: rest)");
-    puts("    else b :: mergeFreeBlocks (t :: rest)");
+    puts("  | b :: bs => mergeRight b (mergeFreeBlocks bs)");
     puts("def updateRelease (e : HeapEvent) (blocks : List Block) : List Block :=");
     puts("  mergeFreeBlocks (updateReleaseRaw e blocks)");
+    puts("def firstFit (endAddr : Nat) (fresh : Block) : List Block → Nat × List Block");
+    puts("  | [] => (endAddr, [fresh])");
+    puts("  | b :: bs =>");
+    puts("    if !b.live && fresh.capacity ≤ b.capacity then");
+    puts("      let tail := {b with start := b.start + fresh.capacity, capacity := b.capacity - fresh.capacity}");
+    puts("      (b.start, fresh :: (if tail.capacity = 0 then bs else tail :: bs))");
+    puts("    else");
+    puts("      let (pos, rest) := firstFit endAddr fresh bs");
+    puts("      (pos, b :: rest)");
     // Keep the state publication as a separate kernel-friendly function. It
     // makes the preservation theorem independent of the concrete certificate
     // values while retaining the executable transition relation below.
@@ -186,18 +220,20 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("def eventStepCore (s : HeapState) (e : HeapEvent) : Option HeapState :=");
     puts("  match e.kind with");
     puts("  | 0 => do");
+    puts("    let fresh : Block := ⟨e.identity, e.start, e.capacity, e.length, e.elementScalar, e.elementPointerBytes, true⟩");
+    puts("    let placed := firstFit s.memory fresh s.blocks");
     puts("    guard (e.previousLast = s.last ∧ e.identity = s.last + 1 ∧ e.oldIdentity = 0 ∧ e.identity ≠ 0 ∧");
-    puts("      e.start ≥ 16 ∧ e.start = s.memory ∧ e.capacity > 0 ∧ e.length ≤ e.capacity)");
-    puts("    let next := {s with memory := e.start + e.capacity, last := e.identity, blocks := s.blocks ++");
-    puts("      [{identity := e.identity, start := e.start, capacity := e.capacity, length := e.length, elementScalar := e.elementScalar, elementPointerBytes := e.elementPointerBytes, live := true}]}");
+    puts("      e.start ≥ 16 ∧ e.start = placed.1 ∧ e.capacity = ((max 1 e.length + 15) / 16) * 16 ∧");
+    puts("      e.start + e.capacity ≤ 268435456 ∧ e.length ≤ e.capacity)");
+    puts("    let next := {s with memory := max s.memory (e.start + e.capacity), last := e.identity, blocks := placed.2}");
     puts("    publish next");
     puts("  | 1 => do");
     puts("    guard (e.previousLast = s.last ∧ e.identity = s.last + 1 ∧ e.identity ≠ 0 ∧ countRenew e s.blocks = 1 ∧");
-    puts("      e.length ≤ e.capacity)");
+    puts("      e.movedFrom = 0 ∧ e.length > 0 ∧ e.length ≤ e.capacity)");
     puts("    let next := {s with last := e.identity, blocks := updateRenew e s.blocks}");
     puts("    publish next");
     puts("  | 2 => do");
-    puts("    guard (e.previousLast = s.last ∧ e.identity = 0 ∧ e.oldIdentity ≠ 0 ∧ countRelease e s.blocks = 1)");
+    puts("    guard (e.previousLast = s.last ∧ e.identity = 0 ∧ e.oldIdentity ≠ 0 ∧ e.movedFrom = 0 ∧ countRelease e s.blocks = 1)");
     puts("    let next := {s with blocks := updateRelease e s.blocks}");
     puts("    publish next");
     puts("  | _ => failure");
@@ -208,7 +244,7 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("theorem bindResult {α β : Type} {o : Option α} {f : α → Option β} {y : β}");
     puts("    (h : o >>= f = some y) : ∃ x, o = some x ∧ f x = some y := by");
     puts("  cases o with");
-    puts("  | none => simp at h");
+    puts("  | none => cases h");
     puts("  | some x => exact ⟨x, rfl, h⟩");
     puts("theorem publishValid {s t : HeapState} (h : publish s = some t) : stateValid t = true := by");
     puts("  cases hv : stateValid s with");
@@ -255,22 +291,7 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("def replayHeap : HeapState → List HeapEvent → Option HeapState");
     puts("  | s, [] => some s");
     puts("  | s, e :: es => eventStep s e >>= fun next => replayHeap next es");
-    puts("def copyScan (c : HeapCopy) (sourceLive : Bool) : List HeapEvent → Bool");
-    puts("  | [] => false");
-    puts("  | e :: es =>");
-    puts("    if (e.kind = 2 || e.kind = 1) && e.oldIdentity = c.sourceIdentity then");
-    puts("      copyScan c false es");
-    puts("    else if (e.kind = 0 || e.kind = 1) && e.identity = c.sourceIdentity then");
-    puts("      copyScan c true es");
-    puts("    else if e.kind = 0 && e.identity = c.destinationIdentity then");
-    puts("      sourceLive && decide (e.previousLast = c.previousLast ∧ e.identity = c.previousLast + 1 ∧");
-    puts("        e.start = c.destinationAddress ∧ e.capacity = c.destinationCapacity ∧");
-    puts("        c.sourceAddress ≥ 16 ∧ c.destinationAddress ≥ 16 ∧ c.count > 0 ∧");
-    puts("        c.count ≤ c.sourceCapacity ∧ c.count ≤ c.destinationCapacity)");
-    puts("    else copyScan c sourceLive es");
-    puts("def copiesValid (events : List HeapEvent) : List HeapCopy → Bool");
-    puts("  | [] => true");
-    puts("  | c :: cs => copyScan c false events && copiesValid events cs");
+    // Consume only the rows assigned to the current relocation.
     puts("def copyByteScan (c : HeapCopy) (offset : Nat) : List HeapCopyByte → Bool");
     puts("  | [] => offset = c.byteCount");
     puts("  | b :: bs =>");
@@ -281,12 +302,7 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("        b.sourceValue = b.destinationValue ∧");
     puts("        b.sourceInitialized = b.destinationInitialized) && copyByteScan c (offset + 1) bs");
     puts("    else copyByteScan c offset bs");
-    puts("def copyByteKnown (b : HeapCopyByte) : List HeapCopy → Bool");
-    puts("  | [] => false");
-    puts("  | c :: cs => if b.copyIndex = c.index then decide (b.offset < c.byteCount) else copyByteKnown b cs");
-    puts("def copyBytesKnown (copies : List HeapCopy) : List HeapCopyByte → Bool");
-    puts("  | [] => true");
-    puts("  | b :: bs => copyByteKnown b copies && copyBytesKnown copies bs");
+
     puts("def copyDisjoint (c : HeapCopy) : Bool :=");
     puts("  decide (c.sourceAddress + c.count ≤ c.destinationAddress ||");
     puts("    c.destinationAddress + c.count ≤ c.sourceAddress)");
@@ -295,47 +311,173 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("    c.sourceAddress + c.count ≤ c.destinationAddress ∨");
     puts("      c.destinationAddress + c.count ≤ c.sourceAddress := by");
     puts("  exact of_decide_eq_true h");
-    puts("def copyByteScans : List HeapCopy → List HeapCopyByte → Bool");
-    puts("  | [], _bytes => true");
-    puts("  | c :: cs, bytes => copyByteScan c 0 bytes && copyByteScans cs bytes");
-    puts("def copyBytesValid (copies : List HeapCopy) (bytes : List HeapCopyByte) : Bool :=");
-    puts("  copyByteScans copies bytes && copyBytesKnown copies bytes &&");
-    puts("    copies.all copyDisjoint");
-    puts("def scalarLiveFrom (identity : Nat) (current : Option HeapEvent) : List HeapEvent → Option HeapEvent");
-    puts("  | [] => current");
-    puts("  | e :: es =>");
-    puts("    if e.kind = 2 && e.oldIdentity = identity then none");
-    puts("    else if (e.kind = 0 || e.kind = 1) && e.identity = identity then");
-    puts("      scalarLiveFrom identity (some e) es");
-    puts("    else scalarLiveFrom identity current es");
-    puts("def scalarObserved (bytes : List HeapCopyByte) (a : HeapScalar) (offset : Nat) : Option Nat :=");
-    puts("  match bytes with");
-    puts("  | [] => none");
-    puts("  | b :: rest => if b.offset = offset &&");
-    puts("      ((a.kind = 0 && b.destinationAddress + b.offset = a.address + offset) ||");
-    puts("        (a.kind = 1 && b.sourceAddress + b.offset = a.address + offset)) then");
-    puts("      if a.kind = 0 then some b.destinationValue else some b.sourceValue");
-    puts("    else scalarObserved rest a offset");
-    puts("def scalarValueFrom (bytes : List HeapCopyByte) (a : HeapScalar) (offset remaining : Nat) : Option Nat :=");
-    puts("  match remaining with");
+    // Reconstruct the initialized bytes independently of the emitted rows.
+    // The rows witness values. Only stores and lifetime changes update memory.
+    puts("abbrev HeapBytes := Nat → Option Nat");
+    puts("def readHeap (m : HeapBytes) (p : Nat) : Nat → Option Nat");
     puts("  | 0 => some 0");
-    puts("  | n + 1 => do");
-    puts("    let byte <- scalarObserved bytes a offset");
-    puts("    let rest <- scalarValueFrom bytes a (offset + 1) n");
-    puts("    some (byte * (2 ^ (offset * 8)) + rest)");
-    puts("def scalarAccessValid (events : List HeapEvent) (bytes : List HeapCopyByte) (a : HeapScalar) : Bool :=");
-    puts("  a.kind < 2 && a.identity ≠ 0 && a.size > 0 && a.size ≤ 8 && a.pointerBytes > 0 &&");
-    puts("    a.alignment > 0 && a.address % a.alignment = 0 && a.value ≤ a.mask &&");
-    puts("    a.initializedAfter = 1 && (a.kind = 1 || a.initializedBefore = 1) &&");
-    puts("    scalarValueFrom bytes a 0 a.size = some a.value &&");
-    puts("    match scalarLiveFrom a.identity none (events.take a.eventCount) with");
-    puts("    | none => false");
-    puts("    | some e => decide (e.elementScalar = a.scalar ∧ e.elementPointerBytes = a.pointerBytes ∧");
-    puts("        e.start ≤ a.address ∧ a.address - e.start ≤ e.length ∧");
-    puts("        a.size ≤ e.length - (a.address - e.start))");
-    puts("def scalarScalarsValid (events : List HeapEvent) (bytes : List HeapCopyByte) : List HeapScalar → Bool");
-    puts("  | [] => true");
-    puts("  | a :: rest => scalarAccessValid events bytes a && scalarScalarsValid events bytes rest");
+    puts("  | n+1 => do");
+    puts("    let b ← m p");
+    puts("    let rest ← readHeap m (p+1) n");
+    puts("    pure (rest * 256 + b)");
+    puts("theorem readInitialized {m : HeapBytes} {p n v : Nat}");
+    puts("    (h : readHeap m p n = some v) : ∀ i, i < n → ∃ b, m (p + i) = some b := by");
+    puts("  induction n generalizing p v with");
+    puts("  | zero => intro i hi; exact False.elim (Nat.not_lt_zero i hi)");
+    puts("  | succ n ih =>");
+    puts("    rw [readHeap] at h");
+    puts("    obtain ⟨b, hb, rest⟩ := bindResult h");
+    puts("    obtain ⟨v', hv, _⟩ := bindResult rest");
+    puts("    intro i hi");
+    puts("    cases i with");
+    puts("    | zero => exact ⟨b, hb⟩");
+    puts("    | succ i =>");
+    puts("      rw [← Nat.add_assoc, Nat.add_right_comm]");
+    puts("      exact ih hv i (Nat.lt_of_succ_lt_succ hi)");
+    puts("def changedBytes (m : HeapBytes) (p n : Nat) (values : Nat → Option Nat) : HeapBytes :=");
+    puts("  fun i => if p ≤ i ∧ i < p+n then values (i-p) else m i");
+    puts("def storeHeap (m : HeapBytes) (a : HeapScalar) : HeapBytes :=");
+    puts("  changedBytes m a.address a.size (fun i => some (a.value / (256 ^ i) % 256))");
+    puts("def liveBlock (s : HeapState) (id : Nat) : Option Block :=");
+    puts("  s.blocks.find? (fun b => b.live && b.identity == id)");
+    puts("structure Machine where");
+    puts("  heap : HeapState");
+    puts("  bytes : HeapBytes");
+    puts("  retiring : Nat");
+    puts("def initialHeap : HeapState := ⟨4194304, 0, []⟩");
+    puts("def initialMachine : Machine := ⟨initialHeap, fun _ => none, 0⟩");
+    puts("def afterEvent (m : Machine) (e : HeapEvent) (next : HeapState) : Machine :=");
+    puts("  let source := if e.kind = 1 then e.oldIdentity else e.movedFrom");
+    puts("  let bytes := if e.kind = 2 then m.bytes else");
+    puts("    changedBytes m.bytes e.start e.capacity fun i =>");
+    puts("      match liveBlock m.heap source with");
+    puts("      | some b => if i < b.length ∧ i < e.length then m.bytes (b.start+i) else none");
+    puts("      | none => none");
+    puts("  ⟨next, bytes, e.movedFrom⟩");
+    puts("def scalarSize (width : Nat) : Nat → Nat");
+    puts("  | 0 | 1 => 4");
+    puts("  | 2 | 5 | 12 => 1");
+    puts("  | 13 | 14 => 2");
+    puts("  | 6 | 7 => 8");
+    puts("  | 8 => width");
+    puts("  | _ => 0");
+    puts("def typedAccess (width : Nat) (b : Block) (a : HeapScalar) : Bool :=");
+    puts("  decide ((width = 4 ∨ width = 8) ∧ a.pointerBytes = width ∧");
+    puts("    b.elementScalar = a.scalar ∧ b.elementPointerBytes = width ∧");
+    puts("    a.elementScalar = a.scalar ∧ a.elementPointerBytes = width ∧");
+    puts("    a.size > 0 ∧ a.size = scalarSize width a.scalar ∧ a.alignment = a.size ∧");
+    puts("    a.address % a.alignment = 0 ∧ a.mask = 256 ^ a.size - 1 ∧ a.value ≤ a.mask ∧");
+    puts("    (a.scalar ≠ 2 ∨ a.value ≤ 1))");
+    puts("def afterScalar (m : Machine) (a : HeapScalar) : Machine :=");
+    puts("  if a.kind = 1 then {m with bytes := storeHeap m.bytes a} else m");
+    puts("def accessAllowed (width : Nat) (m : Machine) (a : HeapScalar) : Bool :=");
+    puts("  match liveBlock m.heap a.identity with");
+    puts("  | none => false");
+    puts("  | some b => decide (m.retiring = 0 ∧ inBounds b a.identity a.address a.size = true ∧");
+    puts("      typedAccess width b a = true ∧ (a.kind = 1 ∨");
+    puts("        (a.kind = 0 ∧ readHeap m.bytes a.address a.size = some a.value)))");
+    puts("inductive HeapAction where");
+    puts("  | event (e : HeapEvent)");
+    puts("  | scalar (a : HeapScalar)");
+    puts("def ordered (used : Nat) : List HeapEvent → List HeapScalar → List HeapAction");
+    puts("  | [], accesses => accesses.map .scalar");
+    puts("  | e :: es, accesses =>");
+    puts("    let k := e.scalarCount - used");
+    puts("    (accesses.take k).map .scalar ++ (.event e :: ordered e.scalarCount es (accesses.drop k))");
+    puts("def scalarOf : HeapAction → Option HeapScalar");
+    puts("  | .event _ => none");
+    puts("  | .scalar a => some a");
+    puts("theorem scalarOrder (used : Nat) (es : List HeapEvent) (xs : List HeapScalar) :");
+    puts("    (ordered used es xs).filterMap scalarOf = xs := by");
+    puts("  have extract (as : List HeapScalar) (tail : List HeapAction) :");
+    puts("      (as.map HeapAction.scalar ++ tail).filterMap scalarOf = as ++ tail.filterMap scalarOf := by");
+    puts("    induction as with");
+    puts("    | nil => rfl");
+    puts("    | cons a as ih => exact congrArg (List.cons a) ih");
+    puts("  induction es generalizing xs used with");
+    puts("  | nil =>");
+    puts("    induction xs with");
+    puts("    | nil => rfl");
+    puts("    | cons a xs ih => exact congrArg (List.cons a) ih");
+    puts("  | cons e es ih =>");
+    puts("    rw [ordered]");
+    puts("    dsimp only");
+    puts("    rw [extract, List.filterMap_cons]");
+    puts("    exact (congrArg (List.append (xs.take (e.scalarCount - used)))");
+    puts("      (ih e.scalarCount (xs.drop (e.scalarCount - used)))).trans (List.take_append_drop _ _)");
+    puts("def eventOf : HeapAction → Option HeapEvent");
+    puts("  | .event e => some e");
+    puts("  | .scalar _ => none");
+    puts("theorem eventOrder (used : Nat) (es : List HeapEvent) (xs : List HeapScalar) :");
+    puts("    (ordered used es xs).filterMap eventOf = es := by");
+    puts("  have skipRows (as : List HeapScalar) (tail : List HeapAction) :");
+    puts("      (as.map HeapAction.scalar ++ tail).filterMap eventOf = tail.filterMap eventOf := by");
+    puts("    induction as with");
+    puts("    | nil => rfl");
+    puts("    | cons a as ih => exact ih");
+    puts("  induction es generalizing xs used with");
+    puts("  | nil =>");
+    puts("    induction xs with");
+    puts("    | nil => rfl");
+    puts("    | cons a xs ih => exact ih");
+    puts("  | cons e es ih =>");
+    puts("    rw [ordered]");
+    puts("    dsimp only");
+    puts("    rw [skipRows, List.filterMap_cons]");
+    puts("    exact congrArg (List.cons e) (ih e.scalarCount (xs.drop (e.scalarCount - used)))");
+    puts("structure Evidence where");
+    puts("  eventIndex : Nat");
+    puts("  scalarIndex : Nat");
+    puts("  byteIndex : Nat");
+    puts("  copyIndex : Nat");
+    puts("  copyByteIndex : Nat");
+    puts("  scalarBytes : List HeapScalarByte");
+    puts("  copies : List HeapCopy");
+    puts("  copyBytes : List HeapCopyByte");
+    puts("def scalarRows (a : HeapScalar) (i v : Nat) : Nat → List HeapScalarByte → Bool");
+    puts("  | 0, _ => v == 0");
+    puts("  | _+1, [] => false");
+    puts("  | n+1, b :: bs =>");
+    puts("    decide (b.accessIndex = a.index ∧ b.offset = i ∧ b.identity = a.identity ∧");
+    puts("      b.address = a.address + i ∧ b.value = v % 256 ∧ b.initialized = 1) &&");
+    puts("    scalarRows a (i+1) (v/256) n bs");
+    puts("def scalarEvidence (m : Machine) (r : Evidence) (a : HeapScalar) : Bool :=");
+    puts("  let initialized := (List.range a.size).any (fun i => (m.bytes (a.address+i)).isSome)");
+    puts("  decide (a.index = r.scalarIndex ∧ a.eventCount = r.eventIndex ∧");
+    puts("    a.byteStart = r.byteIndex ∧ a.byteCount = a.size ∧");
+    puts("    a.initializedBefore = (if initialized then 1 else 0) ∧ a.initializedAfter = 1) &&");
+    puts("  scalarRows a 0 a.value a.size r.scalarBytes");
+    puts("def consumeScalar (r : Evidence) (a : HeapScalar) : Evidence :=");
+    puts("  {r with");
+    puts("    scalarIndex := r.scalarIndex + 1, byteIndex := r.byteIndex + a.size,");
+    puts("    scalarBytes := r.scalarBytes.drop a.size}");
+    puts("def copySourceRows (m : HeapBytes) (c : HeapCopy) (i : Nat) : List HeapCopyByte → Bool");
+    puts("  | [] => i == c.count");
+    puts("  | b :: bs =>");
+    puts("    let cell := m (c.sourceAddress+i)");
+    puts("    decide (b.copyIndex = c.index ∧ b.sourceValue < 256 ∧");
+    puts("      b.sourceInitialized = (if cell.isSome then 1 else 0) ∧");
+    puts("      (cell = none ∨ cell = some b.sourceValue)) && copySourceRows m c (i+1) bs");
+    puts("def eventEvidence (width : Nat) (m : Machine) (r : Evidence) (e : HeapEvent) : Option Evidence := do");
+    puts("  let size := scalarSize width e.elementScalar");
+    puts("  guard (e.elementPointerBytes = width ∧ size > 0 ∧ e.length % size = 0)");
+    puts("  guard (e.scalarCount = r.scalarIndex ∧ (m.retiring = 0 ∨ (e.kind = 2 ∧ e.oldIdentity = m.retiring)))");
+    puts("  let r' := {r with eventIndex := r.eventIndex + 1}");
+    puts("  if e.movedFrom = 0 then return r'");
+    puts("  let src ← liveBlock m.heap e.movedFrom");
+    puts("  let c ← r.copies.head?");
+    puts("  guard (src.capacity < e.length ∧ src.elementScalar = e.elementScalar ∧");
+    puts("    src.elementPointerBytes = e.elementPointerBytes ∧ c.index = r.copyIndex ∧");
+    puts("    c.previousLast = e.previousLast ∧ c.sourceIdentity = src.identity ∧");
+    puts("    c.destinationIdentity = e.identity ∧ c.sourceAddress = src.start ∧");
+    puts("    c.destinationAddress = e.start ∧ c.sourceCapacity = src.capacity ∧");
+    puts("    c.destinationCapacity = e.capacity ∧ c.count = src.capacity ∧");
+    puts("    c.byteStart = r.copyByteIndex ∧ c.byteCount = c.count ∧ copyDisjoint c = true)");
+    puts("  let rows := r.copyBytes.take c.count");
+    puts("  guard (copyByteScan c 0 rows && copySourceRows m.bytes c 0 rows)");
+    puts("  return {r' with");
+    puts("    copies := r.copies.drop 1, copyIndex := r.copyIndex + 1,");
+    puts("    copyByteIndex := r.copyByteIndex + c.count, copyBytes := r.copyBytes.drop c.count}");
     // A successful scan is more than a count check.  These lemmas expose the
     // byte-level facts that the production exporter relies on for every row.
     // They are generic over the emitted certificate, so a changed value or
@@ -386,6 +528,86 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  as.length == bs.length && (as.zip bs).all (fun p => blockSame p.1 p.2)");
     puts("def stateSame (a b : HeapState) : Bool :=");
     puts("  decide (a.memory = b.memory ∧ a.last = b.last) && blocksSame a.blocks b.blocks");
+    puts("def historyMatches (width : Nat) (final : HeapState) (m : Machine) (r : Evidence) : List HeapAction → Bool");
+    puts("  | [] => decide (m.retiring = 0) && (r.scalarBytes.isEmpty && r.copies.isEmpty &&");
+    puts("      r.copyBytes.isEmpty && stateSame m.heap final)");
+    puts("  | .event e :: rest =>");
+    puts("    match eventStep m.heap e with");
+    puts("    | none => false");
+    puts("    | some next => match eventEvidence width m r e with");
+    puts("      | none => false");
+    puts("      | some r' => historyMatches width final (afterEvent m e next) r' rest");
+    puts("  | .scalar a :: rest =>");
+    puts("    accessAllowed width m a && (scalarEvidence m r a &&");
+    puts("      historyMatches width final (afterScalar m a) (consumeScalar r a) rest)");
+    puts("def AccessSafe (width : Nat) (m : Machine) (a : HeapScalar) : Prop :=");
+    puts("  m.retiring = 0 ∧ ∃ b, liveBlock m.heap a.identity = some b ∧");
+    puts("    b.live = true ∧ b.identity = a.identity ∧ b.start ≤ a.address ∧");
+    puts("    a.address - b.start ≤ b.length ∧ a.size ≤ b.length - (a.address - b.start) ∧");
+    puts("    typedAccess width b a = true ∧");
+    puts("    (a.kind = 1 ∨ (a.kind = 0 ∧ readHeap m.bytes a.address a.size = some a.value ∧");
+    puts("      ∀ i, i < a.size → ∃ v, m.bytes (a.address+i) = some v))");
+    puts("theorem accessSafe {width m a} (ok : accessAllowed width m a = true) : AccessSafe width m a := by");
+    puts("  unfold accessAllowed at ok");
+    puts("  split at ok");
+    puts("  · cases ok");
+    puts("  · rename_i b found");
+    puts("    obtain ⟨free, bounds, typed, op⟩ := of_decide_eq_true ok");
+    puts("    obtain ⟨live, inside⟩ := heapSplitBool _ _ bounds");
+    puts("    obtain ⟨identity, start, offset, size⟩ := of_decide_eq_true inside");
+    puts("    refine ⟨free, b, found, live, identity, start, offset, size, typed, ?_⟩");
+    puts("    cases op with");
+    puts("    | inl store => exact .inl store");
+    puts("    | inr load => exact .inr ⟨load.1, load.2, readInitialized load.2⟩");
+    puts("inductive SafeHistory (width : Nat) : Machine → List HeapAction → Prop where");
+    puts("  | done {m} : stateValid m.heap = true → m.retiring = 0 → SafeHistory width m []");
+    puts("  | event {m e next rest} : stateValid m.heap = true → eventStep m.heap e = some next →");
+    puts("      SafeHistory width (afterEvent m e next) rest → SafeHistory width m (.event e :: rest)");
+    puts("  | scalar {m a rest} : stateValid m.heap = true → AccessSafe width m a →");
+    puts("      SafeHistory width (afterScalar m a) rest → SafeHistory width m (.scalar a :: rest)");
+    puts("theorem historySafe {width final m r ops} (valid : stateValid m.heap = true)");
+    puts("    (ok : historyMatches width final m r ops = true) : SafeHistory width m ops := by");
+    puts("  induction ops generalizing m r with");
+    puts("  | nil =>");
+    puts("    rw [historyMatches] at ok");
+    puts("    exact .done valid (of_decide_eq_true (heapSplitBool _ _ ok).1)");
+    puts("  | cons op rest ih =>");
+    puts("    cases op with");
+    puts("    | event e =>");
+    puts("      rw [historyMatches] at ok");
+    puts("      split at ok");
+    puts("      · cases ok");
+    puts("      · rename_i next step");
+    puts("        split at ok");
+    puts("        · cases ok");
+    puts("        · exact .event valid step (ih (eventStepValid step) ok)");
+    puts("    | scalar a =>");
+    puts("      rw [historyMatches] at ok");
+    puts("      obtain ⟨allowed, tail⟩ := heapSplitBool _ _ ok");
+    puts("      have same : stateValid (afterScalar m a).heap = true := by");
+    puts("        unfold afterScalar");
+    puts("        split <;> exact valid");
+    puts("      exact .scalar valid (accessSafe allowed) (ih same (heapSplitBool _ _ tail).2)");
+    puts("structure Certificate where");
+    puts("  width : Nat");
+    puts("  final : HeapState");
+    puts("  initialized : Nat");
+    puts("  borrows : List Borrow");
+    puts("  events : List HeapEvent");
+    puts("  copies : List HeapCopy");
+    puts("  copyBytes : List HeapCopyByte");
+    puts("  scalars : List HeapScalar");
+    puts("  scalarBytes : List HeapScalarByte");
+    puts("def audit (c : Certificate) : Bool :=");
+    puts("  (decide (c.width = 4 ∨ c.width = 8) &&");
+    puts("    heapCertificate c.final.memory c.initialized c.final.last c.final.blocks c.borrows) &&");
+    puts("    historyMatches c.width c.final initialMachine ⟨0,0,0,0,0,c.scalarBytes,c.copies,c.copyBytes⟩");
+    puts("      (ordered 0 c.events c.scalars)");
+    puts("theorem auditSafe {c : Certificate} (ok : audit c = true) :");
+    puts("    SafeHistory c.width initialMachine (ordered 0 c.events c.scalars) ∧");
+    puts("    (ordered 0 c.events c.scalars).filterMap scalarOf = c.scalars ∧");
+    puts("    (ordered 0 c.events c.scalars).filterMap eventOf = c.events :=");
+    puts("  ⟨historySafe rfl (heapSplitBool _ _ ok).2, scalarOrder _ _ _, eventOrder _ _ _⟩");
     puts("theorem releaseStales :");
     puts("    inBounds (retireOne {identity := 7, start := 16, capacity := 8, length := 8, elementScalar := 0, elementPointerBytes := 4, live := true} 7) 7 16 4 = false := by decide");
     puts("theorem replacementStales :");
@@ -404,6 +626,8 @@ fn lean_heap_events(m: Meaning*): void {
         lean_text("  {kind := "); lean_decimal(convert(u64, e.kind));
         lean_text(", identity := "); lean_decimal(e.identity);
         lean_text(", oldIdentity := "); lean_decimal(e.old_identity);
+        lean_text(", movedFrom := "); lean_decimal(e.moved_from);
+        lean_text(", scalarCount := "); lean_index(e.scalar_count);
         lean_text(", previousLast := "); lean_decimal(e.previous_last);
         lean_text(", start := "); lean_decimal(e.address);
         lean_text(", capacity := "); lean_decimal(convert(u64, e.capacity));
@@ -481,7 +705,8 @@ fn lean_heap_scalars(m: Meaning*): void {
     puts("def actualScalars : List HeapScalar := [");
     for (var i = 0 .. m.heap_scalars.length) {
         var a = &m.heap_scalars.data[i];
-        lean_text("  {kind := "); lean_decimal(convert(u64, a.kind));
+        lean_text("  {index := "); lean_decimal(convert(u64, a.index));
+        lean_text(", kind := "); lean_decimal(convert(u64, a.kind));
         lean_text(", identity := "); lean_decimal(a.identity);
         lean_text(", address := "); lean_decimal(a.address);
         lean_text(", size := "); lean_decimal(convert(u64, a.size));
@@ -495,7 +720,25 @@ fn lean_heap_scalars(m: Meaning*): void {
         lean_text(", initializedBefore := "); lean_decimal(convert(u64, a.initialized_before));
         lean_text(", initializedAfter := "); lean_decimal(convert(u64, a.initialized_after));
         lean_text(", eventCount := "); lean_decimal(convert(u64, a.event_count));
+        lean_text(", byteStart := "); lean_decimal(convert(u64, a.byte_start));
+        lean_text(", byteCount := "); lean_decimal(convert(u64, a.byte_count));
         if (i + 1 < m.heap_scalars.length) { puts("},"); }
+        else { puts("}"); }
+    }
+    puts("]");
+}
+
+fn lean_heap_scalar_bytes(m: Meaning*): void {
+    puts("def actualScalarBytes : List HeapScalarByte := [");
+    for (var i = 0 .. m.heap_scalar_bytes.length) {
+        var b = &m.heap_scalar_bytes.data[i];
+        lean_text("  {accessIndex := "); lean_decimal(convert(u64, b.access_index));
+        lean_text(", offset := "); lean_decimal(convert(u64, b.offset));
+        lean_text(", identity := "); lean_decimal(b.identity);
+        lean_text(", address := "); lean_decimal(b.address);
+        lean_text(", value := "); lean_decimal(convert(u64, b.value));
+        lean_text(", initialized := "); lean_decimal(convert(u64, b.initialized));
+        if (i + 1 < m.heap_scalar_bytes.length) { puts("},"); }
         else { puts("}"); }
     }
     puts("]");
@@ -515,24 +758,206 @@ fn lean_heap_borrows(m: Meaning*): void {
     puts("]");
 }
 
-fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
-    var bedrock: vector(u8) = default;
-    var foundation: vector(u8) = default;
-    var source: ByteBuffer = default;
-    defer bedrock.dispose();
-    defer foundation.dispose();
-    defer bytes_dispose(&source);
-    units_read(root, "/bedrock.tower", &bedrock);
-    units_read(root, "/foundation.tower", &foundation);
-    if !driver_read_file(path, &source) { return false; }
-    var batch = frontend_units_create(1, 1, width, 1, convert(u64, width),
-        bedrock.data, foundation.data, root);
+// Paired changes still agree with each other. Only the preceding stores
+// distinguish them from genuine reads and relocation observations.
+fn heap_history_controls(m: Meaning*): bool {
+    if m.copy_bytes.length == 0 || m.heap_scalar_bytes.length == 0 { return false; }
+    var load: MeaningHeapScalar* = null;
+    foreach (var &a in &m.heap_scalars) {
+        if a.kind == 0 { load = a; break; }
+    }
+    if load == null { return false; }
+    var row = &m.heap_scalar_bytes.data[load.byte_start];
+    load.value ^= 1;
+    row.value ^= 1;
+    if meaning_heap_replay(m) { return false; }
+    load.value ^= 1;
+    row.value ^= 1;
+    var first = m.heap_scalar_bytes.data[0];
+    if !m.heap_scalar_bytes.push(first) || meaning_heap_replay(m) { return false; }
+    m.heap_scalar_bytes.length--;
+    var copied = &m.copy_bytes.data[0];
+    copied.source_value ^= 1;
+    copied.destination_value ^= 1;
+    if meaning_heap_replay(m) { return false; }
+    copied.source_value ^= 1;
+    copied.destination_value ^= 1;
+    foreach (var &b in &m.copy_bytes) {
+        if b.source_initialized == 0 {
+            b.source_initialized = 1;
+            b.destination_initialized = 1;
+            if meaning_heap_replay(m) { return false; }
+            b.source_initialized = 0;
+            b.destination_initialized = 0;
+            break;
+        }
+    }
+    foreach (var &b in &m.blocks) {
+        if !b.live && b.capacity > 16 {
+            b.capacity -= 16;
+            if meaning_heap_replay(m) { return false; }
+            b.capacity += 16;
+            break;
+        }
+    }
+    return meaning_heap_replay(m);
+}
+
+enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred }
+
+struct HeapOutput {
+    values: vector(u64);
+    failed: bool;
+}
+
+fn capture_heap_output(m: Meaning*, node: void*, value: u64): void {
+    var output = bits(HeapOutput*, m.context);
+    if !output.values.push(value) { output.failed = true; }
+}
+
+fn heap_note(text: u8*): void {
+    platform_write(2, text, strlen(text));
+}
+
+fn heap_number(value: usize): void {
+    var text: DecimalDigits;
+    var count = decimal_unsigned(&text[0], convert(u64, value));
+    platform_write(2, &text[0], count);
+}
+
+fn heap_problem(text: u8*): bool {
+    heap_note(text);
+    heap_note("\n");
+    return false;
+}
+
+// Only the top-level initializer is projected. A public or foreign entry
+// in either of Foundation's declaration lists needs a separate proof.
+fn heap_closed(program: SemanticProgram*): bool {
+    if program.root == null || program.functions.length == 0 || program.functions.data[0] != program.root { return false; }
+    var root = sem_get(program.root);
+    if root == null || root.kind != KProgram || root.exported || root.external || root.index != 0 { return false; }
+    foreach (var item in &root.items) {
+        if item == null { return false; }
+        var n = sem_get(item);
+        if n == null || n.exported || n.external { return false; }
+    }
+    for (var i: usize = 1 .. program.functions.length) {
+        var entry = program.functions.data[i];
+        if entry == null { return false; }
+        var f = sem_get(entry);
+        if f == null || f.kind != KFunction || f.index != i || f.exported || f.external { return false; }
+    }
+    return true;
+}
+
+// Put an otherwise private declaration on each public path independently.
+// Restore the live Foundation node even if a control fails.
+fn heap_entry_controls(program: SemanticProgram*): bool {
+    var root = sem_get(program.root);
+    if root.items.length == 0 { return false; }
+    var n = sem_get(root.items.data[0]);
+    var kind = n.kind;
+    n.kind = KFunction;
+    n.exported = true;
+    var rejected = !heap_closed(program);
+    n.exported = false;
+    n.external = true;
+    var separate = *program;
+    var entries: void*[2] = {program.root, root.items.data[0]};
+    separate.functions.data = &entries[0];
+    separate.functions.length = 2;
+    separate.functions.capacity = 2;
+    var index = n.index;
+    n.index = 1;
+    var count = root.items.length;
+    root.items.length = 0;
+    var foreign = !heap_closed(&separate);
+    n.external = false;
+    var private_ok = heap_closed(&separate);
+    root.items.length = count;
+    n.kind = kind;
+    n.index = index;
+    return rejected && foreign && private_ok && heap_closed(program);
+}
+
+struct HeapProof {
+    projection: HeapProjection;
+    meaning: Meaning;
+    borrows: BorrowRun;
+    observed: HeapOutput;
+    search: HeapLoanSearch;
+}
+
+fn close_heap_proof(proof: HeapProof*): void {
+    proof.projection.code.dispose();
+    meaning_close(&proof.meaning);
+    proof.borrows.steps.dispose();
+    proof.observed.values.dispose();
+    proof.search.uses.dispose();
+}
+
+fn check_heap_demands(search: HeapLoanSearch*, root: void*, m: Meaning*, conflict: bool): bool {
+    var result = infer_heap_loans(search, root, m);
+    if result == HeapLoans.Unsupported { return heap_problem("Cannot reconstruct the heap accesses."); }
+    if result == HeapLoans.Conflict {
+        if conflict { return true; }
+        heap_note("Heap access "); heap_number(search.earlier);
+        heap_note(" conflicts with a pointer needed at access "); heap_number(search.later);
+        return heap_problem(". Copy the pointer after the first access or finish using it before writing.");
+    }
+    if conflict { return heap_problem("Expected a conflict between the original pointer and a copy."); }
+    return true;
+}
+
+fn emit_heap_demands(search: HeapLoanSearch*): void {
+    puts("def claims : List Borrow := [");
+    var i = search.uses.length;
+    while i != 0 {
+        i--;
+        var b = &search.uses.data[i].claim;
+        lean_text("  ⟨"); lean_decimal(b.identity);
+        lean_text(","); lean_decimal(b.address);
+        lean_text(","); lean_index(b.length);
+        puts(b.exclusive ? ",true⟩," : ",false⟩,");
+    }
+    puts("]");
+}
+
+fn heap_namespace(example: HeapExample, width: u32): void {
+    if example == HeapExample.Discard { lean_text("Denied"); }
+    else if example == HeapExample.Reused { lean_text("Reused"); }
+    else if example == HeapExample.Outside { lean_text("Outside"); }
+    else if example == HeapExample.Conflict { lean_text("Conflict"); }
+    else { lean_text("Heap"); }
+    puts(width == 4 ? "32" : "64");
+}
+
+fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
+    width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
+    var denied = example != HeapExample.Valid && example != HeapExample.Conflict;
+    var project = audit != HeapAudit.History;
+    var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
+    var inferred = audit == HeapAudit.Inferred;
+    var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
     if batch == null { return false; }
     defer frontend_units_close(batch);
     if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
     while !frontend_units_step(batch, true) {}
     var program = frontend_units_program(batch, 1);
-    if program == null || program.pointer_bytes != width { return false; }
+    if program == null || program.pointer_bytes != width {
+        var problem = frontend_units_error(batch);
+        return heap_problem(problem != null ? problem : "Cannot build the typed Foundation program.");
+    }
+    if project && !heap_closed(program) {
+        return heap_problem("This heap proof covers only the top-level program. Remove exported and foreign functions.");
+    }
+    if project && mutate && example == HeapExample.Valid && !heap_entry_controls(program) { return false; }
+    var unsupported = "This proof supports straight-line heap operations on scalars with constant indices.";
+    if project && !denied && !heap_code(&proof.projection, program.root, width, null) {
+        return heap_problem(unsupported);
+    }
     var budget = frontend_units_work_budget(batch);
     // Exercise the policy at the same operation entry used by the complete
     // Stronghold walk. The heap witness contains a raw realloc copy, but the
@@ -553,133 +978,308 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
     // call still proves that the executable Foundation meaning being audited
     // is the same one used by the production interpreter.
     var profile = stronghold_check(program, budget, &at);
-    if profile == null || profile != "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible." { return false; }
-    var meaning: Meaning = { checked_heap: true, ..default };
-    defer meaning_close(&meaning);
-    foundation_meaning(&meaning, program.root, convert(usize, width), 12000);
+    if profile == null || profile != "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible." {
+        if inferred { return heap_problem("This proof requires a top-level scalar heap allocation."); }
+        return false;
+    }
+    var meaning = &proof.meaning;
+    meaning.checked_heap = true;
+    if denied { meaning.after_prepare = heap_prepare; }
+    var borrows = &proof.borrows;
+    borrows.ok = true;
+    var observed = &proof.observed;
+    if inferred {
+        meaning.context = bits(void*, observed);
+        meaning.after_print = capture_heap_output;
+    }
+    if permissions {
+        meaning.context = bits(void*, borrows);
+        meaning.after_prepare = borrow_prepare;
+        meaning.after_print = borrow_print;
+    }
+    foundation_meaning(meaning, program.root, convert(usize, width), 12000);
     var returned = meaning.outcome == MeaningOutcome.Returned;
     var output = meaning.output.length == 3 && meaning.output.data[0] == 52
         && meaning.output.data[1] == 50 && meaning.output.data[2] == 10;
-    var replay = meaning_heap_replay(&meaning);
-    if !returned || !output || !replay || meaning.undefined != null { return false; }
-    if mutate {
+    var replay = meaning_heap_replay(meaning);
+    if inferred && !returned {
+        return heap_problem(meaning.undefined != null ? meaning.undefined : "Heap evaluation did not return normally.");
+    }
+    if (!inferred && !output) || observed.failed || !replay || meaning.truncated || meaning.borrows.length != 0 { return false; }
+    if denied {
+        var reason = "Uninitialized read";
+        if example == HeapExample.Reused { reason = "Expired or missing allocation identity"; }
+        if example == HeapExample.Outside { reason = "Outside allocation"; }
+        if meaning.outcome != MeaningOutcome.Undefined || meaning.undefined == null || meaning.context == null
+            || sem_get(meaning.context).start != meaning.site
+            || meaning.site != meaning.offset || !sem_equal(meaning.undefined, reason) { return false; }
+    } else if !returned || meaning.undefined != null { return false; }
+    if mutate && example == HeapExample.Valid {
         // Corrupt the source event before exporting the final certificate. The
         // executable replay must reject the predecessor relation independently
         // of the final extent table.
-        if meaning.copies.length == 0 { return false; }
+        if meaning.copies.length == 0 || !heap_history_controls(meaning) { return false; }
         var copied = meaning.copies.data[0].count;
         meaning.copies.data[0].count = copied + 1;
-        if meaning_heap_replay(&meaning) { return false; }
+        if meaning_heap_replay(meaning) { return false; }
         meaning.copies.data[0].count = copied;
-        if !meaning_heap_replay(&meaning) { return false; }
+        if !meaning_heap_replay(meaning) { return false; }
         if meaning.events.length == 0 { return false; }
         var previous = meaning.events.data[0].previous_last;
         meaning.events.data[0].previous_last = previous + 1;
-        if meaning_heap_replay(&meaning) { return false; }
+        if meaning_heap_replay(meaning) { return false; }
         meaning.events.data[0].previous_last = previous;
-        if !meaning_heap_replay(&meaning) { return false; }
+        if !meaning_heap_replay(meaning) { return false; }
         // Corrupt only the replay certificate after production meaning has
         // completed. The independent predicate must reject the altered
         // identity instead of trusting the transition checker.
         if meaning.blocks.length == 0 { return false; }
+        var original = meaning.blocks.data[0].identity;
         meaning.blocks.data[0].identity = meaning.last_identity + 1;
-        replay = meaning_heap_replay(&meaning);
+        replay = meaning_heap_replay(meaning);
         if replay { return false; }
-        // Keep the corrupted block in the exported mutation certificate. The
-        // normal branch is never mutated and emits the production certificate.
+        meaning.blocks.data[0].identity = original;
+        if !meaning_heap_replay(meaning) { return false; }
     }
-    if width == 4 {
-        heap_lean_rules(KBits, KCopy, KFill);
-        lean_heap_blocks(&meaning);
-        lean_heap_borrows(&meaning);
-        lean_heap_events(&meaning);
-        lean_heap_copies(&meaning);
-        lean_heap_copy_bytes(&meaning);
-        lean_heap_scalars(&meaning);
-        puts("def actualMemory : Nat := ");
-        lean_decimal(convert(u64, meaning.memory.length)); puts("");
-        puts("def actualLastIdentity : Nat := ");
-        lean_decimal(meaning.last_identity); puts("");
-        puts("def actualInitialized : Nat := ");
-        lean_decimal(convert(u64, meaning.initialized.length)); puts("");
-        lean_text("def actualReplay : Bool := rawBytesAdmitted ");
-        lean_decimal(convert(u64, KBits)); lean_text(" = false && rawBytesAdmitted ");
-        lean_decimal(convert(u64, KCopy)); lean_text(" = false && rawBytesAdmitted ");
-        lean_decimal(convert(u64, KFill));
-        puts(" = false && heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies && copyBytesValid actualCopies actualCopyBytes && scalarScalarsValid actualEvents actualCopyBytes actualScalars");
-        puts("def badCopies : List HeapCopy := match actualCopies with");
-        puts("  | c :: cs => {c with count := c.count + 1} :: cs");
-        puts("  | [] => []");
-        puts("def badCopy : Bool := heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents badCopies");
-        puts("def badCopyBytes : List HeapCopyByte := match actualCopyBytes with");
-        puts("  | b :: bs => {b with destinationValue := b.destinationValue + 1} :: bs");
-        puts("  | [] => []");
-        puts("def badCopyByte : Bool := copyBytesValid actualCopies badCopyBytes");
-        puts("def badCopyInitialization : List HeapCopyByte := match actualCopyBytes with");
-        puts("  | b :: bs => {b with destinationInitialized := b.destinationInitialized + 1} :: bs");
-        puts("  | [] => []");
-        puts("def badCopyInitializationResult : Bool := copyBytesValid actualCopies badCopyInitialization");
-        puts("def badCopyOverlap : List HeapCopy := match actualCopies with");
-        puts("  | c :: cs => {c with destinationAddress := c.sourceAddress + c.count - 1} :: cs");
-        puts("  | [] => []");
-        puts("def badCopyOverlapResult : Bool := copyBytesValid badCopyOverlap actualCopyBytes");
-        puts("def badScalars : List HeapScalar := match actualScalars with");
-        puts("  | a :: rest => {a with value := a.value + 1} :: rest");
-        puts("  | [] => []");
-        puts("def badScalarResult : Bool := scalarScalarsValid actualEvents actualCopyBytes badScalars");
-        puts("def initialHeap : HeapState := {memory := 4194304, last := 0, blocks := []}");
-        puts("def replayedHeap : Option HeapState := replayHeap initialHeap actualEvents");
-        puts("def transitionReplay : Bool := match replayedHeap with");
-        puts("  | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
-        puts("  | none => false");
-        puts("def badEvents : List HeapEvent := match actualEvents with");
-        puts("  | _ :: es => {kind := 1, identity := 1, oldIdentity := 0, previousLast := 0, start := 4194304, capacity := 16, length := 4, elementScalar := 0, elementPointerBytes := 4} :: es");
-        puts("  | [] => []");
-        puts("def badProvenance : Bool := match actualEvents with");
-        puts("  | e :: es => match replayHeap initialHeap ({e with previousLast := e.previousLast + 1} :: es) with");
-        puts("    | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
-        puts("    | none => false");
-        puts("  | [] => false");
-        puts("def badTransition : Bool := match replayHeap initialHeap badEvents with");
-        puts("  | some s => stateSame s {memory := actualMemory, last := actualLastIdentity, blocks := actualBlocks}");
-        puts("  | none => false");
-        if mutate {
-            puts("example : actualReplay = false := by");
-            puts("  fail_if_success have unchanged : actualReplay = true := by decide");
-            puts("  decide");
-            puts("example : transitionReplay = false := by");
-            puts("  fail_if_success have unchanged : transitionReplay = true := by decide");
-            puts("  decide");
-            puts("example : badTransition = false := by decide");
-            puts("example : badProvenance = false := by decide");
-            puts("example : badCopy = false := by decide");
-            puts("example : badCopyByte = false := by decide");
-            puts("example : badCopyInitializationResult = false := by decide");
-            puts("example : badCopyOverlapResult = false := by decide");
-            puts("example : badScalarResult = false := by decide");
-            puts("theorem heapSafety : actualReplay = false := by decide");
-            puts("theorem heapTransition : transitionReplay = false := by decide");
-        } else {
-            puts("example : actualReplay = true := by decide");
-            puts("example : transitionReplay = true := by decide");
-            puts("theorem heapTransition : transitionReplay = true := by decide");
-            puts("example : badTransition = false := by decide");
-            puts("example : badProvenance = false := by decide");
-            puts("example : badCopy = false := by decide");
-            puts("example : badCopyByte = false := by decide");
-            puts("example : badCopyInitializationResult = false := by decide");
-            puts("example : badCopyOverlapResult = false := by decide");
-            puts("example : badScalarResult = false := by decide");
-            puts("theorem heapSafety : actualReplay = true := by decide");
-        }
-        puts("#print axioms heapSafety");
-        puts("#print axioms heapTransition");
-        puts("#print axioms eventStepValid");
-        puts("#print axioms replayValid");
+    if project && denied && !heap_code(&proof.projection, program.root, width, meaning.context) {
+        return heap_problem(unsupported);
     }
+    meaning.context = null;
+    if (inferred || audit == HeapAudit.Permissions && !denied)
+        && !check_heap_demands(&proof.search, program.root, meaning, example == HeapExample.Conflict) { return false; }
     return true;
 }
 
-fn lean_heap(root: u8*, path: u8*, mutate: bool): bool {
-    return heap_source_check(root, path, 4, mutate) && heap_source_check(root, path, 8, mutate);
+fn emit_heap_proof(proof: HeapProof*, width: u32, audit: HeapAudit, example: HeapExample): bool {
+    var project = audit != HeapAudit.History;
+    var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
+    var inferred = audit == HeapAudit.Inferred;
+    var meaning = &proof.meaning;
+    if example == HeapExample.Valid && width == 4 {
+        puts("set_option maxRecDepth 4096");
+        heap_lean_rules(KBits, KCopy, KFill);
+        if project { heap_code_rules(); }
+        if permissions || inferred { permission_rules(); access_theorems(); loan_rules(); }
+        puts("def transitionReplay (c : Certificate) : Bool :=");
+        puts("  match replayHeap initialHeap c.events with");
+        puts("  | some s => stateSame s c.final");
+        puts("  | none => false");
+        puts("def alterFirst {α : Type} (f : α → α) : List α → List α");
+        puts("  | [] => []");
+        puts("  | x :: xs => f x :: xs");
+        puts("def flipLow (n : Nat) := if n % 256 = 0 then n+1 else n-1");
+        puts("def forgedRead (c : Certificate) : Certificate :=");
+        puts("  let loads := c.scalars.filter (fun a => a.kind == 0)");
+        puts("  {c with");
+        puts("    scalars := c.scalars.map fun a => if a.kind = 0 then {a with value := flipLow a.value} else a");
+        puts("    scalarBytes := c.scalarBytes.map fun b =>");
+        puts("      if b.offset == 0 && loads.any (fun a => a.index == b.accessIndex) then");
+        puts("        {b with value := flipLow b.value} else b}");
+        puts("def rejectChanges (c : Certificate) : Bool :=");
+        puts("  let badFinal := {c.final with blocks := alterFirst (fun b => {b with identity := c.final.last + 1}) c.final.blocks}");
+        puts("  let changeEvent := fun f => audit {c with events := alterFirst f c.events}");
+        puts("  let changeCopy := fun f => audit {c with copies := alterFirst f c.copies}");
+        puts("  let changeRow := fun f => audit {c with copyBytes := alterFirst f c.copyBytes}");
+        puts("  let changeScalar := fun f => audit {c with scalars := alterFirst f c.scalars}");
+        puts("  let marked := c.copyBytes.map fun b => {b with sourceInitialized := 1, destinationInitialized := 1}");
+        puts("  !(audit {c with final := badFinal} || transitionReplay {c with final := badFinal} ||");
+        puts("    audit {c with final := {c.final with blocks := alterFirst (fun b => {b with capacity := b.capacity - 16}) c.final.blocks}} ||");
+        puts("    audit {c with copyBytes := marked} ||");
+        puts("    changeEvent (fun e => {e with kind := 1, oldIdentity := 0}) ||");
+        puts("    changeEvent (fun e => {e with previousLast := e.previousLast + 1}) ||");
+        puts("    changeEvent (fun e => {e with scalarCount := e.scalarCount + 1}) ||");
+        puts("    changeCopy (fun x => {x with count := x.count + 1}) ||");
+        puts("    changeCopy (fun x => {x with destinationAddress := x.sourceAddress + x.count - 1}) ||");
+        puts("    changeRow (fun b => {b with destinationValue := b.destinationValue + 1}) ||");
+        puts("    changeRow (fun b => {b with destinationInitialized := b.destinationInitialized + 1}) ||");
+        puts("    changeRow (fun b => {b with sourceValue := flipLow b.sourceValue, destinationValue := flipLow b.destinationValue}) ||");
+        puts("    changeScalar (fun a => {a with value := a.value + 1}) ||");
+        puts("    changeScalar (fun a => {a with eventCount := a.eventCount + 1}) ||");
+        puts("    changeScalar (fun a => {a with alignment := a.alignment + 1}) ||");
+        puts("    audit {c with scalarBytes := alterFirst (fun b => {b with initialized := 0}) c.scalarBytes} ||");
+        puts("    audit {c with scalarBytes := c.scalarBytes ++ c.scalarBytes.take 1} ||");
+        puts("    audit {c with copyBytes := c.copyBytes ++ c.copyBytes.take 1} ||");
+        puts("    audit {c with copies := []} || audit {c with width := 12 - c.width} || audit (forgedRead c))");
+    }
+    lean_text("namespace "); heap_namespace(example, width);
+    if permissions && !emit_borrows(&proof.borrows, meaning) { return false; }
+    if inferred {
+        lean_text("def printed : List Nat := [");
+        foreach (var value in &proof.observed.values) { lean_decimal(value); lean_text(","); }
+        puts("]");
+    }
+    if project { emit_heap_code(&proof.projection); }
+    if inferred || permissions { emit_heap_demands(&proof.search); }
+    if example == HeapExample.Conflict {
+        // Reuse the successful program's entire certificate in the theorem.
+        // The alternative code must execute the same actions on the same bytes.
+        lean_text("end "); heap_namespace(example, width);
+        return true;
+    }
+    lean_heap_blocks(meaning);
+    lean_heap_borrows(meaning);
+    lean_heap_events(meaning);
+    lean_heap_copies(meaning);
+    lean_heap_copy_bytes(meaning);
+    lean_heap_scalars(meaning);
+    lean_heap_scalar_bytes(meaning);
+    lean_text("def actual : Certificate := ⟨");
+    lean_decimal(convert(u64, width)); lean_text(", ⟨");
+    lean_index(meaning.memory.length); lean_text(", ");
+    lean_decimal(meaning.last_identity); lean_text(", actualBlocks⟩, ");
+    lean_index(meaning.initialized.length); puts(",");
+    puts("  actualBorrows, actualEvents, actualCopies, actualCopyBytes, actualScalars, actualScalarBytes⟩");
+    lean_text("end "); heap_namespace(example, width);
+    return true;
+}
+
+fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
+    // Read one snapshot and validate both projections before writing a module.
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    var source: ByteBuffer = default;
+    defer bedrock.dispose();
+    defer foundation.dispose();
+    defer bytes_dispose(&source);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    if !driver_read_file(path, &source) { return heap_problem("Cannot read the heap example."); }
+    var narrow: HeapProof = default;
+    var wide: HeapProof = default;
+    defer close_heap_proof(&narrow);
+    defer close_heap_proof(&wide);
+    return heap_source_check(&narrow, root, path, &source, bedrock.data, foundation.data, 4, mutate, audit, example)
+        && heap_source_check(&wide, root, path, &source, bedrock.data, foundation.data, 8, mutate, audit, example)
+        && emit_heap_proof(&narrow, 4, audit, example)
+        && emit_heap_proof(&wide, 8, audit, example);
+}
+
+fn lean_heap(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, denied: u8*, reused: u8*, outside: u8*, conflict: u8*): bool {
+    var project = audit != HeapAudit.History;
+    if !heap_pair(root, path, mutate, audit, HeapExample.Valid) { return false; }
+    if audit == HeapAudit.Inferred { inferred_entry(); return true; }
+    if denied != null {
+        if !project { return false; }
+        heap_stop_rules();
+        heap_extension_rules();
+        if !heap_pair(root, denied, mutate, audit, HeapExample.Discard) { return false; }
+        if reused != null && !heap_pair(root, reused, mutate, audit, HeapExample.Reused) { return false; }
+        if outside != null && !heap_pair(root, outside, mutate, audit, HeapExample.Outside) { return false; }
+        if conflict != null && !heap_pair(root, conflict, mutate, audit, HeapExample.Conflict) { return false; }
+    }
+    puts("theorem heapSafety : audit Heap32.actual = true ∧ audit Heap64.actual = true := by decide");
+    puts("theorem heapTransition : transitionReplay Heap32.actual = true ∧ transitionReplay Heap64.actual = true := by decide");
+    puts("theorem heapAccesses :");
+    puts("    SafeHistory 4 initialMachine (ordered 0 Heap32.actualEvents Heap32.actualScalars) ∧");
+    puts("    SafeHistory 8 initialMachine (ordered 0 Heap64.actualEvents Heap64.actualScalars) :=");
+    puts("  ⟨(auditSafe heapSafety.1).1, (auditSafe heapSafety.2).1⟩");
+    puts("#print axioms heapSafety");
+    if project {
+        puts("theorem projected32 : heapProgram Heap32.actual Heap32.limit Heap32.code [42] = true := by decide");
+        puts("theorem projected64 : heapProgram Heap64.actual Heap64.limit Heap64.code [42] = true := by decide");
+        puts("theorem program32 : ExecutesHeap 4 Heap32.limit (startFrame Heap32.actual) Heap32.code [42] ∧");
+        puts("    SafeHistory 4 initialMachine (startFrame Heap32.actual).pending := programSafety projected32");
+        puts("theorem program64 : ExecutesHeap 8 Heap64.limit (startFrame Heap64.actual) Heap64.code [42] ∧");
+        puts("    SafeHistory 8 initialMachine (startFrame Heap64.actual).pending := programSafety projected64");
+        puts("#print axioms program32");
+        puts("#print axioms program64");
+        puts("#print axioms programSafety");
+        if audit == HeapAudit.Permissions {
+            permission_theorems();
+            check_access_examples();
+            loan_examples();
+            if conflict != null { loan_conflicts(); }
+        }
+    }
+    if denied != null {
+        puts("theorem denied32 : Denial .missing Denied32.actual Denied32.limit Denied32.site Denied32.code [42] :=");
+        puts("  denialSafe (by decide)");
+        puts("theorem denied64 : Denial .missing Denied64.actual Denied64.limit Denied64.site Denied64.code [42] :=");
+        puts("  denialSafe (by decide)");
+        puts("#print axioms denied32");
+        puts("#print axioms denied64");
+        puts("#print axioms denialSafe");
+        puts("#print axioms firstFaultStops");
+        puts("#print axioms faultWitness");
+        puts("#print axioms faultDenies");
+        puts("#print axioms stepMore");
+        puts("#print axioms safeTail");
+        puts("#print axioms faultBlocksMore");
+        puts("#print axioms noSafeExtension");
+        puts("#print axioms missingWitness");
+        puts("#print axioms missingDenies");
+        if reused != null {
+            puts("theorem reused32 : Denial .expired Reused32.actual Reused32.limit Reused32.site Reused32.code [42] :=");
+            puts("  denialSafe (by decide)");
+            puts("theorem reused64 : Denial .expired Reused64.actual Reused64.limit Reused64.site Reused64.code [42] :=");
+            puts("  denialSafe (by decide)");
+            puts("#print axioms reused32");
+            puts("#print axioms reused64");
+            puts("theorem replacement32 : Reuse Reused32.actual Reused32.limit Reused32.site Reused32.code [42] :=");
+            puts("  reuseSafe reused32 (by decide)");
+            puts("theorem replacement64 : Reuse Reused64.actual Reused64.limit Reused64.site Reused64.code [42] :=");
+            puts("  reuseSafe reused64 (by decide)");
+            puts("#print axioms replacement32");
+            puts("#print axioms replacement64");
+            puts("#print axioms reuseSafe");
+        }
+        if outside != null {
+            puts("theorem outside32 : Denial .outside Outside32.actual Outside32.limit Outside32.site Outside32.code [42] :=");
+            puts("  denialSafe (by decide)");
+            puts("theorem outside64 : Denial .outside Outside64.actual Outside64.limit Outside64.site Outside64.code [42] :=");
+            puts("  denialSafe (by decide)");
+            puts("#print axioms outside32");
+            puts("#print axioms outside64");
+        }
+        if mutate {
+            puts("def falseDenials (c : Certificate) (limit site : Nat) (ops : List HeapCode) : Bool :=");
+            puts("  let check := deniedProgram .missing c limit");
+            puts("  !(heapProgram c limit ops [42] || check (site+1) ops [42] ||");
+            puts("    check (site-1) ops [42] || check site (ops.take site) [42] ||");
+            puts("    check site (replaceIndex 0 site ops) [42] ||");
+            puts("    check site (replaceIndex 8 site ops) [42] ||");
+            puts("    check site ops [] || check site (editOp 4 ops) [42] ||");
+            puts("    check site (editOp 6 ops) [42])");
+            puts("theorem rejectedDenials : falseDenials Denied32.actual Denied32.limit Denied32.site Denied32.code = true ∧");
+            puts("    falseDenials Denied64.actual Denied64.limit Denied64.site Denied64.code = true := by decide");
+            puts("#print axioms rejectedDenials");
+            if reused != null && outside != null {
+                puts("def wrongReasons (a b : ReadFault) (c : Certificate) (limit site : Nat) (ops : List HeapCode) : Bool :=");
+                puts("  !(deniedProgram a c limit site ops [42] || deniedProgram b c limit site ops [42])");
+                puts("theorem distinctReasons :");
+                puts("    wrongReasons .expired .outside Denied32.actual Denied32.limit Denied32.site Denied32.code = true ∧");
+                puts("    wrongReasons .expired .outside Denied64.actual Denied64.limit Denied64.site Denied64.code = true ∧");
+                puts("    wrongReasons .missing .outside Reused32.actual Reused32.limit Reused32.site Reused32.code = true ∧");
+                puts("    wrongReasons .missing .outside Reused64.actual Reused64.limit Reused64.site Reused64.code = true ∧");
+                puts("    wrongReasons .missing .expired Outside32.actual Outside32.limit Outside32.site Outside32.code = true ∧");
+                puts("    wrongReasons .missing .expired Outside64.actual Outside64.limit Outside64.site Outside64.code = true := by decide");
+                puts("#print axioms distinctReasons");
+            }
+        }
+        if audit == HeapAudit.Permissions {
+            heap_result_theorems(reused != null, outside != null, mutate);
+        }
+    }
+    puts("#print axioms heapTransition");
+    puts("#print axioms eventStepValid");
+    puts("#print axioms replayValid");
+    puts("#print axioms auditSafe");
+    puts("#print axioms heapAccesses");
+    if mutate {
+        if project {
+            puts("theorem rejectedCode : changedCode Heap32.actual Heap32.limit Heap32.code = true ∧");
+            puts("    changedCode Heap64.actual Heap64.limit Heap64.code = true ∧");
+            puts("    runHeapCode 4 Heap32.limit (startFrame Heap32.actual) Heap64.code = none ∧");
+            puts("    runHeapCode 8 Heap64.limit (startFrame Heap64.actual) Heap32.code = none := by decide");
+            puts("#print axioms rejectedCode");
+        }
+        puts("theorem heapRejects : rejectChanges Heap32.actual = true ∧ rejectChanges Heap64.actual = true := by decide");
+        puts("#print axioms heapRejects");
+    }
+    puts("#print axioms rawBytesRejected");
+    puts("#print axioms heapModelLaws");
+    puts("#print axioms copyByteScanEqual");
+    puts("#print axioms copyByteScanBound");
+    puts("#print axioms copyDisjointOfCheck");
+    return true;
 }

@@ -1,0 +1,13 @@
+import tower;
+
+// The second allocation has the same address, type and bytes. Only the
+// new pointer owns it. The saved pointer still refers to the old lifetime.
+var p = alloc(i32, 1);
+p[0] = 42;
+var saved = p;
+free(p);
+var replacement = alloc(i32, 1);
+replacement[0] = 42;
+print(replacement[0]);
+print(saved[0]);
+free(replacement);

@@ -1,0 +1,501 @@
+import tower;
+import utility_checks;
+import .compiler.foundation_memory;
+import .library.vector;
+import proof_lean_nat;
+
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+// Test harness for the checked Foundation evaluator. Record changes at
+// declaration and print boundaries. The schedule belongs to this fixture.
+struct BorrowWitness {
+    step: usize;
+    opening: bool;
+    borrow: MeaningBorrow;
+}
+
+struct BorrowRun {
+    steps: vector(BorrowWitness);
+    phase: usize;
+    ok: bool;
+}
+
+fn borrow_change(m: Meaning*, p: MeaningPointer, exclusive: bool, opening: bool): bool {
+    var trial = bits(BorrowRun*, m.context);
+    var ok = false;
+    if !opening { ok = meaning_end_borrow(m, p, 4, exclusive, 1); }
+    else if exclusive { ok = meaning_borrow_exclusive(m, p, 4, 1); }
+    else { ok = meaning_borrow_shared(m, p, 4, 1); }
+    if !ok { return false; }
+    var change: BorrowWitness = { step: m.events.length + m.heap_scalars.length, opening: opening,
+        borrow: { identity: p.identity, address: p.address, length: 4, exclusive: exclusive } };
+    return trial.steps.push(change);
+}
+
+// All negative probes fail before mutation. Never dispose a shallow copy
+// of the live model or perform a successful write through a probe.
+fn borrow_blocked(m: Meaning*, p: MeaningPointer, read: bool, reason: u8*): bool {
+    var probe = *m;
+    return meaning_heap_access(&probe, p, 4, 4, read, 1) == null && probe.undefined != null && sem_equal(probe.undefined, reason);
+}
+
+fn borrow_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
+    var trial = bits(BorrowRun*, m.context);
+    if !trial.ok { return; }
+    var n = m.events.length + m.heap_scalars.length;
+    if trial.phase == 0 && n == 3 {
+        // Protect the second initialized word during the next write to the first.
+        if m.heap_scalars.length < 2 { trial.ok = false; return; }
+        var a = &m.heap_scalars.data[1];
+        var p: MeaningPointer = { identity: a.identity, address: a.address };
+        trial.ok = borrow_change(m, p, true, true)
+            && borrow_blocked(m, p, true, "Exclusive borrow is active");
+        trial.phase++;
+    } else if trial.phase == 1 && n == 4 {
+        if m.heap_scalars.length < 2 { trial.ok = false; return; }
+        var a = &m.heap_scalars.data[1];
+        var p: MeaningPointer = { identity: a.identity, address: a.address };
+        var probe = *m;
+        trial.ok = !meaning_can_retire(&probe, p.identity, 1)
+            && probe.undefined != null && sem_equal(probe.undefined, "Allocation has active borrow")
+            && borrow_change(m, p, true, false);
+        trial.phase++;
+    } else if trial.phase == 2 && n == 7 {
+        // Borrow the relocated first word twice before the printed read.
+        if m.events.length < 3 { trial.ok = false; return; }
+        var dest = &m.events.data[2];
+        var p: MeaningPointer = { identity: dest.identity, address: dest.address };
+        trial.ok = borrow_change(m, p, false, true) && borrow_change(m, p, false, true)
+            && borrow_blocked(m, p, false, "Conflicting borrow");
+        trial.phase++;
+    }
+}
+
+fn borrow_print(m: Meaning*, node: void*, value: u64): void {
+    var trial = bits(BorrowRun*, m.context);
+    if !trial.ok || trial.phase != 3 || m.heap_scalars.length != 4 || value != 42 {
+        trial.ok = false;
+        return;
+    }
+    var a = &m.heap_scalars.data[3];
+    var p: MeaningPointer = { identity: a.identity, address: a.address };
+    trial.ok = borrow_change(m, p, false, false) && m.borrows.length == 1
+        && borrow_blocked(m, p, false, "Conflicting borrow") && borrow_change(m, p, false, false);
+    trial.phase++;
+}
+
+fn emit_borrows(trial: BorrowRun*, m: Meaning*): bool {
+    if !trial.ok || trial.phase != 4 || trial.steps.length != 6 || m.borrows.length != 0 { return false; }
+    var n: usize = 0;
+    puts("def permissions : List PermissionStep := [");
+    foreach (var &change in &trial.steps) {
+        if change.step < n { return false; }
+        while n < change.step { puts("  .advance,"); n++; }
+        var b = &change.borrow;
+        lean_text(change.opening ? "  .beginBorrow ⟨" : "  .endBorrow ⟨");
+        lean_decimal(b.identity); lean_text(","); lean_decimal(b.address);
+        lean_text(","); lean_index(b.length);
+        puts(b.exclusive ? ",true⟩," : ",false⟩,");
+    }
+    var total = m.events.length + m.heap_scalars.length;
+    while n < total { puts("  .advance,"); n++; }
+    puts("]");
+    return true;
+}
+
+fn permission_rules(): void {
+    puts("-- A schedule inserts permission changes between consecutive checked");
+    puts("-- actions. Every advance consumes one real row. The schedule must end");
+    puts("-- with no rows left and all borrows returned.");
+    puts("inductive PermissionStep where");
+    puts("  | beginBorrow (r : Borrow)");
+    puts("  | endBorrow (r : Borrow)");
+    puts("  | advance");
+    puts("def sameBorrow (a b : Borrow) : Bool :=");
+    puts("  decide (a.identity = b.identity ∧ a.start = b.start ∧ a.length = b.length ∧ a.exclusive = b.exclusive)");
+    puts("def returnOne (r : Borrow) : List Borrow → Option (List Borrow)");
+    puts("  | [] => none");
+    puts("  | x :: xs => if sameBorrow x r then some xs else do");
+    puts("      let rest ← returnOne r xs");
+    puts("      return x :: rest");
+    puts("def sharedReady (m : Machine) (r : Borrow) : Bool :=");
+    puts("  r.exclusive || (readHeap m.bytes r.start r.length).isSome");
+    puts("def mayRetire (identity : Nat) : List Borrow → Bool");
+    puts("  | [] => true");
+    puts("  | b :: bs => decide (identity ≠ b.identity) && mayRetire identity bs");
+    puts("def scalarClaim (a : HeapScalar) : Borrow :=");
+    puts("  ⟨a.identity,a.address,a.size,decide (a.kind = 1)⟩");
+    puts("def Separate (r : Borrow) (active : List Borrow) : Prop :=");
+    puts("  ∀ b ∈ active, b.identity = r.identity → b.start < r.start + r.length →");
+    puts("    r.start < b.start + b.length → r.exclusive = false ∧ b.exclusive = false");
+    puts("theorem pairsSeparate {r bs} (pass : borrowPairs r bs = true) : Separate r bs := by");
+    puts("  induction bs with");
+    puts("  | nil => intro b member; cases member");
+    puts("  | cons x xs ih =>");
+    puts("    rw [borrowPairs] at pass");
+    puts("    obtain ⟨ok, tail⟩ := heapSplitBool _ _ pass");
+    puts("    intro b member id right left");
+    puts("    cases member with");
+    puts("    | head =>");
+    puts("      have overlap : borrowOverlap r x = true := decide_eq_true ⟨id.symm,left,right⟩");
+    puts("      have both := of_decide_eq_true ok");
+    puts("      constructor");
+    puts("      · cases h : r.exclusive with");
+    puts("        | false => rfl");
+    puts("        | true => exfalso; apply both; rw [overlap,h]; rfl");
+    puts("      · cases h : x.exclusive with");
+    puts("        | false => rfl");
+    puts("        | true => exfalso; apply both; rw [overlap,h]; cases r.exclusive <;> rfl");
+    puts("    | tail _ member => exact ih tail b member id right left");
+    puts("theorem noActiveBorrow {id bs} (pass : mayRetire id bs = true) :");
+    puts("    ∀ b ∈ bs, id ≠ b.identity := by");
+    puts("  induction bs with");
+    puts("  | nil => intro b member; cases member");
+    puts("  | cons x xs ih =>");
+    puts("    rw [mayRetire] at pass");
+    puts("    obtain ⟨ok, tail⟩ := heapSplitBool _ _ pass");
+    puts("    intro b member");
+    puts("    cases member with");
+    puts("    | head => exact of_decide_eq_true ok");
+    puts("    | tail _ member => exact ih tail b member");
+    puts("theorem oneReturned {r bs rest} (pass : returnOne r bs = some rest) :");
+    puts("    ∃ before after, bs = before ++ r :: after ∧ rest = before ++ after := by");
+    puts("  induction bs generalizing rest with");
+    puts("  | nil => cases pass");
+    puts("  | cons b bs ih =>");
+    puts("    rw [returnOne] at pass");
+    puts("    split at pass");
+    puts("    · rename_i ok");
+    puts("      obtain ⟨id, start, len, excl⟩ := of_decide_eq_true ok");
+    puts("      have eq : b = r := by");
+    puts("        cases b; cases r");
+    puts("        dsimp only at id start len excl");
+    puts("        subst_vars");
+    puts("        rfl");
+    puts("      injection pass with tail");
+    puts("      subst b");
+    puts("      exact ⟨[],bs,rfl,tail.symm⟩");
+    puts("    · obtain ⟨t, done, used⟩ := bindResult pass");
+    puts("      injection used with step");
+    puts("      obtain ⟨l, k, start, last⟩ := ih done");
+    puts("      subst rest");
+    puts("      exact ⟨b::l,k,congrArg (List.cons b) start,congrArg (List.cons b) last⟩");
+    puts("def permissionCheck (m : Machine) (bs : List Borrow) (ops : List HeapAction) : List PermissionStep → Bool");
+    puts("  | [] => bs.isEmpty && ops.isEmpty");
+    puts("  | .beginBorrow b :: ss =>");
+    puts("    decide (m.retiring = 0) && (borrowFound m.heap.blocks b && (sharedReady m b &&");
+    puts("      (borrowPairs b bs && permissionCheck m (b::bs) ops ss)))");
+    puts("  | .endBorrow b :: ss =>");
+    puts("    match returnOne b bs with");
+    puts("    | none => false");
+    puts("    | some rest => decide (m.retiring = 0) && permissionCheck m rest ops ss");
+    puts("  | .advance :: ss =>");
+    puts("    match ops with");
+    puts("    | [] => false");
+    puts("    | .scalar a :: rest => borrowPairs (scalarClaim a) bs && permissionCheck (afterScalar m a) bs rest ss");
+    puts("    | .event e :: rest =>");
+    puts("      match eventStep m.heap e with");
+    puts("      | none => false");
+    puts("      | some next => mayRetire e.oldIdentity bs && (mayRetire e.movedFrom bs &&");
+    puts("          permissionCheck (afterEvent m e next) bs rest ss)");
+    puts("-- A live block other than the object being retired survives first-fit");
+    puts("-- placement, in-place renewal, release and coalescing without modification.");
+    puts("theorem placeKeeps {b : Block} (live : b.live = true) (endAddr : Nat) (fresh : Block)");
+    puts("    {xs : List Block} (mem : b ∈ xs) : b ∈ (firstFit endAddr fresh xs).2 := by");
+    puts("  induction xs with");
+    puts("  | nil => cases mem");
+    puts("  | cons x xs ih =>");
+    puts("    rw [firstFit]");
+    puts("    split");
+    puts("    · rename_i free");
+    puts("      cases mem with");
+    puts("      | head => rw [live] at free; cases free");
+    puts("      | tail _ h => apply List.Mem.tail; split; exact h; exact .tail _ h");
+    puts("    · cases mem with");
+    puts("      | head => exact .head _");
+    puts("      | tail _ h => exact .tail _ (ih h)");
+    puts("theorem renewKeeps {e : HeapEvent} {b : Block} (other : e.oldIdentity ≠ b.identity)");
+    puts("    {xs : List Block} (mem : b ∈ xs) : b ∈ updateRenew e xs := by");
+    puts("  induction xs with");
+    puts("  | nil => cases mem");
+    puts("  | cons x xs ih =>");
+    puts("    rw [updateRenew]");
+    puts("    cases mem with");
+    puts("    | head =>");
+    puts("      split");
+    puts("      · rename_i matched");
+    puts("        exact False.elim (other (of_decide_eq_true (heapSplitBool _ _ matched).2).2.1.symm)");
+    puts("      · exact .head _");
+    puts("    | tail _ h => exact .tail _ (ih h)");
+    puts("theorem releaseKeeps {e : HeapEvent} {b : Block} (other : e.oldIdentity ≠ b.identity)");
+    puts("    {xs : List Block} (mem : b ∈ xs) : b ∈ updateReleaseRaw e xs := by");
+    puts("  induction xs with");
+    puts("  | nil => cases mem");
+    puts("  | cons x xs ih =>");
+    puts("    rw [updateReleaseRaw]");
+    puts("    cases mem with");
+    puts("    | head =>");
+    puts("      split");
+    puts("      · rename_i matched");
+    puts("        exact False.elim (other (of_decide_eq_true (heapSplitBool _ _ matched).2).2.1.symm)");
+    puts("      · exact .head _");
+    puts("    | tail _ h => exact .tail _ (ih h)");
+    puts("theorem joinKeeps {b x : Block} (live : b.live = true)");
+    puts("    {xs : List Block} (mem : b ∈ x :: xs) : b ∈ mergeRight x xs := by");
+    puts("  cases xs with");
+    puts("  | nil => exact mem");
+    puts("  | cons y ys =>");
+    puts("    rw [mergeRight]");
+    puts("    split");
+    puts("    · rename_i free");
+    puts("      cases mem with");
+    puts("      | head => rw [live] at free; cases free");
+    puts("      | tail _ h =>");
+    puts("        cases h with");
+    puts("        | head =>");
+    puts("          have dead := (heapSplitBool _ _ (heapSplitBool _ _ free).1).2");
+    puts("          rw [live] at dead; cases dead");
+    puts("        | tail _ k => exact .tail _ k");
+    puts("    · exact mem");
+    puts("theorem coalesceKeeps {b : Block} (live : b.live = true)");
+    puts("    {xs : List Block} (mem : b ∈ xs) : b ∈ mergeFreeBlocks xs := by");
+    puts("  induction xs with");
+    puts("  | nil => cases mem");
+    puts("  | cons x xs ih =>");
+    puts("    rw [mergeFreeBlocks]");
+    puts("    apply joinKeeps live");
+    puts("    cases mem with");
+    puts("    | head => exact .head _");
+    puts("    | tail _ h => exact .tail _ (ih h)");
+    puts("theorem publishedState {s t : HeapState} (ok : publish s = some t) : s = t := by");
+    puts("  unfold publish at ok");
+    puts("  cases h : stateValid s <;> rw [h] at ok");
+    puts("  · cases ok");
+    puts("  · injection ok");
+    puts("theorem eventKeeps {s t e} {b : Block} (step : eventStep s e = some t)");
+    puts("    (other : e.oldIdentity ≠ b.identity) (live : b.live = true)");
+    puts("    (mem : b ∈ s.blocks) : b ∈ t.blocks := by");
+    puts("  cases hs : stateValid s with");
+    puts("  | false => rw [eventStep,hs] at step; cases step");
+    puts("  | true =>");
+    puts("    rw [eventStep,hs] at step");
+    puts("    cases hk : e.kind with");
+    puts("    | zero =>");
+    puts("      rw [eventStepCore,hk] at step");
+    puts("      obtain ⟨_,_,out⟩ := bindResult step");
+    puts("      rw [← publishedState out]");
+    puts("      exact placeKeeps live _ _ mem");
+    puts("    | succ k =>");
+    puts("      cases h2 : k with");
+    puts("      | zero =>");
+    puts("        rw [eventStepCore,hk,h2] at step");
+    puts("        obtain ⟨_,_,out⟩ := bindResult step");
+    puts("        rw [← publishedState out]");
+    puts("        exact renewKeeps other mem");
+    puts("      | succ j =>");
+    puts("        cases h3 : j with");
+    puts("        | zero =>");
+    puts("          rw [eventStepCore,hk,h2,h3] at step");
+    puts("          obtain ⟨_,_,out⟩ := bindResult step");
+    puts("          rw [← publishedState out]");
+    puts("          exact coalesceKeeps live (releaseKeeps other mem)");
+    puts("        | succ n =>");
+    puts("          unfold eventStepCore at step");
+    puts("          rw [hk,h2,h3] at step");
+    puts("          cases step");
+    puts("def InLiveBlock (xs : List Block) (r : Borrow) :=");
+    puts("  ∃ b ∈ xs, b.live = true ∧ b.identity = r.identity ∧ b.start ≤ r.start ∧");
+    puts("    r.start - b.start ≤ b.length ∧ r.length ≤ b.length - (r.start - b.start)");
+    puts("def ActiveLive (m : Machine) (bs : List Borrow) :=");
+    puts("  ∀ r ∈ bs, InLiveBlock m.heap.blocks r");
+    puts("theorem foundLive {xs r} (ok : borrowFound xs r = true) : InLiveBlock xs r := by");
+    puts("  induction xs with");
+    puts("  | nil => cases ok");
+    puts("  | cons b bs ih =>");
+    puts("    rw [borrowFound] at ok");
+    puts("    cases inside : borrowInside b r with");
+    puts("    | false =>");
+    puts("      rw [inside] at ok");
+    puts("      obtain ⟨t,mem,alive⟩ := ih ok");
+    puts("      exact ⟨t,.tail _ mem,alive⟩");
+    puts("    | true =>");
+    puts("      obtain ⟨live,bounds⟩ := heapSplitBool _ _ inside");
+    puts("      exact ⟨b,.head _,live,of_decide_eq_true bounds⟩");
+    puts("theorem activeGrant {m bs r} (live : ActiveLive m bs)");
+    puts("    (ok : borrowFound m.heap.blocks r = true) : ActiveLive m (r::bs) := by");
+    puts("  intro x mem");
+    puts("  cases mem with");
+    puts("  | head => exact foundLive ok");
+    puts("  | tail _ h => exact live _ h");
+    puts("theorem activeDrop {m b before after} (live : ActiveLive m (before ++ b :: after)) :");
+    puts("    ActiveLive m (before ++ after) := by");
+    puts("  induction before with");
+    puts("  | nil => exact fun r h => live r (.tail _ h)");
+    puts("  | cons x xs ih =>");
+    puts("    intro r mem");
+    puts("    cases mem with");
+    puts("    | head => exact live _ (.head _)");
+    puts("    | tail _ h => exact ih (fun a k => live a (.tail _ k)) r h");
+    puts("theorem activeEvent {m bs e next} (live : ActiveLive m bs)");
+    puts("    (step : eventStep m.heap e = some next)");
+    puts("    (free : ∀ b ∈ bs, e.oldIdentity ≠ b.identity) : ActiveLive (afterEvent m e next) bs := by");
+    puts("  intro r mem");
+    puts("  obtain ⟨b,hin,alive,id,bounds⟩ := live r mem");
+    puts("  have other : e.oldIdentity ≠ b.identity := by rw [id]; exact free r mem");
+    puts("  exact ⟨b,eventKeeps step other alive hin,alive,id,bounds⟩");
+    puts("theorem activeScalar {m bs} (live : ActiveLive m bs) (a : HeapScalar) :");
+    puts("    ActiveLive (afterScalar m a) bs := by");
+    puts("  rw [afterScalar]");
+    puts("  split <;> exact live");
+    puts("inductive Permissions : Machine → List Borrow → List HeapAction → List PermissionStep → Prop where");
+    puts("  | done {m} : Permissions m [] [] []");
+    puts("  | grant {m bs b ops ss} : ActiveLive m bs → m.retiring = 0 → borrowFound m.heap.blocks b = true →");
+    puts("      (b.exclusive = false → ∀ i, i < b.length → ∃ v, m.bytes (b.start+i) = some v) →");
+    puts("      Separate b bs → Permissions m (b::bs) ops ss → Permissions m bs ops (.beginBorrow b :: ss)");
+    puts("  | revoke {m before b after ops ss} : ActiveLive m (before ++ b :: after) → m.retiring = 0 → Permissions m (before ++ after) ops ss →");
+    puts("      Permissions m (before ++ b :: after) ops (.endBorrow b :: ss)");
+    puts("  | access {m bs a ops ss} : ActiveLive m bs → Separate (scalarClaim a) bs →");
+    puts("      Permissions (afterScalar m a) bs ops ss → Permissions m bs (.scalar a :: ops) (.advance :: ss)");
+    puts("  | event {m bs e next ops ss} : ActiveLive m bs → eventStep m.heap e = some next →");
+    puts("      (∀ b ∈ bs, e.oldIdentity ≠ b.identity) → (∀ b ∈ bs, e.movedFrom ≠ b.identity) →");
+    puts("      Permissions (afterEvent m e next) bs ops ss → Permissions m bs (.event e :: ops) (.advance :: ss)");
+    puts("theorem permissionsSafe {m bs ops ss} (ok : permissionCheck m bs ops ss = true) (live : ActiveLive m bs) :");
+    puts("    Permissions m bs ops ss := by");
+    puts("  induction ss generalizing m bs ops with");
+    puts("  | nil =>");
+    puts("    rw [permissionCheck] at ok");
+    puts("    cases bs <;> cases ops <;> first | exact .done | cases ok");
+    puts("  | cons s ss ih =>");
+    puts("    cases s with");
+    puts("    | beginBorrow b =>");
+    puts("      rw [permissionCheck] at ok");
+    puts("      obtain ⟨idle, rest⟩ := heapSplitBool _ _ ok");
+    puts("      obtain ⟨found, rest⟩ := heapSplitBool _ _ rest");
+    puts("      obtain ⟨ready, rest⟩ := heapSplitBool _ _ rest");
+    puts("      obtain ⟨pairs, tail⟩ := heapSplitBool _ _ rest");
+    puts("      refine .grant live (of_decide_eq_true idle) found ?_ (pairsSeparate pairs) (ih tail (activeGrant live found))");
+    puts("      intro shared");
+    puts("      rw [sharedReady, shared] at ready");
+    puts("      cases h : readHeap m.bytes b.start b.length with");
+    puts("      | none => rw [h] at ready; cases ready");
+    puts("      | some v => exact readInitialized h");
+    puts("    | endBorrow b =>");
+    puts("      rw [permissionCheck] at ok");
+    puts("      split at ok");
+    puts("      · cases ok");
+    puts("      · rename_i r returned");
+    puts("        obtain ⟨idle, tail⟩ := heapSplitBool _ _ ok");
+    puts("        obtain ⟨l,k,head,last⟩ := oneReturned returned");
+    puts("        subst bs; subst r");
+    puts("        exact .revoke live (of_decide_eq_true idle) (ih tail (activeDrop live))");
+    puts("    | advance =>");
+    puts("      rw [permissionCheck.eq_def] at ok");
+    puts("      cases ops with");
+    puts("      | nil => cases ok");
+    puts("      | cons op rest =>");
+    puts("        cases op with");
+    puts("        | scalar a =>");
+    puts("          obtain ⟨pairs,tail⟩ := heapSplitBool _ _ ok");
+    puts("          exact .access live (pairsSeparate pairs) (ih tail (activeScalar live a))");
+    puts("        | event e =>");
+    puts("          dsimp only at ok");
+    puts("          split at ok");
+    puts("          · cases ok");
+    puts("          · rename_i next step");
+    puts("            obtain ⟨old, rest⟩ := heapSplitBool _ _ ok");
+    puts("            obtain ⟨move, tail⟩ := heapSplitBool _ _ rest");
+    puts("            exact .event live step (noActiveBorrow old) (noActiveBorrow move) (ih tail (activeEvent live step (noActiveBorrow old)))");
+    puts("def permissionProgram (c : Certificate) (limit : Nat) (code : List HeapCode) (out : List Nat)");
+    puts("    (steps : List PermissionStep) : Bool :=");
+    puts("  heapProgram c limit code out && permissionCheck initialMachine [] (startFrame c).pending steps");
+    puts("theorem permissionProgramSafe {c limit code out steps}");
+    puts("    (h : permissionProgram c limit code out steps = true) :");
+    puts("    ExecutesHeap c.width limit (startFrame c) code out ∧");
+    puts("    SafeHistory c.width initialMachine (startFrame c).pending ∧");
+    puts("    Permissions initialMachine [] (startFrame c).pending steps := by");
+    puts("  obtain ⟨program,checked⟩ := heapSplitBool _ _ h");
+    puts("  exact ⟨(programSafety program).1,(programSafety program).2,permissionsSafe checked (by intro b mem; cases mem)⟩");
+}
+
+fn permission_theorems(): void {
+    puts("def permissionExample (c : Certificate) (limit : Nat) (code : List HeapCode)");
+    puts("    (ss : List PermissionStep) : Prop :=");
+    puts("  ExecutesHeap c.width limit (startFrame c) code [42] ∧");
+    puts("  SafeHistory c.width initialMachine (startFrame c).pending ∧");
+    puts("  Permissions initialMachine [] (startFrame c).pending ss");
+    puts("theorem permissions32 : permissionExample Heap32.actual Heap32.limit Heap32.code Heap32.permissions :=");
+    puts("  permissionProgramSafe (by decide)");
+    puts("theorem permissions64 : permissionExample Heap64.actual Heap64.limit Heap64.code Heap64.permissions :=");
+    puts("  permissionProgramSafe (by decide)");
+    puts("#print axioms pairsSeparate");
+    puts("#print axioms noActiveBorrow");
+    puts("#print axioms oneReturned");
+    puts("#print axioms eventKeeps");
+    puts("#print axioms foundLive");
+    puts("#print axioms activeGrant");
+    puts("#print axioms activeDrop");
+    puts("#print axioms activeEvent");
+    puts("#print axioms activeScalar");
+    puts("#print axioms permissionsSafe");
+    puts("#print axioms permissionProgramSafe");
+    puts("#print axioms permissions32");
+    puts("#print axioms permissions64");
+    puts("set_option backward.match.sparseCases false in");
+    puts("def sameSchedule : List PermissionStep → List PermissionStep → Bool");
+    puts("  | [], [] => true");
+    puts("  | .advance :: xs, .advance :: ys => sameSchedule xs ys");
+    puts("  | .beginBorrow a :: xs, .beginBorrow b :: ys");
+    puts("  | .endBorrow a :: xs, .endBorrow b :: ys => sameBorrow a b && sameSchedule xs ys");
+    puts("  | _, _ => false");
+    puts("-- Derive expected ranges from the actual stores and load. An independently");
+    puts("-- safe schedule can still describe a different sequence of permissions.");
+    puts("set_option backward.match.sparseCases false in");
+    puts("def permissionControls (c : Certificate) (observed : List PermissionStep) : Bool :=");
+    puts("  let test : Option Bool := do");
+    puts("    let first :: second :: _ :: read :: _ := c.scalars | none");
+    puts("    let _ :: resize :: _ := c.events | none");
+    puts("    let adjacent := scalarClaim second");
+    puts("    let written := scalarClaim first");
+    puts("    let shared := scalarClaim read");
+    puts("    let exclusive := {shared with exclusive := true}");
+    puts("    let beforeMove : Borrow := ⟨resize.identity,resize.start,4,false⟩");
+    puts("    let check := permissionCheck initialMachine [] (startFrame c).pending");
+    puts("    let pass := fun n => List.replicate n PermissionStep.advance");
+    puts("    let hold := fun (b : Borrow) (n : Nat) => [PermissionStep.beginBorrow b] ++ pass n ++ [.endBorrow b]");
+    puts("    let two : List PermissionStep := [.beginBorrow shared, .beginBorrow shared, .advance, .endBorrow shared, .endBorrow shared]");
+    puts("    let before := pass 3 ++ hold adjacent 1 ++ pass 3");
+    puts("    let valid := before ++ two ++ pass 5");
+    puts("    let swapped : List PermissionStep := [.beginBorrow shared, .beginBorrow exclusive, .endBorrow exclusive, .endBorrow shared]");
+    puts("    let late : List PermissionStep := [.beginBorrow shared, .beginBorrow shared, .advance, .endBorrow shared, .advance, .endBorrow shared]");
+    puts("    let single := before ++ hold shared 1 ++ pass 5");
+    puts("    let early := before ++ hold shared 0 ++ hold shared 1 ++ pass 5");
+    puts("    let changed := pass 3 ++ hold {adjacent with length := 1} 1 ++ pass 3 ++ two ++ pass 5");
+    puts("    guard (sameSchedule observed valid)");
+    puts("    guard (check single && check early && check changed)");
+    puts("    guard (!(sameSchedule observed single || sameSchedule observed early || sameSchedule observed changed))");
+    puts("    -- End the older of two disjoint grants while leaving the other active.");
+    puts("    let disjoint : List PermissionStep := [.beginBorrow adjacent, .beginBorrow written,");
+    puts("      .endBorrow adjacent, .endBorrow written]");
+    puts("    return check valid && check observed && check (pass 3 ++ disjoint ++ pass 10) &&");
+    puts("      -- The borrow on the second word must not cover the write to word zero.");
+    puts("      !(check (pass 3 ++ hold written 1 ++ pass 9) ||");
+    puts("        -- Keep the same address and retire its identity by shrinking.");
+    puts("        check (pass 3 ++ hold adjacent 2 ++ pass 8) ||");
+    puts("        -- A relocating resize must have no active borrow before it copies.");
+    puts("        check (pass 5 ++ hold beforeMove 2 ++ pass 6) ||");
+    puts("        check (before ++ hold exclusive 1 ++ pass 5) ||");
+    puts("        check (before ++ swapped ++ pass 6) ||");
+    puts("        check (before ++ late ++ pass 4) ||");
+    puts("        check (before ++ pass 2 ++ hold shared 1 ++ pass 3) ||");
+    puts("        check (pass 1 ++ hold {written with exclusive := false} 0 ++ pass 12) ||");
+    puts("        check (before ++ hold {shared with identity := first.identity} 0 ++ pass 6) ||");
+    puts("        check (before ++ [.beginBorrow shared, .endBorrow exclusive] ++ pass 6) ||");
+    puts("        check (before ++ [.endBorrow shared] ++ pass 6) ||");
+    puts("        check (before ++ two ++ [.endBorrow shared] ++ pass 5) ||");
+    puts("        check (valid ++ [.advance]) || check (valid.take (valid.length - 1)))");
+    puts("  test.getD false");
+    puts("theorem rejectedPermissions :");
+    puts("    permissionControls Heap32.actual Heap32.permissions = true ∧");
+    puts("    permissionControls Heap64.actual Heap64.permissions = true := by decide");
+    puts("#print axioms rejectedPermissions");
+}

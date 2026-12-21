@@ -1,0 +1,13 @@
+import tower;
+
+// The checked Foundation model must stop at the second print. Relocation
+// copies the storage but the shrink discarded element one's initialization.
+var p = alloc(i32, 2);
+p[0] = 42;
+p[1] = 57;
+var smaller = realloc(i32, p, 1);
+var moved = realloc(i32, smaller, 8);
+print(moved[0]);
+print(moved[1]);
+print(moved[8]);
+free(moved);

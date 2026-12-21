@@ -203,6 +203,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "checked_successor", "Checked successor")
         && playground_example(&json, source, root, "checked_capacity", "Checked capacity")
         && playground_example(&json, source, root, "stronghold_counter", "Stronghold counter")
+        && playground_example(&json, source, root, "stronghold_local_address", "Stronghold local address")
         && playground_example(&json, source, root, "stronghold_control", "Stronghold loops and branches")
         && playground_example(&json, source, root, "stronghold_exports", "Stronghold exports")
         && playground_example(&json, source, root, "stronghold_callback", "Stronghold callback")

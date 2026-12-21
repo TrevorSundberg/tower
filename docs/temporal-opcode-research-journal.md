@@ -253493,3 +253493,238 @@ window in Tower and 12.29 ms in C#. With prediction included, those
 nine windows took 2.460 s versus 1.670 s. Direct separate submissions
 took 2.515 s versus 1.875 s. Recording the initial history remains the
 priority for performance work.
+
+## 2026-12-21 · Stronghold ordered heap observations
+
+Resumed the typed scalar byte work from `ecd72b797`. The old Lean audit
+only emitted the 32-bit trace and could accept an extra row or a changed
+load with a matching changed byte. Shrinking before a moving resize left
+stale initialization marks on discarded source bytes. The checked model
+now clears those flags, checks first-fit reuse and derives loads from
+preceding writes and lifetime events. The independent Lean model proves
+the scalar access property for accepted finite certificates and preserves
+the order of both input sequences. It still trusts extraction from the
+program. Raw allocation remains outside the admitted profile.
+
+The two registered heap tests passed in 8.13 seconds in total. Lean 4.37
+reported no axioms on all twelve theorems. Tower replayed 755 declarations
+at one and four workers with identical reports. The native lifetime suite
+passed both widths. See the [proof journal](research/stronghold-proofs-proposal.md#2026-12-21--deriving-typed-heap-reads-from-earlier-writes)
+for reproductions, timed comparisons, the trust boundary and next steps.
+
+## 2026-12-21 · Stronghold heap instructions and denied reads
+
+Local `3b9de9af1` passed the full hook in 814.124 seconds on `9ddd69665`.
+The separate proof and contract run passed all 56 checks. The read-only
+push URL and missing GitHub push permission blocked remote verification.
+
+The next heap proof ties successful actions to expanded instructions and
+replays through the first uninitialized load. It must preserve the first
+print and reject either neighboring instruction as the stopping point.
+Lean and Tower replayed 910 declarations for both widths. All 23 theorem
+queries were axiom-free and individual proof replacements were rejected.
+Raw heap operations remain outside Stronghold admission. See the
+[proof journal](research/stronghold-proofs-proposal.md#2026-12-21--checking-heap-instructions-and-the-first-denied-load)
+for commands, measurements, assumptions and outstanding checks.
+
+## 2026-12-21 · Stronghold heap lifetimes and continuation of a trace
+
+The heap projection now covers a saved pointer after address reuse and
+a read past a reduced length. A general theorem rules out an accepted
+continuation of any proved first bad read under the same instructions,
+frame limit, target width and action prefix. Both widths reproduced all
+three diagnoses after printing 42. Lean and Tower accepted 1,033
+declarations and rejected 37 individual proof replacements. These are
+checks on the Foundation model. Raw allocation still fails Stronghold
+admission. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-21--proving-that-a-denied-load-stays-invalid)
+records proof scope, reproduction, the preceding 784,486 ms local
+qualification and the read-only push blocker.
+
+### 2026-12-21 · Check borrow lifetimes during heap replay
+
+The registered Stronghold heap tests now use the checked evaluator to
+place six permission changes among thirteen ordered heap actions. Lean
+proves each live borrow stays within its allocation, including across
+changes to other blocks. The witness is supplied by the fixture. General
+borrow inference and raw heap admission remain open. A new editable
+[local address example](../scaffolding/examples/stronghold_local_address.tower)
+exercises a verified indirect read and write in the profile. The three
+focused tests passed in 60.01 s. Lean and Tower rejected all 51 individual
+heap proof substitutions. See the [proof journal](research/stronghold-proofs-proposal.md#2026-12-21--keeping-borrowed-ranges-live)
+for the checks, limits, preceding 801,233 ms local qualification and
+read-only push blocker. Jenkins 874 covers the upstream parent only.
+
+The initial full build reached the 900 s limit. Its browser run had
+225 passes, one skip and two failures. The project menu and editor
+completion list both contained “local”. Scoping the DOM lookup to
+the completion list kept all assertions and passed eight desktop and
+mobile tests in 31.3 s. Timings are in
+`~/.cache/tower/stronghold-evidence/heap-ordered/permissions1-checkpoints.log`.
+The proof journal also records a separate access derivation experiment.
+
+### 2026-12-21 · Check pointer copies against the projected heap operations
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-21--deriving-scalar-permissions-from-pointer-copies)
+records a case where moving a pointer copy changes the inferred
+permissions without changing the heap history, printed output or
+explicit test schedule. Both widths now reconstruct the copy path.
+The [shared read example](../scaffolding/examples/proofs/shared_heap.tower)
+checks without a hand-written schedule. The three focused native and
+Lean heap tests passed in 41.85 s. A separate CLI run rejected six
+inputs before emitting any proof, including an extra public entry
+and a bounds error visible only at 64 bits. This is a finite proof
+experiment. Stronghold still rejects raw allocation.
+
+The prior complete hook rerun passed in 794,078 ms. Publication of
+`728bb5d2d` was blocked by the read-only remote. The next rebase run
+timed out after 227 browser passes and one skip. Preserve the distinct
+desktop and mobile checkpoints in
+`~/.cache/tower/stronghold-evidence/heap-ordered/derived/base615-checkpoints.log`.
+The combined candidate must pass a fresh full run on its current base.
+
+The first combined run (`ff86bbdb4`) timed out during bootstrap
+comparison. No commit resulted. See `loans1-checkpoints.log` in that
+directory. While it ran a separate Tower exporter strengthened
+`checkedLoans` with a proof that a release or resize cannot retire
+any identity needed for a future checked scalar use. This now uses the
+actual event evidence in `historyMatches`. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-21--deriving-scalar-permissions-from-pointer-copies)
+records the scope, kernel results and remaining gaps. The stronger
+candidate requires a complete new run.
+
+## 2026-12-21 · Stronghold frame and heap progress
+
+The prior complete run passed locally in 883,866 ms. The Git remote
+remains read-only. The [frame proof](research/stronghold-proofs-proposal.md#2026-12-21--proving-each-step-of-a-scalar-heap-replay)
+now relates every reachable scalar instruction in a successful heap
+replay to its live source slot, operand type, element offset, action
+and result. All four registered heap checks passed in 55.88 s.
+Lean and Tower rejected 229 single-term changes across two modules.
+The [array example](../scaffolding/examples/proofs/offset_heap.tower)
+prints 55 and 81 on both ordinary interpreters. The production
+profile still rejects raw allocation. This finite replay leaves the
+compiler admission theorem open. The new tree includes upstream
+`dc08e71d3` and requires separate full qualification.
+
+## 2026-12-21 · Stronghold proof of progress up to a reported read failure
+
+The [result proof](research/stronghold-proofs-proposal.md#2026-12-21--checking-the-first-denied-read-and-its-preceding-instructions)
+now uses the same frame and inferred access checks for the successful
+prefix before a forbidden read. A projected copy moved across a write
+can preserve the final diagnostic and output while invalidating that
+prefix. Both widths reject the change. All four heap tests passed in
+59.20 s. The main export has 1,493 declarations. The guarantee is
+conditional on the checked projection and certificate.
+
+The previous tree timed out at the 900 s limit during target checks
+after 227 browser passes and one skip. No commit resulted. Timing
+records are in `~/.cache/tower/stronghold-evidence/heap-ordered/derived/frames/frames1-checkpoints.log`.
+The revised candidate includes upstream `2099b9e2d` and requires
+fresh qualification. Publication is still blocked by read-only Git.
+
+## 2026-12-21 · A checked return and cleanup on both pointer widths
+
+The [queue proof](research/stronghold-proofs-proposal.md#2026-12-21--returning-from-a-pointer-using-function-for-every-i32)
+now covers every 32-bit argument. The actual exported function must
+launch and bind the input. Its projected body runs for ten steps
+before the last step returns normally with no live slots. Lean and
+Tower replayed 2,140 declarations. The five focused tests passed
+in 94.87 s. This is a separate proof for one program.
+
+Tree `658cf4682` timed out at 900 s during target checks after 227
+browser passes and one skip. The revised tree shares one projection
+between the entry and public call proofs. It needs fresh qualification.
+See `~/.cache/tower/stronghold-evidence/heap-ordered/derived/frames/frames2-checkpoints.log`.
+Push access remains unavailable.
+
+## 2026-12-21 · Deriving the checker visits from the program
+
+[Stronghold's proof journal](research/stronghold-proofs-proposal.md#2026-12-21--reconstructing-uses-and-retirements-from-declarations)
+records the general reconstruction proof and the remaining trust
+boundary. The general all-roots proof now uses the ordered slot
+declarations to derive the live reads and cleanup. The counter
+still observes every visit for comparison. The registered test
+passed in 39.73 s. Both kernels checked the counter and the general
+museum example at both pointer widths.
+
+Local `935b99660` passed qualification in 790.262 s. Its separate
+proof suite passed 53/53. Push failed on the read-only remote.
+The next base `dd13d4307` required requalification. Tree
+`e2224d0f6` timed out in bootstrap at 900 s after 227 browser
+passes and one skip. Timings remain in
+`~/.cache/tower/stronghold-evidence/heap-ordered/derived/frames/frames5-checkpoints.log`.
+Reuse verified inputs and keep every required stage on the revised tree.
+
+## 2026-12-21 · Matching projected pointer uses to live declarations
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-21--matching-each-static-pointer-use-to-a-live-declaration)
+records how the proof derives each frame and target and proves
+uniqueness and liveness at each static use, for both target widths.
+The counter and museum passed independent replay in Lean and in
+Tower with one and four workers. The production projection still
+supplies operand identities. These results cover the reconstructed
+walk and the modeled programs.
+
+Local `f992d8584` passed the full hook in 890.953 s. Push access
+remains read-only. The next base `0efb65032` required a new run.
+With the binding changes, tree `c22539e46` timed out in bootstrap
+after 900 s. Playwright completed in 653 s with 227 passes and
+one skip. Timings are in
+`~/.cache/tower/stronghold-evidence/heap-ordered/derived/frames/binding1-checkpoints.log`.
+The slowest editor and mobile graphics cases exercise different
+workflows. Keep both and reuse verified compiler inputs for a full
+rerun including the new liveness proof. No tests were removed.
+
+### 2026-12-21 · Replaying a load and a store from the instruction's memory
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-21--inferring-load-operands-and-proving-their-byte-effects)
+records the previous full local pass at `bfd579e07` and the disabled
+push destination. In the next all-roots proof, the load operand gives
+only the pointer. The proof recovers the referent from projected
+declarations. For a direct load into a new scalar it replays
+preparation, both reads and initialization. For an indirect store
+it replays the pointer and source reads and the final write.
+In both cases the legal prefix ends with the same live slots,
+bytes, input values and initialization flags as the modeled step.
+The source counter and its saved Foundation have different frame
+offsets. Both replayed in Lean and Tower, as did the museum program.
+The result still assumes the compiler projected the intended code,
+layout and pointer binding.
+
+### 2026-12-21 · Compare reconstructed pointer uses with the profile walk
+
+For each load or indirect store the profile now reports which
+binding actually passed its liveness and type checks to the
+optional observer. [The proof](research/stronghold-proofs-proposal.md#2026-12-21--comparing-pointer-uses-with-the-profiles-decision)
+reconstructs that choice independently and checks the visit position
+and both binding ordinals. The counter uses two pointers to the same
+integer. Swapping them in the report fails even though the target
+is unchanged. The registered counter replay passed on `64f8eaa47`.
+The preceding local hook completed the full recipe on `8c6174473`
+but correctly refused the commit when the upstream base changed.
+The repository still has no writable push destination here.
+
+### 2026-12-21 · Checking repeated pointer uses and assignment destinations
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-21--checking-the-type-and-role-of-each-reported-pointer-use)
+records the 800.976 s local qualification of `eda78c08b`, the disabled
+push destination and the correction to the browser timing summary.
+The next observer records the checked scalar type and whether a load
+is the direct destination of an assignment. The proof reconstructs
+the role and type independently. It locates each use by its position
+and remaining visits even when four operations name one pointer.
+Lean and Tower replayed the counter, museum, imported helper and
+repeated-pointer examples. The registered counter passed. These
+results concern the modeled instructions and their reported visits.
+General high-level pointer copies still fail admission.
+
+### 2026-12-21 · From checked slots to addresses in a call
+
+[Stronghold's proof journal](research/stronghold-proofs-proposal.md#2026-12-21--connecting-a-checked-pointer-report-to-a-running-call)
+records the qualification attempts and replay commands. For a
+matching direct load or store, the executable model recovers the
+reported slot's owner, type and frame-relative address at every
+reachable step. The counter proves the correspondence for its
+specific operations for every i32 input. Reloading saved Foundation
+moved the 32-bit target from offset 4 to 8 and still passed.
+The repeated and imported cases retain the conditional statement.
+General identification of each dynamic occurrence remains open.

@@ -257,7 +257,7 @@ fn stronghold_operation(n: FoundationNode*, width: u32): u8* {
 // A global can have an initializer and still be read by a function called
 // before initialization. Remember completed declarations in execution order.
 // Reach a function through the earliest call or as an independent export.
-struct StrongholdVisit { node: void*; caller: FoundationNode*; in_loop: bool; leave: bool; mark: usize; }
+struct StrongholdVisit { node: void*; caller: FoundationNode*; in_loop: bool; leave: bool; destination: bool; mark: usize; }
 
 fn stronghold_visit(todo: work_vector(StrongholdVisit)*, budget: WorkBudget*, node: void*): bool {
     var visit: StrongholdVisit = {node:node, ..default};
@@ -385,7 +385,16 @@ fn stronghold_check_program(program: SemanticProgram*, width: u32, budget: WorkB
 // Audit the same walk as the driver. Bindings are world-local identities
 // and must be consumed before the semantic program is released.
 enum StrongholdAction: u32 { Initialize, Use, Retire }
-struct StrongholdEvent { action: StrongholdAction; binding: void*; operand: FoundationNode*; type: FoundationType; }
+struct StrongholdEvent {
+    action: StrongholdAction;
+    binding: void*;
+    operand: FoundationNode*;
+    type: FoundationType;
+    // Only a saved-address use reports a checked referent.
+    referent: void*;
+    access: FoundationNode*;
+    destination: bool;
+}
 
 struct StrongholdObserver {
     context: void*;
@@ -590,6 +599,7 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
                 return "Stronghold cannot see an initialized value here. Initialize it before this use or pass it as an argument.";
             }
             var bound = sem_get(operand.binding);
+            var referent: void* = null;
             if n.kind == KLoad {
                 // The pointer is immutable. Its initializer is the only
                 // possible source of the address used at this load.
@@ -602,6 +612,7 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
                     || n.type.record != slot.type.record || n.type.denied_arithmetic != slot.type.denied_arithmetic {
                     return "Stronghold needs this saved address to refer to a live variable of the same type.";
                 }
+                referent = target;
             }
             var owner = bound.global ? sem_get(program.root) : frame;
             if bound.index >= owner.locals.length || owner.locals.data[bound.index] != operand.binding {
@@ -613,7 +624,9 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
                 return "Stronghold found a variable used with a different type. Convert its value explicitly.";
             }
             if trace != null {
-                var use_event: StrongholdEvent = {action:StrongholdAction.Use, binding:operand.binding, operand:operand, type:operand.type};
+                var use_event: StrongholdEvent = {action:StrongholdAction.Use, binding:operand.binding,
+                    operand:operand, type:operand.type, referent:referent,
+                    access:n.kind == KLoad ? n : null, destination:visit.destination};
                 if !trace.record(trace.context, budget, &use_event) { return full; }
             }
         }
@@ -630,7 +643,12 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
         if reference != null && !stronghold_visit(&pending, budget, reference) { return full; }
         if n.otherwise != null && !stronghold_visit(&pending, budget, n.otherwise) { return full; }
         if n.body != null && !stronghold_visit(&pending, budget, n.body) { return full; }
-        if n.target != null && !stronghold_visit(&pending, budget, n.target) { return full; }
+        if n.target != null {
+            // Mark just the direct child. Any reads inside a destination
+            // expression or on the value side are still reads.
+            var target_visit: StrongholdVisit = {node:n.target, destination:n.kind == KAssign, ..default};
+            if !pending.push(budget, target_visit) { return full; }
+        }
         // KLoad above already resolved the exact operand and checked its
         // binding. No other use of a stored pointer is accepted.
         if n.kind != KLoad && n.value != null && !stronghold_visit(&pending, budget, n.value) { return full; }

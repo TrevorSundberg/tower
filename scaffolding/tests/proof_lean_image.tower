@@ -2759,7 +2759,11 @@ fn lean_image_tests(): void {
 // Positions are one-based so a zero cursor means the frame is exhausted.
 struct ImageStep { node: void*; next: usize; }
 struct ImageCursor { first: usize; last: usize; }
+struct CheckedReferent { position: usize; pointer: void*; target: void*; scalar: usize; destination: bool; }
 struct WalkImage {
+    infer_loads: bool;
+    position: usize;
+    accesses: work_vector(CheckedReferent);
     events: work_vector(StrongholdEvent)*;
     frames: work_vector(ImageCursor);
     steps: work_vector(ImageStep);
@@ -2781,7 +2785,17 @@ fn image_enter(context: void*, budget: WorkBudget*, frame: FoundationNode*, node
 fn image_event(context: void*, budget: WorkBudget*, event: StrongholdEvent*): bool {
     var image = bits(WalkImage*, context);
     if event.action == StrongholdAction.Initialize && !image.ids.push(event.binding) { return false; }
-    return image.events.push(budget, *event);
+    if image.infer_loads {
+        if event.referent != null {
+            if event.action != StrongholdAction.Use || event.type.pointers != 1 { return false; }
+            if event.access == null || event.access.kind != KLoad || event.access.type.pointers != 0 { return false; }
+            var access: CheckedReferent = {position:image.position, pointer:event.binding, target:event.referent,
+                scalar:lean_scalar(&event.access.type), destination:event.destination};
+            if !image.accesses.push(budget, access) { return false; }
+        } else if event.action == StrongholdAction.Use && event.type.pointers != 0 { return false; }
+        image.position++;
+    }
+    return image.events == null || image.events.push(budget, *event);
 }
 
 fn image_take(image: WalkImage*, cursor: ImageCursor*, wanted: void*): bool {
@@ -2797,6 +2811,24 @@ fn image_id(image: WalkImage*, binding: void*): bool {
         if image.ids.data[i] == binding { lean_index(i); return true; }
     }
     return false;
+}
+
+// Emit a separate comparison using the admission walk. These ordinals
+// are never inputs to operand filling or reconstruction.
+fn lean_checked_referents(image: WalkImage*, name: u8*): bool {
+    lean_text("def "); lean_text(name); puts(" : List (Nat × Nat × Nat × Nat × Bool) := [");
+    for (var i = 0 .. image.accesses.length) {
+        var access = &image.accesses.data[i];
+        if i != 0 { puts(","); }
+        lean_text("  ("); lean_index(access.position); lean_text(", ");
+        if !image_id(image, access.pointer) { return false; }
+        lean_text(", ");
+        if !image_id(image, access.target) { return false; }
+        lean_text(", "); lean_index(access.scalar);
+        lean_text(access.destination ? ", true)" : ", false)");
+    }
+    puts("]");
+    return true;
 }
 
 // Only SUSize can introduce these proof tags. Never pass a raw
@@ -2892,6 +2924,12 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
         lean_text("(.address "); if !image_id(image, sem_get(n.value).binding) { return false; }
     } else if k == KLoad {
         var ref = sem_get(n.value).binding;
+        if image.infer_loads {
+            lean_text("(_load ");
+            if !image_id(image, ref) { return false; }
+            lean_text(")");
+            return true;
+        }
         var target = sem_get(sem_get(sem_get(ref).value).value).binding;
         lean_text("(.load "); if !image_id(image, ref) { return false; }
         lean_text(" "); if !image_id(image, target) { return false; }
@@ -2940,15 +2978,20 @@ fn lean_public_key(index: usize, f: FoundationNode*): void {
     lean_text("], ");
 }
 
-fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*, receiver: bool): bool {
-    lean_text("def "); lean_text(name); lean_text("Image : Image := ⟨[");
-    for (var i = 0 .. image.ids.length) {
-        var owner = lean_frame_owner(program, image.ids.data[i]);
-        if owner == null { return false; }
-        if i != 0 { lean_text(","); }
-        lean_index(sem_get(owner).index);
+fn lean_image(program: SemanticProgram*, image: WalkImage*, name: u8*, receiver: bool, derive: bool): bool {
+    lean_text("def "); lean_text(name);
+    if derive {
+        puts("Template (_load : Nat → Instruction) : Projected := ⟨[");
+    } else {
+        lean_text("Image : Image := ⟨[");
+        for (var i = 0 .. image.ids.length) {
+            var owner = lean_frame_owner(program, image.ids.data[i]);
+            if owner == null { return false; }
+            if i != 0 { lean_text(","); }
+            lean_index(sem_get(owner).index);
+        }
+        puts("], [");
     }
-    puts("], [");
     var first = true;
     for (var i: usize = 1 .. image.frames.length) {
         var cursor = image.frames.data[i];

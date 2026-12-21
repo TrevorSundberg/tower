@@ -1,0 +1,12 @@
+import tower;
+import helpers as queue;
+
+export fn count_team(start: i32): i32 {
+    if start < 0 {
+        return queue.add_pair(start);
+    }
+    return queue.add_pair(queue.add_pair(start));
+}
+
+print(count_team(38));
+print(count_team(-1));

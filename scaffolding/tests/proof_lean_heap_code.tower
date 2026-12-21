@@ -1,0 +1,559 @@
+import tower;
+import utility_checks;
+import frontend_units;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .compiler.foundation_memory;
+import .library.vector;
+import proof_lean_nat;
+
+// Read the lowered root directly, without access to the interpreter's trace.
+// Unsupported control or expression forms must fail the projection.
+fn heap_code_rules(): void {
+    puts("-- A straight-line projection of the expanded Foundation body. References");
+    puts("-- are frame offsets. Only execution of an allocation binds a new identity.");
+    puts("inductive HeapCode where");
+    puts("  | alloc (dst ty count : Nat)");
+    puts("  | resize (dst ty src count : Nat)");
+    puts("  | alias (dst ty src index : Nat)");
+    puts("  | store (ty src index literal : Nat)");
+    puts("  | load (dst ty src index : Nat)");
+    puts("  | output (src ty : Nat)");
+    puts("  | release (src ty : Nat)");
+    puts("structure Binding where");
+    puts("  offset : Nat");
+    puts("  scalar : Nat");
+    puts("  identity : Nat");
+    puts("  value : Nat");
+    puts("structure Frame where");
+    puts("  bindings : List Binding");
+    puts("  pending : List HeapAction");
+    puts("  output : List Nat");
+    puts("def argument (s : Frame) (offset ty : Nat) (pointer : Bool) : Option Binding :=");
+    puts("  s.bindings.find? fun b =>");
+    puts("    b.offset == offset && b.scalar == ty && (b.identity != 0) == pointer");
+    puts("def slotSize (width : Nat) (b : Binding) :=");
+    puts("  if b.identity = 0 then scalarSize width b.scalar else width");
+    puts("def bindSlot (width limit : Nat) (s : Frame) (b : Binding) : Option Frame := do");
+    puts("  let n := slotSize width b");
+    puts("  guard (0 < n ∧ b.offset % n = 0 ∧ b.offset + n ≤ limit)");
+    puts("  guard (s.bindings.all fun old =>");
+    puts("    decide (old.offset + slotSize width old ≤ b.offset ∨ b.offset + n ≤ old.offset))");
+    puts("  return {s with bindings := b :: s.bindings}");
+    puts("def pointerOperand (width : Nat) (s : Frame) (src ty index : Nat) : Option Binding := do");
+    puts("  let p ← argument s src ty true");
+    puts("  let address := p.value + index * scalarSize width ty");
+    puts("  guard (address < 256 ^ width)");
+    puts("  return {p with value := address}");
+    puts("def nextEvent (s : Frame) : Option (HeapEvent × Frame) :=");
+    puts("  match s.pending with");
+    puts("  | .event e :: rest => some (e, {s with pending := rest})");
+    puts("  | [] | .scalar _ :: _ => none");
+    puts("def releaseAt (s : Frame) (p : Binding) : Option Frame := do");
+    puts("  let (e, rest) ← nextEvent s");
+    puts("  guard (e.kind = 2 ∧ e.oldIdentity = p.identity ∧ e.start = p.value ∧ e.elementScalar = p.scalar)");
+    puts("  return rest");
+    puts("def nextScalar (s : Frame) (p : Binding) (kind : Nat) : Option (HeapScalar × Frame) :=");
+    puts("  match s.pending with");
+    puts("  | .scalar a :: rest =>");
+    puts("    if a.kind = kind ∧ a.identity = p.identity ∧ a.address = p.value ∧ a.scalar = p.scalar then");
+    puts("      some (a, {s with pending := rest})");
+    puts("    else none");
+    puts("  | [] | .event _ :: _ => none");
+    puts("def executeHeapOp (w limit : Nat) (s : Frame) : HeapCode → Option Frame");
+    puts("  | .alloc dst ty count => do");
+    puts("    let (e, rest) ← nextEvent s");
+    puts("    guard (e.kind = 0 ∧ e.movedFrom = 0 ∧ e.elementScalar = ty ∧ e.length = count * scalarSize w ty)");
+    puts("    bindSlot w limit rest ⟨dst,ty,e.identity,e.start⟩");
+    puts("  | .resize dst ty src count => do");
+    puts("    let p ← argument s src ty true");
+    puts("    let (e, rest) ← nextEvent s");
+    puts("    guard (count > 0 ∧ e.elementScalar = ty ∧ e.length = count * scalarSize w ty)");
+    puts("    let next ← if e.kind = 1 ∧ e.oldIdentity = p.identity ∧ e.start = p.value then some rest");
+    puts("      else if e.kind = 0 ∧ e.movedFrom = p.identity then releaseAt rest p else none");
+    puts("    bindSlot w limit next ⟨dst,ty,e.identity,e.start⟩");
+    puts("  | .alias dst ty src index => do");
+    puts("    let p ← pointerOperand w s src ty index");
+    puts("    bindSlot w limit s {p with offset := dst}");
+    puts("  | .store ty src index literal => do");
+    puts("    let p ← pointerOperand w s src ty index");
+    puts("    let (a, rest) ← nextScalar s p 1");
+    puts("    guard (a.value = literal)");
+    puts("    return rest");
+    puts("  | .load dst ty src index => do");
+    puts("    let p ← pointerOperand w s src ty index");
+    puts("    let (a, rest) ← nextScalar s p 0");
+    puts("    bindSlot w limit rest ⟨dst,ty,0,a.value⟩");
+    puts("  | .output src ty => do");
+    puts("    let v ← argument s src ty false");
+    puts("    return {s with output := v.value :: s.output}");
+    puts("  | .release src ty => do");
+    puts("    let p ← argument s src ty true");
+    puts("    releaseAt s p");
+    puts("def runHeapCode (w limit : Nat) (s : Frame) : List HeapCode → Option (List Nat)");
+    puts("  | [] => if s.pending.isEmpty then some s.output.reverse else none");
+    puts("  | op :: rest => executeHeapOp w limit s op >>= fun t => runHeapCode w limit t rest");
+    puts("def startFrame (c : Certificate) : Frame := ⟨[], ordered 0 c.events c.scalars, []⟩");
+    puts("def heapProgram (c : Certificate) (limit : Nat) (ops : List HeapCode) (out : List Nat) : Bool :=");
+    puts("  audit c && decide (c.borrows.isEmpty = true ∧ 16 + limit ≤ 4194304 ∧");
+    puts("    runHeapCode c.width limit (startFrame c) ops = some out)");
+    puts("inductive ExecutesHeap (w limit : Nat) : Frame → List HeapCode → List Nat → Prop where");
+    puts("  | done {s : Frame} : s.pending = [] → ExecutesHeap w limit s [] s.output.reverse");
+    puts("  | step {s t op ops out} : executeHeapOp w limit s op = some t →");
+    puts("      ExecutesHeap w limit t ops out → ExecutesHeap w limit s (op :: ops) out");
+    puts("theorem heapExecuted {w limit s ops out} (h : runHeapCode w limit s ops = some out) :");
+    puts("    ExecutesHeap w limit s ops out := by");
+    puts("  induction ops generalizing s with");
+    puts("  | nil =>");
+    puts("    rw [runHeapCode] at h");
+    puts("    cases hp : s.pending with");
+    puts("    | nil =>");
+    puts("      rw [hp] at h");
+    puts("      injection h with result");
+    puts("      subst out");
+    puts("      exact .done hp");
+    puts("    | cons x xs => rw [hp] at h; cases h");
+    puts("  | cons op ops ih =>");
+    puts("    rw [runHeapCode] at h");
+    puts("    obtain ⟨t, one, rest⟩ := bindResult h");
+    puts("    exact .step one (ih rest)");
+    puts("theorem programSafety {c limit ops out} (h : heapProgram c limit ops out = true) :");
+    puts("    ExecutesHeap c.width limit (startFrame c) ops out ∧");
+    puts("    SafeHistory c.width initialMachine (startFrame c).pending := by");
+    puts("  obtain ⟨checked, matchesCode⟩ := heapSplitBool _ _ h");
+    puts("  exact ⟨heapExecuted (of_decide_eq_true matchesCode).2.2, (auditSafe checked).1⟩");
+    puts("-- Change only the first matching instruction, including the store");
+    puts("-- overwritten before the observed load. No certificate field changes.");
+    puts("def alterOp (k : Nat) (op : HeapCode) : Option (List HeapCode) :=");
+    puts("  match op with");
+    puts("  | .alloc d t n => if k = 0 then some [.alloc d t (n+1)] else none");
+    puts("  | .alias d t s i => if k = 1 then some [.alias d t s (i+1)] else none");
+    puts("  | .store t s i v => if k = 2 then some [.store t s i (v+1)] else none");
+    puts("  | .resize d t s n => if k = 3 then some [.resize d t s (n+1)] else none");
+    puts("  | .load d t s i => if k = 4 then some [.load d t s (i+1)] else none");
+    puts("  | .release _ _ => if k = 5 then some [] else none");
+    puts("  | .output _ _ => if k = 6 then some [] else none");
+    puts("def editOp (k : Nat) : List HeapCode → List HeapCode");
+    puts("  | [] => []");
+    puts("  | op :: rest =>");
+    puts("    match alterOp k op with");
+    puts("    | none => op :: editOp k rest");
+    puts("    | some ops => ops ++ rest");
+    puts("-- This overwrite is consistent with the later read, the copy and");
+    puts("-- the final bytes. Only the projected literal rules it out.");
+    puts("def changedStore (c : Certificate) : Certificate :=");
+    puts("  match c.scalars, c.scalarBytes with");
+    puts("  | a :: rest, b :: bs =>");
+    puts("    {c with");
+    puts("      scalars := {a with value := a.value+1} :: rest");
+    puts("      scalarBytes := {b with value := b.value+1} :: bs}");
+    puts("  | [], _ => c");
+    puts("  | _ :: _, [] => c");
+    puts("def changedCode (c : Certificate) (limit : Nat) (ops : List HeapCode) : Bool :=");
+    puts("  let run := fun code => runHeapCode c.width limit (startFrame c) code");
+    puts("  audit (changedStore c) && !(heapProgram (changedStore c) limit ops [42]) &&");
+    puts("  (List.range 7).all (fun k => decide (run (editOp k ops) ≠ some [42])) &&");
+    puts("    decide (runHeapCode c.width 0 (startFrame c) ops = none ∧ run ops ≠ some [43])");
+}
+
+// The invalid operation has no scalar row. Recover the memory at the end
+// of the recorded prefix and the first unconsumed instruction separately.
+fn heap_stop_rules(): void {
+    puts("def rebuild (m : Machine) : List HeapAction → Option Machine");
+    puts("  | [] => some m");
+    puts("  | .event e :: rest => do");
+    puts("    let next ← eventStep m.heap e");
+    puts("    rebuild (afterEvent m e next) rest");
+    puts("  | .scalar a :: rest => rebuild (afterScalar m a) rest");
+    puts("def missingBytes (w : Nat) (m : Machine) (p : Binding) : Bool :=");
+    puts("  match liveBlock m.heap p.identity with");
+    puts("  | none => false");
+    puts("  | some b =>");
+    puts("    let n := scalarSize w p.scalar");
+    puts("    decide (m.retiring = 0 ∧ b.elementPointerBytes = w ∧ b.elementScalar = p.scalar ∧");
+    puts("      n > 0 ∧ p.value % n = 0 ∧ inBounds b p.identity p.value n = true ∧");
+    puts("      readHeap m.bytes p.value n = none)");
+    puts("theorem readMissing {m : HeapBytes} {p n : Nat} (bad : readHeap m p n = none) :");
+    puts("    ∃ i, i < n ∧ m (p + i) = none := by");
+    puts("  induction n generalizing p with");
+    puts("  | zero => cases bad");
+    puts("  | succ n ih =>");
+    puts("    cases first : m p with");
+    puts("    | none => exact ⟨0, Nat.zero_lt_succ n, first⟩");
+    puts("    | some v =>");
+    puts("      cases rest : readHeap m (p+1) n with");
+    puts("      | some tail => rw [readHeap, first, rest] at bad; cases bad");
+    puts("      | none =>");
+    puts("        obtain ⟨i, lt, absent⟩ := ih rest");
+    puts("        refine ⟨i+1, Nat.succ_lt_succ lt, ?_⟩");
+    puts("        rw [← Nat.add_assoc, Nat.add_right_comm]");
+    puts("        exact absent");
+    puts("def MissingByte (w : Nat) (m : Machine) (p : Binding) : Prop :=");
+    puts("  ∃ b i, liveBlock m.heap p.identity = some b ∧ b.elementPointerBytes = w ∧");
+    puts("    b.elementScalar = p.scalar ∧ p.value % scalarSize w p.scalar = 0 ∧");
+    puts("    inBounds b p.identity p.value (scalarSize w p.scalar) = true ∧");
+    puts("    i < scalarSize w p.scalar ∧ m.bytes (p.value+i) = none");
+    puts("theorem missingWitness {w m p} (h : missingBytes w m p = true) : MissingByte w m p := by");
+    puts("  unfold missingBytes at h");
+    puts("  split at h");
+    puts("  · cases h");
+    puts("  · rename_i b live");
+    puts("    obtain ⟨_, width, ty, _, align, bounds, read⟩ := of_decide_eq_true h");
+    puts("    obtain ⟨i, lt, missing⟩ := readMissing read");
+    puts("    exact ⟨b, i, live, width, ty, align, bounds, lt, missing⟩");
+    puts("theorem missingDenies {w m p} (h : missingBytes w m p = true)");
+    puts("    {a : HeapScalar} (load : a.kind = 0) (addr : a.address = p.value)");
+    puts("    (size : a.size = scalarSize w p.scalar) : ¬ AccessSafe w m a := by");
+    puts("  intro safe");
+    puts("  obtain ⟨_, b, _, _, _, _, _, _, _, op⟩ := safe");
+    puts("  cases op with");
+    puts("  | inl store => rw [load] at store; cases store");
+    puts("  | inr read =>");
+    puts("    have bytes := read.2.1");
+    puts("    rw [addr, size] at bytes");
+    puts("    unfold missingBytes at h");
+    puts("    split at h");
+    puts("    · cases h");
+    puts("    · obtain ⟨_, _, _, _, _, _, missing⟩ := of_decide_eq_true h");
+    puts("      rw [missing] at bytes");
+    puts("      cases bytes");
+    puts("inductive ReadFault where | missing | expired | outside");
+    puts("def outsideBlock (w : Nat) (m : Machine) (p : Binding) : Bool :=");
+    puts("  match liveBlock m.heap p.identity with");
+    puts("  | none => false");
+    puts("  | some b =>");
+    puts("    let n := scalarSize w p.scalar");
+    puts("    decide (m.retiring = 0 ∧ b.elementPointerBytes = w ∧ b.elementScalar = p.scalar ∧");
+    puts("      n > 0 ∧ p.value % n = 0 ∧ b.live = true ∧ b.identity = p.identity ∧");
+    puts("      inBounds b p.identity p.value n = false)");
+    puts("def expiredBlock (m : Machine) (p : Binding) : Bool :=");
+    puts("  (liveBlock m.heap p.identity).isNone && decide (0 < p.identity ∧ p.identity ≤ m.heap.last)");
+    puts("def faultCheck (w : Nat) (m : Machine) (p : Binding) : ReadFault → Bool");
+    puts("  | .missing => missingBytes w m p");
+    puts("  | .expired => expiredBlock m p");
+    puts("  | .outside => outsideBlock w m p");
+    puts("def FaultWitness (w : Nat) (m : Machine) (p : Binding) : ReadFault → Prop");
+    puts("  | .missing => MissingByte w m p");
+    puts("  | .expired => liveBlock m.heap p.identity = none ∧ 0 < p.identity ∧ p.identity ≤ m.heap.last");
+    puts("  | .outside => ∃ b, liveBlock m.heap p.identity = some b ∧ b.live = true ∧ b.identity = p.identity ∧");
+    puts("      b.elementPointerBytes = w ∧ b.elementScalar = p.scalar ∧");
+    puts("      inBounds b p.identity p.value (scalarSize w p.scalar) = false");
+    puts("theorem faultWitness {w m p f} (h : faultCheck w m p f = true) : FaultWitness w m p f := by");
+    puts("  cases f with");
+    puts("  | missing => exact missingWitness h");
+    puts("  | expired =>");
+    puts("    rw [faultCheck, expiredBlock] at h");
+    puts("    obtain ⟨absent, range⟩ := heapSplitBool _ _ h");
+    puts("    refine ⟨?_, of_decide_eq_true range⟩");
+    puts("    cases h' : liveBlock m.heap p.identity with");
+    puts("    | none => rfl");
+    puts("    | some b => rw [h'] at absent; cases absent");
+    puts("  | outside =>");
+    puts("    rw [faultCheck, outsideBlock] at h");
+    puts("    split at h");
+    puts("    · cases h");
+    puts("    · rename_i b live");
+    puts("      obtain ⟨_, width, ty, _, _, ok, id, bad⟩ := of_decide_eq_true h");
+    puts("      exact ⟨b, live, ok, id, width, ty, bad⟩");
+    puts("def ForbiddenLoad (w : Nat) (m : Machine) (p : Binding) : Prop :=");
+    puts("  ∀ a : HeapScalar, a.kind = 0 → a.identity = p.identity → a.address = p.value →");
+    puts("    a.size = scalarSize w p.scalar → ¬ AccessSafe w m a");
+    puts("theorem faultDenies {w m p f} (h : faultCheck w m p f = true) : ForbiddenLoad w m p := by");
+    puts("  intro a load id addr size safe");
+    puts("  have witness := faultWitness h");
+    puts("  obtain ⟨b, found, live, same, start, off, room, _⟩ := safe.2");
+    puts("  rw [id] at found same");
+    puts("  cases f with");
+    puts("  | missing => exact missingDenies h load addr size safe");
+    puts("  | expired =>");
+    puts("    rw [FaultWitness] at witness");
+    puts("    rw [witness.1] at found; cases found");
+    puts("  | outside =>");
+    puts("    rw [FaultWitness] at witness");
+    puts("    obtain ⟨old, atId, _, _, _, _, bad⟩ := witness");
+    puts("    rw [found] at atId");
+    puts("    injection atId with eq");
+    puts("    subst old");
+    puts("    rw [addr] at start off room");
+    puts("    rw [size] at room");
+    puts("    have good : inBounds b p.identity p.value (scalarSize w p.scalar) = true := by");
+    puts("      unfold inBounds");
+    puts("      rw [live]");
+    puts("      exact decide_eq_true ⟨same, start, off, room⟩");
+    puts("    rw [good] at bad; cases bad");
+    puts("def failedLoad (fault : ReadFault) (w limit : Nat) (m : Machine) (s : Frame) (out : List Nat) : HeapCode → Bool");
+    puts("  | .load dst ty src index =>");
+    puts("    match pointerOperand w s src ty index with");
+    puts("    | none => false");
+    puts("    | some p => s.pending.isEmpty && (decide (s.output.reverse = out ∧");
+    puts("        (bindSlot w limit s ⟨dst,ty,0,0⟩).isSome = true) && faultCheck w m p fault)");
+    puts("  | .alloc .. | .resize .. | .alias .. | .output .. | .store .. | .release .. => false");
+    puts("def stopped (fault : ReadFault) (w limit : Nat) (m : Machine) (out : List Nat) (s : Frame) : Nat → List HeapCode → Bool");
+    puts("  | _, [] => false");
+    puts("  | 0, op :: _ => failedLoad fault w limit m s out op");
+    puts("  | site+1, op :: rest =>");
+    puts("    match executeHeapOp w limit s op with");
+    puts("    | some t => stopped fault w limit m out t site rest");
+    puts("    | none => false");
+    puts("inductive FirstFault (fault : ReadFault) (w limit : Nat) (m : Machine) (out : List Nat) :");
+    puts("    Frame → Nat → List HeapCode → Prop where");
+    puts("  | step {site s t op rest} : executeHeapOp w limit s op = some t →");
+    puts("      FirstFault fault w limit m out t site rest → FirstFault fault w limit m out s (site+1) (op :: rest)");
+    puts("  | stop {s : Frame} {dst ty src index rest p} : s.pending = [] → s.output.reverse = out →");
+    puts("      (bindSlot w limit s ⟨dst,ty,0,0⟩).isSome = true →");
+    puts("      pointerOperand w s src ty index = some p → FaultWitness w m p fault → ForbiddenLoad w m p →");
+    puts("      FirstFault fault w limit m out s 0 (.load dst ty src index :: rest)");
+    puts("theorem stoppedFirst {fault w limit m site out s ops} (h : stopped fault w limit m out s site ops = true) :");
+    puts("    FirstFault fault w limit m out s site ops := by");
+    puts("  induction site generalizing s ops with");
+    puts("  | succ site ih =>");
+    puts("    cases ops with");
+    puts("    | nil => cases h");
+    puts("    | cons op rest =>");
+    puts("      rw [stopped] at h");
+    puts("      split at h");
+    puts("      · rename_i t step; exact .step step (ih h)");
+    puts("      · cases h");
+    puts("  | zero =>");
+    puts("    cases ops with");
+    puts("    | nil => cases h");
+    puts("    | cons op rest =>");
+    puts("      rw [stopped] at h");
+    puts("      cases op <;> try cases h");
+    puts("      rw [failedLoad] at h");
+    puts("      split at h");
+    puts("      · cases h");
+    puts("      · rename_i p found");
+    puts("        obtain ⟨empty, more⟩ := heapSplitBool _ _ h");
+    puts("        obtain ⟨matchesFrame, reason⟩ := heapSplitBool _ _ more");
+    puts("        obtain ⟨output, destination⟩ := of_decide_eq_true matchesFrame");
+    puts("        refine .stop ?_ output destination found (faultWitness reason) (faultDenies reason)");
+    puts("        cases hp : s.pending with");
+    puts("        | nil => rfl");
+    puts("        | cons _ _ => rw [hp] at empty; cases empty");
+    puts("theorem firstFaultStops {fault w limit m out s site ops} (h : FirstFault fault w limit m out s site ops) :");
+    puts("    runHeapCode w limit s ops = none := by");
+    puts("  induction h with");
+    puts("  | step step _ ih => rw [runHeapCode, step]; exact ih");
+    puts("  | stop empty _ _ operand _ _ =>");
+    puts("    rw [runHeapCode, executeHeapOp, operand]");
+    puts("    unfold nextScalar");
+    puts("    rw [empty]");
+    puts("    rfl");
+    puts("def deniedProgram (fault : ReadFault) (c : Certificate) (limit site : Nat) (ops : List HeapCode) (out : List Nat) : Bool :=");
+    puts("  audit c && (decide (c.borrows.isEmpty = true ∧ 16 + limit ≤ 4194304) &&");
+    puts("    match rebuild initialMachine (startFrame c).pending with");
+    puts("    | none => false");
+    puts("    | some m => stopped fault c.width limit m out (startFrame c) site ops)");
+    puts("def Denial (fault : ReadFault) (c : Certificate) (limit site : Nat) (ops : List HeapCode) (out : List Nat) : Prop :=");
+    puts("  SafeHistory c.width initialMachine (startFrame c).pending ∧");
+    puts("    runHeapCode c.width limit (startFrame c) ops = none ∧");
+    puts("    ∃ m, rebuild initialMachine (startFrame c).pending = some m ∧");
+    puts("      FirstFault fault c.width limit m out (startFrame c) site ops");
+    puts("theorem denialSafe {fault c limit site ops out} (h : deniedProgram fault c limit site ops out = true) :");
+    puts("    Denial fault c limit site ops out := by");
+    puts("  obtain ⟨checked, more⟩ := heapSplitBool _ _ h");
+    puts("  obtain ⟨_, run⟩ := heapSplitBool _ _ more");
+    puts("  refine ⟨(auditSafe checked).1, ?_⟩");
+    puts("  split at run");
+    puts("  · cases run");
+    puts("  · rename_i m built");
+    puts("    have first := stoppedFirst run");
+    puts("    exact ⟨firstFaultStops first, m, built, first⟩");
+    // Recover the actual pending load without consulting the expected pointer
+    // or its diagnostic. The read on the new lifetime must itself be legal.
+    puts("def atLoad (w limit : Nat) (s : Frame) : Nat → List HeapCode → Option Binding");
+    puts("  | _, [] => none");
+    puts("  | site+1, op :: ops => do");
+    puts("    let t ← executeHeapOp w limit s op");
+    puts("    atLoad w limit t site ops");
+    puts("  | 0, op :: _ =>");
+    puts("    match op with");
+    puts("    | .load _ ty src i => pointerOperand w s src ty i");
+    puts("    | .alloc .. | .resize .. | .alias .. | .store .. | .output .. | .release .. => none");
+    puts("theorem faultAtLoad {f w limit m out s site ops} (h : FirstFault f w limit m out s site ops) :");
+    puts("    ∃ p, atLoad w limit s site ops = some p ∧ FaultWitness w m p f ∧ ForbiddenLoad w m p := by");
+    puts("  induction h with");
+    puts("  | step step _ ih => rw [atLoad, step]; exact ih");
+    puts("  | stop _ _ _ operand witness bad => exact ⟨_, operand, witness, bad⟩");
+    puts("def sameAddress (w : Nat) (m : Machine) (p : Binding) (a : HeapScalar) : Bool :=");
+    puts("  accessAllowed w m a && decide (a.kind = 0 ∧ a.scalar = p.scalar ∧");
+    puts("    a.address = p.value ∧ a.size = scalarSize w p.scalar)");
+    puts("def reusedAddress (c : Certificate) (limit site : Nat) (ops : List HeapCode) : Bool :=");
+    puts("  let test : Option Bool := do");
+    puts("    let m ← rebuild initialMachine (startFrame c).pending");
+    puts("    let p ← atLoad c.width limit (startFrame c) site ops");
+    puts("    let a ← c.scalars.getLast?");
+    puts("    return sameAddress c.width m p a");
+    puts("  test.getD false");
+    puts("def Reuse (c : Certificate) (limit site : Nat) (ops : List HeapCode) (out : List Nat) : Prop :=");
+    puts("  Denial .expired c limit site ops out ∧ ∃ m p a,");
+    puts("    rebuild initialMachine (startFrame c).pending = some m ∧");
+    puts("    atLoad c.width limit (startFrame c) site ops = some p ∧ c.scalars.getLast? = some a ∧");
+    puts("    a.kind = 0 ∧ a.scalar = p.scalar ∧ a.address = p.value ∧ a.identity ≠ p.identity ∧");
+    puts("    AccessSafe c.width m a ∧ ¬ AccessSafe c.width m {a with identity := p.identity}");
+    puts("theorem reuseSafe {c limit site ops out} (h : Denial .expired c limit site ops out)");
+    puts("    (same : reusedAddress c limit site ops = true) : Reuse c limit site ops out := by");
+    puts("  refine ⟨h, ?_⟩");
+    puts("  obtain ⟨m, built, first⟩ := h.2.2");
+    puts("  obtain ⟨p, reached, _, bad⟩ := faultAtLoad first");
+    puts("  unfold reusedAddress at same");
+    puts("  rw [built, reached] at same");
+    puts("  cases last : c.scalars.getLast? with");
+    puts("  | none => rw [last] at same; cases same");
+    puts("  | some a =>");
+    puts("    rw [last] at same");
+    puts("    change sameAddress c.width m p a = true at same");
+    puts("    obtain ⟨allowed, eq⟩ := heapSplitBool _ _ same");
+    puts("    obtain ⟨load, scalar, addr, size⟩ := of_decide_eq_true eq");
+    puts("    have good := accessSafe allowed");
+    puts("    exact ⟨m,p,a,built,reached,rfl,load,scalar,addr,fun id => bad a load id addr size good,good,");
+    puts("      bad _ load rfl addr size⟩");
+    puts("def replaceIndex (idx : Nat) : Nat → List HeapCode → List HeapCode");
+    puts("  | _, [] => []");
+    puts("  | n+1, x :: xs => x :: replaceIndex idx n xs");
+    puts("  | 0, op :: xs =>");
+    puts("    match op with");
+    puts("    | .load d t s _ => .load d t s idx :: xs");
+    puts("    | .alloc .. | .resize .. | .alias .. | .store .. | .output .. | .release .. => op :: xs");
+}
+
+fn heap_type(t: FoundationType*, width: u32, scalar: u32, pointers: u32): bool {
+    return t.pointer_bytes == width && t.scalar == scalar && t.pointers == pointers
+        && t.record == null && t.denied_arithmetic == 0;
+}
+
+struct HeapScope {
+    width: u32;
+    declarations: vector(void*);
+}
+
+fn heap_operand(scope: HeapScope*, node: void*, scalar: u32, pointers: u32, constant: bool): bool {
+    if node == null { return false; }
+    var n = sem_get(node);
+    if n == null || n.kind != KOperand || n.constant != constant || !heap_type(&n.type, scope.width, scalar, pointers) { return false; }
+    if constant { return n.bits <= memory_scalar_mask(&n.type); }
+    // A declaration in another body may have exactly the same offset and type.
+    // Erase its identity only after checking this root's preceding declarations.
+    foreach (var item in &scope.declarations) {
+        if item == n.binding { return heap_type(&sem_get(item).type, scope.width, scalar, pointers); }
+    }
+    return false;
+}
+
+// Hold only numeric operands past the end of the compiler session. A
+// rejected input on either layout must not produce part of a proof file.
+struct HeapInstruction {
+    name: u8*;
+    args: u64[4];
+    count: usize;
+}
+
+struct HeapProjection {
+    limit: usize;
+    code: vector(HeapInstruction);
+    stopped: bool;
+    site: usize;
+}
+
+fn heap_argument(op: HeapInstruction*, value: u64): bool {
+    if op.count == 4 { return false; }
+    op.args[op.count++] = value;
+    return true;
+}
+
+fn heap_source_slot(op: HeapInstruction*, operand: FoundationNode*): bool {
+    return heap_argument(op, convert(u64, sem_get(operand.binding).byte_offset));
+}
+
+fn heap_code_place(scope: HeapScope*, op: HeapInstruction*, node: void*, scalar: u32): bool {
+    if node == null { return false; }
+    var n = sem_get(node);
+    if n == null || !heap_type(&n.type, scope.width, scalar, 0) { return false; }
+    if n.kind == KLoad && heap_operand(scope, n.value, scalar, 1, false) {
+        return heap_source_slot(op, sem_get(n.value)) && heap_argument(op, 0);
+    }
+    if n.kind != KIndex || !n.indirect || !heap_operand(scope, n.left, scalar, 1, false)
+        || !heap_operand(scope, n.right, SUSize, 0, true) { return false; }
+    return heap_source_slot(op, sem_get(n.left)) && heap_argument(op, sem_get(n.right).bits);
+}
+
+fn heap_code_statement(scope: HeapScope*, op: HeapInstruction*, n: FoundationNode*): bool {
+    var width = scope.width;
+    if n.kind == KFree || n.kind == KPrint {
+        var ref = n.kind == KFree ? n.left : n.value;
+        if ref == null { return false; }
+        var item = sem_get(ref);
+        if item == null || !heap_operand(scope, ref, item.type.scalar, n.kind == KFree ? 1 : 0, false) { return false; }
+        op.name = n.kind == KFree ? ".release" : ".output";
+        return heap_source_slot(op, item) && heap_argument(op, item.type.scalar);
+    }
+    if n.value == null { return false; }
+    var rhs = sem_get(n.value);
+    if rhs == null { return false; }
+    var ty = rhs.type.scalar;
+    if n.kind == KAssign {
+        op.name = ".store";
+        return heap_operand(scope, n.value, ty, 0, true) && heap_argument(op, ty)
+            && heap_code_place(scope, op, n.target, ty) && heap_argument(op, rhs.bits);
+    }
+    if n.kind != KDeclare || !n.global || !heap_type(&n.type, width, ty, rhs.type.pointers)
+        || !heap_argument(op, convert(u64, n.byte_offset)) || !heap_argument(op, ty) { return false; }
+    if n.type.pointers == 0 {
+        op.name = ".load";
+        return heap_code_place(scope, op, n.value, ty);
+    }
+    if !heap_type(&rhs.type, width, ty, 1) { return false; }
+    if rhs.kind == KAllocate || rhs.kind == KReallocate {
+        if !heap_type(&rhs.element, width, ty, 0) || !heap_operand(scope, rhs.right, SUSize, 0, true) { return false; }
+        op.name = rhs.kind == KAllocate ? ".alloc" : ".resize";
+        if rhs.kind == KReallocate {
+            if !heap_operand(scope, rhs.left, ty, 1, false) || !heap_source_slot(op, sem_get(rhs.left)) { return false; }
+        } else if rhs.left != null { return false; }
+        return heap_argument(op, sem_get(rhs.right).bits);
+    }
+    op.name = ".alias";
+    if rhs.kind == KAddress { return heap_code_place(scope, op, rhs.value, ty); }
+    return heap_operand(scope, n.value, ty, 1, false) && heap_source_slot(op, rhs) && heap_argument(op, 0);
+}
+
+// Synthetic declarations can all have source byte zero. Retain the actual
+// node at the prepare hook, then project its ordinal among executable items.
+fn heap_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
+    m.context = node;
+}
+
+fn heap_code(out: HeapProjection*, root: void*, width: u32, stopped: void*): bool {
+    var entry = sem_get(root);
+    if entry == null || entry.kind != KProgram { return false; }
+    var scope: HeapScope = {width:width, ..default};
+    defer scope.declarations.dispose();
+    out.limit = entry.frame_size;
+    foreach (var item in &entry.items) {
+        var n = sem_get(item);
+        if n == null { return false; }
+        if n.kind == KFunction || n.kind == KType { continue; }
+        if stopped == item {
+            if out.stopped || n.kind != KDeclare || n.type.pointers != 0 { return false; }
+            out.site = out.code.length;
+            out.stopped = true;
+        }
+        var op: HeapInstruction = default;
+        if !heap_code_statement(&scope, &op, n) || !out.code.push(op) { return false; }
+        if n.kind == KDeclare && !scope.declarations.push(item) { return false; }
+    }
+    return out.code.length != 0 && (stopped == null || out.stopped);
+}
+
+fn emit_heap_code(projection: HeapProjection*): void {
+    lean_text("def limit : Nat := "); lean_index(projection.limit); puts("");
+    puts("def code : List HeapCode := [");
+    for (var i = 0 .. projection.code.length) {
+        if i != 0 { puts(","); }
+        var op = &projection.code.data[i];
+        lean_text("  "); lean_text(op.name);
+        for (var j = 0 .. op.count) { lean_text(" "); lean_decimal(op.args[j]); }
+    }
+    puts("]");
+    if projection.stopped { lean_text("def site : Nat := "); lean_index(projection.site); puts(""); }
+}

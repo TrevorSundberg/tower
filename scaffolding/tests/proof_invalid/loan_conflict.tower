@@ -1,0 +1,20 @@
+import tower;
+
+// The same scalar actions, allocator events and output as stronghold_heap.
+// Here the future write through forwarded reserves the first word before
+// p[0] is written. Moving both copies below that store removes the conflict.
+var p = alloc(i32, 2);
+var saved = p;
+var forwarded = saved;
+p[0] = 41;
+p[1] = 57;
+forwarded[0] = 42;
+var smaller = realloc(i32, p, 1);
+var q = realloc(i32, smaller, 8);
+var reader = q;
+print(reader[0]);
+q[0] = 99;
+free(q);
+var reused = alloc(usize, 2);
+reused[1] = 7;
+free(reused);

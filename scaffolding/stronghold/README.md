@@ -18,6 +18,11 @@ that same graph, skipping the ordinary CLI's LLVM normalization pass.
 Use a separate build for LLVM output. Precompiled bytecode cannot stand
 in for source. The Playground runs the example as ordinary Tower.
 
+To try [checking pointer copies without annotations](../examples/proofs/README.md#check-a-pointer-copy-without-annotations),
+use the separate `--infer-heap` proof command. It checks a closed
+sequence of scalar accesses on both target widths. Raw heap operations
+remain outside the build profile.
+
 The profile checks the expanded program even without a Stronghold
 import. The driver supplies the target pointer width independently for
 every source unit. The checker verifies the program layout and the widths
@@ -31,6 +36,11 @@ direct calls, fixed callbacks and simple control flow. It rejects
 operations outside its rules, including most pointer uses. A passing
 build does not yet establish the [safety theorem](../../docs/research/stronghold-safety-goal.md).
 For a supported example, [replay its operations in Lean](../examples/proofs/README.md#replaying-an-entry-against-foundation).
+
+To try a pointer, [prove a local read and write](../examples/proofs/README.md#prove-a-local-read-and-write).
+The example needs no lifetime annotations. The proof runs separately
+and covers the exported Foundation model for both pointer widths.
+Heap allocation and general pointer ownership are still outside the profile.
 
 Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.
