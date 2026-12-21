@@ -193,6 +193,8 @@ fn meaning_heap_copy(m: Meaning*, source_identity: u64, destination_identity: u6
         || count > source_capacity || count > destination_capacity
         || source_address < convert(u64, MeaningBase)
         || destination_address < convert(u64, MeaningBase)
+        || (source_address < destination_address + convert(u64, count)
+            && destination_address < source_address + convert(u64, count))
         || source_address + convert(u64, count) > convert(u64, m.memory.length)
         || destination_address + convert(u64, count) > convert(u64, m.memory.length) {
         meaning_fail(m, MeaningOutcome.Undefined, "Heap copy provenance mismatch", at);
@@ -321,6 +323,8 @@ fn meaning_heap_copies_valid(m: Meaning*): bool {
         if !source_live || !destination_seen
             || copy_event.source_address < convert(u64, MeaningBase)
             || copy_event.destination_address < convert(u64, MeaningBase)
+            || (copy_event.source_address < copy_event.destination_address + convert(u64, copy_event.count)
+                && copy_event.destination_address < copy_event.source_address + convert(u64, copy_event.count))
             || copy_event.source_address + convert(u64, copy_event.count) > convert(u64, m.memory.length)
             || copy_event.destination_address + convert(u64, copy_event.count) > convert(u64, m.memory.length) {
             return false;

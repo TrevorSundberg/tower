@@ -2812,3 +2812,26 @@ meaning still supplies a finite trace and the Stronghold profile still rejects
 raw byte operations. It does not yet prove that every Foundation copy is
 represented by a row, typed extraction, generated code, ABI faithfulness,
 concurrency, termination or every program admitted by `--profile stronghold`.
+
+### Heap relocation disjoint ranges — focused check passed locally
+
+The executable heap meaning now rejects a copy whose source and destination
+byte ranges overlap. The same condition is required by copy-list replay, and
+the Lean export defines `copyDisjoint` with the two ordered-range cases. The
+axiom-free theorem `copyDisjointOfCheck` connects a successful Boolean
+decision to the corresponding disjunction in Lean. `copyBytesValid` requires
+this predicate for every emitted copy, so the normal relocation certificate
+checks the same condition as the executable meaning. The exported mutation
+moves the first destination into its source range and is rejected alongside
+the existing count, value, initialization, predecessor and identity
+mutations.
+
+The focused native `tower-proof-heap` test and pinned
+`tower-proof-lean-heap` audit passed for both 32-bit and 64-bit layouts on
+2026-12-21. The Lean audit continues to report no axioms for `heapSafety` and
+`heapTransition`.
+
+This is a disjointness condition for the recorded finite relocation trace. It
+does not prove arbitrary copy implementations, typed extraction, byte-level
+induction for all allocations, ABI faithfulness, generated code, concurrency,
+termination or every program accepted by `--profile stronghold`.

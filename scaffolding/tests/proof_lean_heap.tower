@@ -268,11 +268,20 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("def copyBytesKnown (copies : List HeapCopy) : List HeapCopyByte → Bool");
     puts("  | [] => true");
     puts("  | b :: bs => copyByteKnown b copies && copyBytesKnown copies bs");
+    puts("def copyDisjoint (c : HeapCopy) : Bool :=");
+    puts("  decide (c.sourceAddress + c.count ≤ c.destinationAddress ||");
+    puts("    c.destinationAddress + c.count ≤ c.sourceAddress)");
+    puts("theorem copyDisjointOfCheck {c : HeapCopy}");
+    puts("    (h : copyDisjoint c = true) :");
+    puts("    c.sourceAddress + c.count ≤ c.destinationAddress ∨");
+    puts("      c.destinationAddress + c.count ≤ c.sourceAddress := by");
+    puts("  exact of_decide_eq_true h");
     puts("def copyByteScans : List HeapCopy → List HeapCopyByte → Bool");
     puts("  | [], _bytes => true");
     puts("  | c :: cs, bytes => copyByteScan c 0 bytes && copyByteScans cs bytes");
     puts("def copyBytesValid (copies : List HeapCopy) (bytes : List HeapCopyByte) : Bool :=");
-    puts("  copyByteScans copies bytes && copyBytesKnown copies bytes");
+    puts("  copyByteScans copies bytes && copyBytesKnown copies bytes &&");
+    puts("    copies.all copyDisjoint");
     // A successful scan is more than a count check.  These lemmas expose the
     // byte-level facts that the production exporter relies on for every row.
     // They are generic over the emitted certificate, so a changed value or
@@ -522,10 +531,14 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         puts("  | b :: bs => {b with destinationValue := b.destinationValue + 1} :: bs");
         puts("  | [] => []");
         puts("def badCopyByte : Bool := copyBytesValid actualCopies badCopyBytes");
-    puts("def badCopyInitialization : List HeapCopyByte := match actualCopyBytes with");
-    puts("  | b :: bs => {b with destinationInitialized := b.destinationInitialized + 1} :: bs");
-    puts("  | [] => []");
-    puts("def badCopyInitializationResult : Bool := copyBytesValid actualCopies badCopyInitialization");
+        puts("def badCopyInitialization : List HeapCopyByte := match actualCopyBytes with");
+        puts("  | b :: bs => {b with destinationInitialized := b.destinationInitialized + 1} :: bs");
+        puts("  | [] => []");
+        puts("def badCopyInitializationResult : Bool := copyBytesValid actualCopies badCopyInitialization");
+        puts("def badCopyOverlap : List HeapCopy := match actualCopies with");
+        puts("  | c :: cs => {c with destinationAddress := c.sourceAddress + c.count - 1} :: cs");
+        puts("  | [] => []");
+        puts("def badCopyOverlapResult : Bool := copyBytesValid badCopyOverlap actualCopyBytes");
         puts("def initialHeap : HeapState := {memory := 4194304, last := 0, blocks := []}");
         puts("def replayedHeap : Option HeapState := replayHeap initialHeap actualEvents");
         puts("def transitionReplay : Bool := match replayedHeap with");
@@ -554,6 +567,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badCopy = false := by decide");
             puts("example : badCopyByte = false := by decide");
             puts("example : badCopyInitializationResult = false := by decide");
+            puts("example : badCopyOverlapResult = false := by decide");
             puts("theorem heapSafety : actualReplay = false := by decide");
             puts("theorem heapTransition : transitionReplay = false := by decide");
         } else {
@@ -565,6 +579,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badCopy = false := by decide");
             puts("example : badCopyByte = false := by decide");
             puts("example : badCopyInitializationResult = false := by decide");
+            puts("example : badCopyOverlapResult = false := by decide");
             puts("theorem heapSafety : actualReplay = true := by decide");
         }
         puts("#print axioms heapSafety");

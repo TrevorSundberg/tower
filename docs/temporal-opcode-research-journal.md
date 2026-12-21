@@ -251811,6 +251811,24 @@ include FSI startup.
 | C# separate, paired with revised | 1.905 | 1.865 | 960,830 | 37.054 |
 | Revised separate, paired with C# | 3.070 | 3.070 | 521,412 | 12.667 |
 
+## 2026-12-21 02:52 UTC · Stronghold heap relocation disjoint ranges
+
+The executable heap meaning and its copy-list replay now reject overlapping
+source and destination byte ranges. The Lean heap exporter mirrors the rule
+with `copyDisjoint`, checks every emitted copy through `copyBytesValid`, and
+includes the axiom-free `copyDisjointOfCheck` theorem. The mutation fixture
+moves the first destination into its source range and expects rejection in
+both ordinary and Lean-backed proof checks.
+
+The focused native `tower-proof-heap` test passed, and the pinned
+`tower-proof-lean-heap` audit passed for both 32-bit and 64-bit layouts. This
+result applies to the recorded finite relocation trace. It does not establish
+arbitrary copy safety, typed extraction, all allocation transitions, ABI
+faithfulness, generated code, concurrency, termination or all programs
+accepted by `--profile stronghold`. The role journal path named by the
+handoff was absent on this machine, so this repository journal is the durable
+record of the resumed step.
+
 Elapsed time fell in all twelve accepted pairs against the previous
 Tower host. The direct batch median for corrections rose by 0.066 ms
 and peak resident size rose by 24 KiB. The paired measurements against
