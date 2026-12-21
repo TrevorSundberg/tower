@@ -6,7 +6,7 @@ import ..library.bytes;
 import ..library.vector;
 import oracle;
 import {check_serial_preview} from serial_preview;
-import {check_serial_groups} from serial_groups;
+import {check_serial_groups,check_packed_visits} from serial_groups;
 
 extern fn strcmp(left: u8*, right: u8*): i32;
 // The same site on two workers has two reaching definitions. A repeat
@@ -778,7 +778,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if resize {
         check_recycled_storage(); check_sparse_bindings(); check_scalar_visits();
         check_serial_dispatch(false); check_serial_dispatch(true);
-        check_serial_groups(false); check_serial_groups(true);
+        check_serial_groups(false); check_serial_groups(true); check_packed_visits();
         check_visit_storage(); check_plan_edges(); check_plan_load(); check_recorded_load(); check_incoming_lines();
         check_incoming_word(sizeof(u32)); check_incoming_word(sizeof(u64));
     }

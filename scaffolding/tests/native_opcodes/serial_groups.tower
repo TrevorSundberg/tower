@@ -122,3 +122,88 @@ fn check_serial_groups(cancel: bool): void {
     close_threads(s);
     expect(p.closed && p.entries == p.exits,"Missing gate close");
 }
+
+// Delay completion until join so that publishing or disposing the source
+// before a join is observable. No native worker is needed on Wasm.
+fn start_storage(raw: void*, entry: function(void*, void*)): void* {
+    var job = bits(VisitJob*,raw);
+    expect(entry == pack_visits,"Wrong conversion entry");
+    return job.prior.cancelled ? null : raw;
+}
+fn join_storage(raw: void*): void {
+    var job = bits(VisitJob*,raw);
+    expect(job.prior.old.visits.data != null && job.prior.old.packed == null,"Early publication");
+    pack_visits(raw);
+}
+
+fn storage_visit(id: u32): SavedVisit {
+    // The high word and upper distance cancel in the table key.
+    if id == 1 { return {7,1,0,0,0}; }
+    if id == 2 { return {(convert(u64,8)<<32)|7,1,0,0,2050}; }
+    if id == 3 { return {9,ExtendedVisit,1,0,262144}; }
+    if id == 262144 { return {10,ExtendedVisit,2,1,0}; }
+    var a: u32 = id <= 8192 ? id-1 : (id%8192 == 0 ? id-8192 : 1);
+    var b: u32 = id <= 8192 ? 0 : id-8191;
+    var next: u32 = id > 260096 ? 0 : id+2048;
+    if id%17 == 2 { next = id > 260097 ? 0 : id+2047; }
+    var value = (convert(u64,id%3)<<62) | convert(u64,0xffffffff-id);
+    return {value,0x17000000|(id%17),a,b,next};
+}
+
+fn check_packed_visits(): void {
+    var s: Serial = {accepted:1,projected:1,..default};
+    var workers: NativeWorkerProvider = {start:start_storage,join:join_storage,..default};
+    var worker: Lane = {provider:&workers,..default};
+    s.coordinator.next = &worker;
+    var t = &s.old;
+    defer dispose(t);
+    var rows = &t.visits;
+    expect(vector_reserve(rows,262144),"No conversion rows");
+    var job: VisitJob = default;
+    rows.length = 262144;
+    s.plan.ready = true;
+    start_visit_job(&job,&s);
+    expect(job.handle == null,"Packed a live plan");
+    s.plan.ready = false;
+    s.pending = 2;
+    start_visit_job(&job,&s);
+    expect(job.handle == null,"Packed pending history");
+    s.pending = 0;
+    s.projected = 0;
+    start_visit_job(&job,&s);
+    expect(job.handle == null,"Packed before projection");
+    s.projected = 1;
+    expect(vector_push(&t.effects,init(Effect){1,1,0,1,1}),"Missing effect");
+    start_visit_job(&job,&s);
+    expect(job.handle == null,"Packed a write");
+    t.effects.length = 0;
+    s.cancelled = true;
+    start_visit_job(&job,&s);
+    expect(job.handle == null && job.result == null,"Lost a refused launch");
+    s.cancelled = false;
+    var original = rows.data;
+    for (var i: u32 = 0; i < 262144; ++i) { rows.data[i] = {i,i,0,0,0}; }
+    start_visit_job(&job,&s);
+    expect(job.handle != null,"No full table check");
+    finish_visit_job(&job);
+    expect(t.packed == null && rows.data == original && rows.data[262143].header == 262143,
+        "Replaced original on overflow");
+    for (var i: u32 = 0; i < 262144; ++i) { rows.data[i] = storage_visit(i+1); }
+    expect(vector_push(&t.tails,init(VisitTail){0x1000000,1,2,1}) &&
+        vector_push(&t.tails,init(VisitTail){0x1000000,512,5,9}),"No extended operands");
+    var before = history_storage(&s,t);
+    job = default;
+    start_visit_job(&job,&s);
+    finish_visit_job(&job);
+    expect(t.packed != null && rows.data == null && visit_count(t) == 262144 &&
+        t.stats.history == history_storage(&s,t) && t.stats.history < before,"Packed history accounting");
+    for (var id: u32 = 1; id <= 262144; ++id) {
+        var got = saved_row(t,id);
+        var want = storage_visit(id);
+        expect(got.value == want.value && saved_word(t,id) == want.value && got.header == want.header &&
+            got.first == want.first && got.second == want.second && got.next == want.next,"Packed visit changed");
+    }
+    var last = read_visit(t,262144);
+    expect(last.site == 0x1000000 && last.control == 512 && last.inputs[0] == 2 &&
+        last.inputs[1] == 5 && last.inputs[2] == 9,"Lost extended operands");
+}

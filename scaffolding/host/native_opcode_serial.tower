@@ -102,6 +102,7 @@ struct Trace {
     first: vector(u32);
     runs: vector(LaneRun);
     visits: vector(SavedVisit);
+    packed: PackedVisits*;
     tails: vector(VisitTail);
     uses: vector(ByteUse);
     pages: PageMap;
@@ -172,6 +173,7 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.first);
     vector_dispose(&t.runs);
     vector_dispose(&t.visits);
+    free(t.packed);
     vector_dispose(&t.tails);
     vector_dispose(&t.uses);
     clear_map(&t.pages);
@@ -628,8 +630,130 @@ fn link_visit(t: Trace*, b: Binding*, id: u32): void {
     b.latest = id;
 }
 
+// The current interval appends full rows. A completed threaded interval
+// can keep its low words and links to repeated operand patterns instead.
+// The low 11 bits of each forward distance stay with the individual row.
+// Near producers are relative. Distant producers and zero stay absolute.
+struct VisitPattern { high: u32; header: u32; first: u32; second: u32; far: u32; }
+struct PackedVisits { length: usize; storage: usize; }
+struct VisitJob { prior: Serial*; handle: void*; result: PackedVisits*; }
+
+fn visit_count(t: Trace*): usize {
+    return t.packed == null ? t.visits.length : t.packed.length;
+}
+
+fn producer_code(src: u32, id: u32): u32 {
+    if src != 0 && id-src < 8192 { return 0x80000000 | (id-src); }
+    return src;
+}
+
+fn producer_id(code: u32, id: u32): u32 {
+    return (code&0x80000000) == 0 ? code : id-(code&0x7fffffff);
+}
+
+// One allocation contains the two u32 columns, the used patterns, and
+// scratch that is removed before publication. A full table or a collision
+// cannot change a visit. Only a match on every field reuses a pattern.
+fn pack_visits(context: void*): void* {
+    var job = bits(VisitJob*,context);
+    var input = job.prior.old.visits.data;
+    var result = job.result;
+    var n = result.length;
+    var values = bits(u32*,result+1);
+    var links = values+n;
+    var patterns = bits(VisitPattern*,links+n);
+    var limit = n*3/10;
+    var slots = bits(u32*,patterns+limit);
+    fill(slots,0,65536*sizeof(u32));
+    patterns[0] = default;
+    var used: u32 = 1;
+    for (var i: usize = 0; i < n; ++i) {
+        var v = &input[i];
+        var id = convert(u32,i+1);
+        values[i] = convert(u32,v.value&0xffffffff);
+        var high = convert(u32,v.value>>32);
+        var a = producer_code(v.first,id);
+        var b = producer_code(v.second,id);
+        var gap: u32 = v.next == 0 ? 0 : v.next-id;
+        var far = gap>>11;
+        var key = (v.header ^ (a<<5) ^ (b<<10) ^ high ^ (far<<3))*2654435761;
+        var slot = &slots[key>>16];
+        var index = *slot;
+        var other = &patterns[index];
+        if ((other.high^high) | (other.header^v.header) | (other.first^a) |
+            (other.second^b) | (other.far^far)) != 0 {
+            if convert(usize,used) >= limit || used >= 2097152 { return null; }
+            index = used++;
+            *slot = index;
+            patterns[index] = {high,v.header,a,b,far};
+        }
+        links[i] = (index<<11) | (gap&2047);
+    }
+    result.storage = sizeof(PackedVisits)+n*2*sizeof(u32)+convert(usize,used)*sizeof(VisitPattern);
+    return null;
+}
+
+// The caller owns a stable chain. The helper only reads the predecessor's
+// completed visit rows. A preview plan can still modify its rows in place.
+// Reserve the new draft first and skip small or unprofitable conversions.
+fn start_visit_job(job: VisitJob*, prior: Serial*): void {
+    if prior == null || prior.incomplete || prior.pending != 0 || prior.plan.ready ||
+        prior.projected != prior.accepted || prior.accepted == 0 ||
+        prior.old.effects.length != 0 || prior.coordinator.next == null { return; }
+    var n = prior.old.visits.length;
+    if n < 262144 || n > 0xffffff { return; }
+    var size = sizeof(PackedVisits)+(n*2+65536)*sizeof(u32)+(n*3/10)*sizeof(VisitPattern);
+    var data = alloc(u8,size);
+    if data == null { return; }
+    job.prior = prior;
+    job.result = bits(PackedVisits*,data);
+    *job.result = {n,0};
+    job.handle = prior.coordinator.next.provider.start(job,pack_visits);
+    if job.handle == null { free(data); job.result = null; }
+}
+
+fn finish_visit_job(job: VisitJob*): void {
+    if job.handle == null { return; }
+    var prior = job.prior;
+    prior.coordinator.next.provider.join(job.handle);
+    var size = job.result.storage;
+    if size != 0 {
+        var data = realloc(u8,bits(u8*,job.result),size);
+        if data != null {
+            prior.old.packed = bits(PackedVisits*,data);
+            vector_dispose(&prior.old.visits);
+            prior.old.stats.history = history_storage(prior,&prior.old);
+            return;
+        }
+    }
+    free(job.result);
+}
+
+fn saved_word(t: Trace*, id: u32): u64 {
+    var p = t.packed;
+    if p == null { return t.visits.data[id-1].value; }
+    var values = bits(u32*,p+1);
+    var links = values+p.length;
+    var patterns = bits(VisitPattern*,links+p.length);
+    return convert(u64,values[id-1]) | (convert(u64,patterns[links[id-1]>>11].high)<<32);
+}
+
+fn saved_row(t: Trace*, id: u32): SavedVisit {
+    var p = t.packed;
+    if p == null { return t.visits.data[id-1]; }
+    var values = bits(u32*,p+1);
+    var links = values+p.length;
+    var patterns = bits(VisitPattern*,links+p.length);
+    var code = links[id-1];
+    var item = &patterns[code>>11];
+    var gap = (item.far<<11) | (code&2047);
+    var value = convert(u64,values[id-1]) | (convert(u64,item.high)<<32);
+    return {value,item.header,producer_id(item.first,id),producer_id(item.second,id),
+        gap == 0 ? 0 : id+gap};
+}
+
 fn read_visit(t: Trace*, id: u32): Visit {
-    var v = &t.visits.data[id-1];
+    var v = saved_row(t,id);
     if v.header == ExtendedVisit {
         var tail = &t.tails.data[v.second];
         return {v.value,tail.site,{v.first,tail.second,tail.third},tail.control,v.next};
@@ -815,9 +939,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.value = t.visits.data[from-1].value;
         ++t.stats.edges;
         if b.first != 0 {
-            var saved = &s.old.visits.data[b.first-1];
+            var saved = saved_row(&s.old,b.first);
             b.first = saved.next;
-            if saved.first != 0 && s.old.visits.data[saved.first-1].value == v.value {
+            if saved.first != 0 && saved_word(&s.old,saved.first) == v.value {
                 v.value = saved.value;
             } else { ++t.stats.executed; }
         } else { ++t.stats.executed; }
@@ -876,7 +1000,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.inputs[i] = from;
         args[i] = t.visits.data[from-1].value;
         t.stats.edges++;
-        if reuse && (old.inputs[i] == 0 || s.old.visits.data[old.inputs[i]-1].value != args[i]) { reuse = false; }
+        if reuse && (old.inputs[i] == 0 || saved_word(&s.old,old.inputs[i]) != args[i]) { reuse = false; }
     }
     // Only address operands fit in usize on wasm32. A scalar or a
     // stored value can consume all 64 bits of the first operand.
@@ -1252,7 +1376,7 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     // allocation is only a missed hint. Normal append still decides when
     // to grow the recording and enforces the session limit.
     if prior != null {
-        var previous = prior.old.visits.length;
+        var previous = visit_count(&prior.old);
         if previous > 0 && previous <= s.limit {
             var extra = previous/32;
             if extra > s.limit-previous { extra = 0; }
@@ -1267,6 +1391,9 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     for (var i: usize = 0; i < count; ++i) { if !vector_push(&s.loans,regions[i]) { return false; } }
     defer release_work(s);
     if !begin(s,input,length) { return false; }
+    var task: VisitJob = default;
+    start_visit_job(&task,prior);
+    defer finish_visit_job(&task);
     s.lane.pc = 1;
     tower_native_record_v1(&s.coordinator);
     close_threads(s);
@@ -1393,13 +1520,16 @@ export fn tw_native_heap_image(s: Serial*, base: u32, revision: u32, input: u8*,
     if !begin(s,input,length) { return false; }
     // A single extra visit beyond the exact previous length would double
     // the retained buffer. Leave room for small changes in loop counts.
-    var previous = s.old.visits.length;
+    var previous = visit_count(&s.old);
     var extra = previous/32;
     if extra > s.limit-previous { extra = 0; }
     if !vector_reserve(&t.visits,previous+extra) &&
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
     reserve_dependencies(t,&s.old);
     if !seed(s,delta,n) { return false; }
+    var task: VisitJob = default;
+    start_visit_job(&task,s.prior);
+    defer finish_visit_job(&task);
     if !validate_order(s) || !projected(s) || !finish(s) { return false; }
     s.pending = revision;
     return true;
@@ -1719,7 +1849,8 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
     var t = &s.draft;
     var v: Visit = {site:convert(u32,pc),control:lane.control,..default};
     var old: SavedVisit* = null;
-    if b.first != 0 { old = &s.old.visits.data[b.first-1]; b.first = old.next; }
+    var previous: SavedVisit;
+    if b.first != 0 { previous = saved_row(&s.old,b.first); old = &previous; b.first = old.next; }
     var args: u64[3] = default;
     for (var i: usize = 0; i < 2; ++i) {
         var src = d.inputs[i];
@@ -1731,7 +1862,7 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
         ++t.stats.edges;
         if old != null {
             var prior = i == 0 ? old.first : old.header == ExtendedVisit ? s.old.tails.data[old.second].second : old.second;
-            if prior == 0 || s.old.visits.data[prior-1].value != args[i] { old = null; }
+            if prior == 0 || saved_word(&s.old,prior) != args[i] { old = null; }
         }
     }
     if load {
@@ -1796,6 +1927,7 @@ fn validate_order(s: Serial*): bool {
 
 fn history_storage(s: Serial*, t: Trace*): usize {
     var total = sizeof(Serial)+t.visits.capacity*sizeof(SavedVisit)
+        + (t.packed == null ? 0 : t.packed.storage)
         + t.tails.capacity*sizeof(VisitTail)+t.uses.capacity*sizeof(ByteUse)
         + t.pages.lines.capacity*sizeof(Line)+t.pages.slots.capacity*sizeof(u32)+t.pages.sources.capacity*sizeof(LineWriters)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)

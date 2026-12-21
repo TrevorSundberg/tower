@@ -253970,3 +253970,71 @@ One rejection changed its column. All six changed Foundation outputs were
 accounted for by helper signatures, call arguments and trap offsets. On the
 quiet local host the 256-row Fast run took a median 0.38 seconds with one
 worker and 0.41 seconds with four on each compiler.
+
+### Retaining large threaded intervals for direct repair (2026-12-21)
+
+Two larger Intgine matches used 120 delayed inputs each. With a 4 GiB
+address limit, the recorder in `8335a5107` stopped after 120 and 85
+of 241 observations. In the larger case the predicted intervals held
+194,130,480 visits. The occupied rows alone needed 4,659,131,520 bytes.
+Trimming vector capacity could not bring that below the limit.
+
+A successor now reserves its ordinary draft first. It can start a
+single host worker to pack the previous threaded interval while running
+the current one. Only projected histories without a preview plan, stream
+writes or pending revision qualify. The worker reads immutable rows.
+The coordinator joins it before returning, including on failure. It
+replaces the original rows only after a successful shrink. The guest
+does no extra work. Each repair reads the relevant prior value and
+dependencies directly.
+
+Each visit keeps its low word and a 21-bit pattern index with 11 low
+bits of its forward distance. Full comparison resolves table collisions.
+Short backwards distances represent recent producers, with zero and
+distant references stored literally. The 24-bit upper bound on the
+number of visits leaves the high bit available even for extended
+operand indices. The table can use at most three patterns per ten rows.
+The alternate allocation takes at most 14 bytes per visit plus a header
+and 256 KiB of scratch. Smaller traces below 262,144 visits stay in
+the original format.
+
+An adjacent-only lookup missed too many repeated patterns. Allocating
+scratch on the helper still exhausted the virtual address limit during
+repair. One 16-byte reservation succeeded, then failed on a repeat.
+The bounded coordinator allocation passed the smaller case and four
+runs of the larger case on different CPU sets under 4 GiB. An isolated
+repeat of the larger case also passed at that limit. Each run checked
+every observation and the final receipt against the pinned C#
+reference `5dee413fc`, including returning to live threaded play.
+This tests those allocation layouts, without guaranteeing a fixed
+upper bound for all recordings.
+
+The Linux x64 comparison used the repository compiler, LLVM 19,
+the same gameplay objects and an i7-12700KF. Two alternating pairs per
+case qualified at 8 GiB on CPUs 0, 2, 4, 6 and 8 with 8 MiB stacks.
+The harness excluded one extra pair of the smaller case
+for background activity. The means cover the entire match. Peak resident size
+fell by 31.8% and 33.8%. The helper cost about 2.6% more total CPU
+time in both.
+
+| Frames | Previous elapsed | Revised elapsed | Previous peak KiB | Revised peak KiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 51,166 | 34.280 s | 33.540 s | 3,796,026 | 2,590,334 |
+| 91,666 | 63.555 s | 63.020 s | 5,437,054 | 3,597,180 |
+
+All 12 detailed combinations and 60 recorded scenarios matched their
+saved reference outputs, covering 92,000 physical frames and 19,190
+observations in the latter suite. For nine shorter 195-frame windows
+the medians across four qualifying pairs moved from 2.435 to 2.450 s
+for direct batch, 2.495 to 2.505 s for separate inputs and 3.655 to
+3.600 s for a scheduled batch with four workers. Both direct totals
+rose slightly and remain above C# in the earlier paired study.
+
+The Linux and WebAssembly `local_resize` checks cover collisions,
+extended operands, producer and forward distance boundaries, refusal,
+accounting and publication at join. They share the existing serial
+fixture. On Linux the new assertions rejected eight deliberate faults.
+A private three-interval test used the Linux worker provider to check
+recording, trace refusal, discard, retry and corrections on a borrowed
+heap. This and the updated fixture passed address, leak and thread
+checks on the host. Reducing prediction time remains the next priority.

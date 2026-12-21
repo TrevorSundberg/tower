@@ -136,6 +136,23 @@ gate before blocking on a signal or joining a worker, on failure and
 before closing it. The [grouping checks](../scaffolding/tests/native_opcodes/serial_groups.tower)
 use synchronous callbacks to cover wakeup and cancellation.
 
+For a large threaded interval a successor can also reduce the storage
+of the predecessor's visits. During recording or ordinary repair, one
+host worker reads the completed rows while the coordinator works on
+the successor. The host joins the worker before returning. The worker
+runs no guest code and adds no synchronization events to the history.
+The predecessor must be projected, with no pending revision, preview
+plan or stream writes.
+
+For 262,144 through 16,777,215 visits, the host can store each low
+value word and a link in eight bytes, sharing repeated upper words,
+operand references, site and control information, and the upper bits
+of the next-visit distance. A lookup compares every shared field.
+Repair can read a single visit directly. The full rows stay in place
+if allocation or launch fails or the patterns exceed their budget.
+The predecessor's reported history size can fall even if the successor
+later discards its edit. This has no effect on the accepted revision.
+
 While recording a new interval, the host keeps 512 recent line indices
 in a 1 KiB table on the coordinator's stack. Access uses the existing
 worker gate. A hit must name a live row in the selected map with the
