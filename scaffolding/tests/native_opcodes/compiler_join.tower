@@ -1,0 +1,238 @@
+import tower;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..host.native_opcode_entry;
+import ..host.native_opcode_session;
+import ..compiler.temporal_opcodes;
+import ..compiler.temporal_opcode_types;
+import oracle;
+import {check,compare_bytes,compare_output} from edit_checks;
+
+extern fn strlen(text: u8*): usize;
+extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
+
+fn word(b: ByteBuffer*, value: usize): void {
+    check(bytes_append(b,bits(u8*,&value),sizeof(usize)),"Cannot append word");
+}
+fn name(b: ByteBuffer*, value: u8*): void {
+    var n = strlen(value);
+    word(b,n);
+    check(bytes_append(b,value,n),"Cannot append name");
+}
+// Same wire format as compiler_source_repair/enum_scan.tower. The
+// changed identifier can move an insertion past an occupied table slot.
+fn image(b: ByteBuffer*, key: u8*): void {
+    b.length = 0;
+    word(b,0);
+    word(b,23);
+    word(b,12);
+    name(b,"loc_1001");
+    word(b,8);
+    word(b,3);
+    word(b,45);
+    word(b,13);
+    name(b,"loc_1000");
+    word(b,57);
+    word(b,17);
+    name(b,key);
+    word(b,66);
+    word(b,22);
+    name(b,"loc_1002");
+}
+
+// Compare live ordinals, including the producer of every guest operand.
+// Private allocations have different bases in the two simultaneous sessions.
+// Match a private pointer by its allocation ordinal and offset. All other
+// words, including observable output, must agree bit for bit.
+fn same_word(a: TemporalOpcodeHistory*, r: TemporalOpcodeHistory*, x: u64, y: u64): bool {
+    if x==y { return true; }
+    var j: usize = 0;
+    for (var i: usize = 1; i<=a.rows.length; i++) {
+        var left = &a.rows.data[opcode_at(a,i)-1];
+        if left.kind!=TemporalOpcode.Lifetime || left.dormant || left.value==0 { continue; }
+        while j<r.rows.length {
+            j++;
+            var right = &r.rows.data[opcode_at(r,j)-1];
+            if right.kind!=TemporalOpcode.Lifetime || right.dormant || right.value==0 { continue; }
+            var offset = x-convert(u64,left.detail);
+            if left.value==right.value && offset<=left.value && offset==y-convert(u64,right.detail) { return true; }
+            break;
+        }
+    }
+    return false;
+}
+fn next_live(h: TemporalOpcodeHistory*, pos: usize*): usize {
+    while *pos < h.rows.length {
+        *pos += 1;
+        var id = opcode_at(h,*pos);
+        var row = &h.rows.data[id-1];
+        if !row.dormant && !opcode_is_recorder(row) { return id; }
+    }
+    return 0;
+}
+fn check_live(owner: NativeGuestSession*, b: ByteBuffer*): usize {
+    compare_output(owner);
+    var reference = tw_native_open();
+    check(reference != null,"Cannot open reference");
+    defer tw_native_close(reference);
+    check(tw_native_record(reference,1,b.data,b.length),"Fresh compiler guest failed");
+    var live: NativeGuestMetrics;
+    var cold: NativeGuestMetrics;
+    check(tw_native_metrics(owner,&live) && tw_native_metrics(reference,&cold),"Missing receipts");
+    check(live.occurrences==cold.occurrences,"Changed live occurrence count");
+    check(live.history<=cold.history+cold.history/8+4096,"Excess retained memory");
+    var a = &owner.run.history;
+    var r = &reference.run.history;
+    var ids = alloc(usize,a.rows.length);
+    check(ids!=null,"Cannot map guest order");
+    defer free(ids);
+    fill(ids,0,a.rows.length*sizeof(usize));
+    var i: usize = 0;
+    var j: usize = 0;
+    var seen: usize = 0;
+    while true {
+        var left = next_live(a,&i);
+        var right = next_live(r,&j);
+        if left==0 || right==0 { check(left==right,"Truncated live history"); break; }
+        var x = &a.rows.data[left-1];
+        var y = &r.rows.data[right-1];
+        check(x.kind==y.kind && x.detail==y.detail && x.count==y.count,"Different live opcode");
+        check(x.value_length==0 && y.value_length==0 && same_word(a,r,x.value,y.value),
+            "Different guest result at compiler join");
+        check((x.control==0 ? 0 : ids[x.control-1])==y.control,"Different controlling occurrence");
+        if x.kind==TemporalOpcode.Load {
+            check(x.extent==y.extent && same_word(a,r,convert(u64,x.address),convert(u64,y.address)),
+                "Different load range at compiler join");
+        }
+        if x.kind==TemporalOpcode.Store || x.kind==TemporalOpcode.ReadCount {
+            // A moved writer overrides the original range in writer_spans.
+            var published = native_span(&owner.run,null,left);
+            var recorded = native_span(&reference.run,null,right);
+            check(published.extent==recorded.extent && published.start==recorded.start &&
+                same_word(a,r,convert(u64,published.address),convert(u64,recorded.address)),
+                "Different writer range at compiler join");
+        }
+        for (var k: u32=0; k<x.count; k++) {
+            var p = opcode_edge_operand(a,convert(usize,x.first+k));
+            var q = opcode_edge_operand(r,convert(usize,y.first+k));
+            var source = p.producer!=0 && p.producer<=a.rows.length && !opcode_is_recorder(&a.rows.data[p.producer-1]);
+            var dest = q.producer!=0 && q.producer<=r.rows.length && !opcode_is_recorder(&r.rows.data[q.producer-1]);
+            check(p.lane==q.lane && source==dest && (!source || ids[p.producer-1]==q.producer),
+                "Different producer at compiler join");
+            if !source {
+                check((p.producer==0)==(q.producer==0),"Different missing operand");
+                if p.producer!=0 {
+                    var l = opcode_projection(opcode_stored_value(a,p.producer),p.lane);
+                    var f = opcode_projection(opcode_stored_value(r,q.producer),q.lane);
+                    check(same_word(a,r,l,f),"Different recorded operand");
+                }
+            }
+        }
+        ids[left-1] = right;
+        seen++;
+    }
+    check(seen==live.occurrences,"Incorrect number of guest operations");
+    return live.occurrences;
+}
+
+fn check_compiler_join(): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot open compiler session");
+    defer tw_native_close(owner);
+    var b: ByteBuffer = default;
+    defer bytes_dispose(&b);
+    defer bytes_dispose(&oracle_stdout);
+    defer bytes_dispose(&oracle_stderr);
+    var sequence: u8*[7] = {"loc_1001","loc_1008","loc_1008","loc_1006","loc_1001","loc_1008","loc_1001"};
+    image(&b,sequence[0]);
+    check(tw_native_record(owner,1,b.data,b.length),"Cannot record compiler guest");
+    fresh(b.data,b.length);
+    var original = check_live(owner,&b);
+    image(&b,sequence[1]);
+    check(tw_native_image(owner,1,2,b.data,b.length) && tw_native_discard(owner,2),"Cannot discard added visit");
+    image(&b,sequence[0]);
+    compare_bytes(owner,b.data,b.length);
+    for (var i: usize = 1; i < countof(sequence); i++) {
+        image(&b,sequence[i]);
+        var revision = owner.latest+1;
+        check(tw_native_image(owner,owner.accepted,revision,b.data,b.length),
+            tw_native_problem(owner) ?? "Cannot edit compiler input");
+        var m: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&m),"Missing guest metrics");
+        check(tw_native_accept(owner,revision),"Cannot accept compiler guest");
+        fresh(b.data,b.length);
+        var active = check_live(owner,&b);
+        check(active==m.occurrences && active>=original && (active>original)==(i==1 || i==2 || i==5),
+            "Compiler insertion followed a different path");
+        check(m.executed<active && (m.executed==0)==(i==2),"Wrong dispatch count after compiler edit");
+        printf("edit=%lu ops=%lu rows=%lu bytes=%lu\n",convert(u64,i),convert(u64,m.executed),convert(u64,active),convert(u64,native_retained_bytes(&owner.run)),0,0,0,0);
+    }
+}
+
+struct Clock { seconds: i64; nanos: i64; }
+extern fn clock_gettime(id: i32, t: Clock*): i32;
+fn now(): u64 {
+    var t: Clock;
+    check(clock_gettime(1,&t)==0,"Cannot read monotonic clock");
+    return convert(u64,t.seconds)*1000000000 + convert(u64,t.nanos);
+}
+
+// Optional larger run on the same pair of guest objects. The ordinary guest
+// and a separate fresh recording are oracles only. Keep timing them outside
+// the edit and publication interval, including when measuring an older host.
+fn compiler_sweep(): i32 {
+    var owner = tw_native_open();
+    check(owner!=null,"Cannot open compiler session");
+    defer tw_native_close(owner);
+    var b: ByteBuffer = default;
+    defer bytes_dispose(&b);
+    defer bytes_dispose(&oracle_stdout);
+    defer bytes_dispose(&oracle_stderr);
+    image(&b,"loc_1001");
+    var begin = now();
+    check(tw_native_record(owner,1,b.data,b.length),"Cannot record compiler guest");
+    var recording = now()-begin;
+    fresh(b.data,b.length);
+    check_live(owner,&b);
+    var elapsed: u64 = 0;
+    var reference: u64 = 0;
+    var ops: u64 = 0;
+    var full: u64 = 0;
+    var accepted: u64 = 0;
+    var refused: u64 = 0;
+    var fallbacks: u64 = 0;
+    var peak: usize = 0;
+    var skipped: u64 = 0;
+    var key: u8[9] = default;
+    copy(&key[0],"loc_1000",sizeof(key));
+    var zero = convert(u32,*"0");
+    for (var i: u32 = 0; i<1000; i++) {
+        key[5] = convert(u8,zero+i/100);
+        key[6] = convert(u8,zero+i/10%10);
+        key[7] = convert(u8,zero+i%10);
+        image(&b,&key[0]);
+        var revision = owner.latest+1;
+        var start = now();
+        var ready = tw_native_image(owner,owner.accepted,revision,b.data,b.length);
+        if ready { check(tw_native_accept(owner,revision),"Cannot publish compiler edit"); }
+        elapsed += now()-start;
+        start = now();
+        fresh(b.data,b.length);
+        reference += now()-start;
+        if !ready { refused++; continue; }
+        accepted++;
+        if owner.recording { fallbacks++; }
+        var m: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&m),"Missing compiler metrics");
+        check_live(owner,&b);
+        if m.history>peak { peak=m.history; }
+        full += convert(u64,m.occurrences);
+        ops += convert(u64,m.executed);
+        if m.executed==0 { skipped++; }
+    }
+    // Output or history mismatches have already failed at their first edit.
+    printf("accepted=%lu refused=%lu fallbacks=%lu wrong=0 ops=%lu fresh_ops=%lu noop=%lu peak_history=%lu\n",
+        accepted,refused,fallbacks,ops,full,skipped,convert(u64,peak),0);
+    printf("record_ns=%lu edits_ns=%lu ordinary_ns=%lu\n",recording,elapsed,reference,0,0,0,0,0);
+    return refused==0 && fallbacks==0 ? 0 : 3;
+}

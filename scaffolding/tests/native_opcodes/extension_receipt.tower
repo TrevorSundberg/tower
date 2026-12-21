@@ -1,5 +1,6 @@
 import {check, compare_bytes, compare_output, check_framed_edit, check_framed_effect_order} from edit_checks;
 import {check_replay_sites, check_filter_edits} from replay_checks;
+import {check_compiler_join, compiler_sweep} from compiler_join;
 import tower;
 import ..backend.native_opcode_types;
 import oracle;
@@ -1515,6 +1516,11 @@ fn check_shared_path_length(inputs: u8**, count: usize): void {
 }
 
 fn check_extension(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1],"compiler-sweep") == 0 { return compiler_sweep(); }
+    if argc == 2 && strcmp(argv[1],"compiler-join") == 0 {
+        check_compiler_join();
+        return 0;
+    }
     if argc == 2 && strcmp(argv[1],"path-length") == 0 {
         // The start moves from A to B. A five-link or seven-link walk
         // loses one step but keeps the same number of reversal pairs.

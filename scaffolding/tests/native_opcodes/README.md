@@ -22,6 +22,29 @@ bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/
 Each fixture produces plain and instrumented LLVM, both guest objects, a
 Linux executable and a trace.
 
+The `compiler_join` fixture uses the compiler's enum index as a guest.
+Changing one name can add a loop visit and move a store. The check
+discards a candidate, repeats an accepted input and undoes edits. It
+compares each publication with ordinary output and with the live guest
+operations and their producers in an independent recording.
+
+Run a longer series on the same linked fixture with the commands below.
+Use the first command after the Linux check. The other two build and
+exercise the Wasm version with the WASI SDK set up as described below.
+
+```sh
+build/opcode-check/compiler_join extension compiler-sweep
+bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/opcode-wasm wasm32-unknown-unknown
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.wasm extension compiler-sweep
+```
+
+Each process changes the second name from `loc_1001` through the series
+`loc_1000` to `loc_1999`. Timings separate initial recording, repair
+including publication, and ordinary execution. A mismatched result or
+live history stops the sweep. Refusals and fallbacks fail the run. This
+measures a compiler routine with fixed-width names. Whole compiler and
+length-changing input tests have separate coverage.
+
 With `TOWER_NATIVE_BUILD` set to the directory containing this compiler
 and its two service libraries, the runner saves objects and LLVM files
 under `native-opcode-inputs` after a successful run. Each target has

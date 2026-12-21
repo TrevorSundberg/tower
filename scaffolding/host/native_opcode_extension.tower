@@ -4902,15 +4902,15 @@ fn native_incoming_group(s:NativeOpcodeSession*, c:NativeCandidate*,run:Continua
     return result;
 }
 
-fn native_replace_visit(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation*,id:usize,i:usize,
-    input:TemporalOperand,chosen:usize,direct:bool):bool {
-    var h=&s.history;
-    var row=&h.rows.data[id-1];
-    var old=&h.rows.data[input.producer-1];
-    var current=entry_definition(s,c,run,run.rows.length,convert(u32,old.detail),0);
-    if c.problem!=null {return false;}
-    if current==chosen && native_stage_visit_use(s,c,{direct,run.guard,convert(usize,row.first)+i+1,input.producer,chosen,false,0}) {return true;}
-    if direct && current>h.rows.length && current<=run.base+run.rows.length &&
+// A changed region owns its new definitions until the candidate commits.
+// Stage the value for execution and the producer for publication separately.
+// Even a bit-identical result moves its reader to the new occurrence.
+fn native_bind_segment_input(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*,
+    id: usize, i: usize, input: TemporalOperand, current: usize): bool {
+    var h = &s.history;
+    var row = &h.rows.data[id-1];
+    var old = &h.rows.data[input.producer-1];
+    if current>h.rows.length && current<=run.base+run.rows.length &&
         !opcode_dormant(row,&c.repair,id) && (opcode_flags(&c.repair,id)&(NativeSelectRebind|NativeJoinRebind))==0 {
         var part=run;
         while part!=null && current<=part.base {part=part.previous;}
@@ -4920,18 +4920,32 @@ fn native_replace_visit(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuati
         var replacement=&part.rows.data[current-part.base-1];
         if replacement.dormant || replacement.site!=old.detail {c.problem="Invalid loop result";return false;}
         if replacement.value!=opcode_candidate_value(h,&c.repair,input.producer) {
-            if row.kind==TemporalOpcode.Load {c.problem="Retained load address changed";return false;}
             if !work_vector_push(&c.inserted_arguments,h.budget,init(NativePendingArgument){id,i,replacement.value,input.producer,current,run.guard}) {
                 c.problem="Cannot bind latest loop result";return false;
             }
             opcode_queue_flags(&c.repair,id,OpcodeValueDirty);
         }
-        if !work_vector_push(&run.inputs,h.budget,init(RetainedInput){id,i,current,input.producer}) {
+        // A definition before this decision stays live. The loop's exit
+        // will retarget its readers on the next visit. Only a definition
+        // inside the replaced region needs a saved arm for reactivation.
+        var original = opcode_precedes(h,input.producer,run.guard) ? 0 : input.producer;
+        if !work_vector_push(&run.inputs,h.budget,init(RetainedInput){id,i,current,original}) {
             c.problem="Cannot keep latest loop result";return false;
         }
         return true;
     }
     return false;
+}
+
+fn native_replace_visit(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation*,id:usize,i:usize,
+    input:TemporalOperand,chosen:usize,direct:bool):bool {
+    var h=&s.history;
+    var row=&h.rows.data[id-1];
+    var old=&h.rows.data[input.producer-1];
+    var current=entry_definition(s,c,run,run.rows.length,convert(u32,old.detail),0);
+    if c.problem!=null {return false;}
+    if current==chosen && native_stage_visit_use(s,c,{direct,run.guard,convert(usize,row.first)+i+1,input.producer,chosen,false,0}) {return true;}
+    return direct && native_bind_segment_input(s,c,run,id,i,input,current);
 }
 
 fn native_preceding_incoming(s:NativeOpcodeSession*,c:NativeCandidate*,id:usize,before:usize):bool {
@@ -5011,10 +5025,19 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
     var sites = &run.visits;
     var directory = native_sites_at(s,run.guard);
     var overlap = false;
-    foreach (var &row in &run.rows) {
+    // Index the last live definition of each site as the region runs.
+    // A worker may execute the same code as its caller. Its definitions
+    // belong to that worker's lane, even inside the caller's segment.
+    var worker: usize = 0;
+    for (var index: usize = 0; index < run.rows.length; index++) {
+        while worker < run.tasks.length && index == run.tasks.data[worker].first {
+            index = run.tasks.data[worker++].end;
+        }
+        if index >= run.rows.length { break; }
+        var row = &run.rows.data[index];
         var site = row.site;
         if site == 0 || site >= sites.length || site > directory.length || directory.data[site-1] == 0 { continue; }
-        sites.data[site] = 1;
+        if !row.dormant { sites.data[site] = run.base+index+1; }
         overlap = true;
     }
     if !overlap && run.last_old_member == 0 { return true; }
@@ -5210,21 +5233,6 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                     && row.kind == TemporalOpcode.BackendScalar && old.kind == TemporalOpcode.Load
                     && row.count == 1 && native_inactive_scalar(h,c,id,fork,pos);
                 var skipped = row.dormant && native_skipped_scalar(h,&s.exit,id) && fork<opcode_position(h,s.exit.guard);
-                // A loop exit can use a scalar conversion directly.
-                // The repeated latch must reach that same conversion
-                // with its direct input from the last trip through the loop.
-                var latch = false;
-                if id==run.interior_landing && pos==fork+1 && i==0 &&
-                    row.kind==TemporalOpcode.BackendScalar && row.count==1 &&
-                    old.kind==TemporalOpcode.BackendScalar && !row.dormant && !old.dormant &&
-                    run.rows.length!=0 && row.detail<convert(usize,tower_native_entry_count_v1()) {
-                    var prior=&h.rows.data[run.guard-1];
-                    var tail=&run.rows.data[run.rows.length-1];
-                    var step=&tower_native_entries_v1()[row.detail];
-                    latch=prior.kind==TemporalOpcode.Guard && prior.extent==row.detail && prior.control==old.control &&
-                        tail.site==prior.detail && !tail.dormant && tail.value==prior.value &&
-                        step.tag==convert(u32,NativeOpcode.Scalar)+1 && convert(usize,step.inputs[0])==old.detail;
-                }
                 // The new iteration can reach an unchanged exit test while
                 // changing other live words. Check the operand site against
                 // the compiled instruction before binding its newest visit.
@@ -5268,7 +5276,7 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                      tower_native_entries_v1()[row.detail].tag==convert(u32,NativeOpcode.IncomingPhi)+1) &&
                     tower_native_entries_v1()[row.detail].callback!=null &&
                     compiled_phi_input(row.detail,h.rows.data[row.control-1].detail)==old.detail));
-                if (carried || ((run.retained_cleanup || latch || exit_word) && run.last_old_member==0 && run.first_phi==0))
+                if (carried || ((run.retained_cleanup || exit_word) && run.last_old_member==0 && run.first_phi==0))
                     && opcode_position(h,input.producer)<fork && input.lane==TemporalWholeWord
                     && !opcode_dormant(old,&c.repair,input.producer) && (skipped || inactive || !opcode_dormant(row,&c.repair,id))
                     && old.value_length==0 && row.value_length==0
@@ -5543,6 +5551,23 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                     native_exit_has_ancestor(h,c,input.producer,run.guard) &&
                     native_reaching_site(s,c,input.producer,id)==input.producer {
                     if native_replace_visit(s,c,run,id,i,input,chosen,true) {continue;}
+                }
+                // Existing phi and exit bindings take precedence. For other
+                // direct SSA operands the last new definition reaches the
+                // reader, including a computed load or store address.
+                if input.lane==TemporalWholeWord && opcode_position(h,input.producer)<fork &&
+                    old.detail<sites.length && sites.data[old.detail]>run.base &&
+                    row.value_length==0 && old.value_length==0 && !old.dormant && !row.dormant &&
+                    row.detail<convert(usize,tower_native_entry_count_v1()) && i<convert(usize,NativeOpcodeOperands) &&
+                    native_lane_at(s,input.producer)==native_lane_at(s,run.guard) &&
+                    native_lane_at(s,id)==native_lane_at(s,run.guard) {
+                    var step=&tower_native_entries_v1()[row.detail];
+                    var direct = (row.kind==TemporalOpcode.BackendScalar && step.tag==convert(u32,NativeOpcode.Scalar)+1) ||
+                        (row.kind==TemporalOpcode.Store && step.tag==convert(u32,NativeOpcode.Store)+1) ||
+                        (row.kind==TemporalOpcode.Load && step.tag==convert(u32,NativeOpcode.Load)+1);
+                    if direct && step.inputs[i]==old.detail &&
+                        native_bind_segment_input(s,c,run,id,i,input,sites.data[old.detail]) { continue; }
+                    if c.problem!=null { return false; }
                 }
                 c.problem = "Interior join changes a retained value input";
                 return false;
@@ -5939,9 +5964,8 @@ fn native_prepare_extension(s: NativeOpcodeSession*, c: NativeCandidate*, run: C
     var added_reads:usize=0; var added_short:usize=0; var spans:usize=0;
     var visits = &run.visits;
     var sites=visits.length;
-    // The prefix cache now becomes a set of sites in the new path.
-    // Later checks still look up operands. Scan the live prefix again
-    // instead of treating membership bits as definition indices.
+    // Reuse prefix scratch for the last new definition at each site.
+    // Earlier inputs still use the live prefix, never a staged row.
     run.reaching_position=~convert(usize,0);
     fill(visits.data,0,sites*sizeof(usize));
     // No operation in either arm may communicate with another lane.

@@ -252550,3 +252550,98 @@ to the measured version. The address-sanitized backend tests passed with
 leak detection. The standalone check ran all 128 Intgine programs.
 The native opcode differential runs passed 86 Linux x64 traces and
 55 WebAssembly traces. All five platform handoffs verified.
+
+### December 21 · Reaching definitions in compiled repair
+
+The [general re-execution direction](temporal-opcode.md#direction-general-re-execution)
+landed in `69c5465dd`. The unmodified hooks took 877 s through push on
+tree `c61c375b41beb137ced07ad3cf91b2b70c193adc`. Jenkins 871 succeeded
+in 981.532 s. The expired queue record did not give a wait time. At
+08:29 UTC the public receipt still named `d9eec2ad2`, so deployment of
+the new direction remains unverified.
+
+The compiled host could enter an extra loop visit but then refused to
+bind its result to a reader after the join. In the compiler's
+`enum_scan.tower` guest, changing the second name from `loc_1001` to
+`loc_1008` adds eight guest operations inside `sem_insert`. On x64 the
+index of an address calculation must take the new shift result. On Wasm
+the store itself needs the new address. The previous unary rule missed
+both dependencies. The test also exposed a narrowing length check in the
+guest on Wasm. Check the allocation and read limits at their own widths.
+
+The host indexes the last active definition per site in the re-executed
+region, using its existing temporary directory. A worker's operations
+belong to a separate lane. Match the compiled operand to its definition
+and transfer the edge on publication, including when the bits agree.
+Queue the consumer if the value changed. Leave phi and exit selection
+to their existing handlers. The first attempt saved the same edge twice
+on successive loop extensions in Wasm. A live-in preceding the decision
+remains available, so only save a definition owned by the retired arm.
+The growing writer and the inserted visit regressions now pass.
+
+The [regression and sweep](../scaffolding/tests/native_opcodes/README.md)
+use the compiler's actual index construction and lookup code. Each
+publication checks both output streams against ordinary execution, then
+compares ordered guest sites, kinds, results, control, operand producers,
+projected recorder inputs and memory ranges with an independent fresh
+recording. Moved stores require the published writer span. The concurrent
+sessions have distinct private addresses, compared by allocation ordinal
+and offset. The test checks the 9/8 plus 4 KiB bound on each edit. It
+covers this scalar guest and does not implement a general semantic digest.
+After discarding a proposed insertion, the six accepted edits dispatched
+31, 0, 17, 21, 31, 23 operations on x64 and 30, 0, 16, 20, 30, 22 on Wasm.
+
+Run `extension compiler-sweep` as documented on the same linked objects.
+On this Linux x64 Temporal host use LLVM 19, Node 22.23.5, one worker,
+CPU 20, separate processes and three alternating samples per target.
+Use the same test driver and ordinary and instrumented objects on both
+hosts. The control uses the host source at `9ddd69665`. For the isolated
+measurements the local compiler SHA-256 was
+`b8c06952eca3e21b6eb822774aee5431086dd1ae948a7da79c66ca77a5ed8330`.
+Medians below are milliseconds for one initial recording and for 1,000
+edits including publication or 1,000 ordinary runs. Full process costs
+from `/usr/bin/time -v` include the separate history checks.
+
+| Target and host | Refused | Record ms | Edits ms | Ordinary ms | Peak retained B | Wall s | CPU s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 control | 251 | 1.98 | 20.68 | 34.76 | 187960 | 1.15 | 1.14 | 2760 |
+| x64 edited | 0 | 1.60 | 12.94 | 41.18 | 194104 | 1.54 | 1.54 | 2836 |
+| Wasm control | 251 | 15.89 | 300.27 | 4.55 | 110120 | 0.93 | 0.93 | 120500 |
+| Wasm edited | 0 | 15.83 | 241.90 | 4.65 | 116056 | 0.95 | 0.95 | 107016 |
+
+All three runs per updated target had 0 wrong results, 0 refused edits,
+0 fallbacks and 0 failed history checks. The x64 guest dispatched 20,856
+of 713,008 operations, Wasm 19,626 of 716,008. The control's refusals
+change subsequent parents and omit some fresh-history checks. On Wasm
+the sparse repair still costs far more than ordinary execution. Profile
+that overhead independently of dispatch counts. This workload does not
+exercise the 90% re-execution threshold or prove parallel speedup.
+
+This is a compiler routine with fixed-width identifiers. A longer name
+still fails when the allocation changes. The separate single-recording
+compiler harness experiment had 18 refusals in 424 mixed proposals and
+255 in 424 splice proposals, both failing acceptance. The old host
+still scans retained users and has incomplete region and lifetime
+coverage. Bring the compiler to the shared generic host when available.
+Keep the ordinary build and the independent recording solely as oracles.
+
+### Source-reader splice probe
+
+The private source-reader guest now checks each accepted revision against a
+fresh recording by byte position, delivering read occurrence, destination
+address, value, and ordered guest occurrence. It exercises source and import
+scans with insertions, deletions, replacements, a no-op, cancellation, and
+undo. Both x86-64 and Wasm accepted 14 revisions, discarded one cancellation,
+and reported zero wrong results, refusals, or recording fallbacks. The x86-64
+source scan executed 10,452 repaired operations versus 41,020 fresh operations
+and the import scan 13,245 versus 61,726. The corresponding Wasm counts were
+10,465 versus 41,034 and 13,258 versus 61,740. This is a focused reaching
+definition check, not a general compiler acceptance result. The private source
+reader's records and timing logs are under build/next/source-guest.
+
+The warm full hook for the staged compiler-join increment reached 227 of 227
+browser cases with no test failures. Deployment verification then failed in
+both profiles while waiting for the completion status and completion hint,
+after all 280 local assets matched. The exact failure and timing are retained
+in build/logs/temporal-publish/hook-190e49f497-085527.log and its checkpoint
+file. No commit was made from that attempt.
