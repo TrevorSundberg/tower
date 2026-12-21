@@ -79,6 +79,7 @@ fn execution_semantic_invalid(index: usize): u8* {
     // Three supplied arguments still exceed explicit or inferred arity.
     if index == 53 { return "import tower; fn f(T: type, v: T): T { return v; } f(i32, 1, 2);"; }
     if index == 54 { return "import tower; struct Box { width: i32; } var box: Box; box.grow();"; }
+    if index == 55 { return "import tower; parse Word = 'word' $spelling:Identifier; fn typo(value: syntax(Word)): syntax() { return value.speling; }"; }
     return null;
 }
 
@@ -139,6 +140,7 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 52 { return "Compile-time value parameters require an integer or floating-point type"; }
     if index == 53 { return "Wrong argument count for template 'f'"; }
     if index == 54 { return "Unknown field or method 'grow' in 'Box'; a method is a function 'Box_grow' in the type's module or in scope"; }
+    if index == 55 { return "Syntax rule 'Word' has no member 'speling'"; }
     return null;
 }
 fn execution_semantic_offset(index: usize): usize {
@@ -197,6 +199,7 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 52 { return 14; }
     if index == 53 { return 37; }
     if index == 54 { return 45; }
+    if index == 55 { return 96; }
     return 0;
 }
 

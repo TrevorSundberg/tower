@@ -253943,3 +253943,30 @@ one helper to the next. The mixed example exercises two body
 lengths and three calls. A changed argument still refers to a
 live i32 but the stronger call-chain assertion fails on both
 layouts. These are results in the projected Foundation model.
+
+### Named capture diagnostics in shared lookups (2026-12-21)
+
+On 2c19a7d8a two functions both read the same capture. Passing a full
+alternative to the first function and an empty alternative to the second
+printed the first result and then reported the receiver in the first
+function. The branch and table lookups both embedded the first query's
+source offset in their shared trap.
+
+A member projection now records the field token's source span. Each call
+passes that offset to the shared lookup. Static errors for an unknown or
+inconsistent capture point to the same token. The rule and its child view
+are still selected in the revision of the original expression.
+An imported second caller moved from the first function at 4:45 to its
+own field name at 7:9. An imported replacement forwarding an identifier
+points to the written argument. A generated field points to the activation
+and a failed stage retains the location of the staging expression.
+
+The native semantics fixture checks a successful first access followed by
+a failing second access using a short branch lookup on wasm-width values
+and a 256-row table on 64-bit values. In the CLI, 13 cases passed on each
+compiler with one and four workers, two interpreters and both target widths.
+Of 279 corpus sources, 124 compiled and 155 were rejected on both versions.
+One rejection changed its column. All six changed Foundation outputs were
+accounted for by helper signatures, call arguments and trap offsets. On the
+quiet local host the 256-row Fast run took a median 0.38 seconds with one
+worker and 0.41 seconds with four on each compiler.

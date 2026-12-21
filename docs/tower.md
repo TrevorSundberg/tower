@@ -475,6 +475,13 @@ the ECS edge named `key` to the child parser entity and has the type of the
 rule that the productions capture there. `syntax_info(h).text` returns the
 source text of any handle as a zero-terminated `u8*`.
 
+If a rule has no capture named `key`, the checker reports the name in
+`entry.key`. When only some alternatives capture `key`, the lookup can
+succeed on one entry and trap on another. At run time the trap points to
+the member name in the access that failed, including accesses through
+`syntax()`. If `comptime` evaluates the failing lookup, the diagnostic
+points to the staging expression.
+
 ```tower
 parse JsonText = String | Number;
 parse JsonEntry = '{' $key:JsonText ':' $value:JsonText '}' | '{' '}';
