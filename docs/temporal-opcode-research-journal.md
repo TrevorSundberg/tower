@@ -251599,3 +251599,105 @@ zero operations. Mixed, message and import histories retained
 The 31 refusals comprised 13 at guard 130, nine at 153, two at 154,
 five at 158 and two at 161. Trace the first changed read at the
 insertion loop before expanding the supported paths.
+
+## 2026-12-21 — Simplify large inlined temporal programs before recording a tick
+
+### Where the extra work came from
+
+The standalone Intgine interval module links the ECS and the gameplay
+entry before temporal lowering. In `72e388b9b`, a direct 195-frame
+prediction recorded 12,768,841 operations. A private collision preflight
+using the pinned enabled range for every point lease saved just 11,031
+of those operations. It slowed small ordinary sweeps, even when the
+gather reused that range. Keep the existing point lease checks.
+
+The next experiment used the existing bottom-up pass over large indirect
+call graphs. Inlining exposes loads on both sides of a conditional store
+and arithmetic split across the original function boundaries. Each
+remaining instruction can be recorded many times in a loop. Let early
+common subexpression elimination use MemorySSA to check which store
+reaches the second load. Run instruction combining in the same pass
+group to fold exposed expressions before a caller duplicates them.
+Keep the existing threshold of 128 reachable definitions, the final
+mandatory inlining sweep, callback resolution and the ordinary compiler
+pipeline. The recorder still tracks the resulting execution and repairs
+temporal inputs using its recorded dependencies.
+
+### Reproduction and controls
+
+Use the standalone build in `scaffolding/benchmarks/intgine/crude_port`
+with `INTGINE_EMIT_BITCODE=1`, the repository bootstrap, Clang and LLVM
+19 on Linux x64. Compile the linked `intgine-interval.bc` with
+`instrument-recovery --serial` (flag after the two paths), then run
+`opt-19 -passes=verify` and the documented `llc-19 -O1` PIC and assembler
+steps. Hold the application, runtime, host and driving objects fixed.
+The private probe recorded the modules immediately before and after
+the large inlining pass. With no substitution the instrumented guest
+matched the original bitcode byte for byte. Repeat with just the pass
+list changed. Compare the instrumented bitcode with the guest produced directly
+by the rebuilt backend. A separate attempt at loop-invariant
+code motion after full inlining exceeded 100 seconds in the optimizer.
+
+The backend test creates the entry plus 127 leaf functions and an
+indirect call. It checks that two increments become one addition of
+three. A subsequent load must survive a conditional store through a
+possible alias, and be reused across a store to a distinct global.
+A straight-line test allowed instruction combining to do both jobs.
+The conditional store distinguishes the two passes. Removing either
+change separately failed the revised test.
+
+| Large graph during inlining | Recorded operations | Direct prediction bytes |
+| --- | ---: | ---: |
+| Previous passes | 12,768,841 | 502,689,880 |
+| With MemorySSA | 12,700,029 | 500,929,472 |
+| With MemorySSA and dead store elimination | 12,694,769 | 491,160,968 |
+| With MemorySSA and instruction combining | 12,568,635 | 481,937,920 |
+
+These bytes sum the history receipts at prediction. The last row also
+reduced the number of static stack allocations in the linked module
+from 1,552 to 153. Each variant matched the original output and edit
+streams on all twelve combinations of one, two and four workers, direct
+or scheduled execution and batched or separate inputs. The batch
+executed 41,495 instructions during correction in every
+measured configuration. The last row matched all 60 recorded cases
+under a 4 GiB address space limit per process, including 92,000 physical
+frames and 19,190 observations with 7,190 corrections. The private
+reference remains pinned to `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+### Paired measurements on the i7-12700KF
+
+Use CPU 8 for direct launches and CPUs 0, 2, 4, 6 and 8 for the
+coordinator with four workers. Alternate the launch order in four
+accepted pairs per scenario. Exclude both launches when either crosses
+the background activity limit. Validate outputs even for excluded
+launches. Wall and CPU times cover all nine complete 195-frame windows
+per launch. The final column measures only processing the late inputs,
+using each launch's median from windows four through eight. The C#
+comparison uses .NET 8 Release with tiered compilation disabled and
+includes FSI startup in the whole-process columns.
+
+| Run | Wall, s | CPU, s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.225 | 3.215 | 541,392 | 5.253 |
+| Revised batch | 3.095 | 3.090 | 522,592 | 5.271 |
+| Previous separate | 3.290 | 3.280 | 540,616 | 12.791 |
+| Revised separate | 3.160 | 3.155 | 522,326 | 12.760 |
+| Previous scheduled batch | 6.675 | 11.175 | 624,626 | 6.338 |
+| Revised scheduled batch | 5.205 | 5.890 | 541,196 | 5.858 |
+| C# batch | 1.670 | 1.630 | 929,700 | 12.351 |
+| Revised paired with C# batch | 3.090 | 3.085 | 521,800 | 5.281 |
+| C# separate | 1.890 | 1.855 | 944,858 | 36.887 |
+| Revised paired with C# separate | 3.160 | 3.150 | 521,494 | 12.617 |
+
+A separate Linux `strace -f -c -e trace=clone,clone3` run confirmed
+785 successful thread creations in each scheduled four-worker check
+with matching observations and edits. The distribution of work across
+those threads was not measured. The corresponding prediction
+history receipts summed to 589,693,840 and 495,208,784 bytes in the
+two sampled runs. Scheduling can change the capacity totals.
+
+The revised compiler reduced elapsed time for all three complete
+Tower workloads. Direct batch correction alone took 0.018 ms longer.
+The initial recording still costs enough that C# completes both
+nine-window processes sooner. Continue profiling the instrumented
+prediction before considering the Unity bridge.

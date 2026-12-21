@@ -1856,9 +1856,11 @@ fn native_inline_entry(b: Backend*, entry: void*): bool {
     if indirect {
         passes = "always-inline,function(sroa,early-cse,sccp,instsimplify,simplifycfg,adce),globaldce";
         // On a large call graph, simplify each mandatory callee before its
-        // callers duplicate its body. Keep the final mandatory-inline sweep.
+        // callers duplicate its body. MemorySSA can keep a load across a
+        // disjoint store. Combine the exposed arithmetic before assigning
+        // sites so each loop visit records only the simplified expression.
         if functions.length >= 128 {
-            passes = "cgscc(inline<only-mandatory>,function(sroa,early-cse,sccp,instsimplify,simplifycfg,adce)),always-inline,globaldce";
+            passes = "cgscc(inline<only-mandatory>,function(sroa,early-cse<memssa>,sccp,instcombine<no-verify-fixpoint>,simplifycfg,adce)),always-inline,globaldce";
         }
     }
     var error = LLVMRunPasses(b.module, passes, b.machine, options);

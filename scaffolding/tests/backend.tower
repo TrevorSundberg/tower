@@ -8,6 +8,7 @@ import backend_exact_product_tests;
 import backend_rounded_division_tests;
 import backend_ordered_bounds_tests;
 import backend_successful_call_tests;
+import backend_recorded_load_tests;
 import backend_vector_width_tests;
 import backend_forwarding_entry_tests;
 import backend_common_argument_tests;
@@ -142,6 +143,7 @@ export fn backend_tests(): i32 {
     if !backend_ordered_bounds_tests() { puts("Ordered floating-point range checks failed"); return 1; }
     if !backend_rounded_division_tests() { puts("Rounded division checks failed"); return 97; }
     if !backend_successful_call_tests() { puts("Successful-call reuse checks failed"); return 96; }
+    if !check_recorded_loads(false) || !check_recorded_loads(true) { puts("Temporal load and arithmetic checks failed"); return 120; }
     if !backend_paired_clamp_tests() { puts("Paired clamp checks failed"); return 114; }
     if !backend_loaded_choice_tests() { puts("Loaded pointer choice checks failed"); return 117; }
     if !backend_indirect_read_tests() { puts("Indirect load scheduling checks failed"); return 118; }
