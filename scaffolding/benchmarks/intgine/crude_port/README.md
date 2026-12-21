@@ -1245,6 +1245,12 @@ The journal records paired timings of the original 195-frame replay on this
 path. The concurrent recovery host and `native_opcode_entry.tower` remain
 separate.
 
+Before a transfer the serial host checks which live allocation owns the
+entire range. Each session uses 128 bytes to remember candidate table
+positions by 4 KiB page. The host checks the current bounds on every
+hit and searches the full table on a miss. Reusing an address therefore
+uses the new allocation's size and generation.
+
 The serial host uses the preceding interval's counts to reserve empty
 storage for touched memory lines and byte writers. It builds a new index
 for each interval. The initial index reservation is capped at 16 KiB and

@@ -618,7 +618,53 @@ fn scalar_peers(): void {
     require(s.coordinator.map[1] == null && s.coordinator.map[2] == null && worker.map[2] == null,"Allocated a peer block");
 }
 
+// The page selects a candidate, never an allocation. Exercise the same
+// page, a page collision, a moved index and a new generation at one address.
+fn span_lookups(): void {
+    var s: Serial = default;
+    var live = &s.draft.live;
+    defer vector_dispose(live);
+    var base: usize = 12288;
+    var second = base+32;
+    var remote = second+64*4096;
+    claim(&s,base,16,Area.Loan,1);
+    claim(&s,second,16,Area.Fresh,2);
+    claim(&s,remote,8,Area.Loan,3);
+    require(locate(&s,second,17) == null && s.problem != null,"Oversized lookup on a miss");
+    s.problem = null;
+    require(locate(&s,second,16) == &live.data[1] && s.span_indices[3] == 1,"Missing span index");
+    require(locate(&s,second+15,1) == &live.data[1],"Last live byte");
+    require(locate(&s,second+15,2) == null && s.problem != null,"Crossed live range");
+    s.problem = null;
+    require(locate(&s,second+16,0) == null && s.problem != null,"End of live range");
+    s.problem = null;
+    require(locate(&s,base,16) == &live.data[0],"Another allocation on this page");
+    require(locate(&s,remote,8) == &live.data[2],"Colliding page");
+    claim(&s,4096,8,Area.Loan,4);
+    require(locate(&s,remote,8) == &live.data[3],"Insertion moved the live range");
+    drop_span(&s,remote,false,0);
+    require(s.problem == null && locate(&s,remote,1) == null && s.problem != null,"Released range remained accessible");
+    s.problem = null;
+    drop_span(&s,second,false,0);
+    claim(&s,second,4,Area.Fresh,5);
+    var current = locate(&s,second,4);
+    require(s.problem == null && current != null && current.generation == 5,"Address reused by another generation");
+    require(locate(&s,second,5) == null && s.problem != null,"Reused the old size");
+    s.problem = null;
+
+    // All indices remain searchable even when the hint would truncate.
+    require(vector_reserve(live,65537),"Range table");
+    for (var i:usize = 0; i < 65537; ++i) {
+        live.data[i] = {i+1,i+2,Area.Loan,0};
+    }
+    live.length = 65537;
+    require(locate(&s,65536,1) == &live.data[65535] && s.span_indices[16] == 65535,"Last compact index");
+    require(locate(&s,65537,1) == &live.data[65536] && s.span_indices[16] == 65535,"Truncated live index");
+    require(s.problem == null,"Unexpected lookup failure");
+}
+
 fn check_serial_preview(): i32 {
+    span_lookups();
     scalar_peers();
     line_growth();
     single();

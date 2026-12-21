@@ -252981,3 +252981,100 @@ trivial program changed from 4,354,628,795 to 4,354,647,348.
 A separate declaration lookup still diagnoses a cycle for an inline
 `false ? sizeof(R) : 4` directly inside a field of `R`. This happens
 on both compilers, before the staged evaluator runs.
+
+## 2026-12-21 · Checking the current allocation before a recorded transfer
+
+A direct Intgine prediction of 195 frames read over 2.5 million
+fragments from borrowed ranges. Each transfer searched the ordered
+live ranges before looking up its saved memory line. An earlier trial
+that remembered only the immediately preceding index slowed this case.
+Loads often alternate between different allocations.
+
+The serial host now keeps 64 candidate indices per session. The low
+six bits of the 4 KiB page number choose an index. The index must be
+in the current live table, the starting address must be inside the
+range and the whole access must fit. Otherwise the host searches the
+table as before. Indices above 65535 remain searchable. No pointer,
+bytes, allocation identity or generation come from a prior lookup.
+Insertions, releases, page collisions and reuse of the same address
+all consult the current disjoint ranges.
+
+### Reproduction and checks
+
+- Compare against `dc08e71d3` with the same guest, runtime, inputs
+  and `.tower` library. The subsequent compiler change in `2099b9e2d`
+  left the host, Intgine, guest lowering and fixture sources unchanged.
+- Run the `serial_preview` path from
+  `scaffolding/tests/native_opcodes/run.sh` for Linux x64 and wasm32.
+  It exercises both ends of a range, an oversize hit and miss, ranges
+  on one page, pages 64 apart, insertion and removal, reuse with a new
+  generation and size, and the last two indices in a 65,537-entry table.
+  Nine guard and index mutations each failed. This includes testing
+  both checked overflow and silent truncation of a large index.
+  On Linux the host, runtime and both guest objects also passed with
+  address and leak detection and separately with thread instrumentation.
+- Compare direct and scheduled runs with one, two and four workers and
+  both input submission patterns. All 12 outputs and traces and the
+  four sets of 390 per-frame operation and edit records matched. Repeat
+  with the preview disabled. In both modes all 60 delayed-input cases
+  matched both saved streams under a 4 GiB address-space limit per run.
+  Each mode covers the same 92,000 physical frames and 19,190 visits.
+
+### Timing and cost
+
+Use the preceding paired protocol on this Core i7-12700KF with nine
+195-frame windows per process. Alternate order and require four quiet
+pairs per row. Take the median of windows four through eight per process
+for the correction-only column. Two scheduled pairs exceeded the
+background-activity threshold and were replaced. All output checks
+also passed on the excluded runs.
+
+| Execution | Previous total | New total | Previous correction | New correction | Previous peak KiB | New peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct batch | 2.720 s | 2.605 s | 5.342 ms | 5.150 ms | 480,596 | 479,178 |
+| Direct separate inputs | 2.780 s | 2.660 s | 12.547 ms | 12.340 ms | 480,076 | 478,868 |
+| Four workers, batch | 4.680 s | 4.500 s | 5.812 ms | 5.849 ms | 497,264 | 496,000 |
+
+All 12 accepted pairs finished sooner. The scheduled correction alone
+took 0.038 ms longer. The index array costs 128 bytes per session.
+Summed history capacity in the direct batch increased from 443,071,520
+to 443,099,840 bytes. This measure includes allocation-dependent
+capacities. The observed process peaks include all other memory too.
+
+The separate .NET 8 Release comparison against
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` used the same nine windows,
+CPU 8 and disabled tiered compilation. There were four accepted pairs per
+row. Total wall time includes startup and cleanup of the respective drivers.
+
+| Direct workload | Tower | C# |
+| --- | ---: | ---: |
+| Nine batches | 2.605 s | 1.680 s |
+| Batch correction | 5.229 ms | 12.525 ms |
+| Batch peak KiB | 478,668 | 1,057,166 |
+| Nine windows with separate inputs | 2.655 s | 1.910 s |
+| Separate corrections | 12.182 ms | 36.991 ms |
+| Separate inputs peak KiB | 478,522 | 948,248 |
+
+The complete windows still take longer in Tower.
+
+### Longer matches, separate experiment
+
+On `dc08e71d3` five private extensions repeated the recorded 3,000
+human samples alongside seven bots. The C# run supplied independent
+authoritative and held-input comparisons through the game-end event.
+Each worker count matched 226,560 frames across the five matches,
+including 600 revisions within 1,205 accepted visits. One correction
+restored a game that would have ended 125 ticks early. One changed
+input and dense frame digests for 60 ticks without changing public
+or component observations.
+
+Three of these extended runs needed an 8 GiB process limit to finish.
+Under 4 GiB the largest match stopped after 84 or 80 predictions and
+another stopped at the correction. The two-worker 120-tick window
+held 5.61 GB including 4.98 GB of visit storage, 98% occupied.
+A private experiment encoded values and relative visit links between
+corrections and compared each decoded record against the original
+before releasing the buffer. The same three cases then finished under
+4 GiB and matched the larger runs. The largest two-worker history
+fell to 2.60 GB. This encoding still needs independent timing, target
+coverage and lifecycle tests. It is excluded from this change.

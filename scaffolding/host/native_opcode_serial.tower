@@ -146,6 +146,7 @@ struct Serial {
     incomplete: bool;
     unchanged: bool;
     limit: usize;
+    span_indices: u16[64];
 }
 
 fn fail(s: Serial*, reason: u8*): void {
@@ -261,9 +262,25 @@ fn lookup(t: Trace*, ptr: usize): Span* {
 }
 
 fn locate(s: Serial*, ptr: usize, size: usize): Span* {
-    var area = lookup(&s.draft,ptr);
-    if area == null || size > area.end-ptr { fail(s,"Access outside live storage"); return null; }
-    return area;
+    // An insertion or release may have moved every range. Only the
+    // current disjoint table can say which allocation owns this access.
+    var live = &s.draft.live;
+    var slot = &s.span_indices[(ptr>>12)&63];
+    var last = convert(usize,*slot);
+    if last < live.length {
+        var hit = &live.data[last];
+        if hit.start <= ptr && ptr < hit.end && size <= hit.end-ptr { return hit; }
+    }
+    var upper = span_index(&s.draft,ptr);
+    if upper != 0 {
+        var area = &live.data[upper-1];
+        if ptr < area.end && size <= area.end-ptr {
+            if upper <= 65536 { *slot = convert(u16,upper-1); }
+            return area;
+        }
+    }
+    fail(s,"Access outside live storage");
+    return null;
 }
 
 fn drop_span(s: Serial*, ptr: usize, stack: bool, size: usize): void {
