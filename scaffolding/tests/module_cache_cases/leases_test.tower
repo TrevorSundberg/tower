@@ -215,6 +215,7 @@ export fn module_first_import_leases(): void {
     var drain = "parse Fresh = 'fresh';";
     module_cache_lease_check(frontend_modules_source(env, "rules.tower", old_rules, syntax_text_length(old_rules))
         && frontend_modules_source(env, "lang.tower", language, syntax_text_length(language))
+        && frontend_modules_source(env, "empty.tower", "", 0)
         && frontend_modules_source(env, "drain.tower", drain, syntax_text_length(drain))
         && frontend_modules_source(env, "wrapper.tower", wrapper, syntax_text_length(wrapper)), "Initial grammar and transparent wrapper");
     frontend_modules_builtin(env, "reader_language", "lang.tower");
@@ -233,7 +234,7 @@ export fn module_first_import_leases(): void {
     var before: WorkBudgetSnapshot = default;
     var occupied: WorkReservation = default;
     var error = WorkBudgetError.None;
-    var child_text = "import reader_language;old";
+    var child_text = "import reader_language;import empty;old";
     var child_module = module_new_result(root.graph, "child.tower", child_text, syntax_text_length(child_text));
     module_cache_lease_check(child_module != null && work_budget_snapshot(&budget, &before)
         && work_budget_reserve(&budget, 0, 0, before.bytes - before.used_bytes, &occupied), "Occupy remaining bytes before reader admission");
@@ -246,10 +247,16 @@ export fn module_first_import_leases(): void {
     module_cache_lease_next(bits(void*, child), "import reader_language;");
     module_cache_lease_check(child.pins.version == original && original.references == count + 1, "First import takes exactly one reader pin");
 
+    var revision = child.revision;
+    var builds = child.cache.index.builds;
+    module_cache_lease_next(bits(void*, child), "import empty;");
+    module_cache_lease_check(child.pins.version == original && child.revision == revision + 1
+        && child.cache.index.builds == builds, "An unchanged import keeps the borrowed version and advances the reader");
+
     // The second path exports the very same declaration entities. Resolution
     // still selects a different provider, so this reader must build locally.
     frontend_modules_builtin(env, "reader_language", "wrapper.tower");
-    var redirected = module_nested_reader(root, "redirect.tower", child_text);
+    var redirected = module_nested_reader(root, "redirect.tower", "import reader_language;old");
     module_cache_lease_next(bits(void*, redirected), "import reader_language;");
     module_cache_lease_check(frontend_revision_identical(redirected.pins.grammar, child.pins.grammar)
         && redirected.pins.version != original, "A different resolved path misses even with identical ordered grammar");
@@ -262,8 +269,23 @@ export fn module_first_import_leases(): void {
     provider = bits(SyntaxSession*, root.graph.import_session);
     module_cache_lease_check(provider != null && !frontend_revision_identical(provider.pins.grammar, lender.pins.grammar)
         && provider.pins.version != lender.pins.version, "Combined imports require their own version");
+    var other = module_nested_reader(root, "other.tower", "import lang;import drain;");
+    module_cache_lease_next(bits(void*, other), "import lang;");
+    module_cache_lease_check(other.pins.version == original, "Sibling starts with the original borrowed version");
+    module_cache_lease_next(bits(void*, other), "import drain;");
+    module_cache_lease_check(frontend_revision_identical(other.pins.grammar, lender.pins.grammar)
+        && other.pins.version != lender.pins.version, "A later import cannot borrow a different lender version");
+    syntax_destroy(bits(void*, other));
     module_cache_lease_next(bits(void*, lender), "parse Later = 'later';");
+    var retiring = module_nested_reader(root, "retiring.tower", "import lang;import empty;old");
+    module_cache_lease_next(bits(void*, retiring), "import lang;");
+    module_cache_lease_check(retiring.pins.version == original, "Second reader holds the loan before eviction");
     syntax_version_cache_dispose(&lender.cache);
+    module_cache_lease_next(bits(void*, retiring), "import empty;");
+    module_cache_lease_check(retiring.pins.version != original && frontend_revision_identical(retiring.pins.grammar, child.pins.grammar),
+        "An unchanged import falls back locally after the lender evicts its entry");
+    module_cache_lease_next(bits(void*, retiring), "old");
+    syntax_destroy(bits(void*, retiring));
     module_cache_lease_check(child.pins.version == original && original.references == 1, "Evict donor while suspended reader remains the last owner");
     module_cache_lease_check(frontend_modules_source(env, "rules.tower", new_rules, syntax_text_length(new_rules)), "Edit grammar behind alias");
     var replacement = frontend_module_root_world(world, "import lang;new", env);

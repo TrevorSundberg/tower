@@ -253728,3 +253728,36 @@ specific operations for every i32 input. Reloading saved Foundation
 moved the 32-bit target from offset 4 to 8 and still passed.
 The repeated and imported cases retain the conditional statement.
 General identification of each dynamic occurrence remains open.
+
+### Keep a nested reader's grammar across unchanged imports (2026-12-21)
+
+A child that borrowed the root's first imported grammar could rebuild it
+on its next import, even when that module contributed no syntax. For a
+later import the root cache entry must still hold the child's pinned
+version and its original ordered alternative and token entities must
+match the candidate revision. The reader retains the version and advances
+the revision through the normal installation path. This adds no cache
+entry or field. A different first provider, a changed grammar or an evicted
+lender entry takes the existing fallback path.
+
+The native module-cache regression failed on the parent at the unchanged
+import. Allowing a later import to select another lender version failed
+the sibling check. With the identity guard, a suspended reader parses
+the old source after a provider edit, an evicted reader falls back to a
+local version, and the final budget has no live grants.
+
+On base 0e38ba6d9, the two Clang/LLVM 19 compilers ran from the same
+executable path with one worker. Compiling scaffolding/compiler/units/interpreter.tower
+produced identical native objects. GDB counted 649 session installations in both runs. Version
+builds fell from 324 to 303 and calls to syntax_compile_template fell from
+569 to 212. Callgrind counted 28,482,621,874 whole-compile instructions
+on the parent and 27,047,954,657 with the change. The trivial print and
+the existing import diamond kept their build counts and Foundation bytes.
+
+All eight frontend selectors, both syntax-hole runs and both direct
+module-cache runs passed. On 256 preflighted source paths the compilers
+matched on all 119 accepted Foundation outputs and 137 complete
+rejections. With one and four workers on both target widths the nested
+DSL client preserved the original staged syntax handle, distinguished a
+second occurrence, and found the three-byte named child. The invalid
+operand retained its diagnostic at line 4, column 38.
