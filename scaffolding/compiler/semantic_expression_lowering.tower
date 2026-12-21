@@ -507,7 +507,7 @@ fn sem_lift_fill_bytes(c: SemanticContext*, block: void*, target: void*, byte: u
     target = sem_lift_target(c, block, target);
     if !sem_ok(c) { return default; }
     var type = &sem_get(target).type;
-    if !sem_ok(c) { return default; }
+    if !sem_storage_allowed(c, target, type) { return null; }
     var count = sem_control_node(c, block, KSizeOf);
     if count == null { return default; }
     sem_set_type(&sem_get(count).element, type);
@@ -534,6 +534,7 @@ fn sem_lift_fill_bytes(c: SemanticContext*, block: void*, target: void*, byte: u
 fn sem_lift_initialization(c: SemanticContext*, block: void*, target: void*, n: void*): void {
     if !sem_ok(c) { return; }
     var initial = sem_get(n);
+    if !sem_storage_allowed(c, n, &initial.type) { return; }
     if initial.kind != SurfaceStorageFill && initial.kind != SurfaceInitializer {
         target = sem_lift_target(c, block, target);
         if !sem_ok(c) { return; }

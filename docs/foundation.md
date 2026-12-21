@@ -542,9 +542,12 @@ pointer during that call cannot redirect the pending store. Errors and captured
 source locations must agree across interpreter and LLVM, including these cases.
 
 Limits are 256 user struct types, 256 fields per type, 128 nested by-value types
-or member accesses, and 4 MiB per struct/function frame. The interpreter has
-4 MiB of stack, 128 call frames and a 256 MiB execution-space limit. These are
-implementation resource limits, not pointer safety or language ABI guarantees.
+or member accesses, and 4 MiB per function frame, array or record value.
+Record layouts can span up to 2,147,483,647 bytes including padding. A pointer
+can address fields anywhere in such a record. A by-value copy, initialization
+or staged relocation must fit the value storage limit.
+The interpreter has 4 MiB of stack, 128 call frames and a 256 MiB execution-space limit.
+These are implementation resource limits, not pointer safety or language ABI guarantees.
 
 ## Raw storage and foreign calls
 

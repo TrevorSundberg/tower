@@ -56,9 +56,11 @@ fn sem_aggregate_function_type(c: SemanticContext*, type: FoundationType*): void
     foreach(var parameter in &signature.parameters) {
         var input = &sem_get(parameter).type;
         sem_aggregate_function_type(c, input);
+        if !sem_storage_allowed(c, parameter, input) { return; }
         if semantic_aggregate(input) { input.pointers++; }
     }
     sem_aggregate_function_type(c, &signature.element);
+    if !sem_storage_allowed(c, type.record, &signature.element) { return; }
     if semantic_aggregate(&signature.element) {
         var parameter = sem_control_node(c, type.record, KParameter);
         if parameter == null { return; }
@@ -86,6 +88,7 @@ fn sem_aggregate_function(c: SemanticContext*, subject: void*): void {
     if !sem_ok(c) { return; }
     var function = sem_get(subject);
     var returns = semantic_aggregate(&function.type);
+    if returns && !sem_storage_allowed(c, subject, &function.type) { return; }
     if returns && function.parameters.length == FoundationParameterLimit {
         sem_fail(c, subject, "A struct return requires one internal result parameter; at most 63 source parameters are supported");
         return;
@@ -189,7 +192,7 @@ fn sem_aggregate_element(c: SemanticContext*, block: void*, pointer: void*, inde
 // fields use ordinary counted loops rather than expanding one node per element.
 // Ordinary loads/stores also work under the strict compile-time interpreter.
 fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*, source: void*, type: FoundationType*): void {
-    if !sem_ok(c) { return; }
+    if !sem_storage_allowed(c, block, type) { return; }
     if !semantic_aggregate(type) {
         var loaded = sem_lift_snapshot(c, block, sem_aggregate_load(c, block, source, type));
         if !sem_ok(c) { return; }
@@ -272,6 +275,8 @@ fn sem_aggregate_value(c: SemanticContext*, block: void*, n: void*): void* {
     var value = sem_get(n);
     var type = sem_type_copy(c, &value.type);
     if !sem_ok(c) { return default; }
+    // The written expression is where a record too large to hold is reported.
+    if !sem_storage_allowed(c, n, &value.type) { return default; }
     if value.kind == SurfaceComma {
         sem_lift_value(c, block, value.left);
         if !sem_ok(c) { return default; }

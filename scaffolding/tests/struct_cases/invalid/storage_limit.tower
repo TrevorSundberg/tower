@@ -22,3 +22,6 @@ struct S18 { a: S17; b: S17; }
 struct S19 { a: S18; b: S18; }
 struct S20 { a: S19; b: S19; }
 struct S21 { a: S20; b: S20; }
+
+// A record this large can be declared and queried, but not held as a value.
+fn hold(): void { var value: S21; }

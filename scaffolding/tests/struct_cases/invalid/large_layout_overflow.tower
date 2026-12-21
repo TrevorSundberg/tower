@@ -1,0 +1,14 @@
+import tower;
+
+// Doubling a 4 MiB record nine times reaches 2 GiB, one byte more than a signed 32 bit offset can name.
+struct T0 { items: u32[1048576]; }
+struct T1 { left: T0; right: T0; }
+struct T2 { left: T1; right: T1; }
+struct T3 { left: T2; right: T2; }
+struct T4 { left: T3; right: T3; }
+struct T5 { left: T4; right: T4; }
+struct T6 { left: T5; right: T5; }
+struct T7 { left: T6; right: T6; }
+struct T8 { left: T7; right: T7; }
+struct T9 { left: T8; right: T8; }
+print(sizeof(T9));

@@ -977,6 +977,18 @@ fn sem_round(size: usize, alignment: usize): usize {
 
 var SemanticLocalStorageLimit: usize = 4194304;
 
+// Record layouts can describe external buffers larger than a by-value object.
+fn sem_storage_allowed(c: SemanticContext*, site: void*, t: FoundationType*): bool {
+    if !sem_ok(c) { return false; }
+    if t.pointers == 0 && t.scalar == SStruct && semantic_size(t) > SemanticLocalStorageLimit {
+        // Callback parameters and lowering temporaries can be generated children.
+        while sem_match(site) == null && sem_parent(site) != null { site = sem_parent(site); }
+        sem_fail(c, site, "Record exceeds 4 MiB of value storage. Use a pointer to external storage");
+        return false;
+    }
+    return true;
+}
+
 fn sem_add_local(c: SemanticContext*, n: void*): void {
     var local: FoundationNode* = sem_get(n);
     var function: FoundationNode* = sem_get(c.current);
@@ -986,6 +998,7 @@ fn sem_add_local(c: SemanticContext*, n: void*): void {
     if !sem_ok(c) { return; }
     var alignment: usize = semantic_alignment(&local.type);
     var index = function.locals.length;
+    if !sem_storage_allowed(c, n, &local.type) { return; }
     var offset = sem_round(function.frame_size, alignment);
     var size = offset + semantic_size(&local.type);
     if size > SemanticLocalStorageLimit {

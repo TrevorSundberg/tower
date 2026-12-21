@@ -1,0 +1,4 @@
+import tower;
+
+// An array is value storage and keeps its own 4 MiB limit.
+var table: i32[1048576][2];

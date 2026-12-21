@@ -253102,3 +253102,28 @@ Both paths now reuse the enclosing instantiated record lookup. A value that
 shadows a record still takes precedence in an expression operand. The
 computed-type fixture instantiates the same field with a byte and a target
 pointer, and a separate probe takes the recursive branch.
+
+## 2026-12-21 — Reflecting external records above 4 MiB
+
+Draw's OSD occupies 5,319,704 bytes. The layout worker rejected the
+declaration at its first field crossing 4 MiB, before reflection could
+answer queries or the checker could distinguish a pointer from a value.
+Record layout now checks the sum of field sizes, alignment and final
+padding against the signed 32-bit offset range. Arrays retain their
+existing storage limit. The checker applies the 4 MiB record value limit
+when creating or transferring a value, including a staged allocation
+which would need to be copied into target storage. Pointer fields and
+heap allocation use the target layout. On rejection a generated callback
+parameter points back to its source signature.
+
+On Linux x64 the external OSD probe matched Clang 19's offsets, size and
+alignment on x86-64 and wasm32. Graph, Fast, native and WASI executions
+agreed on writes through a typed pointer, including guard bytes. The
+large-record companion exercises reflection, heap reallocation, nested
+records and the largest supported layout. The existing struct-values test
+also uses a small record field beyond byte 4,194,304. The struct diagnostics
+suite shares its compiler setup across by-value uses, oversized arrays,
+field overflow and final padding. The same rejection inputs produced the
+expected diagnostics without an output file at both target widths with
+one and four workers. All thirty local probes passed, including the
+4 MiB value boundary, callback results and a final padding overflow.

@@ -1,0 +1,10 @@
+import tower;
+
+struct Block { first: u8[1048576]; second: u8[1048575]; }
+fn quad(T: type): type {
+    struct Four { a: T; b: T; c: T; d: T; }
+    return Four;
+}
+// The last field ends at byte 2,147,483,647. Rounding to alignment two needs another byte.
+struct Rounded { tag: u16; prefix: quad(quad(quad(quad(quad(Block))))); tail: u8[1021]; }
+print(sizeof(Rounded));

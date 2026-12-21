@@ -1,0 +1,7 @@
+import tower;
+
+// An array of records is value storage too: two records of 4 MiB plus four bytes each.
+struct Max { bytes: u32[1048576]; }
+struct Larger { prefix: Max; tail: u8; }
+
+var table: Larger[2];

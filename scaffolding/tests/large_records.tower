@@ -1,0 +1,104 @@
+import tower;
+import library.testing;
+
+// Clang's record layout dump gives the same sizes, alignments and offsets on
+// x86-64 and wasm32 for these declarations.
+//   typedef struct { uint32_t magic, version; uint64_t count; } SceneHeader;
+//   typedef struct { float x, y, z; } Position;
+//   typedef struct { uint32_t ink, paper; uint16_t glyph, flags; } Cell;
+//   typedef struct { double weight; uint8_t tag; } Sample;
+//   typedef struct { SceneHeader header; Cell cells[120000]; uint8_t marker[3]; Position positions[250000];
+//                    Sample samples[100000]; uint16_t tail[5]; } Scene;
+//   typedef struct { SceneHeader head; Scene first; Scene second; } Archive;
+struct SceneHeader { magic: u32; version: u32; count: u64; }
+struct Position { x: f32; y: f32; z: f32; }
+struct Cell { ink: u32; paper: u32; glyph: u16; flags: u16; }
+struct Sample { weight: f64; tag: u8; }
+struct Scene {
+    header: SceneHeader;
+    cells: Cell[120000];
+    marker: u8[3];
+    positions: Position[250000];
+    samples: Sample[100000];
+    tail: u16[5];
+}
+struct Archive { head: SceneHeader; first: Scene; second: Scene; }
+
+struct Block { first: u8[1048576]; second: u8[1048575]; }
+fn quad(T: type): type {
+    struct Four { a: T; b: T; c: T; d: T; }
+    return Four;
+}
+struct Limit { prefix: quad(quad(quad(quad(quad(Block))))); tail: u8[1023]; }
+
+test() {
+    assert(sizeof(Scene) == 6040040 && alignof(Scene) == 8, "a record of six megabytes has a size");
+    assert(offsetof(Scene, header) == 0 && offsetof(Scene, cells) == 16, "offsets before the first array");
+    assert(offsetof(Scene, marker) == 1440016 && offsetof(Scene, positions) == 1440020, "an array of 4 byte elements follows 3 bytes");
+    assert(offsetof(Scene, samples) == 4440024 && offsetof(Scene, tail) == 6040024, "an array of 8 byte elements is aligned, past 4 MiB");
+    assert(sizeof(Archive) == 12080096 && offsetof(Archive, first) == 16 && offsetof(Archive, second) == 6040056,
+        "a record may contain records that are themselves larger than any value");
+    assert(sizeof(Scene*) == sizeof(usize) && sizeof(Archive*) == sizeof(usize), "a pointer to it is an ordinary pointer");
+    assert(sizeof(Limit) == 2147483647 && offsetof(Limit, tail) == 2147482624, "the largest layout fits");
+}
+
+test() {
+    assert(comptime(sizeof(Scene)) == 6040040, "comptime reads the size");
+    assert(comptime(offsetof(Scene, tail)) == 6040024, "comptime reads an offset past 4 MiB");
+    assert(comptime(offsetof(Archive, second)) == 6040056, "and one past 6 MiB");
+}
+
+fn word_at(base: u8*, offset: usize): u32 {
+    var word = bits(u32*, &base[offset]);
+    return word[0];
+}
+
+test() {
+    var bytes = alloc(u8, sizeof(Scene) + 16);
+    assert(bytes != null, "the storage is external: 6 MiB of bytes from alloc");
+    defer free(bytes);
+    fill(bytes, 0, sizeof(Scene) + 16);
+    bytes[7] = 77;
+    bytes[sizeof(Scene) + 8] = 99;
+    var scene = bits(Scene*, &bytes[8]);
+    scene.header.magic = 0x53434141;
+    scene.cells[0].ink = 11;
+    scene.cells[119999].paper = 12;
+    scene.positions[249999].z = 1.5;
+    scene.samples[99999].tag = 13;
+    scene.samples[99999].weight = 2.5;
+    scene.tail[4] = 14;
+    assert(word_at(bytes, 8) == 0x53434141, "a field at the start");
+    assert(word_at(bytes, 8 + offsetof(Scene, cells)) == 11, "the first element of the first array");
+    assert(word_at(bytes, 8 + offsetof(Scene, cells) + 119999 * sizeof(Cell) + 4) == 12, "the last element of the first array");
+    assert(bytes[8 + offsetof(Scene, samples) + 99999 * sizeof(Sample) + 8] == 13, "a byte past 5 MiB");
+    assert(scene.samples[99999].weight == 2.5 && scene.positions[249999].z == 1.5 && scene.tail[4] == 14, "reads agree with writes");
+    assert(bits(usize, &scene.tail[4]) - bits(usize, bytes) == 8 + offsetof(Scene, tail) + 8, "the address of the last field is its offset");
+    assert(bytes[7] == 77 && bytes[sizeof(Scene) + 8] == 99, "nothing outside the record changed");
+}
+
+test() {
+    var scenes = alloc(Scene, 2);
+    assert(scenes != null, "a heap block of records over 4 MiB is allocated like any other");
+    defer free(scenes);
+    fill(bits(u8*, scenes), 0, 2 * sizeof(Scene));
+    scenes[1].samples[99999].tag = 5;
+    scenes[0].tail[4] = 6;
+    assert(scenes[1].samples[99999].tag == 5 && scenes[0].tail[4] == 6, "its elements are indexed by the record's size");
+    assert(bits(usize, &scenes[1]) - bits(usize, &scenes[0]) == sizeof(Scene), "one record apart");
+    scenes = realloc(Scene, scenes, 3);
+    assert(scenes[1].samples[99999].tag == 5, "and reallocated with its contents");
+}
+
+test() {
+    var bytes = alloc(u8, sizeof(Archive));
+    defer free(bytes);
+    fill(bytes, 0, sizeof(Archive));
+    var archive = bits(Archive*, bytes);
+    archive.second.samples[99999].tag = 5;
+    archive.first.tail[0] = 6;
+    assert(bytes[offsetof(Archive, second) + offsetof(Scene, samples) + 99999 * sizeof(Sample) + 8] == 5, "a field of the second record, 6 MiB in");
+    assert(bytes[offsetof(Archive, first) + offsetof(Scene, tail)] == 6, "and of the first");
+    var next = archive + 1;
+    assert(bits(usize, next) - bits(usize, archive) == sizeof(Archive), "pointer arithmetic steps by the size of the record");
+}

@@ -114,6 +114,8 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: 
         sem_require(sem_staged_extent(&result.invocation.context.heap_types, extent.key, &allocation) && allocation.key == extent.key);
         element = sem_get(bits(void*, convert(usize, allocation.value))).element;
     }
+    // A staged result holds copies of records; one over 4 MiB can describe external storage but not be relocated.
+    if !sem_storage_allowed(c, result.subject, &element) { return 0; }
     var count = extent.value / convert(u64, semantic_size(&element));
     if count > FoundationArrayLengthLimit {
         sem_fail(c, result.subject, "Compile-time storage with more than 1,048,576 elements cannot be relocated");

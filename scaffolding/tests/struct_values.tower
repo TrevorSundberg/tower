@@ -111,4 +111,14 @@ fn deferred_nested(): Point {
     { defer value.x = 1; return value; }
 }
 check(deferred_nested().x == 27 && deferred_nested().y == 28, "nested cleanup return capture");
+
+struct ExternalTable { words: u32[1048576]; last: Point; }
+fn check_external(): bool {
+    var table = alloc(ExternalTable, 1);
+    defer free(table);
+    table.last = make(7, 8);
+    return comptime(sizeof(ExternalTable)) == 4194312 && alignof(ExternalTable) == 4
+        && offsetof(ExternalTable, last) == 4194304 && consume(table.last) == 15;
+}
+check(check_external(), "layout and field copy beyond the value storage limit");
 print(failures);

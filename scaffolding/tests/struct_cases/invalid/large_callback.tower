@@ -1,0 +1,6 @@
+import tower;
+
+struct Max { bytes: u32[1048576]; }
+struct Larger { prefix: Max; tail: u8; }
+
+var callback: function(void, Larger) = null;

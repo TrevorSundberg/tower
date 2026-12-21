@@ -10,7 +10,10 @@ extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn semantic_enum(type: FoundationType*): bool;
 
-var LayoutMaximumBytes: usize = 4194304;
+var ArrayStorageLimit: usize = 4194304;
+// Signed 32-bit byte offsets work on both supported target widths. The
+// largest field alignment is eight, so rounding cannot wrap usize.
+var RecordLayoutLimit: usize = 2147483647;
 
 // A derived pending result component on the same type entity. FoundationNode
 // remains authoritative; the coordinator publishes this result before releasing
@@ -48,7 +51,7 @@ fn semantic_layout_kernel(result: SemanticLayoutWork*): void {
             result.error = "An array needs a positive length";
             return;
         }
-        if size > LayoutMaximumBytes / type.length {
+        if size > ArrayStorageLimit / type.length {
             result.error = "Array storage exceeds 4 MiB";
             return;
         }
@@ -63,8 +66,8 @@ fn semantic_layout_kernel(result: SemanticLayoutWork*): void {
         if alignment > result.alignment { result.alignment = alignment; }
         var offset = layout_round(result.size, alignment);
         var size = semantic_size(&field.type);
-        if offset > LayoutMaximumBytes || size > LayoutMaximumBytes - offset {
-            result.error = "Foundation struct storage exceeds 4 MiB";
+        if offset > RecordLayoutLimit || size > RecordLayoutLimit - offset {
+            result.error = "Record layout exceeds the signed 32-bit offset range";
             result.error_node = type.items.data[index];
             return;
         }
@@ -73,5 +76,9 @@ fn semantic_layout_kernel(result: SemanticLayoutWork*): void {
         index++;
     }
     result.size = layout_round(result.size, result.alignment);
+    if result.size > RecordLayoutLimit {
+        result.error = "Record layout exceeds the signed 32-bit offset range";
+        return;
+    }
     if result.size == 0 { result.size = 1; }
 }

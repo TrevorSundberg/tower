@@ -1263,6 +1263,24 @@ fn conditional_row(T: type, recursive: u32): type {
 var row: conditional_row(u32, 0); // four bytes
 ```
 
+A record layout can span up to 2,147,483,647 bytes, including padding.
+`sizeof`, `alignof` and `offsetof` work throughout that range. For example,
+an imported module can use this declaration to read the last field of a buffer
+supplied by a C library.
+
+```tower
+struct Table { words: u32[1048576]; generation: u32; }
+fn generation(table: Table*): u32 { return table.generation; }
+print(sizeof(Table));                  // 4194308
+print(offsetof(Table, generation));    // 4194304
+```
+
+Use a pointer to access fields in external storage or in a block obtained
+with `alloc(Table, count)`. Arrays, function frames and individual record
+values each retain their 4 MiB storage limit. The compiler diagnoses a
+larger record used by value in a binding, parameter, result, assignment,
+initializer or staged allocation that must be copied into the target.
+
 `maxof(T)` and `minof(T)` give the largest and smallest values of an integer
 type on the selected target, typed as `T`. A signed minimum is the type's two's
 complement pattern, so `minof(i64) - 1 == maxof(i64)` under wrapping
