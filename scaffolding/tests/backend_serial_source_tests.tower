@@ -1,0 +1,66 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.context;
+import .backend.target;
+import .backend.native_opcodes;
+import .backend.native_serial_calls as serial;
+import .backend.pipeline;
+
+// The three site selectors differ only in use count and whether the
+// second edge is constant. Start with a literal to expose a partial
+// rewrite before a nonconstant second edge.
+fn check_serial_sources(): bool {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null { return false; }
+    defer backend_close(b);
+    var args: void*[3] = {b.pointer_type, b.i64, b.i64};
+    var signature = LLVMFunctionType(b.i64, &args[0], 3, 0);
+    var hook = LLVMAddFunction(b.module, "tower_native_operand_v1", signature);
+    var empty = LLVMFunctionType(b.i64, null, 0, 0);
+    LLVMAddFunction(b.module, "tower_native_step_v3", empty);
+    LLVMAddFunction(b.module, "tower_native_entries_v1", empty);
+    args[2] = LLVMIntTypeInContext(b.context, 1);
+    var record = LLVMAddFunction(b.module, "tower_native_record_v1", LLVMFunctionType(b.i64, &args[0], 3, 0));
+    var first = LLVMAppendBasicBlockInContext(b.context, record, "first");
+    var other = LLVMAppendBasicBlockInContext(b.context, record, "other");
+    var both = LLVMAppendBasicBlockInContext(b.context, record, "both");
+    LLVMPositionBuilderAtEnd(b.builder, first);
+    LLVMBuildCondBr(b.builder, LLVMGetParam(record, 2), both, other);
+    LLVMPositionBuilderAtEnd(b.builder, other);
+    LLVMBuildBr(b.builder, both);
+    LLVMPositionBuilderAtEnd(b.builder, both);
+
+    var pred: void*[2] = {first, other};
+    var literal = LLVMConstInt(b.i64, (convert(u64, 1) << 63) | 7, 0);
+    var plain = LLVMConstInt(b.i64, 12, 0);
+    var dynamic = LLVMGetParam(record, 1);
+    var ids: void*[3];
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        var sites: void*[2] = {literal, i == 2 ? dynamic : plain};
+        ids[i] = LLVMBuildPhi(b.builder, b.i64, "");
+        LLVMAddIncoming(ids[i], &sites[0], &pred[0], 2);
+    }
+    // Use ids[1] outside the hook as well. Its literal must keep bit 63.
+    var sums: void*[3];
+    var sum = ids[1];
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        var inputs: void*[3] = {LLVMGetParam(record, 0), ids[i], dynamic};
+        var source = LLVMBuildCall2(b.builder, signature, hook, &inputs[0], 3, "");
+        sum = LLVMBuildAdd(b.builder, sum, source, "");
+        sums[i] = sum;
+    }
+    LLVMBuildRet(b.builder, sum);
+    if !serial.lower_serial_calls(b.module) || !backend_verify(b) { return false; }
+
+    var packed = LLVMConstInt(b.i64, (convert(u64, 1) << 31) | 7, 0);
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        if LLVMGetIncomingValue(ids[i], 0) != (i == 0 ? packed : literal) ||
+            LLVMGetIncomingValue(ids[i], 1) != (i == 2 ? dynamic : plain) { return false; }
+        var value = LLVMGetOperand(sums[i], 1);
+        if i == 0 { if value != ids[i] { return false; } }
+        else if LLVMIsACallInst(value) == null || LLVMGetCalledValue(value) != hook ||
+            LLVMGetOperand(value, 1) != ids[i] { return false; }
+    }
+    return true;
+}

@@ -12,6 +12,8 @@ extern fn LLVMGetMetadata(i: void*, key: u32): void*;
 extern fn LLVMSetMetadata(i: void*, key: u32, value: void*): void;
 extern fn LLVMGetMDKindIDInContext(c: void*, name: u8*, length: u32): u32;
 extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMIsAPHINode(v: void*): void*;
+extern fn LLVMSetOperand(inst: void*, index: u32, value: void*): void;
 extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
 extern fn LLVMInstructionEraseFromParent(i: void*): void;
 
@@ -26,6 +28,28 @@ fn limit_replay_optimization(m: void*, ctx: void*): void {
     var optnone = LLVMGetEnumAttributeKindForName("optnone", 7);
     LLVMAddAttributeAtIndex(replay, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(ctx, noinline, 0));
     LLVMAddAttributeAtIndex(replay, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(ctx, optnone, 0));
+}
+
+// A phi can choose between static producer sites. Pack the sites on
+// the incoming edges and keep the original choice of predecessor. Only
+// change a selector used exclusively by this operand hook.
+fn packed_source(id: void*): void* {
+    var word = LLVMTypeOf(id);
+    if LLVMIsAConstantInt(id) != null {
+        return LLVMConstInt(word, serial_operand_site(LLVMConstIntGetZExtValue(id)), 0);
+    }
+    if LLVMIsAPHINode(id) == null { return null; }
+    var use = LLVMGetFirstUse(id);
+    if use == null || LLVMGetNextUse(use) != null { return null; }
+    var n = LLVMCountIncoming(id);
+    for (var j: u32 = 0; j < n; ++j) {
+        if LLVMIsAConstantInt(LLVMGetIncomingValue(id, j)) == null { return null; }
+    }
+    for (var j: u32 = 0; j < n; ++j) {
+        var site = serial_operand_site(LLVMConstIntGetZExtValue(LLVMGetIncomingValue(id, j)));
+        LLVMSetOperand(id, j, LLVMConstInt(word, site, 0));
+    }
+    return id;
 }
 
 fn lower_serial_calls(m: void*): bool {
@@ -67,11 +91,9 @@ fn lower_serial_calls(m: void*): bool {
                 if span != null { LLVMSetMetadata(call, key, span); }
                 LLVMReplaceAllUsesWith(i, call);
             } else if callee == operand {
-                // A dynamic source (for example a phi) still needs the hook.
-                var id = LLVMGetOperand(i, 1);
-                if LLVMIsAConstantInt(id) == null { continue; }
-                var site = serial_operand_site(LLVMConstIntGetZExtValue(id));
-                LLVMReplaceAllUsesWith(i, LLVMConstInt(LLVMTypeOf(i), site, 0));
+                var source = packed_source(LLVMGetOperand(i, 1));
+                if source == null { continue; }
+                LLVMReplaceAllUsesWith(i, source);
             } else if callee == bytes {
                 LLVMReplaceAllUsesWith(i, LLVMGetOperand(i, 2));
             } else if callee != incoming && callee != join && callee != successor {

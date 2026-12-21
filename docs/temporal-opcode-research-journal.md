@@ -251907,3 +251907,102 @@ The table includes all eight pairs, with three wins, three losses and
 two ties. The paired C# process still finished sooner in both modes.
 Tower used less peak memory and spent less time on the corrections.
 Recording the initial history remains the priority.
+
+## 2026-12-21 — Pack constant inputs to a serial phi
+
+The serial recorder needs the static site identifying a producer as
+well as the observed value. The compiled entry directory already
+encodes the incoming sites of a phi. During recording, the guest also
+passed the selected site through `tower_native_operand_v1`. For an
+ordinary site the call returned the same number. For a literal it
+moved the flag from bit 63 to bit 31.
+
+Run `serial_operand_site` on each incoming constant during serial
+lowering. Keep the phi and its incoming blocks. The executed branch
+still chooses the producer, and the host still resolves the visit on
+that edge before rebinding the loop's phis. Require that the operand
+hook is the selector's only use and check every edge before changing
+any. A selector shared with another consumer must retain its original
+literal flag. A runtime site still needs the hook.
+
+### Checks
+
+Use the previous interval module, archive, host and drivers on
+Linux x64. Compile `instrument_recovery.tower` with the repository
+bootstrap and LLVM 19 as in the standalone guide, then run
+`instrument-recovery intgine-interval.bc guest.bc --serial` and
+`opt-19 -passes=verify -disable-output guest.bc`. Use `llc-19 -O1`
+with position-independent code and the same assembler and linker.
+The new shared object has the same exports. The one import removed
+is `tower_native_operand_v1`. The file shrank from 83,401,976 to
+82,770,464 bytes. The ELF .bss section remains eight bytes. The
+linker's read-only padding grew by 672 bytes.
+
+One backend check builds three phis in the same block. It checks
+the packed literal, an ordinary site, a second use of the original
+selector and a dynamic incoming site. The original lowering and
+four variants with missing or incorrect guards or encodings failed
+the check. The revised lowering passed.
+
+Use the recorded IR and fresh reference objects from the native opcode
+suite. Apply serial lowering, verify the module and compare the sites,
+opcodes, source annotations and compiled entry tables. Relink with
+the serial host and run the same fixture arguments. This covered
+`final_iteration`, `live_heap`, `local_resize`, `serial_frames`,
+`typed_blocks` and `serial_preview` on x64 and WebAssembly, plus
+`worker_parallel`, `worker_posts` and `edited_pool` on x64. All
+15 checks passed. The lowered functions retained 1,166 recording
+calls and 298 source annotations. The 99 operand calls whose site
+came from a phi were eliminated.
+
+All twelve detailed replay configurations matched the output and
+edits of `9f9c75186`. The direct one-worker batch recorded 12,568,635
+operations. It dispatched 41,495 during correction, validating the
+other 12,527,140. The one-worker metrics matched across all 390 rows.
+The scheduled runs with two and four workers matched all work counts.
+Buffer capacities can differ in those runs.
+
+The 60 recorded cases also matched under the 4 GiB address-space
+limit. Across 92,000 physical frames they covered 19,190 accepted
+observations, including 7,190 corrections. Peak RSS reached
+2,751,540 KiB.
+
+### Measurements
+
+Use the i7-12700KF and the same timing protocol as the preceding
+entry. Each process builds nine 195-frame histories. Submit the three
+late inputs together or separately. Measure the median correction time
+of windows four through eight. Alternate launch order, verify every
+output, and discard both halves of a pair on excess CPU or disk
+activity. Use CPU 8 for direct runs and CPUs 0, 2, 4, 6 and 8 for the
+coordinator and four workers. Keep four accepted pairs per mode.
+Two additional scheduled pairs and one in each comparison with C#
+exceeded the activity limits.
+
+The private C# reference is pinned to
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. Use .NET 8 Release with
+tiered compilation disabled. Process times include FSI startup for
+the C# driver.
+
+| Run | Elapsed s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 2.985 | 2.985 | 521,964 | 5.248 |
+| Packed batch | 2.955 | 2.950 | 522,324 | 5.257 |
+| Previous separate | 3.060 | 3.055 | 521,356 | 12.564 |
+| Packed separate | 3.030 | 3.020 | 521,442 | 12.657 |
+| Previous scheduled batch | 5.025 | 5.745 | 545,270 | 5.860 |
+| Packed scheduled batch | 4.910 | 5.615 | 538,230 | 5.759 |
+| C# batch, paired with packed | 1.675 | 1.635 | 993,228 | 12.429 |
+| Packed batch, paired with C# | 2.950 | 2.950 | 522,202 | 5.220 |
+| C# separate, paired with packed | 1.900 | 1.860 | 961,442 | 36.471 |
+| Packed separate, paired with C# | 3.035 | 3.030 | 521,540 | 12.783 |
+
+All eight direct pairs finished sooner with the packed sites. The
+median improvement was 30 ms per process for both submission modes.
+Direct correction medians rose by 0.009 and 0.093 ms respectively.
+Three scheduled pairs finished sooner and one tied at 10 ms resolution.
+The size reduction and the direct measurements justify packing the
+sites. Scheduling introduces more variation. The C# reference still
+finished both complete workloads sooner. Tower spent less time on
+corrections and used less peak memory. Recording the initial history
+remains the largest cost.

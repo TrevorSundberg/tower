@@ -1363,9 +1363,12 @@ shown above. Run the following steps from the repository root.
 `--serial` selects the recording calls for the serial validation host.
 It still supports worker threads. Once the compiler has built the table of
 instruction widths and producers, the guest passes six arguments per step.
-Constant producer sites are encoded directly. Dynamic sites still use the
-operand hook. The guest requires `tower_native_serial_step_v1` from the
-matching host. Omit the flag to use the general interface with that host.
+The compiler encodes constant producer sites directly. When a phi chooses
+between constant sites and only the operand hook uses the result, the
+compiler encodes each incoming site. The executed branch still chooses
+the producer. Shared and dynamic selectors keep the operand hook.
+The guest requires `tower_native_serial_step_v1` from the matching host.
+Omit the flag to use the general interface with that host.
 
 Use `llc-19 -O1` for repeated x64 gameplay runs. For a shorter local
 build, use `-O0` on the same bitcode. With `--serial` the compiler keeps
