@@ -56,6 +56,7 @@ const checks = await openTower({imports: {
     observations.source = withSource(root + 'invalid/' + guestString(context, file) + '.tower', h => tower.execute(h));
   },
   struct_error_contains: (context, text) => observations.source.error.includes(guestString(context, text)),
+  struct_error_offset: () => observations.source.errorOffset,
   struct_steps: () => observations.source.steps,
   struct_empty_output: () => observations.source.output === '',
   struct_live_nodes: () => tower.exports.tw_live_nodes(),

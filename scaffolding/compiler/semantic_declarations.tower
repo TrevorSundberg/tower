@@ -2439,7 +2439,7 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
                 success = sem_ok(c);
             }
             if success && result.array_type && result.checked && !result.array_ready {
-                var type = sem_array_intern(c, &result.array_element, result.array_length, result.subject);
+                var type = sem_array_intern(c, &result.array_element, result.array_length, result.subject, result.array_count);
                 if type != null {
                     result.array_result = *type;
                     sem_type_use(c, result.subject, &result.array_result);

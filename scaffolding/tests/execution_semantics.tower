@@ -68,6 +68,17 @@ fn execution_semantic_multifile(modules: void*, width: u32): void {
     execution_check(*file != 0 && local == bits(usize, missing) - bits(usize, inputs[0].data)
         && line == 1 && column == local + 1, "first fragment retains its physical source location after the second parse");
     execution_close_checked(&session);
+
+    inputs[0].data = "import tower;\nstruct Page { data: u32[1048576]; }\nfn table(T: type): type { struct Table { data: T[2]; } return Table; }";
+    inputs[1].data = "import tower;\nvar upload: table(Page);";
+    inputs[0].length = strlen(inputs[0].data); inputs[1].length = strlen(inputs[1].data);
+    execution_check(!execution_session_compile_sources(&session, &inputs[0], 2, width, modules), "oversized specialized array rejected");
+    file = frontend_modules_source_location(modules, session.machine.error_offset, &local, &line, &column);
+    var extent = strstr(inputs[0].data, "[2]") + 1;
+    execution_check(*file != 0 && line == 3 && local == bits(usize, extent) - bits(usize, inputs[0].data)
+        && execution_text(&session.error, "Array storage exceeds 4 MiB\nInstantiated by table(Page) at line 2, column 13."),
+        "array extent in the definition and instantiation in the calling fragment");
+    execution_close_checked(&session);
 }
 
 fn execution_semantic_type_argument(modules: void*, width: u32): void {

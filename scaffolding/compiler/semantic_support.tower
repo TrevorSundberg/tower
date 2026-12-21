@@ -813,6 +813,17 @@ fn sem_joined_offset(c: SemanticContext*, base: usize, local: usize): usize {
     return base + local;
 }
 
+// Generated temporaries can belong to a written type or expression. Keep
+// diagnostics on that syntax so file mapping and instantiation traces agree.
+fn sem_written_site(site: void*): void* {
+    while site != null && sem_match(site) == null {
+        var parent = sem_parent(site);
+        if parent == null { break; }
+        site = parent;
+    }
+    return site;
+}
+
 fn sem_offset(c: SemanticContext*, n: void*): usize {
     var m = sem_match(n);
     var base = sem_source_base(c, n);

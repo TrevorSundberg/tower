@@ -1281,6 +1281,11 @@ values each retain their 4 MiB storage limit. The compiler diagnoses a
 larger record used by value in a binding, parameter, result, assignment,
 initializer or staged allocation that must be copied into the target.
 
+An array storage diagnostic points to the dimension that exceeds the limit.
+For example, `u32[1048576][2]` fits through the first dimension and reports
+the error at `2`. In a specialized record field the diagnostic points to the
+extent in the definition and includes the call that instantiated it.
+
 `maxof(T)` and `minof(T)` give the largest and smallest values of an integer
 type on the selected target, typed as `T`. A signed minimum is the type's two's
 complement pattern, so `minof(i64) - 1 == maxof(i64)` under wrapping

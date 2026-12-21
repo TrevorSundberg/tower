@@ -24,44 +24,52 @@ var SemanticLayoutParallelFields: usize = 8192;
 
 // Admit owned payload storage before exposing a query to its consumers. A
 // partial failure stays on the context for disposal; no worker can receive it.
-fn sem_layout_request(c: SemanticContext*, subject: void*): usize {
-    var query = convert(u32, SemanticQuery.Layout);
-    var known = work_find(&c.queries, subject, query, 0);
-    if known != 0 { return known; }
+fn sem_layout_prepare(c: SemanticContext*, subject: void*, site: void*): SemanticLayoutWork* {
     var type = sem_get(subject);
     if type == null || compiler_node_world(subject) != compiler_node_world(c.program.root) {
         sem_type_resource(c, subject, WorkBudgetError.Invalid);
-        return 0;
+        return null;
     }
     var error: WorkBudgetError;
     if c.layout_results == null {
         var kind = sem_create_result(c.program.root, &error);
-        if kind == null { sem_type_resource(c, subject, error); return 0; }
+        if kind == null { sem_type_resource(c, subject, error); return null; }
         error = entity_register_stage_result(kind, sizeof(SemanticLayoutWork), alignof(SemanticLayoutWork), 0, 0);
         if error != WorkBudgetError.None {
             sem_require(entity_attach_result(kind, null, null) == WorkBudgetError.None);
             sem_type_resource(c, subject, error);
-            return 0;
+            return null;
         }
         c.layout_results = kind;
+    } else {
+        var prepared = entity_component_get(subject, c.layout_results);
+        if prepared != null { return bits(SemanticLayoutWork*, entity_component_data(prepared)); }
     }
     var component = entity_component_add_result(subject, c.layout_results, &error);
-    if component == null { sem_type_resource(c, subject, error); return 0; }
+    if component == null { sem_type_resource(c, subject, error); return null; }
     var result = bits(SemanticLayoutWork*, entity_component_data(component));
-    *result = { subject: subject, ..default };
+    *result = { subject: subject, source: site, ..default };
     result.kernel.kind = CompilerKernelKind.Layout;
     result.kernel.payload = bits(void*, result);
     if !c.layout_jobs.push(result) {
         sem_type_resource(c, subject, WorkBudgetError.Memory);
-        return 0;
+        return null;
     }
     if type.type.scalar == SStruct && !semantic_enum(&type.type) {
         if !result.offsets.reserve(type.items.length) {
             sem_type_resource(c, subject, WorkBudgetError.Memory);
-            return 0;
+            return null;
         }
         result.offsets.length = type.items.length;
     }
+    return result;
+}
+
+fn sem_layout_request(c: SemanticContext*, subject: void*): usize {
+    var query = convert(u32, SemanticQuery.Layout);
+    var known = work_find(&c.queries, subject, query, 0);
+    if known != 0 { return known; }
+    if sem_layout_prepare(c, subject, subject) == null { return 0; }
     var id = work_request(&c.queries, subject, query, 0);
     if id == 0 { sem_type_resource(c, subject, sem_query_error(c)); }
     return id;

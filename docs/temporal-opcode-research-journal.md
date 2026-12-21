@@ -253301,3 +253301,19 @@ and from 5.426 to 5.378 s. Including correction and the next tick gave
 whole-match gain. All 241 observations and both terminal receipts
 matched the corresponding controls. Further work should target the
 remaining cost of recording instructions and preparing dependencies.
+
+### Locate oversized canonical arrays at their source (2026-12-21)
+
+An oversized nested array formerly pointed to the start of bedrock.tower.
+Array interning creates one type entity under the program root for each
+element type and count. That entity has no parser match. The layout work
+now retains the first producer's written count. A type computed by a
+function retains its calling type use, and storage reconstructed by
+comptime retains the staged expression. Layout queries are still scheduled
+at discovery, and the original operation owns evaluation resource errors.
+
+The imported template fixture checks both the count in the defining file
+and the instantiation note in the calling file. Browser cases check the
+source offsets of the two oversized dimensions. Native probes compared
+one and four workers on both pointer widths, including arrays exactly
+4 MiB, canonical type equality and the target-dependent size of pointers.

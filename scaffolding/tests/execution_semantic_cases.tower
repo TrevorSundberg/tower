@@ -157,7 +157,7 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 14 { return 7; }
     if index == 15 { return 7; }
     if index == 16 { return 7; }
-    if index == 17 { return 0; }
+    if index == 17 { return 20; } // outer extent in i32[1048576][2]
     if index == 18 { return 12; }
     if index == 19 { return 13; }
     if index == 20 { return 13; }

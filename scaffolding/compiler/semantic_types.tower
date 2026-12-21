@@ -547,7 +547,7 @@ fn sem_type_call(c: SemanticContext*, n: void*): FoundationType* {
             return type;
         }
         var length = sem_array_length_value(c, n, type, sem_constant_value(c, args.data[1], null));
-        return sem_ok(c) ? (sem_array_intern(c, type, length, n) ?? type) : type;
+        return sem_ok(c) ? (sem_array_intern(c, type, length, n, args.data[1]) ?? type) : type;
     }
     var definition: void* = sem_resolve(c, c.type_functions, step1, name);
     if definition == null && name == "function" && sem_type_identity_call(c, n) {
@@ -711,7 +711,7 @@ fn sem_array_length_value(c: SemanticContext*, node: void*, element: FoundationT
 
 // Canonical identity publication is coordinator-owned. Worker receipts carry
 // the checked element type and extent; no private array identity escapes.
-fn sem_array_intern(c: SemanticContext*, element: FoundationType*, length: usize, subject: void*): FoundationType* {
+fn sem_array_intern(c: SemanticContext*, element: FoundationType*, length: usize, subject: void*, site: void*): FoundationType* {
     sem_require(c.entity_stage == null && length != 0);
     if !sem_ok(c) { return null; }
     foreach(var entry in &c.program.types) {
@@ -729,11 +729,18 @@ fn sem_array_intern(c: SemanticContext*, element: FoundationType*, length: usize
     array.element = *element;
     array.length = length;
     array.type = sem_type_value(c, SArray, 0, entity);
-    if !c.program.types.push(entity) {
+    if !c.program.types.reserve(c.program.types.length + 1) {
         sem_type_resource(c, subject, WorkBudgetError.Memory);
         sem_require(entity_attach_result(entity, null, null) == WorkBudgetError.None);
         return null;
     }
+    // Canonical arrays belong to the program root. Retain the first producer
+    // for layout diagnostics without scheduling a query or changing identity.
+    if sem_layout_prepare(c, entity, sem_written_site(site)) == null {
+        sem_require(entity_attach_result(entity, null, null) == WorkBudgetError.None);
+        return null;
+    }
+    sem_require(c.program.types.push(entity));
     return &array.type;
 }
 
@@ -864,7 +871,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         var count = sem_array_count(n);
         if count != null {
             var length = sem_array_length(c, n, t);
-            return sem_ok(c) ? (sem_array_intern(c, t, length, n) ?? t) : t;
+            return sem_ok(c) ? (sem_array_intern(c, t, length, n, count) ?? t) : t;
         }
         if sem_member(n, "field") != null {
             sem_fail(c, n, "Expected a type name, not field access");
@@ -981,9 +988,7 @@ var SemanticLocalStorageLimit: usize = 4194304;
 fn sem_storage_allowed(c: SemanticContext*, site: void*, t: FoundationType*): bool {
     if !sem_ok(c) { return false; }
     if t.pointers == 0 && t.scalar == SStruct && semantic_size(t) > SemanticLocalStorageLimit {
-        // Callback parameters and lowering temporaries can be generated children.
-        while sem_match(site) == null && sem_parent(site) != null { site = sem_parent(site); }
-        sem_fail(c, site, "Record exceeds 4 MiB of value storage. Use a pointer to external storage");
+        sem_fail(c, sem_written_site(site), "Record exceeds 4 MiB of value storage. Use a pointer to external storage");
         return false;
     }
     return true;

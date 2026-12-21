@@ -268,7 +268,9 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
                             return SemanticPumpResult.Progress;
                         }
                     }
-                    var type = sem_array_intern(c, &request.input, request.second, request.subject);
+                    // The evaluation owner is the source use. Its executable
+                    // type-construction operation may be a generated clone.
+                    var type = sem_array_intern(c, &request.input, request.second, request.subject, state.owner);
                     if !sem_ok(c) { return SemanticPumpResult.Failed; }
                     state.type = *type;
                 }

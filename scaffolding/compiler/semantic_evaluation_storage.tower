@@ -122,7 +122,7 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: 
         return 0;
     }
     // A zero-length allocation still has an address and no readable element.
-    var array = sem_array_intern(c, &element, count == 0 ? 1 : count, result.subject);
+    var array = sem_array_intern(c, &element, count == 0 ? 1 : count, result.subject, result.subject);
     if array == null { return 0; }
     var declaration = sem_control_node(c, result.subject, KDeclare);
     if declaration == null { return 0; }
@@ -887,7 +887,7 @@ fn sem_staged_tables(c: SemanticContext*): void {
     }
     if bases.length == 0 || !sem_ok(c) { return; }
     var byte_pointer = sem_type_value(c, SU8, 1, null);
-    var array = sem_array_intern(c, &byte_pointer, bases.length, root);
+    var array = sem_array_intern(c, &byte_pointer, bases.length, root, root);
     if array == null { return; }
     var table = sem_control_node(c, root, KDeclare);
     if table == null { return; }

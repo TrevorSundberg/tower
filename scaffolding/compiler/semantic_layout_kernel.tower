@@ -22,6 +22,7 @@ struct SemanticLayoutWork {
     kernel: CompilerKernel;
     ticket: WorkTicket;
     subject: void*;
+    source: void*;
     size: usize;
     alignment: usize;
     offsets: vector(usize);
@@ -39,7 +40,7 @@ fn semantic_layout_kernel(result: SemanticLayoutWork*): void {
     result.size = 0;
     result.alignment = 1;
     result.error = null;
-    result.error_node = result.subject;
+    result.error_node = result.source ?? result.subject;
     if semantic_enum(&type.type) {
         result.size = semantic_size(&type.element);
         result.alignment = semantic_alignment(&type.element);
