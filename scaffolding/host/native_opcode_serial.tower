@@ -198,16 +198,21 @@ fn find_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
     return id == 0 ? null : &p.lines.data[id-1];
 }
 
+// Pending edits refer to line indices. Only the hash slots move.
+fn reindex_lines(p: PageMap*): void {
+    fill(p.slots.data,0,p.slots.length*sizeof(u32));
+    for (var i: usize = 0; i < p.lines.length; ++i) {
+        var x = &p.lines.data[i];
+        p.slots.data[line_slot(p,x.base,x.owner,x.generation)] = convert(u32,i+1);
+    }
+}
+
 fn get_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
     if p.lines.length*2 >= p.slots.length {
         var n = p.slots.length == 0 ? 256 : p.slots.length*2;
         if !vector_reserve(&p.slots,n) { return null; }
         p.slots.length = n;
-        fill(p.slots.data,0,n*sizeof(u32));
-        for (var i: usize = 0; i < p.lines.length; ++i) {
-            var x = &p.lines.data[i];
-            p.slots.data[line_slot(p,x.base,x.owner,x.generation)] = convert(u32,i+1);
-        }
+        reindex_lines(p);
     }
     var slot = &p.slots.data[line_slot(p,base,owner,generation)];
     if *slot == 0 {
@@ -1052,24 +1057,68 @@ fn release_work(s: Serial*): void {
     vector_dispose(&s.scratch);
 }
 
+// A preview can touch previously unseen lines in the accepted interval.
+// Leave a sixth for those edits. An odd capacity keeps the next vector move
+// off the power-of-two thresholds where the line index grows.
+fn line_reservation(n: usize): usize {
+    return (n+n/6)|1;
+}
+
+// Match get_line's half-full limit but cap speculative index storage at
+// 16 KiB. Size from live lines so a past spike doesn't propagate.
+fn slot_reservation(lines: usize): usize {
+    var n: usize = 256;
+    while n < 4096 && lines*2 >= n { n *= 2; }
+    return n;
+}
+
 // Adjacent intervals often have similar counts. Each reservation is a hint.
 // Append can still grow the buffer when there are more dependencies.
 fn reserve_dependencies(t: Trace*, old: Trace*): void {
     vector_reserve(&t.uses,old.uses.length+old.uses.length/32);
     vector_reserve(&t.tails,old.tails.length+old.tails.length/32);
+    var lines = old.pages.lines.length;
+    if lines >= 32 { vector_reserve(&t.pages.lines,line_reservation(lines)); }
+    var writers = old.pages.sources.length;
+    if writers >= 32 { vector_reserve(&t.pages.sources,writers+writers/32); }
+    var n = slot_reservation(lines);
+    var slots = &t.pages.slots;
+    if n > 256 && slots.length == 0 && t.pages.lines.length == 0 && vector_reserve(slots,n) {
+        fill(slots.data,0,n*sizeof(u32));
+        slots.length = n;
+    }
 }
 
 // A long frame can leave the next recording with an oversized reservation.
 // Once all lanes have returned, only indices refer to these records. Avoid
-// moving small buffers or trimming the normal 1/32 growth allowance.
+// moving small buffers or trimming normal growth and preview allowances.
 fn trim_history(T: type, rows: vector(T)*): void {
     var spare = rows.capacity-rows.length;
     if rows.length == 0 { vector_dispose(rows); return; }
-    if spare < 65536/sizeof(T) || spare <= rows.length/8 { return; }
-    var data = realloc(T,rows.data,rows.length);
+    var threshold: usize = T == Line || T == LineWriters ? 4096 : 65536;
+    if spare < threshold/sizeof(T) || spare <= rows.length/8 { return; }
+    var target = rows.length;
+    if T == Line && target >= 32 {
+        target = line_reservation(target);
+        if target >= rows.capacity || rows.capacity-target < threshold/sizeof(T) { return; }
+    }
+    var data = realloc(T,rows.data,target);
     if data == null { return; }
     rows.data = data;
-    rows.capacity = rows.length;
+    rows.capacity = target;
+}
+
+// A small successor may have reserved a much larger index. Rebuild
+// only if we can recover at least 4 KiB without crowding the table.
+fn trim_slots(p: PageMap*): void {
+    if p.lines.length == 0 { vector_dispose(&p.slots); return; }
+    if p.slots.length <= 1024 || p.lines.length >= 1024 { return; }
+    var n = slot_reservation(p.lines.length);
+    if n >= p.slots.length { return; }
+    var slots = realloc(u32,p.slots.data,n);
+    if slots == null { return; }
+    p.slots = {slots,n,n};
+    reindex_lines(p);
 }
 
 fn finish(s: Serial*): bool {
@@ -1079,6 +1128,9 @@ fn finish(s: Serial*): bool {
     trim_history(&t.visits);
     trim_history(&t.uses);
     trim_history(&t.tails);
+    trim_history(&t.pages.lines);
+    trim_history(&t.pages.sources);
+    trim_slots(&t.pages);
     t.stats.writes = t.effects.length;
     t.stats.inspected = t.stats.occurrences;
     t.stats.validated = t.stats.occurrences-t.stats.executed;
@@ -1934,11 +1986,7 @@ fn cancel_inbox(s: Serial*): void {
     s.old.stats.history = history_storage(s,&s.old);
     if pages.lines.length == s.plan.original_lines { return; }
     pages.lines.length = s.plan.original_lines;
-    fill(pages.slots.data,0,pages.slots.length*sizeof(u32));
-    for (var i:usize=0; i < pages.lines.length; ++i) {
-        var line = &pages.lines.data[i];
-        pages.slots.data[line_slot(pages,line.base,line.owner,line.generation)] = convert(u32,i+1);
-    }
+    reindex_lines(pages);
 }
 fn try_preview(s: Serial*, input:u8*, length:usize, edits:Edit*, n:usize):bool {
     s.plan.original_lines = s.old.pages.lines.length;

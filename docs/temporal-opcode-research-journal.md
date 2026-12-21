@@ -252875,3 +252875,79 @@ cancelling. This removes the target toggles formerly used for setup. The
 graph result, cancellation, and subsequent matching LLVM result and download
 checks remain. Eight repetitions passed with four workers. Swallowing the
 Cancel click in a disposable copy failed the retained Cancelled assertion.
+
+## 2026-12-21 · Reserving saved lines for the next Intgine interval
+
+A direct 195-frame prediction used 320,606 memory lines across the
+recordings. Growing every vector from scratch left room for 486,912.
+The serial host now uses the last interval's live counts to reserve
+empty line and writer buffers. It initializes an empty lookup table
+of at most 4,096 slots. A reservation can fail and ordinary insertion
+can still grow each buffer. Each entry still records its allocation,
+generation, initial bytes, edits and per-byte writers.
+
+Leaving only the usual 1/32 growth allowance made batch correction
+take about 15 ms. A preview sometimes needed 171 more lines, up to
+14.81% of a frame's initial count. For 32 or more lines leave a sixth
+and round to an odd capacity. This separates vector growth from the
+power-of-two slot rebuilds. After all lanes return, trim excess line
+and writer capacity and rebuild oversized indices from the surviving
+lines. Growth, trimming and preview cancellation share the same index
+builder. History accounting runs after trimming.
+
+### Checks
+
+- Run `scaffolding/tests/native_opcodes/run.sh` on Linux x64 and wasm32.
+  The extended `serial_preview` test follows an 8,192-slot index with
+  intervals using 0, 1, 35 and 512 lines. It checks capacity, writer IDs,
+  both generations and the index after trimming and regrowth. The native
+  test also passed with ASan, leak detection and TSan. Seven separate
+  changes to reservation limits, line or writer hints, preview room,
+  writer or index disposal and reindexing each failed the intended check.
+- Compare the host on `144bc184a` with the new host. Use the same serial
+  guest, library and drivers as the dense receiver measurement above.
+  Repeat with the preview disabled in both hosts. In each mode all 12
+  combinations of direct or scheduled execution, one, two or four workers
+  and batched or separate edits matched. The four instrumented batch
+  comparisons per mode also matched every frame's operation counts and
+  edits. The direct batch recorded 11,961,989 visits. It executed 41,495
+  operations during correction with the preview and 138,181 without it.
+- Each mode matched both saved output streams for all 60 delayed-input
+  cases under 4 GiB per process. Each pass covers the same 92,000
+  physical frames and 19,190 accepted visits including 7,190 corrections.
+
+Summed direct history capacity fell from 465,814,328 to 443,071,520
+bytes after prediction and from 474,102,680 to 451,359,872 bytes after
+correction. These totals count allocated space held by the recordings.
+Process peak RSS below also includes the guest, runtime and allocator.
+
+### Timings on the Core i7-12700KF
+
+Use the same nine 195-frame windows per launch with previews enabled.
+Time from process start through exit. For correction alone take the
+median of windows four through eight within each launch. Alternate order
+and keep four quiet pairs per row. Pin direct runs to CPU 8 and use
+CPUs 0, 2, 4, 6 and 8 for scheduled runs.
+
+| Execution | Previous total | New total | Previous correction | New correction | Previous peak KiB | New peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct batch | 2.755 s | 2.700 s | 5.175 ms | 5.312 ms | 502,834 | 480,320 |
+| Direct separate inputs | 2.830 s | 2.770 s | 12.549 ms | 12.516 ms | 503,028 | 480,208 |
+| Four workers, batch | 4.610 s | 4.565 s | 5.809 ms | 5.721 ms | 519,372 | 498,364 |
+
+All eight direct pairs finished sooner. Batch correction alone took
+slightly longer. Scheduled run times overlapped.
+
+For the C# comparison use .NET 8 Release without tiering and the private
+reference at `5dee413fc366e7fd30d2958c08d57198a05d19e8`. Keep four
+quiet pairs per row again. One batch pair exceeded the background
+activity threshold and was dropped in full.
+
+| Direct execution | C# total | Tower total | C# correction | Tower correction | C# peak KiB | Tower peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Batch | 1.650 s | 2.710 s | 12.311 ms | 5.321 ms | 960,368 | 480,482 |
+| Separate inputs | 1.850 s | 2.770 s | 36.613 ms | 12.680 ms | 945,288 | 480,320 |
+
+The complete windows include prediction and the respective drivers.
+Tower still takes longer overall. The next cost to address is recording
+the predicted execution.

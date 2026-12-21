@@ -1245,6 +1245,14 @@ The journal records paired timings of the original 195-frame replay on this
 path. The concurrent recovery host and `native_opcode_entry.tower` remain
 separate.
 
+The serial host uses the preceding interval's counts to reserve empty
+storage for touched memory lines and byte writers. It builds a new index
+for each interval. The initial index reservation is capped at 16 KiB and
+can grow as needed. After the workers return, a shorter interval can
+release excess storage. The host leaves some room for a preview to touch
+new lines. Use the reported history size after each revision to measure
+retained capacity, which can change even if a preview is discarded.
+
 An interval that reads exactly two input records, writes no stream output
 and holds no fresh allocation also keeps the slice of visits that consume
 those inputs (`Serial.plan`). A later `tw_native_heap_image` on the

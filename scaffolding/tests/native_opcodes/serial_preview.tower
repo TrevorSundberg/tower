@@ -469,20 +469,75 @@ fn chain_refusals(far:usize, mode:u8):void {
     }
 }
 
+// An interval after a large one starts empty. Its writes must remain
+// addressable by generation and producer after trimming and later growth.
+fn smaller_interval(prior: Trace*, count: usize): void {
+    var s: Serial = default;
+    defer dispose(&s.draft);
+    var pages = &s.draft.pages;
+    reserve_dependencies(&s.draft,prior);
+    var lines = prior.pages.lines.length;
+    require(pages.lines.capacity >= lines+lines/8 && pages.lines.capacity < lines+lines/4 &&
+        pages.sources.capacity >= prior.pages.sources.length && pages.slots.length == 4096,"Missing page reservation");
+    require(pages.lines.length == 0 && pages.sources.length == 0 &&
+        find_line(pages,4096,4096,0) == null,"Copied a previous line");
+
+    var data: u8[513*LineSize] = default;
+    var owner = (bits(usize,&data[0])+LineSize-1)/LineSize*LineSize;
+    if count != 0 { claim(&s,owner,count*LineSize,Area.Loan,7); }
+    for (var i: usize = 0; i < count; ++i) {
+        var value = convert(u8,i%251+1);
+        transfer(&s,owner+i*LineSize,1,&value,convert(u32,i+1));
+    }
+    s.coordinator.returned = true;
+    require(finish(&s) && s.draft.stats.history == history_storage(&s,&s.draft),"Stale history size");
+    require(pages.lines.length == count && pages.sources.length == count,"Lost lines or writers");
+    if count == 0 {
+        require(pages.lines.capacity == 0 && pages.slots.capacity == 0 && pages.sources.capacity == 0,
+            "Empty interval retained page buffers");
+        return;
+    }
+    require(pages.lines.capacity <= count+count/4 && pages.slots.length <= 2048 &&
+        pages.slots.length > 2*count && pages.sources.capacity <= count+count/4,"Oversized page buffers");
+    if count >= 32 {
+        require(pages.lines.capacity >= count+count/8 && pages.lines.capacity%2 == 1,"No room for preview lines");
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        require(find_line(pages,owner+i*LineSize,owner,7) == &pages.lines.data[i],"Lost trimmed index");
+    }
+    for (var i: usize = 0; i < 128; ++i) {
+        require(get_line(pages,owner+i*LineSize,owner,8) != null,"Could not extend trimmed map");
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        var line = find_line(pages,owner+i*LineSize,owner,7);
+        require(line == &pages.lines.data[i] && line.after[0] == convert(u8,i%251+1) &&
+            line.writers == convert(u32,i+1) && pages.sources.data[line.writers-1].ids[0] == line.writers,
+            "Lost saved writer");
+    }
+}
+
 // Growing a table of saved bytes and reindexing all of its entries
 // should be separate steps. The indices are also used by pending edits.
 fn line_growth(): void {
-    var pages: PageMap = default;
-    defer clear_map(&pages);
+    var prior: Trace = default;
+    defer dispose(&prior);
+    var pages = &prior.pages;
     var owner: usize = 4096;
     var moves: usize = 0;
     var rebuilds: usize = 0;
-    for (var i: usize = 0; i < 832; ++i) {
+    // The predecessor needs 8192 slots, twice the reservation limit.
+    for (var i: usize = 0; i < 2049; ++i) {
         var before = pages.lines.capacity;
         var slots = pages.slots.length;
-        var line = get_line(&pages,owner+(i/2)*LineSize,owner,convert(u32,i%2));
+        var line = get_line(pages,owner+(i/2)*LineSize,owner,convert(u32,i%2));
         require(line != null && pages.lines.length == i+1,"Missing generation in page map");
         line.after[0] = convert(u8,i%251);
+        if i < 64 {
+            require(vector_reserve(&pages.sources,i+1),"Missing saved writers");
+            pages.sources.data[pages.sources.length++] = default;
+            line.writers = convert(u32,i+1);
+            pages.sources.data[i].ids[0] = line.writers;
+        }
         if slots != 0 && slots != pages.slots.length {
             ++rebuilds;
             require(before == pages.lines.capacity,"Line growth coincided with reindex");
@@ -490,8 +545,12 @@ fn line_growth(): void {
         if before != 0 && before != pages.lines.capacity { ++moves; }
     }
     require(rebuilds >= 2 && moves >= 2,"Missing page growth coverage");
+    smaller_interval(&prior,0);
+    smaller_interval(&prior,1);
+    smaller_interval(&prior,35);
+    smaller_interval(&prior,512);
     for (var i: usize = 0; i < pages.lines.length; ++i) {
-        var line = find_line(&pages,owner+(i/2)*LineSize,owner,convert(u32,i%2));
+        var line = find_line(pages,owner+(i/2)*LineSize,owner,convert(u32,i%2));
         require(line == &pages.lines.data[i] && line.after[0] == convert(u8,i%251),"Lost indexed line");
     }
 }
