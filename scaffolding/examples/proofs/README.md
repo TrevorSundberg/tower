@@ -345,9 +345,30 @@ prints 42.
 
 In [the import example](stronghold_access/imported.tower) one
 branch calls [a helper](stronghold_access/helpers.tower) once.
-The other calls it twice. Try different starting values. There
-are two static accesses in the helper even when it executes several
-times. The example prints 42 and 1.
+The other calls it twice. Try different starting values. The helper
+has two static accesses, at positions 18 and 23, even when it runs
+twice. The example prints 42 and 1.
+
+For both 32-bit and 64-bit targets, the following proofs cover
+every possible i32 argument to the exported function.
+
+- `OrderedAccess.inOrder` checks the body selected by name. Each
+  pointer operation consumes one row of the report in order. The
+  two reads have identical operands. Swapping their positions still
+  fails the report check. The proof follows 11 steps from the call
+  through return and cleanup.
+- `NestedAccess.teamRuns` follows the branch taken by the evaluator.
+  Every call saves its own continuation. The helper clears its local
+  slots before the caller receives the result. When there are two
+  calls, the next argument is the value read back from the first
+  result slot. The calls have different destinations even when
+  they reuse the same stack space.
+
+These are proofs about the projected Foundation programs. They
+establish access order and typed delivery. The printed numbers above
+are separate interpreter checks. The proofs rely on the projection,
+report capture and executable model. Arbitrary control flow and
+backend correctness remain outside their scope.
 
 From the repository root with the proof build and Lean tools above,
 run both programs and replay the proofs.
@@ -360,17 +381,95 @@ for name in imported repeated
 do
   source="$R/examples/proofs/stronghold_access/$name.tower"
   towerc "$source" --profile stronghold --interpret
-  "$B/tower-proof-check" "$R" --all-roots "$source" > "$B/Access.lean"
+  case "$name" in
+    imported) mode=team; roots=NestedAccess.teamRuns ;;
+    repeated) mode=repeated; roots="OrderedAccess.routesComplete OrderedAccess.inOrder OrderedAccess.rejectsOtherOrders" ;;
+  esac
+  "$B/tower-proof-check" "$R" --all-roots "$source" "$mode" > "$B/Access.lean"
   (
     cd "$B"
     lean -o Access.olean Access.lean
-    LEAN_PATH=. leanexport Access -- program_slots program_accesses program_addresses AccessLog.locate > Access.ndjson
+    LEAN_PATH=. leanexport Access -- program_slots program_accesses program_addresses AccessLog.locate $roots > Access.ndjson
     leanchecker --from-export Access.ndjson
     IN=Access.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean
     IN=Access.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
   )
 done
 ```
+
+### Check a chain of calls by name
+
+Open [scoped_calls.tower](stronghold_access/scoped_calls.tower).
+The two branches create different numbers of local values. Both
+branches then resume at the same pair of calls. Each call uses
+[the helper](stronghold_access/helpers.tower) to update a local
+through a pointer. The interpreter prints 42 and 3.
+
+Use the proof build and Lean tools above. Run from the repository root.
+
+```sh
+set -eu
+R="$PWD/scaffolding"
+B="$PWD/build/proofs"
+source="$R/examples/proofs/stronghold_access/scoped_calls.tower"
+towerc "$source" --profile stronghold --interpret
+"$B/tower-proof-check" "$R" --all-roots "$source" call-chain total_after_two_calls > "$B/Calls.lean"
+(
+  cd "$B"
+  lean -o Calls.olean Calls.lean
+  LEAN_PATH=. leanexport Calls -- program_slots Caller.callsInOrder Caller.stable Caller.correctLinks > Calls.ndjson
+  leanchecker --from-export Calls.ndjson
+  IN=Calls.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean
+  IN=Calls.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
+)
+```
+
+`Caller.callsInOrder` covers every i32 input on both target layouts.
+The checker resolves the exported name, visits both branches and
+checks the instructions they resume. The proof follows the branch
+the evaluator actually takes. It accounts for the locals released
+on the way out, the surviving caller values, the argument passed
+from each return to the next call and the final typed return.
+`Caller.stable` proves that giving the validator more steps than
+it calculated cannot change its decision. The calculation only
+limits validation. It does not bound the running program.
+
+Try adding another nested call to the same helper and replay the
+proof. For a negative control, change just the selected name to
+`unchanged`. That export has the same signature and no helper
+call. Its slot proof still passes, but Lean rejects the claim
+that it runs a chain. Generating a file alone never certifies it.
+
+The extra proof supports scalar copies, binary operations on a
+slot and a literal, tests, branch cleanup, and a tail of direct
+calls. Each call after the first must read the preceding result.
+Each helper must match its own ordered pointer accesses.
+The arithmetic answers and the sign comparison are outside
+this theorem. The regular Stronghold build does not request this
+extra proof automatically.
+
+### Pass a result to a different helper
+
+In [mixed.tower](stronghold_access/mixed.tower), `total` calls
+[`add_pair` and `add_four`](stronghold_access/mixed_helpers.tower)
+and then calls `add_pair` again. The first helper reads and writes
+once per call. The second does both twice. The interpreter prints
+42 and 0. To replay the proof, use the commands above with
+`mixed.tower` as the source and `call-chain total` as the selector.
+
+The checker groups access records by the function that owns the
+pointer. A pointer can refer to a global, so looking at the target
+alone would give the wrong answer. The proof establishes that every
+checked record belongs to exactly one group and that each group
+retains the order in the original report. It checks the function,
+frame space and access order at every call. The last call uses
+the same two records as the first. The intermediate return ends
+after a longer body and its result supplies the last argument.
+
+Try replacing the last argument with the earlier saved value in
+the emitted Foundation. It still has type i32 and its storage is
+live. The slot proof can succeed while the stronger claim that
+the last call receives the most recent result fails.
 
 ### Stronghold heap identity replay
 

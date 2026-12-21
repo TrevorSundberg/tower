@@ -1,0 +1,14 @@
+import tower;
+
+fn add_pair(start: i32): i32 {
+    var total = start;
+    *(&total) = *(&total) + 2;
+    return total;
+}
+
+fn add_four(start: i32): i32 {
+    var result = start;
+    *(&result) = *(&result) + 1;
+    *(&result) = *(&result) + 3;
+    return result;
+}

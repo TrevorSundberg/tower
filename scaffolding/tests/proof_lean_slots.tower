@@ -191,16 +191,17 @@ fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, 
 
 // Change one operand in the private typed world, then run the driver's
 // uninstrumented checker. Require the restored program to pass again.
-fn lean_reject_operand(program: SemanticProgram*, budget: WorkBudget*, operand: FoundationNode*, call: FoundationNode*): bool {
+fn lean_reject_operand(program: SemanticProgram*, budget: WorkBudget*, operand: FoundationNode*, parent: FoundationNode*): bool {
     var original = operand.type.scalar;
     operand.type.scalar = original == SI32 ? SU32 : SI32;
     var at: usize = 0;
     var problem = stronghold_check(program, budget, &at);
     operand.type.scalar = original;
-    if call != null && call.value != null && sem_get(call.value) == operand {
-        if at != call.start || problem != "Stronghold needs a callback from a checked function." { return false; }
-    } else if call != null {
-        if at != call.start || problem != "Stronghold found an argument with a different type from its parameter. Convert the value before calling." { return false; }
+    if parent != null && at != parent.start { return false; }
+    if parent != null && parent.kind == KCall {
+        if parent.value != null && sem_get(parent.value) == operand {
+            if problem != "Stronghold needs a callback from a checked function." { return false; }
+        } else if problem != "Stronghold found an argument with a different type from its parameter. Convert the value before calling." { return false; }
     } else if problem != "Stronghold found a variable used with a different type. Convert its value explicitly." { return false; }
     return stronghold_check(program, budget, &at) == null;
 }
@@ -889,13 +890,71 @@ fn lean_check_loop_location(image: WalkImage*, modules: void*): bool {
     return false;
 }
 
+// Check the profile's own observations before exporting the theorem.
+// Both examples write back to the same integer. Only the Foundation
+// example saves one pointer and uses it for all four accesses.
+fn lean_check_access_visits(program: SemanticProgram*, budget: WorkBudget*, image: WalkImage*, team: bool): bool {
+    if image.accesses.length != (team ? 2 : 4) { return false; }
+    var first = &image.accesses.data[0];
+    for (var i = 0 .. image.accesses.length) {
+        var row = &image.accesses.data[i];
+        if row.target != first.target || row.scalar != SI32 || row.destination != (i % 2 == 1) { return false; }
+        if i == 0 { continue; }
+        if row.position <= image.accesses.data[i - 1].position { return false; }
+        if team ? row.pointer == first.pointer : row.pointer != first.pointer { return false; }
+    }
+    var loads: usize = 0;
+    var calls: usize = 0;
+    var helper: void* = null;
+    foreach (var &step in &image.steps) {
+        var n = sem_get(step.node);
+        if n.kind == KLoad {
+            if loads >= image.accesses.length || n.value == null { return false; }
+            var operand = sem_get(n.value);
+            if operand.binding != image.accesses.data[loads].pointer
+                || !lean_reject_operand(program, budget, operand, n) { return false; }
+            loads++;
+        }
+        if n.kind != KCall || n.binding == null || sem_get(n.binding).exported { continue; }
+        if helper == null { helper = n.binding; }
+        if n.binding != helper || n.items.length != 1
+            || !lean_reject_operand(program, budget, sem_get(n.items.data[0]), n) { return false; }
+        calls++;
+    }
+    return loads == image.accesses.length && calls == (team ? 3 : 0);
+}
+
 fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
+    return lean_selected_slots(root, path, mutate, fixture, progress, null);
+}
+
+// The selected header is a witness. The kernel resolves the public name
+// against each layout's complete declaration list and compares the signature.
+fn lean_select_caller(roots: work_vector(void*)*, layout: u8*, symbol: u8*): bool {
+    for (var i = 0 .. roots.length) {
+        var f = sem_get(roots.data[i]);
+        if !sem_equal(sem_name(f), symbol) { continue; }
+        if f.type.scalar != SI32 || f.parameters.length != 1 || sem_get(f.parameters.data[0]).type.scalar != SI32 {
+            puts("This call-chain proof needs a public function taking one i32 and returning i32.");
+            return false;
+        }
+        lean_text("def "); lean_text(layout); lean_text("Caller : PublicDecl := ");
+        lean_public_key(f.index, f);
+        puts("[0], some 0⟩");
+        return true;
+    }
+    puts("The requested call-chain function was not exported. Check its name and add export to its declaration.");
+    return false;
+}
+
+fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool, symbol: u8*): bool {
     var loop_test = fixture == WriteFixture.LoopCounter;
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
     var seats = fixture == WriteFixture.Seats;
     var public_test = seats || fixture == WriteFixture.Admission || fixture == WriteFixture.Fees || fixture == WriteFixture.Tickets || fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
     var pair = fixture == WriteFixture.LocalAddress;
-    var derive = fixture == WriteFixture.AllRoots || pair;
+    var visits = fixture == WriteFixture.Repeated || fixture == WriteFixture.Team;
+    var derive = fixture == WriteFixture.AllRoots || pair || visits;
     var all_roots = public_test || derive;
     var reentrant = loop_test || recursive_sum || fixture == WriteFixture.ClosedEntry || all_roots;
     if reentrant && !progress { return false; }
@@ -1198,7 +1257,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         defer declarations.dispose();
         var budget = frontend_units_work_budget(batch);
         var image: WalkImage = {events:&events, infer_loads:derive, ..default};
-        if fixture == WriteFixture.AllRoots { image.events = null; }
+        if derive && !pair { image.events = null; }
         defer image.accesses.dispose();
         defer image.frames.dispose();
         defer image.steps.dispose();
@@ -1220,6 +1279,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             // declaration for comparison with the projected functions.
             if all_roots {
                 if !lean_public_declarations(&declarations, name) { puts("Unsupported Stronghold export signature"); return false; }
+                if symbol != null && !lean_select_caller(&declarations, name, symbol) { return false; }
             } else if declarations.length != 0 {
                 puts("This proof needs a closed entry without public functions. Try --all-roots to include exports.");
                 return false;
@@ -1251,6 +1311,10 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
                 return false;
             }
         } else if !lean_program_flow(program, budget, name, mutate, fixture, observer.public_functions, &image.ids) { return false; }
+        if visits && !lean_check_access_visits(program, budget, &image, fixture == WriteFixture.Team) {
+            puts("Expected each pointer read, write and private call to be checked at its own site.");
+            return false;
+        }
         if progress && !lean_image(program, &image, name, reentrant && !recursive_sum, derive) {
             puts("Cannot reconstruct all checked Stronghold instructions in their original frames.");
             return false;

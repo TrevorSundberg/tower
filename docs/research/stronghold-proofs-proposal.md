@@ -4390,3 +4390,342 @@ or whole-language safety follows. The next obligation is to derive
 occurrence identity from the executed control path for code with
 repeated operations and nested calls, keeping distinct invocations
 separate even if their stack addresses coincide.
+
+### 2026-12-21 · Following repeated accesses and imported calls
+
+**Preceding qualification.** After the base changed during the
+successful run on `64f8eaa47`, the full hook reached the 900 s limit
+on `99abe7072` (tree `456c86738`). Upstream had advanced. Merging
+both journal additions preserved the rest of the patch. Tree
+`fbd5ced63fa782ac58fd9eaf43e63a28c85ec6be` on `0e38ba6d9` reached
+the same limit while comparisons were running. Neither timeout
+qualified a commit. Inspect the slowest checkpoints in
+`stronghold-runtime-access/qualify/typed{3,4,5}-tests.log` beside
+the checkout and the matching `-checkpoints.log` files for stage
+times. The slowest browser test shared setup for shipped and
+retained shader reads. The desktop comment and mobile operation
+edits have different coverage. No tests were dropped.
+
+The unchanged retry of `bash internal.sh` through the tracked hook
+passed in 786.945 s. Reusing verified inputs cut x86 differential
+time from 376 to 29 s and Windows and Apple packaging from 560 to
+7 s. Bootstrap comparison took 410 s and Playwright took 618 s in
+overlapping stages. The 10 minute target remains open. There were
+111 native and 14 driver passes, both sanitizer lanes, 555 Node
+passes with two skips, 227 browser passes with one skip, and 281
+matching local assets. The pre-push hook reverified the parent,
+tree and local archive
+`f5f3e08e89063ca1f43464057136edd839f0fbe3455cede8e9355779b3378028`.
+The prior push restriction had cleared. A normal `git push origin main`
+published `58e5cdaf6` and Jenkins 889 selected that commit. Queue
+item 4238 entered 2 ms before pipeline start. Separate Jenkins
+and publication evidence is in the same qualification directory.
+
+**Problem.** A report row can identify the correct slots and
+operation but leave open which of two identical reads took place.
+A callee can also execute twice at the same stack address. The
+solution must follow the instruction order inside each activation
+and the caller's actual continuation between activations.
+
+**Repeated operations.** The Tower generator
+[proof_lean_ordered.tower](../../scaffolding/tests/proof_lean_ordered.tower)
+adds an executable check on the body selected by exported name.
+`routesSound` and `routesComplete` relate this check in both directions
+to an inductive schedule for straight-line scalar copies, address
+formation, addition by a literal, direct pointer loads and stores,
+and a final scalar return. The operation and slot numbers consume
+one row per access. The independent program check supplies the
+scalar types and ordered positions. `orderedPositions` proves strict
+increase from the walk. `execute` uses the actual evaluator step
+at each row to recover its live slots and byte effects. `runChecked`
+derives ordered access, argument binding, typed return and cleanup
+for every supplied argument list under the executable layout,
+program and route checks. The selected body consumes the entire
+report in this rule.
+
+`OrderedAccess.inOrder` instantiates this result for
+[the repeated pointer](../../scaffolding/examples/proofs/stronghold_access/repeated.tower).
+Every 32-bit argument pattern takes 11 transitions on both layouts.
+The four accesses consume positions 5, 10, 11 and 16. The proof
+rejects missing, duplicate, reordered and mistyped roles, mismatched
+operands, a hidden load in an expression and a trailing instruction
+after return. Swapping two reads that have the same operands still
+fails the comparison of the numbered report.
+
+**Imported calls.** In
+[proof_lean_nested.tower](../../scaffolding/tests/proof_lean_nested.tower),
+`invoke` selects the helper, saves a destination and a continuation,
+binds its argument and runs the ordered proof in the new frame.
+`blockRestores` accounts for clearing every local's initialization
+bits, removing those slots, delivering the returned scalar to the
+saved destination and retaining the other live values. `handsOn`
+derives the second argument from the bytes of that first result.
+Distinct destination declarations separate the two call sites.
+`NestedAccess.teamRuns` proves that the modeled branch of
+[count_team](../../scaffolding/examples/proofs/stronghold_access/imported.tower)
+takes one or two such calls, delivers a typed result and leaves
+no live slots for every i32 input on both layouts. Each call uses
+the same two static positions 18 and 23. The projected helper
+body comes from its definition. The caller's specific branch and
+continuations are compared to the projection by the kernel.
+
+**Replay.** The [example guide](../../scaffolding/examples/proofs/README.md#compare-a-repeated-access-with-an-imported-call)
+includes the commands. The normal native tests change each pointer
+operand and each of the three private call arguments separately,
+check the location and diagnostic, restore the type and require
+the original checker to accept again. Both layouts passed these
+controls. Compiler admission and runtime code are unchanged.
+
+With Lean 4.37.0 and `TOWER_LEAN_KERNEL=ON`, run
+`ctest --test-dir build/proofs --no-tests=error --output-on-failure -R '^tower-proof-lean-export-(stronghold_local_address|repeated|imported)$'`.
+The three registered tests passed in 131.83 s. Tightening the
+native location check regenerated identical proof source. Lean
+reported no axioms for any of the queried roots. Lean's default
+kernel and Tower with one and four workers accepted the following
+unmodified records.
+
+| Export | Records | Declarations | Replaced proof terms rejected by all three runs |
+| --- | ---: | ---: | ---: |
+| repeated | 828,508 | 2,551 | 10 |
+| imported | 858,665 | 2,558 | 13 |
+
+The first comparison with the drafts differed at record 2019.
+Only the module names differed, in 408 name fields per export.
+No names were normalized for proof checking. Each negative test
+replaces one theorem's expression with expression 41, a sort,
+and requires a mismatch at that declaration and record. See
+`stronghold-access-order/tests/{repeated,imported}/controls.tsv`
+and the adjacent replay logs beside the checkout. The documented
+commands separately passed in 96.25 s. The interpreter printed 42
+and 1 for the import and 42 for the repeated pointer.
+
+**Limits and next step.** The proofs do not establish the numeric
+sum, sign comparison, arbitrary call graphs, all admitted pointer
+operations, concurrency or backend correctness. They trust faithful
+projection of the typed program and the profile's report,
+serialization, executable semantics and the kernels. Next derive
+a reusable checked caller plan from the selected instructions,
+without spelling out the example's branch layout, and cover
+arbitrary lengths of a chain of helper invocations.
+
+**Verification update.** Jenkins 889 passed in 1054.322 s including
+artifact archiving. It listed `site.sha256` and `site.tar.gz`.
+At 20:45 UTC both artifact reads returned HTTP 404. The public
+receipt still named `d9eec2ad2`, so publication of `58e5cdaf6`
+remains unverified. The read results and timestamps are recorded
+in `stronghold-runtime-access/qualify/jenkins889`.
+
+While qualifying the new proof, upstream advanced to `cb1e1be1f`.
+I stopped the obsolete run on tree `579229c8c` after 331 s,
+checked for surviving processes and confirmed there was no
+receipt. The only overlapping change was an appended journal
+entry. Both entries were retained and the remaining patch matched
+byte for byte before this update. Partial checkpoints are in
+`stronghold-access-order/qualify/path1-tests.log`. The optional
+proof run started on `58e5cdaf6` with the new proof sources.
+Treat that run separately from qualification on the new base.
+
+### 2026-12-21 · Resolving and checking the caller by name
+
+**Decision.** A proof about a particular sequence of one or two
+calls leaves the compiler responsible for recognizing too much
+of the program. Keep the existing example and add an executable
+validator for an exported unary i32 caller. The proof command
+takes its name. The programmer supplies no function number, slot
+numbers, branch descriptions, call count or proof depth.
+
+[The example](../../scaffolding/examples/proofs/stronghold_access/scoped_calls.tower)
+puts an unrelated export with the same signature first. The proof
+driver looks up the requested symbol in the actual public list,
+emits numeric symbol bytes and a candidate header per layout,
+and includes the complete declaration lists. The kernel resolves
+the name again and checks the headers on both layouts. The new
+mode goes through the same two typed Stronghold walks as
+`--all-roots`. It does not use the separate example-specific
+three-call fixture check. Selecting an export leaves the proof
+obligation for every other root in place. The compiler profile
+and runtime are unchanged.
+
+**Proof.** [The caller generator](../../scaffolding/tests/proof_lean_caller.tower)
+examines the resolved body and its actual first activation. It
+allows scalar copies, binary operations on a slot and a literal,
+conditional tests and the evaluator's own branch exits. It
+validates both arms with the continuations they resume. Each
+supported path ends with one or more direct calls to the same
+helper and a return of the last result. The helper must match
+the entire ordered pointer report. The `feeds` check recurses on
+the instruction tail. The `follow` theorem ties each invocation
+to the previous return through the same intermediate memory,
+destination, value and resumed caller. It has no fixed call count.
+The earlier four-call draft used an explicit prefix depth of five.
+The integrated proof derives the depth from the instructions.
+
+- `stable` proves that any two validation depths at least as
+  large as the calculated budget produce the same Boolean result,
+  including rejection. Each test reserves room for both arms and
+  a possible cleanup step. The first proof of the bound used
+  classical choice and propositional extensionality. Case analysis
+  on the actual Boolean and identifier list eliminated both.
+- `retireArm` uses the exact slot identifiers in the scheduled
+  exit. It proves that release clears the corresponding
+  initialization bits, preserves the bytes, keeps other locals
+  and suspended values initialized and unchanged, and resumes
+  the same frame and pending callers. The executable walk still
+  refuses a user-supplied exit instruction.
+- `fromCheck` derives a complete evaluator run for a matching
+  program proof, validated caller, resolved header and supplied
+  arguments. `runsFinish` composes the actual steps into a finite
+  execution ending in a normal stop with typed delivery and
+  cleanup. `callsInOrder` instantiates this for all 32-bit input
+  patterns on both layouts. It covers the executed arm and its
+  effects without claiming which arm the sign test should take.
+
+**Checks.** Run the [example commands](../../scaffolding/examples/proofs/README.md#check-a-chain-of-calls-by-name)
+with the proof build and Lean 4.37.0, or select
+`tower-proof-lean-export-scoped_calls` in CTest. Native test
+`tower-proof-scoped-calls-export` exercises projection only.
+The audit runner accepted 945,756 records and 2,637 declarations
+for the caller. The shared frame lemma now takes the actual
+function index. The imported example replayed with 858,628
+records and 2,558 declarations after this change. Both passed
+Lean's axiom check, independent Lean replay, and Tower with one
+and four workers. The same caller at index 4, before inserting
+the unrelated export and changing the name, produced 945,636
+records. The new index is 5. Their general proof text matches.
+The ordinary and profile interpreters printed 42 and 3. These
+numbers are observations, not arithmetic theorems.
+
+The selection controls reject an absent function, a private
+helper, a missing parameter and the wrong input or result type.
+An unrelated export of the right type and a modified saved
+Foundation chain reading an earlier still-live result both pass
+the slot check and fail the positive caller obligation. The
+earlier separate checked negative theorem establishes the broken
+chain on both layouts. No rejected source contributes an accepted
+export. The replay tables and diagnostics are in
+`stronghold-access-order/tests` beside this checkout.
+
+**Qualification history.** On `cb1e1be1f`, the first run of
+`bash internal.sh` on tree `b116dc527` hit 900 seconds in target
+and bootstrap comparisons after 227 browser passes and one skip.
+The same recipe with verified inputs passed in 796.054 s.
+A simultaneous status read locked the index at the hook's final
+tree comparison. No commit resulted. Use read-only remote and
+log checks while the hook runs. The tracked hook reuses its
+local receipt only at push. A fresh commit attempt stopped at
+562 s after main advanced to `5ce4715d0`. No children or receipt
+remained. Both concurrent journal entries were preserved and the
+other staged changes compared byte for byte. The scoped caller
+work was added after that reconciliation. Earlier runs cannot
+qualify the combined tree.
+
+See `stronghold-access-order/qualify/path{2,3,4}-tests.log` and
+the corresponding `-checkpoints.log` files. The desktop shader
+test shares setup for shipped and retained reads. Desktop comment
+editing and mobile operation editing exercise distinct faults
+with different worker counts. No tests were removed. The separate
+55-test optional suite passed in 2,185.36 s on the earlier base,
+and rechecking its three focused exports on `cb1e1be1f` took
+156.61 s with byte-identical results. These optional proof times
+are separate from the required Jenkins recipe.
+
+**Limits and next step.** This remains a proof about the executable
+Foundation model and its selected projections. It trusts the
+projection, report capture, semantics, serialization and kernels.
+The selection code is outside the proof. A program can use
+operations outside this caller grammar. In particular, separate
+helpers can own distinct parts of one report. Derive the report
+slice for each selected function from the checked walk, prove
+the slices cover exactly the corresponding instructions, and
+compose calls across helpers. General concurrency, compilation
+correctness and a theorem covering all profile admissions are open.
+
+### 2026-12-21 · Passing a returned value to a different helper
+
+**Decision.** The same-helper restriction above is lifted for
+straight-line callees. In [mixed.tower](../../scaffolding/examples/proofs/stronghold_access/mixed.tower),
+`total` calls [add_pair, add_four, then add_pair again](../../scaffolding/examples/proofs/stronghold_access/mixed_helpers.tower).
+The complete walk has six access records. The first and third
+calls consume the same two positions, 34 and 39. The middle
+call consumes 62, 67, 72 and 77. This example exercises unequal
+body lengths and an intervening return to the same caller frame.
+
+**Proof.** [LocalRows and Caller](../../scaffolding/tests/proof_lean_caller.tower)
+group the checked report by the function owning the pointer slot.
+The referring slot can point into the root frame, so the target's
+owner alone would be insufficient. The live-slot witness in
+`AccessLog.Agrees` proves that each row belongs to exactly one
+group. A direct induction transfers strict position order and
+the dynamic read and write obligations to the selected list.
+The first draft used library lemmas depending on propositional
+extensionality and quotient soundness. Direct induction over the
+list removed both dependencies.
+
+Every invocation resolves the actual call target and checks its
+frame space, instructions and entire selected list. The path
+checker rejects missing or leftover records for that function.
+[HandedOn](../../scaffolding/tests/proof_lean_nested.tower) counts
+the instructions of the returning function to reach its last
+state. It then reads the initialized destination bytes and binds
+them to the **next** function's parameters. Equating those two
+bodies would lose this case. The chain proof uses the preceding
+destination and the restored frame for the induction step. It
+keeps the single-helper examples and all six earlier negative
+chain checks. Target 9 is unresolved in their small
+test image. A different resolved target is now legitimate when
+the rest of its obligations hold.
+
+**Evidence.** Run [the example commands](../../scaffolding/examples/proofs/README.md#pass-a-result-to-a-different-helper).
+The independent split export on `5ce4715d0` contained 2,653
+declarations. It included twelve report checks across both
+layouts, removing the first or second function's records,
+reordering either function, duplicating the last store and
+changing the first role. Lean and Tower at one and four workers
+rejected all eleven individual proof substitutions at the
+intended declarations. Both interpreters printed 42 and 0.
+
+The same base with the integrated Tower exporter produced 2,649
+declarations for the new caller, 2,649 for `scoped_calls` and
+2,558 for `imported` in the focused audit with explicit roots
+`program_slots program_accesses program_addresses AccessLog.locate`
+plus the example roots. The kernel axiom checks and all three
+replays passed. The registered audit requests only `program_slots`
+and the example roots. There is no requirement that different
+root sets serialize identically.
+
+For a negative control, emit Foundation for `mixed.tower` and
+change only the argument in `add_pair(v5_7)` to `v5_6`. Both
+locations are initialized. The interpreter prints 38 and −4.
+`program_slots` succeeds but the positive `callerPlans` proof
+fails. Replacing the positive claim with
+`Caller.refusesOldArgument` proves false validator results
+on both layouts. The separate 2,494-declaration negative export
+passed Lean and both Tower worker counts. The failed positive
+proof contributed no terms to that export. Evidence alongside
+the checkout is in `stronghold-multiple-helpers` and
+`stronghold-helper-integration`.
+
+**Qualification.** On `5ce4715d0`, tree `33cf1ab82` before this
+generalization passed the native and sanitizer lanes, Node, and
+227 browser checks with one skip. Bootstrap comparison was
+interrupted by the 900 s limit. Verified inputs reduced platform
+handoffs from 582 to 8 seconds and the x86 differential stage
+from 384 to 32 seconds on the complete retry. Upstream advanced
+to `c155d7bd0` after 158 browser passes. The obsolete run stopped
+with no receipt. Only the shared journal overlapped. Both entries
+were preserved. See `stronghold-access-order/qualify/path{5,6}-tests.log`
+and the matching stage logs. Inspect slow checkpoints for repeated
+setup, smaller fixtures and related assertions that can share
+one end-to-end check. No test or platform was dropped.
+
+**Boundary.** The mathematical result concerns the projected
+executable model, all i32 inputs and both layouts. It trusts the
+projection and report capture, semantics, serialization and
+checking kernels. The numerical outputs are observations.
+The partition is over static sites. An unused definition can own
+a group without executing. This checker requires straight-line
+leaf helpers and a caller tail that passes each result directly
+to the next call. The next step is to handle an intervening
+local copy by deriving which initialized slot still contains the
+delivered value. General concurrency and a proof for every
+program accepted by the profile remain open.

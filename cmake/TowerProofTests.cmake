@@ -87,6 +87,14 @@ if(NOT TOWER_LEAN_EXECUTABLE)
     "${proof_root}" --replay-entry "${proof_root}/examples/stronghold_callback.tower" callback)
   add_test(NAME tower-proof-recursive-export COMMAND tower-proof-check --mutations
     "${proof_root}" --replay-entry "${proof_examples}/stronghold_recursive.tower" recursive-sum)
+  add_test(NAME tower-proof-repeated-export COMMAND tower-proof-check
+    "${proof_root}" --all-roots "${proof_examples}/stronghold_access/repeated.tower" repeated)
+  add_test(NAME tower-proof-imported-export COMMAND tower-proof-check
+    "${proof_root}" --all-roots "${proof_examples}/stronghold_access/imported.tower" team)
+  add_test(NAME tower-proof-scoped-calls-export COMMAND tower-proof-check
+    "${proof_root}" --all-roots "${proof_examples}/stronghold_access/scoped_calls.tower" call-chain total_after_two_calls)
+  add_test(NAME tower-proof-mixed-calls-export COMMAND tower-proof-check
+    "${proof_root}" --all-roots "${proof_examples}/stronghold_access/mixed.tower" call-chain total)
   add_test(NAME tower-proof-closed-export COMMAND tower-proof-check
     "${proof_root}" --closed-entry "${proof_root}/examples/stronghold_calls.tower")
   add_test(NAME tower-proof-loop-export COMMAND tower-proof-check --mutations
@@ -158,7 +166,9 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_local_address stronghold_control)
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_local_address stronghold_control
+      proofs/stronghold_access/repeated proofs/stronghold_access/imported proofs/stronghold_access/scoped_calls
+      proofs/stronghold_access/mixed)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

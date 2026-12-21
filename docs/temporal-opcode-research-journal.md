@@ -253911,3 +253911,35 @@ fixture-diagnostic and syntax-hole CTests passed on the candidate.
 Comparing 256 checked input paths yielded the same 119 Foundation files
 and 137 rejections. Only the intended field location changed in that
 corpus, at `sizeof pixel.blue`.
+
+### 2026-12-21 · Repeated pointer operations in different calls
+
+[The Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-21--following-repeated-accesses-and-imported-calls)
+records the preceding qualification, new controls and replay.
+Each access consumes its own ordered report position in the
+checked straight-line body. A second invocation may use the same
+stack space. In the imported example the return destination and
+continuation distinguish the invocations, and the second call
+receives the scalar stored by the first. Both layouts passed for
+every i32 input in the model. General caller inference remains open.
+
+### 2026-12-21 · Validating a public caller and its branch exits
+
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-21--resolving-and-checking-the-caller-by-name)
+records the caller rule, the earlier qualification attempts and
+replay. The validator derives its depth from the instructions and
+checks both resumed branches. The proof follows the executed arm,
+accounts for the initialized slots retired at its exit and checks
+the value handed from each return to the next call. The examples
+pass on both layouts in the model. A well-typed call reading an
+older live value still fails the stronger handoff obligation.
+
+### Stronghold · calls to different pointer helpers
+
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-21--passing-a-returned-value-to-a-different-helper)
+records unique ownership of each report row, preserved access
+order within each definition and the actual result handed from
+one helper to the next. The mixed example exercises two body
+lengths and three calls. A changed argument still refers to a
+live i32 but the stronger call-chain assertion fails on both
+layouts. These are results in the projected Foundation model.

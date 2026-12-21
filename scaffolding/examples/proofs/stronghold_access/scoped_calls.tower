@@ -1,0 +1,20 @@
+import tower;
+import helpers as queue;
+
+export fn unchanged(value: i32): i32 {
+    return value;
+}
+
+export fn total_after_two_calls(start: i32): i32 {
+    var next = start;
+    if start < 0 {
+        var below = next;
+        var also = below;
+    } else {
+        var above = next;
+    }
+    return queue.add_pair(queue.add_pair(next));
+}
+
+print(total_after_two_calls(38));
+print(total_after_two_calls(-1));
