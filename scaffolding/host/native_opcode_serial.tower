@@ -387,11 +387,19 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
         if writer == 0 {
             var span = (~convert(u64,0) >> convert(u64,LineSize-width)) << convert(u64,index);
             // Capture only a wholly new word in a live, non-stack allocation.
-            // Use byte copies because neither pointer has to be word aligned.
-            if width == sizeof(u64) && (line.known&span) == 0 && writers == null && !stack && s.accepted == 0 {
-                copy(&line.before[index],bits(u8*,a),sizeof(u64));
-                copy(&line.after[index],&line.before[index],sizeof(u64));
-                line.known |= span;
+            // Stores mark their bytes known, so a writer elsewhere on the
+            // line does not prevent capturing this range. Neither pointer
+            // has to be word aligned.
+            if (line.known&span) == 0 && !stack && s.accepted == 0 {
+                if width == sizeof(u64) {
+                    copy(&line.before[index],bits(u8*,a),sizeof(u64));
+                    copy(&line.after[index],&line.before[index],sizeof(u64));
+                    line.known |= span;
+                } else if width == sizeof(u32) {
+                    copy(&line.before[index],bits(u8*,a),sizeof(u32));
+                    copy(&line.after[index],&line.before[index],sizeof(u32));
+                    line.known |= span;
+                }
             }
             if (line.known&span) == span {
                 var from: u32 = 0;

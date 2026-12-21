@@ -253439,3 +253439,57 @@ With one worker and both compilers at the same path, Callgrind counted
 and 7,437,330,871 versus 7,437,342,336 for the repaired capture client.
 Both pairs emitted identical Foundation. The cross-file failure used
 4,983,467,868 versus 4,983,651,223 instructions including the new diagnostic.
+
+### Record incoming 32-bit words in the native serial host (2026-12-21)
+
+On the first recording of a live non-stack allocation, a completely
+unknown four-byte read can use the same two byte copies as an eight-byte
+read. The host copies exactly the requested width into the before and
+after images, including for unaligned addresses. Every store marks its
+own bytes known. A writer elsewhere on that line therefore leaves a
+disjoint incoming word eligible. The ordinary reader still records the
+producer runs. Partial overlap, stack reads and edits still go through
+the existing byte and history checks.
+
+The detailed 195-frame prediction made 286,496 eligible four-byte
+reads. Of these, 50,448 shared a line with writers outside that span.
+Caching operand pointers and expanding unary dispatch had failed to
+speed this workload. Combining a planner change with the word reads
+made little additional difference, so the planner is unchanged.
+
+The `local_resize` receipt now checks both widths, including an incoming
+word bracketed by stores followed by a load spanning two producers.
+The receipt passed on Linux x64 and Wasm and under ASan with leak
+detection and TSan on x64. Removing either copy, copying too far,
+overwriting a known byte, discarding the neighboring writer or bypassing
+the stack or correction guard each caused the expected failure.
+
+For reproduction, run `scaffolding/tests/native_opcodes/run.sh` with the
+native compiler, an output directory and either `x86_64-pc-linux-gnu` or
+`wasm32-unknown-unknown`. The private standalone comparison linked the
+same guest and archive against each host built with the Linux x64
+bootstrap, Clang 19, `--library --emit object --jobs 1`. All 12 detailed
+configurations and all 60 recorded cases matched the controls, including
+19,190 accepted observations across 92,000 physical frames. Two longer four-worker controls also matched all
+241 observations apiece, including 120 corrections each, with an 8 GiB
+address-space limit. Operation
+counts agreed. Retained capacity varied slightly on repeated runs of
+both hosts.
+
+These are median wall seconds over four alternating pairs per mode
+on an i7-12700KF. Each process built and corrected nine independent
+195-frame histories. Direct runs used CPU 8. The scheduled runs used
+CPUs 0, 2, 4, 6 and 8. Individual scheduled pairs varied.
+
+| Submission | 64f8eaa47 | With word reads |
+| --- | ---: | ---: |
+| Direct batch | 2.505 | 2.460 |
+| Direct separate | 2.555 | 2.515 |
+| Scheduled batch, four workers | 4.420 | 4.375 |
+
+In a separate paired comparison with the private .NET 8 Release
+reference at 5dee413fc, direct batch corrections took 5.20 ms per
+window in Tower and 12.29 ms in C#. With prediction included, those
+nine windows took 2.460 s versus 1.670 s. Direct separate submissions
+took 2.515 s versus 1.875 s. Recording the initial history remains the
+priority for performance work.
