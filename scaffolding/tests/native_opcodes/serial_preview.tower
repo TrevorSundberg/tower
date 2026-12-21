@@ -663,7 +663,93 @@ fn span_lookups(): void {
     require(s.problem == null,"Unexpected lookup failure");
 }
 
+// The first scalar consumes definitions from the previous iteration. A
+// correction can move either definition without changing its value. Only
+// a value change calls this entry, including a change above bit 32.
+fn corrected_sum(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    require(site == 1 && size == sizeof(u64),"Wrong scalar entry");
+    *bits(u64*,slots[0]) = *bits(u64*,slots[1]) + *bits(u64*,slots[2]);
+    *written = sizeof(u64);
+}
+
+fn corrected_read(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    require(site == 1 && size == sizeof(u64),"Wrong load entry");
+    *bits(u64*,slots[0]) = *bits(u64*,slots[2]);
+    *written = sizeof(u64);
+}
+
+fn check_corrected_words(): void {
+    var entry: function(void,u32,void**,void*,usize,usize*) = corrected_sum;
+    var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
+    var high = convert(u64,1)<<42;
+    for (var test: u32 = 0; test < 9; ++test) {
+        var which = test%3;
+        var load = test >= 6;
+        var pair: u16[2] = {30,30};
+        var address = bits(usize,&pair[0]);
+        var steps: CompiledEntryStep[5] = default;
+        steps[1] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,inputs:{3,4,0},..default};
+        if load { steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:16,inputs:{3,0,0},..default}; }
+        var s: Serial = {sites:countof(steps),steps:&steps[0],limit:8,..default};
+        var lane = &s.coordinator;
+        lane.owner = &s;
+        s.lane = lane;
+        defer dispose(&s.draft);
+        defer dispose(&s.old);
+        defer vector_dispose(&s.order);
+        defer release_work(&s);
+        require(open_lane(&s,lane),"No prior scalar lane");
+        if load { claim(&s,address,sizeof(pair),Area.Loan,0); }
+        var first: u64 = load ? convert(u64,address) : 13;
+        append(&s,{value:first,..default},null);
+        append(&s,{value:17,..default},null);
+        var prev: Visit = {site:1,inputs:{1,load ? 0 : 2,0},value:30,..default};
+        var prior = site_binding(lane,1);
+        // The old successor, current visit and previous visit must all
+        // have different IDs to expose a stale or misdirected link.
+        require(record_visit(&s,&prev,prior,test >= 3) == 3 && append(&s,default,null) == 4 &&
+            append(&s,prev,prior) == 5,
+            "Missing scalar history");
+        s.old = s.draft;
+        s.draft = default;
+        s.accepted = 1;
+        release_work(&s);
+        require(open_lane(&s,lane) && vector_push(&s.order,init(Boundary){lane:lane,site:2,kind:NativeOpcode.Return,..default}),
+            "No correction lane");
+        if which != 0 { steps[1].callback = load ? bits(void*,read) : bits(void*,entry); }
+        lane.control = append(&s,{value:99,..default},null);
+        var a: u64 = which == 1 ? high+13 : 13;
+        var b: u64 = which == 2 ? high+17 : 17;
+        if load {
+            // The address can move without changing the bytes, or a
+            // different store can feed the same address and value.
+            claim(&s,address,sizeof(pair),Area.Loan,0);
+            var addr = which == 1 ? bits(usize,&pair[1]) : address;
+            a = which == 2 ? 260 : 30;
+            b = 0;
+            transfer(&s,addr,sizeof(u16),bits(u8*,&a),1);
+            first = convert(u64,addr);
+        } else { first = a; }
+        append(&s,{site:3,value:first,..default},site_binding(lane,3));
+        append(&s,{site:4,value:b,..default},site_binding(lane,4));
+        require(validate_order(&s) && s.problem == null && lane.returned && s.draft.visits.length == 5,
+            "Could not validate corrected word");
+        var v = read_visit(&s.draft,4);
+        var binding = site_binding(lane,1);
+        require(binding.first == 5 && binding.latest == 4 && v.inputs[0] == 2 && v.inputs[1] == (load ? 0 : 3) &&
+            v.inputs[2] == 0 && v.control == 1 && v.value == a+b,"Correction used stale word inputs");
+        var stats = &s.draft.stats;
+        if load {
+            require(s.draft.uses.length == 1 && s.draft.uses.data[0].reader == 4 &&
+                s.draft.uses.data[0].writer == 1,"Load lost its current writer");
+        }
+        require(stats.edges == (load ? 1 : 2) && stats.occurrences == 2 && stats.executed == (which == 0 ? 0 : 1),
+            "Incorrect word validation counts");
+    }
+}
+
 fn check_serial_preview(): i32 {
+    check_corrected_words();
     span_lookups();
     scalar_peers();
     line_growth();

@@ -126,6 +126,16 @@ is reusable when its consumed values are unchanged,
 including when an equal-valued producer was replaced. `tw_native_metrics`
 reports the number of inspected and executed visits for a preview.
 
+During ordinary validation the host matches each visit to the corresponding
+visit of the same site and lane in the previous accepted revision. For a
+scalar word with up to two inputs it can compare the operands directly
+in the saved record. A load also checks its address and reads the tracked bytes
+again. Moving a load to an equal-valued address still executes the load.
+If only the writer changes, the host can reuse the result and records
+the new writer. Both paths keep the current control and operand links.
+The [serial preview fixture](../scaffolding/tests/native_opcodes/serial_preview.tower)
+checks these cases with compact and extended operand records.
+
 The host exports `tw_native_open`, `tw_native_record_next`,
 `tw_native_heap_image`, `tw_native_accept`, `tw_native_discard` and
 `tw_native_project_heap`. It also exposes the existing output iterator and

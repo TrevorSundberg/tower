@@ -1638,6 +1638,42 @@ export fn tower_native_thread_step_v1(lane: Lane*, site: u64, kind: NativeOpcode
     return boundary(s,&event,provider);
 }
 
+// Validation has no observed word. Compare the current producers to the
+// previous invocation, then execute the compiled step only on a change.
+fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
+    var lane = s.lane;
+    var pc = lane.pc;
+    var b = site_binding(lane,pc);
+    if b == null { return; }
+    var t = &s.draft;
+    var v: Visit = {site:convert(u32,pc),control:lane.control,..default};
+    var old: SavedVisit* = null;
+    if b.first != 0 { old = &s.old.visits.data[b.first-1]; b.first = old.next; }
+    var args: u64[3] = default;
+    for (var i: usize = 0; i < 2; ++i) {
+        var src = d.inputs[i];
+        if src == 0 { continue; }
+        var from = source_id(s,src,false);
+        if from == 0 { return; }
+        v.inputs[i] = from;
+        args[i] = t.visits.data[from-1].value;
+        ++t.stats.edges;
+        if old != null {
+            var prior = i == 0 ? old.first : old.header == ExtendedVisit ? s.old.tails.data[old.second].second : old.second;
+            if prior == 0 || s.old.visits.data[prior-1].value != args[i] { old = null; }
+        }
+    }
+    if load {
+        transfer(s,convert(usize,args[0]),convert(usize,d.width/8),bits(u8*,&args[1]),0);
+        if old != null && old.value != args[1] { old = null; }
+    }
+    if old != null { v.value = old.value; }
+    else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); ++t.stats.executed; }
+    ++t.stats.occurrences;
+    record_visit(s,&v,b,false);
+    lane.pc = pc+1;
+}
+
 fn validate_order(s: Serial*): bool {
     s.coordinator.pc = 1;
     var t = &s.old;
@@ -1674,7 +1710,10 @@ fn validate_order(s: Serial*): bool {
                     current.site = lane.pc;
                     break;
                 }
-                visit(s,tag,0);
+                if d.width <= 64 && d.inputs[2] == 0 && (tag == NativeOpcode.Scalar ||
+                    (tag == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[1] == 0)) {
+                    validate_word(s,d,tag == NativeOpcode.Load);
+                } else { visit(s,tag,0); }
             }
         }
         if s.problem != null { return false; }

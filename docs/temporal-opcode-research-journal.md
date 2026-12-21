@@ -253127,3 +253127,93 @@ field overflow and final padding. The same rejection inputs produced the
 expected diagnostics without an output file at both target widths with
 one and four workers. All thirty local probes passed, including the
 4 MiB value boundary, callback results and a final padding overflow.
+
+## 2026-12-21 · Validating scalar words and loads during Intgine corrections
+
+A corrected loop can reach the same instruction through a different
+producer. The previous result is reusable only after checking the inputs
+from this visit. In the serial host, ordinary validation now reads those
+inputs directly from the saved visit and its extended operand table for
+scalars up to 64 bits with zero, one or two inputs. A load must have one
+address operand. Validation compares the full address and reads the
+tracked bytes even if the address is unchanged.
+
+Each visit advances its own lane's link, records the current producers
+and control predecessor, and retains all dependencies on memory writers.
+If reuse fails the compiled entry runs. Aggregates, field projections,
+third operands and other instructions still use the general handler.
+The first recording, preview rules, lane synchronization and effect
+order are unchanged.
+
+### Verification
+
+On Linux x64 at `dd13d4307`, compile
+`scaffolding/host/native_opcode_serial.tower` as a library object using
+`bootstrap/linux-x64/towerc --target x86_64-pc-linux-gnu --cc clang-19 --jobs 1`
+with `--library --emit object`. Keep the guest, game library, runtime
+and input streams fixed and link each host with Clang and LLD 19.
+Rebuilding the seven private control executables produced byte-identical
+binaries. The managed reference stayed at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+- The `serial_preview` fixture passed with the native and WebAssembly
+  guests, and with native address, leak and thread checks. It distinguishes
+  the previous visit, the next link and the new visit. It changes either
+  operand above bit 32 and checks loads with equal bytes at distinct
+  addresses and a replacement writer at the original address.
+- Nine deliberate faults failed. They changed a producer, the next link,
+  either operand comparison, extended operand lookup, the edge count,
+  address comparison, loaded byte comparison or the load dependency.
+- All twelve detailed replay outputs and edit streams matched the
+  previous host. Five runs also matched every per-frame operation and
+  edit count across 195 predictions and 195 corrections.
+- Under a 4 GiB address-space limit per process, 60 private comparisons
+  matched across 92,000 physical frames and 19,190 accepted visits,
+  including 7,190 revisions. These compare the public and dense state
+  to C# and check the ordered component observations against the
+  corresponding on-time Tower inputs.
+
+### Longer match
+
+For a separate stress case, repeat the 3,000 recorded human samples
+alongside seven bots. Run 51,166 frames through the final event, with a
+120-tick delay starting at frame 27,060. The four-worker scheduled case
+requires an 8 GiB process limit for these measurements. Both executables
+used CPUs 0, 2, 4, 6 and 8 of a Core i7-12700KF. Reverse the run order
+on the second pass. The interval timer includes the normal observer and
+excludes input submission and the live ticks outside the window.
+
+| Seconds | Previous, run 1 | New, run 1 | Previous, run 2 | New, run 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 120 predicted ticks | 5.374 | 5.381 | 5.403 | 5.385 |
+| Correction and next tick | 5.692 | 5.047 | 5.484 | 4.986 |
+| Combined window | 11.066 | 10.428 | 10.888 | 10.371 |
+| Whole match process | 35.59 | 35.09 | 35.35 | 35.33 |
+
+In a separate experiment, storing relative visit links with variable
+length operands and reusing two empty work buffers reduced the peak
+of the longer match from roughly 3.6 GiB to 2.0 GiB. It also let three
+large runs finish under 4 GiB. The two correction times with that
+encoding were 5.438 and 5.606 seconds. The encoding remains experimental.
+This change leaves the larger cases' memory requirement open.
+
+### Shorter windows
+
+Use the same guest in both processes and alternate launch order, with
+four quiet pairs per row. Each launch ran nine 195-frame windows.
+The direct jobs used CPU 8. Each correction sample is the median of
+windows four through eight. Exclude both members when the host CPU or
+disk check fails. This excluded two direct batch pairs, one separate
+pair and two scheduled pairs. All outputs matched, including excluded
+runs.
+
+| Workload | Previous elapsed | New elapsed | Previous correction | New correction |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.590 s | 2.590 s | 5.227 ms | 5.255 ms |
+| Direct separate edits | 2.645 s | 2.645 s | 12.258 ms | 12.169 ms |
+| Four workers, batch | 4.550 s | 4.470 s | 6.158 ms | 6.073 ms |
+
+The scheduled runs ranged from 4.46 to 4.79 seconds on the previous
+host and 4.44 to 4.57 seconds on this host. Each host won two pairs.
+The short batch uses previews and its direct correction median increased
+by 0.028 ms. Whole-window parity with C# remains open.
