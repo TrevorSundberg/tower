@@ -1018,6 +1018,12 @@ Unknown type 'usise'; did you mean 'usize'?
 Unknown field 'hieght' in 'Box'; did you mean 'height'?
 ```
 
+A missing record field or method points to its name. For example,
+`offsetof(Box, hieght)` points to `hieght`, as does `sizeof box.hieght`.
+A replacement that forwards the field name preserves its location in the
+caller. If the replacement supplies the missing name itself, the error
+points to the use of the replacement.
+
 When nothing is close, a module that the program loaded but this one does
 not import may declare the exact name; the diagnostic then gives the import
 to add, relative to the importing file. A standard library container named

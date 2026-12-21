@@ -253884,3 +253884,30 @@ increased. The largest improvement was the scheduled run including
 prediction. Direct runs still take longer overall than the measured
 C# reference. More work is needed on prediction and memory under long
 corrections.
+
+### Report missing record members at the field name (2026-12-21)
+
+On base `8335a5107`, the checker reported `offsetof(Header, missing)`
+at the start of `offsetof`. Ordinary `packet.header.hieght` pointed
+to `packet`. Both lookups already had the parser entity for the field
+name. The unknown-field and unknown-method paths now pass that entity
+to the existing diagnostic machinery. This preserves ancestor expansion
+origins and generic instantiation frames.
+
+The offsetof fixture moved from line 3, column 7 to column 24. With two
+forwarding replacements in an imported module, a typo on the next
+argument line moved from 2:7 to 4:5 and still suggested `height`.
+A field supplied literally by the replacement reported the call site.
+A missing field in a generic function reported the field in its defining
+file and the instantiation in its client. A successful nested access,
+the receiver-type failure and the extent diagnostic retained their
+original behavior at both target widths with one and four workers.
+
+The native semantics oracle checks the field and method name offsets.
+The staged diagnostic companion checks byte, line, column, file and
+message for `offsetof`, `sizeof` and `bytesof`. The unchanged parent
+failed the revised location assertion. All four one- and four-worker
+fixture-diagnostic and syntax-hole CTests passed on the candidate.
+Comparing 256 checked input paths yielded the same 119 Foundation files
+and 137 rejections. Only the intended field location changed in that
+corpus, at `sizeof pixel.blue`.

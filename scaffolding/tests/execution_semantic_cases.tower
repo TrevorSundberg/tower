@@ -78,6 +78,7 @@ fn execution_semantic_invalid(index: usize): u8* {
     // A type name is now an ordinary value, so f(i32) can infer T = type.
     // Three supplied arguments still exceed explicit or inferred arity.
     if index == 53 { return "import tower; fn f(T: type, v: T): T { return v; } f(i32, 1, 2);"; }
+    if index == 54 { return "import tower; struct Box { width: i32; } var box: Box; box.grow();"; }
     return null;
 }
 
@@ -137,6 +138,7 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 51 { return "Expected i32, got bool; use an explicit conversion\nInstantiated by bad(i32) at line 1, column 57."; }
     if index == 52 { return "Compile-time value parameters require an integer or floating-point type"; }
     if index == 53 { return "Wrong argument count for template 'f'"; }
+    if index == 54 { return "Unknown field or method 'grow' in 'Box'; a method is a function 'Box_grow' in the type's module or in scope"; }
     return null;
 }
 fn execution_semantic_offset(index: usize): usize {
@@ -165,7 +167,7 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 22 { return 13; }
     if index == 23 { return 14; }
     if index == 24 { return 18; }
-    if index == 25 { return 37; }
+    if index == 25 { return 39; }
     if index == 26 { return 18; }
     if index == 27 { return 20; }
     if index == 28 { return 21; }
@@ -194,6 +196,7 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 51 { return 28; }
     if index == 52 { return 14; }
     if index == 53 { return 37; }
+    if index == 54 { return 45; }
     return 0;
 }
 

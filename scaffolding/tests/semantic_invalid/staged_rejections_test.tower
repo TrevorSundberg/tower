@@ -114,15 +114,15 @@ test() {
 }
 
 test() {
-    check_fixture_rejection("tests/semantic_invalid/offsetof_missing.tower", "offsetof_missing.expected", 47, 3, 7);
+    check_fixture_rejection("tests/semantic_invalid/offsetof_missing.tower", "offsetof_missing.expected", 64, 3, 24);
 }
 
 test() {
-    check_fixture_rejection("tests/semantic_invalid/bytesof_missing.tower", "bytesof_missing.expected", 72, 4, 15);
+    check_fixture_rejection("tests/semantic_invalid/bytesof_missing.tower", "bytesof_missing.expected", 78, 4, 21);
 }
 
 test() {
-    check_fixture_rejection("tests/semantic_invalid/sizeof_missing.tower", "sizeof_missing.expected", 71, 4, 14);
+    check_fixture_rejection("tests/semantic_invalid/sizeof_missing.tower", "sizeof_missing.expected", 77, 4, 20);
 }
 
 test() {

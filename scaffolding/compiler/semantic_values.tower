@@ -173,9 +173,9 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         return n;
     }
     var step59 = sem_member(n, "base");
-    var step65 = sem_member(n, "field");
+    var field_name = sem_member(n, "field");
     if !sem_is(n, "TowerNullAccess") && sem_checked_info_call(c, step59) {
-        return sem_checked_info(c, n, step59, step65);
+        return sem_checked_info(c, n, step59, field_name);
     }
     var value: FoundationNode* = sem_node_result(c, n, KField);
     if value == null { return default; }
@@ -193,10 +193,10 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     }
     var step64 = sem_get(value.left);
     var parent: FoundationType* = &step64.type;
-    if sem_editor_capture(c, step65, 3, parent) {
+    if sem_editor_capture(c, field_name, 3, parent) {
         return n;
     }
-    var step66 = sem_identifier(c, step65);
+    var step66 = sem_identifier(c, field_name);
     if !sem_ok(c) { return default; }
     if !sem_set_name(c, value, step66) { return default; }
     if parent.scalar == SSyntax && parent.pointers == 0 { return sem_syntax_member(c, n, value, step66); }
@@ -238,7 +238,7 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         }
         var step87 = sem_cat(c, sem_name(sem_get(parent.record)), sem_cat(c, "'", sem_suggestion_text(c, &suggestion)));
         if !sem_ok(c) { return default; }
-        sem_fail(c, n, sem_cat(c, step84, step87));
+        sem_fail(c, field_name, sem_cat(c, step84, step87));
         return n;
     }
     var step89 = sem_get(value.binding);
@@ -1366,7 +1366,7 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
     if plan.function == null && plan.definition == null {
         var wanted = alternative == null ? sem_cat(c, "'", sem_cat(c, named, "'"))
             : sem_cat(c, "'", sem_cat(c, named, sem_cat(c, "' or '", sem_cat(c, alternative, "'"))));
-        sem_fail(c, n, sem_cat(c, sem_cat(c, "Unknown field or method '", name), sem_cat(c, sem_cat(c, "' in '",
+        sem_fail(c, field, sem_cat(c, sem_cat(c, "Unknown field or method '", name), sem_cat(c, sem_cat(c, "' in '",
             sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function ", sem_cat(c, wanted, " in the type's module or in scope")))));
         return true;
     }
