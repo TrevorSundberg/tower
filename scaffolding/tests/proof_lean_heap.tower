@@ -273,6 +273,35 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  | c :: cs, bytes => copyByteScan c 0 bytes && copyByteScans cs bytes");
     puts("def copyBytesValid (copies : List HeapCopy) (bytes : List HeapCopyByte) : Bool :=");
     puts("  copyByteScans copies bytes && copyBytesKnown copies bytes");
+    // A successful scan is more than a count check.  These lemmas expose the
+    // byte-level facts that the production exporter relies on for every row.
+    // They are generic over the emitted certificate, so a changed value or
+    // initialization mark cannot be hidden behind a successful aggregate.
+    puts("theorem heapSplitBool : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("theorem copyByteScanBound {c : HeapCopy} {offset : Nat} {bytes : List HeapCopyByte}");
+    puts("    (h : copyByteScan c offset bytes = true) : offset ≤ c.byteCount := by");
+    puts("  induction bytes generalizing offset with");
+    puts("  | nil =>");
+    puts("    rw [copyByteScan] at h");
+    puts("    exact Nat.le_of_eq (of_decide_eq_true h)");
+    puts("  | cons b bs ih =>");
+    puts("    rw [copyByteScan] at h");
+    puts("    split at h");
+    puts("    · rename_i same");
+    puts("      have both := heapSplitBool _ _ h");
+    puts("      have facts := of_decide_eq_true both.1");
+    puts("      exact Nat.le_of_lt (by rw [← facts.1]; exact facts.2.1)");
+    puts("    · exact ih h");
+    puts("");
+    puts("theorem copyByteScanEqual {c : HeapCopy} {offset : Nat} {b : HeapCopyByte} {bs : List HeapCopyByte}");
+    puts("    (same : b.copyIndex = c.index)");
+    puts("    (h : copyByteScan c offset (b :: bs) = true) :");
+    puts("    b.sourceValue = b.destinationValue ∧ b.sourceInitialized = b.destinationInitialized := by");
+    puts("  rw [copyByteScan, ite_eq_left (by exact same)] at h");
+    puts("  have both := heapSplitBool _ _ h");
+    puts("  have facts := of_decide_eq_true both.1");
+    puts("  exact ⟨facts.2.2.2.2.2.2.1, facts.2.2.2.2.2.2.2⟩");
+    puts("");
     puts("theorem replayValid {s : HeapState} {es : List HeapEvent} {t : HeapState}");
     puts("    (hs : stateValid s = true) (h : replayHeap s es = some t) : stateValid t = true := by");
     puts("  induction es generalizing s t with");
@@ -493,6 +522,10 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         puts("  | b :: bs => {b with destinationValue := b.destinationValue + 1} :: bs");
         puts("  | [] => []");
         puts("def badCopyByte : Bool := copyBytesValid actualCopies badCopyBytes");
+    puts("def badCopyInitialization : List HeapCopyByte := match actualCopyBytes with");
+    puts("  | b :: bs => {b with destinationInitialized := b.destinationInitialized + 1} :: bs");
+    puts("  | [] => []");
+    puts("def badCopyInitializationResult : Bool := copyBytesValid actualCopies badCopyInitialization");
         puts("def initialHeap : HeapState := {memory := 4194304, last := 0, blocks := []}");
         puts("def replayedHeap : Option HeapState := replayHeap initialHeap actualEvents");
         puts("def transitionReplay : Bool := match replayedHeap with");
@@ -520,6 +553,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badProvenance = false := by decide");
             puts("example : badCopy = false := by decide");
             puts("example : badCopyByte = false := by decide");
+            puts("example : badCopyInitializationResult = false := by decide");
             puts("theorem heapSafety : actualReplay = false := by decide");
             puts("theorem heapTransition : transitionReplay = false := by decide");
         } else {
@@ -530,6 +564,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badProvenance = false := by decide");
             puts("example : badCopy = false := by decide");
             puts("example : badCopyByte = false := by decide");
+            puts("example : badCopyInitializationResult = false := by decide");
             puts("theorem heapSafety : actualReplay = true := by decide");
         }
         puts("#print axioms heapSafety");

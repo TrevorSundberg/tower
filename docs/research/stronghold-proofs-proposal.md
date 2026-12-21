@@ -2794,3 +2794,21 @@ proof and a finite relocation trace certificate. It deliberately does not
 admit or prove arbitrary raw byte transfers, typed extraction, all allocation
 transitions by induction, ABI faithfulness, generated code, concurrency,
 termination, or every program accepted by `--profile stronghold`.
+
+### Heap copy row lemmas — focused check passed locally
+
+The Lean heap exporter now includes generic kernel-checked lemmas for each
+successful relocation byte scan. `copyByteScanBound` proves that a completed
+scan never advances beyond the declared copied-byte count. `copyByteScanEqual`
+proves from the scan result and matching copy index that each accepted row has
+equal source and destination byte values and equal initialization marks. The
+exported mutation adds a distinct initialization-mark corruption alongside the
+existing value, count, predecessor, identity and transition mutations.
+
+The native heap check and the pinned Lean heap audit pass for both target
+pointer widths. The normal and mutation heap theorems remain axiom-free. This
+is a generic proof about the emitted row relation, while the production
+meaning still supplies a finite trace and the Stronghold profile still rejects
+raw byte operations. It does not yet prove that every Foundation copy is
+represented by a row, typed extraction, generated code, ABI faithfulness,
+concurrency, termination or every program admitted by `--profile stronghold`.

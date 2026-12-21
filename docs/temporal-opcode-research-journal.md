@@ -250913,6 +250913,28 @@ all allocation transitions by induction, native ABI or generated-code
 faithfulness, concurrency, termination, or every program admitted by
 `--profile stronghold`.
 
+## 2026-12-20 23:04 UTC · Generic byte-copy row lemmas
+
+The heap Lean exporter now emits two generic lemmas over the byte-row
+relation. `copyByteScanBound` inducts over a successful scan and establishes
+that its offset is within the declared copy count. `copyByteScanEqual` derives
+source/destination byte equality and initialization-mark equality for any row
+whose copy index matches the scanned copy. The proof uses the same conjunction
+that `copyByteScan` checks, so it does not rely on the concrete production
+certificate.
+
+The mutation export now changes a destination initialization mark in addition
+to the existing changed value, count, predecessor, identity and transition
+cases. Native `tower-proof-heap` and pinned `tower-proof-lean-heap` pass after
+the change for the 32-bit and 64-bit layouts. The first Lean attempt failed
+because the generated proof used a helper that was local to another export and
+because equality was used where a less-than bound was required. Both issues
+were corrected and the rerun passed. This remains a generic lemma for the
+finite witness relation. It does not establish that arbitrary typed or raw
+Foundation copies enter that relation, and it leaves generated code, ABI,
+concurrency, termination and all Stronghold-admitted programs outside the
+proof.
+
 The first Jenkins qualification for the byte-row tree was #849 on revision
 `7206944187be5e5d12051a0326cc202879ec15fd`. Core, proof, sanitizer, package,
 bootstrap, differential, and deployment stages completed, while its browser
