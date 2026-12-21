@@ -288,6 +288,61 @@ fn check_plan_edges(): void {
     }
 }
 
+// A loan with no writer still needs its address dependency. The
+// second read supplies the correction.
+fn check_plan_load(): void {
+    var steps: CompiledEntryStep[4] = default;
+    steps[1].tag = convert(u32,NativeOpcode.Read)+1;
+    steps[2] = {tag:convert(u32,NativeOpcode.Store)+1,width:8,..default};
+    steps[3] = {tag:convert(u32,NativeOpcode.Load)+1,width:8,..default};
+    var links: Binding[4] = default;
+    var s: Serial = {steps:&steps[0],sites:countof(steps),limit:5,..default};
+    s.lane = &s.coordinator;
+    var t = &s.draft;
+    defer dispose(t);
+    defer clear_plan(&s.plan);
+    t.stats.reads = 2;
+    var input: u8[2] = default;
+    require(bytes_append(&t.input,&input[0],2) && append(&s,default,null) == 1 &&
+        append(&s,{site:1,inputs:{1,1,1},..default},&links[1]) == 2 &&
+        append(&s,{site:1,inputs:{1,1,1},value:2,..default},&links[1]) == 3 &&
+        append(&s,{site:2,inputs:{1,1,0},..default},&links[2]) == 4 &&
+        append(&s,{site:3,inputs:{1,0,0},..default},&links[3]) == 5 &&
+        vector_push(&t.uses,init(ByteUse){5,0}),"Missing load setup");
+    var items = &s.plan.items;
+    var load = &t.visits.data[4];
+    require(build_plan(&s,null) && items.length == 1 && t.uses.length == 1 &&
+        t.uses.data[0].writer == 0,"Changed an inactive load or its writer");
+    clear_plan(&s.plan);
+    load.first = 3;
+    require(build_plan(&s,null) && items.length == 2 && items.data[1].arguments[0] == 1,
+        "Lost a changing load address");
+    clear_plan(&s.plan);
+    load.first = 1;
+    t.uses.data[0].writer = 5;
+    require(!build_plan(&s,null),"Accepted a cyclic byte source");
+    clear_plan(&s.plan);
+    t.uses.data[0].writer = 3;
+    require(build_plan(&s,null) && items.length == 2 && items.data[1].width == 1,
+        "Lost a changing byte");
+    clear_plan(&s.plan);
+    steps[3].tag = convert(u32,NativeOpcode.Free)+1;
+    require(!build_plan(&s,null),"Ignored a changing byte on release");
+    clear_plan(&s.plan);
+    steps[3].tag = convert(u32,NativeOpcode.Load)+1;
+    steps[3].width = 16;
+    t.uses.data[0].writer = 0;
+    require(vector_push(&t.uses,init(ByteUse){5,4}) && build_plan(&s,null) &&
+        items.length == 1,"Split a mixed load across visits");
+    clear_plan(&s.plan);
+    // The original read covers both bytes, but the store replaced the first.
+    // Treating the remaining source as a whole load would pass its range check.
+    t.uses.data[0].writer = 4;
+    t.uses.data[1].writer = 3;
+    require(!build_plan(&s,null),
+        "Accepted a mixed load with a changing second byte");
+}
+
 // The same address can come from two different visits. A narrow load
 // still needs its address producer and the current writer of each byte.
 fn check_recorded_load(): void {
@@ -656,7 +711,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if resize {
         check_recycled_storage(); check_sparse_bindings(); check_scalar_visits();
         check_serial_dispatch(false); check_serial_dispatch(true);
-        check_visit_storage(); check_plan_edges(); check_recorded_load(); check_incoming_lines();
+        check_visit_storage(); check_plan_edges(); check_plan_load(); check_recorded_load(); check_incoming_lines();
         check_incoming_word();
     }
     var typed = strcmp(argv[1],"typed_blocks") == 0;

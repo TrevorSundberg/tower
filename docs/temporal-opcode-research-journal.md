@@ -251816,3 +251816,94 @@ Tower host. The direct batch median for corrections rose by 0.066 ms
 and peak resident size rose by 24 KiB. The paired measurements against
 C# still favor C# for the whole process and Tower for correction latency
 and peak resident size. Preparing history remains the largest gap.
+
+## 2026-12-21 — Check one incoming memory source during serial planning
+
+A compact visit stores two operand IDs directly in the trace. If both
+refer to earlier values independent of the edited input, the planner can
+already skip a visit with no memory input. Extend this to one memory use
+whose writer is zero. Such a use takes all its bytes from the incoming
+allocation. Advance the cursor by one and keep the original dependency
+for validation.
+
+Keep the entire list when one read sees multiple writers. A two-byte
+load can see an incoming byte followed by a stored byte. Consuming only
+the incoming portion would leave an incomplete read for the full check.
+Check the address even when the bytes have no writer. The edited input
+can change which address a load uses.
+
+### Checks
+
+Use the preceding Linux x64 interval guest, game archive, drivers and
+LLVM 19 toolchain. Rebuild the serial host with the repository bootstrap.
+In an untimed probe, count the sources in `build_plan` before the shortcut.
+The 195-frame direct batch recorded 12,568,635 operations. The probe found
+2,716,044 compact visits with fixed operands and one memory source each.
+The sources included 2,355,045 incoming uses, 327,459 writes
+independent of the edited read and 33,540 potentially changing writes.
+
+One incoming use came from releasing a borrowed work buffer. The recorder
+reads it before the physical release so a later correction can still find
+the original bytes. The other uses came from loads. Both diagnostic
+builds reproduced the same output and counters across 390 observations.
+
+The extended `local_resize` fixture and `serial_preview` passed on x64 and
+WebAssembly. The receipt fixture rejected five separate faults on x64.
+They accepted a cyclic writer, lost a changing address, ignored a
+changing byte on load or release, or split a mixed read across visits.
+
+All twelve combinations of worker count, scheduling and late submission
+matched the output and edits of `0b7224e30`. One-worker metrics matched
+byte for byte. The two- and four-worker scheduled runs matched all work
+counters, with some variation in buffer capacities. All 60 recorded cases
+passed under a 4 GiB address-space limit per process. These covered
+92,000 physical frames and 19,190 accepted observations including 7,190
+corrections. Peak resident size reached 2,769,228 KiB. Both sanitizer
+configurations from the previous entry passed the fixture and the
+scheduled two- and four-worker batch. The instrumented objects included
+the planner and its inlined copy in `tw_native_record_next`. The linked
+game archive and guest were uninstrumented.
+
+### Measurements
+
+A broader version also skipped a single recorded writer after checking
+its dependency on the edited input. In four accepted pairs per mode its
+elapsed medians improved by 55, 25 and 25 ms per process. Correction
+medians rose by 0.107, 0.202 and 0.207 ms for the direct batch, separate
+submissions and scheduled batch respectively. A pilot that scanned
+multiple writers saved only 15 ms in two direct batch pairs.
+
+Keep the check for incoming bytes alone. Use the same i7-12700KF protocol
+as the preceding entry, with four accepted pairs per mode and a second
+set of four for the scheduled batch. Alternate the order of programs,
+exclude both launches on excess CPU or disk activity and verify every
+output. Use CPU 8 for direct runs and CPUs 0, 2, 4, 6 and 8 for the
+coordinator and four workers. Each process constructs nine
+195-frame histories. The correction column uses the median of windows
+four through eight. Compare the three inputs submitted together or
+separately with the private reference at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` using .NET 8 Release with
+tiered compilation disabled. The C# process time includes FSI startup.
+
+| Run | Elapsed s | CPU s | Peak KiB | Correction ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.025 | 3.025 | 521,856 | 5.247 |
+| Revised batch | 2.985 | 2.980 | 521,468 | 5.266 |
+| Previous separate | 3.095 | 3.095 | 521,460 | 12.800 |
+| Revised separate | 3.055 | 3.045 | 521,322 | 12.672 |
+| Previous scheduled batch | 5.040 | 5.735 | 541,262 | 5.967 |
+| Revised scheduled batch | 5.010 | 5.725 | 540,280 | 5.963 |
+| C# batch, paired with revised | 1.670 | 1.630 | 929,958 | 12.307 |
+| Revised batch, paired with C# | 2.980 | 2.980 | 522,280 | 5.288 |
+| C# separate, paired with revised | 1.900 | 1.860 | 960,936 | 36.555 |
+| Revised separate, paired with C# | 3.040 | 3.040 | 521,304 | 12.688 |
+
+Direct elapsed time fell in seven pairs and tied in one at 10 ms
+resolution. The batch correction median rose by 0.019 ms while the
+separate correction median fell by 0.128 ms. The four-worker result
+was mixed. The first four pairs gave 5.045 s versus 5.060 s, prompting
+a second set on identical inputs. Those gave 5.025 s versus 5.000 s.
+The table includes all eight pairs, with three wins, three losses and
+two ties. The paired C# process still finished sooner in both modes.
+Tower used less peak memory and spent less time on the corrections.
+Recording the initial history remains the priority.

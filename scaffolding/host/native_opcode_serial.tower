@@ -1708,12 +1708,19 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
             if t.uses.data[at].writer != 0 { return false; }
             ++at;
         }
-        // Compact operations with no memory input have just two possible
-        // sources. A quiet operation also contributes no guard or output.
+        // Check compact operands before decoding the instruction.
+        // A single incoming use adds no dependency on the edited read.
+        // Keep a mixed use intact for the full check.
         var saved = &t.visits.data[j-1];
-        if saved.header != ExtendedVisit && (at == t.uses.length || t.uses.data[at].reader > j) {
+        if saved.header != ExtendedVisit {
             if saved.first >= j || saved.second >= j { return false; }
-            if (taint[saved.first] | taint[saved.second]) == 0 { continue; }
+            if (taint[saved.first] | taint[saved.second]) == 0 {
+                if at == t.uses.length || t.uses.data[at].reader > j { continue; }
+                if t.uses.data[at].writer == 0 && (at+1 == t.uses.length || t.uses.data[at+1].reader > j) {
+                    ++at;
+                    continue;
+                }
+            }
         }
         var v = read_visit(t,convert(u32,j));
         if v.site == 0 { continue; }
