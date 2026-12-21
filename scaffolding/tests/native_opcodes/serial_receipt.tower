@@ -323,6 +323,60 @@ fn check_recorded_load(): void {
     require(s.problem != null,"Accepted a load that disagreed with memory");
 }
 
+// Each first read supplies only its exact, possibly unaligned, range.
+fn check_incoming_word(): void {
+    var s: Serial = {limit:8,..default};
+    defer dispose(&s.draft);
+    defer clear_map(&s.locals);
+    s.lane = &s.coordinator;
+    s.lane.pc = 1;
+    var t = &s.draft;
+    var storage: u8[2*LineSize];
+    var start = (bits(usize,&storage[0])+LineSize-1)/LineSize*LineSize;
+    var p = bits(u8*,start);
+    var data: u8[sizeof(u64)+2];
+    var width = sizeof(u64);
+    for (var i: usize = 0; i < LineSize; ++i) { p[i] = convert(u8,i+1); }
+    claim(&s,start,LineSize,Area.Loan,0);
+    fill(&data[0],101,countof(data));
+    transfer(&s,start+1,width,&data[1],0);
+    var line = find_line(&t.pages,start,start,0);
+    var mask = ((convert(u64,1)<<convert(u64,width))-1)<<1;
+    require(s.problem == null && line != null && line.known == mask && line.exposed == mask &&
+        t.uses.length == 1 && t.uses.data[0].writer == 0,"Incorrect first word extent");
+    require(data[0] == 101 && data[width+1] == 101 &&
+        bytes_compare(&data[1],width,p+1,width) == 0 &&
+        bytes_compare(&line.before[1],width,p+1,width) == 0 &&
+        bytes_compare(&line.after[1],width,p+1,width) == 0,"Unaligned load lost incoming bytes");
+    fill(p+1,0,width);
+    transfer(&s,start+width,width,&data[1],0);
+    require(data[1] == convert(u8,width+1) && data[2] == convert(u8,width+2) &&
+        data[width] == convert(u8,2*width),
+        "A new word replaced a known byte");
+    // An earlier interval first touches this word during correction.
+    // The later interval still owns its original bytes, even after the
+    // physical storage has changed.
+    s.old = s.draft;
+    s.draft = default;
+    defer dispose(&s.old);
+    var earlier: Serial = {accepted:1,follows:&s,..default};
+    earlier.lane = &earlier.coordinator;
+    defer dispose(&earlier.old);
+    defer dispose(&earlier.draft);
+    claim(&earlier,start,LineSize,Area.Loan,0);
+    earlier.old = earlier.draft;
+    earlier.draft = default;
+    claim(&earlier,start,LineSize,Area.Loan,0);
+    transfer(&earlier,start+1,width,&data[1],0);
+    require(earlier.problem == null && data[1] == 2 && data[width] == convert(u8,width+1),
+        "Late first read used live bytes");
+
+    claim(&s,start,LineSize,Area.Stack,2);
+    transfer(&s,start+1,width,&data[1],0);
+    require(s.problem != null && strcmp(s.problem,"Undefined local byte") == 0,
+        "Captured an undefined stack word");
+}
+
 // A full line between two partial lines has only one incoming producer.
 // The physical loan can already have moved on when we validate it.
 fn check_incoming_lines(): void {
@@ -603,6 +657,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_recycled_storage(); check_sparse_bindings(); check_scalar_visits();
         check_serial_dispatch(false); check_serial_dispatch(true);
         check_visit_storage(); check_plan_edges(); check_recorded_load(); check_incoming_lines();
+        check_incoming_word();
     }
     var typed = strcmp(argv[1],"typed_blocks") == 0;
     var parallel = strcmp(argv[1],"worker_parallel") == 0;

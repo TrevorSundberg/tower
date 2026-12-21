@@ -251701,3 +251701,96 @@ Tower workloads. Direct batch correction alone took 0.018 ms longer.
 The initial recording still costs enough that C# completes both
 nine-window processes sooner. Continue profiling the instrumented
 prediction before considering the Unity bridge.
+
+## 2026-12-21 — Read a new eight-byte fragment once during serial recording
+
+### Byte provenance
+
+When the recorder sees an eight-byte load for the first time it normally
+calls `original` for each unknown byte. During the initial recording the
+source is still live. After the range and allocation checks, take one
+word from the requested address if the entire fragment is new and the
+line has no writer array. Use byte copies for both saved images so the
+input can start at an arbitrary byte. Mark only those eight lanes known.
+Then use the existing read path to expose the inputs and record their
+producer. This applies to a single fragment of a longer transfer too.
+
+Keep the existing rules for a line with a prior store, a partly known
+fragment, a stack slot or a correction. On a correction the first read in an
+interval may need bytes saved by a later interval. The
+physical loan can already contain different data.
+
+The serial receipt test uses one backing allocation to check the range,
+an overlapping word, that earlier interval and an uninitialized stack
+word. The previous and revised implementations both passed. Five separate
+faults failed the intended assertions. They captured a live loan on
+correction, accepted undefined stack data, replaced a known byte, widened
+the recorded mask or lost the saved value.
+
+### Checks and measurements
+
+Use Linux x64, the repository bootstrap and LLVM 19 on the i7-12700KF.
+Hold the linked game, drivers and runtime from the preceding large
+inlining comparison fixed. Recompile the serial host with
+`--library --emit object --target x86_64-pc-linux-gnu --cc clang-19 --jobs 1`.
+The private C# reference stays at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+Counting reads during prediction on one lane gives 2,790,616 fragments
+outside constant memory. Of those, 2,059,202 were eight bytes wide.
+The new path captured 645,499 of them, including 585 at unaligned
+addresses. The diagnostic reproduced all 390 output and metric rows.
+Use the build without counters for timing.
+
+The `local_resize` and `serial_preview` checks passed on x64 and Wasm.
+All twelve combinations of one, two and four workers, direct and
+scheduled play and batch and separate submissions matched the output
+and edit streams of `3af5d660a`. The one-worker metrics matched exactly.
+The operation counts also matched in the scheduled two- and four-worker
+checks, where buffer capacities can vary. All 60 recorded cases matched
+the established reference under a 4 GiB address-space limit per process.
+Those checks span 92,000 physical frames and 19,190 accepted observations
+including 7,190 corrections. Peak resident size was 2,755,348 KiB.
+
+Instrument the optimized IR of the receipt and both fixture entries plus
+their runtime, and separately the detailed driver, serial host and its
+runtime. Use LLVM 19 `forceattrs,asan` with leak detection or
+`forceattrs,tsan-module,function(tsan)`. Check `transfer` for sanitizer
+calls and the link maps for the allocator wrappers, worker entry and
+pthread create and join. Both builds passed the fixture and matched the
+scheduled two- and four-worker replays. The linked game archive and
+shared guest in the latter runs were uninstrumented.
+
+In two accepted initial pairs, specializing the copy from an already
+known line gave 3.110 s against 3.095 s for the original. Capturing the
+new word with that specialization took 3.020 s against 3.105 s. Capture
+alone gave the same medians. Keep the shared copy from known lines.
+
+Repeat four accepted pairs per mode. Alternate order, exclude both
+launches of a pair on excess host activity and still verify every
+output. Use CPU 8 for direct runs and CPUs 0, 2, 4, 6 and 8 for the
+scheduled coordinator and four workers. Each process constructs nine
+195-frame histories. As in the preceding comparison, separate the
+elapsed and CPU time of the entire process from the median time for
+the late input submissions in windows four through eight. The paired
+managed runs use .NET 8 Release with tiered compilation disabled and
+include FSI startup.
+
+| Run | Wall, s | CPU, s | Peak KiB | Correction, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous batch | 3.105 | 3.105 | 521,846 | 5.253 |
+| Revised batch | 3.015 | 3.015 | 521,870 | 5.319 |
+| Previous separate | 3.170 | 3.165 | 521,384 | 12.663 |
+| Revised separate | 3.090 | 3.085 | 521,314 | 12.643 |
+| Previous scheduled batch | 5.180 | 5.880 | 540,740 | 6.284 |
+| Revised scheduled batch | 5.040 | 5.735 | 538,588 | 5.749 |
+| C# batch, paired with revised | 1.675 | 1.640 | 1,009,172 | 12.302 |
+| Revised batch, paired with C# | 3.040 | 3.030 | 522,082 | 5.247 |
+| C# separate, paired with revised | 1.905 | 1.865 | 960,830 | 37.054 |
+| Revised separate, paired with C# | 3.070 | 3.070 | 521,412 | 12.667 |
+
+Elapsed time fell in all twelve accepted pairs against the previous
+Tower host. The direct batch median for corrections rose by 0.066 ms
+and peak resident size rose by 24 KiB. The paired measurements against
+C# still favor C# for the whole process and Tower for correction latency
+and peak resident size. Preparing history remains the largest gap.
