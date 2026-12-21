@@ -135,15 +135,99 @@ fn verify_all(args: u8**, mixed: bool, b: Batch*): i32 {
     printf("matched_foundation_exe_stdout=%zu\n",b.used,0,0,0,0,0);
     return 0;
 }
+// The linked run submits the whole mixed corpus in order, with no speculative
+// edits. Charge every failed attempt and the complete rebuild that follows.
+fn check_linked(data: ByteBuffer*): void {
+    var trial: usize = 0;
+    var misses: usize = 0;
+    var direct: usize = 0;
+    var charged: usize = 0;
+    var fallback: usize = 0;
+    var operations: usize = 0;
+    var replay: usize = 0;
+    var duration: usize = 0;
+    var refused = false;
+    var summary: usize = 0;
+    var start: usize = 0;
+    for (var i: usize = 0; i < data.length; i++) {
+        if data.data[i] != 10 { continue; }
+        data.data[i] = 0;
+        var line = &data.data[start];
+        start = i+1;
+        if strstr(line,"path=") == line {
+            assert(trial < 320 && duration == 0);
+            refused = strstr(line,"path=refused ") == line;
+            assert(refused || strstr(line,"path=0 cancel=0 ") == line);
+            duration = metric(line,"ns=");
+            replay += duration;
+            operations += metric(line,"ops=");
+        } else if strstr(line,"trial=") == line {
+            assert(duration != 0 && metric(line,"trial=") == trial+1);
+            assert(metric(line,"full=") == convert(usize,refused));
+            var source = metric(line,"source_ns=");
+            var total = metric(line,"with_checks_ns=");
+            assert(source > 0 && total >= duration);
+            if refused {
+                assert(total-duration >= source);
+                fallback += source;
+                misses++;
+            }
+            direct += source;
+            charged += total;
+            duration = 0;
+            trial++;
+        } else if strstr(line,"matched_stdout=") == line {
+            assert(summary == 0 && trial == 320 && metric(line,"matched_stdout=") == trial+1);
+            summary++;
+        } else if strstr(line,"source_ns=") == line {
+            // The process total also includes the initial compilation.
+            assert(summary == 1 && metric(line,"source_ns=") > direct);
+            summary++;
+        } else if strstr(line,"full_builds=") == line {
+            assert(summary == 2 && metric(line,"full_builds=") == misses && metric(line,"full_ns=") == fallback);
+            summary++;
+        } else if strstr(line,"native_builds=") == line {
+            assert(summary == 3 && metric(line,"native_builds=")+metric(line,"native_reused=")+misses == trial+1);
+            summary++;
+        } else if strstr(line,"accepted=") == line {
+            assert(summary == 4 && metric(line,"accepted=") == trial-misses && metric(line,"refused=") == misses);
+            assert(metric(line,"total_ns=") == replay && metric(line,"ops=") == operations);
+            summary++;
+        } else if strstr(line,"splices=") == line {
+            assert(summary == 5 && metric(line,"splices=") == trial && metric(line,"revision=") == trial-misses+1);
+            summary++;
+        } else if strstr(line,"recordings=") == line {
+            assert(summary == 6 && metric(line,"recordings=") == 0 && metric(line,"histories=") == 1 && metric(line,"unresolved=") == 0);
+            summary++;
+        }
+    }
+    assert(summary == 7);
+    printf("edits=%zu repairs=%zu full=%zu direct_ns=%zu with_checks_ns=%zu replay_ns=%zu\n",
+        trial,trial-misses,misses,direct,charged,replay);
+}
 // Mirror the proposal order in the batch driver. Count each generated
 // program exactly once regardless of any speculative edit and undo.
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 3 && argc != 7 { return 2; }
+    if argc == 3 && strcmp(argv[1],"mixed-stdout") == 0 {
+        for (var i: usize = 0; i <= 320; i++) {
+            var message: ByteBuffer = default;
+            var path: ByteBuffer = default;
+            defer bytes_dispose(&message);
+            defer bytes_dispose(&path);
+            stdout_bytes(&message,true,i);
+            file_name(&path,argv[2],i,".cold.stdout");
+            if !driver_write_file(path.data,message.data,message.length) { return 1; }
+        }
+        return 0;
+    }
     var mixed = strcmp(argv[1],"mixed") == 0;
-    if !mixed && strcmp(argv[1],"aliases") != 0 { return 2; }
+    var linked = argc == 3 && strcmp(argv[1],"linked") == 0;
+    if !mixed && !linked && strcmp(argv[1],"aliases") != 0 { return 2; }
     var text: ByteBuffer = default;
     defer bytes_dispose(&text);
     assert(driver_read_file(argv[2],&text) && bytes_push(&text,0));
+    if linked { check_linked(&text); return 0; }
     var end: u8* = null;
     var lines: u8*[424];
     var records: usize = 0;

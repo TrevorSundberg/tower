@@ -3,12 +3,9 @@ import corpus;
 import ..library.bytes_interface;
 import ..library.bytes_types;
 import ..library.testing;
+import ..tools.tool_process_linux;
 
-extern fn fork(): i32;
-extern fn execv(file: u8*, argv: u8**): i32;
-extern fn _exit(code: i32): void;
-extern fn waitpid(pid: i32, status: i32*, flags: i32): i32;
-extern fn __errno_location(): i32*;
+extern fn open(path: u8*, flags: i32, mode: i32): i32;
 extern fn rename(from: u8*, to: u8*): i32;
 extern fn driver_read_file(path: u8*, data: ByteBuffer*): bool;
 extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
@@ -27,16 +24,17 @@ fn now(): usize {
 // Both calls use the same uninstrumented compiler in the same process.
 // The source run is a control only. Never pass its result to repair.
 fn compile_unit(state: NativeResult*, source: u8*, destination: u8*): bool {
-    var args: u8*[10] = {state.compiler,source,"--jobs","1","--emit","object","-o",destination,state.library ? "--library" : null,null};
+    var args: u8*[10] = {state.compiler,source,"--jobs","1","--emit",state.execute ? "exe" : "object","-o",destination,state.library ? "--library" : null,null};
     return state.entry(state.library ? 9 : 8,&args[0]) == 0;
 }
 fn compare_unit(state: NativeResult*, source: u8*, oracle: ByteBuffer*): bool {
     var begin = now();
-    if !compile_unit(state,source,"control.o") { return false; }
+    var file = state.execute ? "control.exe" : "control.o";
+    if !compile_unit(state,source,file) { return false; }
     state.direct += now()-begin;
     var control: ByteBuffer = default;
     defer bytes_dispose(&control);
-    return driver_read_file("control.o",&control) && control.length == oracle.length &&
+    return driver_read_file(file,&control) && control.length == oracle.length &&
         memcmp(control.data,oracle.data,control.length) == 0;
 }
 
@@ -50,24 +48,41 @@ struct NativeResult {
     detached: bool;
     compiler: u8*;
     library: bool;
+    execute: bool;
+    executions: usize;
+    execution_ns: usize;
     builds: usize;
     hits: usize;
     elapsed: usize;
 }
 fn build_native(compiler: u8*, library: bool): bool {
     var args: u8*[10] = {compiler,"candidate.foundation","--jobs","1","--emit",library ? "object" : "exe","-o",library ? "candidate.o" : "candidate.exe",library ? "--library" : null,null};
-    var pid = fork();
-    if pid == 0 {
-        execv(compiler,&args[0]);
-        _exit(127);
-    }
-    if pid < 0 { return false; }
-    var status: i32 = 0;
-    loop {
-        var result = waitpid(pid,&status,0);
-        if result == pid { return status == 0; }
-        if result >= 0 || *__errno_location() != 4 { return false; }
-    }
+    return tool_process_status(tool_process(compiler,&args[0])) == 0;
+}
+// Run only a byte-verified fixture. The expected stdout is supplied
+// independently of both compilers. Validation precedes publication.
+fn check_execution(state: NativeResult*, file: u8*, reference: u8*): bool {
+    var name: ByteBuffer = default;
+    var wanted: ByteBuffer = default;
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    defer bytes_dispose(&wanted);
+    defer bytes_dispose(&output);
+    append(&name,reference);
+    append(&name,".stdout");
+    assert(bytes_push(&name,0));
+    if !driver_read_file(name.data,&wanted) { return false; }
+    var fd = open("candidate.stdout",577,384);
+    if fd < 0 { return false; }
+    var args: u8*[2] = {file,null};
+    var start = now();
+    var result = tool_process_output(file,&args[0],fd);
+    state.execution_ns += now()-start;
+    if close(fd) != 0 || tool_process_status(result) != 0 { return false; }
+    if !driver_read_file("candidate.stdout",&output) || output.length != wanted.length ||
+        output.length != 0 && memcmp(output.data,wanted.data,wanted.length) != 0 { return false; }
+    state.executions++;
+    return true;
 }
 // The backend is opaque. Execute it for every changed input and reuse
 // only the current committed result when its entire input is unchanged.
@@ -79,7 +94,7 @@ fn verify_native(state: NativeResult*, data: u8*, length: usize, changed: bool, 
         var begin = now();
         if !driver_write_file("candidate.foundation",data,length) { return false; }
         if state.handle != null {
-            if !compile_unit(state,"candidate.foundation","candidate.o") { return false; }
+            if !compile_unit(state,"candidate.foundation",state.execute ? "candidate.exe" : "candidate.o") { return false; }
         } else if !build_native(state.compiler,state.library) { return false; }
         state.lowered += now()-begin;
         state.builds++;
@@ -91,7 +106,7 @@ fn verify_native(state: NativeResult*, data: u8*, length: usize, changed: bool, 
     defer bytes_dispose(&oracle);
     defer bytes_dispose(&name);
     append(&name,reference);
-    var object = state.library || state.handle != null;
+    var object = state.library || state.handle != null && !state.execute;
     append(&name,object ? ".o" : ".exe");
     var pending = object ? "candidate.o" : "candidate.exe";
     var accepted = object ? "accepted.o" : "accepted.exe";
@@ -100,6 +115,7 @@ fn verify_native(state: NativeResult*, data: u8*, length: usize, changed: bool, 
         || !driver_read_file(name.data,&oracle) || actual.length == 0 || actual.length != oracle.length
         || memcmp(actual.data,oracle.data,actual.length) != 0 { return false; }
     if state.handle != null && !compare_unit(state,source,&oracle) { return false; }
+    if state.execute && !check_execution(state,rebuild ? pending : accepted,reference) { return false; }
     if rebuild && rename(pending,accepted) != 0 { return false; }
     state.detached = false;
     return true;
@@ -114,11 +130,14 @@ fn full_unit(state: NativeResult*, source: u8*, reference: u8*): bool {
     defer bytes_dispose(&name);
     defer bytes_dispose(&oracle);
     append(&name,reference);
-    append(&name,".o");
+    append(&name,state.execute ? ".exe" : ".o");
     assert(bytes_push(&name,0));
     var before = state.direct;
     if !driver_read_file(name.data,&oracle) || oracle.length == 0 ||
-        !compare_unit(state,source,&oracle) || rename("control.o","accepted.o") != 0 { return false; }
+        !compare_unit(state,source,&oracle) { return false; }
+    if state.execute {
+        if !check_execution(state,"control.exe",reference) || rename("control.exe","accepted.exe") != 0 { return false; }
+    } else if rename("control.o","accepted.o") != 0 { return false; }
     state.detached = true;
     state.fallbacks++;
     state.fallback_ns += state.direct-before;

@@ -21,6 +21,16 @@ var BranchShort: u32 = 158;
 var BranchFixed: u32 = 159;
 var BranchTravel: u32 = 160;
 var BranchShift: u32 = 161;
+var BranchShortContact: u32 = 162;
+fn contact_guard(detail: u32): bool {
+    return detail == BranchContact || detail == BranchShortContact;
+}
+fn has_short_exit(detail: u32): bool {
+    return detail == BranchShort || detail == BranchShift || detail == BranchShortContact;
+}
+fn lookup_guard(detail: u32): bool {
+    return detail == BranchRejoin || has_short_exit(detail) || detail == BranchContact || detail == BranchFixed;
+}
 fn hit_alternatives(table: usize): usize { return (table >> 21) & 63; }
 fn hit_continues(table: usize): bool { return (table & (1 << 27)) != 0; }
 fn hit_choice(table: usize): bool { return (table & (1 << 28)) != 0; }

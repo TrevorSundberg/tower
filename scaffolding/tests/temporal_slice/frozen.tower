@@ -755,7 +755,7 @@ fn checked_contact(f: Frozen*, r: TemporalOpcodeRepair*, read: Proof*, store: Pr
     while use != 0 {
         var link = frozen_use(f,use-1);
         var row = &f.rows[link.consumer-1];
-        if row.kind == TemporalOpcode.Guard && f.sites.data[row.meta].detail == BranchContact && use-1 == row.first+1 {
+        if row.kind == TemporalOpcode.Guard && contact_guard(f.sites.data[row.meta].detail) && use-1 == row.first+1 {
             if branch_offset(f.sites.data[row.meta].table) == offset && scan_argument(f,row.first) == store.row {
                 return scan_word(f,r,link.consumer) == 1;
             }
@@ -873,8 +873,8 @@ fn branch_read_count(f: Frozen*, row: FrozenRow*): usize {
     var site = &f.sites.data[row.meta];
     var first = convert(usize,row.first);
     var start = first+1+((site.table >> 31) & 1)+((site.table >> 30) & 1);
-    if site.detail == BranchContact || site.detail == BranchLanding { start++; }
-    if site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchTravel { start += 2; }
+    if contact_guard(site.detail) || site.detail == BranchLanding { start++; }
+    if has_short_exit(site.detail) || site.detail == BranchTravel { start += 2; }
     if site.detail == BranchHit {
         start = first+hit_alternatives(site.table)+(hit_continues(site.table) ? 0 : 1);
     }
@@ -888,14 +888,21 @@ fn branch_read_count(f: Frozen*, row: FrozenRow*): usize {
 // Use the very same operand checks for replay and for the inspector.
 // Failure details are reconstructed from the proposal before rollback.
 enum BranchNeed: u8 { Index, Vacancy, Writer, Byte, EarlierVacancy }
+// A moving read contributes its own position and sometimes a separate
+// element index. Both precede the writer that chooses the live vacancy.
+fn shorter_position(row: FrozenRow*, site: FrozenSite*): usize {
+    var at = convert(usize,row.first)+1;
+    if site.detail == BranchShortContact { at += 1+((site.table >> 31) & 1); }
+    return at;
+}
 fn shorter_writer(f: Frozen*, row: FrozenRow*): Proof* {
-    var id = scan_argument(f,convert(usize,row.first)+1);
+    var id = scan_argument(f,shorter_position(row,&f.sites.data[row.meta]));
     var site = &f.sites.data[f.rows[id-1].meta];
     assert(site.detail == 130);
     return bits(Proof*,site.table);
 }
 fn shorter_exit(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*): bool {
-    return frozen_operand(f,r,convert(usize,row.first)+1) != shorter_writer(f,row).recorded;
+    return frozen_operand(f,r,shorter_position(row,&f.sites.data[row.meta])) != shorter_writer(f,row).recorded;
 }
 struct BranchFailure { need: BranchNeed; producer: usize; required: u64; actual: u64; }
 fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u64,
@@ -908,7 +915,7 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
     var element = ((site.table >> 31) & 1) != 0;
     var occupied = ((site.table >> 30) & 1) != 0;
     if site.detail == BranchHit { occupied = false; }
-    if site.detail == BranchContact && frozen_operand(f,r,next++) != offset { return true; }
+    if contact_guard(site.detail) && frozen_operand(f,r,next++) != offset { return true; }
     if site.detail == BranchTravel {
         if frozen_operand(f,r,first+1) != offset ||
             frozen_operand(f,r,first+2) != 8*(branch_vacancy(site.table)-1) { return true; }
@@ -917,9 +924,21 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
     if site.detail == BranchLanding { next++; }
     // The arriving writer selected this path. Check only the vacancy
     // observed by this visit. The other address may have any occupant.
-    if site.detail == BranchShort || site.detail == BranchShift {
+    if has_short_exit(site.detail) {
+        if element {
+            var index = frozen_operand(f,r,next);
+            if index != offset >> 3 {
+                if failure != null {
+                    *failure = {need:BranchNeed.Index,producer:scan_argument(f,next),required:offset >> 3,actual:index};
+                }
+                *value = 1;
+                return false;
+            }
+            element = false;
+        }
+        var tail = shorter_position(row,site);
         var early = shorter_exit(f,r,row);
-        var slot = early ? first+2 : first+3;
+        var slot = early ? tail+1 : tail+2;
         var busy = frozen_operand(f,r,slot);
         if busy != 0 {
             if failure != null {
@@ -930,7 +949,7 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
             return false;
         }
         occupied = false;
-        next = first+4;
+        next = tail+3;
         if early && site.detail == BranchShift {
             var anchor = scan_argument(f,next);
             var position = &f.sites.data[f.rows[anchor-1].meta];
@@ -1034,7 +1053,7 @@ fn on_probe_path(cap: usize, start: usize, exit: u64, offset: u64): bool {
 fn positions_meet(f: Frozen*, r: TemporalOpcodeRepair*, user: FrozenRow*, site: FrozenSite*, index: usize): bool {
     var first = convert(usize,user.first);
     var at = branch_offset(site.table);
-    if site.detail == BranchContact { return frozen_operand(f,r,first+1-index) == at; }
+    if contact_guard(site.detail) { return frozen_operand(f,r,first+1-index) == at; }
     var width = hit_alternatives(site.table);
     if index < width { return frozen_operand(f,r,first+width) == 8*(branch_vacancy(site.table)-1); }
     for (var j: usize = 0; j < width; j++) {
@@ -1155,9 +1174,9 @@ fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, in
                             f.rows[scan_argument(f,user.first+2)-1].value != end { next = edge.next; continue; }
                     }
                 }
-                if site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchContact || site.detail == BranchHit || site.detail == BranchFixed {
+                if lookup_guard(site.detail) || site.detail == BranchHit {
                     var offset = branch_offset(site.table);
-                    var position = next-1 == user.first || (site.detail == BranchContact && next-1 == user.first+1);
+                    var position = next-1 == user.first || (contact_guard(site.detail) && next-1 == user.first+1);
                     if site.detail == BranchHit {
                         var index = next-1-user.first;
                         position = index < hit_alternatives(site.table);
@@ -1169,14 +1188,17 @@ fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, in
                     if position ? old != offset && value != offset : user.value == 0 {
                         next = edge.next; continue;
                     }
-                    if (site.detail == BranchShort || site.detail == BranchShift) && (next-1 == user.first+2 || next-1 == user.first+3) {
-                        // A selector change queues this read on its own.
-                        var tail = shorter_writer(f,user);
-                        var early = f.rows[tail.row-1].value != tail.recorded;
-                        if (next-1 == user.first+2) != early { next = edge.next; continue; }
+                    if has_short_exit(site.detail) {
+                        var selector = convert(u32,shorter_position(user,site));
+                        if next-1 == selector+1 || next-1 == selector+2 {
+                            // A selector change queues this read on its own.
+                            var tail = shorter_writer(f,user);
+                            var early = f.rows[tail.row-1].value != tail.recorded;
+                            if (next-1 == selector+1) != early { next = edge.next; continue; }
+                        }
                     }
                     if position && user.value == 0 && !f.eager_positions &&
-                        (site.detail == BranchContact || site.detail == BranchHit && hit_choice(site.table)) &&
+                        (contact_guard(site.detail) || site.detail == BranchHit && hit_choice(site.table)) &&
                         (value != offset || !positions_meet(f,r,user,site,next-1-user.first)) {
                         next = edge.next; continue;
                     }

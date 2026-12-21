@@ -65,14 +65,16 @@ if ! $reuse; then
     # These independent recorders share no outputs. Make waits for every
     # started compiler even if one fails, before any guest can be linked.
     tc="$tc" f="$f" work="$work" MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-        make -rR -j"${TOWER_BUILD_JOBS:-1}" -f - check extension interval flags="${flags[*]}" <<'MAKE'
-.PHONY: check extension interval
+        make -rR -j"${TOWER_BUILD_JOBS:-1}" -f - check extension interval serial flags="${flags[*]}" <<'MAKE'
+.PHONY: check extension interval serial
 check:
 	@"$$tc" "$$f/check.tower" $(flags) --optimized-ir "$$work/check.ll" -o "$$work/check.o"
 extension:
 	@"$$tc" "$$f/extension_receipt.tower" $(flags) -o "$$work/extension.o"
 interval:
 	@"$$tc" "$$f/interval_receipt.tower" $(flags) -o "$$work/interval.o"
+serial:
+	@"$$tc" "$$f/serial_receipt.tower" $(flags) -o "$$work/serial.o"
 MAKE
 fi
 exports=tower_allocate,tower_reallocate,tower_deallocate,platform_write,tower_trap
@@ -268,9 +270,6 @@ for fixture in live_heap quotient range_scan local_resize bulk_expression parity
     fi
     case "$fixture" in
         live_heap|final_iteration|serial_frames|local_resize|typed_blocks)
-            if ! $reuse && [[ $fixture = live_heap ]]; then
-                "$tc" "$f/serial_receipt.tower" "${flags[@]}" -o "$work/serial.o"
-            fi
             run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
             ;;
         worker_parallel|worker_posts|edited_pool)
@@ -301,8 +300,7 @@ sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
     -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$preview/plain.ll" |
     opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
     llc -filetype=obj -relocation-model=pic -o "$preview/fresh.o"
-"$tc" "$f/serial_preview.tower" "${flags[@]}" -o "$preview/host.o"
-run_interval "$work/serial_preview" serial_preview "$preview/host.o" "$preview/retained.o" "$preview/fresh.o"
+run_interval "$work/serial_preview" serial_preview "$work/serial.o" "$preview/retained.o" "$preview/fresh.o"
 if [[ $suffix = linux-x64 ]]; then
     if "$work/bulk_expression" parser 83 41 1 > "$work/wrong-dispatch.log" 2>&1; then
         echo "Swapped LLVM dispatch sites unexpectedly passed" >&2; exit 1

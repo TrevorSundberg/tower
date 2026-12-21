@@ -559,7 +559,7 @@ fn scalar_peers(): void {
     require(s.coordinator.map[1] == null && s.coordinator.map[2] == null && worker.map[2] == null,"Allocated a peer block");
 }
 
-export fn main(argc:i32,argv:u8**):i32 {
+fn check_serial_preview(): i32 {
     scalar_peers();
     line_growth();
     single();

@@ -109,6 +109,7 @@ struct Slice {
     return_prefixes: bool;
     moved_starts: bool;
     shifted_exits: bool;
+    contact_exits: bool;
     moved_trials: usize;
     moved_returns: usize;
     moved_relations: usize;
@@ -1942,9 +1943,12 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
     // Record only those two positions. Each arm keeps its own index,
     // continuation and dependencies. A third position needs a new proof.
     var incoming = false;
-    for (var p = region.writer; p != null || read != null && !incoming && existing == null; p = p.writer) {
+    var replacement = existing != null && s.contact_exits && existing.matched.constant_nonzero &&
+        existing.matched.base == base && existing.matched.region == region && existing.matched.recorded == address-base;
+    for (var p = region.writer; p != null || read != null && !incoming && (existing == null || replacement); p = p.writer) {
         if p == null { incoming = true; p = region.writer; }
         if p == seen { continue; }
+        if incoming && existing != null && p == existing.matched { continue; }
         var old = base+convert(usize,p.recorded);
         var target = read == null || incoming ? address : old;
         var slot = (target-base) >> 3;
@@ -2050,7 +2054,11 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
         var next = b.vacant == 0 ? 0 : 1+((b.vacant-base) >> 3);
         var check = next != 0 && occupied != 0;
         var condition = occupied;
-        if check && seen != null && seen.constant_nonzero && proves_zero(seen,convert(u64,vacancy-base)) {
+        // A writer can replace a moving read's original producer and
+        // displace it to the next vacancy. Only the original slot has
+        // that producer, and the arriving writer must prove both paths.
+        var displaced = incoming && replacement ? existing.matched : seen;
+        if check && displaced != null && displaced.constant_nonzero && proves_zero(displaced,convert(u64,vacancy-base)) {
             var source = watches(z,address,false);
             var again: BranchProof = {zeros:z,writer:p,destination:target,word:b.word,
                 landing:vacancy,landed_word:convert(u64,source.words[(address >> 3) & 511]),..default};
@@ -2069,7 +2077,7 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
                     location(h,shared,site).extent = ((vacancy-base) >> 3) | (end << 10) |
                         (again.comparison << 21) | (convert(usize,again.result) << 29) |
                         (convert(usize,later != 0) << 30) | (convert(usize,again.bytes) << 32);
-                    opcode_arg(h,shared,seen.row);
+                    opcode_arg(h,shared,displaced.row);
                     opcode_arg(h,shared,occupied);
                     if later != 0 { opcode_arg(h,shared,later); }
                     for (var j: usize = 0; j < again.writer_count; j++) { opcode_arg(h,shared,again.writers[j]); }
@@ -2083,7 +2091,7 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
         // Test which exit is live only when this arrival is active.
         // The shared occupancy row belongs to this observation alone.
         var final_writer: Proof* = null;
-        if read == null && seen == null && check {
+        if (read == null || s.contact_exits && existing == null) && seen == null && check {
             final_writer = shorter_lookup(s,&b,code,live);
             if final_writer != null {
                 if short_writer != final_writer {
@@ -2096,7 +2104,9 @@ fn record_branches(s: Slice*, base: usize, key: usize, address: usize, name: usi
         }
         var words = branch_words(h,&b);
         var detail = read == null ? BranchRejoin : BranchContact;
-        if final_writer != null {
+        if final_writer != null && read != null {
+            detail = BranchShortContact;
+        } else if final_writer != null {
             detail = shifted_lookup(s,&b,final_writer,code,live) ? BranchShift : BranchShort;
         }
         var row = opcode_row(h,TemporalOpcode.Guard,bits(void*,name),0,detail);
@@ -2261,7 +2271,11 @@ fn record_hit_visit(s: Slice*, name: usize, result: usize, at: usize, more: bool
             early.vacant = early.landing;
             n++;
         }
-        var alternative = n != 0;
+        // A successful preceding read ends the lookup before this
+        // visit. An arrival here only selects a continuation when the
+        // displaced writer reaches its endpoint too. BranchFound still
+        // requires the earlier proof or a complete path from this visit.
+        var alternative = n != 0 || !more && earlier != 0;
         for (var pass: usize = 0; pass <= n; pass++) {
             var proof = pass == 0 ? &b : &stops[pass-1];
             var replaced: usize = 0;
@@ -3477,7 +3491,7 @@ fn dispatch(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64*): bool 
             }
             return false;
         }
-        if site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchContact || site.detail == BranchHit || site.detail == BranchFixed {
+        if lookup_guard(site.detail) || site.detail == BranchHit {
             return branch_check(f,r,row,x,value,null);
         }
         if site.detail == RouteExit {
@@ -6796,7 +6810,7 @@ fn verify_loop_entry(mode: usize): void {
 // The last store may move to the preceding read. The original first
 // writer must vacate the slot, and the return there must actually match.
 // Distinct sites force the proof to begin at the earlier instruction.
-fn verify_earlier_return(matches: bool): void {
+fn verify_earlier_return(matches: bool, replace_last: bool): void {
     var s: Slice = {inputs:3,size:1,track_zeros:true,audit:true,returns:true,..default};
     open_recording(&s);
     defer close_recording(&s);
@@ -6832,11 +6846,28 @@ fn verify_earlier_return(matches: bool): void {
     var live: usize[2] = {0,matches ? 33 : 44};
     var site: usize = (1 << 61) | 4;
     slice_resume(base,0,base+24,22,0,site,bits(usize,&code[0]),bits(usize,&live[0]));
+    // The last visit can itself have a recorded continuation. A miss
+    // at byte 32 then checks the item one word farther on.
+    var tail: usize[30] = {
+        6,1,28,2,
+        27,0,8,0,
+        96 | (64 << 8) | (1 << 16),1,8,0,
+        2,2,6,4,
+        27,9,8,0,
+        1,4,0,0,
+        1,1,0,0,
+        8,9
+    };
+    var values: usize[3] = {0,33,base+40};
     live[1] = 33;
-    slice_resume(base,0,base+32,33,0,site+1,bits(usize,&code[0]),bits(usize,&live[0]));
+    if replace_last {
+        slice_resume(base,0,base+32,33,0,site+1,bits(usize,&tail[0]),bits(usize,&values[0]));
+    } else {
+        slice_resume(base,0,base+32,33,0,site+1,bits(usize,&code[0]),bits(usize,&live[0]));
+    }
     assert(s.zeros.pending.length == 2);
     slice_indexed(0,0,0,33,0,0);
-    assert(s.hit_reads == (matches ? 2 : 0));
+    assert(s.hit_reads == (matches ? 2 : replace_last ? 1 : 0));
     opcode_arg(h,opcode_row(h,TemporalOpcode.Write,null,24,0),2);
     active = null;
     finish_recording(&s);
@@ -6864,6 +6895,49 @@ fn verify_earlier_return(matches: bool): void {
         assert(accepted == (matches && i >= 1 && i < 6 ? 48 : 24));
     }
     printf("earlier_hit_paths=8 proven=%zu\n",convert(usize,matches),0,0,0,0,0);
+    if !replace_last { return; }
+    // Keep the replacement at 32 through both exits. Cancel each first
+    // attempt. A hole before the item or a colliding store must fail.
+    for (var i: usize = 0; i < 13; i++) {
+        var data: u8[3] = {32,48,24};
+        if i == 2 { data[1] = 24; }
+        if i == 3 { data[2] = 40; }
+        if i >= 5 && i <= 9 {
+            data[1] = 24;
+            data[2] = i == 7 ? 56 : i == 8 ? 32 : 40;
+        }
+        if i >= 11 { data = {8,24,32}; }
+        var candidate: ByteBuffer = {data:&data[0],length:3,..default};
+        var r: TemporalOpcodeRepair = default;
+        defer opcode_repair_close(&r);
+        var out: u8 = 0;
+        var ok = attempt(&s,&candidate,&r,&out,false,true);
+        var early = i < 2 || i == 4 || i == 10;
+        assert(ok == (matches && early || i == 5 || i == 6 || i == 9 || i >= 11));
+        if ok {
+            assert(out == data[1]);
+            if i == 4 || i == 9 || i == 12 { assert(s.blocks == 0 && r.dispatched.length == 0); }
+            if matches {
+                var earlier_runs: usize = 0;
+                var later_runs: usize = 0;
+                foreach (var id in &r.dispatched) {
+                    var row = &s.frozen.rows[id-1];
+                    if row.kind != TemporalOpcode.Guard { continue; }
+                    var guard = frozen_site(&s.frozen,row);
+                    if guard.detail != BranchHit { continue; }
+                    if hit_earlier(guard.table) { earlier_runs++; }
+                    if branch_offset(guard.table) == 32 { later_runs++; }
+                }
+                // The first two proposals never reach 32. Returning to
+                // 24 from 40 must retire the previously selected path.
+                assert(earlier_runs == convert(usize,i < 2 || i == 5 || i == 6 || i == 10 || i == 11));
+                assert(later_runs == convert(usize,i == 5 || i == 6 || i == 10));
+            }
+            if i != 0 && i != 5 { publish(&s,&r,&out); }
+        }
+        assert(accepted == (matches && (i >= 1 && i < 6 || i == 10) ? 48 : 24));
+    }
+    printf("replaced_last=13 proven=%zu\n",convert(usize,matches),0,0,0,0,0);
 }
 // A matching word can stop after one or two intervening slots, or
 // continue to the original vacancy. A hole before it changes the result.
@@ -7457,7 +7531,7 @@ fn verify_branch_loop(length: usize, mode: usize): void {
 // Both outcomes of the previously selected path and every combination
 // of concurrent input changes. Only the selected vacancy can invalidate
 // the lookup. A new arrival must see edits to previously dormant guards.
-fn verify_shorter_exit(): void {
+fn verify_shorter_exit(moving: bool, indexed: bool): void {
     var s: Slice = default;
     open_recording(&s);
     defer close_recording(&s);
@@ -7475,9 +7549,13 @@ fn verify_shorter_exit(): void {
     var input = opcode_row(h,TemporalOpcode.InputByte,null,65,4);
     var read = opcode_row(h,TemporalOpcode.Load,null,65,0);
     opcode_arg(h,read,input);
-    var guard = opcode_row(h,TemporalOpcode.Guard,null,0,BranchShort);
-    location(h,guard,1).extent = 5 | (8 << 10) | (1 << 30) | (convert(usize,65) << 32);
+    var probe = moving ? opcode_row(h,TemporalOpcode.InputByte,null,40,5) : 0;
+    var index = indexed ? opcode_row(h,TemporalOpcode.InputByte,null,5,6) : 0;
+    var guard = opcode_row(h,TemporalOpcode.Guard,null,0,moving ? BranchShortContact : BranchShort);
+    location(h,guard,1).extent = 5 | (8 << 10) | (1 << 30) | (convert(usize,indexed) << 31) | (convert(usize,65) << 32);
     opcode_arg(h,guard,arrives);
+    if moving { opcode_arg(h,guard,probe); }
+    if indexed { opcode_arg(h,guard,index); }
     opcode_arg(h,guard,prior.row);
     opcode_arg(h,guard,busy);
     opcode_arg(h,guard,later);
@@ -7485,15 +7563,20 @@ fn verify_shorter_exit(): void {
     freeze_trace(&s.frozen,h);
     var f = &s.frozen;
     assert(branch_read_count(f,&f.rows[guard-1]) == 1);
-    for (var i: usize = 0; i < 128; i++) {
-        var active_before = (i & 64) != 0;
+    var cases: usize = indexed ? 1024 : (moving ? 512 : 128);
+    for (var i: usize = 0; i < cases; i++) {
+        var wrapped = (i & 512) != 0;
+        var read_before = (i & 256) == 0;
+        var reading = (i & 128) == 0;
+        var active_before = (i & 64) != 0 && read_before;
         var early_before = (i & 32) != 0;
-        var reaches = (i & 16) != 0;
+        var reaches = (i & 16) != 0 && reading;
         var early = (i & 8) != 0;
         var filled = (i & 4) != 0;
         var next_filled = (i & 2) != 0;
         var changed = (i & 1) != 0;
-        f.rows[arrives-1].value = active_before ? 40 : 32;
+        f.rows[arrives-1].value = (i & 64) != 0 ? 40 : 32;
+        if moving { f.rows[probe-1].value = read_before ? 40 : 56; }
         f.rows[prior.row-1].value = early_before ? 24 : 48;
         f.rows[guard-1].value = convert(u64,active_before);
         var r: TemporalOpcodeRepair = default;
@@ -7502,23 +7585,31 @@ fn verify_shorter_exit(): void {
         if changed { assert(frozen_change(f,&r,read,66,false) == 0); }
         if filled { assert(frozen_change(f,&r,busy,1,false) == 0); }
         if next_filled { assert(frozen_change(f,&r,later,1,false) == 0); }
-        var needed = active_before && (changed || (early_before ? filled : next_filled));
+        // A wrap in the index loses high bits when scaled by eight.
+        // Even if the address stays at 40 this must not reuse index 5.
+        if wrapped { assert(frozen_change(f,&r,index,(convert(u64,1) << 61)+5,false) == 0); }
+        var needed = active_before && (changed || wrapped || (early_before ? filled : next_filled));
         assert(r.ready.length == convert(usize,needed));
         assert(frozen_change(f,&r,prior.row,early ? 24 : 48,false) == 0);
-        assert(frozen_change(f,&r,arrives,reaches ? 40 : 32,false) == 0);
+        // When the pair trades places one input can transiently meet
+        // the other. Queue it once until both positions can be checked.
+        if moving { assert(frozen_change(f,&r,probe,reading ? 40 : 56,false) == 0); }
+        if !read_before && reading && (i & 64) != 0 { needed = true; }
+        assert(frozen_change(f,&r,arrives,(i & 16) != 0 ? 40 : 32,false) == 0);
         needed = needed || active_before && early_before != early || active_before != reaches;
         assert(r.ready.length == convert(usize,needed));
         if needed { assert(frozen_next(&r) == guard && r.ready.length == 0); }
         var value: u64 = 0;
         var ok = dispatch(f,&r,guard,&value);
         var blocked = early ? filled : next_filled;
-        assert(ok == (!reaches || (!blocked && !changed)));
+        assert(ok == (!reaches || (!blocked && !changed && !wrapped)));
         if ok { assert(value == convert(u64,reaches)); continue; }
         var doc: ByteBuffer = default;
         defer bytes_dispose(&doc);
         guard_view(&doc,f,&r,guard,0,&s.zeros);
         assert(bytes_push(&doc,0));
-        if !blocked { assert(strstr(doc.data,"depends on a comparison byte") != null); }
+        if wrapped { assert(strstr(doc.data,"needs the original element index") != null); }
+        else if !blocked { assert(strstr(doc.data,"depends on a comparison byte") != null); }
         else if early { assert(strstr(doc.data,"earlier empty slot at byte 48") != null); }
         else { assert(strstr(doc.data,"empty slot at byte 56") != null); }
     }
@@ -7648,7 +7739,9 @@ fn verify_branch_bytes(): void {
     printf("miss_prefix=4 proposals=24 refused=9\n",0,0,0,0,0,0);
     verify_prefixes();
     verify_landing();
-    verify_shorter_exit();
+    verify_shorter_exit(false,false);
+    verify_shorter_exit(true,false);
+    verify_shorter_exit(true,true);
     for (var mode: usize = 0; mode < 3; mode++) { verify_branch_loop(64,mode); }
     verify_branch_loop(254,0);
     verify_branch_loop(255,3);
@@ -7691,8 +7784,10 @@ export fn main(argc: i32, argv: u8**): i32 {
         verify_replacement_miss(false,false);
         verify_replacement_miss(true,false);
         verify_replacement_miss(false,true);
-        verify_earlier_return(false);
-        verify_earlier_return(true);
+        verify_earlier_return(false,false);
+        verify_earlier_return(true,false);
+        verify_earlier_return(false,true);
+        verify_earlier_return(true,true);
         verify_return_prefixes(false,false);
         verify_return_prefixes(true,false);
         verify_return_prefixes(true,true);
@@ -7767,6 +7862,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var training = getenv("SLICE_TRAIN");
     var online = getenv("SLICE_ONLINE") != null;
+    if getenv("SLICE_EXECUTE") != null && (getenv("SLICE_NATIVE") == null || getenv("SLICE_WORKER") == null) { return 2; }
     if getenv("SLICE_NATIVE") != null && (!online || training == null || strcmp(training,"1") != 0 || getenv("SLICE_EMIT") != null) { return 2; }
     if online && training == null { return 2; }
     var end_training: i32 = 1+convert(i32,2*count);
@@ -7822,6 +7918,7 @@ fn record_path(argc: i32, argv: u8**, paths: Slice**, index: usize, count: usize
     s.returns = getenv("SLICE_RETURNS") != null;
     s.moved_starts = getenv("SLICE_MOVED_STARTS") != null;
     s.shifted_exits = getenv("SLICE_SHIFTED_EXITS") != null;
+    s.contact_exits = getenv("SLICE_CONTACT_EXITS") != null;
     s.early_holes = getenv("SLICE_EARLY_HOLES") != null;
     s.return_prefixes = getenv("SLICE_RETURN_PREFIXES") != null;
     defer vector_dispose(&s.tracked_reads);
@@ -8071,9 +8168,11 @@ fn record_path(argc: i32, argv: u8**, paths: Slice**, index: usize, count: usize
             frequency:getenv("SLICE_FREQUENCY") != null,
             limit:online ? count : used,..default};
         var worker = getenv("SLICE_WORKER");
+        run.stats.native.execute = getenv("SLICE_EXECUTE") != null;
         if worker != null {
-            if getenv("SLICE_NATIVE") == null || entry != null ||
-                (getenv("SLICE_LIBRARY") == null) == (getenv("SLICE_PROGRAM_OBJECT") == null) { return 2; }
+            var modes = convert(usize,run.stats.native.execute) + convert(usize,getenv("SLICE_LIBRARY") != null)
+                + convert(usize,getenv("SLICE_PROGRAM_OBJECT") != null);
+            if getenv("SLICE_NATIVE") == null || entry != null || modes != 1 { return 2; }
             run.stats.native.handle = dlopen(worker,2);
             if run.stats.native.handle == null { return 1; }
         }
@@ -8097,6 +8196,7 @@ fn record_path(argc: i32, argv: u8**, paths: Slice**, index: usize, count: usize
         }
         run.stats.by_length = getenv("SLICE_RECENT_LENGTH") != null;
         if run.stats.by_length { run.stats.recent[paths[0].inputs%64] = 1; }
+        if run.stats.native.execute { printf("setup_ns=%zu\n",now()-started,0,0,0,0,0); }
         return replay_paths(argc,argv,paths,used,first,&run);
     }
     var dir = getenv("SLICE_SWEEP");
@@ -8460,6 +8560,8 @@ fn replay_paths(argc: i32, argv: u8**, paths: Slice**, count: usize, first: i32,
             assert(stats.ops == before && stats.accepted == published+1);
         }
         var before = stats.accepted;
+        var submitted = stats.native.execute ? now() : 0;
+        var direct_before = stats.native.direct;
         if !try_paths(paths,count,argv[i],argv[i+1],false,count,stats) { return 1; }
         if stats.accepted == before && count < run.limit {
             run.anchor = anchor;
@@ -8479,7 +8581,20 @@ fn replay_paths(argc: i32, argv: u8**, paths: Slice**, count: usize, first: i32,
             }
         }
         if stats.accepted == before && stats.native.handle != null {
-            if !full_unit(&stats.native,argv[i],argv[i+1]) { return 1; }
+            if !full_unit(&stats.native,argv[i],argv[i+1]) {
+                printf("Full build check failed for %s\n",bits(usize,argv[i+1]),0,0,0,0,0);
+                return 1;
+            }
+        }
+        if stats.native.execute {
+            // Charge everything from source submission through publication,
+            // including verification and guest execution. On a miss the
+            // source build serves the revision too, so charge it in full.
+            var direct = stats.native.direct-direct_before;
+            var paired = now()-submitted;
+            assert(paired >= direct);
+            printf("trial=%zu full=%zu source_ns=%zu with_checks_ns=%zu\n",convert(usize,k+1),
+                convert(usize,stats.accepted == before),direct,stats.accepted == before ? paired : paired-direct,0,0);
         }
         if stats.accepted != before || replaced {
             if run.frequency && !replaced { run.hits[stats.current] += 8; }
@@ -8492,6 +8607,10 @@ fn replay_paths(argc: i32, argv: u8**, paths: Slice**, count: usize, first: i32,
         }
     }
     if stats.native.compiler != null {
+        if stats.native.execute {
+            assert(stats.native.executions == 1+stats.accepted+stats.native.fallbacks);
+            printf("matched_stdout=%zu execution_ns=%zu\n",stats.native.executions,stats.native.execution_ns,0,0,0,0);
+        }
         if stats.native.handle != null {
             printf("source_ns=%zu foundation_ns=%zu\n",stats.native.direct,stats.native.lowered,0,0,0,0);
             printf("full_builds=%zu full_ns=%zu\n",stats.native.fallbacks,stats.native.fallback_ns,0,0,0,0);

@@ -1912,3 +1912,112 @@ stores then shortens it. Changing the labels so that the replacement
 matches first must refuse reuse. Repeating the published input after
 that refusal must execute zero operations. The checker also reruns the
 hit with the optimization disabled and checks for two more refusals.
+
+### When both the read and the writer move
+
+Add `SLICE_CONTACT_EXITS=1` to the preceding settings. The new guard
+(162) tracks the read position, the incoming store, the unscaled
+element index when present, and the writer that can shorten the search.
+If the read encounters the store, check the comparisons and the vacancy
+selected by the last writer. A change to the other vacancy can stay
+idle. Two indices that wrap to the same byte address still need to
+agree as indices. The inspector shows the selected vacancy and links
+to the operand that blocks a proposed repair.
+
+An occupied read can also meet a different writer on the next edit.
+To reuse a miss after this displacement, check the arriving word and
+the displaced word at its new slot, then prove the later slot is empty.
+The original producer must belong to the same allocation and offset.
+A newly successful comparison or a collision blocks publication.
+
+Run the `contacts` and `occupied-contacts` commands above in new
+directories with `SLICE_CONTACT_EXITS=1 SLICE_EARLY_HOLES=1` exported.
+In each directory check `short.log` (one rejection in six proposals)
+and `moved-chain.log` (two in eight). The second sequence checks both
+rejections and a zero-operation repeat after each. The checker also
+verifies that disabling the new proof refuses the displaced miss.
+Run `"$p/session" --check-memory` for the selector, index overflow,
+position exchanges and inactive-vacancy dependency tests.
+
+### Measuring linked executables from one compiler history
+
+Use a private Linux x64 build and the generated, trusted mixed corpus.
+The opt-in `SLICE_EXECUTE` mode **runs the linked programs**. Use a new
+working directory. This example assumes absolute `p`, `n` and `t` as
+above, the compiler guest built with `SLICE_FILTERED_SCANS=1`,
+`SLICE_ZERO_PATHS=1` and `SLICE_BRANCHES=1`, and a built
+`check_workloads`. Generate the 321 mixed sources and their `.cold`
+Foundation files as in the mixed example. Before measuring, make a
+native CLI reference and an independently calculated stdout file for
+each source.
+
+```bash
+set -euo pipefail
+d="$p/linked"
+mkdir "$d"
+cp "$p/mixed-functions/"{0000..0320}.{tower,cold} "$d/"
+bash "$t/ordinary.sh" "$p" "$n" "$d" "$d/worker" worker
+"$p/check_workloads" mixed-stdout "$d"
+cd "$d"
+for file in {0000..0320}.tower; do
+    stem=${file%.tower}
+    "$n/towerc" "$file" --jobs 1 --emit exe -o "$stem.cold.exe"
+    "./$stem.cold.exe" | cmp - "$stem.cold.stdout"
+done
+```
+
+In that directory submit every revision in order, including those
+that require a full build. The worker uses the same uninstrumented
+compiler and a single job for both sides of the comparison.
+
+```bash
+export LC_ALL=C
+export SLICE_PAGE_FILTER=1 SLICE_EARLY_EXIT=1 SLICE_SKIP_PREFIX=1 SLICE_RESTART=1
+export SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 SLICE_PREFIXES=1 SLICE_GROUPS=1
+export SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 SLICE_SEARCH=1 SLICE_ARRAY_READS=1
+export SLICE_PROBE_GROUPS=1 SLICE_COMMUTE=1 SLICE_LIVE_ARMS=1 SLICE_NULL_EXITS=1
+export SLICE_EXTEND=1 SLICE_WALK=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1
+export SLICE_ACTIVATIONS=1 SLICE_READERS=1 SLICE_REFUSALS=1
+export SLICE_BRANCHES=1 SLICE_CONTACTS=1 SLICE_ROUTES=1 SLICE_SEAL=1 SLICE_RETURNS=1
+export SLICE_EARLY_HOLES=1 SLICE_RETURN_PREFIXES=1 SLICE_VISIT_PAIRS=1 SLICE_FIRST_FIXED=1
+export SLICE_FIXED_READS=1 SLICE_MOVED_STARTS=1 SLICE_SHIFTED_EXITS=1 SLICE_CONTACT_EXITS=1
+unset BATCH_SLICE SLICE_COVERAGE SLICE_ENTRY SLICE_MODULES SLICE_RECYCLE SLICE_LIBRARY SLICE_PROGRAM_OBJECT
+export SLICE_NATIVE="$n/towerc" SLICE_EXECUTE=1 SLICE_WORKER="$d/worker/guest.so"
+export SLICE_PATHS=1 SLICE_TRAIN=1 SLICE_ONLINE=1 SLICE_SPLICE=1 SLICE_LEARN_DIR="$d"
+/usr/bin/time -v -o run.time "$p/session" {0000..0320}.{tower,cold} > run.log
+"$p/check_workloads" linked run.log
+cmp accepted.exe 0320.cold.exe
+cmp candidate.stdout 0320.cold.stdout
+```
+
+The checker requires 320 ordered trials and 321 stdout matches. It
+reconciles accepted edits and guard misses with operation, timing,
+backend and source counters. On success the candidate must match
+clean Foundation, the independent executable and the direct build.
+On a guard miss the direct compiler supplies the executable. In both
+cases execution must succeed and stdout must match before rename.
+The old history remains usable after a full build. A return to that
+history may require relinking even if zero opcodes run.
+
+Compare the checker's `direct_ns` and `with_checks_ns` for edits alone.
+The former covers compilation from source. The latter includes source
+input, repair attempts, verification, backend work, execution and
+publication. Subtract the direct compilation only on a successful
+repair. Charge the whole fallback on a miss. The session's summary
+`source_ns` also includes the initial compilation. Report `setup_ns`
+and the initial executable separately. The external timer covers both
+sides together. The backend and linker remain opaque.
+
+## When the last read becomes unreachable
+
+Run `session --check-memory` to exercise `verify_earlier_return`. The
+original search misses at byte 24 and returns at 32. A replacement
+writer can now arrive at 32 while the matching item moves to 24 or
+40. In the first case a successful comparison at 24 ends the search.
+In the second case the search must continue past the replacement.
+An arrival at 32 alone cannot prove either outcome.
+
+The `replaced_last=13` checks run with and without a matching earlier
+comparison. They count dispatches at both reads, cancel and retry the
+edits, undo the move and check identical input. A gap before the match
+or two writes to the same destination must still block reuse.

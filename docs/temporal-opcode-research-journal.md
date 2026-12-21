@@ -252024,3 +252024,198 @@ sites. Scheduling introduces more variation. The C# reference still
 finished both complete workloads sooner. Tower spent less time on
 corrections and used less peak memory. Recording the initial history
 remains the largest cost.
+
+## December 21 · From a compiler edit to a verified executable
+
+### Previous qualification and scheduling
+
+The complete warm hook on tree
+`4053adf5e5d40b6cc88fa5bce277c4fc85abeec4` over main
+`72e388b9b639bc6ccc3c214d2daf67601bb32aad` took 857 s.
+Pre-push verification and the normal fast-forward push finished at
+865 s with `11154f832`. The previous cold attempt had timed out at
+901 s with 169 browser passes. The logs and partial checkpoint files
+are in `build/logs/temporal-publish/hook-4053adf5e5-{002531,004722}.*`.
+Both runs used the tracked hooks, LLVM 19, Linux x64, 14 jobs and
+`bash internal.sh`. The warm run verified the core and both sanitizers
+in 375 s. Platform handoffs took 10 s, native and Wasm opcode checks
+45 and 50 s, WASI 43 s, languages 134 s, ELF 37 s, linkers 97 s and
+bootstrap comparison 428 s. Node passed 555 with two skips in 575 s.
+Playwright passed 227 with one skip in 696 s. Local deployment checks
+took 53 s.
+
+[Jenkins 859](https://kinmenkill.com/agents/jenkins/job/tower/859/)
+queued for 2 ms (item 4107). It reached the executor deadline during
+deployment verification after checking 280 assets. Jenkins reported
+ABORTED after 1,209.831 s including teardown. No verified archive.
+The release log is in `build/logs/temporal-publish/jenkins859/console.log`.
+Playwright finished in 814 s. The serial native opcode matrix took
+609 s, followed by 178 s for Wasm, leaving roughly 29 s for final
+verification. Keep the cached-load checks isolated at the end because
+they have a wall-clock bound.
+
+Use the existing three-compiler limit on both targets when the release
+has at least 12 jobs and 32 GiB. Keep the targets in sequence. The
+shared serial driver calls the entire preview test before opening any
+other session. This removes one compilation of the recorder per target.
+The independently emitted fresh and retained guests, the 193-byte
+model, stale previews, discard, retries, sparse updates, fallback and
+all chain controls still run. Borrowed spans still link their own
+host because that guest has a separate interface.
+
+With LLVM 19 and identical Tower compiler and fixture driver binaries,
+ran `scaffolding/tests/native_opcodes/run.sh` without recorder cache
+on CPUs 22,24,27,29,31. On native the original one-job run took
+264.37 s (235.12 user, 31.21 system) and the three-job version
+213.02 s (237.60 user, 30.57 system). The first three simultaneous
+compilers used about 3 GiB RSS in aggregate. The output logs matched.
+Of 86 traces, 84 matched exactly. Parser and parity differed in
+clocks and one uniform relocation per executable across 23 and 7
+pointer fields. Both executable files matched exactly. All other
+fields, guest IR and guest objects matched. The earlier three-job
+Wasm run took 156.94 s and the new run took 164.32 s. All 55 Wasm
+traces agreed apart from clock readings. Replacing XOR 13 with XOR 12
+in a private copy of the fresh preview guest caused both targets to
+fail with `Independent model and fresh guest differ`. The full recipe
+must still measure contention with the other lanes. See local
+`build/lookup-repair/hit/matrix-final` for the isolated runs.
+
+### An earlier empty slot and a displaced writer
+
+[Reproduction](../scaffolding/tests/temporal_slice/README.md#when-both-the-read-and-the-writer-move)
+uses `SLICE_CONTACT_EXITS=1` with the earlier lookup proofs. Record
+the position of the reader, the optional unscaled index and both
+vacancy dependencies. A moved writer can shorten a miss. Only the
+selected vacancy wakes the active branch, and the position that makes
+the selection is itself a dependency. A scaled index that wraps to
+the same address cannot silently select another element. Check
+existing occupied reads against incoming writers only when the old
+producer is known and belongs to the same region and slot.
+
+From mixed 0000 to 0256 an incoming store reaches byte 16. The old
+writer moves to byte 24. Both comparisons must still fail and byte 40
+must be empty. The inspector links the reader to the two producers.
+The accepted proposal dispatched 829 operations in 643 blocks,
+including 139 operations in 67 generated calls. Five output bytes
+changed. The binary controls exercise both ordinary and fixed-word
+tables with 2,715 proposals each including 187 cancellations.
+A real match and two writers trying to occupy one slot refused reuse.
+Repeating the parent after each refusal dispatched zero operations.
+
+In the separate mixed batch, 402 of 424 proposals matched clean
+Foundation, native executable and expected output. This includes 28
+cancelled candidates and 374 publications with 46 undos and 29 idle
+parent repeats. On the same 320 generated sources this recovered
+eight published edits and one cancelled candidate. Of the 22 refusals,
+13 changed the order of filtered scan visits (130), two failed
+guard 154, five failed 158 and two failed 161. Preserve the order
+of dependent stores when investigating the two visits at offsets 24
+and 56. All 2,048 message proposals including 186 cancellations
+and all 373 imported-source proposals including 26 cancellations
+still matched the earlier candidates. Total coverage was 2,823 of
+2,845 proposals.
+
+### Consecutive edits, one retained history and the native linker
+
+[Commands and timing boundaries](../scaffolding/tests/temporal_slice/README.md#measuring-linked-executables-from-one-compiler-history).
+Use `SLICE_EXECUTE` only with trusted generated programs. The harness
+uses the same private uninstrumented worker for both sides. Compute
+expected stdout directly from the generator parameters. The compiler
+cannot use these expectations to decide whether to repair. Verify the
+executable byte for byte before executing it, then check exit status
+and stdout before renaming. An independently verified full build
+serves a refused proposal without replacing the retained history.
+The next successful repair must materialize its own executable even
+if the edit returns to the last accepted source with zero dispatches.
+
+Timed on the Temporal machine with a single pinned CPU (21), one
+compiler job, LLVM 19 and the private compiler built before the
+`3af5d660a` update. Linux x64, three functions, 357 input bytes,
+2,063 Foundation bytes. The [workload](../scaffolding/tests/temporal_slice/generate.tower)
+changes constants, messages, names and combinations, keeping source
+width fixed. No filtering, history switches or additional recordings.
+All 321 executables matched the CLI references, with 172 distinct
+executable digests. All 321 executions matched independent stdout.
+The last revision was a fallback. All 299 successful repairs matched
+clean Foundation. The 21 misses used the ordinary compiler.
+The separate controls on 0000, 0001, 0001, 0020, 0001, 0000 checked
+two idle edits, including one after a miss, and four compilations
+from Foundation. Wrong stdout on a repair or on a fallback stopped
+publication and left the old executable intact.
+
+| 320 edits excluding initial setup | Total | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Direct source compilation | 373.906 s | 1.153 s | 1.286 s |
+| Retained compiler including checks and execution | 184.626 s | 0.524 s | 1.161 s |
+
+The measured comparison includes every failed attempt and 25.660 s
+of full builds in the second row. Only the direct control compilation
+on successful repairs is subtracted. The retained side still pays for
+source comparison, audit, executable checks, execution and rename.
+The two sides shared a process and ran in sequence. Setup took 36.794 s
+including 36.622 s of recording before either first executable. Direct
+compilation including the initial build took 375.046 s. Foundation
+materialization, backend and linker took 157.621 s including the initial
+build. No native output was reused on this sequence. Guest execution
+took 1.105 s for 321 runs. Across both alternatives the entire process
+took 571.36 s wall, 545.81 s user and 25.25 s system, with peak RSS
+282,120 KiB. There was no worker overlap in this serial comparison.
+
+History shrank from 65,590,795 to 17,960,727 bytes (72.6%).
+The edit controller examined 8,016 input bytes and skipped 106,224.
+Replay and publication accounted for 453.06 ms, 126,497 dispatched
+operations, 38,125 operations in 18,121 generated calls and 29,722
+operations in 9,569 grouped calls. This is reuse through Foundation.
+LLVM emission and linking are whole calls. The checks do not establish
+general support for variable-length edits or incremental native codegen.
+The Tower log checker rejected a missing trial, missing stdout summary,
+wrong fallback count and undercharged fallback. Local evidence is under
+`build/lookup-repair/hit/linkedFinal`, including `mixed/run.log`,
+`mixed/run.time`, `checked.log`, `guard256.html` and the negative runs.
+
+After integrating `3af5d660a`, rebuilt the instrumented compiler with
+`SLICE_ZERO_PATHS=1 SLICE_FILTERED_SCANS=1 SLICE_BRANCHES=1` via
+`scaffolding/tests/temporal_slice/build.sh`. It took 264.97 s.
+The ordinary unit bitcode matched. The backend IR changed its pass
+string. The 503,558 instructions, 25 branch plans, memory controls,
+both 2,715-proposal binary comparisons and all 402 mixed candidate
+files agreed. Rechecked the six-revision executable test and 0256
+inspector. The mixed run dispatched 182,501 operations in 116,487
+blocks and changed 1,985 output bytes, with the same 22 refusals.
+The paired timing table above uses the earlier isolated run. The
+recheck used concurrent test processes solely for correctness.
+
+## 2026-12-21 · Stop at the first proven return
+
+In the mixed compiler test, edit 0020 moved the matching entry from
+byte 592 to 584. A different store reached 592. The comparison at
+584 succeeded, but the old final read still required the original
+writer at byte 600. The reduced control with the extra continuation
+failed before the change. With SLICE_RETURNS the final read can now
+select a continuation when the incoming and displaced writers both
+reach their respective endpoints. A proven earlier return disables
+the final read. BranchFound still requires a successful path.
+
+The two 13-proposal controls in verify_earlier_return cover a real
+match and a miss, cancellations, undo, colliding stores and an empty
+slot before the result. They check that dispatches stop at the first
+successful comparison. The 0020 isolated inspector now reports 441
+operations, 277 blocks and five changed bytes. Row 223988 links to
+store 223295. The later checks at 224030 and 224072 consume the
+earlier return. Chromium verified 13,931 links and followed the store.
+
+The separate mixed replay now matches 404 of 424 clean Foundation
+outputs. All 402 previous candidates are byte-identical. The new
+0020 and 0303 candidates also match clean x64 Linux executables and
+print 66825967 and 66674001 respectively. The run published 376,
+including all 46 undos and 29 zero-dispatch parent checks, checked
+28 cancellations and refused 20 proposals. Thirteen fail scan order
+and seven fail lookup guards. Both operand sets passed (100 and 50).
+The other direct edits passed 99/100 messages, 39/50 names and 13/20
+combined changes.
+
+Frozen history used 17,956,060 of 65,578,799 bytes. There were
+183,871 operations in 117,264 blocks, 58,298 operations in 27,801
+generated calls and 2,001 changed output bytes. These are correctness
+runs under load. The preceding paired timing experiment is unchanged.
+Evidence is under build/lookup-repair/hit/earlierExit.

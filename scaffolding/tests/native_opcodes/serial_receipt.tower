@@ -5,6 +5,7 @@ import ..host.native_opcode_serial;
 import ..library.bytes;
 import ..library.vector;
 import oracle;
+import {check_serial_preview} from serial_preview;
 
 extern fn strcmp(left: u8*, right: u8*): i32;
 // The same site on two workers has two reaching definitions. A repeat
@@ -694,6 +695,7 @@ fn check_schedule(s: Serial*, waits: usize): void {
 
 export fn main(argc: i32, argv: u8**): i32 {
     require(argc == 2,"Specify a serial guest");
+    if strcmp(argv[1],"serial_preview") == 0 { return check_serial_preview(); }
     var s = tw_native_open();
     require(s != null,"Missing serial host");
     defer tw_native_close(s);

@@ -5,6 +5,43 @@ remaining gaps. Dates refer to local runs on this machine. The
 [research journal](temporal-opcode-research-journal.md) records the
 measurements.
 
+### December 21 · An earlier return retires the last read
+
+The [two return paths](../scaffolding/tests/temporal_slice/README.md#when-the-last-read-becomes-unreachable)
+bring the separate mixed test to 404 clean matches in 424 proposals.
+There were 376 publications, including 46 undos and 29 parent checks
+with zero guest operations, and 28 checked cancellations. The two new
+repairs also matched fresh Linux executables and stdout. Thirteen scan
+order changes and seven lookup guards still refused repair. The timed
+320-edit comparison below predates this change.
+
+### December 21 · Linked compiler output across 320 edits
+
+One retained compiler history [processed 320 consecutive edits](../scaffolding/tests/temporal_slice/README.md#measuring-linked-executables-from-one-compiler-history)
+to a 357-byte program with three functions. It repaired 299 through
+Foundation and needed 21 full builds. All 321 native executables,
+including the starting program, matched separate CLI builds byte for
+byte and printed the independently calculated output. Every repair
+also matched clean Foundation. No additional histories were recorded.
+
+On a single CPU, compiling from source took 373.91 s for the edits.
+The retained run took 184.63 s including attempts, all 21 full builds,
+verification and execution. Initial recording and setup took 36.79 s
+before producing the first executable. Frozen history occupied
+17,960,727 of 65,590,795 bytes. Peak RSS for the paired process was
+282,120 KiB. Every successful edit still ran the ordinary native
+backend and linker. The workload covers fixed-width edits and the
+cost of a guard failure remains close to a full compile.
+
+The separate cancellation and undo run repaired 402 of 424 proposals,
+up from 393. It published 374 including 46 undos and 29 repeats with
+zero guest operations, checked 28 cancellations and refused 22.
+The [moving read test](../scaffolding/tests/temporal_slice/README.md#when-both-the-read-and-the-writer-move)
+includes a changed comparison that must refuse the old result.
+Thirteen refusals involve reordered scan visits. Nine involve other
+lookup guards. General compiler replay, including syntax changes,
+and instruction-level reuse inside the backend remain open.
+
 ### December 21 · Two stores move in the same search
 
 The retained compiler now handles 393 of 424 mixed proposals. Seven

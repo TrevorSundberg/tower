@@ -165,7 +165,7 @@ fn check_chain(moving: bool, detail: u8*): void {
         assert(strstr(next,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") == next);
         start = next;
     }
-    if !moving {
+    if !moving || getenv("SLICE_CONTACT_EXITS") != null {
         assert(setenv("SLICE_EARLY_HOLES","1",1) == 0);
         run_compared(&trial[0],"short.log",8,3,"base.result");
         var short: ByteBuffer = default;
@@ -174,7 +174,7 @@ fn check_chain(moving: bool, detail: u8*): void {
         assert(strstr(short.data,"proposals=6 accepted=5 cancelled=0 refused=1 noops=1 changed=4\n") != null);
         var stop = strstr(short.data,"ready=0 same=0 ");
         assert(stop != null);
-        var reason = strstr(stop," detail=158 ");
+        var reason = strstr(stop,moving ? " detail=162 " : " detail=158 ");
         var parent = strstr(stop+1,"ready=");
         assert(reason != null && parent != null && bits(usize,reason) < bits(usize,parent));
         assert(strstr(parent,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") == parent);
@@ -306,24 +306,32 @@ fn check_recorded_match(): void {
 // The first writer moves to slot five. The previous occupant can
 // still miss at six, or occupy an unrelated slot. The two guards must
 // reject an actual match and a collision even if the output is equal.
-fn displaced_miss(): void {
-    var data: u8[5] = {9,5,65,66,0};
-    assert(driver_write_file("start.miss",&data[0],5));
-    ordinary_contact("start.miss","start.result",0);
+fn displaced_miss(moving: bool): void {
+    var data: u8[6] = {9,5,65,66,0,5};
+    var length: usize = moving ? 6 : 5;
+    var high: usize = moving ? 256 : 0;
+    assert(driver_write_file("start.miss",&data[0],length));
+    ordinary_contact("start.miss","start.result",high);
     data[0] = 5;
     data[1] = 6;
-    assert(driver_write_file("past.miss",&data[0],5));
-    ordinary_contact("past.miss","past.result",0);
+    assert(driver_write_file("past.miss",&data[0],length));
+    ordinary_contact("past.miss","past.result",high);
     data[1] = 8;
-    assert(driver_write_file("away.miss",&data[0],5));
-    ordinary_contact("away.miss","away.result",0);
+    assert(driver_write_file("away.miss",&data[0],length));
+    ordinary_contact("away.miss","away.result",high);
     data[1] = 5;
-    assert(driver_write_file("both.miss",&data[0],5));
-    ordinary_contact("both.miss","both.result",0);
-    data = {5,6,0,0,0};
-    assert(driver_write_file("hit.miss",&data[0],5));
-    ordinary_contact("hit.miss","hit.result",5);
+    assert(driver_write_file("both.miss",&data[0],length));
+    ordinary_contact("both.miss","both.result",high);
+    data = {5,6,0,0,0,5};
+    assert(driver_write_file("hit.miss",&data[0],length));
+    ordinary_contact("hit.miss","hit.result",high+5);
     var first: u8*[6] = {"./session","start.miss","initial.out","past.miss","past.result",null};
+    if moving {
+        assert(setenv("SLICE_RETURNS","1",1) == 0);
+        assert(unsetenv("SLICE_CONTACT_EXITS") == 0);
+        run_compared(&first[0],"before-moved.log",8,1,"start.result");
+        assert(setenv("SLICE_CONTACT_EXITS","1",1) == 0);
+    }
     assert(setenv("SLICE_INSPECT","moved.html",1) == 0);
     run_compared(&first[0],"moved.log",8,0,"start.result");
     assert(unsetenv("SLICE_INSPECT") == 0);
@@ -388,7 +396,12 @@ fn contact_controls(moving: bool, occupied: bool): void {
     assert(unsetenv("BATCH_SLICE") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
     if occupied { occupied_control(moving); }
     if moving { check_recorded_match(); check_incoming_contact(); }
-    if !moving && !occupied { displaced_miss(); }
+    if !moving && !occupied { displaced_miss(false); }
+    if moving && getenv("SLICE_CONTACT_EXITS") != null {
+        var returns = getenv("SLICE_RETURNS") != null;
+        displaced_miss(true);
+        if !returns { assert(unsetenv("SLICE_RETURNS") == 0); }
+    }
     var detail = moving ? " detail=153 " : " detail=152 ";
     check_contact("0001.reject","match.log",detail,5);
     check_contact("0002.reject","occupied.log",detail,0);
