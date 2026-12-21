@@ -252450,3 +252450,22 @@ The extra coverage costs both time and space. Keep it opt-in.
 The 72.4% reduction measures freezing within the enabled recording.
 Native LLVM and the linker still execute as opaque calls. Next examine
 the remaining insertion stops and the cost of building alternatives.
+## 2026-12-21 · Typed scalar byte observations
+
+Each checked typed scalar load or store now records its own byte observations
+at the moment of access. Rows carry the scalar access index, allocation
+identity, guest byte address, value and initialization mark. The executable
+replay reconstructs the scalar from these rows and requires every observed
+byte to be initialized. This avoids treating a later relocation or store as
+evidence for an earlier access.
+
+The Lean exporter emits the per-access rows through `HeapScalarByte`. Its
+independent predicate checks index, offset, identity, address, value and
+initialization for every byte, and the mutation export changes one row's
+initialization mark. The native heap test and pinned Lean 4.37 audit pass for
+both pointer widths. `heapSafety` and `heapTransition` remain axiom-free.
+
+This remains a finite trace witness for the checked heap example. It does not
+yet prove extraction of every Foundation scalar operation, arbitrary byte
+transfers, generated code, ABI behavior, concurrency, termination or all
+programs admitted by the Stronghold profile.

@@ -88,6 +88,7 @@ struct MeaningHeapCopyByte {
 // replay reconstruct the allocation lifetime that was live at the access,
 // even when a later realloc or free retires that identity.
 struct MeaningHeapScalar {
+    index: usize;
     kind: u8;
     identity: u64;
     address: u64;
@@ -102,6 +103,20 @@ struct MeaningHeapScalar {
     initialized_before: u8;
     initialized_after: u8;
     event_count: usize;
+    byte_start: usize;
+    byte_count: usize;
+}
+// Preserve the bytes observed by each typed scalar operation at the point of
+// the operation. Copy rows describe relocation only, so a separate row list
+// prevents a later mutation or a subsequent store from being substituted for
+// the value that the checker actually read or wrote.
+struct MeaningHeapScalarByte {
+    access_index: usize;
+    offset: usize;
+    identity: u64;
+    address: u64;
+    value: u8;
+    initialized: u8;
 }
 struct MeaningLiteral { node: void*; address: usize; }
 struct Meaning {
@@ -117,6 +132,7 @@ struct Meaning {
     copies: vector(MeaningHeapCopy);
     copy_bytes: vector(MeaningHeapCopyByte);
     heap_scalars: vector(MeaningHeapScalar);
+    heap_scalar_bytes: vector(MeaningHeapScalarByte);
     last_identity: u64;
     checked_heap: bool;
     slots: vector(MeaningSlot);
@@ -158,6 +174,7 @@ fn meaning_close(m: Meaning*): void {
     m.copies.dispose();
     m.copy_bytes.dispose();
     m.heap_scalars.dispose();
+    m.heap_scalar_bytes.dispose();
     bytes_dispose(&m.output);
 }
 
@@ -329,14 +346,24 @@ fn meaning_heap_scalar_event(m: Meaning*, kind: u8, span: MeaningExtent*, addres
         || t.pointer_bytes != m.width || semantic_size(t) != size
         || semantic_alignment(t) == 0 || address % convert(u64, semantic_alignment(t)) != 0
         || value > memory_scalar_mask(t) { meaning_fail(m, MeaningOutcome.Undefined, "Heap scalar witness mismatch", at); return false; }
+    var access_index = m.heap_scalars.length;
     var witness: MeaningHeapScalar = {
-        kind: kind, identity: span.identity, address: address, size: size,
+        index: access_index, kind: kind, identity: span.identity, address: address, size: size,
         alignment: semantic_alignment(t), scalar: t.scalar, pointer_bytes: t.pointer_bytes,
         value: value, mask: memory_scalar_mask(t), element_scalar: span.element.scalar,
         element_pointer_bytes: convert(usize, span.element.pointer_bytes),
         initialized_before: initialized_before ? 1 : 0,
-        initialized_after: 1, event_count: m.events.length };
+        initialized_after: 1, event_count: m.events.length,
+        byte_start: m.heap_scalar_bytes.length, byte_count: size };
     if !m.heap_scalars.push(witness) { meaning_resource(m); return false; }
+    for (var i = 0 .. size) {
+        var index = convert(usize, address) + i;
+        var byte: MeaningHeapScalarByte = {
+            access_index: access_index, offset: i, identity: span.identity,
+            address: address + convert(u64, i), value: m.memory.data[index],
+            initialized: m.initialized.data[index] };
+        if !m.heap_scalar_bytes.push(byte) { meaning_resource(m); return false; }
+    }
     return true;
 }
 
@@ -377,6 +404,32 @@ fn meaning_heap_scalars_valid(m: Meaning*): bool {
             || access.kind == 0 && access.initialized_before != 1
             || !meaning_heap_scalar_extent(m, access.event_count, access.identity,
                 access.address, access.size) { return false; }
+    }
+    return true;
+}
+
+// Recheck the byte observations captured at each typed operation. A scalar's
+// later value in the heap is not evidence for what a load observed, and a
+// later store must not be allowed to replace the bytes that justified an
+// earlier access. The per-access rows therefore carry their own value and
+// initialization state and are checked against the scalar witness metadata.
+fn meaning_heap_scalar_bytes_valid(m: Meaning*): bool {
+    if !m.checked_heap { return true; }
+    for (var i = 0 .. m.heap_scalars.length) {
+        var access = &m.heap_scalars.data[i];
+        if access.index != i || access.byte_start > m.heap_scalar_bytes.length
+            || access.byte_count != access.size
+            || access.byte_count > m.heap_scalar_bytes.length - access.byte_start { return false; }
+        var value: u64 = 0;
+        for (var j = access.byte_count; j != 0; --j) {
+            var row = &m.heap_scalar_bytes.data[access.byte_start + j - 1];
+            var address = access.address + convert(u64, j - 1);
+            if row.access_index != access.index || row.offset != j - 1
+                || row.identity != access.identity || row.address != address
+                || row.initialized != 1 { return false; }
+            value = value * 256 + convert(u64, row.value);
+        }
+        if value != access.value { return false; }
     }
     return true;
 }
@@ -558,6 +611,7 @@ fn meaning_heap_replay(m: Meaning*): bool {
     if !meaning_heap_events_valid(m) { return false; }
     if !meaning_heap_copies_valid(m) { return false; }
     if !meaning_heap_scalars_valid(m) { return false; }
+    if !meaning_heap_scalar_bytes_valid(m) { return false; }
     if m.memory.length != m.initialized.length || m.memory.length > MeaningLimit { return false; }
     var previous_end: usize = 0;
     for (var i = 0 .. m.blocks.length) {

@@ -2863,3 +2863,28 @@ witness for the recorded heap trace. It does not establish a general theorem
 for all scalar accesses, arbitrary Foundation instructions, typed extraction,
 all allocation transitions, ABI faithfulness, generated code, concurrency,
 termination or every program admitted by `--profile stronghold`.
+
+### Typed scalar byte observations — focused check passed locally
+
+The executable meaning now records one byte row for each typed scalar access
+at the instant the access succeeds. Each row is tied to the access index,
+allocation identity and guest address, and carries the observed byte and its
+initialization mark. The replay no longer derives a scalar load value from a
+later relocation list or from the final heap. It reconstructs the recorded
+little-endian value from these per-access rows and requires every row to have
+been initialized. A changed row or initialization mark therefore fails the
+independent executable predicate even when a later store restored the final
+heap bytes.
+
+The Lean exporter emits `HeapScalarByte` rows and checks their access index,
+offset, identity, address, value and initialization state against each
+`HeapScalar`. The mutation export changes an access byte's initialization mark
+and is rejected alongside the existing scalar-value mutation. The native heap
+check and pinned Lean 4.37 audit pass for both 32-bit and 64-bit layouts, and
+the concrete `heapSafety` and `heapTransition` theorems remain axiom-free.
+
+This is still a finite observation trace for the checked heap witness. It does
+not prove that every Foundation scalar operation is represented, that typed
+extraction preserves the rows, or that generated code, native ABI behavior,
+concurrency, termination and every program accepted by `--profile stronghold`
+are sound.

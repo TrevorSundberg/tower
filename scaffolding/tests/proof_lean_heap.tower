@@ -67,6 +67,7 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  sourceInitialized : Nat");
     puts("  destinationInitialized : Nat");
     puts("structure HeapScalar where");
+    puts("  index : Nat");
     puts("  kind : Nat");
     puts("  identity : Nat");
     puts("  address : Nat");
@@ -81,6 +82,15 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("  initializedBefore : Nat");
     puts("  initializedAfter : Nat");
     puts("  eventCount : Nat");
+    puts("  byteStart : Nat");
+    puts("  byteCount : Nat");
+    puts("structure HeapScalarByte where");
+    puts("  accessIndex : Nat");
+    puts("  offset : Nat");
+    puts("  identity : Nat");
+    puts("  address : Nat");
+    puts("  value : Nat");
+    puts("  initialized : Nat");
     // Raw byte operations are outside the admitted Stronghold fragment. Keep
     // this predicate in the exported model so the finite heap theorem states
     // the same boundary as the executable checker.
@@ -308,32 +318,42 @@ fn heap_lean_rules(bits_kind: u32, copy_kind: u32, fill_kind: u32): void {
     puts("    else if (e.kind = 0 || e.kind = 1) && e.identity = identity then");
     puts("      scalarLiveFrom identity (some e) es");
     puts("    else scalarLiveFrom identity current es");
-    puts("def scalarObserved (bytes : List HeapCopyByte) (a : HeapScalar) (offset : Nat) : Option Nat :=");
+    puts("def scalarObserved (bytes : List HeapScalarByte) (a : HeapScalar) (offset : Nat) : Option Nat :=");
     puts("  match bytes with");
     puts("  | [] => none");
-    puts("  | b :: rest => if b.offset = offset &&");
-    puts("      ((a.kind = 0 && b.destinationAddress + b.offset = a.address + offset) ||");
-    puts("        (a.kind = 1 && b.sourceAddress + b.offset = a.address + offset)) then");
-    puts("      if a.kind = 0 then some b.destinationValue else some b.sourceValue");
+    puts("  | b :: rest => if b.accessIndex = a.index && b.offset = offset &&");
+    puts("      b.identity = a.identity && b.address = a.address + offset then");
+    puts("      some b.value");
     puts("    else scalarObserved rest a offset");
-    puts("def scalarValueFrom (bytes : List HeapCopyByte) (a : HeapScalar) (offset remaining : Nat) : Option Nat :=");
+    puts("def scalarValueFrom (bytes : List HeapScalarByte) (a : HeapScalar) (offset remaining : Nat) : Option Nat :=");
     puts("  match remaining with");
     puts("  | 0 => some 0");
     puts("  | n + 1 => do");
     puts("    let byte <- scalarObserved bytes a offset");
     puts("    let rest <- scalarValueFrom bytes a (offset + 1) n");
     puts("    some (byte * (2 ^ (offset * 8)) + rest)");
-    puts("def scalarAccessValid (events : List HeapEvent) (bytes : List HeapCopyByte) (a : HeapScalar) : Bool :=");
+    puts("def scalarInitializedFrom (bytes : List HeapScalarByte) (a : HeapScalar) (offset remaining : Nat) : Bool :=");
+    puts("  match remaining with");
+    puts("  | 0 => true");
+    puts("  | n + 1 =>");
+    puts("    match bytes with");
+    puts("    | [] => false");
+    puts("    | b :: rest => if b.accessIndex = a.index && b.offset = offset &&");
+    puts("        b.identity = a.identity && b.address = a.address + offset then");
+    puts("        b.initialized = 1 && scalarInitializedFrom rest a (offset + 1) n");
+    puts("      else scalarInitializedFrom rest a offset remaining");
+    puts("def scalarAccessValid (events : List HeapEvent) (bytes : List HeapScalarByte) (a : HeapScalar) : Bool :=");
     puts("  a.kind < 2 && a.identity ≠ 0 && a.size > 0 && a.size ≤ 8 && a.pointerBytes > 0 &&");
     puts("    a.alignment > 0 && a.address % a.alignment = 0 && a.value ≤ a.mask &&");
     puts("    a.initializedAfter = 1 && (a.kind = 1 || a.initializedBefore = 1) &&");
     puts("    scalarValueFrom bytes a 0 a.size = some a.value &&");
+    puts("    scalarInitializedFrom bytes a 0 a.size &&");
     puts("    match scalarLiveFrom a.identity none (events.take a.eventCount) with");
     puts("    | none => false");
     puts("    | some e => decide (e.elementScalar = a.scalar ∧ e.elementPointerBytes = a.pointerBytes ∧");
     puts("        e.start ≤ a.address ∧ a.address - e.start ≤ e.length ∧");
     puts("        a.size ≤ e.length - (a.address - e.start))");
-    puts("def scalarScalarsValid (events : List HeapEvent) (bytes : List HeapCopyByte) : List HeapScalar → Bool");
+    puts("def scalarScalarsValid (events : List HeapEvent) (bytes : List HeapScalarByte) : List HeapScalar → Bool");
     puts("  | [] => true");
     puts("  | a :: rest => scalarAccessValid events bytes a && scalarScalarsValid events bytes rest");
     // A successful scan is more than a count check.  These lemmas expose the
@@ -481,7 +501,8 @@ fn lean_heap_scalars(m: Meaning*): void {
     puts("def actualScalars : List HeapScalar := [");
     for (var i = 0 .. m.heap_scalars.length) {
         var a = &m.heap_scalars.data[i];
-        lean_text("  {kind := "); lean_decimal(convert(u64, a.kind));
+        lean_text("  {index := "); lean_decimal(convert(u64, a.index));
+        lean_text(", kind := "); lean_decimal(convert(u64, a.kind));
         lean_text(", identity := "); lean_decimal(a.identity);
         lean_text(", address := "); lean_decimal(a.address);
         lean_text(", size := "); lean_decimal(convert(u64, a.size));
@@ -495,7 +516,25 @@ fn lean_heap_scalars(m: Meaning*): void {
         lean_text(", initializedBefore := "); lean_decimal(convert(u64, a.initialized_before));
         lean_text(", initializedAfter := "); lean_decimal(convert(u64, a.initialized_after));
         lean_text(", eventCount := "); lean_decimal(convert(u64, a.event_count));
+        lean_text(", byteStart := "); lean_decimal(convert(u64, a.byte_start));
+        lean_text(", byteCount := "); lean_decimal(convert(u64, a.byte_count));
         if (i + 1 < m.heap_scalars.length) { puts("},"); }
+        else { puts("}"); }
+    }
+    puts("]");
+}
+
+fn lean_heap_scalar_bytes(m: Meaning*): void {
+    puts("def actualScalarBytes : List HeapScalarByte := [");
+    for (var i = 0 .. m.heap_scalar_bytes.length) {
+        var b = &m.heap_scalar_bytes.data[i];
+        lean_text("  {accessIndex := "); lean_decimal(convert(u64, b.access_index));
+        lean_text(", offset := "); lean_decimal(convert(u64, b.offset));
+        lean_text(", identity := "); lean_decimal(b.identity);
+        lean_text(", address := "); lean_decimal(b.address);
+        lean_text(", value := "); lean_decimal(convert(u64, b.value));
+        lean_text(", initialized := "); lean_decimal(convert(u64, b.initialized));
+        if (i + 1 < m.heap_scalar_bytes.length) { puts("},"); }
         else { puts("}"); }
     }
     puts("]");
@@ -596,6 +635,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         lean_heap_copies(&meaning);
         lean_heap_copy_bytes(&meaning);
         lean_heap_scalars(&meaning);
+        lean_heap_scalar_bytes(&meaning);
         puts("def actualMemory : Nat := ");
         lean_decimal(convert(u64, meaning.memory.length)); puts("");
         puts("def actualLastIdentity : Nat := ");
@@ -606,7 +646,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         lean_decimal(convert(u64, KBits)); lean_text(" = false && rawBytesAdmitted ");
         lean_decimal(convert(u64, KCopy)); lean_text(" = false && rawBytesAdmitted ");
         lean_decimal(convert(u64, KFill));
-        puts(" = false && heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies && copyBytesValid actualCopies actualCopyBytes && scalarScalarsValid actualEvents actualCopyBytes actualScalars");
+        puts(" = false && heapCertificate actualMemory actualInitialized actualLastIdentity actualBlocks actualBorrows && copiesValid actualEvents actualCopies && copyBytesValid actualCopies actualCopyBytes && scalarScalarsValid actualEvents actualScalarBytes actualScalars");
         puts("def badCopies : List HeapCopy := match actualCopies with");
         puts("  | c :: cs => {c with count := c.count + 1} :: cs");
         puts("  | [] => []");
@@ -626,7 +666,11 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
         puts("def badScalars : List HeapScalar := match actualScalars with");
         puts("  | a :: rest => {a with value := a.value + 1} :: rest");
         puts("  | [] => []");
-        puts("def badScalarResult : Bool := scalarScalarsValid actualEvents actualCopyBytes badScalars");
+    puts("def badScalarBytes : List HeapScalarByte := match actualScalarBytes with");
+    puts("  | b :: bs => {b with initialized := 0} :: bs");
+        puts("  | [] => []");
+        puts("def badScalarResult : Bool := scalarScalarsValid actualEvents actualScalarBytes badScalars");
+        puts("def badScalarByteResult : Bool := scalarScalarsValid actualEvents badScalarBytes actualScalars");
         puts("def initialHeap : HeapState := {memory := 4194304, last := 0, blocks := []}");
         puts("def replayedHeap : Option HeapState := replayHeap initialHeap actualEvents");
         puts("def transitionReplay : Bool := match replayedHeap with");
@@ -657,6 +701,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badCopyInitializationResult = false := by decide");
             puts("example : badCopyOverlapResult = false := by decide");
             puts("example : badScalarResult = false := by decide");
+            puts("example : badScalarByteResult = false := by decide");
             puts("theorem heapSafety : actualReplay = false := by decide");
             puts("theorem heapTransition : transitionReplay = false := by decide");
         } else {
@@ -670,6 +715,7 @@ fn heap_source_check(root: u8*, path: u8*, width: u32, mutate: bool): bool {
             puts("example : badCopyInitializationResult = false := by decide");
             puts("example : badCopyOverlapResult = false := by decide");
             puts("example : badScalarResult = false := by decide");
+            puts("example : badScalarByteResult = false := by decide");
             puts("theorem heapSafety : actualReplay = true := by decide");
         }
         puts("#print axioms heapSafety");
