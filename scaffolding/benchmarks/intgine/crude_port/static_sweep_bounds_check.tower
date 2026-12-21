@@ -27,6 +27,7 @@ fn no_contact(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, 
 struct SweepChange {
     entities: CrudeEntityStore*; circle: Member; parent: Member; calls: i32;
     transforms: CrudeTransformStore*; alternate: SwitchableKind(CrudeTransform);
+    group: SweepWorldGroup*;
 }
 fn reparent_circle(change: SweepChange*, node: Entity*, shape: CircleShape*): ShapeFilter {
     if node != change.circle.node { trap("resolved a disabled owner", 1); }
@@ -77,6 +78,10 @@ fn check_bound_rows(scene: CircleScene*, kinds: PointColliderKinds, swept: Switc
 // Several owners share both pose columns. The filter changes which
 // column supplies this row before the query crosses an archetype boundary.
 fn change_pose(change: SweepChange*, node: Entity*, shape: CircleShape*): ShapeFilter {
+    var group = change.group;
+    var first = change.calls == 0;
+    if group.receivers.length != (first ? 2 : 1) || group.response.length != (first ? 2 : 0) ||
+        (first && group.response.data[1] != 2) { trap("incorrect dense prefix during circle filter", 1); }
     ++change.calls;
     change.transforms.rows.kind = change.alternate.row;
     return shape.filter;
@@ -101,6 +106,7 @@ fn check_pose_columns(): void {
         var node = members[i].node;
         add_switchable(node, other, {position: position(x + 10, 0), ..default}, true);
         var body = add_switchable(node, kinds.circles.mobile, default, true);
+        body.filter.separates = x;
         if i == 2 { body.flags = 1; }
         if i == 3 { add_switchable(node, kinds.rectangles, default, false); }
     }
@@ -109,9 +115,11 @@ fn check_pose_columns(): void {
         trap("expected two published pose columns and two archetypes", 1);
     }
     var world: SweepWorld = default;
-    var change: SweepChange = {transforms: transforms, alternate: other, ..default};
-    if !open_sweep_world(&world, kinds, entities, transforms, &change, change_pose) ||
-        change.calls != 1 || world.views[0].count != 4 { trap("missing pose filter", 1); }
+    var group = &world.groups[0];
+    var change: SweepChange = {transforms: transforms, alternate: other, group: group, ..default};
+    if !prepare_sweep_world(&world, kinds, entities, transforms, &change, change_pose, true) ||
+        change.calls != 1 || world.views[0].count != 4 || group.receivers.length != 4 ||
+        group.response.length != 4 || group.response.data[3] != 4 { trap("missing pose filter or response", 1); }
     var rows = &world.views[0];
     for (var i: usize = 0; i < countof(members); ++i) {
         if world.groups[0].receivers.data[i].entity.index != members[i].id.index { trap("sweep reused another identity", 1); }
@@ -119,6 +127,12 @@ fn check_pose_columns(): void {
     if rows.x[1].raw != fixed_q32_from_int(2).raw { trap("sweep reused another pose row", 1); }
     if rows.x[2].raw != fixed_q32_from_int(13).raw { trap("sweep missed the new pose kind", 1); }
     if rows.x[3].raw != fixed_q32_from_int(14).raw { trap("sweep followed the previous pose table", 1); }
+    close_sweep_world(&world);
+    // Skip one owner before the filter and reuse the buffers without responses.
+    crude_entity_store_set_enabled(entities, members[1].id, false);
+    if !open_sweep_world(&world, kinds, entities, transforms, &change, change_pose) ||
+        change.calls != 2 || rows.count != 3 || group.receivers.length != 3 || group.response.length != 0 ||
+        group.receivers.data[1].entity.index != members[2].id.index { trap("stale dense receiver or response", 1); }
     dispose_sweep_world(&world);
     retire_simulation_entities(&scene.sim);
     transforms.rows = default;

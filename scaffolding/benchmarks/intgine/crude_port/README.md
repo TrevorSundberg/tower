@@ -792,7 +792,14 @@ At round start the match queues the previous roster for destruction and clones a
 
 The live input interface is in `gameplay.live_runtime_api`. It takes a retained TemporalOpcodesV1 module for the match, builds local controls, accepts confirmed eight-lane frames and authoritative seven-byte lane inputs, and supports scheduled ticks. `intgine_runtime_complete_replay` submits pending edits to the session. `intgine_runtime_writes` enumerates effects from the accepted revision.
 
-The project also builds a sibling `-replay` executable. Set `INTGINE_REPLAY_MANIFEST` to the exported scene manifest and pass one recorded match as JSON on standard input. The executable writes its match result as JSON on standard output. The library exposes the same forward playback through `match_replay_api.tower`, with a caller-selected ECS worker count and optional diagnostic sink. The port currently has compile and link evidence for this path. Comparison with original recordings is pending.
+The project also builds a sibling `-replay` executable. Set
+`INTGINE_REPLAY_MANIFEST` to the exported scene manifest and pass one
+recorded match as JSON on standard input. The executable writes its match
+result as JSON on standard output. The library exposes the same forward
+playback through `match_replay_api.tower`, with a caller-selected ECS worker
+count and optional diagnostic sink. The Linux x64 executable has been
+checked against saved results for six input streams and three directory
+recordings. A missing manifest produces a `scene-manifest-missing` result.
 
 For forward playback of a directory recording, set `INTGINE_REPLAY_DIRECTORY`
 to the directory described below and run `intgine-replay`. It reads the
@@ -1921,6 +1928,16 @@ owner when both the transform kind and archetype table match. Each
 lookup reads the current owner's row, checks the slot and generation,
 and applies the current parent transforms. Independent transform
 stores use their own slot lookup.
+
+The gather uses one dense row for a collider, its contact receiver and
+any requested response flags. A disabled owner or component consumes no
+row. Before a circle filter runs, the receiver and response lengths cover
+the accepted rows preceding that circle. On success the coordinator
+publishes the final lengths before workers can sort the groups. Static
+circles have no response column. Opening a sweep without responses leaves
+the response length at zero even if the buffer was used on the last tick.
+Contact IDs use signed 16-bit storage, so a collider needs a slot in the
+range 0 through 32,767. The gather checks this before narrowing the index.
 
 For static rectangles, a gather can reuse the group bounds and the
 left-edge order when the column layout is unchanged, the previous view

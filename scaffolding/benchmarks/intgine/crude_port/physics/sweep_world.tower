@@ -142,6 +142,15 @@ fn validated_sweep_pose(transforms: CrudeTransformStore*, entities: CrudeEntityS
     return apply_parent_transforms(transforms, entities, parent, local);
 }
 
+// Each accepted row contributes one receiver and, when requested, one
+// response. Publish the dense prefix before a filter can observe it and
+// when the gather completes. Rejected rows do not advance any column.
+fn publish_sweep_lengths(group: SweepWorldGroup*, response: bool): void {
+    var count = convert(usize, group.columns.view.count);
+    group.receivers.length = count;
+    if response { group.response.length = count; }
+}
+
 // The coordinator freezes identities, transforms, collider payloads and filters
 // during preparation. Workers only read views. Receiver pointers are private
 // to the coordinator and live through publication under the same ECS view.
@@ -180,19 +189,19 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
         var id = *key;
         if !crude_entity_store_is_valid(entities, id) { trap("stale swept collider", 1); }
         if !entities.enabled[id.index] { continue; }
-        var short_id = convert(i16, id.index);
-        if short_id < 0 || convert(usize, short_id) != id.index { trap("swept collider exceeds contact entity range", 1); }
+        if id.index > 32767 { trap("swept collider exceeds contact entity range", 1); }
         var shape = describe(&row.value);
         var filter = shape.filter;
         if shape.flagged_circle != null {
             if resolve == null { trap("missing swept circle filter resolver", 1); }
+            publish_sweep_lengths(group, response);
             filter = resolve(context, node, shape.flagged_circle);
             if !crude_entity_store_is_valid(entities, id) { trap("stale swept collider", 1); }
         }
         var pose = validated_sweep_pose(transforms, entities, node, identity, key, id, &poses);
         var contacts = filter.contacts | filter.separates;
         var body: SweepBody = {center: pose.position, half_size: shape.half_size,
-            rotation: fixed_q32_add(pose.rotation, shape.rotation), entity: short_id, layer: filter.layer,
+            rotation: fixed_q32_add(pose.rotation, shape.rotation), entity: convert(i16, id.index), layer: filter.layer,
             collides: filter.collides | contacts, contacts: contacts};
         if retain_order {
             if unchanged { unchanged = refresh_static_rectangle(&group.columns.view, prior_count, body); }
@@ -200,19 +209,20 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
             ++group.columns.view.count;
         } else if keep_ordered { append_sorted_sweep_body(&group.columns, body); }
         else { gather_sweep_body(&group.columns, body); }
-        if T != RectangleShape && !check_boxes { include_sweep_row(group, group.columns.view.count - 1, pose.position.y.raw); }
+        var dense = group.columns.view.count - 1;
+        if T != RectangleShape && !check_boxes { include_sweep_row(group, dense, pose.position.y.raw); }
         if response {
             var flags = filter.separates;
             if T == RectangleShape { flags = bits(RectangleShape*, &row.value).flags; }
             if T == StaticRectangleShape { flags = bits(StaticRectangleShape*, &row.value).flags; }
-            group.response.data[group.response.length++] = flags;
+            group.response.data[dense] = flags;
         }
         var receiver: SweepReceiver = {entity: id, ..default};
         if T == CircleShape { receiver.contacts = &bits(CircleShape*, &row.value).hits; }
         if T == RectangleShape { receiver.contacts = &bits(RectangleShape*, &row.value).hits; }
-        group.receivers.data[group.receivers.length] = receiver;
-        ++group.receivers.length;
+        group.receivers.data[dense] = receiver;
     }
+    publish_sweep_lengths(group, response);
     if check_boxes {
         group.ordered_max_x = finish_rectangle_gather(group, prior_bounds, prior_count, unchanged) && prior_ordered;
     } else if retain_order { refresh_sweep_order(&group.columns.view, prior_count); }

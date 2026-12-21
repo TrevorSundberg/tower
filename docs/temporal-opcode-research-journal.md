@@ -252723,3 +252723,123 @@ and WebAssembly. Both output streams for each of 60 private recorded
 cases matched the previous verified build under a 4 GiB address-space
 limit per process. These cover 92,000 physical frames and 19,190 accepted
 visits, including 7,190 corrections.
+
+## 2026-12-21 · Dense receiver rows during Intgine collision preparation
+
+The sweep already has a row count for colliders that pass the component
+and owner checks. Use the row just appended for both the receiver and
+any response flags. Publish their lengths before calling a circle filter
+and at the end of the gather. This removes two independent counters from
+the per-row loop. The view still pins the ECS storage while the gather
+reads the current owner, identity, transform and shape. Sorting starts
+after publication. No history is restored from a snapshot.
+
+Two drafts failed different checks. The first exhausted the compiler's
+65,536-node generic expansion budget in the standalone hill captures.
+Moving group publication into a separate function fixed those compiles
+but left an unsupported call to `abort` during serial instrumentation.
+The final version keeps the original call structure for sorting and
+checks the unsigned slot against 32,767 before narrowing it to `i16`.
+An invalid slot now produces the collider range diagnostic. The old
+conversion failed before it could reach that diagnostic.
+
+### Checks
+
+- Build the standalone project with the repository Linux x64 bootstrap,
+  Clang 19 and `INTGINE_EMIT_BITCODE=1`. Check all three modules with
+  `opt-19 -passes=verify`. The two executables and static library linked.
+  All 370 external symbol names and types matched the previous library.
+  Six replay streams, three directory reads and the missing-manifest
+  case matched the saved results. Nine captures matched across
+  20,732,304 bytes. All 27 navigation equality records matched.
+- Run `static_sweep_bounds_check.tower`, `sweep_workers_check.tower` and
+  `sweep_broadphase_check.tower` with deterministic numeric semantics
+  on x64 and under QEMU AArch64. Check the same three programs separately
+  with LLVM 19 address and leak sanitizers and with the thread sanitizer.
+  The extended filter check failed when we omitted either publication,
+  exposed disabled responses or used the source index after skipping
+  an owner. A separate one-collider probe on both targets accepted slots
+  0, 32,766 and 32,767 and rejected 32,768, 65,535 and 65,536.
+- On a private copy of the reference at
+  `5dee413fc366e7fd30d2958c08d57198a05d19e8`, compare the per-tick
+  lengths and digests for 32 forward cases using one, two and four
+  workers. All 1,020,319 ticks per worker count matched. The same
+  reference inputs are used for each worker count.
+- Compile the interval module with `instrument_recovery.tower` in serial
+  mode. Verify the output bitcode and use LLVM 19 at `-O1` with position
+  independent code for the instrumented guest. Keep the same recorder
+  and drivers as `717f4d223`. All 12 combinations of direct or scheduled
+  execution, one, two or four workers and batched or separate edits
+  matched the previous observations and edits.
+
+### Recording cost
+
+In a 195-frame window, direct prediction recorded 11,961,989 visits
+against 12,054,809 before. The 92,820-visit reduction also held in
+the three scheduled runs with counters. A batch correction executed
+41,495 operations on both versions. The sum of the direct recorder
+capacities fell from 468,528,584 to 465,814,328 bytes after prediction
+and from 476,816,936 to 474,102,680 bytes after correction.
+
+The two output streams matched for all 60 delayed-input cases under
+a 4 GiB address-space limit per process. These cover 92,000 physical
+frames and 19,190 accepted visits including 7,190 corrections.
+
+### Timings on the Core i7-12700KF
+
+Use the ordinary compiler with deterministic numeric semantics for an
+isolated ECS scene. Pin to CPU 8, check 32 warm gathers, and time
+`floor(1200000 / rows)` complete gathers per launch. Compare identical
+order checksums and alternate the two builds for 16 pairs. In the
+moving case one rectangle changes x each time. The other rows stay put.
+
+| Static rectangle rows | Previous median | New median |
+| --- | ---: | ---: |
+| 31 | 20.683 ms | 20.096 ms |
+| 32 | 15.134 ms | 14.570 ms |
+| 100 | 13.405 ms | 13.096 ms |
+| 255 | 14.517 ms | 14.256 ms |
+| 256 | 31.185 ms | 31.009 ms |
+| 100 with one moving | 29.556 ms | 28.812 ms |
+
+The following replay measurements include process startup, prediction,
+correction and exit for nine 195-frame windows per launch. Correction
+time uses the median of windows four through eight within each launch.
+Take medians over four accepted alternating pairs. Drop both halves of
+a pair when background CPU or disk activity exceeds the quiet threshold.
+Direct runs use CPU 8. Scheduled runs use CPUs 0, 2, 4, 6 and 8.
+
+| Workload | Previous process | New process | Previous correction | New correction |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.805 s | 2.770 s | 5.208 ms | 5.238 ms |
+| Direct separate inputs | 2.880 s | 2.835 s | 12.660 ms | 12.735 ms |
+| Four workers, batch | 4.775 s | 4.630 s | 5.882 ms | 5.760 ms |
+
+All 12 accepted pairs finished sooner. Direct correction alone took
+slightly longer in both modes. Direct batch peak RSS moved from
+504,060 to 503,304 KiB. The four-worker median moved from 520,446
+to 520,270 KiB, within the observed run-to-run variation.
+
+Four further pairs against the pinned .NET 8 Release build with tiering
+disabled measured the same number of windows per launch. A direct batch
+took 2.765 s in Tower versus 1.670 s in C# and separate submissions took
+2.830 s versus 1.885 s. Correction alone took 5.198 ms versus 12.331 ms
+for a batch and 12.612 ms versus 36.855 ms for separate submissions.
+Batch peak RSS was 503,942 KiB versus 1,009,012 KiB. Recording the
+prediction history remains the priority for end-to-end performance.
+
+The ordinary standalone programs below ran on CPU 8. Use three
+alternating pairs against the corresponding Release NUnit cases,
+a 150 ms warm-up before each native launch and the workload's own
+timing region. Check the output counts and checksums separately.
+These comparisons cover the listed operations. They exclude temporal
+history construction and do not establish full-suite parity.
+
+| Workload | C# median | Tower median |
+| --- | ---: | ---: |
+| Bot input, 64 bots over 195 ticks | 1.326 ms | 0.667 ms |
+| Fixed array, one read and write | 0.450 ns | 0.323 ns |
+| Swept collision, 100,000 casts | 27.773 ms | 20.809 ms |
+| Crowded hill, no pieces or reads | 20.466 µs/frame | 13.015 µs/frame |
+| Crowded hill, eight pieces and one read | 48.578 µs/frame | 32.570 µs/frame |
+| Crowded hill, eight pieces and two reads | 57.883 µs/frame | 40.150 µs/frame |
