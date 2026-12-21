@@ -1,0 +1,48 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+// These stores have invariant positions, even though the compiled
+// callee takes an index. There are no movable stores in the array.
+fn set_word(table: usize*, index: usize, word: usize): void { table[index] = word; }
+fn skip_word(table: usize*, index: usize, word: usize): void {}
+
+// An empty start returns zero. From an occupied start both the result
+// and the path to it matter. The last arm returns zero but writes a flag.
+export fn probe(table: usize*, cap: usize, start: usize, bytes: u8*, flag: usize*): usize {
+    if cap == 0 || start >= cap { return 0; }
+    var i = start;
+    loop {
+        var item = table[i];
+        if item == 0 { return 0; }
+        if item == 7 { *flag = 1; return 0; }
+        if item == 5 && bytes[0] == bytes[1] { return item; }
+        i = (i+1)%cap;
+    }
+}
+fn disabled(table: usize*, cap: usize, start: usize, bytes: u8*, flag: usize*): usize { return 0; }
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || input.length != 6 { return 1; }
+    var table = alloc(usize,16);
+    if table == null { return 1; }
+    defer free(table);
+    fill(table,0,16*sizeof(usize));
+    var assign: function(void,usize*,usize,usize) = input.data[4] == 0 ? set_word : skip_word;
+    assign(table,9,3);
+    assign(table,11,5);
+    assign(table,13,7);
+    var lookup: function(usize,usize*,usize,usize,u8*,usize*) = input.data[4] == 0 ? probe : disabled;
+    var flag: usize = 0;
+    var result = (convert(usize,input.data[5]) << 16) | (convert(usize,input.data[3]) << 8) |
+        convert(usize,input.data[2]);
+    var found = lookup(table,16,convert(usize,input.data[5] & 15),input.data+2,&flag);
+    result |= (flag << 32) | (found << 24);
+    return driver_write_file(argv[7],bits(u8*,&result),sizeof(usize)) ? 0 : 1;
+}

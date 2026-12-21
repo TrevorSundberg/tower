@@ -2,6 +2,7 @@ import tower;
 import indexed;
 import observations;
 import ..library.testing;
+import ..compiler.temporal_opcode_types;
 
 // Interpret the actual read-only arm only while sealing a recording. No
 // guest address is dereferenced here. An alternate arm is reusable iff it
@@ -19,6 +20,8 @@ struct BranchProof {
     // A successful proof still needs its position checked on each edit.
     landing: usize;
     landed_word: u64;
+    departed: usize;
+    read_departure: bool;
     comparison: usize;
     result: bool;
     vacant: usize;
@@ -36,11 +39,13 @@ struct BranchProof {
     stop: ArmStop;
     recovered_word: bool;
     read_landing: bool;
+    relations: BranchRelations*;
 }
 
 // A fixed observation must not rely on a cell that *any* prior moving
 // store can change. A complete intervening overwrite ends that interval.
 fn stable_observation(z: Zeros*, address: usize): bool {
+    if z.times == null { return true; }
     var page = watches(z,address,false);
     if page == null { return true; }
     var closed = page.closed[(address >> 3) & 511];
@@ -68,8 +73,14 @@ fn branch_read(b: BranchProof*, address: usize, size: usize, result: u64*): bool
         *result = b.landed_word;
         return true;
     }
+    if b.departed != 0 && aligned == b.departed {
+        if size != 8 { return false; }
+        b.read_departure = true;
+        *result = b.required;
+        return true;
+    }
     if size == 8 && address >= b.writer.base && address-b.writer.base < 8192 {
-        var page = watches(z,address,false);
+        var page = z.times == null ? null : watches(z,address,false);
         var slot = (address >> 3) & 511;
         var prior: Proof* = page == null ? null : page.reaching[slot];
         if zero_tag(z,address) == b.writer.region.serial || prior == b.writer {
@@ -138,6 +149,86 @@ fn branch_read(b: BranchProof*, address: usize, size: usize, result: u64*): bool
     return true;
 }
 
+// Only the recording interpreter uses this table. At each dynamic visit,
+// remember which byte load supplies a register, including parallel phis.
+// Every non-comparison use keeps the original exact-byte obligation.
+struct BranchRelations {
+    history: TemporalOpcodeHistory*;
+    sources: u8[256];
+    exact: u64;
+    tested: u64;
+    checks: usize[36];
+    count: usize;
+}
+fn branch_source(rel: BranchRelations*, ref: usize): u8 {
+    return rel != null && ref < 256 ? rel.sources[ref] : 0;
+}
+fn branch_bit(id: u8): u64 {
+    return id == 0 ? 0 : convert(u64,1) << (id-1);
+}
+fn same_input(h: TemporalOpcodeHistory*, edge: usize, id: usize, value: u64): bool {
+    var input = opcode_edge_operand(h,edge);
+    if input.lane != TemporalWholeWord { return false; }
+    var row = &h.rows.data[input.producer-1];
+    return row.value == value && (id == 0 ? row.kind == TemporalOpcode.Constant : input.producer == id);
+}
+fn branch_relation(b: BranchProof*, tag: usize, a: u8, c: u8, x: u64, y: u64, value: u64): void {
+    var rel = b.relations;
+    var mask = branch_bit(a) | branch_bit(c);
+    if mask == 0 { return; }
+    var op = tag & 255;
+    if (op == 96 || op == 97) && ((tag >> 8) & 255) == 8 && ((tag >> 16) & 255) == 1 {
+        var h = rel.history;
+        var lhs: usize = a == 0 ? 0 : b.reads[a-1];
+        var rhs: usize = c == 0 ? 0 : b.reads[c-1];
+        var source = lhs != 0 ? lhs : rhs;
+        for (var k = h.rows.data[source-1].users; k != 0; k = h.edges.data[k-1].next) {
+            var id = h.edges.data[k-1].consumer;
+            var row = &h.rows.data[id-1];
+            if row.kind != TemporalOpcode.BackendScalar || row.detail != tag || row.count != 2 || row.value != value { continue; }
+            if !same_input(h,row.first,lhs,x) || !same_input(h,row.first+1,rhs,y) { continue; }
+            for (var j: usize = 0; j < rel.count; j++) {
+                if rel.checks[j] == id { rel.tested |= mask; return; }
+            }
+            if rel.count == 36 { break; }
+            rel.checks[rel.count++] = id;
+            rel.tested |= mask;
+            return;
+        }
+    }
+    rel.exact |= mask;
+}
+// Replace a byte dependency only when all its uses have witnesses.
+// Keep the exact representation if the new list would be larger.
+fn finish_relations(b: BranchProof*): bool {
+    var rel = b.relations;
+    if rel.count == 0 { return false; }
+    var remove = rel.tested & ~rel.exact;
+    var kept: usize = 0;
+    for (var j: usize = 0; j < b.count; j++) {
+        if (remove & (convert(u64,1) << j)) == 0 { kept++; }
+    }
+    if kept+rel.count > b.count { return false; }
+    var n: usize = 0;
+    var bytes: u64[5] = default;
+    for (var j: usize = 0; j < b.count; j++) {
+        if (remove & (convert(u64,1) << j)) != 0 { continue; }
+        var v = compared_byte(b,j);
+        b.reads[n] = b.reads[j];
+        bytes[(n+4)/8] |= v << (8*((n+4)%8));
+        n++;
+    }
+    for (var j: usize = 0; j < rel.count; j++) {
+        var id = rel.checks[j];
+        b.reads[n] = id;
+        bytes[(n+4)/8] |= rel.history.rows.data[id-1].value << (8*((n+4)%8));
+        n++;
+    }
+    b.count = n;
+    b.bytes = convert(u32,bytes[0] >> 32);
+    for (var j: usize = 0; j < 4; j++) { b.extra[j] = bytes[j+1]; }
+    return true;
+}
 struct BranchValues { code: usize*; valid: bool[256]; words: u64[256]; }
 // A proof recovered from the secondary table must carry the same
 // runtime obligations as a direct proof of this particular branch.
@@ -193,9 +284,10 @@ fn take_value(v: BranchValues*, ref: usize, result: u64*): bool {
     *result = v.words[ref];
     return true;
 }
-fn branch_phis(v: BranchValues*, from: usize, target: usize): usize {
+fn branch_phis(v: BranchValues*, from: usize, target: usize, rel: BranchRelations*): usize {
     var code = v.code;
     var incoming: u64[16];
+    var sources: u8[16];
     var count: usize = 0;
     while code[4*(target+count)] == 44 {
         if count == 16 { return 0; }
@@ -204,10 +296,12 @@ fn branch_phis(v: BranchValues*, from: usize, target: usize): usize {
         var end = first+2*code[at+2];
         while first < end && code[first] != from { first += 2; }
         if first == end || !take_value(v,code[first+1],&incoming[count]) { return 0; }
+        if rel != null { sources[count] = branch_source(rel,code[first+1]); }
         count++;
     }
     for (var j: usize = 0; j < count; j++) {
         v.words[target+j] = incoming[j];
+        if rel != null { rel.sources[target+j] = sources[j]; }
         v.valid[target+j] = true;
     }
     return target+count;
@@ -223,6 +317,9 @@ fn prove_branch(b: BranchProof*, code: usize*, live: usize*, scalar: function(bo
 // will check the writer and the remaining path independently.
 fn prove_path(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool,usize,u64,u64,u64*),
     resume_address: usize, resume_code: usize*, resume_live: usize*): bool {
+    // Rejoining a visit requires all its live values, not just their
+    // comparison results. Only complete return paths use relations.
+    if b.relations != null && resume_live != null { return false; }
     var v: BranchValues = {code:code,..default};
     v.valid[0] = true;
     for (var j: usize = 0; j < code[3]; j++) {
@@ -243,20 +340,36 @@ fn prove_path(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool
         var op = tag & 255;
         var x: u64 = 0;
         if op == 0 || !take_value(&v,code[at+1],&x) { return false; }
+        var rel = b.relations;
+        var a = branch_source(rel,code[at+1]);
+        if a != 0 && (op <= 3 || op == 27 || op == 46) { rel.exact |= branch_bit(a); }
         if op == 1 {
             b.stop = ArmStop.Match;
             return resume_live == null && x == b.required && (b.displaced == null || b.vacant != 0);
         }
         var second = code[at+2];
         var third = code[at+3];
-        if op == 2 {
-            pc = branch_phis(&v,pc,third == 0 || x != 0 ? second : third);
+        if op == 2 || op == 3 {
+            var target = third == 0 || x != 0 ? second : third;
+            if op == 3 {
+                target = code[second];
+                for (var j: usize = 1; j < third; j++) {
+                    if x == code[second+2*j-1] { target = code[second+2*j]; break; }
+                }
+            }
+            pc = branch_phis(&v,pc,target,rel);
             if pc == 0 { b.stop = ArmStop.Phi; return false; }
             continue;
         }
         var out = &v.words[pc];
-        if op == 46 {
+        var result: u8 = 0;
+        if op == 68 {
+            // Only a defined operand gets through take_value above.
+            *out = x;
+            result = a;
+        } else if op == 46 {
             if !take_value(&v,x != 0 ? second : third,out) { return false; }
+            result = branch_source(rel,x != 0 ? second : third);
         } else if op == 27 {
             if resume_live != null && pc == resume_code[1] {
                 if x != resume_address || b.vacant != 0 || second != 8 { return false; }
@@ -266,7 +379,9 @@ fn prove_path(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool
                 }
                 return true;
             }
+            var before = b.count;
             if !branch_read(b,convert(usize,x),second,out) { return false; }
+            if b.count != before { result = convert(u8,b.count); }
         } else {
             var y: u64 = 0;
             if !take_value(&v,second,&y) { return false; }
@@ -277,7 +392,9 @@ fn prove_path(b: BranchProof*, code: usize*, live: usize*, scalar: function(bool
                 if !scalar(tag,x,y,out) { b.stop = ArmStop.Scalar; return false; }
                 if op >= 96 && op <= 105 && x != y { b.comparison = pc; b.result = *out != 0; }
             }
+            if rel != null { branch_relation(b,tag,a,branch_source(rel,second),x,y,*out); }
         }
+        if rel != null { rel.sources[pc] = result; }
         v.valid[pc] = true;
         pc++;
     }

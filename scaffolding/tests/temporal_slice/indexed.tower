@@ -18,10 +18,14 @@ var BranchFound: u32 = 155;
 var BranchLanding: u32 = 156;
 var BranchReach: u32 = 157;
 var BranchShort: u32 = 158;
+var BranchFixed: u32 = 159;
+var BranchTravel: u32 = 160;
+var BranchShift: u32 = 161;
 fn hit_alternatives(table: usize): usize { return (table >> 21) & 63; }
 fn hit_continues(table: usize): bool { return (table & (1 << 27)) != 0; }
 fn hit_choice(table: usize): bool { return (table & (1 << 28)) != 0; }
 fn hit_earlier(table: usize): bool { return (table & (1 << 29)) != 0; }
+fn hit_shifted(table: usize): bool { return (table & (1 << 30)) != 0; }
 fn branch_offset(table: usize): usize { return (table & 1023)*8; }
 fn branch_vacancy(table: usize): usize { return (table >> 10) & 2047; }
 var RouteTracked: u64 = 1;
@@ -109,6 +113,8 @@ struct Zeros {
     routes: ProbeRoute*;
     observed: Observations;
     occupied_words: OccupiedWord*;
+    spare_words: OccupiedWord*;
+    keep_fixed: bool;
     fixed_count: usize;
     fixed_hits: usize;
     fixed_replaced: usize;
@@ -727,6 +733,7 @@ fn finish_watches(z: Zeros*, explain: bool): void {
     end_lookup(z,0,false);
     vector_dispose(&z.pending);
     if z.occupied_words != null { free(z.occupied_words); z.occupied_words = null; }
+    if z.spare_words != null { free(z.spare_words); z.spare_words = null; }
     close_observations(&z.observed);
     if z.interest != null { free(z.interest); z.interest = null; }
     if z.times != null {
@@ -847,7 +854,22 @@ fn record_fixed(z: Zeros*, address: usize, tag: u32, value: usize): bool {
         fill(z.occupied_words,0,OccupiedBuckets*sizeof(OccupiedWord));
     }
     var saved = &z.occupied_words[occupied_index(address)];
-    if saved.tag != 0 && saved.address != address { z.fixed_replaced++; }
+    if saved.tag != 0 && saved.address != address {
+        z.fixed_replaced++;
+        if z.keep_fixed {
+            // Keep a few recent collisions per bucket until the end
+            // of recording. Every lookup still checks its fill serial.
+            if z.spare_words == null {
+                z.spare_words = alloc(OccupiedWord,OccupiedBuckets*3);
+                assert(z.spare_words != null);
+                fill(z.spare_words,0,OccupiedBuckets*3*sizeof(OccupiedWord));
+            }
+            var at = occupied_index(address)*3;
+            z.spare_words[at+2] = z.spare_words[at+1];
+            z.spare_words[at+1] = z.spare_words[at];
+            z.spare_words[at] = *saved;
+        }
+    }
     *saved = {address:address,value:value,tag:tag | SolidWord,origin:0};
     z.fixed_count++;
     // A watched word can belong to a movable writer or a fixed store.
@@ -873,6 +895,13 @@ fn watched_observation(z: Zeros*, address: usize): usize {
 fn fixed_observation(z: Zeros*, address: usize): usize {
     if z.occupied_words == null || z.pages == null || (address & 7) != 0 { return 0; }
     var saved = &z.occupied_words[occupied_index(address)];
+    if saved.address != address && z.spare_words != null {
+        var at = occupied_index(address)*3;
+        for (var j: usize = 0; j < 3; j++) {
+            var choice = &z.spare_words[at+j];
+            if choice.address == address && choice.tag != 0 { saved = choice; break; }
+        }
+    }
     if saved.address != address || saved.tag == 0 || word_tag(z,address) != saved.tag { return 0; }
     z.fixed_hits++;
     return saved.value;

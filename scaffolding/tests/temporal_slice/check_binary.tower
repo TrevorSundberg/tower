@@ -352,6 +352,38 @@ fn displaced_miss(): void {
         cursor = next;
     }
 }
+fn zero_exit_controls(): void {
+    assert(unsetenv("BATCH_SLICE") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
+    var trial: u8*[6] = {"./session","0000.bin","initial.out","0002.bin","0002.cold",null};
+    assert(setenv("SLICE_INSPECT","fixed.html",1) == 0);
+    run(&trial[0],"fixed.log",8,0);
+    var report: ByteBuffer = default;
+    defer bytes_dispose(&report);
+    assert(driver_read_file("fixed.html",&report) && bytes_push(&report,0));
+    assert(strstr(report.data,"Occupied at byte 88 · <a href=#r") != null);
+    assert(strstr(report.data,"Fixed store comparison #") != null);
+    assert(strstr(report.data,"Byte dependencies checked 2 · Empty at byte 96 · Proven zero return") != null);
+    assert(unsetenv("SLICE_INSPECT") == 0);
+    // The same byte pair now compares equal at slot 11. At slot 13
+    // the return stays zero, but the ordinary call sets a flag.
+    check_contact("0001.reject","match.log"," detail=159 ",5);
+    var effect: u8[6] = {9,11,65,66,0,13};
+    assert(driver_write_file("effect.reject",&effect[0],6));
+    check_contact("effect.reject","effect.log"," detail=129 ",256);
+    trial[3] = "effect.reject";
+    trial[4] = "control.cold";
+    assert(setenv("SLICE_INSPECT","effect.html",1) == 0);
+    // This one-proposal run refuses every edit. Status 3 requires
+    // at least one changed candidate in the same coverage run.
+    run(&trial[0],"blocked.log",8,1);
+    assert(unsetenv("SLICE_INSPECT") == 0);
+    var blocked: ByteBuffer = default;
+    defer bytes_dispose(&blocked);
+    assert(driver_read_file("effect.html",&blocked) && bytes_push(&blocked,0));
+    assert(strstr(blocked.data,"A fixed store occupies this slot.") != null);
+    assert(strstr(blocked.data,"The next instruction or its operand is unsupported.") != null);
+    assert(setenv("BATCH_SLICE","1",1) == 0 && unsetenv("SLICE_COVERAGE") == 0);
+}
 fn contact_controls(moving: bool, occupied: bool): void {
     assert(unsetenv("BATCH_SLICE") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
     if occupied { occupied_control(moving); }
@@ -425,15 +457,65 @@ fn filtered_controls(): void {
     assert(setenv("BATCH_SLICE","1",1) == 0 && unsetenv("SLICE_COVERAGE") == 0);
 }
 
-// Run in the directory prepared by record_guest.sh. Every proposed image,
-// including a cancellation, is compared with its ordinary native result.
+// The seven-byte input starts with a miss. The eighth byte places an
+// additional writer at the lookup start. Check its identity and combined
+// store positions against an ordinary execution for every proposed image.
+fn displaced_exit_controls(hit: bool): void {
+    var data: u8[8] = {0,1,10,0,65,66,0,12};
+    var inputs: u8*[4] = {"base.in","long.in","short.in","match.in"};
+    var outputs: u8*[4] = {"base.out","long.out","short.out","match.out"};
+    for (var i: usize = 0; i < 4; i++) {
+        if i == 1 { data[2] = 12; }
+        if i == 2 { data[0] = 2; data[1] = 0; }
+        if i == 3 { data[4] = 0; data[5] = 0; }
+        assert(driver_write_file(inputs[i],&data[0],hit ? 8 : 7));
+        var command: u8*[9] = {"./ordinary",inputs[i],"--jobs","1","--emit","foundation","-o",outputs[i],null};
+        assert(tool_process_status(tool_process(command[0],&command[0])) == 0);
+        var output: ByteBuffer = default;
+        defer bytes_dispose(&output);
+        assert(driver_read_file(outputs[i],&output) && output.length == 40);
+        assert(output.data[0] == (i < 2 ? 0 : 16) && output.data[8] == (i < 2 ? 8 : 0));
+        var positions: usize = hit ? (i == 0 ? 176 : i == 1 ? 112 : 104) : (i == 0 ? 80 : 96);
+        assert(output.data[16] == positions && output.data[24] == (i == 3 ? 5 : hit ? 9 : 0));
+    }
+    var args: u8*[16] = {"./session","base.in","initial.out","long.in","long.out","short.in","short.out",
+        "match.in","match.out","short.in","short.out","long.in","long.out","base.in","base.out",null};
+    assert(unsetenv("BATCH_SLICE") == 0 && setenv("SLICE_COVERAGE","1",1) == 0);
+    assert(setenv("SLICE_EARLY_HOLES","1",1) == 0 && setenv("SLICE_SHIFTED_EXITS","1",1) == 0);
+    assert(setenv("SLICE_RETURNS","1",1) == 0 && setenv("SLICE_RETURN_PREFIXES","1",1) == 0);
+    var log = hit ? "shift-hit.log" : "shift.log";
+    run_compared(&args[0],log,40,3,"base.out");
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    assert(driver_read_file(log,&text) && bytes_push(&text,0));
+    assert(strstr(text.data,"proposals=6 accepted=5 cancelled=0 refused=1 noops=1 changed=4\n") != null);
+    var refusal = strstr(text.data,"ready=0 same=0 ");
+    assert(refusal != null && strstr(refusal,hit ? " detail=2 " : " detail=161 ") != null);
+    var repeat = strstr(refusal+1,"ready=");
+    assert(repeat != null && strstr(repeat,"ready=1 same=1 ops=0 blocks=0 bytes=0 ") == repeat);
+    if !hit { return; }
+    assert(unsetenv("SLICE_SHIFTED_EXITS") == 0);
+    run_compared(&args[0],"shift-off.log",40,3,"base.out");
+    var disabled: ByteBuffer = default;
+    defer bytes_dispose(&disabled);
+    assert(driver_read_file("shift-off.log",&disabled) && bytes_push(&disabled,0));
+    assert(strstr(disabled.data,"proposals=6 accepted=3 cancelled=0 refused=3 noops=1 changed=2\n") != null);
+    assert(strstr(disabled.data," detail=154 ") != null);
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 2 { return 2; }
+    if strcmp(argv[1],"shift") == 0 {
+        displaced_exit_controls(false);
+        displaced_exit_controls(true);
+        return 0;
+    }
     var suffix = strcmp(argv[1],"fixed-suffix") == 0;
     var filtered = strcmp(argv[1],"filtered") == 0;
     var fixed = suffix || strcmp(argv[1],"fixed-probes") == 0;
     var displaced = strcmp(argv[1],"displaced") == 0;
-    var routes = displaced || strcmp(argv[1],"routes") == 0;
+    var zero_exit = strcmp(argv[1],"zero-exit") == 0;
+    var routes = displaced || zero_exit || strcmp(argv[1],"routes") == 0;
     var moving = strcmp(argv[1],"contacts") == 0 || strcmp(argv[1],"occupied-contacts") == 0;
     var occupied = strcmp(argv[1],"occupied-branches") == 0 || strcmp(argv[1],"occupied-contacts") == 0;
     var branches = moving || occupied || strcmp(argv[1],"branches") == 0;
@@ -467,6 +549,11 @@ export fn main(argc: i32, argv: u8**): i32 {
         if suffix { refused_parent(&args[0]); }
         if filtered { filtered_controls(); }
         if routes { assert(setenv("SLICE_ROUTES","1",1) == 0); }
+        if zero_exit {
+            assert(setenv("SLICE_BRANCHES","1",1) == 0 && setenv("SLICE_CONTACTS","1",1) == 0);
+            assert(setenv("SLICE_FIXED_READS","1",1) == 0);
+            zero_exit_controls();
+        }
         if displaced {
             assert(setenv("SLICE_BRANCHES","1",1) == 0 && setenv("SLICE_NULL_EXITS","1",1) == 0);
             displaced_controls();

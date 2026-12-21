@@ -92,11 +92,16 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
   test.setTimeout(90000);
   const errors = [], trials = [];
   page.on('pageerror', error => errors.push(error.message));
-  if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
+  // Start the first analysis with the project under test so recording
+  // doesn't have to wait for the default project's workers to shut down.
+  await page.addInitScript(profile => {
+    localStorage.setItem('tower-project-selected-v1','example:base64');
+    if (profile === 'standard') sessionStorage.setItem('tower.compiler-isolation-attempt','1');
+  },profile);
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(profile === 'bundled');
-  await page.selectOption('#project-kind','example:base64');
+  await expect(page.locator('#project-kind')).toHaveValue('example:base64');
   const input = page.locator('#program-input');
   const finished = () => expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await expect(input).toHaveValue('catdogx');

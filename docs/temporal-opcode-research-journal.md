@@ -251317,3 +251317,285 @@ varied across launches. Keep the change for the reduction in retained
 storage. C# still finished complete windows sooner even though Tower
 handled the corrections faster. The instrumented guest took about
 292 ms in a single profiled history. Focus next on recording visits.
+
+### December 20 · Release checks on the fixed first probe
+
+Commit `b26bcec88` on `720694418` has tree
+`be2658262d3ae2816f779586caf29e90e398a3e6`. Both tracked hooks
+were enabled. The cold run timed out with 109 browser passes. In
+`build/logs/temporal-publish/hook-be2658262d-201110.checkpoints` the
+warm run completed the last core lane at 356 s, Node at 752 s and
+Playwright at 878 s. Passed 555 Node and 227 browser cases with two
+and one configured skips. The local receipt recorded 883,627 ms.
+The pre-push hook rechecked the archive. GitHub acknowledged at 904 s
+from commit start, four seconds beyond 15 minutes including transport.
+The final network checks and transmission were not timed separately.
+
+Jenkins 848 passed all 227 browser cases with six workers. Runs 850
+and 851 on the same executor used eight workers with the other lanes
+running. Both timed out waiting for the initial Graph Base64 output
+while the three panes were updating, before any deliberate late reply.
+The mobile locals completion also failed in both runs. In 850 the
+browser run took 14.0 minutes against 14.2 in 848, while Node went
+from 646 to 739 seconds and bootstrap comparison from 553 to 642.
+
+On the locally packaged site ran
+`taskset -c 3,5,7,9,11,13,15,17 bash playground/scripts/check-release-browser.sh base64-late-reply --project=desktop --repeat-each=8 --workers=8`.
+One failed at the same empty output on the original fixture. Selecting
+the saved Base64 project at startup removed an unrelated first compile.
+All eight passed in 29.9 s under the same mask. Six repetitions on
+each profile passed in 33.9 s. Both profiles retain the five real
+deletions, held replies and revision, dispatch, write and byte checks.
+The projects suite still switches to Base64 through the project menu.
+The first local qualification on tree `477e5dfc8c` passed all core
+lanes and 69 browser cases including the bundled test. I stopped it at
+680 s when `7899f752f` reached main with the six-worker limit. Retained
+its scheduling change and journal entry, dropped my overlapping config
+change and kept the direct project setup. See the partial timings in
+`build/logs/temporal-publish/hook-477e5dfc8c-205911.checkpoints`.
+
+## December 20 · Fixed stores on a changed lookup path
+
+A read originally observed a zero word. Its new index can point at
+a store with no input dependency. The recorder now checks the code
+that follows the load using that exact store and the current fill.
+This extends the earlier moving-store cases. The new integer exit
+requires a direct zero path, including a possible switch to the return
+phi. Other paths must prove the same result and cannot run a store or
+call. The inactive guards keep their operand dependencies. They admit
+the new offset only while the comparison bytes still agree. The
+inspector links the selected store comparison and explains where a
+refused continuation stopped.
+
+Ran the [fixed-store example](../scaffolding/tests/temporal_slice/README.md#when-an-empty-lookup-moves-onto-a-fixed-store)
+and the workload commands above. Built with LLVM 19, Linux x64, single
+guest thread, `SLICE_BRANCHES=1 SLICE_FILTERED_SCANS=1 SLICE_ZERO_PATHS=1`.
+Verified bitcode before llc. The transform emitted 25 plans over
+503,571 instructions. Ran `session --check-memory` and enabled
+`SLICE_FIXED_READS=1` with the prior compiler options at runtime.
+Evidence in `build/lookup-repair/hit/field1`. Used
+`taskset -c 21 /usr/bin/time -v` on an otherwise idle host for the
+workloads. Times below include recording and candidate file writes.
+The single-thread guest times exclude the separate native verification.
+
+| Workload | Matched / proposed | Recording bytes | Frozen bytes | Peak KiB | Wall s | CPU s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Messages | 2048 / 2048 | 54842148 | 14895001 | 256012 | 36.86 | 36.84 |
+| Imports | 373 / 373 | 34271999 | 9076162 | 243988 | 36.68 | 36.67 |
+| Mixed | 371 / 424 | 63271651 | 17302802 | 289584 | 36.41 | 36.40 |
+
+Frozen sizes are about 73% smaller than the recorder estimates and
+do not include the guest heap or temporary proof tables. The message
+catalog and every import candidate matched the previously verified
+artifacts. For mixed, `check_workloads mixed` with nine workers compared
+all 371 supported proposals with fresh Foundation, Linux executables
+and stdout in 84.82 s. This includes 24 cancelled candidates, 29
+unchanged parents with zero dispatches and 46 undos. Direct changes
+matched 93/100 first operands, 99/100 messages, 28/50 renames,
+45/50 second operands and 7/20 combined changes. The 53 refusals
+include 18 at guard 157, 15 at 158, nine each at 130 and 153 and
+two at 154. Refusals preserve the last accepted parent.
+
+Without retaining observed fields at insertion only 842 of 978 fixed
+comparisons were proved in one run. Coverage varied from 364 to 371
+over independent recordings. Retaining these fields proved all 978
+on four fresh recordings. Each run matched every candidate file,
+decision, operation count, changed byte count and refusal site. Row
+numbers can differ between recordings. The mixed runs took 154,052
+operations in 94,500 blocks and changed 1,828 output bytes. Median supported nonempty
+repair times were 422 to 462 microseconds. This excludes the initial
+recording of about 36 seconds and native emission. Renaming both uses
+of loc_1000 to loc_1001 directly from the initial revision took 327
+operations in 192 blocks and two changed bytes.
+
+The real zero-exit guest failed the initial implementation because
+optimization produced a switch and returned its discriminant via a phi.
+With those operations supported, single-step and grouped replay matched
+all 2,715 proposals and 7,131 changed bytes. Grouping used 26,930
+dispatches instead of 56,142 in 8.42 versus 8.82 ms in one run.
+The checker also required refusal for a genuine match and for an equal
+return with a side effect. Seven prior guests passed another 19,005
+proposals in both modes. General syntax changes, native generation
+and complete compiler repair remain open.
+
+### 2026-12-20 · A successful lookup that starts at another writer
+
+Input 0212 changes loc_1000 to loc_1012. In the mixed history the
+sem_find read moved from 440 to 64 and the matching insert from 440
+to 72. A proof for a stationary read cannot justify this move. The
+first experiment replayed the alternate arm with the earlier occupant
+and required the comparison bytes to stay equal to their initial
+values. In travel1/direct.html, guard 101564 rejected even though rows
+101513 and 101514 both changed from 48 to 49. The equality and
+terminating-zero comparisons both converged.
+
+In scaffolding/tests/temporal_slice, SLICE_MOVED_STARTS=1 enables
+guard 160 on top of the fixed-store and retained-return configuration.
+Use the README steps for comparing all supported candidates with
+SLICE_ZERO_PATHS=1 when instrumenting and SLICE_FIXED_READS=1 at runtime.
+A changed probe must reach the original result through the recorded
+read-only instructions. Each new arm checks the start, the writer there,
+the original writer's new position, a live element if used, the intervening
+writers and the comparisons or exact bytes. A phi transfers the dynamic
+source on the actual edge. A comparison can replace a byte only for
+identical scalar tags and producers with the same observed result. Keep
+the byte if a use lacks a witness. The outer guard still requires a
+valid arm and the exclusion check still verifies the selected writer.
+
+In build/lookup-repair/hit/travel2/direct.html the same edit passed store
+96953 and reached store 98897. From 0000 it dispatched 558 operations
+in 343 blocks, changing four output bytes. In the sequence it was
+proposal 282, with 358 operations in 223 blocks and two changed bytes.
+Proposal 309 was the one previously supported candidate with a different
+image. It is a parent repeat. Proposal 306 now publishes 0231, so after
+cancellation the correct parent is 0231 instead of 0230. Both parents
+matched clean Foundation and both repeats executed zero operations.
+
+Linux x64, LLVM 19, single guest on CPU 21. Two recordings in travel2
+and travel4 agreed on all 424 decisions, operation counts, blocks, changed
+bytes and candidate images. check_workloads mixed with nine clean
+workers matched Foundation, native executable and expected stdout on
+all 384 supported candidates in 88.83 s. The other 40 stopped before
+publication. 39 of 50 renames, 8 of 20 combined changes, 93 and 45 of
+100 and 50 operand changes, 99 of 100 messages, 25 cancelled edits,
+29 zero-operation parent checks and 46 undos succeeded. The new arms
+recovered 13 candidates. Remaining refusals by guard were 17 at 158,
+12 at 130, 9 at 153 and 2 at 154. Next inspect the shorter-exit guard.
+
+The final mixed recording took 35.71 s, 290088 KiB peak RSS including
+the compiler, 65154043 recorded and 17847461 frozen bytes. The latter
+increased from 17302802 before this change. The supported repairs
+used 167697 operations in 105845 blocks, with median 441 microseconds
+and p95 1054 microseconds excluding initial recording and native emission.
+The same 2048 messages and 373 alias proposals matched their verified
+outputs, including 186 and 26 cancellations respectively. Frozen sizes
+were 15241740 of 56056440 and 9306007 of 35113755 bytes. This does
+not establish compiler-wide incremental code generation.
+
+Both final sessions passed --check-memory. The moved-start fixture
+cancelled its first proposal, published the next and rejected a
+mismatch, a new terminator and an intervening writer moving away.
+All three repeats were idle. Rechecked filtered, routes, branches,
+contacts, occupied-branches, occupied-contacts, displaced and zero-exit
+with check_binary. All 8 times 2715 proposals agreed with single-step
+and generated repair. The earlier local tree e14ab91a2a on 7899f752f
+passed 227 browser and 555 Node checks but finished packaging at 902 s,
+so no commit. The warm retry stopped at 458 s when a8e49d7b6 arrived.
+Its Foundation memory changes are used in proof and meaning tests and
+do not enter the linked compiler guest. Timings are under
+build/logs/temporal-publish/hook-e14ab91a2a-{211553,213225}.checkpoints.
+
+### Reducing copies during compiler lookahead propagation
+
+The warm Linux qualification of 670f8d6598 on 8de2ec5fd reached deployment
+at 863 seconds after all 227 enabled browser checks and 555 enabled Node
+checks passed. The gate expired at 900 seconds. Deployment alone passed in
+60.69 seconds. The checkpoints are in
+build/logs/temporal-publish/hook-670f8d6598-221419.checkpoints.
+Keep the isolated deployment measurement and all release checks.
+
+The functions.tower browser trace showed one LLVM network fetch per page
+in eight desktop and mobile cold starts. Both the editor and execution
+worker spent time constructing LR lookahead sets. A named threaded Wasm
+sample attributed 248 coordinator samples to range merge under the
+parallel kernel and 103 under the component solver. One graph of 8,569
+nodes had 5,168 targets in the first wave, 71 already populated. By wave
+seven, 1,806 of 1,842 targets had old ranges. Even an unchanged target
+requires a private copy in the parallel kernel.
+
+Count those old pairs once per destination as the coordinator forms a
+wave. When the total would exceed the node count, release the temporary
+views and finish with the existing component solver on the intact queue.
+The subtraction checks remaining capacity first. No wave is published
+partway. This scheduling rule leaves wide fanout into empty rows eligible
+for parallel work at every depth. All edges remain dependencies.
+
+On the same otherwise idle machine, relinking the original parser unit
+reproduced the 2,745,037-byte threaded reactor exactly. Used Node 22.23.5
+with TOWER_PROFILE_REACTOR set to each reactor and
+node scripts/profile-execution.mjs REPORT on CPUs 5,7,9,11,13,15,17,19.
+The three pairs ran new/old, old/new and new/old. Medians for the original
+and the new solver were 1,700 and 1,347 ms for cold parsing, 4.42 and
+3.73 seconds of process user CPU, 2.82 and 2.49 seconds elapsed. All cold
+and warm executions printed 720 and 721. These runs include CPU sampling.
+This improvement measures initial parser setup, separate from Temporal
+edit cost.
+
+Extended the existing wide-cycle test. It still requires multiple joined
+waves. Requeue every populated row with a duplicate self edge after adding
+33 ranges to one cycle. Check no new parallel revision, empty pending
+state, all rows of the changed cycle and every unaffected pair. The old
+scheduler failed this test. The new one passed the ThreadSanitizer
+tower-lr-work-tests lr check. The new LR fixture also passed the five
+compiler-threads.test.mjs checks with TOWER_REQUIRE_THREADS=1 and
+TOWER_TEST_LR_WASM set to the freshly linked fixture.
+
+Rebuilt the complete compiler guest with the parser change in
+build/lookup-repair/hit/bounded. The transformer saw 503,595 instructions
+and 25 branch plans. The memory controls matched travel4. All 2,845
+decisions, dispatch counts, block counts and changed byte counts matched
+that earlier run, as did the candidate Foundation files for all 2,805
+supported proposals. The 40 refusals remain. This comparison reused
+the earlier clean compiler evidence. The new mixed recording retained
+17,846,952 of 65,152,459 bytes, with 287,416 KiB peak RSS. Its first
+recording took 36.70 seconds and the median changed repair took 454 µs.
+
+### December 20–21 · Reusing the return after two stores move
+
+On 5971dca5c the normal commit hook ran internal.sh twice on
+3f29b9f132cd1a14c9da3fe080468967806e062a. Both attempts reached the
+900 second limit. The cold run completed 173 browser checks. With
+warm build products all 227 enabled browser checks passed in 762 s,
+finishing 876 s into the run. One was skipped. Core took 435 s,
+platform verification 11 s, native and Wasm differential suites 51 and
+58 s, Node 619 s (555 passed and two skipped), bootstrap comparison
+487 s. Deployment verification was interrupted. Its independent run
+took 55.61 s. Neither attempt qualified a commit. See the timestamped
+hook-3f29b9f132-*.checkpoints in build/logs/temporal-publish. Inspect
+the longest checkpoints, share setup across related assertions and
+simplify redundant fixtures while preserving the distinct failures.
+No tests were removed.
+
+Profiled the threaded browser compiler with the packaged reactor on
+eight fixed cores and twelve alternating cold starts. When every
+worker pool has to be joined, building private runtime rows queues
+allocations on the host heap before a serial interning pass. Creating
+and interning each row as it becomes available reduced the median
+parser time from 1,245 to 1,110 ms. Process wall time went from
+2.315 to 2.140 s and CPU from 3.86 to 3.40 s. A separate experiment
+with contiguous storage saved only 32 ms and was discarded. Hosts
+with retained workers still use the parallel path. The production
+and explicit worker paths both check conflicts. The five threading
+checks passed with 1, 2, 4 and 8 workers. Two pairs of ten browser
+checks (delayed reply, source trace and whole-program Temporal) took
+43.2, 40.7, 39.9 and 40.7 s in original, revised, revised, original
+order. All 40 passed. See build/lookup-repair/hit/browser-speed/parser.
+
+On 12843a84d rebuilt the compiler guest with SLICE_BRANCHES,
+SLICE_FILTERED_SCANS and SLICE_ZERO_PATHS enabled using
+scaffolding/tests/temporal_slice/build.sh. The transform visited
+503,558 instructions and built 25 branch plans. The new option
+SLICE_SHIFTED_EXITS follows a second writer into a vacated slot.
+The alternate path must account for the same dynamic comparisons.
+It reuses the ordered prefix only after verifying both positions,
+the reaching word and the result. It cannot ignore a new first match.
+See the shift_guest fixture and check_binary shift. Each initial miss
+and hit accepted five of six proposals and refused a real change to
+the matching writer. Turning the option off blocked two more proposals
+on the hit. The memory checks matched the previous runtime.
+
+Results in build/lookup-repair/hit/join match the earlier verified
+Foundation files for 393 mixed, 2,048 message and 373 import proposals,
+including cancelled candidates. The 393 also matched the shift2 run
+checked against fresh Linux x64 executables and stdout in 92.73 s.
+The backend and linker still run separately. The nine additional
+mixed repairs cover six operands, one combined edit and two cancellations.
+After 34.68 s of recording, mixed replay took 430 µs per changed
+proposal at the median and 1,117 µs at p95. It ran 172,912 operations
+in 109,410 blocks and wrote 1,918 bytes. All 29 parent checks used
+zero operations. Mixed, message and import histories retained
+17,880,500 of 65,279,515 bytes, 15,249,782 of 56,106,036 and
+9,325,884 of 35,185,007 respectively. Mixed peak RSS was 285,948 KiB.
+The 31 refusals comprised 13 at guard 130, nine at 153, two at 154,
+five at 158 and two at 161. Trace the first changed read at the
+insertion loop before expanding the supported paths.

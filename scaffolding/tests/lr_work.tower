@@ -254,6 +254,16 @@ fn lr_work_equal(a: LRStates*, b: LRStates*): bool {
 // every item, transition and action, including conflict-bearing tables; verify
 // transient ECS jobs leave neither entities nor components behind.
 fn lr_runtime_work_equal(a: LRRuntime*, b: LRRuntime*): bool {
+    var x: LRConflict;
+    var y: LRConflict;
+    var conflict = lr_runtime_conflict(a, &x);
+    if conflict != lr_runtime_conflict(b, &y) { return false; }
+    if conflict {
+        return x.state == y.state && x.left.rule == y.left.rule && x.right.rule == y.right.rule
+            && x.left.first == y.left.first && x.right.first == y.right.first
+            && x.left.last == y.left.last && x.right.last == y.right.last
+            && x.left.state == y.left.state && x.right.state == y.right.state;
+    }
     if a.states.length != b.states.length || a.rows.length != b.rows.length {
         return false;
     }
@@ -490,6 +500,10 @@ fn lr_action_refusal_trial(states: LRStates*, reference: LRStates*, anchor: void
         && !independent.actions_owned && lr_work_equal(reference, states);
 }
 
+fn lr_runtime_pool_event(payload: void*, phase: GrammarPhase, entering: bool, jobs: usize, rows: usize): void {
+    if phase == GrammarPhase.PoolOpen && entering { *bits(bool*,payload) = true; }
+}
+
 export fn lr_work_trial(anchor: void*, rules: LRProduction*, count: usize,
 symbols: LRSymbol*, length: usize, names: usize): bool {
     var error = WorkBudgetError.None;
@@ -563,22 +577,21 @@ symbols: LRSymbol*, length: usize, names: usize): bool {
         if ok {
             var a = lr_runtime_create(serial);
             var error = WorkBudgetError.None;
+            var cache = compiler_world_grammar(compiler_node_world(anchor));
+            var observer = cache.observer;
+            var opened = false;
+            cache.observer = {context: bits(void*, &opened), event: lr_runtime_pool_event};
             var b = lr_runtime_create_parallel_result(threaded, anchor, &error);
-            ok = a != null && b != null && error == WorkBudgetError.None;
-            if ok {
-                var x: LRConflict;
-                var y: LRConflict;
-                var conflict = lr_runtime_conflict(a, &x);
-                ok = conflict == lr_runtime_conflict(b, &y);
-                if conflict && ok {
-                    ok = x.state == y.state && x.left.rule == y.left.rule && x.right.rule == y.right.rule
-                    && x.left.first == y.left.first && x.right.first == y.right.first
-                    && x.left.last == y.left.last && x.right.last == y.right.last
-                    && x.left.state == y.left.state && x.right.state == y.right.state;
-                }
-                if !conflict && ok {
-                    ok = lr_runtime_work_equal(a, b);
-                }
+            cache.observer = observer;
+            ok = a != null && b != null && error == WorkBudgetError.None && lr_runtime_work_equal(a, b);
+            var wide = threaded.states.length >= 2 * LRRuntimeGrain && compiler_worker_capacity(anchor) >= 2;
+            ok &&= opened == (wide && work_thread_retention());
+            // Still exercise explicit worker construction on hosts that
+            // close the pool between passes, including both conflict modes.
+            if ok && wide && !work_thread_retention() {
+                lr_runtime_destroy(b);
+                b = lr_runtime_create_work_result(threaded, anchor, 2, &error);
+                ok = b != null && error == WorkBudgetError.None && lr_runtime_work_equal(a, b);
             }
             lr_runtime_destroy(a);
             lr_runtime_destroy(b);
@@ -1049,6 +1062,25 @@ fn lr_propagation_work_trial(anchor: void*, seeded: usize, parallel: bool, retri
             var range = b.nodes[0].ranges.data[2 + i];
             if range.first != 100000 + i * 2 || range.last != range.first { return false; }
         }
+        // Requeue all the populated rows through duplicate self edges. The
+        // first cycle has new input, the other cycles have already converged.
+        // Copying the old rows would cost more than visiting the graph once.
+        var revision = graph.revision;
+        for (var i = 0 .. seeded * cycle_nodes) {
+            if !lr_propagation_edge(b, i, i) { return false; }
+        }
+        if !lr_propagation_solve_parallel(b, owner, &graph, &pool)
+            || graph.revision != revision || pool.running != 0 || b.pending.length != 0 { return false; }
+        for (var i = 0 .. count) {
+            var node = &b.nodes[i];
+            var reference = i < cycle_nodes ? &b.nodes[0] : &a.nodes[i];
+            if node.queued || node.ranges.length != reference.ranges.length { return false; }
+            for (var j = 0 .. node.ranges.length) {
+                if node.ranges.data[j].first != reference.ranges.data[j].first
+                    || node.ranges.data[j].last != reference.ranges.data[j].last { return false; }
+            }
+        }
+        if b.nodes[0].ranges.length != 35 { return false; }
     }
     return true;
 }

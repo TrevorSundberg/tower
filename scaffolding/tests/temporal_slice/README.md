@@ -1804,3 +1804,111 @@ set `SLICE_SCANS=1` when running the mixed and alias workloads. Set
 lookup. Keep scan and lookup coverage separate. A later fixed read, a
 different visit order, or a real change in lookup result can still
 require refusal.
+
+### When an empty lookup moves onto a fixed store
+
+Set `SLICE_ZERO_PATHS=1` alongside `SLICE_BRANCHES=1 SLICE_FILTERED_SCANS=1`
+when building the instrumented compiler. Set `SLICE_FIXED_READS=1` in
+addition to the options under [Comparing all supported candidates](#comparing-all-supported-candidates)
+when running it. These options require a new recording.
+
+If an indexed load first read zero, the recorder can follow an alternate
+path through a fixed word from the same fill. It evaluates instructions
+from the guest, including a switch with up to 64 cases and the incoming
+edge of the return phi. For integer results the original empty edge must
+return zero directly. The alternate path must return the same value
+within 1,024 instructions without an unsupported operation. A call or
+store stops this proof even if the return value could match.
+
+The recorder checks the fill serial and address on each candidate word.
+It keeps three extra positions per bucket for collisions and releases
+them when recording ends. The frozen guard keeps the comparison bytes
+and their producers. On a later edit, selecting the same position with
+different comparison bytes can still invalidate the guard. In the
+inspector follow **Fixed store comparison** from the moving read to the
+comparison operands and the next empty slot.
+
+Build `check_binary` as in the signed guest test. Run from the repository
+root with absolute paths and an unused destination.
+
+```bash
+SLICE_ZERO_PATHS=1 SLICE_BRANCHES=1 guest=zero_exit_guest corpus=contacts bash -ec '
+    source "$(dirname "$0")/record_guest.sh"
+    "$p/check_binary" zero-exit
+' "$t/record_guest.sh" "$p" "$n" "$p/zero-exit"
+```
+
+The test checks 2,715 proposals against ordinary execution and compares
+single-step and generated repairs. In `fixed.html`, the read at byte 88
+compares two unequal bytes, reaches the empty slot at 96 and returns zero.
+Making the pair equal must stop at guard 159. Moving to byte 104 would
+set a flag before returning zero. This path must stop at guard 129 and
+`effect.html` must identify the unsupported instruction. Both refusals
+leave the accepted parent reusable with zero guest operations.
+
+### When a successful lookup changes its starting slot
+
+Set `SLICE_MOVED_STARTS=1` alongside `SLICE_RETURNS=1` and the
+fixed-store options above. Start a new recording. The session uses
+the same instrumented guest. For a load that read a known nonzero word
+and returned it, the recorder tries each earlier occupied slot in the
+same fill. It substitutes the candidate index in the live inputs and
+follows the guest instructions until they return the original word.
+Guard 160 retains the starting read, its new occupant, the original
+writer's required position and the intermediate dependencies. Guard 157
+requires a complete path when the read no longer follows its writer.
+The final collision check still compares the selected store identity.
+
+If an alternate path tests a byte for equality or inequality, it can
+depend on a previously recorded comparison with exactly the same opcode,
+widths, producer IDs, constants and result. The recorder follows byte
+sources through phis, freeze and the selected operand of a select.
+An address use, a returned byte, or another unproved use keeps the exact
+byte. Both an equality test and its terminating-zero test must hold.
+
+In the mixed suite, inspect input `0212.tower` from `0000.tower`. The
+read starts at byte 64 and finds the original item at byte 72. Two
+bytes compare equal after both change. The inspector links the read
+to both writers and the comparison dependencies. Run
+`"$p/session" --check-memory` for the 96 position and index combinations,
+the five comparison controls and the ten proposals in `verify_moved_start`.
+These include cancellation, divergence of either comparison, a moved
+intervening store, undo and three repeats that execute zero operations.
+
+### Finding the same item after two stores move
+
+Set `SLICE_SHIFTED_EXITS=1` in addition to `SLICE_EARLY_HOLES=1`,
+`SLICE_RETURN_PREFIXES=1`, `SLICE_RETURNS=1`, `SLICE_MOVED_STARTS=1`
+and the preceding fixed-store options. Start a fresh recording.
+For example, in the mixed suite change `0000.tower` to `0007.tower`.
+In the inspector, lookup 108669 finds the same item after writer
+106892 moves from byte 520 to 536 and writer 100554 takes its place.
+The sought item moves from 536 to 560.
+
+The recorder follows the alternate guest instructions with the
+replacement word in the vacated slot. It requires the same dynamic
+byte producers and comparison operands, in order, for the prefix it
+reuses. Both stores retain position dependencies. The old slot of
+the second store must be empty for a miss or contain the original
+item for a hit. The final collision check still applies. The inspector
+shows both stores on the shifted miss (161) and hit (154).
+
+Build `check_binary` as in the signed guest example. Set `guest=shift_guest`
+and follow the compilation and linking steps in `record_guest.sh`
+through `cd "$d"`. In this directory the checker generates the inputs
+and runs the ordinary executable itself.
+
+```bash
+SLICE_BRANCHES=1 SLICE_ROUTES=1 SLICE_PROBES=1 SLICE_FIXED_PROBES=1 \
+SLICE_INDEXED=1 SLICE_AUDIT=1 SLICE_NULL_EXITS=1 SLICE_BATCH_WRITES=1 \
+SLICE_REFUSALS=1 SLICE_CONTACTS=1 SLICE_EARLY_HOLES=1 SLICE_SHIFTED_EXITS=1 \
+"$p/check_binary" shift
+```
+
+Seven input bytes give an initial miss. An eighth installs an item at
+the start of the search. In both runs, moving a store into slot 12
+extends the search around the end of the table. Moving the first two
+stores then shortens it. Changing the labels so that the replacement
+matches first must refuse reuse. Repeating the published input after
+that refusal must execute zero operations. The checker also reruns the
+hit with the optimization disabled and checks for two more refusals.

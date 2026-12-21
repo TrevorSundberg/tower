@@ -490,6 +490,11 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
     if pool.count > countof(jobs) { return WorkBudgetError.Invalid; }
     while value.pending.length != 0 {
         targets.length = 0;
+        // A parallel wave copies the old ranges of every distinct target
+        // to private storage, even at convergence. Once that copy alone
+        // exceeds one pair per graph node, finish with the component solver.
+        // Fresh fanout can still use the entire pool for arbitrarily many waves.
+        var copy_budget = value.count;
         // Keep the original pending queue intact until parallel admission is
         // useful. Narrow frontiers use the same ordinary worklist to completion.
         foreach(var index in &value.pending) {
@@ -499,6 +504,9 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
             }
             foreach(var destination in &source.edges) {
                 if incoming[destination].length == 0 {
+                    var previous = value.nodes[destination].ranges.length;
+                    if previous > copy_budget { return WorkBudgetError.None; }
+                    copy_budget -= previous;
                     error = lr_push_result(&targets, destination, value.budget);
                     if error != WorkBudgetError.None { return error; }
                 }

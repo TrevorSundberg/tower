@@ -485,16 +485,20 @@ fn kind(f: Frozen*, row: FrozenRow*): u8* {
             return f.rows[start-1].kind == TemporalOpcode.Constant ? "Follow probe from fixed slot" : "Follow probe from changed input";
         }
         if arity(row) == 0 && site.detail == BranchOccupied { return "No movable writer can affect this read"; }
-        if arity(row) == 0 && (site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchHit) { return "Writer cannot reach this alternative"; }
+        if arity(row) == 0 && (site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchHit) { return "Writer cannot reach this alternative"; }
         if site.detail == BranchOccupied { return "Secondary read occupancy"; }
         if site.detail == BranchLanding { return "Displaced writer at a later read"; }
         if site.detail == BranchRejoin { return "Read-only branch convergence"; }
         if site.detail == BranchShort { return "Lookup with an earlier empty exit"; }
+        if site.detail == BranchShift { return "Lookup with a replaceable writer"; }
         if site.detail == BranchContact { return "Moving read meets a writer"; }
+        if site.detail == BranchFixed { return "Moving read meets a fixed store"; }
         if site.detail == BranchHit && hit_earlier(site.table) { return "Return at earlier read"; }
+        if site.detail == BranchHit && hit_shifted(site.table) { return "Follow item through a replaced writer"; }
         if site.detail == BranchHit { return hit_continues(site.table) ? "Rejoin next loop visit" : "Follow displaced writer"; }
         if site.detail == BranchFound { return "Lookup returns the same item"; }
         if site.detail == BranchReach { return "Indexed lookup returns the same item"; }
+        if site.detail == BranchTravel { return "Moved lookup crosses a different item"; }
         if site.detail == 143 { return "Indexed read from retained table"; }
         if site.detail == 142 { return "Upper bound in retained table"; }
         if site.detail == 141 { return "Array read from recorded stores"; }
@@ -570,6 +574,23 @@ fn scan_changes(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usiz
     }
     return steps[rank].first-row.first;
 }
+// A read may have converged by following a fixed occupied slot. Its
+// address alone cannot distinguish that case from an actual vacancy.
+fn fixed_return(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, now: u64): usize {
+    var use = f.rows[id-1].users;
+    while use != 0 {
+        var link = frozen_use(f,use-1);
+        var row = &f.rows[link.consumer-1];
+        if row.kind == TemporalOpcode.Guard && use-1 == row.first {
+            var site = frozen_site(f,row);
+            if site.detail == BranchFixed && branch_offset(site.table) == now && scan_word(f,r,link.consumer) == 1 {
+                return link.consumer;
+            }
+        }
+        use = link.next;
+    }
+    return 0;
+}
 fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize, stopped: usize, proposed: u64, files: ModuleSet*, calls: CallHistory*): void {
     var row = &f.rows[id-1];
     var edit = opcode_edit_find(&r.edits,id);
@@ -615,8 +636,30 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
                 html(doc," · Found "); writer_link(doc,bits(Proof*,f.sites.data[f.rows[prior-1].meta].table));
             }
             if !hit_earlier(site.table) { html(doc," at byte "); html_number(doc,(branch_vacancy(site.table)-1)*8); }
+            if hit_shifted(site.table) {
+                var at = row.first+hit_alternatives(site.table)+1;
+                var before = bits(Proof*,f.sites.data[f.rows[scan_argument(f,at+1)-1].meta].table);
+                if frozen_operand(f,r,at) == before.recorded && frozen_operand(f,r,at+1) != before.recorded {
+                    html(doc," · ");
+                    writer_link(doc,bits(Proof*,f.sites.data[f.rows[scan_argument(f,at)-1].meta].table));
+                    html(doc," took byte "); html_number(doc,convert(usize,before.recorded));
+                    html(doc," from "); writer_link(doc,before);
+                    html(doc," now at byte "); html_number(doc,convert(usize,frozen_operand(f,r,at+1)));
+                }
+            }
             html(doc," · Byte dependencies checked "); html_number(doc,branch_read_count(f,row));
         }
+    }
+    else if row.kind == TemporalOpcode.Guard && site.detail == BranchTravel {
+        html(doc,"Start byte "); html_number(doc,branch_offset(site.table));
+        html(doc," · Item at byte "); html_number(doc,8*(branch_vacancy(site.table)-1));
+        html(doc,now == 0 ? " · Path inactive" : " · Reached the original item");
+        html(doc," · Byte dependencies "); html_number(doc,branch_read_count(f,row));
+        var tests: usize = 0;
+        for (var j: usize = 3; j < arity(row); j++) {
+            if f.rows[scan_argument(f,row.first+j)-1].kind == TemporalOpcode.BackendScalar { tests++; }
+        }
+        html(doc," · Comparison dependencies "); html_number(doc,tests);
     }
     else if row.kind == TemporalOpcode.Guard && site.detail == BranchReach {
         var writer = scan_argument(f,row.first);
@@ -649,9 +692,12 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
             else if next != 0 { html(doc," · Empty at byte "); html_number(doc,(next-1)*8); }
         }
     }
-    else if row.kind == TemporalOpcode.Guard && (site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchContact) {
-        var writer = opcode_unpack_operand(convert(usize,frozen_use(f,row.first).operand)).producer;
-        writer_link(doc,bits(Proof*,f.sites.data[f.rows[writer-1].meta].table));
+    else if row.kind == TemporalOpcode.Guard && (site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchContact || site.detail == BranchFixed) {
+        var first = scan_argument(f,row.first);
+        if site.detail == BranchFixed {
+            html(doc,"<a href=#h"); html_number(doc,first);
+            html(doc,">Read #"); html_number(doc,first); html(doc,"</a>");
+        } else { writer_link(doc,bits(Proof*,f.sites.data[f.rows[first-1].meta].table)); }
         html(doc,now == 0 ? " · Alternative inactive at byte " : " reaches byte ");
         html_number(doc,branch_offset(site.table));
         if site.detail == BranchContact {
@@ -662,7 +708,7 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
         if id == stopped { html(doc," · Continuation unproven"); }
         else if now != 0 {
             var comparison = (site.table >> 21) & 255;
-            var short = site.detail == BranchShort && shorter_exit(f,r,row);
+            var short = (site.detail == BranchShort || site.detail == BranchShift) && shorter_exit(f,r,row);
             if comparison != 0 && !short {
                 html(doc," · Local comparison "); html_number(doc,comparison);
                 html(doc,((site.table >> 29) & 1) != 0 ? " true" : " false");
@@ -680,6 +726,16 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
                 writer_link(doc,prior);
                 html(doc," moved to byte ");
                 html_number(doc,convert(usize,frozen_operand(f,r,row.first+1)));
+                if site.detail == BranchShift {
+                    var old = scan_argument(f,row.first+4);
+                    var before = bits(Proof*,f.sites.data[f.rows[old-1].meta].table);
+                    if frozen_operand(f,r,row.first+1) == before.recorded {
+                        html(doc," · Replaced ");
+                        writer_link(doc,before);
+                        html(doc," now at byte ");
+                        html_number(doc,convert(usize,frozen_operand(f,r,row.first+4)));
+                    }
+                }
             } else if next != 0 && site.detail == BranchRejoin && ((site.table >> 30) & 1) != 0 {
                 var dependency = opcode_unpack_operand(convert(usize,frozen_use(f,row.first+1).operand)).producer;
                 var choice = &f.rows[dependency-1];
@@ -690,7 +746,7 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
                 }
             }
             if next != 0 { html(doc," · Empty at byte "); html_number(doc,(next-1)*8); }
-            html(doc," · Proven null return");
+            html(doc,site.detail == BranchFixed ? " · Proven zero return" : " · Proven null return");
         }
     }
     else if row.kind == TemporalOpcode.Guard && site.detail == BranchOccupied {
@@ -825,7 +881,12 @@ fn inspect_row(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize
         var read = bits(Proof*,site.table);
         var writer = recorded_writer(read,now);
         var store = writer == null ? null : opcode_edit_find(&r.edits,writer.row);
-        if read.contacts && writer != null && (store != null && store.changed ? store.value : f.rows[writer.row-1].value) == now {
+        var fixed = fixed_return(f,r,id,now);
+        if fixed != 0 {
+            html(doc,"Occupied at byte "); html_number(doc,convert(usize,now));
+            html(doc," · <a href=#r"); html_number(doc,fixed);
+            html(doc,">Fixed store comparison #"); html_number(doc,fixed); html(doc,"</a>");
+        } else if read.contacts && writer != null && (store != null && store.changed ? store.value : f.rows[writer.row-1].value) == now {
             html(doc,"Occupied · "); writer_link(doc,writer);
             html(doc," · Checked read-only return");
         } else {
@@ -1024,6 +1085,9 @@ fn guard_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize,
                 html(doc," at site "); html_number(doc,p.pinned_by);
             }
             html(doc," observes the original slot. Moving this store would invalidate that read’s producer.");
+        } else if site.detail == 129 && blocked != null && is_stopped_arm(blocked.source) {
+            html(doc,"A fixed store occupies this slot. ");
+            explain_arm(doc,blocked.source);
         } else if blocked != null && blocked.reader == 0 {
             html(doc,"The destination is outside the visits that this loop can safely reuse.");
         } else if blocked != null {
@@ -1119,7 +1183,7 @@ fn guard_view(doc: ByteBuffer*, f: Frozen*, r: TemporalOpcodeRepair*, id: usize,
     } else if site.detail == BranchFound {
         html(doc,"<aside>The original writer left byte "); html_number(doc,site.table);
         html(doc,". No active path proves the original lookup result.</aside>");
-    } else if site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchContact || site.detail == BranchHit {
+    } else if site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchContact || site.detail == BranchHit || site.detail == BranchFixed {
         var failure: BranchFailure = default;
         var result: u64 = 0;
         var offset = frozen_operand(f,r,row.first);

@@ -5,6 +5,63 @@ remaining gaps. Dates refer to local runs on this machine. The
 [research journal](temporal-opcode-research-journal.md) records the
 measurements.
 
+### December 21 · Two stores move in the same search
+
+The retained compiler now handles 393 of 424 mixed proposals. Seven
+more changes and two more cancelled candidates matched the clean
+builds. In [the two-store case](../scaffolding/tests/temporal_slice/README.md#finding-the-same-item-after-two-stores-move)
+an item takes the place of a second writer. The search can still
+return the original result if the byte producers and comparison
+outcomes establish the shorter path. The binary control also tests
+the opposite outcome, where the new occupant matches first.
+
+The mixed run published 366 revisions including 29 repeats without
+guest work and 46 undos. It checked 27 cancellations and refused
+31 proposals. Frozen history occupied 17,880,500 of 65,279,515 bytes.
+Across mixed, message and imported-source inputs, 2,814 of 2,845
+proposals matched clean Foundation. The native executable and stdout
+checks for the 393 mixed candidates still use separate backend runs.
+These tests do not establish arbitrary compiler edits or incremental
+native code generation.
+
+### December 20 · Following the original item from a new lookup position
+
+The retained compiler now handles 39 of 50 renames and eight of 20
+combined edits in the mixed suite. When changing `loc_1000` to
+`loc_1012`, the lookup starts at byte 64, passes another writer and
+finds the original item at byte 72. [The recorded comparisons](../scaffolding/tests/temporal_slice/README.md#when-a-successful-lookup-changes-its-starting-slot)
+allow both operands to change while their comparison and termination
+tests converge. A different producer, changed comparison or missing
+intermediate writer cannot establish that path.
+
+Of 424 mixed proposals, 384 matched fresh Foundation, Linux x64
+executables and stdout. All 29 parent checks ran zero guest operations.
+The message and import suites still matched all 2,048 and 373 proposals,
+respectively. Across these suites 2,805 of 2,845 proposals succeeded.
+The remaining 40 refused before publication. Frozen mixed history grew
+from 17,302,802 to about 17,847,000 bytes, still 72.6% below the size
+of its mutable recording. This evidence covers fixed-width edits through
+Foundation. Native emission and linking run separately for comparison.
+
+### December 20 · Renaming a local across fixed table entries
+
+The [fixed-store checks](../scaffolding/tests/temporal_slice/README.md#when-an-empty-lookup-moves-onto-a-fixed-store)
+let the instrumented compiler follow an indexed read from an empty
+word onto a fixed store when the actual comparisons still return zero.
+Changing `loc_1000` to `loc_1001` from the initial revision took 327
+operations in 192 blocks and changed two output bytes. A real match
+and a path that writes a flag before returning zero both refused in the
+binary control and left the prior result reusable.
+
+The mixed suite matched fresh Foundation, Linux x64 executables and stdout
+on 371 of 424 proposals, up from 333. This includes 28 of 50 renames and
+seven of 20 combined edits. Four independent recordings agreed on every
+decision, operation count and candidate. Messages and imports retained
+their prior coverage, for 2,792 of 2,845 proposals across the three suites.
+The remaining 53 refusals involve moving writers and lookup order.
+This measures compiler repair through Foundation. The native oracle
+still emits and links whole artifacts separately.
+
 ### December 20 · Import edits with a fixed first probe
 
 The [retained compiler](../scaffolding/tests/temporal_slice/README.md#reusing-a-lookup-that-returns-an-item)

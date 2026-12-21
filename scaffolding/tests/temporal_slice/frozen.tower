@@ -593,7 +593,7 @@ fn seal_branch_edges(h: TemporalOpcodeHistory*): usize {
         var count = convert(usize,row.count);
         var keep: usize = 0;
         var width: usize = 0;
-        if row.detail == BranchRejoin || row.detail == BranchShort {
+        if row.detail == BranchRejoin || row.detail == BranchShort || row.detail == BranchShift {
             if sealed_position(h,first,branch_offset(row.extent)) { continue; }
             assert(row.users == 0 && row.value == 0);
         } else if row.detail == BranchLanding {
@@ -874,7 +874,7 @@ fn branch_read_count(f: Frozen*, row: FrozenRow*): usize {
     var first = convert(usize,row.first);
     var start = first+1+((site.table >> 31) & 1)+((site.table >> 30) & 1);
     if site.detail == BranchContact || site.detail == BranchLanding { start++; }
-    if site.detail == BranchShort { start += 2; }
+    if site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchTravel { start += 2; }
     if site.detail == BranchHit {
         start = first+hit_alternatives(site.table)+(hit_continues(site.table) ? 0 : 1);
     }
@@ -907,11 +907,17 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
     var next = first+1;
     var element = ((site.table >> 31) & 1) != 0;
     var occupied = ((site.table >> 30) & 1) != 0;
+    if site.detail == BranchHit { occupied = false; }
     if site.detail == BranchContact && frozen_operand(f,r,next++) != offset { return true; }
+    if site.detail == BranchTravel {
+        if frozen_operand(f,r,first+1) != offset ||
+            frozen_operand(f,r,first+2) != 8*(branch_vacancy(site.table)-1) { return true; }
+        next = first+3;
+    }
     if site.detail == BranchLanding { next++; }
     // The arriving writer selected this path. Check only the vacancy
     // observed by this visit. The other address may have any occupant.
-    if site.detail == BranchShort {
+    if site.detail == BranchShort || site.detail == BranchShift {
         var early = shorter_exit(f,r,row);
         var slot = early ? first+2 : first+3;
         var busy = frozen_operand(f,r,slot);
@@ -925,6 +931,13 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
         }
         occupied = false;
         next = first+4;
+        if early && site.detail == BranchShift {
+            var anchor = scan_argument(f,next);
+            var position = &f.sites.data[f.rows[anchor-1].meta];
+            assert(position.detail == 130);
+            var prior = bits(Proof*,position.table);
+            if frozen_operand(f,r,first+1) == prior.recorded && frozen_operand(f,r,next) != prior.recorded { next++; }
+        }
     }
     if site.detail == BranchHit {
         next = first+hit_alternatives(site.table);
@@ -948,6 +961,16 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
                 return false;
             }
             next++;
+            if hit_shifted(site.table) {
+                // Either the penultimate writer stays put or the former
+                // owner of the item's new slot now supplies that probe.
+                var moving = frozen_operand(f,r,next++);
+                var anchor = scan_argument(f,next);
+                var position = &f.sites.data[f.rows[anchor-1].meta];
+                assert(position.detail == 130);
+                var prior = bits(Proof*,position.table);
+                if moving == prior.recorded && frozen_operand(f,r,next) != prior.recorded { next++; }
+            }
         }
     }
     if site.detail != BranchHit { *value = 1; }
@@ -976,7 +999,7 @@ fn branch_check(f: Frozen*, r: TemporalOpcodeRepair*, row: FrozenRow*, offset: u
                 need = BranchNeed.Writer;
                 required = convert(u64,bits(Proof*,anchor.table).recorded);
             } else {
-                assert(source.kind == TemporalOpcode.Load);
+                assert(source.kind == TemporalOpcode.Load || site.detail == BranchTravel && source.kind == TemporalOpcode.BackendScalar);
                 need = BranchNeed.Byte;
                 required = bytes & 255;
                 bytes >>= 8;
@@ -1117,7 +1140,22 @@ fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, in
                         if active == (next-1 == user.first+1) { next = edge.next; continue; }
                     }
                 }
-                if site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchContact || site.detail == BranchHit {
+                if site.detail == BranchTravel {
+                    var index = next-1-user.first;
+                    var start = branch_offset(site.table);
+                    var end = 8*(branch_vacancy(site.table)-1);
+                    if index < 3 {
+                        var target = index == 2 ? end : start;
+                        if old != target && value != target { next = edge.next; continue; }
+                    } else if user.value == 0 {
+                        // Changes to a position queue the row independently.
+                        // Retain comparisons when the positions already agree.
+                        if f.rows[scan_argument(f,user.first)-1].value != start ||
+                            f.rows[scan_argument(f,user.first+1)-1].value != start ||
+                            f.rows[scan_argument(f,user.first+2)-1].value != end { next = edge.next; continue; }
+                    }
+                }
+                if site.detail == BranchRejoin || site.detail == BranchShort || site.detail == BranchShift || site.detail == BranchContact || site.detail == BranchHit || site.detail == BranchFixed {
                     var offset = branch_offset(site.table);
                     var position = next-1 == user.first || (site.detail == BranchContact && next-1 == user.first+1);
                     if site.detail == BranchHit {
@@ -1131,7 +1169,7 @@ fn frozen_change(f: Frozen*, r: TemporalOpcodeRepair*, id: usize, value: u64, in
                     if position ? old != offset && value != offset : user.value == 0 {
                         next = edge.next; continue;
                     }
-                    if site.detail == BranchShort && (next-1 == user.first+2 || next-1 == user.first+3) {
+                    if (site.detail == BranchShort || site.detail == BranchShift) && (next-1 == user.first+2 || next-1 == user.first+3) {
                         // A selector change queues this read on its own.
                         var tail = shorter_writer(f,user);
                         var early = f.rows[tail.row-1].value != tail.recorded;

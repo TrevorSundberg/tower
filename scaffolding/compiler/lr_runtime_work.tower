@@ -76,7 +76,13 @@ export fn lr_runtime_create_parallel_result(source: LRStates*, anchor: void*, er
     var count = source.states.length / LRRuntimeGrain;
     if count > capacity { count = capacity; }
     var budget = compiler_world_work_budget(compiler_node_world(anchor));
-    if count < 2 || anchor == null { return lr_runtime_create_owned_result(source, budget, error); }
+    // On a host that must join each pool, private runtime rows contend
+    // for one heap and then wait for serial interning. Build and intern
+    // each row immediately. Earlier lookahead and action jobs still share
+    // their existing pool, and retained pools keep the parallel path.
+    if count < 2 || anchor == null || !work_thread_retention() {
+        return lr_runtime_create_owned_result(source, budget, error);
+    }
     return lr_runtime_create_work_result(source, anchor, count, error);
 }
 

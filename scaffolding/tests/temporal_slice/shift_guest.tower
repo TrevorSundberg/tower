@@ -1,0 +1,55 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import branch_lookup;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+
+// Insert into the first available slot. The second writer may shift
+// left when the first one leaves the beginning of the array.
+fn place(table: Item**, size: usize, start: usize, item: Item*): usize {
+    var h = start;
+    loop {
+        var i = h%size;
+        if table[i] == null {
+            table[i] = item;
+            return i*8;
+        }
+        h = i+1;
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 8 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1],&input) || (input.length != 7 && input.length != 8) { return 1; }
+    var table = alloc(Item*,16);
+    if table == null { return 1; }
+    defer free(table);
+    fill(table,0,16*sizeof(Item*));
+    // Distinct writers with the same comparison operands. A changed
+    // label can make the replacement itself match before the sought item.
+    var first: Item = {label:input.data+5,owner:5};
+    var second: Item = {label:input.data+5,owner:5};
+    var third: Item = {label:input.data+4,owner:4};
+    var a = place(table,13,convert(usize,input.data[0]),&first);
+    var b = place(table,13,convert(usize,input.data[1]),&second);
+    var c = place(table,13,convert(usize,input.data[2]),&third);
+    // The longer fixture starts with a hit. This writer follows the
+    // new probe chain when another store occupies its starting slot.
+    var sought: Item = {label:input.data+4,owner:5};
+    var d: usize = 0;
+    if input.length == 8 { d = place(table,13,convert(usize,input.data[7]),&sought); }
+    // Keep the lookup call boundary visible after optimization.
+    var lookup: function(Item*,Item**,usize,usize,usize,u8*) = input.data[6] == 0 ? find_label : disabled;
+    // The result carries both observed bytes even when the initial
+    // slot is empty and the comparison loop does not run.
+    var result: usize[5] = {a,b,c,0,convert(usize,input.data[4]) | (convert(usize,input.data[5]) << 8)};
+    // Arriving at slot 12 starts a search through slots 0 and 1.
+    var found = lookup(table,13,12,5,input.data+4);
+    if found != null { result[3] = found == &sought ? 9 : found.owner; }
+    result[2] += d;
+    return driver_write_file(argv[7],bits(u8*,&result[0]),sizeof(result)) ? 0 : 1;
+}

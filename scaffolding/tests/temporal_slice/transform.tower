@@ -46,6 +46,8 @@ struct Transform {
     search: void*;
     null_reads: NativeValueIndex;
     null_return: void*;
+    zero_paths: bool;
+    empty_only: bool;
     continuations: vector(BranchPlan);
     resume: void*;
     live_values: void*;
@@ -661,6 +663,7 @@ fn scan_header(t: Transform*, phi: void*): void {
 fn mark_null_phi(t: Transform*, phi: void*, test: void*, ret: void*): void {
     if !instruction(phi,44) || LLVMGetNextInstruction(phi) != test ||
         LLVMGetTypeKind(LLVMTypeOf(phi)) != 8 { return; }
+    if t.empty_only && LLVMGetFirstInstruction(LLVMGetInstructionParent(phi)) != phi { return; }
     for (var k: u32 = 0; k < LLVMCountIncoming(phi); k++) {
         var choice = LLVMGetIncomingValue(phi,k);
         if !instruction(choice,46) || !number_is(LLVMGetOperand(choice,1),0) { continue; }
@@ -679,28 +682,53 @@ fn mark_null_phi(t: Transform*, phi: void*, test: void*, ret: void*): void {
         t.null_return = ret;
     }
 }
-// For a read-only function, vacating an occupied slot is harmless when
-// the empty edge returns null immediately and the recorded call also
-// returns an invariant null. Calls on unreachable trap paths cannot return.
+// A read-only lookup can also justify vacating an occupied slot when
+// the function returned an invariant null. For an integer return, only
+// consider a load originally observed empty, with no effects between
+// the load and the zero exit. Its proposed path has to prove each
+// instruction separately. Reaching a store or call fails that proof.
 fn mark_null_returns(t: Transform*): void {
     var ret: void* = null;
+    var pure = true;
     foreach (var i in &t.instructions) {
         var op = LLVMGetInstructionOpcode(i);
         if op == 1 {
             if ret != null || LLVMGetNumOperands(i) != 1 { return; }
             ret = i;
         }
-        if op == 28 || op == 26 { return; }
-        if op == 45 && !instruction(LLVMGetBasicBlockTerminator(LLVMGetInstructionParent(i)),7) { return; }
+        if op == 28 || op == 26 { pure = false; }
+        if op == 45 && !instruction(LLVMGetBasicBlockTerminator(LLVMGetInstructionParent(i)),7) { pure = false; }
     }
     if ret == null { return; }
     var result = LLVMGetOperand(ret,0);
-    if !instruction(result,44) || LLVMGetNextInstruction(result) != ret ||
-        LLVMGetTypeKind(LLVMTypeOf(result)) != 12 { return; }
+    if !instruction(result,44) || LLVMGetNextInstruction(result) != ret { return; }
     var exit = LLVMGetInstructionParent(ret);
+    var kind = LLVMGetTypeKind(LLVMTypeOf(result));
+    if kind == 8 && t.zero_paths && width(result) <= 64 && LLVMGetFirstInstruction(exit) == result {
+        t.empty_only = true;
+    } else if !pure || kind != 12 { return; }
     for (var j: u32 = 0; j < LLVMCountIncoming(result); j++) {
-        if LLVMIsNull(LLVMGetIncomingValue(result,j)) == 0 { continue; }
         var branch = LLVMGetBasicBlockTerminator(LLVMGetIncomingBlock(result,j));
+        var incoming = LLVMGetIncomingValue(result,j);
+        if t.empty_only && instruction(branch,3) {
+            // LLVM can return the discriminant directly on case zero.
+            // The load, switch, return phi and ret are consecutive on
+            // this edge. All other successors require a separate proof.
+            var key = LLVMGetOperand(branch,0);
+            if !instruction(key,27) || LLVMGetNextInstruction(key) != branch ||
+                indexed_access(LLVMGetOperand(key,0)) != key ||
+                incoming != key && LLVMIsNull(incoming) == 0 ||
+                native_index_get(&t.null_reads,key) != null { continue; }
+            for (var k: u32 = 1; k < LLVMGetNumSuccessors(branch); k++) {
+                if LLVMGetSuccessor(branch,k) == exit && LLVMIsNull(LLVMGetOperand(branch,2*k)) != 0 {
+                    assert(native_index_add(&t.null_reads,key,ret));
+                    t.null_return = ret;
+                    break;
+                }
+            }
+            continue;
+        }
+        if LLVMIsNull(incoming) == 0 { continue; }
         if !instruction(branch,2) || LLVMGetNumSuccessors(branch) != 2 ||
             LLVMGetSuccessor(branch,0) != exit || LLVMGetSuccessor(branch,1) == exit { continue; }
         var test = LLVMGetCondition(branch);
@@ -710,6 +738,7 @@ fn mark_null_returns(t: Transform*): void {
         if instruction(load,44) { mark_null_phi(t,load,test,ret); continue; }
         if !instruction(load,27) || LLVMGetNextInstruction(load) != test ||
             indexed_access(LLVMGetOperand(load,0)) != load { continue; }
+        if t.empty_only && !only_users(load,test,null) { continue; }
         assert(native_index_add(&t.null_reads,load,ret));
         t.null_return = ret;
     }
@@ -738,7 +767,7 @@ fn step(t: Transform*, i: void*): void* {
     var x = n > 0 ? LLVMGetOperand(i,0) : null;
     var y = n > 1 ? LLVMGetOperand(i,1) : null;
     if op == 1 {
-        if i == t.null_return {
+        if i == t.null_return && !t.empty_only {
             var end: void*[6] = {t.zero,shadow(t,x),t.zero,word(t,x),t.function_name,t.zero};
             invoke(t,t.indexed,&end[0],6);
         }
@@ -804,10 +833,12 @@ fn step(t: Transform*, i: void*): void* {
                 var location = native_index_get(&t.null_reads,i) == null ? t.location : number(t,t.ordinal | (1 << 61));
                 foreach (var &plan in &t.continuations) {
                     if plan.load != i { continue; }
+                    if t.empty_only { location = number(t,t.ordinal | (3 << 61)); }
                     var args: void*[8] = {word(t,LLVMGetOperand(x,0)),index,word(t,x),word(t,i),t.function_name,location,
                         LLVMBuildPtrToInt(t.builder,plan.code,t.word,""),live_ins(t,plan)};
                     return invoke(t,t.resume,&args[0],8);
                 }
+                if t.empty_only { location = t.location; }
                 var read: void*[6] = {word(t,LLVMGetOperand(x,0)),index,word(t,x),word(t,i),t.function_name,location};
                 return invoke(t,t.indexed,&read[0],6);
             }
@@ -898,7 +929,7 @@ fn instrument(t: Transform*, f: void*): void {
     }
     mark_null_returns(t);
     if t.resume != null {
-        build_branch_plans(t.module,t.word,f,&t.instructions,&t.null_reads,&t.continuations);
+        build_branch_plans(t.module,t.word,f,&t.instructions,&t.null_reads,&t.continuations,t.empty_only);
         t.plans += t.continuations.length;
     }
     foreach (var i in &t.instructions) { if instruction(i,29) { mark_array(t,i); } }
@@ -970,6 +1001,7 @@ fn instrument(t: Transform*, f: void*): void {
     foreach (var &plan in &t.continuations) { vector_dispose(&plan.live); }
     t.continuations.length = 0;
     t.null_return = null;
+    t.empty_only = false;
     native_index_dispose(&t.independent);
     native_index_dispose(&t.prefixes);
     native_index_dispose(&t.probes);
@@ -1003,6 +1035,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     t.load = hook(&t,"slice_load",5);
     t.indexed = hook(&t,"slice_indexed",6);
     if getenv("SLICE_BRANCHES") != null {
+        t.zero_paths = getenv("SLICE_ZERO_PATHS") != null;
         t.resume = hook(&t,"slice_resume",8);
         t.store_word = hook(&t,"slice_store_word",3);
         var live = LLVMArrayType2(t.word,17);
