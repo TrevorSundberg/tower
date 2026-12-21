@@ -109,6 +109,13 @@ against the concurrent interval host on both targets. Its
 applying sparse edits, after masking a change in a later recording,
 during a preview and after a failed recording.
 
+The `serial_frames` check compares the accepted trace with an independent
+recording of the same input on Linux x64 and WebAssembly. It removes
+runs of 96, 256 and 128 frames. Occurrence counts, dependency counts
+and output must agree. The repaired history must fit within 9/8 of
+the fresh history plus 4 KiB. The comparison counts reserved space,
+including unused visits, extended operands and memory dependencies.
+
 On Linux three additional serial checks record native workers.
 `worker_parallel` checks independent jobs, `worker_posts` checks two
 signal consumptions and `edited_pool` reuses two workers for three pairs

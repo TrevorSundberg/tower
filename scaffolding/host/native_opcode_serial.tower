@@ -1136,10 +1136,9 @@ fn reserve_dependencies(t: Trace*, old: Trace*): void {
 // A long frame can leave the next recording with an oversized reservation.
 // Once all lanes have returned, only indices refer to these records. Avoid
 // moving small buffers or trimming normal growth and preview allowances.
-fn trim_history(T: type, rows: vector(T)*): void {
+fn trim_history(T: type, rows: vector(T)*, threshold: usize): void {
     var spare = rows.capacity-rows.length;
     if rows.length == 0 { vector_dispose(rows); return; }
-    var threshold: usize = T == Line || T == LineWriters ? 4096 : 65536;
     if spare < threshold/sizeof(T) || spare <= rows.length/8 { return; }
     var target = rows.length;
     if T == Line && target >= 32 {
@@ -1169,11 +1168,15 @@ fn finish(s: Serial*): bool {
     if s.problem != null { return false; }
     for (var lane = &s.coordinator; lane != null; lane = lane.next) { if !lane.returned { return false; } }
     var t = &s.draft;
-    trim_history(&t.visits);
-    trim_history(&t.uses);
-    trim_history(&t.tails);
-    trim_history(&t.pages.lines);
-    trim_history(&t.pages.sources);
+    // A repair reserves these vectors from the previous revision. After
+    // a deletion even a small reservation can dwarf the remaining trace.
+    // Give each vector 1 KiB of the 4 KiB allowance for small differences.
+    var threshold: usize = s.accepted == 0 ? 65536 : 1024;
+    trim_history(&t.visits,threshold);
+    trim_history(&t.uses,threshold);
+    trim_history(&t.tails,threshold);
+    trim_history(&t.pages.lines,4096);
+    trim_history(&t.pages.sources,4096);
     trim_slots(&t.pages);
     t.stats.writes = t.effects.length;
     t.stats.inspected = t.stats.occurrences;

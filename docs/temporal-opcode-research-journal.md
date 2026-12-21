@@ -253761,3 +253761,47 @@ rejections. With one and four workers on both target widths the nested
 DSL client preserved the original staged syntax handle, distinguished a
 second occurrence, and found the three-byte named child. The invalid
 operand retained its diagnostic at line 4, column 38.
+
+### Bound serial history after frame deletions (2026-12-21)
+
+Base `cb1e1be1f` used the previous revision's row counts to reserve
+visits, extended operands and memory dependencies. Finalization could
+retain almost 64 KiB of spare capacity in each vector after a deletion.
+A separate x64 check on the existing `serial_frames` guest found 44
+over-budget edits out of 120, plus 24 initial recordings within budget.
+Removing all 96 frames left 72,948 live bytes against 10,212 on a fresh
+recording of the same header. The allowance was 15,584 bytes.
+
+During ordinary repair each of those vectors now uses a 1 KiB trim
+threshold in whole entries and keeps spare capacity of up to one
+eighth of the used length. First recordings and the page map keep
+their original thresholds. Trimming runs after the lanes have returned.
+A failed resize keeps the original allocation and still counts its
+capacity. The same 96-frame deletion retained 9,492 bytes and all
+144 comparisons fit the bound. These are recorder history bytes,
+separate from whole-process peak RSS.
+
+The serial fixture runs the original cases and six additional frame
+lengths through preview, discard, retry and acceptance. It compares
+the accepted trace to a fresh recording and each output to ordinary
+execution. On Linux x64 and Node WebAssembly the old implementation
+and restoring any one of the three former thresholds failed the new
+size check. The new host passed on both and under LLVM 19 address,
+leak and thread sanitizers on x64.
+
+With Intgine pinned to `5dee413fc`, 12 detailed runs matched their
+outputs and edits. In four instrumented configurations all 390 rows
+of work counts agreed per configuration. All 60 recorded cases matched
+their saved observations and receipts under a 4 GiB process limit.
+They cover 92,000 physical frames and 19,190 accepted observations,
+including 7,190 corrections.
+
+On the same i7-12700KF with LLVM 19, four alternating quiet pairs
+measured nine complete 195-frame windows per process. Median time
+changed from 2.460 to 2.455 seconds for one batch and from 2.535 to
+2.520 seconds for separate submissions on CPU 8. On four scheduled
+workers with a coordinator on CPUs 0, 2, 4, 6 and 8 the median rose
+from 4.365 to 4.405 seconds, with both faster and slower pairs. One
+additional batch pair was excluded for background load. This change
+addresses retained history after edits. Whole-window performance
+against the managed reference remains open.

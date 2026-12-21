@@ -742,6 +742,21 @@ fn check_schedule(s: Serial*, waits: usize): void {
     require(starts == 2 && joins == 2 && consumed == waits,"Missing synchronization");
 }
 
+fn check_frame_history(s: Serial*, data: u8*, size: usize): void {
+    var cold = tw_native_open();
+    require(cold != null,"Missing fresh frame host");
+    defer tw_native_close(cold);
+    require(tw_native_record_next(null,cold,data,size,null,0),"Cannot record fresh frames");
+    project(cold,null,0);
+    compare(cold);
+    var live = &s.old.stats;
+    var recorded = &cold.old.stats;
+    require(live.occurrences == recorded.occurrences && live.edges == recorded.edges,"Frame trace differs");
+    require(live.history == history_storage(s,&s.old) && recorded.history == history_storage(cold,&cold.old),
+        "Stale frame history size");
+    require(live.history <= recorded.history+recorded.history/8+4096,"Excess frame history");
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     require(argc == 2,"Specify a serial guest");
     if strcmp(argv[1],"serial_preview") == 0 { return check_serial_preview(); }
@@ -769,9 +784,14 @@ export fn main(argc: i32, argv: u8**): i32 {
     var parallel = strcmp(argv[1],"worker_parallel") == 0;
     var posts = strcmp(argv[1],"worker_posts") == 0;
     var pool = strcmp(argv[1],"edited_pool") == 0;
-    var data: u8[196+57*4];
-    for (var i: usize = 0; i < 96; ++i) {
+    // Delete complete runs at different sizes to exercise spare visit,
+    // extended operand and memory dependency storage independently.
+    var lengths: usize[6] = {96,0,256,0,128,0};
+    var data: u8[196+57*256];
+    var cases: usize = frames ? 96+countof(lengths) : 96;
+    for (var i: usize = 0; i < cases; ++i) {
         var n: usize = frames ? 196+57*((i*3)%5) : (resize ? 5 : (typed ? 16 : 12));
+        if i >= 96 { n = 196+57*lengths[i-96]; }
         for (var j: usize = 0; j < n; j++) { data[j] = convert(u8,65+(j*j+i*(j+3))%6); }
         if parallel || posts {
             n = 4;
@@ -811,6 +831,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         project(s,null,0);
         fresh(&data[0],n);
         compare(s);
+        if frames { check_frame_history(s,&data[0],n); }
         var rev = s.accepted+1;
         var m: Receipt;
         require(tw_native_heap_image(s,s.accepted,rev,&data[0],n,null,0) && tw_native_metrics(s,&m)
