@@ -101,6 +101,8 @@ struct IMContext {
     executable_functions: void*;
     waiting_function: bool;
     waiting_binding: bool;
+    waiting_layout: bool;
+    layout_inputs: work_vector(void*); // Record identities admitted by this invocation's layout dependencies.
     capture_order: bool;
     capture_ordinal: usize;
     waiting: void*;

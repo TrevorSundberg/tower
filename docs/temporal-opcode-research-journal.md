@@ -252951,3 +252951,33 @@ activity threshold and was dropped in full.
 The complete windows include prediction and the respective drivers.
 Tower still takes longer overall. The next cost to address is recording
 the predicted execution.
+
+## 2026-12-21 — Record layouts read through staged calls and bindings
+
+On 144bc184a, an eight-byte record gave a zero array bound when the size
+came from a staged function, a module variable initializer or a template
+value argument. The corresponding literal bounds all worked. The interpreter
+could read the nominal record before its field offsets and size had published.
+Checking only the extent's syntax missed these indirect reads.
+
+The staged interpreter now requests an aggregate layout through its existing
+pending-input check. The coordinator waits for field declarations and records
+a read of the layout query on the evaluation ticket. The invocation retains
+the admitted record identity for subsequent reads and resumes the suspended
+task. Pointers and scalars keep their target ABI sizes. The preliminary
+experiment that checked for suspension while returning the size was too late
+for an inline return operand. No layout-ready flag is needed in Foundation.
+
+The computed type argument fixture covers the three formerly incorrect
+bounds and a recursive record with an untaken layout read inside a function.
+The staging-extents suite checks the dependency path on a taken recursive
+read at widths 32 and 64, with one and four workers. Independent graph,
+fast-interpreter and native probes also checked effects before a suspension.
+Eight existing modules produced identical Foundation in the comparison.
+At a common executable path, Callgrind counted 4,622,334,626 instructions on
+the previous computed-type fixture and 4,622,953,665 with this change. The
+trivial program changed from 4,354,628,795 to 4,354,647,348.
+
+A separate declaration lookup still diagnoses a cycle for an inline
+`false ? sizeof(R) : 4` directly inside a field of `R`. This happens
+on both compilers, before the staged evaluator runs.

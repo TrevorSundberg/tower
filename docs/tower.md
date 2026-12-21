@@ -1231,6 +1231,17 @@ var prefix: u8[offsetof(Header, count)];
 var packet: u8[sizeof(Header) + 1]; // room for the whole record and a trailing byte
 ```
 
+A compile-time function or binding can supply the bound. When evaluating a
+size or alignment query, the compiler waits for the selected target's layout.
+For example, this buffer has nine elements on both wasm32 and x86-64.
+
+```tower
+struct Pair { first: u32; second: u32; }
+fn storage_size(T: type): usize { return sizeof(T); }
+var pair_bytes: usize = storage_size(Pair);
+var with_tag: u8[pair_bytes + 1];
+```
+
 `maxof(T)` and `minof(T)` give the largest and smallest values of an integer
 type on the selected target, typed as `T`. A signed minimum is the type's two's
 complement pattern, so `minof(i64) - 1 == maxof(i64)` under wrapping

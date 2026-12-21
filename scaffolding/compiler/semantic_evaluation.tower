@@ -11,6 +11,7 @@ import semantic_type_execution;
 import semantic_query_pipeline;
 import semantic_context;
 import semantic_declarations;
+import semantic_layout;
 import semantic_support;
 import semantic_types;
 import semantic_values;
@@ -30,6 +31,7 @@ import foundation_types;
 import interpreter_context_types;
 import .library.vector;
 import .library.work_graph;
+import .library.work_vector;
 import .library.work_pool;
 
 extern fn interpreter_invocation_init(invocation: IMInvocation*, function: void*, width: usize, arguments: u64*, count: usize, strict: bool, fuel: u64): bool;
@@ -516,6 +518,29 @@ export fn sem_evaluation_pump(c: SemanticContext*): SemanticPumpResult {
     return sem_evaluation_pump_inputs(c, true);
 }
 
+// A staged read of sizeof/alignof resumes the same interpreter task once the
+// record's fields and layout have published. Later reads in this invocation
+// use the same graph dependency, including when the layout was already ready.
+fn sem_evaluation_wait_layout(c: SemanticContext*, job: SemanticEvaluation*, record: void*): bool {
+    var layout = work_find(&c.queries, record, SemanticQuery.Layout, 0);
+    if layout == 0 {
+        var fields = sem_declaration_layout_waiting(c, record);
+        if !sem_ok(c) { return false; }
+        if fields != 0 {
+            sem_query_check(c, job.subject, work_suspend(&c.queries, &job.ticket, fields));
+            return false;
+        }
+        layout = sem_layout_discover(c, record);
+        if layout == 0 { return false; }
+    }
+    var pending = work_task(&c.queries, layout).state != WorkState.Succeeded;
+    var invocation = &job.invocation;
+    var error = invocation.context.layout_inputs.push_result(invocation.state.budget, record);
+    if error != WorkBudgetError.None { sem_type_resource(c, job.subject, error); return false; }
+    return sem_query_check(c, job.subject, work_suspend_access(&c.queries, &job.ticket, layout,
+        SemanticWorkDomain.Compiler, SemanticAccess.Layout, layout, 1, WorkAccessMode.Read)) && pending;
+}
+
 // Early type consumers demand their own stages. Preserve unrelated explicit
 // roots until their ordinary body/proof/lowering prerequisites have published.
 fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): SemanticPumpResult {
@@ -547,6 +572,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
         sem_type_resource(c, c.program.root, WorkBudgetError.Memory);
         return SemanticPumpResult.Failed;
     }
+    var requested_layout = false;
     {
         // A suspended interpreter can demand another stage. Prepare only that
         // ready frontier before opening the next immutable execution view.
@@ -670,6 +696,9 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
                     if !ok && !invocation.state.failed || !sem_ok(c) { sem_evaluation_stop(c, result); }
                     else if dependency != 0 { sem_require(work_suspend(&c.queries, &result.ticket, dependency)); }
                     else { sem_require(work_yield(&c.queries, &result.ticket)); }
+                } else if invocation.context.waiting_layout {
+                    if sem_evaluation_wait_layout(c, result, waiting) { requested_layout = true; }
+                    if !sem_ok(c) { sem_evaluation_stop(c, result); }
                 } else if invocation.context.waiting_type {
                     var dependency = sem_type_execution_request(c, result.subject,
                         &invocation.context.type_construction, &result.ticket);
@@ -687,6 +716,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
             index++;
         }
     }
+    if requested_layout && sem_ok(c) { sem_layout_execute(c); }
     return sem_ok(c) && work_ok(&c.queries) && !sem_evaluation_select_failure(c, EvaluationQuery)
         ? SemanticPumpResult.Progress : SemanticPumpResult.Failed;
 }

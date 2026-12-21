@@ -10,6 +10,23 @@ var module_count: usize = 4;
 var CapturedBytes: type = array_type(u8, module_count + 1);
 enum Tag: integer_type(16 * 2, 1) { First }
 
+struct BoundRecord { code: u32; value: u32; }
+var record_bytes: usize = sizeof(BoundRecord);
+var captured_extent: u8[record_bytes + 1];
+
+struct TargetRecord { tag: u8; payload: u8*; }
+fn storage_size(T: type): usize { return sizeof(T); }
+var target_extent: u8[storage_size(TargetRecord)];
+
+struct AlignedRecord { tag: u8; count: u32; }
+var aligned_buffer: buffer(u8, alignof(AlignedRecord));
+
+fn conditional_size(read: bool, T: type): usize {
+    if read { return sizeof(T); }
+    return 4;
+}
+struct RecursiveBound { bytes: u8[conditional_size(false, RecursiveBound)]; }
+
 fn unavailable(): i32 { return 9; }
 
 fn twice(value: usize): usize { return value * 2; }
@@ -118,6 +135,8 @@ fn verify(): i32 {
     if sizeof(CapturedBytes) != 5 || sizeof(decltype(helper_captured)) != 7 { failures++; }
     if sizeof(decltype(through_call)) != 4 { failures++; }
     if sizeof(decltype(header_captured)) != 3 || sizeof(decltype(generic_captured)) != 4 { failures++; }
+    if countof(captured_extent) != 9 || countof(target_extent) != 2 * sizeof(usize) { failures++; }
+    if countof(aligned_buffer.data) != 5 || sizeof(RecursiveBound) != 4 { failures++; }
     return failures;
 }
 print(verify());

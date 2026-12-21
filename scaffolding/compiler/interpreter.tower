@@ -97,6 +97,14 @@ fn ix_pending(m: IMExecution*, node: void*): bool {
     if node == null { return false; }
     if ix_pending_stage(m, node) { return true; }
     var n = im_cached_node(m.state, node);
+    if (n.kind == KSizeOf || n.kind == KAlignOf) && semantic_aggregate(&n.element) {
+        foreach (var record in &m.context.layout_inputs) {
+            if record == n.element.record { return false; }
+        }
+        m.context.waiting = n.element.record;
+        m.context.waiting_layout = true;
+        return true;
+    }
     var input = ix_value_input(m, n, false);
     if !ix_ok(m) { return false; }
     if input == null && m.context.type_arguments && n.kind == KOperand && n.binding != null
@@ -2130,6 +2138,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
             m.context.waiting = null;
             m.context.waiting_function = false;
             m.context.waiting_binding = false;
+            m.context.waiting_layout = false;
             m.context.waiting_type = false;
             m.context.waiting_syntax = false;
         }
@@ -2598,6 +2607,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     invocation.context.syntax_arguments.dispose();
     invocation.context.input_storage.dispose();
     invocation.context.capture_reads.dispose();
+    invocation.context.layout_inputs.dispose();
     invocation.context.syntax_index.dispose();
     invocation.context.syntax_entities.dispose();
     invocation.context.staged.dispose();
