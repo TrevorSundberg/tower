@@ -13,10 +13,12 @@ import .compiler.temporal_opcode_memory;
 import .compiler.temporal_opcode_repair;
 import .compiler.temporal_opcode_types;
 import .library.temporal_source_diff;
+import .library.control_flow_joins;
 import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_buffer;
 import .library.work_vector;
+import .library.work_vector_types;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .host.driver_support;
@@ -2573,7 +2575,40 @@ fn opcode_test_graph_entry_return(req: DriverRequest*): void {
     }
 }
 
+fn opcode_test_join_storage(): void {
+    var budget: WorkBudget = default;
+    execution_check(work_budget_init(&budget,1,65536,1),"open join budget");
+    var graph: ControlJoinGraph = default;
+    var joins: work_vector(usize) = default;
+    // A switch, a backedge through block zero, a nonreturning cycle and a hole.
+    var targets: usize[3] = {1,2,3};
+    var wanted: usize[7] = {4,4,4,4,7,7,7};
+    var exit = countof(wanted);
+    execution_check(control_join_open(&graph,&budget,exit)
+        && control_join_choices(&graph,&budget,0,&targets[0],countof(targets))
+        && control_join_link(&graph,&budget,1,0,4)
+        && control_join_link(&graph,&budget,2,4,4)
+        && control_join_link(&graph,&budget,3,4,4)
+        && control_join_link(&graph,&budget,4,exit,exit)
+        && control_join_link(&graph,&budget,5,5,5),"build join graph");
+    var hold: WorkReservation = default;
+    execution_check(work_budget_reserve(&budget,0,0,budget.bytes-budget.used_bytes,&hold)
+        && !control_join_solve(&graph,&budget,&joins) && joins.length == 0
+        && work_budget_release(&budget,&hold),"deny join output before traversal");
+    execution_check(work_vector_reserve(&joins,&budget,exit)
+        && work_budget_reserve(&budget,0,0,budget.bytes-budget.used_bytes,&hold)
+        && control_join_solve(&graph,&budget,&joins) && joins.length == exit
+        && work_budget_release(&budget,&hold),"solve joins using only output storage");
+    for (var i: usize = 0; i < exit; ++i) {
+        execution_check(joins.data[i] == wanted[i],"join agrees after allocation retry");
+    }
+    work_vector_dispose(&joins);
+    control_join_close(&graph);
+    execution_check(work_budget_dispose(&budget),"release join storage");
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
+    opcode_test_join_storage();
     opcode_test_graph_entry_return(request);
     opcode_test_digest(request,4,true);
     opcode_test_digest(request,4,false);

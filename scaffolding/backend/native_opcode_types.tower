@@ -91,9 +91,17 @@ var NativeSlotShift: u32 = 24;
 var NativeSlotLength: u32 = (convert(u32,1)<<NativeSlotShift)-1;
 var NativeSlotMarked: u32 = convert(u32,1)<<31;
 var NativeOpcodeOperands: u32 = 3;
-// The highest non-literal source IDs name the current call's operands.
-// No argument is copied into the history or converted into a literal.
+// Preserve the first three formal IDs. Wider calls continue downwards
+// from that range, above every instruction ID in this module.
 var NativeArgumentBase: u32 = (convert(u32,1) << 31)-NativeOpcodeOperands;
+fn native_argument_site(index: u32): u32 {
+    if index < NativeOpcodeOperands { return NativeArgumentBase+index; }
+    return convert(u32,CompiledLiteralSite)-1-index;
+}
+fn native_argument_index(site: u32): u32 {
+    if site >= NativeArgumentBase { return site-NativeArgumentBase; }
+    return convert(u32,CompiledLiteralSite)-1-site;
+}
 // Module constants have no dynamic instruction occurrence.
 var NativeLiteralSite: u64 = convert(u64,1) << 63;
 

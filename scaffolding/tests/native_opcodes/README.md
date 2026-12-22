@@ -137,6 +137,15 @@ byte at depth zero executes only the read. An identical edit executes
 zero operations. The isolated serial host derives each constant-sized
 local's address and lifetime from the allocation and call occurrences.
 
+The same guest uses a second recursive function when six bytes arrive.
+Five byte arguments rotate across the three inline operand fields.
+The seventh argument starts as a literal and becomes a computed value
+inside the recursion. The check follows each argument back to its producer,
+including forwards between frames. It shortens the input, restores it,
+then changes to the first function and traps inside it. The trap must
+end the history without retaining edges from the wider call. Run
+`recursive-sweep` for the full sequence on either target.
+
 The [trap sweep](serial_traps.tower) starts one session on each side of
 the conversion guard. Only accepted revisions change `tw_native_trap`.
 It returns a pointer to the module's immutable message and offset for

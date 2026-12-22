@@ -45,6 +45,7 @@ fn digest(s: Serial*): u64 {
     }
     for (var i: usize = 0; i < t.transfers.length; ++i) { h = mix(h,convert(u64,t.transfers.data[i])); }
     foreach (var id in &t.read_ids) { h = mix(h,convert(u64,id)); }
+    foreach (var id in &t.arguments) { h = mix(h,convert(u64,id)); }
     for (var i: u32 = 1; i <= visit_count(t); ++i) {
         var row = read_visit(t,i);
         h = mix(h,convert(u64,row.site));
@@ -101,6 +102,10 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
     var t = &s.old;
     var cold = &r.old;
     require(s.isolated == r.isolated,"Different guest address models");
+    require(t.arguments.length == cold.arguments.length,"Wrong call arity");
+    for (var i: usize = 0; i < t.arguments.length; ++i) {
+        require(t.arguments.data[i] == cold.arguments.data[i],"Wrong call argument producer");
+    }
     require(bytes_compare(t.transfers.data,t.transfers.length,cold.transfers.data,cold.transfers.length) == 0,
         "Different move inputs");
     if s.isolated {

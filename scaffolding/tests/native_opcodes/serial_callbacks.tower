@@ -1,6 +1,6 @@
 import tower;
 import ..host.native_opcode_serial;
-import {NativeOpcode,native_source_at} from ..backend.native_opcode_types;
+import {NativeOpcode,NativeOpcodeOperands,native_source_at} from ..backend.native_opcode_types;
 import ..library.bytes;
 import ..library.bytes_types;
 import {strlen,now} from compiler_input;
@@ -37,6 +37,52 @@ fn recursive_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
     input.data[2] = *"b";
     edit(s,input,totals,2,0,1,false);
     require(tw_native_trap(s) == null && s.old.effects.length == 4,"Missing caller on trap recovery");
+}
+
+// The initial literal can take a visit ID of its own. Each later call
+// should forward five original producers across the inline operand limit.
+fn check_arguments(s: Serial*, input: ByteBuffer*, totals: Totals*, start: usize, suffix: usize, cancel: bool): void {
+    var t = &s.old;
+    var changed = bytes_compare(t.input.data,t.input.length,input.data,input.length) != 0;
+    edit(s,input,totals,start,suffix,changed ? 1 : 0,cancel);
+    var model: u8[7] = default;
+    if input.length != countof(model)-1 {
+        require(t.arguments.length == 0 && t.effects.length == 0,"Obsolete call edges");
+        return;
+    }
+    copy(&model[0],input.data,input.length);
+    model[0] &= 15;
+    model[input.length] = 201;
+    var required_calls = convert(usize,model[0])+1;
+    var previous: Visit = default;
+    var calls: usize = 0;
+    var edges: usize = 0;
+    for (var id: u32 = 1; id <= visit_count(t); ++id) {
+        var row = read_visit(t,id);
+        var d = &s.steps[row.site];
+        if d.tag != convert(u32,NativeOpcode.Call)+1 { continue; }
+        require(d.callback != null && row.value>>32 == convert(u64,edges),"Missing call arguments");
+        var count = bits(u32*,d.callback)[0];
+        require(count+NativeOpcodeOperands == convert(u32,countof(model)),"Wrong call arity");
+        for (var i: u32 = 0; i < convert(u32,countof(model)); ++i) {
+            var from = call_argument(t,&row,i);
+            require(from != 0 && from < id,"Lost argument producer");
+            var producer = read_visit(t,from);
+            require(producer.value == convert(u64,model[i]),"Wrong argument value");
+            if calls == 0 && convert(usize,i) == input.length { require(producer.site == 0,"Lost argument literal"); }
+            if calls != 0 && i != 0 && convert(usize,i) < input.length {
+                require(from == call_argument(t,&previous,i+1),"Forwarded a different producer");
+            }
+        }
+        var last = model[1]+model[0];
+        --model[0];
+        for (var i: usize = 1; i < input.length; ++i) { model[i] = model[i+1]; }
+        model[input.length] = last;
+        previous = row;
+        edges += convert(usize,count);
+        ++calls;
+    }
+    require(edges == t.arguments.length && calls == required_calls && t.effects.length == required_calls,"Incomplete call history");
 }
 
 fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
@@ -96,7 +142,27 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
             if i == 7 { require(s.old.stats.executed == 1,"Replayed inactive recursive argument"); }
         }
     }
+    if !slots {
+        require(bytes_assign_text(&input,"9abcde",6),"Cannot seed arguments");
+        check_arguments(s,&input,&totals,0,0,true);
+        for (var i: usize = 0; i < rounds*3; ++i) {
+            var k = i%input.length;
+            var old = input.data[k];
+            input.data[k] = convert(u8,(i*31)%256);
+            check_arguments(s,&input,&totals,k,input.length-k-1,i%5 == 0);
+            input.data[k] = old;
+            check_arguments(s,&input,&totals,k,input.length-k-1,false);
+            if k == 0 {
+                --input.length;
+                check_arguments(s,&input,&totals,input.length,0,true);
+                ++input.length;
+                check_arguments(s,&input,&totals,input.length-1,0,false);
+                check_arguments(s,&input,&totals,0,input.length,false);
+            }
+        }
+    }
     recursive_trap(s,&input,&totals);
+    require(s.old.arguments.length == 0,"Narrow call retained extra arguments");
     return report(s,&totals);
 }
 

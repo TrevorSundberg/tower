@@ -7,7 +7,6 @@ import work_vector;
 // appears in both successor fields. Sparse packed instruction offsets may
 // leave holes. Only nodes with registered incoming edges enter the traversal.
 struct ControlPredecessor { pc: usize; next: usize; }
-struct ControlVisit { pc: usize; next: usize; }
 struct ControlJoinBlock { predecessors: usize; rank: usize; parent: usize; first: usize; second: usize; }
 struct ControlJoinGraph {
     blocks: work_vector(ControlJoinBlock);
@@ -71,25 +70,29 @@ fn control_join_solve(graph: ControlJoinGraph*, budget: WorkBudget*, joins: work
     var blocks = &graph.blocks;
     var edges = &graph.edges;
     var exit_pc = blocks.length-1;
-    var stack: work_vector(ControlVisit) = default;
-    var order: work_vector(usize) = default;
-    defer work_vector_dispose(&stack);
-    defer work_vector_dispose(&order);
+    if !work_vector_reserve(joins, budget, exit_pc) { return false; }
+    // This traversal is the last reader of the predecessor lists. Advance
+    // each head in place and use the unsolved parent as the DFS return link.
+    // The synthetic exit finishes last, so all other ranks fit in the output.
+    var cursor = exit_pc;
+    var ranked: usize = 0;
     blocks.data[exit_pc].rank = 1;
-    if !work_vector_push(&stack, budget, init(ControlVisit){pc: exit_pc, next: blocks.data[exit_pc].predecessors}) { return false; }
-    while stack.length != 0 {
-        var visit = &stack.data[stack.length-1];
-        if visit.next == 0 {
-            if !work_vector_push(&order, budget, visit.pc) { return false; }
-            blocks.data[visit.pc].rank = order.length;
-            stack.length--;
+    loop {
+        var visit = &blocks.data[cursor];
+        if visit.predecessors == 0 {
+            visit.rank = ranked+1;
+            if cursor == exit_pc { break; }
+            joins.data[ranked++] = cursor;
+            cursor = visit.parent;
+            visit.parent = 0;
         } else {
-            var edge = edges.data[visit.next-1];
-            visit.next = edge.next;
+            var edge = edges.data[visit.predecessors-1];
+            visit.predecessors = edge.next;
             var pred = &blocks.data[edge.pc];
             if pred.rank == 0 {
                 pred.rank = 1;
-                if !work_vector_push(&stack, budget, init(ControlVisit){pc: edge.pc, next: pred.predecessors}) { return false; }
+                pred.parent = cursor;
+                cursor = edge.pc;
             }
         }
     }
@@ -99,8 +102,8 @@ fn control_join_solve(graph: ControlJoinGraph*, budget: WorkBudget*, joins: work
     var changed = true;
     while changed {
         changed = false;
-        for (var at = order.length-1; at != 0; at--) {
-            var pc = order.data[at-1];
+        for (var at = ranked; at != 0; at--) {
+            var pc = joins.data[at-1];
             var i = &blocks.data[pc];
             var parent = i.first;
             if i.second >= blocks.length {
@@ -113,7 +116,6 @@ fn control_join_solve(graph: ControlJoinGraph*, budget: WorkBudget*, joins: work
             }
         }
     }
-    if !work_vector_reserve(joins, budget, exit_pc) { return false; }
     joins.length = exit_pc;
     for (var pc: usize = 0; pc < exit_pc; pc++) {
         // A non-returning path cannot publish a completed run.

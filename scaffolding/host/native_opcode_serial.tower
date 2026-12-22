@@ -64,6 +64,7 @@ struct DefinitionBlock { slots: Definition[32]; }
 struct StackByte { writer: u32; value: u8; }
 var BindingCount: usize = 256;
 var SparseVisitGrowth: usize = 1024;
+var CallVisitGrowth: usize = 1024/sizeof(SavedVisit);
 
 // The coordinator and each recorded thread have independent stacks, SSA
 // bindings and control predecessors. The heap and its byte writers are shared.
@@ -137,6 +138,7 @@ struct Trace {
     output: ByteBuffer;
     aggregates: ByteBuffer;
     transfers: ByteBuffer;
+    arguments: vector(u32);
     heap: vector(HeapEffect);
     effects: vector(Effect);
     births: vector(Region); // Native loans only. Isolated births are in heap.
@@ -228,6 +230,7 @@ fn dispose(t: Trace*): void {
     bytes_dispose(&t.output);
     bytes_dispose(&t.aggregates);
     bytes_dispose(&t.transfers);
+    vector_dispose(&t.arguments);
     vector_dispose(&t.heap);
     vector_dispose(&t.effects);
     vector_dispose(&t.births);
@@ -1139,14 +1142,16 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
             fail(s,"Cannot store visit operands"); return 0;
         }
     }
-    // A sparse run can grow into a new path. Bound its slack before
-    // trimming. Other edits resume normal power-of-two growth.
+    // Call storage survives return until release_work. Limit slack
+    // when the draft needs to grow alongside those definitions.
     var capacity = t.visits.capacity;
-    var sparse = s.coordinator.sparse.capacity != 0 && capacity >= SparseVisitGrowth;
-    if t.visits.length == capacity && capacity != 0 && ((capacity & (capacity-1)) != 0 || sparse) {
+    if t.visits.length == capacity && capacity != 0 {
+        var bounded = (s.coordinator.sparse.capacity != 0 && capacity >= SparseVisitGrowth)
+            || (s.accepted != 0 && s.lane.calls.capacity != 0 && capacity >= CallVisitGrowth);
         var target: usize = 8;
         while target <= capacity { target *= 2; }
-        if sparse && capacity+capacity/16 < target { target = capacity+capacity/16; }
+        var step = s.coordinator.sparse.capacity != 0 ? capacity/16 : capacity/8;
+        if bounded && capacity+step < target { target = capacity+step; }
         var data = realloc(SavedVisit,t.visits.data,target);
         if data != null { t.visits = {data,capacity,target}; }
     }
@@ -1281,12 +1286,27 @@ fn bind_local(s: Serial*, site: u32, id: u32): bool {
     return true;
 }
 
+// A call keeps its entry in the low word and the start of any additional
+// argument edges in the high word. Only IDs cross the call boundary.
+fn call_argument(t: Trace*, call: Visit*, index: u32): u32 {
+    if index < NativeOpcodeOperands { return call.inputs[index]; }
+    var first = convert(usize,call.value>>32);
+    var offset = convert(usize,index-NativeOpcodeOperands);
+    if first >= t.arguments.length || offset >= t.arguments.length-first { return 0; }
+    return t.arguments.data[first+offset];
+}
+
 fn local_source(s: Serial*, source: u32, phi: bool): u32 {
     var lane = s.lane;
     var frame = &lane.calls.data[lane.calls.length-1];
-    if source >= NativeArgumentBase {
+    if source >= s.sites {
         var call = read_visit(&s.draft,frame.call);
-        return call.inputs[source-NativeArgumentBase];
+        var index = native_argument_index(source);
+        if index >= NativeOpcodeOperands {
+            var extra = bits(u32*,s.steps[call.site].callback);
+            if extra == null || index-NativeOpcodeOperands >= extra[0] { return 0; }
+        }
+        return call_argument(&s.draft,&call,index);
     }
     if source < frame.entry { return 0; }
     var index = frame.base + convert(usize,source-frame.entry);
@@ -1689,6 +1709,27 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         t.stats.edges++;
         if reuse && (old.inputs[i] == 0 || saved_word(&s.old,old.inputs[i]) != args[i]) { reuse = false; }
     }
+    // Resolve in caller scope before binding this call. First use of a
+    // literal can append a row and change the pending call's visit ID.
+    if kind == NativeOpcode.Call && d.callback != null {
+        var extra = bits(u32*,d.callback);
+        var count = convert(usize,extra[0]);
+        var first = t.arguments.length;
+        if first > convert(usize,maxof(u32))-count || !vector_reserve(&t.arguments,first+count) {
+            fail(s,"Missing call argument storage"); return 0;
+        }
+        v.value = convert(u64,first)<<32;
+        for (var i: usize = 0; i < count; ++i) {
+            var from = source_id(s,extra[i+1],false);
+            if from == 0 { return 0; }
+            t.arguments.data[t.arguments.length++] = from;
+            ++t.stats.edges;
+            if reuse {
+                var previous = call_argument(&s.old,old,NativeOpcodeOperands+convert(u32,i));
+                if previous == 0 || saved_word(&s.old,previous) != t.visits.data[from-1].value { reuse = false; }
+            }
+        }
+    }
     // Only address operands fit in usize on wasm32. A scalar or a
     // stored value can consume all 64 bits of the first operand.
     var id = convert(u32,t.visits.length+1);
@@ -1726,7 +1767,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     } else if kind == NativeOpcode.Call {
         next = convert(usize,d.width);
         if next == 0 || next >= s.sites { fail(s,"Invalid call entry"); return 0; }
-        v.value = d.width;
+        v.value |= convert(u64,d.width);
         s.eligible = false;
     } else if kind == NativeOpcode.Resume {
         var calls = &s.lane.calls;
@@ -2065,8 +2106,12 @@ fn slot_reservation(lines: usize): usize {
 // Append can still grow the buffer when there are more dependencies.
 fn reserve_dependencies(s: Serial*, old: Trace*): void {
     var t = &s.draft;
-    vector_reserve(&t.uses,old.use_count+old.use_count/32);
-    vector_reserve(&t.tails,old.tails.length+old.tails.length/32);
+    // A shrinking isolated input can retire these rows along with
+    // their calls. Use the same reservation policy as the visit vector.
+    if !s.isolated || t.input.length >= old.input.length {
+        vector_reserve(&t.uses,old.use_count+old.use_count/32);
+        vector_reserve(&t.tails,old.tails.length+old.tails.length/32);
+    }
     var lines = old.pages.lines.length;
     // Isolated guests seed every initialized global and cannot lend
     // pages to another interval. Their heap lifetimes start anew.
@@ -2403,9 +2448,10 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     defer release_work(s);
     if !begin(s) { return false; }
     s.shared_tail = old.length-tail;
-    // Reserve less of the previous path when the sparse table is live.
-    // Visits can then grow in sixteenths as the new path takes shape.
+    // A shorter input can retire an entire call tree before the first
+    // return. Grow on demand instead of charging for those old visits.
     var previous = visit_count(&s.old);
+    if s.isolated && length < old.length { previous = 0; }
     var extra = previous/32;
     if s.coordinator.sparse.capacity != 0 && previous >= SparseVisitGrowth {
         previous -= previous/10;
@@ -2906,7 +2952,7 @@ fn trace_storage(t: Trace*): usize {
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
         + t.transfers.capacity+t.heap.capacity*sizeof(HeapEffect)
         + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)
-        + (t.first.capacity+t.read_ids.capacity)*sizeof(u32)+t.births.capacity*sizeof(Region);
+        + (t.first.capacity+t.read_ids.capacity+t.arguments.capacity)*sizeof(u32)+t.births.capacity*sizeof(Region);
 }
 
 fn history_storage(s: Serial*, t: Trace*): usize {

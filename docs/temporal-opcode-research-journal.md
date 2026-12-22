@@ -256388,3 +256388,194 @@ Stopped the obsolete run after the IDE reactor checks, retained partial
 checkpoints and incorporated the Stronghold proof changes. The original
 corpus comparison and performance figures above use e0d6ccd2a. Run all
 qualification stages on the integrated tree. No tests were removed.
+
+### December 22 · Carry direct call arguments beyond the three inline operands
+
+The [preceding reservation change](https://github.com/TrevorSundberg/tower/commit/e0d6ccd2a4487893d57b5ab38c2dd1084bc71df1)
+passed the full local recipe in 853 seconds on tree `67bfabc6e5` over
+`2e323e9a1`, 861 through push. All 125 native tests and both sanitizer
+lanes passed. Node passed 556 with two skips. Playwright passed 227
+with one skip. All 293 local deployment assets matched. Timings and
+the local archive digest are in `build/temporal-pages/evidence/qualification`.
+Jenkins 945 selected the commit with a 2 ms queue wait.
+
+The compiler driver probe exposed a four-argument call to `driver_message`
+when forced inlining was disabled in a diagnostic copy. The isolated
+LLVM pass rejected the call because the common descriptor has three
+operand fields. A stand-alone six-argument recursive Tower program
+reproduced the failure on x64 and Wasm. This affects calls that survive
+optimization. The original typed parameters are already available to
+the pass.
+
+Keep three producer IDs inline. The compiled module owns a constant
+listing the remaining argument sites for each wide direct call.
+The entry's callback field holds that table for the call opcode. A
+reusable compiler buffer supplies the parameter types, source table
+and call operands in turn. Bound the highest site against the formal
+IDs for the widest function. Other instructions keep their encoding.
+
+In the serial host the call occurrence names a range of additional
+producer IDs in its own trace. Resolve them in caller scope before
+assigning the call ID, since a first-use literal can add a visit.
+Compare the producer bits on repair and always assign the current
+edges. Nested parameter reads select the frame's call. Disposal of the
+candidate or retired trace frees its argument storage. No per-call
+copy of the argument values is needed. The existing scalar and pointer
+limits still apply. Direct call lowering here applies to the isolated
+serial profile. It does not add arbitrary external effects or worker calls.
+
+#### Trials and limits
+
+The separate six-argument program passed three runs per target after
+limiting growth of the visit vector. Each checked 751 accepted revisions,
+111 cancelled previews, 56 no-ops and 6,906 recursive calls.
+In the combined regression a seven-argument call uses a literal at the
+outer site, rotates five producers through recursion and writes to
+both streams. Shortening the input removes all its calls. A switch to
+the original narrower guest traps in a child and the next edit recovers.
+The oracle checks the rotations, producer IDs and literal against the
+model, checks all additional edges against fresh history and includes
+them in the digest used after cancellation.
+
+The first combined run exceeded peak on one x64 and 59 Wasm revisions.
+The Wasm draft grew to 256 slots for 173 visits after returning from
+the last nested call. The live working definitions still occupied 1,280
+bytes. An edit to a trapped path with 34 visits retained 178 slots
+for the preceding path. Keep the growth bound while the call store
+exists, even after return. Allow an eighth of spare capacity there,
+retaining the existing sixteenth for sparse binding tables. For a
+shorter isolated input grow visits, byte uses and extended operands on
+demand. This affects allocation only. The earlier trial suppressed
+reservations for all length changes and used sixteenths throughout,
+raising the x64 stack test median from 168.78 to 189.28 ms.
+
+Linux x64 Xeon Gold 6130, CPUs 16–31, one serial guest, LLVM 19.1.7
+and Node 22.23.5. Three alternating pairs, median sum per edit sequence.
+The previous compiler cannot lower the new seven-argument fixture.
+The first four rows use the same stack guest objects across both runs.
+Wall, CPU and RSS include testing and fresh executions.
+
+| Fixture | Edits | Dispatches | Inspections | Peak history B | Repair ms | Fresh record ms | Ordinary ms | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 slots before | 1,202 | 55,789 | 74,427 | 15,256 | 158.19 | 165.04 | 0.150 | 0.39 | 0.39 | 1,900 |
+| x64 slots after | 1,202 | 55,789 | 74,427 | 15,448 | 166.45 | 165.10 | 0.154 | 0.40 | 0.39 | 1,800 |
+| Wasm slots before | 1,202 | 55,789 | 74,427 | 13,408 | 16.40 | 16.67 | 0.606 | 0.10 | 0.18 | 59,492 |
+| Wasm slots after | 1,202 | 55,789 | 74,427 | 13,600 | 17.21 | 16.63 | 0.633 | 0.09 | 0.18 | 59,108 |
+| x64 combined | 1,953 | 96,114 | 158,171 | 17,488 | 297.22 | 321.66 | 0.239 | 0.75 | 0.74 | 1,740 |
+| Wasm combined | 1,953 | 96,114 | 158,171 | 15,464 | 29.07 | 30.95 | 1.113 | 0.13 | 0.24 | 60,372 |
+
+The stack test still costs about 5% more. The combined fixture includes
+311 discarded previews, 156 no-ops and 259 broad revisions per target.
+Wrong results, refusals, fallbacks, live history and digest mismatches,
+live size, broad peak and broad timing failures were individually zero
+in the paired runs. The independent 296-edit LR check passed both targets.
+The first combined driver build used the reserved name `expected`.
+One linkage trial paired the new check with the old narrow guest, which
+correctly failed the argument assertion. The same trial reported two
+Wasm stack timing failures. A later callback sweep recorded one broad
+Wasm timing miss (546,471 ns against 520,002 ns). The subsequent full
+ten-guest sweep with matching objects passed on both targets. Keep these
+failures visible when assessing timing stability. No tests were removed.
+
+Sources, commands and raw trials are under `build/temporal-calls/evidence`
+and `build/temporal-call-edges/evidence`. The new pass with forced inlining
+disabled only for diagnosis reached `clock_gettime` in 1.42 s at 292,036 KiB
+peak RSS. The driver unconditionally asks for a starting time in
+`driver_timing_open`. Timing and file access still need explicit effect
+boundaries. This is progress towards instrumenting the driver. Full compiler
+sweeps and the end-to-end speed target remain open.
+
+#### First-edit packaging and join storage
+
+The full check of tree `df74f04ee7` failed after 388 seconds.
+Chromium had reported 4,457,088 bytes for 25 first-edit objects at
+99 seconds, 640 bytes over the contract. The other checks drained.
+The slowest completed lanes were native language (282 seconds) and
+native artifacts (233 seconds). Keep the timings in
+`build/temporal-ordered/qualification/df74f04ee7-203857.checkpoints`.
+No tests, package checks or target limits changed. Jenkins 945 passed
+the preceding commit in 982.887 seconds. The public receipt still
+named `d9eec2ad2` and the artifact reader returned HTTP 404 for the
+Jenkins checksum at 20:39 UTC.
+
+A private Wasm build of the compiler backend used 616,050 bytes.
+Sharing the cleanup in join discovery saved only 91 bytes, so I
+dropped that attempt. The [postdominator traversal](../scaffolding/library/control_flow_joins.tower)
+had two temporary vectors. Graph, Fast and LLVM each build the graph
+for one solve. None reads its predecessor chains afterward. Reserve
+the output before changing the graph. Traverse the predecessor lists
+by advancing their heads and use each active node's unsolved parent
+as a return link. Clear the link on exit. The synthetic exit finishes
+last, so the other postorder entries fit in the output vector. The
+fixed point calculation reads that order before replacing it with
+the final joins. The intermediate Wasm object fell to 615,205 bytes.
+An isolated Chromium first-edit package with the changed source and
+the prior reactors took 49 seconds and used 4,455,443 bytes. The
+full recipe still has to rebuild the reactors and qualify that tree.
+
+The regression exhausts the byte budget and retries with only output
+capacity on a loop, switch, nonreturning cycle and hole. The old
+solver failed the retry. The new one passed. A separate Tower oracle
+removed each node in turn and tested reachability of the exit.
+Both solvers matched all 4,194,304 joins across 1,048,576 directed
+graphs on four nodes with an extra synthetic exit. The first probe
+link lacked the byte and UTF-8 objects. Both builds used the same
+compiler and runtime objects after adding those link inputs.
+
+Serial Linux x64 CPU 17 on the same host, three alternating pairs
+of fresh processes, median wall time, CPU time and peak RSS. Each
+graph linked each node to the next and to its predecessor, with a
+self-edge at zero. Every returned join matched the forward successor.
+
+| Nodes × repetitions | Solver | Wall s | CPU s | RSS KiB | Peak charged bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 64 × 120,000 | old | 0.42 | 0.41 | 1,808 | 8,392 |
+| 64 × 120,000 | new | 0.33 | 0.32 | 1,820 | 5,768 |
+| 262,144 × 12 | old | 0.36 | 0.35 | 31,856 | 33,554,632 |
+| 262,144 × 12 | new | 0.34 | 0.33 | 27,764 | 23,068,808 |
+
+These are graph construction and join costs. Retained opcode history
+and whole-compiler latency require separate measurements. The probes,
+results and failed attempts are in `build/temporal-call-edges/evidence/size`.
+
+#### Recursive trace and compiler call census
+
+On staged tree `e6d02452ec` the combined ten-guest run on each target
+passed 14,158 edits including 1,957 identical inputs. An additional
+2,789 previews were discarded. Wrong results, refusals, recording
+fallbacks, live occurrence or digest mismatches and live storage failures
+were zero. All 1,396 broad repairs met both cost limits. The full recipe
+passed the 4,455,443-byte first-edit package check but was interrupted
+at 445 seconds with status 143 while main advanced. See the partial
+checkpoints in `build/temporal-ordered/qualification/e6d02452ec-210552.checkpoints`.
+The slowest completed lanes were native artifacts (336 s) and thread
+sanitizer (211 s). The incomplete check cannot qualify a commit.
+
+A diagnostic copy of the serial host recorded the actual previous
+occurrence chosen by each lookup and the changes to the guest dispatch
+counter. The guest and runtime object hashes matched the preflight.
+For input bytes 3, 65, 66, 67, 68, 69, replace 69 with 101. On both
+targets load 17 fed argument positions 6, 5, 4 and 3 in calls 19, 25,
+31 and 37 respectively. Both operands of XOR 74 changed from 69 to
+101. Its result stayed zero. The three stdout writes changed four
+bytes in total. The final phi, resume, store and stderr write stayed
+reusable. Each host inspected 72 guest operations and dispatched 30.
+The standalone trace in `build/temporal-call-edges/recursive-calls.html`
+uses those recorded write positions and the seven producers at each
+call. Chromium checked navigation on desktop and mobile.
+
+A separate Tower probe counted calls in the frozen, scalarized x64
+driver module from `db63a2c10` before forced inlining. The original
+driver and counted driver matched clean one-worker Foundation and
+diagnostics on seven fresh invocations covering an operand, a missing
+operand, undo and a length-changing edit to an aliased import. The
+first fixture made 11,195,296 direct calls to definitions with more
+than three parameters. Of those, 2,950,274 reached the nine-parameter
+`lr_buffer_arena_reserve`. One u32 for every parameter beyond the
+third would require 165,207,708 bytes before optimization or sharing.
+This projects ID storage only. The actual optimized history needs
+measurement. That run also reached 56 imported names and made 396
+indirect calls. The syntax error still reached two clock reads.
+See `build/temporal-call-edges/evidence/driver` for the probes,
+source inputs, counts, command history and diagnostics. These are
+clean-run measurements. The retained compiler still fails acceptance.
