@@ -5969,3 +5969,76 @@ fixture results. The workspace evidence is under
 The next obligation is to derive the helper's checked instructions
 directly from the events of the admission walk, including a check
 against missing or reordered operands before extending loan modes.
+
+### 2026-12-22 · Linking each loan to the checked caller
+
+The calculation commit `c4c5570fc` passed the full local recipe on
+tree `151049a4f03cdf5c4189f91039dd4f66327c3cd4` over `9c559804a`
+in 778.961 s. The initial run on that base timed out at 900 s
+during deployment verification. The tracked hook reused verified
+build inputs in a fresh checkout for the full rerun. No test was
+removed. There were 122 native passes, both sanitizer lanes passed,
+Node had 556 passes and two skips, and Playwright had 227 passes
+and one skip. All 287 assets matched. Both copies of the example
+in the packaged site matched the source. The local archive checksum
+is `48c2274f53aff5fb9ab50f4132d756972639bf501a13933148fac5fdc431d730`.
+Jenkins selected this revision in build 932 with a 1 ms queue wait.
+See `stronghold-live-results/qualify/RESULTS.md` in the workspace for
+the stage logs, receipt, push and separate publication check.
+
+The previous reader exporter made its own list of helper operations
+from the typed graph after checking the call. That could disagree
+with the sequence the profile saw. The observer now records the
+formal, block, declarations, copy, load, arithmetic operands and
+return during admission. It retains the first visit once. Every
+later visit must consume exactly those nodes in order before the
+call can be reported. The exporter consumes the first visit when
+it writes the instructions. The ordinary build uses no observer
+and stores no trace. This change admits no additional operations.
+
+Resetting the comparison cursor at the next formal missed an
+entirely absent visit. Resetting it on each completed call closes
+that gap. A second experiment added a partial or whole extra visit
+after the last call. Checking only whether a call awaited its
+argument let the partial visit pass. The observer must also finish
+at the first node of the next visit. The registered two-call fixture
+uses the same compiler world to check an omitted visit, reordered
+and duplicated nodes, a premature call report and leftover visits.
+The original positive result is unchanged.
+
+`ReaderOrigin.aligned` proves by induction that each stage consumes
+one caller instruction with the current live slots, followed by the
+checked return. `ReaderOrigin.consistent` relates every report row
+to a site in the selected caller's body and frame. Repeated calls
+by the same function index must agree on the function, parameter,
+copy, loaded slot and remaining instructions. Their argument targets
+and observed values can differ. `ReaderOrigin.admissions` instantiates
+this result at both target widths. The earlier existential proof
+could name an instruction unrelated to this body. Requiring the
+ordered relation and the actual caller removes that freedom.
+
+Use the [reader replay commands](../../scaffolding/examples/proofs/README.md#lend-a-local-to-a-function)
+and the tally, reuse and score tests with their three Lean audits.
+Lean 4.37.0 reported no axioms for all 40 score results. The Tower
+checker replayed 1,683 declarations with both one and four workers.
+All 80 proof substitutions failed at their expected records. In a
+separate altered observer, omission of a whole visit, formal, load
+or literal, duplication of the formal and reversal of operands failed
+at each of the three calls. The first combined six-test run passed
+in 179.30 s. Its two score exports initially differed at line 1,399.
+Only the module name differed. Both originals were checked. The
+final six-test run including the extra visit controls passed in
+166.41 s. All twelve proof sources, exports and checker reports
+matched the earlier run byte for byte. The guide's smaller replay
+passed both kernels with 1,671 declarations in Tower. The
+workspace evidence directory under the calculation entry contains
+`combined/admission` with the source, patch, reports and checksums.
+
+The theorem is about the reconstructed program. It still trusts the
+typed graph, observer, projection into instructions, operation meanings
+and kernels. The registered examples do not certify every accepted
+build. Next, carry the actual live loan through a call that mutates
+one local, require a unique writer until return and recover the
+caller's permissions with only that local changed. Prove the rule
+before extending the build profile. General heap ownership and
+concurrency remain open.

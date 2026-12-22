@@ -27,7 +27,9 @@ if(EXPORT_SOURCE)
     BorrowedBody.finalSafe BorrowedBody.finishes BorrowedBody.clean BorrowedBody.whole
     TopLevel.called TopLevel.output TopLevel.executed TopLevel.complete TopLevel.uniqueReport
     TopLevel.checkedPrograms TopLevel.agreesWithFoundation
-    TopLevel.observedSafe TopLevel.uniqueObservation TopLevel.checkedAccesses)
+    TopLevel.observedSafe TopLevel.uniqueObservation TopLevel.checkedAccesses
+    ReaderOrigin.fromDecl ReaderOrigin.one ReaderOrigin.aligned ReaderOrigin.checkedSites
+    ReaderOrigin.checkedCaller ReaderOrigin.fixed ReaderOrigin.emitted ReaderOrigin.consistent ReaderOrigin.admissions)
   if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score")
     set(mutations)
     set(inputs --borrowed "${EXPORT_SOURCE}")

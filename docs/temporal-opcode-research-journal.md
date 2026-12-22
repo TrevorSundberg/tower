@@ -255556,3 +255556,12 @@ spelling query as array cycle diagnostics. Both previously empty test
 expectations now require actual call text and coordinates, including
 forwarded(decltype(address)) at column 188. Both browser rejection
 checks pass on the rebuilt reactor.
+
+### 22 December 2026. Linking Stronghold loans to caller instructions
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--linking-each-loan-to-the-checked-caller)
+records the admission observer, the missed visit and extra visit
+regressions, and the proof of instruction order for a private reader.
+The two-width score proof passed both checkers. It still trusts the
+projection of the typed graph. No new operation is admitted and
+the execution engines are unchanged.

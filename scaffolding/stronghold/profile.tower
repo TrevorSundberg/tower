@@ -488,7 +488,8 @@ fn stronghold_reader_value(f: FoundationNode*, node: void*, ready: u8*, width: u
         && stronghold_expression(n) == null && stronghold_operation(n, width) == null;
 }
 
-fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*, ready: u8*): bool {
+fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*, ready: u8*,
+                     budget: WorkBudget*, trace: StrongholdObserver*): bool {
     if !stronghold_plain(f, 0, width) || f.kind != KFunction || f.external || f.exported || f.body == null
         || f.parameters.length != 1 || f.locals.length < 3 || f.items.length != 0 || f.value != null
         || f.left != null || f.right != null || f.third != null || f.target != null || f.otherwise != null
@@ -504,6 +505,9 @@ fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*, ready: u8*): bo
     // then consume each declaration in the order in which it runs.
     fill(ready, ReaderAbsent, count);
     ready[0] = ReaderPointer;
+    var audit = trace != null && trace.entered != null && trace.borrowed != null;
+    if audit && (!trace.entered(trace.context, budget, f, f.parameters.data[0])
+        || !trace.entered(trace.context, budget, f, f.body)) { return false; }
     foreach (var member in &body.locals) {
         if !stronghold_local(f, member) { return false; }
         var slot = sem_get(member).index;
@@ -515,6 +519,8 @@ fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*, ready: u8*): bo
         if !stronghold_local(f, id) { return false; }
         var n = sem_get(id);
         if ready[n.index] != ReaderPending || !stronghold_reader_node(n, KDeclare, 0) || n.value == null { return false; }
+        if audit && (!trace.entered(trace.context, budget, f, id)
+            || !trace.entered(trace.context, budget, f, n.value)) { return false; }
         if i == 0 {
             if !stronghold_plain(n, 1, width) || !stronghold_reader_use(n.value, f.locals.data[0], 1, width) { return false; }
             ready[n.index] = ReaderPointer;
@@ -524,12 +530,20 @@ fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*, ready: u8*): bo
                 var read = sem_get(n.value);
                 if !stronghold_reader_node(read, KLoad, 0) || !stronghold_plain(read, 0, width)
                     || !stronghold_reader_use(read.value, body.items.data[0], 1, width) { return false; }
-            } else if !stronghold_reader_value(f, n.value, ready, width) { return false; }
+                if audit && !trace.entered(trace.context, budget, f, read.value) { return false; }
+            } else {
+                if !stronghold_reader_value(f, n.value, ready, width) { return false; }
+                var value = sem_get(n.value);
+                if audit && value.kind == KBinary && (!trace.entered(trace.context, budget, f, value.left)
+                    || !trace.entered(trace.context, budget, f, value.right)) { return false; }
+            }
             ready[n.index] = ReaderInteger;
         }
     }
     var end = sem_get(body.items.data[count - 1]);
-    return stronghold_reader_node(end, KReturn, 0) && stronghold_reader_operand(f, end.value, ready, width);
+    if !stronghold_reader_node(end, KReturn, 0) || !stronghold_reader_operand(f, end.value, ready, width) { return false; }
+    return !audit || trace.entered(trace.context, budget, f, body.items.data[count - 1])
+        && trace.entered(trace.context, budget, f, end.value);
 }
 
 // Calls write arguments in signature order, while reads name frame slots.
@@ -818,7 +832,7 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             if reader == null { return missing; }
             if !reader_slots.reserve(budget, reader.locals.length) { return full; }
             if reader.index >= program.functions.length || program.functions.data[reader.index] != reference
-                || !stronghold_reader(reader, width, at, reader_slots.data) { return denied; }
+                || !stronghold_reader(reader, width, at, reader_slots.data, budget, trace) { return denied; }
             if trace != null {
                 var site: StrongholdBorrow = {frame:frame, call:n, source:arg.binding, target:cell, result:visit.initializer};
                 if trace.borrowed == null { return "Stronghold needs a proof projection that includes borrowed arguments."; }

@@ -2,6 +2,7 @@ import tower;
 import utility_checks;
 import proof_lean_borrows;
 import proof_lean_computed_loan;
+import proof_lean_reader_origins;
 
 // Check both compiler projections against the same read and cleanup rules.
 fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
@@ -31,6 +32,7 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
     puts("#print axioms TopLevel.observedSafe");
     puts("#print axioms TopLevel.uniqueObservation");
     puts("#print axioms TopLevel.checkedAccesses");
+    lean_reader_origins();
     if fixture {
         puts("#print axioms TopLevel.changedReports");
         puts("#print axioms TopLevel.answers");

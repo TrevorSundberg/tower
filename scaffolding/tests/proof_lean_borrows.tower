@@ -50,7 +50,7 @@ fn borrow_width(root: u8*, path: u8*, width: u32, fixture: bool): bool {
         puts(frontend_units_error(batch));
         return false;
     }
-    return borrow_program(program, width, frontend_units_work_budget(batch)) && borrow_trace(program, width, fixture);
+    return borrow_program(program, width, frontend_units_work_budget(batch), fixture) && borrow_trace(program, width, fixture);
 }
 
 // Project one helper and its caller. The parameter target comes from
@@ -105,6 +105,8 @@ struct ReadLog {
     image: WalkImage;
     calls: work_vector(StrongholdBorrow);
     pending: bool;
+    repeated: ImageCursor;
+    reader: FoundationNode*;
 }
 
 fn borrow_checked_call(context: void*, budget: WorkBudget*, site: StrongholdBorrow*): bool {
@@ -115,6 +117,12 @@ fn borrow_checked_call(context: void*, budget: WorkBudget*, site: StrongholdBorr
     || sem_get(sem_get(site.result).value) != site.call {
         return false;
     }
+    var helper = sem_get(site.call.binding);
+    if helper == null || helper != log.reader || log.repeated.first != 0 { return false; }
+    // Prepare for the next call now. An entirely missing body must
+    // leave an unconsumed first step.
+    log.repeated = log.image.frames.data[helper.index];
+    if log.repeated.first == 0 { return false; }
     log.pending = true;
     return log.calls.push(budget, *site);
 }
@@ -134,13 +142,52 @@ fn borrow_checked_event(context: void*, budget: WorkBudget*, event: StrongholdEv
 }
 
 fn borrow_enter(context: void*, budget: WorkBudget*, frame: FoundationNode*, node: void*): bool {
-    return image_enter(bits(void*, &bits(ReadLog*, context).image), budget, frame, node);
+    var log = bits(ReadLog*, context);
+    if frame.parameters.length == 1 && sem_get(frame.parameters.data[0]).type.pointers == 1 {
+        if log.reader == null { log.reader = frame; }
+        if log.reader != frame || log.pending { return false; }
+        if log.calls.length != 0 {
+            return image_take(&log.image, &log.repeated, node);
+        }
+    }
+    return image_enter(bits(void*, &log.image), budget, frame, node);
 }
 
-// Use the actual admission order in the calling frame and at top level.
-// The private reader has a single straight-line body, checked at each
-// call. Extract its edges from the typed nodes for independent replay.
-fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*): bool {
+fn borrow_complete(log: ReadLog*): bool {
+    if log.pending || log.calls.length == 0 || log.reader == null { return false; }
+    var first = log.image.frames.data[log.reader.index].first;
+    return first != 0 && log.repeated.first == first;
+}
+
+// A complete call resets the cursor to the start of its helper.
+// These controls use the actual two-call fixture and reuse its
+// compiler world and admitted operations.
+fn borrow_reject_visits(log: ReadLog*, budget: WorkBudget*): bool {
+    var context = bits(void*, log);
+    var reader = log.reader;
+    var saved = log.repeated;
+    defer log.repeated = saved;
+    var site = log.calls.data[log.calls.length - 1];
+    if borrow_checked_call(context, budget, &site) { return false; }
+    var formal = reader.parameters.data[0];
+    if borrow_enter(context, budget, reader, reader.body)
+        || !borrow_enter(context, budget, reader, formal)
+        || borrow_enter(context, budget, reader, formal)
+        || borrow_complete(log) || borrow_checked_call(context, budget, &site) { return false; }
+    // A whole extra visit without its call report must also fail.
+    var next = log.image.steps.data[saved.first - 1].next;
+    while next != 0 {
+        var step = log.image.steps.data[next - 1];
+        if !borrow_enter(context, budget, reader, step.node) { return false; }
+        next = step.next;
+    }
+    return log.repeated.first == 0 && !borrow_complete(log);
+}
+
+// Keep the first admitted body and compare every subsequent visit
+// to the same reader against it. At export each frame cursor must
+// be consumed exactly once by the projected instructions.
+fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fixture: bool): bool {
     var at: usize = 0;
     var log: ReadLog = default;
     var image = &log.image;
@@ -162,7 +209,8 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*): b
         puts(issue);
         return false;
     }
-    if log.pending || log.calls.length == 0 {
+    if !borrow_complete(&log) || (fixture && !borrow_reject_visits(&log, budget)) {
+        puts("The checked reader visits must match each reported call in order.");
         return false;
     }
     var a = &log.calls.data[0];
@@ -180,7 +228,7 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*): b
         return false;
     }
     for (var i: usize = 1; i < image.frames.length; i++) {
-        if i != caller.index && image.frames.data[i].first != 0 {
+        if i != caller.index && i != reader.index && image.frames.data[i].first != 0 {
             return false;
         }
     }
@@ -228,6 +276,11 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*): b
     var copy = sem_get(body.items.data[0]);
     var load = sem_get(sem_get(body.items.data[1]).value);
     var formal = reader.parameters.data[0];
+    var tail = image.frames.data[reader.index];
+    if !image_take(image, &tail, formal) || !image_take(image, &tail, reader.body)
+        || !image_take(image, &tail, body.items.data[0]) || !image_take(image, &tail, copy.value)
+        || !image_take(image, &tail, body.items.data[1]) || !image_take(image, &tail, sem_get(body.items.data[1]).value)
+        || !image_take(image, &tail, load.value) { return false; }
     lean_text("⟩, ⟨");
     lean_index(reader.index);
     lean_text(", [], ");
@@ -259,21 +312,7 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*): b
         return false;
     }
     lean_text(")");
-    // The checked scalar tail has at most one binary operation per
-    // initializer. Reuse the normal instruction writer and require that
-    // it consumes every operand in order.
-    for (var i: usize = 2; i < body.items.length; i++) {
-        var id = body.items.data[i];
-        var rhs = sem_get(id).value;
-        if !image_enter(bits(void*, image), budget, reader, id)
-            || !image_enter(bits(void*, image), budget, reader, rhs) { return false; }
-        var n = sem_get(rhs);
-        if n.kind == KBinary {
-            if !image_enter(bits(void*, image), budget, reader, n.left)
-                || !image_enter(bits(void*, image), budget, reader, n.right) { return false; }
-        }
-    }
-    var tail = image.frames.data[reader.index];
+    // Consume the operations actually visited by the profile.
     for (var i: usize = 2; i < body.items.length; i++) {
         lean_text(", ");
         if !image_instruction(image, &tail, body.items.data[i], 0) { return false; }

@@ -1725,7 +1725,7 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --borrowed \
   cd build/proofs &&
   lean -o Reading.olean Reading.lean &&
   LEAN_PATH=. leanexport Reading -- TopLevel.checkedPrograms \
-    TopLevel.checkedAccesses TopLevel.uniqueObservation \
+    TopLevel.checkedAccesses TopLevel.uniqueObservation ReaderOrigin.admissions \
     TopLevel.agreesWithFoundation BorrowedBody.stored > Reading.ndjson &&
   leanchecker --from-export Reading.ndjson &&
   IN=Reading.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
@@ -1751,6 +1751,14 @@ checks that each assignment preserves the other live values.
 including the result slot and cleanup. `TopLevel.uniqueObservation`
 rules out a different sequence of visible accesses even when the
 printed number stays the same.
+
+To check which call read which local, compare `reported4` and
+`reported8` in the export. Each row names the function, address slot,
+borrowed local and result slot. The exporter records the helper's
+instructions during the first profile visit. Later visits must match
+that sequence through the return. `ReaderOrigin.admissions` checks
+that the rows follow the instructions of the selected caller. The
+same helper can read a different local on the next call.
 
 Run the registered audits of the update and the calculation with
 `ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score)$' --no-tests=error --output-on-failure`.
