@@ -656,38 +656,32 @@ fn sem_staged_based(c: SemanticContext*, block: void*, bases: void*, object: voi
     return sem_lift_snapshot(c, block, address);
 }
 
+fn sem_staged_writer(c: SemanticContext*, parameters: void**, body: void**): void* {
+    var result = sem_type_value(c, SVoid, 0, null);
+    var names: u8*[3] = { "bases", "text", "count" };
+    var types: FoundationType[3] = default;
+    types[0] = sem_type_value(c, SU8, 2, null);
+    types[1] = sem_type_value(c, SU8, 1, null);
+    types[2] = sem_type_value(c, SUSize, 0, null);
+    return sem_syntax_function(c, &result, &names[0], &types[0], 3, parameters, body);
+}
+
 // `patch(bases, text, count)` applies count relocation records. Each record
 // spells, in lowercase hex, the object and offset of a pointer slot and the
 // object and offset it addresses, with these field widths.
 fn sem_staged_patch_function(c: SemanticContext*, object_digits: usize, offset_digits: usize): void* {
     var usize_type = sem_type_value(c, SUSize, 0, null);
-    var bool_type = sem_type_value(c, SBool, 0, null);
-    var void_type = sem_type_value(c, SVoid, 0, null);
-    var names: u8*[3] = { "bases", "text", "count" };
-    var types: FoundationType[3] = default;
-    types[0] = sem_type_value(c, SU8, 2, null);
-    types[1] = sem_type_value(c, SU8, 1, null);
-    types[2] = usize_type;
     var parameters: void*[3] = default;
     var body: void* = null;
-    var function = sem_syntax_function(c, &void_type, &names[0], &types[0], 3, &parameters[0], &body);
+    var function = sem_staged_writer(c, &parameters[0], &body);
     if function == null { return null; }
     var saved = c.current;
     c.current = function;
     defer { c.current = saved; }
-    for (var i: usize = 0 .. 3) { sem_add_local(c, parameters[i]); }
     var width = 2 * (object_digits + offset_digits);
     var position = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
-    var loop_node = sem_control_node(c, body, KLoop);
-    var inner = sem_control_node(c, loop_node, KBlock);
-    if !sem_ok(c) || inner == null { return null; }
-    sem_get(loop_node).body = inner;
-    sem_lift_append(c, body, loop_node);
-    var stop = sem_lift_binary(c, inner, OGe, sem_control_read(c, inner, position), sem_control_read(c, inner, parameters[2]), &bool_type);
-    var leave = sem_control_node(c, inner, KBlock);
-    if !sem_ok(c) || leave == null { return null; }
-    sem_lift_append(c, leave, sem_control_node(c, leave, KBreak));
-    sem_control_branch(c, inner, stop, leave);
+    var inner = sem_syntax_loop_body(c, body, position, parameters[2]);
+    if inner == null { return null; }
     var at = sem_control_local(c, inner, sem_lift_binary(c, inner, OMul, sem_control_read(c, inner, position), sem_surface_constant(c, inner, &usize_type, width), &usize_type));
     var fields: void*[4] = default;
     var start: usize = 0;
@@ -704,17 +698,16 @@ fn sem_staged_patch_function(c: SemanticContext*, object_digits: usize, offset_d
     var cast = sem_control_node(c, inner, KBits);
     if cast == null { return null; }
     sem_get(cast).value = slot;
-    sem_set_type(&sem_get(cast).type, &types[0]);
+    sem_set_type(&sem_get(cast).type, &sem_get(parameters[0]).type);
     var holder = sem_control_local(c, inner, cast);
     var place = sem_control_node(c, inner, KIndex);
     if !sem_ok(c) || place == null { return null; }
     sem_get(place).left = sem_control_read(c, place, holder);
     sem_get(place).right = sem_surface_constant(c, place, &usize_type, 0);
     sem_get(place).indirect = true;
-    sem_set_type(&sem_get(place).type, &types[1]);
+    sem_set_type(&sem_get(place).type, &sem_get(parameters[1]).type);
     sem_lift_store(c, inner, place, target);
-    var advanced = sem_lift_binary(c, inner, OAdd, sem_control_read(c, inner, position), sem_surface_constant(c, inner, &usize_type, 1), &usize_type);
-    sem_lift_store(c, inner, sem_control_read(c, inner, position), advanced);
+    sem_syntax_advance(c, inner, position, 1);
     return sem_ok(c) ? function : null;
 }
 
@@ -724,54 +717,28 @@ fn sem_staged_patch_function(c: SemanticContext*, object_digits: usize, offset_d
 fn sem_staged_fill_function(c: SemanticContext*, object_digits: usize, offset_digits: usize, length_digits: usize): void* {
     var usize_type = sem_type_value(c, SUSize, 0, null);
     var u32_type = sem_type_value(c, SU32, 0, null);
-    var bool_type = sem_type_value(c, SBool, 0, null);
-    var void_type = sem_type_value(c, SVoid, 0, null);
-    var byte_pointer = sem_type_value(c, SU8, 1, null);
-    var names: u8*[3] = { "bases", "text", "count" };
-    var types: FoundationType[3] = default;
-    types[0] = sem_type_value(c, SU8, 2, null);
-    types[1] = byte_pointer;
-    types[2] = usize_type;
     var parameters: void*[3] = default;
     var body: void* = null;
-    var function = sem_syntax_function(c, &void_type, &names[0], &types[0], 3, &parameters[0], &body);
+    var function = sem_staged_writer(c, &parameters[0], &body);
     if function == null { return null; }
     var saved = c.current;
     c.current = function;
     defer { c.current = saved; }
-    for (var i: usize = 0 .. 3) { sem_add_local(c, parameters[i]); }
     var at = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
     var record = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
-    var outer = sem_control_node(c, body, KLoop);
-    var records = sem_control_node(c, outer, KBlock);
-    if !sem_ok(c) || records == null { return null; }
-    sem_get(outer).body = records;
-    sem_lift_append(c, body, outer);
-    var done = sem_lift_binary(c, records, OGe, sem_control_read(c, records, record), sem_control_read(c, records, parameters[2]), &bool_type);
-    var leave = sem_control_node(c, records, KBlock);
-    if !sem_ok(c) || leave == null { return null; }
-    sem_lift_append(c, leave, sem_control_node(c, leave, KBreak));
-    sem_control_branch(c, records, done, leave);
+    var records = sem_syntax_loop_body(c, body, record, parameters[2]);
+    if records == null { return null; }
     var widths: usize[3] = { object_digits, offset_digits, length_digits };
     var fields: void*[3] = default;
     for (var f: usize = 0 .. 3) {
         fields[f] = sem_staged_field(c, records, parameters[1], at, widths[f]);
         if !sem_ok(c) { return null; }
-        sem_lift_store(c, records, sem_control_read(c, records, at),
-            sem_lift_binary(c, records, OAdd, sem_control_read(c, records, at), sem_surface_constant(c, records, &usize_type, widths[f]), &usize_type));
+        sem_syntax_advance(c, records, at, widths[f]);
     }
     var base = sem_control_local(c, records, sem_staged_based(c, records, parameters[0], fields[0], fields[1]));
     var written = sem_control_local(c, records, sem_surface_constant(c, records, &usize_type, 0));
-    var inner_loop = sem_control_node(c, records, KLoop);
-    var bytes = sem_control_node(c, inner_loop, KBlock);
-    if !sem_ok(c) || bytes == null { return null; }
-    sem_get(inner_loop).body = bytes;
-    sem_lift_append(c, records, inner_loop);
-    var full = sem_lift_binary(c, bytes, OGe, sem_control_read(c, bytes, written), sem_control_read(c, bytes, fields[2]), &bool_type);
-    var stop = sem_control_node(c, bytes, KBlock);
-    if !sem_ok(c) || stop == null { return null; }
-    sem_lift_append(c, stop, sem_control_node(c, stop, KBreak));
-    sem_control_branch(c, bytes, full, stop);
+    var bytes = sem_syntax_loop_body(c, records, written, fields[2]);
+    if bytes == null { return null; }
     var high = sem_staged_nibble(c, bytes, parameters[1], sem_control_read(c, bytes, at));
     var next = sem_lift_binary(c, bytes, OAdd, sem_control_read(c, bytes, at), sem_surface_constant(c, bytes, &usize_type, 1), &usize_type);
     var low = sem_staged_nibble(c, bytes, parameters[1], next);
@@ -785,12 +752,9 @@ fn sem_staged_fill_function(c: SemanticContext*, object_digits: usize, offset_di
     sem_get(place).indirect = true;
     sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
     sem_lift_store(c, bytes, place, byte);
-    sem_lift_store(c, bytes, sem_control_read(c, bytes, at),
-        sem_lift_binary(c, bytes, OAdd, sem_control_read(c, bytes, at), sem_surface_constant(c, bytes, &usize_type, 2), &usize_type));
-    sem_lift_store(c, bytes, sem_control_read(c, bytes, written),
-        sem_lift_binary(c, bytes, OAdd, sem_control_read(c, bytes, written), sem_surface_constant(c, bytes, &usize_type, 1), &usize_type));
-    sem_lift_store(c, records, sem_control_read(c, records, record),
-        sem_lift_binary(c, records, OAdd, sem_control_read(c, records, record), sem_surface_constant(c, records, &usize_type, 1), &usize_type));
+    sem_syntax_advance(c, bytes, at, 2);
+    sem_syntax_advance(c, bytes, written, 1);
+    sem_syntax_advance(c, records, record, 1);
     return sem_ok(c) ? function : null;
 }
 

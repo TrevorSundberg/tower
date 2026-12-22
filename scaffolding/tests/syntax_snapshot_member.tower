@@ -28,6 +28,8 @@ fn member_child_count(path: u32): usize { return syntax_info(select_member(path)
 
 fn staged_member(): syntax(JsonMember) { return comptime(select_member(1)); }
 
+fn staged_key(): syntax(String) { return comptime(select_member(1).key); }
+
 fn save_member(): SavedMember { return { tree: select_member(1) }; }
 
 fn staged_field(): syntax(JsonMember) {

@@ -307,6 +307,7 @@ fn syntax_result_entity(program: SemanticProgram*, invocation: IMInvocation*): E
     if function == null || function.index >= program.functions.length
         || program.functions.data[function.index] != invocation.context.root
         || function.type.scalar != SSyntax || function.type.pointers != 0 { return null; }
-    var capture = syntax_capture_find(program.modules.capture_kind, invocation.context.result);
-    return capture == null ? null : bits(Entity*, capture.tree);
+    var located: SyntaxCaptureEntity = default;
+    if !syntax_capture_locate(program.modules.capture_kind, invocation.context.result, &located) { return null; }
+    return bits(Entity*, syntax_original_piece(located).entity);
 }

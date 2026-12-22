@@ -427,6 +427,19 @@ fn bi_call(c: BackendImport*, instruction: void*): void* {
     }
     // InstCombine recognizes these ordinary scalar idioms even without target
     // vectorization. Legalize their bit semantics; do not re-optimize the graph.
+    if backend_prefix(name, "llvm.fshl.i") && LLVMGetValueKind(LLVMGetOperand(instruction, 2)) == LLVMConstantIntegerValueKind {
+        var type = LLVMTypeOf(instruction);
+        var scalar = bi_scalar(c, type);
+        if backend_failed(c.backend) { return null; }
+        var width = LLVMGetIntTypeWidth(type);
+        var count = convert(u32, LLVMConstIntGetZExtValue(LLVMGetOperand(instruction, 2)) % convert(u64, width));
+        var upper = bi_value(c, LLVMGetOperand(instruction, 0));
+        if count == 0 { return upper; }
+        var lower = bi_mask(c, bi_value(c, LLVMGetOperand(instruction, 1)), type);
+        upper = bi_binary(c, OMul, upper, bi_const(c, scalar, bi_pow2(count)), scalar);
+        lower = bi_binary(c, ODiv, lower, bi_const(c, scalar, bi_pow2(width - count)), scalar);
+        return bi_mask(c, bi_binary(c, OOr, upper, lower, scalar), type);
+    }
     if backend_prefix(name, "llvm.ctpop.") {
         var type = LLVMTypeOf(instruction);
         if !(LLVMGetTypeKind(type) == 8) {

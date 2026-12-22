@@ -1,0 +1,26 @@
+import tower;
+import syntax_recipe_dsl;
+
+// Only the stage selects these children. The run-time queries read a scalar
+// result and two different handles packed into a 256-byte allocation.
+struct SavedQuantity { fields: syntax()[2]; }
+
+fn selected_fields(source: syntax(Recipe)): SavedQuantity* {
+    var saved = alloc(SavedQuantity, 16);
+    saved[15].fields[0] = source.items[0].amount;
+    saved[15].fields[1] = source.items[1].unit;
+    return saved;
+}
+
+var dish = syntax(Recipe, recipe lentils {});
+
+fn staged_children(): usize {
+    var name = comptime(dish.name);
+    var saved = comptime(selected_fields(syntax(Recipe, recipe soup { 12 oz 2 ml })));
+    var amount = saved[15].fields[0];
+    var unit = saved[15].fields[1];
+    var name_length = syntax_info(name).source_end - syntax_info(name).source_start;
+    var amount_length = syntax_info(amount).source_end - syntax_info(amount).source_start;
+    var unit_length = syntax_info(unit).source_end - syntax_info(unit).source_start;
+    return name_length * 100 + amount_length * 10 + unit_length;
+}

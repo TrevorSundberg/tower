@@ -58,5 +58,11 @@
     "import foundation; extern fn platform_write(fd: u32, p: u8*, count: usize): i64; var seed = platform_write(1, \"\", 0); export fn operation(a: i64, b: i64): i64 { var r = a - b; var x = a ^ r; var y = a ^ b; x = x & y; var overflow = x < 0; if overflow { var negative = a < 0; if negative { return -9223372036854775808; } return 9223372036854775807; } return r; } var zero = convert(i64, seed); var value0: i64 = 9223372036854775807; value0 = value0 + zero; print(operation(value0, -1)); var value1: i64 = -9223372036854775808; value1 = value1 + zero; print(operation(value1, 1)); var value2: i64 = -4; value2 = value2 + zero; print(operation(value2, 7));",
     "9223372036854775807\n-9223372036854775808\n-11\n",
     null
+  ],
+  [
+    "constant funnel shift i32",
+    "import foundation; extern fn platform_write(fd: u32, p: u8*, count: usize): i64; var seed = platform_write(1, \"\", 0); export fn operation(a: u32, b: u32): u32 { var upper = a * 8; var lower = b / 536870912; var joined = upper | lower; return joined; } var word = convert(u32, seed); word = word + 536870913; var first = operation(word, 3221225472); var second = operation(0, word); print(first); print(second);",
+    "14\n1\n",
+    "llvm.fshl.i32"
   ]
 ]

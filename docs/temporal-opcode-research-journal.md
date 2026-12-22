@@ -254104,3 +254104,27 @@ batches, 2.510 to 2.490 s for separate submissions and 3.625 to
 mode was excluded for background load. The four-worker correction
 alone rose from 5.77 to 5.92 ms. These small changes leave the
 overall gap to C# open.
+
+### 22 December 2026. Runtime lookup of a child selected during a stage
+
+On parent `06f0e6208`, a module initialized `selected` with
+`comptime(root.spelling)`. The handle retained the parser child's identity,
+but a later `syntax_info(selected).child_count` trapped. The member access
+that had supplied lookup reachability had already been evaluated. Collect
+typed handles from surviving operands and relocated fields, then match their
+identities against the owning parser trees. On an imported DSL, the saved
+child of a second occurrence of the same spelling keeps its distinct span.
+The interpreter result borrow resolves a descendant to the original ECS
+entity and still requires the matching checked program and completed invocation.
+
+The short lookup for a root and 254 retained children also exposed LLVM's
+constant-count funnel shift in Fast reconstruction. The two-input i32
+control returns 14 and 1. The 255-child fixture crosses the 256-row lookup
+threshold. Both fixtures passed with Graph and Fast at both pointer widths.
+
+The first full pre-commit run refused 4,460,168 bytes of editable compiler
+objects against a 4,456,448-byte limit. The parent had 312 bytes of room.
+The lookup and relocated-storage emitters now share their counted loops,
+counter updates and hex-digit decoding. Both lookup forms also share the
+parameter declarations and missing-result handling. The Language evidence
+packet is `roadmap-20261222-staged-child` in the role audit directory.

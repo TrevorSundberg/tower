@@ -38,8 +38,9 @@ fn captured_member_result(session: ExecutionSession*, other: ExecutionSession*, 
     // The word holds the tree's ordinal and an offset; the registry maps it back.
     var result = bits(void*, syntax_result_entity(&session.program, &invocation));
     if result != null {
-        var capture = syntax_capture_find(session.program.modules.capture_kind, invocation.context.result);
-        execution_check(capture != null && capture.tree == result && invocation.context.result >= 4294967296,
+        var located: SyntaxCaptureEntity = default;
+        execution_check(syntax_capture_locate(session.program.modules.capture_kind, invocation.context.result, &located)
+            && located.entity == result && invocation.context.result >= 4294967296,
             "Keep the original parser entity behind a tree-relative identity");
     }
     return result;
@@ -63,6 +64,8 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*): 
     var value_index = entity_member_index(root, "value");
     var key = entity_child_at(root, key_index);
     var value = entity_child_at(root, value_index);
+    execution_check(key != null && captured_member_result(session, other, "staged_key", 0, 0) == key,
+        "Borrow the original named child after its staged result and invocation have been released");
     execution_check(key_index < value_index && value_index < entity_child_count(root) && key != null && value != null
         && entity_parent(key) == root && entity_parent(value) == root
         && strcmp(entity_child_name(root, key_index), "key") == 0 && strcmp(entity_child_name(root, value_index), "value") == 0,
@@ -139,7 +142,7 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
         "Graph and Fast walk and narrow a staged copy of a capture whose stored handles, names and rules keep their entities");
     // An importing module captures the imported DSL's rules: explicitly,
     // with a declared type, and for a rule whose production is two tokens.
-    var dsl_source = "import tower; import tests.syntax_recipe_dsl; var explicit = syntax(Recipe, recipe bread { 500 g 300 ml 2 tsp }); var contextual: syntax(Recipe) = recipe soup { 1 l }; var eggs: syntax(Quantity) = 12 eggs; var unit = quantity_unit(eggs); var rule = syntax_info(explicit.name).rule; print(recipe_items(explicit) * 10 + recipe_items(contextual)); print(comptime(recipe_items(explicit))); print(unit[0]); print(rule[0]);";
+    var dsl_source = "import tower; import tests.syntax_recipe_dsl; import tests.syntax_staged_children; var explicit = syntax(Recipe, recipe bread { 500 g 300 ml 2 tsp }); var contextual: syntax(Recipe) = recipe soup { 1 l }; var eggs: syntax(Quantity) = 12 eggs; var unit = quantity_unit(eggs); var rule = syntax_info(explicit.name).rule; print(recipe_items(explicit) * 10 + recipe_items(contextual)); print(comptime(recipe_items(explicit))); print(unit[0]); print(rule[0]); print(staged_children());";
     var dsl_graph: ExecutionSession = default;
     var dsl_fast: ExecutionSession = default;
     defer execution_session_close(&dsl_graph);
@@ -149,7 +152,7 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     execution_check(execution_session_fast(&dsl_fast), "Prepare the Fast imported DSL captures");
     execution_run(&dsl_graph, 1000, 100000);
     execution_run(&dsl_fast, 1000, 100000);
-    var captured = "31\n3\n101\n73\n";
+    var captured = "31\n3\n101\n73\n722\n";
     execution_check(execution_text(&dsl_graph.output, captured) && execution_text(&dsl_fast.output, captured),
         "Graph and Fast read explicit and declared captures of an imported DSL's rules");
 }
