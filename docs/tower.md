@@ -536,6 +536,8 @@ that is not a list reads its ordered ECS children, including tokens and
 children that no capture names, as `syntax()`. A named edge read on
 `syntax()` is also `syntax()`, and reading one the entity lacks traps. An
 index past the last child traps with `Syntax child index is out of range`.
+For a run-time read such as `node[position]`, the diagnostic points to
+`position` in the failing call. A failed `comptime` read points to the stage.
 
 ```tower
 fn tokens(node: syntax()): usize {

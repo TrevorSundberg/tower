@@ -563,22 +563,7 @@ fn sem_syntax_member(c: SemanticContext*, node: void*, value: FoundationNode*, f
     // Any entity may have the edge; reading one it lacks traps.
     var child = sem_syntax_any(rule) ? sem_syntax_any_view(c, node) : sem_syntax_member_rule(c, node, rule, name, field);
     if child == null { return null; }
-    var span = sem_match(field);
-    if span != null {
-        value.start = sem_offset(c, field);
-        value.end = value.start + span.length;
-    }
-    value.kind = KSyntaxProperty;
-    value.value = value.left;
-    value.left = null;
-    value.op = SyntaxProperty.Member;
-    value.binding = c.program.modules.capture_kind;
-    value.type = sem_type_value(c, SSyntax, 0, bits(void*, child));
-    var error: WorkBudgetError;
-    var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(node, value.binding, &error)));
-    if site == null { sem_type_resource(c, node, error); return null; }
-    *site = { tree: node, projection: true, ..default };
-    return node;
+    return sem_syntax_projection(c, node, value, field, SyntaxProperty.Member, child);
 }
 
 // Indexing a list handle reads an item of the repeated capture in source
@@ -594,13 +579,22 @@ fn sem_syntax_item(c: SemanticContext*, node: void*, value: FoundationNode*, ind
         sem_fail(c, index, "An index must be an integer");
         return null;
     }
+    value.indirect = false;
+    return sem_syntax_projection(c, node, value, sem_surface_unwrap(index), SyntaxProperty.Child, element);
+}
+
+fn sem_syntax_projection(c: SemanticContext*, node: void*, value: FoundationNode*, operand: void*, property: SyntaxProperty, rule: SyntaxRuleView*): void* {
+    var span = sem_match(operand);
+    if span != null {
+        value.start = sem_offset(c, operand);
+        value.end = value.start + span.length;
+    }
     value.kind = KSyntaxProperty;
     value.value = value.left;
     value.left = null;
-    value.indirect = false;
-    value.op = SyntaxProperty.Child;
+    value.op = property;
     value.binding = c.program.modules.capture_kind;
-    value.type = sem_type_value(c, SSyntax, 0, bits(void*, element));
+    value.type = sem_type_value(c, SSyntax, 0, bits(void*, rule));
     var error: WorkBudgetError;
     var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(node, value.binding, &error)));
     if site == null { sem_type_resource(c, node, error); return null; }
@@ -679,14 +673,13 @@ fn sem_syntax_items(c: SemanticContext*, body: void*, located: SyntaxCaptureEnti
     }
 }
 
-// Both lookup representations accept the same handle and optional index or source offset.
+// Projections take the written operand’s offset. Child lookups also take the evaluated index.
 fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, parameters: void**, body: void**): void* {
-    var member = query.op == SyntaxProperty.Member;
-    var count: usize = member || query.op == SyntaxProperty.Child ? 2 : 1;
-    var names: u8*[2] = { "capture", member ? "source_offset" : "index" };
-    var types: FoundationType[2] = default;
-    types[0] = sem_type_value(c, SU64, 0, null);
-    types[1] = sem_type_value(c, member ? SU32 : SUSize, 0, null);
+    var count: usize = query.op == SyntaxProperty.Child ? 3 : (query.op == SyntaxProperty.Member ? 2 : 1);
+    var names: u8*[3] = { "capture", "source_offset", "index" };
+    var types: FoundationType[3] = {
+        sem_type_value(c, SU64, 0, null), sem_type_value(c, SU32, 0, null), sem_type_value(c, SUSize, 0, null)
+    };
     return sem_syntax_function(c, &query.type, &names[0], &types[0], count, parameters, body);
 }
 
@@ -694,7 +687,7 @@ fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, param
 // have published. Materialize each requested projection once as an ordinary
 // function, so native, packaged and source targets share its semantics.
 fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, staged: bool): void* {
-    var parameters: void*[2] = default;
+    var parameters: void*[3] = default;
     var body: void* = null;
     var function = sem_syntax_lookup_function(c, query, &parameters[0], &body);
     if function == null { return null; }
@@ -702,7 +695,6 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
     c.current = function;
     defer { c.current = saved; }
     var argument = parameters[0];
-    var position = parameters[1];
     var property = convert(SyntaxProperty, query.op);
     for (var i: usize = 0; i < entities.length && sem_ok(c); i++) {
         var located: SyntaxCaptureEntity = { entity: entities.data[i], root: bits(CapturedSyntax*, roots.data[i]) };
@@ -728,7 +720,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         if arm == null { return null; }
         if property == SyntaxProperty.Child {
             // An index past the last item falls through to the trap.
-            sem_syntax_items(c, arm, &located, position, query);
+            sem_syntax_items(c, arm, &located, parameters[2], query);
             if !sem_ok(c) { return null; }
             continue;
         }
@@ -752,7 +744,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         }
         sem_lift_append(c, arm, returned);
     }
-    return sem_syntax_lookup_end(c, query, function, body, position, staged);
+    return sem_syntax_lookup_end(c, query, function, body, parameters[1], staged);
 }
 
 // A lookup with many rows reads one sorted table instead of one branch per row.
@@ -1010,7 +1002,7 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
     var presence = property == SyntaxProperty.Selects;
     var u64_type = sem_type_value(c, SU64, 0, null);
     var usize_type = sem_type_value(c, SUSize, 0, null);
-    var parameters: void*[2] = default;
+    var parameters: void*[3] = default;
     var body: void* = null;
     var function = sem_syntax_lookup_function(c, query, &parameters[0], &body);
     if function == null { return null; }
@@ -1051,7 +1043,7 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
     if child {
         var widen = sem_control_node(c, body, KConvert);
         if widen == null { return null; }
-        sem_get(widen).value = sem_control_read(c, widen, parameters[1]);
+        sem_get(widen).value = sem_control_read(c, widen, parameters[2]);
         sem_set_type(&sem_get(widen).type, &u64_type);
         index64 = sem_control_local(c, body, widen);
     }
@@ -1083,7 +1075,7 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
 }
 
 // A missing rule test is false. Other missing properties trap at their source.
-fn sem_syntax_lookup_end(c: SemanticContext*, query: FoundationNode*, function: void*, body: void*, position: void*, staged: bool): void* {
+fn sem_syntax_lookup_end(c: SemanticContext*, query: FoundationNode*, function: void*, body: void*, source_offset: void*, staged: bool): void* {
     var presence = !staged && query.op == SyntaxProperty.Selects;
     var finish = sem_control_node(c, body, presence ? KReturn : KTrap);
     if finish == null { return null; }
@@ -1096,7 +1088,7 @@ fn sem_syntax_lookup_end(c: SemanticContext*, query: FoundationNode*, function: 
         var text = staged ? "Syntax query has no run-time lookup; only compile-time stages reach it" : sem_syntax_lookup_failure(c, query);
         if !sem_set_name(c, sem_get(message), text) { return null; }
         sem_get(finish).left = message;
-        sem_get(finish).right = query.op == SyntaxProperty.Member ? sem_control_read(c, finish, position)
+        sem_get(finish).right = source_offset != null ? sem_control_read(c, finish, source_offset)
             : sem_surface_constant(c, finish, sem_type_new(c, SU32, 0, null), query.start);
     }
     sem_lift_append(c, body, finish);
@@ -1405,8 +1397,8 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         sem_get(key).value = use.value;
         sem_get(key).type = sem_type_value(c, SU64, 0, null);
         if !sem_push_checked(c, &use.items, key) { return; }
-        // Callers share the member lookup, and each can fail at a different name.
-        if use.op == SyntaxProperty.Member {
+        // A shared projection traps at the field or index written by its caller.
+        if use.op == SyntaxProperty.Member || use.op == SyntaxProperty.Child {
             var offset_type = sem_type_value(c, SU32, 0, null);
             var offset = sem_surface_constant(c, node, &offset_type, use.start);
             if offset == null || !sem_push_checked(c, &use.items, offset) { return; }

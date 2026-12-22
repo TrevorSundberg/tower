@@ -254128,3 +254128,20 @@ The lookup and relocated-storage emitters now share their counted loops,
 counter updates and hex-digit decoding. Both lookup forms also share the
 parameter declarations and missing-result handling. The Language evidence
 packet is `roadmap-20261222-staged-child` in the role audit directory.
+
+### 22 December 2026. The failed index in a shared syntax-child lookup
+
+On `46a56ab0d`, one function read `node[0]` and another read `node[99]`.
+Graph and Fast printed the first result and reported the first function at
+3:47 when the second failed. The checker now passes the written index's
+source offset with the capture and the evaluated index. Each call still
+uses the same lookup. Small lookups and binary-search tables both use the
+caller's offset for a missing child. Named captures and indexed children
+share the setup that records their written operand and parser registry.
+
+The two-function example now reports `99` at 5:17. A forwarded index in an
+imported replacement points to its argument, and a failed required stage
+keeps its diagnostic at `comptime`. The two-width semantics oracle runs a
+successful projection before either a missing index or a missing name.
+Both failure paths exercise the short lookup in Graph and the table in Fast.
+The Language evidence packet is `roadmap-20261222-child-index`.

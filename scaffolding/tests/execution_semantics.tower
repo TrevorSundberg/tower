@@ -98,28 +98,30 @@ fn execution_semantic_type_argument(modules: void*, width: u32): void {
     execution_roundtrip(&graph, modules, false);
 }
 
-// The two callers share one named lookup. The first finds its child and the
-// second traps. Exercise the short branch lookup and the 256-row table.
-fn execution_semantic_member_site(modules: void*, width: u32): void {
+// Each projection shares its lookup across callers. After one successful read,
+// fail either at the second index or at the second named edge.
+fn execution_semantic_projection_site(modules: void*, width: u32, bad_index: bool): void {
     var rows: usize = width == 4 ? 1 : 256;
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
     execution_check(driver_text(&source, "import tower; parse Cell = 'v' $digit:Number | 'blank'; parse Cells = '[' $cells:Cell* ']';\n")
+        && driver_text(&source, "parse TowerExpression |= 'pick' '(' $tree:CoreLocation ',' $at:TowerExpression ')' => replace { $tree[$at] };\n")
         && driver_text(&source, "fn first(cell: syntax()): syntax() { return cell.digit; }\n")
         && driver_text(&source, "fn second(cell: syntax()): syntax() { return cell.\n    digit; }\nvar batch = syntax(Cells, ["), "member lookup source");
     for (var i = 0 .. rows) { execution_check(driver_text(&source, "v 7 "), "member lookup row"); }
-    execution_check(driver_text(&source, "blank]);\nprint(syntax_info(first(batch.cells[0])).child_count);\nprint(syntax_info(second(batch.cells[")
-        && host_json_unsigned(&source, rows) && driver_text(&source, "])).child_count);") && host_text_terminate(&source), "member lookup calls");
+    execution_check(driver_text(&source, "blank]);\nvar position: usize = ") && host_json_unsigned(&source, rows + (bad_index ? 1 : 0))
+        && driver_text(&source, ";\nprint(syntax_info(first(batch.cells[0])).child_count);\nprint(syntax_info(second(pick(batch.cells,\n    position))).child_count);")
+        && host_text_terminate(&source), "projection lookup calls");
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, width, modules);
     if width == 8 { execution_check(execution_session_fast(&session), "prepare table lookup in Fast"); }
     execution_drive(&session, 1000, 100000);
-    var name = strstr(source.data, "digit; }\nvar batch");
+    var operand = strstr(source.data, bad_index ? "position)" : "digit; }\nvar batch");
     execution_check(session.machine.failed && execution_text(&session.output, "0\n")
-        && execution_text(&session.error, "Captured syntax has no member 'digit'")
-        && session.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, name) - bits(usize, source.data),
-        "failed member lookup reports the second caller's field name");
+        && execution_text(&session.error, bad_index ? "Syntax child index is out of range" : "Captured syntax has no member 'digit'")
+        && session.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, operand) - bits(usize, source.data),
+        "failed projection reports the second caller's written operand");
 }
 
 fn execution_semantic_tests(modules: void*): void {
@@ -127,7 +129,8 @@ fn execution_semantic_tests(modules: void*): void {
     fill(&session, 0, sizeof(ExecutionSession));
     for (var width: u32 = 4; width <= 8; width += 4) {
         execution_semantic_multifile(modules, width);
-        execution_semantic_member_site(modules, width);
+        execution_semantic_projection_site(modules, width, false);
+        execution_semantic_projection_site(modules, width, true);
         execution_semantic_type_argument(modules, width);
         for (var i: usize = 0; execution_semantic_invalid(i) != null; i++) {
             var source = execution_semantic_invalid(i);
