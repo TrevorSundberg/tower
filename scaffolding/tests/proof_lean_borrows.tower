@@ -101,34 +101,41 @@ fn borrow_print_frame(f: FoundationNode*, offset: usize, parent: bool): bool {
     return true;
 }
 
-struct ReadLog {
+struct BorrowLog {
     image: WalkImage;
     calls: work_vector(StrongholdBorrow);
     pending: bool;
-    repeated: ImageCursor;
-    reader: FoundationNode*;
+    repeated: work_vector(ImageCursor);
+    active: FoundationNode*;
 }
 
 fn borrow_checked_call(context: void*, budget: WorkBudget*, site: StrongholdBorrow*): bool {
-    var log = bits(ReadLog*, context);
+    var log = bits(BorrowLog*, context);
     if log.pending || site.call.binding == null || !stronghold_local(site.frame, site.source)
-    || !stronghold_local(site.frame, site.target) || !stronghold_local(site.frame, site.result)
-    || stronghold_referent(sem_get(site.source)) != site.target
-    || sem_get(sem_get(site.result).value) != site.call {
+    || !stronghold_local(site.frame, site.target)
+    || stronghold_referent(sem_get(site.source)) != site.target {
         return false;
     }
     var helper = sem_get(site.call.binding);
-    if helper == null || helper != log.reader || log.repeated.first != 0 { return false; }
+    if helper == null || helper != log.active { return false; }
+    var cursor = &log.repeated.data[helper.index];
+    if cursor.first != 0 { return false; }
+    if helper.type.scalar == SVoid {
+        if site.result != null { return false; }
+    } else if !stronghold_local(site.frame, site.result) || sem_get(sem_get(site.result).value) != site.call {
+        return false;
+    }
     // Prepare for the next call now. An entirely missing body must
     // leave an unconsumed first step.
-    log.repeated = log.image.frames.data[helper.index];
-    if log.repeated.first == 0 { return false; }
+    *cursor = log.image.frames.data[helper.index];
+    if cursor.first == 0 { return false; }
+    log.active = null;
     log.pending = true;
     return log.calls.push(budget, *site);
 }
 
 fn borrow_checked_event(context: void*, budget: WorkBudget*, event: StrongholdEvent*): bool {
-    var log = bits(ReadLog*, context);
+    var log = bits(BorrowLog*, context);
     if !log.pending {
         return true;
     }
@@ -142,32 +149,32 @@ fn borrow_checked_event(context: void*, budget: WorkBudget*, event: StrongholdEv
 }
 
 fn borrow_enter(context: void*, budget: WorkBudget*, frame: FoundationNode*, node: void*): bool {
-    var log = bits(ReadLog*, context);
+    var log = bits(BorrowLog*, context);
     if frame.parameters.length == 1 && sem_get(frame.parameters.data[0]).type.pointers == 1 {
-        if log.reader == null { log.reader = frame; }
-        if log.reader != frame || log.pending { return false; }
-        if log.calls.length != 0 {
-            return image_take(&log.image, &log.repeated, node);
-        }
-    }
+        if log.pending || frame.index >= log.repeated.length { return false; }
+        if log.active == null { log.active = frame; }
+        if log.active != frame { return false; }
+        var cursor = &log.repeated.data[frame.index];
+        if cursor.last != 0 { return image_take(&log.image, cursor, node); }
+    } else if log.active != null { return false; }
     return image_enter(bits(void*, &log.image), budget, frame, node);
 }
 
-fn borrow_complete(log: ReadLog*): bool {
-    if log.pending || log.calls.length == 0 || log.reader == null { return false; }
-    var first = log.image.frames.data[log.reader.index].first;
-    return first != 0 && log.repeated.first == first;
+fn borrow_complete(log: BorrowLog*): bool {
+    return !log.pending && log.calls.length != 0 && log.active == null;
 }
 
 // A complete call resets the cursor to the start of its helper.
 // These controls use the actual two-call fixture and reuse its
 // compiler world and admitted operations.
-fn borrow_reject_visits(log: ReadLog*, budget: WorkBudget*): bool {
+fn borrow_reject_visits(log: BorrowLog*, budget: WorkBudget*): bool {
     var context = bits(void*, log);
-    var reader = log.reader;
-    var saved = log.repeated;
-    defer log.repeated = saved;
     var site = log.calls.data[log.calls.length - 1];
+    var reader = sem_get(site.call.binding);
+    var cursor = &log.repeated.data[reader.index];
+    var saved = *cursor;
+    defer *cursor = saved;
+    defer log.active = null;
     if borrow_checked_call(context, budget, &site) { return false; }
     var formal = reader.parameters.data[0];
     if borrow_enter(context, budget, reader, reader.body)
@@ -181,23 +188,26 @@ fn borrow_reject_visits(log: ReadLog*, budget: WorkBudget*): bool {
         if !borrow_enter(context, budget, reader, step.node) { return false; }
         next = step.next;
     }
-    return log.repeated.first == 0 && !borrow_complete(log);
+    return cursor.first == 0 && !borrow_complete(log);
 }
 
 // Keep the first admitted body and compare every subsequent visit
-// to the same reader against it. At export each frame cursor must
+// to the same helper against it. At export each frame cursor must
 // be consumed exactly once by the projected instructions.
 fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fixture: bool): bool {
     var at: usize = 0;
-    var log: ReadLog = default;
+    var log: BorrowLog = default;
     var image = &log.image;
     defer log.calls.dispose();
+    defer log.repeated.dispose();
     defer image.frames.dispose();
     defer image.steps.dispose();
     defer image.ids.dispose();
-    if !image.frames.reserve(budget, program.functions.length) {
+    if !log.repeated.reserve(budget, program.functions.length) || !image.frames.reserve(budget, program.functions.length) {
         return false;
     }
+    log.repeated.length = program.functions.length;
+    fill(log.repeated.data, 0, log.repeated.length * sizeof(ImageCursor));
     image.frames.length = program.functions.length;
     fill(image.frames.data, 0, image.frames.length * sizeof(ImageCursor));
     var trace: StrongholdObserver = {
@@ -210,17 +220,13 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
         return false;
     }
     if !borrow_complete(&log) || (fixture && !borrow_reject_visits(&log, budget)) {
-        puts("The checked reader visits must match each reported call in order.");
+        puts("The checked helper visits must match each reported call in order.");
         return false;
     }
-    var a = &log.calls.data[0];
+    var caller = log.calls.data[0].frame;
     foreach (var &site in &log.calls) {
-        if site.frame != a.frame || site.call.binding != a.call.binding {
-            return false;
-        }
+        if site.frame != caller { return false; }
     }
-    var caller = a.frame;
-    var reader = sem_get(a.call.binding);
     var root = sem_get(program.root);
     if caller.external || caller.exported || caller.parameters.length != 1 || caller.body == null
     || !stronghold_plain(caller, 0, width) || !stronghold_plain(sem_get(caller.parameters.data[0]), 0, width)
@@ -228,9 +234,8 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
         return false;
     }
     for (var i: usize = 1; i < image.frames.length; i++) {
-        if i != caller.index && i != reader.index && image.frames.data[i].first != 0 {
-            return false;
-        }
+        if i == caller.index || image.frames.data[i].first == 0 { continue; }
+        if log.repeated.data[i].first != image.frames.data[i].first { return false; }
     }
     var parent = image.frames.data[caller.index];
     if !image_take(image, &parent, program.functions.data[caller.index])
@@ -241,19 +246,9 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
     lean_index(convert(usize, width));
     puts(" : Reconstruction :=");
     lean_text("⟨⟨[");
-    foreach (var id in &caller.locals) {
-        if !image.ids.push(id) {
-            return false;
-        }
-        lean_index(caller.index);
-        lean_text(",");
-    }
-    foreach (var id in &reader.locals) {
-        if !image.ids.push(id) {
-            return false;
-        }
-        lean_index(reader.index);
-        lean_text(",");
+    if !borrow_add_ids(image, caller) { return false; }
+    for (var i: usize = 1; i < log.repeated.length; i++) {
+        if log.repeated.data[i].first != 0 && !borrow_add_ids(image, sem_get(program.functions.data[i])) { return false; }
     }
     if !image.ids.push(root.locals.data[0]) {
         return false;
@@ -272,25 +267,62 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
     if !image_instruction(image, &parent, caller.body, 0) || parent.first != 0 {
         return false;
     }
-    var body = sem_get(reader.body);
+    for (var i: usize = 1; i < log.repeated.length; i++) {
+        if log.repeated.data[i].first != 0 && !borrow_helper(image, sem_get(program.functions.data[i])) { return false; }
+    }
+    lean_text("⟩], ");
+    lean_index(root.frame_size);
+    lean_text(", ");
+    var top = image.frames.data[0];
+    if !image_instruction(image, &top, program.root, 0) || top.first != 0 {
+        return false;
+    }
+    lean_text("⟩, ");
+    lean_index(convert(usize, width));
+    puts(", [");
+    if !borrow_print_frame(caller, 0, true) { return false; }
+    var offset = caller.locals.length;
+    for (var i: usize = 1; i < log.repeated.length; i++) {
+        if log.repeated.data[i].first == 0 { continue; }
+        var helper = sem_get(program.functions.data[i]);
+        if !borrow_print_frame(helper, offset, false) { return false; }
+        offset += helper.locals.length;
+    }
+    if !borrow_print_frame(root, offset, false) { return false; }
+    puts("]⟩");
+    return borrow_rows(&log, width, false) && borrow_rows(&log, width, true);
+}
+
+fn borrow_add_ids(image: WalkImage*, frame: FoundationNode*): bool {
+    foreach (var id in &frame.locals) {
+        if !image.ids.push(id) { return false; }
+        lean_index(frame.index);
+        lean_text(",");
+    }
+    return true;
+}
+
+fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
+    var body = sem_get(helper.body);
     var copy = sem_get(body.items.data[0]);
-    var load = sem_get(sem_get(body.items.data[1]).value);
-    var formal = reader.parameters.data[0];
-    var tail = image.frames.data[reader.index];
-    if !image_take(image, &tail, formal) || !image_take(image, &tail, reader.body)
+    var writing = helper.type.scalar == SVoid;
+    var action = sem_get(body.items.data[1]);
+    var rhs = sem_get(action.value);
+    var formal = helper.parameters.data[0];
+    var tail = image.frames.data[helper.index];
+    if !image_take(image, &tail, formal) || !image_take(image, &tail, helper.body)
         || !image_take(image, &tail, body.items.data[0]) || !image_take(image, &tail, copy.value)
-        || !image_take(image, &tail, body.items.data[1]) || !image_take(image, &tail, sem_get(body.items.data[1]).value)
-        || !image_take(image, &tail, load.value) { return false; }
+        || !image_take(image, &tail, body.items.data[1]) || !image_take(image, &tail, action.value) { return false; }
     lean_text("⟩, ⟨");
-    lean_index(reader.index);
+    lean_index(helper.index);
     lean_text(", [], ");
-    lean_index(reader.frame_size);
+    lean_index(helper.frame_size);
     lean_text(", [");
     if !image_id(image, formal) {
         return false;
     }
     lean_text("], none, ");
-    lean_index(lean_scalar(&reader.type));
+    lean_index(lean_scalar(&helper.type));
     lean_text(", .block [.declare ");
     if !image_id(image, body.items.data[0]) {
         return false;
@@ -299,13 +331,21 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
     if !image_id(image, sem_get(copy.value).binding) {
         return false;
     }
-    lean_text("), .declare ");
-    if !image_id(image, body.items.data[1]) {
-        return false;
-    }
-    lean_text(" (.load ");
-    if !image_id(image, sem_get(load.value).binding) {
-        return false;
+    if writing {
+        var target = sem_get(action.target);
+        if !image_take(image, &tail, action.target) || !image_take(image, &tail, target.value) { return false; }
+        lean_text("), .store (.literal ");
+        lean_index(lean_scalar(&rhs.type));
+        lean_text(" ");
+        lean_decimal(rhs.bits);
+        lean_text(") (.load ");
+        if !image_id(image, sem_get(target.value).binding) { return false; }
+    } else {
+        if !image_take(image, &tail, rhs.value) { return false; }
+        lean_text("), .declare ");
+        if !image_id(image, body.items.data[1]) { return false; }
+        lean_text(" (.load ");
+        if !image_id(image, sem_get(rhs.value).binding) { return false; }
     }
     lean_text(" ");
     if !image_id(image, formal) {
@@ -318,43 +358,37 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
         if !image_instruction(image, &tail, body.items.data[i], 0) { return false; }
     }
     if tail.first != 0 { return false; }
-    lean_text("]⟩], ");
-    lean_index(root.frame_size);
-    lean_text(", ");
-    var top = image.frames.data[0];
-    if !image_instruction(image, &top, program.root, 0) || top.first != 0 {
-        return false;
-    }
-    lean_text("⟩, ");
+    lean_text("]");
+    return true;
+}
+
+// The shared-read proof still checks the result slots. The combined
+// proof also checks the order of reads and writes across helpers.
+fn borrow_rows(log: BorrowLog*, width: u32, combined: bool): bool {
+    var image = &log.image;
+    lean_text(combined ? "def loans" : "def reported");
     lean_index(convert(usize, width));
-    puts(", [");
-    if !borrow_print_frame(caller, 0, true) || !borrow_print_frame(reader, caller.locals.length, false)
-    || !borrow_print_frame(root, caller.locals.length + reader.locals.length, false) {
-        return false;
-    }
-    puts("]⟩");
-    lean_text("def reported");
-    lean_index(convert(usize, width));
-    puts(" : List (Nat × Nat × Nat × Nat) := [");
-    for (var i = 0 .. log.calls.length) {
-        if i != 0 {
-            puts(",");
-        }
-        var site = &log.calls.data[i];
+    if combined { puts(" : List (Bool × Nat × Nat × Nat × Nat) := ["); }
+    else { puts(" : List (Nat × Nat × Nat × Nat) := ["); }
+    var first = true;
+    foreach (var &site in &log.calls) {
+        var helper = sem_get(site.call.binding);
+        var writing = helper.type.scalar == SVoid;
+        if !combined && writing { continue; }
+        if !first { puts(","); }
+        first = false;
         lean_text("  (");
-        lean_index(sem_get(site.call.binding).index);
+        if combined { lean_text(writing ? "true, " : "false, "); }
+        lean_index(helper.index);
         lean_text(", ");
-        if !image_id(image, site.source) {
-            return false;
-        }
+        if !image_id(image, site.source) { return false; }
         lean_text(", ");
-        if !image_id(image, site.target) {
-            return false;
-        }
+        if !image_id(image, site.target) { return false; }
         lean_text(", ");
-        if !image_id(image, site.result) {
-            return false;
-        }
+        if writing {
+            var store = sem_get(sem_get(helper.body).items.data[1]);
+            lean_decimal(sem_get(store.value).bits);
+        } else if !image_id(image, site.result) { return false; }
         lean_text(")");
     }
     puts("]");

@@ -1,0 +1,23 @@
+import tower;
+
+fn score(points: i32*): i32 {
+    return *points;
+}
+
+fn reset(points: i32*): void {
+    *points = 11;
+}
+
+fn play(start: i32): i32 {
+    var other = start + 1;
+    var saved = &start;
+    var copy = saved;
+    var before = score(copy);
+    reset(saved);
+    var after = score(copy);
+    reset(&other);
+    return before + after + other;
+}
+
+// Try changing 11 to 10. The first read stays at 20 and the total becomes 40.
+print(play(20));

@@ -3,8 +3,9 @@ import utility_checks;
 import proof_lean_borrows;
 import proof_lean_computed_loan;
 import proof_lean_reader_origins;
+import proof_lean_writer;
 
-// Check both compiler projections against the same read and cleanup rules.
+// Check both compiler projections against the same access and cleanup rules.
 fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
     lean_scalar_locals();
     lean_computed_loan();
@@ -12,6 +13,8 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
     lean_private_selection();
     lean_private_return();
     lean_borrow_observations();
+    lean_writer_rules();
+    lean_writer_interval();
     lean_borrow_stages();
     lean_borrow_declaration();
     lean_borrow_update();
@@ -33,6 +36,7 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
     puts("#print axioms TopLevel.uniqueObservation");
     puts("#print axioms TopLevel.checkedAccesses");
     lean_reader_origins();
+    lean_writer_origin();
     if fixture {
         puts("#print axioms TopLevel.changedReports");
         puts("#print axioms TopLevel.answers");
@@ -323,22 +327,24 @@ fn lean_borrow_stages(): void {
     puts("set_option maxRecDepth 16384");
     puts("set_option backward.match.sparseCases false");
     puts("");
-    puts("-- A store preserves the live set. A local or a call binds a new slot.");
+    puts("-- A store or void call preserves the live set. A read call binds its result.");
     puts("inductive Stage where");
     puts("  | localValue (dst : Slot) (rhs : Flow)");
     puts("  | borrow (site : PrivateRead.Site)");
+    puts("  | lend (s : Writer.Site)");
     puts("  | update (ptr cell : Slot) (rhs : Flow)");
     puts("");
     puts("def Stage.after (l : List Slot) : Stage → List Slot");
     puts("  | .localValue d _ => d :: l");
     puts("  | .borrow s => s.returned :: l");
-    puts("  | .update .. => l");
+    puts("  | .update .. | .lend _ => l");
     puts("");
     puts("def Stage.events (m : Memory) : Stage → Option (List Seen)");
     puts("  | .update p t rhs => do");
     puts("    let x ← evalScalar (decode m.bytes) rhs");
     puts("    return .read p (decode m.bytes p) :: (Owner.observed m rhs ++ [.write t x])");
     puts("  | .localValue dst rhs => localEvents m dst rhs");
+    puts("  | .lend s => some (Writer.steps s.src s.cell s.formal s.temp s.value)");
     puts("  | .borrow s => do");
     puts("    let (x,ops,_) ← readBody m s");
     puts("    return .prepare s.returned :: (ops ++ [.init s.returned x])");
@@ -363,6 +369,16 @@ fn lean_borrow_stages(): void {
     puts("def Effect (m n : Memory) (events : List Seen) : Stage → Prop");
     puts("  | .localValue _ _ => ∀ u ∈ m.live, decode n.bytes u = decode m.bytes u");
     puts("  | .borrow s => ReadInterval m n events s");
+    puts("  | .lend s =>");
+    puts("    Writer.run m s.src.id s.formal s.temp s.value [] = some n ∧");
+    puts("    events = Writer.steps s.src s.cell s.formal s.temp s.value ∧");
+    puts("    Continuous s.src m events n ∧ Continuous s.cell m events n ∧");
+    puts("    decode n.bytes s.cell = s.value ∧");
+    puts("    (∀ u ∈ m.live, u ≠ s.cell → decode n.bytes u = decode m.bytes u) ∧");
+    puts("    (∀ u ∈ [s.temp,s.formal], ∀ i, covers u i → n.bits i = false) ∧");
+    puts("    (∀ mode, checkGroup n.live [⟨s.src,s.cell,mode⟩] = true) ∧");
+    puts("    ∀ bytes inputs earlier, Replayed (blank bytes inputs) earlier m →");
+    puts("      WriteInterval.ProtectedAtEveryStep s.src s.cell m events n");
     puts("  | .update p t rhs =>");
     puts("    checkGroup m.live [⟨p,t,true⟩] = true ∧");
     puts("    (∀ other, other.target = t → checkGroup m.live [⟨p,t,true⟩,other] = false) ∧");
@@ -393,7 +409,24 @@ fn lean_borrow_stages(): void {
     puts("    rw [checkGroup,restored]");
     puts("    rfl");
     puts("");
+    puts("theorem progressWrite {r a m op s} (typed : TypedMemory m)");
+    puts("    (ok : Writer.check r a m.live [] op = some s) : Advance m (.lend s) := by");
+    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,choice,");
+    puts("    n,ran,safe,back,checked,src,cell,_,_,value,kept,cleared,_,_,again,_⟩ :=");
+    puts("    Writer.selected typed ok");
+    puts("  have path := (Lifetime.track checked).1");
+    puts("  refine ⟨n,_,?_,path,safe,back,ran,rfl,src,cell,value,kept,cleared,again,?_⟩");
+    puts("  · rw [step,Stage.events]");
+    puts("    dsimp only [Bind.bind,Option.bind,Pure.pure]");
+    puts("    rw [execute path]");
+    puts("  · intro bytes inputs earlier prior");
+    puts("    obtain ⟨_,run,active⟩ := WriteInterval.checked prior choice");
+    puts("    rw [ran] at run");
+    puts("    cases run");
+    puts("    exact active");
+    puts("");
     puts("end BorrowedBody");
+    puts("#print axioms BorrowedBody.progressWrite");
     puts("#print axioms BorrowedBody.progressLocal");
     puts("#print axioms BorrowedBody.progressBorrow");
 }
@@ -474,7 +507,7 @@ fn lean_borrow_update(): void {
     puts("");
     puts("theorem keptLive {k : Stage} {s : Slot} {l : List Slot} (old : s ∈ l) : s ∈ k.after l := by");
     puts("  cases k with");
-    puts("  | update => exact old");
+    puts("  | update | lend => exact old");
     puts("  | localValue | borrow => exact .tail _ old");
     puts("");
     puts("def planStep (r : Reconstruction) (a : Activation) (l : List Slot)");
@@ -488,6 +521,7 @@ fn lean_borrow_update(): void {
     puts("    let v ← translate r 8 a rhs");
     puts("    guard (scalarKind v = some 0 ∧ checkFlow v l = true)");
     puts("    return .update p t v");
+    puts("  | .call .. => do return .lend (← Writer.check r a l [] op)");
     puts("  | _ => declaration r a l op");
     puts("");
     puts("theorem soleWriter {p t : Slot} {l} (other : Request) (alias : other.target = t) :");
@@ -515,6 +549,9 @@ fn lean_borrow_update(): void {
     puts("    refine ⟨n,events,hit,path,safe,live,request,soleWriter,?_,ptr,others⟩");
     puts("    rw [bytes]");
     puts("    exact expr");
+    puts("  · obtain ⟨_,hit,eq⟩ := bound ok");
+    puts("    cases eq");
+    puts("    exact progressWrite typed hit");
     puts("  · exact pendingDeclaration typed ok");
 }
 

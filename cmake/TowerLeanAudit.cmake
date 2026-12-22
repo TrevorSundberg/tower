@@ -23,14 +23,17 @@ if(EXPORT_SOURCE)
   set(borrow_rules ScopedArg.resolves ScopedArg.safeCall ScopedArg.stale ScopedArg.confined)
   set(reader_rules Compute.heldAcross Compute.finishes Compute.opened Compute.call
     PrivateRead.placed PrivateRead.matchesBody PrivateRead.selected PrivateRead.continued
-    BorrowedBody.progressLocal BorrowedBody.progressBorrow BorrowedBody.stored BorrowedBody.soleWriter BorrowedBody.pending
+    Writer.unavailable Writer.maintained Writer.safe Writer.matchesAction Writer.selected Writer.isolated
+    WriteInterval.present WriteInterval.prefixes WriteInterval.protectedDuring WriteInterval.unshadowed WriteInterval.checked
+    BorrowedBody.progressWrite BorrowedBody.progressLocal BorrowedBody.progressBorrow BorrowedBody.stored BorrowedBody.soleWriter BorrowedBody.pending
     BorrowedBody.finalSafe BorrowedBody.finishes BorrowedBody.clean BorrowedBody.whole
     TopLevel.called TopLevel.output TopLevel.executed TopLevel.complete TopLevel.uniqueReport
     TopLevel.checkedPrograms TopLevel.agreesWithFoundation
     TopLevel.observedSafe TopLevel.uniqueObservation TopLevel.checkedAccesses
     ReaderOrigin.fromDecl ReaderOrigin.one ReaderOrigin.aligned ReaderOrigin.checkedSites
-    ReaderOrigin.checkedCaller ReaderOrigin.fixed ReaderOrigin.emitted ReaderOrigin.consistent ReaderOrigin.admissions)
-  if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score")
+    ReaderOrigin.checkedCaller ReaderOrigin.fixed ReaderOrigin.emitted ReaderOrigin.consistent ReaderOrigin.admissions
+    WriteOrigin.fromStep WriteOrigin.active WriteOrigin.intervals WriteOrigin.complete WriteOrigin.excludes WriteOrigin.admissions)
+  if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score" OR EXPORT_NAME STREQUAL "stronghold_reset")
     set(mutations)
     set(inputs --borrowed "${EXPORT_SOURCE}")
     set(THEOREM ${borrow_rules} ${reader_rules})

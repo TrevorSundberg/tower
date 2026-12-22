@@ -323,7 +323,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 4 && !mutate && argv[2] == "--borrowed" {
         lean_reader_rules();
         if lean_borrowed_program(argv[1], argv[3], false) { return 0; }
-        puts("The reader proof needs a private caller, a private reader and one printed result.");
+        puts("The loan proof needs a private caller, direct calls to private readers or setters and one printed result.");
         return 1;
     }
     if argc == 4 && argv[2] == "--slots" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, false) ? 0 : 1; }

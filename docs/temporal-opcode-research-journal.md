@@ -255734,3 +255734,12 @@ See `build/temporal-frames/evidence/compiler`. Do not depend on the
 extra optimization for correctness. Preserve ordinary callers, derive
 stack storage per invocation and support wider argument lists in the
 shared host. The complete mixed suite remains open.
+
+### 22 December 2026. Checking Stronghold reader and setter calls together
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--lending-a-local-for-one-exclusive-assignment)
+records the new rule for a private helper that stores one literal
+through a borrowed address. The observer follows reads and writes
+in order. The registered reset example exercises a saved address
+and a second target. Its source and emitted Foundation proofs passed
+both kernels. The engines and the ordinary Tower profile are unchanged.

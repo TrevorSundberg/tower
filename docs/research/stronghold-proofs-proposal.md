@@ -6042,3 +6042,86 @@ one local, require a unique writer until return and recover the
 caller's permissions with only that local changed. Prove the rule
 before extending the build profile. General heap ownership and
 concurrency remain open.
+
+### 2026-12-22 · Lending a local for one exclusive assignment
+
+The previous revision `dc91f16d3` passed the local recipe in 783.816 s
+on the verified-input rerun. The first run hit the 900 s limit after
+the asset checks. Jenkins 934 waited 1 ms and passed in 1,034.382 s.
+All 122 native tests and both sanitizers passed. Playwright recorded
+227 passes and one skip. The job matched all 287 assets. The artifact
+gateway returned HTTP 404 for the checksum and the public receipt
+still named `d9eec2ad2`. Public release remains unverified.
+
+**Decision.** Allow a direct statement calling a private void setter
+on one initialized local `i32`. The helper copies the parameter into
+one temporary and stores one `i32` literal through that copy. The
+caller is suspended, the helper cannot make a call or keep the
+address, and there is no concurrent execution in this fragment.
+An inactive copy of the address in the caller is safe here. Only the
+callee accesses the target during the loan. The
+[profile](../../scaffolding/stronghold/profile.tower) checks the
+argument, target, types, layout and entire expanded helper at each
+call. Ordinary Tower and the pointer grammar are unchanged.
+
+**Proof.** First check the rule independently. Then incorporate the
+writer stage into the same evaluator as the reader, with no second
+caller model. The [writer proofs](../../scaffolding/tests/proof_lean_writer.tower)
+show that the permission stays active at every prefix, including
+creation and release of the two pointer slots. A competing permission
+on the target is refused. For every other permitted request its
+pointer and target bytes are disjoint from the written cell.
+The other live values survive, the two helper slots lose their
+initialization bits and the caller can read or write the target again.
+The request group at an actual call starts with no competing requests
+because this model executes these calls sequentially.
+
+The [observer](../../scaffolding/tests/proof_lean_borrows.tower)
+keeps the first visit for each helper. It compares later visits with
+the corresponding helper and requires the matching call and argument
+before moving on. `WriteOrigin.intervals` aligns each step with the
+caller instruction, its events and the lifetime of the permission.
+`WriteOrigin.excludes` rules out a different ordered report including
+the mode, target and stored bits, even if the printed value agrees.
+An early proof by splitting the whole step function used `propext`
+and `Classical.choice`. Case analysis on the instruction and its
+operands removed both dependencies.
+
+**Checks.** In the [reset example](../../scaffolding/examples/stronghold_reset.tower)
+the first reader sees 20. The first reset writes 11, the second
+reader sees 11 through another name, and a second reset changes a
+different local. The result is 42. Changing the literal to 10 gives 40.
+The [replay instructions](../../scaffolding/examples/proofs/README.md#lend-a-local-to-a-function)
+cover this example. Lean 4.37.0 reported no axioms for all 58 results.
+On both source and emitted Foundation the default kernel and Tower
+accepted the proofs. Tower checked 1,753 declarations each with one
+and four workers. The shorter eight-root replay checked 1,741.
+Replacing each proof term individually with expression 1 produced
+116 rejections at the expected records across the two worker counts.
+The tally, reuse, score and reset tests and their four Lean audits
+passed in 228.75 s. Run them in the Lean build with
+`ctest -R '^tower-proof-(lean-export-)?(tally|reuse|score|reset|stronghold_score|stronghold_reset)$' --no-tests=error --output-on-failure`.
+The independent and registered reset sources and checker reports
+match. The workspace evidence under the calculation entry continues
+in `exclusive/integration/final`.
+
+Both native Stronghold driver tests passed in 130.07 s. Seven initial
+cases produced 168 matching observations and 28 byte-identical pairs
+of ordinary and checked executables. The final two example variants
+added 48 matching observations and eight identical pairs. Each matrix
+uses source and emitted Foundation, one and four jobs, Graph, Fast and
+native execution. Twelve negative cases in both formats at both job
+counts yielded 48 rejections before output. They include an uninitialized
+local, an indirect call, a second write, pointer escape and a computed
+assignment. The fixed inputs allow constant folding. These measurements
+give no general performance bound.
+
+**Limit.** This proof covers the reconstructed straight-line caller
+for all representable arguments and checks the recorded execution for
+the actual entry input at both pointer widths. It trusts the typed
+graph, its projection, the observer, the modeled operations and
+the kernels. The profile also accepts programs outside this proof
+fragment. Backend correctness, general heap ownership, concurrency
+and a proof for every accepted build remain open. Next, establish
+the rule for a helper that reads, computes and then writes under one
+exclusive permission.

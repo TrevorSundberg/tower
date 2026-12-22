@@ -34,6 +34,11 @@ fn lean_reader_origins(): void {
     puts("theorem one {r a l op s} (ok : planStep r a l op = some (.borrow s)) : From r a l op s := by");
     puts("  cases op <;> try contradiction");
     puts("  case declare i rhs => exact fromDecl (op := .declare i rhs) ok");
+    puts("  case call idx tag args =>");
+    puts("    unfold planStep at ok");
+    puts("    dsimp only at ok");
+    puts("    obtain ⟨_,_,eq⟩ := bound ok");
+    puts("    cases eq");
     puts("  case store rhs dst =>");
     puts("    cases dst <;> try contradiction");
     puts("    case load i j =>");
@@ -89,7 +94,7 @@ fn lean_reader_origins(): void {
     puts("      obtain ⟨j,mem,origin⟩ := ih s h");
     puts("      exact ⟨j,.tail _ mem,origin⟩");
     puts("    cases k with");
-    puts("    | localValue | update => exact later");
+    puts("    | localValue | update | lend => exact later");
     puts("    | borrow site =>");
     puts("      intro s h");
     puts("      cases h with");

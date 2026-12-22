@@ -43,11 +43,13 @@ and covers the exported Foundation model for both pointer widths.
 Heap allocation and general pointer ownership are still outside the profile.
 
 [Lend a local to a function](../examples/proofs/README.md#lend-a-local-to-a-function)
-shows a direct call to a private reader. Stronghold checks the live
-target separately on each call and confines the pointer to a single
-read of an `i32`. It can use that number in
-[a calculation](../examples/stronghold_score.tower) with
-local integers, but cannot write through, forward or return the address.
+shows how to pass the address of an initialized local `i32`. A private
+reader can load it once and use the number in
+[a calculation](../examples/stronghold_score.tower). A private void
+function can instead [reset the number](../examples/stronghold_reset.tower)
+with one literal assignment. Stronghold checks the target on every call.
+The caller can use the address again when the helper returns. Neither
+helper can forward or return the address.
 
 Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.

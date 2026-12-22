@@ -1695,7 +1695,7 @@ towerc --profile stronghold --interpret scaffolding/examples/stronghold_borrow.t
 ```
 
 Try adding `*value = 0;` before the return. Stronghold rejects the
-write. For now the helper must be private and start by reading one
+write inside a reader. This helper must be private and start by reading one
 initialized local `i32` through its pointer parameter. It can calculate
 with that value and return an integer. Stronghold checks the expanded
 body, including unused declarations. The caller can update the local
@@ -1714,6 +1714,23 @@ that sum and adds one. The first call returns 145, so the update stores
 Try changing the input to 2147483647. With 32-bit wrapping arithmetic,
 the result is 94.
 
+In [Stronghold reset a score](../stronghold_reset.tower), `saved` and
+`copy` both point at the starting score. The first call to `score`
+reads 20. Calling `reset(saved)` gives the helper exclusive access
+until it returns. The next call to `score(copy)` reads 11. Finally
+`reset(&other)` changes the second score to 11. The sum is 42.
+Change the assignment to `*points = 10;` to get 40.
+
+```sh
+towerc --profile stronghold --interpret scaffolding/examples/stronghold_reset.tower
+```
+
+Try replacing the assignment with `*points = *points + 1;`. Stronghold
+rejects this combination of a read and a write in one helper. For now,
+make that calculation in the caller. A setter must be a direct call to
+a private void function that only stores one `i32` literal. It cannot
+keep the pointer, forward it or use another address during the call.
+
 For a separate proof of any of these programs or an edit, use a proof build
 with Lean and the Tower checker. From the repository root run
 
@@ -1726,7 +1743,8 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --borrowed \
   lean -o Reading.olean Reading.lean &&
   LEAN_PATH=. leanexport Reading -- TopLevel.checkedPrograms \
     TopLevel.checkedAccesses TopLevel.uniqueObservation ReaderOrigin.admissions \
-    TopLevel.agreesWithFoundation BorrowedBody.stored > Reading.ndjson &&
+    TopLevel.agreesWithFoundation BorrowedBody.stored WriteOrigin.admissions \
+    WriteOrigin.excludes > Reading.ndjson &&
   leanchecker --from-export Reading.ndjson &&
   IN=Reading.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
 )
@@ -1734,8 +1752,8 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --borrowed \
 
 The first command writes the statement and its proposed proof. Check
 that every command succeeds. This exporter covers a straight-line
-private caller with one `i32` parameter, one private reader called one
-or more times and a single printed result. It supports local copies,
+private caller with one `i32` parameter, direct calls to private readers
+or setters and a single printed result. It supports local copies,
 arithmetic and updates between calls. The proof checks the caller
 for every 32-bit argument. It also compares the memory events and
 printed value with the Foundation evaluator for the input in the
@@ -1760,8 +1778,17 @@ that sequence through the return. `ReaderOrigin.admissions` checks
 that the rows follow the instructions of the selected caller. The
 same helper can read a different local on the next call.
 
-Run the registered audits of the update and the calculation with
-`ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score)$' --no-tests=error --output-on-failure`.
+For the reset example, substitute `scaffolding/examples/stronghold_reset.tower`
+for the input above. In `loans4` and `loans8` a row starting with `true`
+records a write and ends with the stored bits. A row starting with
+`false` records a read and ends with the result slot. The three middle
+numbers identify the helper, address slot and local. `WriteOrigin.admissions`
+checks the order of both kinds of call against the program and the
+access trace. `WriteInterval.checked` covers every point in the setter,
+including cleanup of its two pointer slots.
+
+Run the registered audits of the update, calculation and reset with
+`ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score|stronghold_reset)$' --no-tests=error --output-on-failure`.
 Run the original pair of calls with
 `ctest --test-dir build/proofs -R '^tower-proof-lean-export-tally$' --no-tests=error --output-on-failure`.
 In `export_tally.lean`, `TopLevel.checkedPrograms` checks the two
@@ -1993,7 +2020,7 @@ writing, so the second assignment sees the first update. Change
 `combine(20)` to `combine(21)` in the Playground to get 44 instead of 42.
 Stronghold infers the target from the declarations. To point at a
 different variable, declare a new name. A saved address may also be
-[lent to a private reader](#lend-a-local-to-a-function).
+[lent to a private reader or setter](#lend-a-local-to-a-function).
 
 Run `towerc --profile stronghold --interpret stronghold_aliases.tower`
 from the examples directory. The `tower-proof-aliases` test changes the

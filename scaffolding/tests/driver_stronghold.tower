@@ -223,7 +223,17 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_build(compiler, "compute.tower", "4", true, "compute.foundation", null);
     profile_execution(compiler, "compute.tower", null);
     profile_execution(compiler, "compute.foundation", null);
+    // The helper releases the address on return. The caller can update
+    // the same cell through a saved name and lend it again.
+    driver_units_fixture("reset.tower", "import tower; fn reset(p:i32*):void {*p=19;} fn use(n:i32):i32 {var a=&n;reset(a);var before=*a;*a=42;var middle=*a;reset(a);return before+middle-*a;} print(use(23));");
+    profile_build(compiler, "reset.tower", "4", true, "reset.foundation", null);
+    profile_execution(compiler, "reset.tower", null);
+    profile_execution(compiler, "reset.foundation", null);
     var reader = "Stronghold can only lend a local i32";
+    profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=*p+1;} fn use(n:i32):i32 {reset(&n);return n;} print(use(23));", reader);
+    profile_execution(compiler, "ordinary.foundation", reader);
+    profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=17;*p=19;} fn use(n:i32):i32 {reset(&n);return n;} print(use(23));", reader);
+    profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=17;} fn use(n:i32):i32 {var f:function(void,i32*)=reset;reset(&n);f(&n);return n;} print(use(23));", "Stronghold needs this address to stay in its own function");
     profile_reject(compiler, "import tower; fn extra(p:i32*):i32 {var x=*p+1;*p=x;return x;} fn use(n:i32):i32 {return extra(&n);} print(use(41));", reader);
     profile_execution(compiler, "ordinary.foundation", reader);
     profile_reject(compiler, "import tower; fn set(p:i32*):i32 {*p=10;return *p;} fn use(n:i32):i32 {return set(&n);} print(use(42));", reader);
