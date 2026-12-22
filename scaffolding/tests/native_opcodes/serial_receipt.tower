@@ -11,7 +11,7 @@ import ..library.vector;
 import oracle;
 import {strlen} from compiler_input;
 import {check_serial_preview} from serial_preview;
-import {check_serial_groups,check_packed_visits} from serial_groups;
+import {check_serial_groups,check_packed_visits,check_phi_group} from serial_groups;
 
 extern fn strcmp(left: u8*, right: u8*): i32;
 // The same site on two workers has two reaching definitions. A repeat
@@ -161,6 +161,17 @@ fn check_serial_dispatch(gated: bool): void {
             lane.pc == i && s.draft.visits.length == 0,"Accepted invalid serial site");
     }
     lane.pc = 1;
+    var lengths: u64[3] = {0,~convert(u64,0),1};
+    for (var i:usize=0; i<countof(lengths); ++i) {
+        s.problem = null;
+        tower_native_serial_phis_v1(lane,i == 2 ? 2 : 1,lengths[i]);
+        require(s.problem != null && strcmp(s.problem,"Invalid phi range") == 0 &&
+            lane.pc == 1 && s.draft.visits.length == 0,"Accepted an invalid phi range");
+    }
+    s.problem = null;
+    tower_native_serial_phis_v1(lane,1,1);
+    require(s.problem != null && strcmp(s.problem,"Instruction differs from compiled entry") == 0 &&
+        lane.pc == 1 && s.draft.visits.length == 0,"Accepted a scalar as a phi");
     tower_native_serial_step_v1(lane,1,NativeOpcode.Scalar,null,7,0);
     require(s.draft.visits.length == 0,"Continued after a serial failure");
     s.problem = null;
@@ -959,6 +970,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         if typed { data[3] = 63; fill(&data[13],0,3); data[12] = convert(u8,i%2 == 0 ? 1 : 239); }
         if i == 0 {
             require(tw_native_record_next(null,s,&data[0],n,null,0),tw_native_problem(s) ?? "Cannot record");
+            if strcmp(argv[1],"final_iteration") == 0 { check_phi_group(s); }
             if resize {
                 check_phi_visits(s);
                 var found_input = false;

@@ -115,6 +115,13 @@ fn separate_phis(s: Split*): void {
         var phi = first;
         while LLVMGetInstructionOpcode(phi) == PhiOp {
             var next = LLVMGetNextInstruction(phi);
+            // Serial calls can leave a producer selector without users.
+            // It needs neither an incoming slot nor a store on each edge.
+            if LLVMGetFirstUse(phi) == null {
+                LLVMInstructionEraseFromParent(phi);
+                phi = next;
+                continue;
+            }
             var ty = LLVMTypeOf(phi); var off = slot(s, ty);
             for (var n: u32 = 0; n < LLVMCountIncoming(phi); ++n) {
                 var pred = LLVMGetIncomingBlock(phi, n);

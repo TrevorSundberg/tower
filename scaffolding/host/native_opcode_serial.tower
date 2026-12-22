@@ -1402,6 +1402,24 @@ fn observed_visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     return value;
 }
 
+// Each phi still gets a separate visit on the same incoming edge.
+export fn tower_native_serial_phis_v1(lane: Lane*, site: u64, count: u64): u64 {
+    var s = acquire(lane);
+    defer release_visit(s);
+    if s.problem != null { return 0; }
+    if site != lane.pc || site == 0 || site >= s.sites || count == 0 || count > s.sites-site {
+        fail(s,"Invalid phi range"); return 0;
+    }
+    for (var i: u64 = 0; i < count; ++i) {
+        if s.steps[site+i].tag != convert(u32,NativeOpcode.Phi)+1 {
+            fail(s,"Instruction differs from compiled entry"); return 0;
+        }
+        visit(s,NativeOpcode.Phi,0);
+        if s.problem != null { return 0; }
+    }
+    return 0;
+}
+
 export fn tower_native_serial_scalar_v1(lane: Lane*, site: u64, observed: u64): u64 {
     return tower_native_serial_step_v1(lane,site,NativeOpcode.Scalar,null,observed,0);
 }

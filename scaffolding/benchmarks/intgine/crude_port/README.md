@@ -1385,15 +1385,23 @@ shown above. Run the following steps from the repository root.
 It still supports worker threads. Once the compiler has built the table of
 instruction widths, producers and repair callbacks, scalar and load steps
 pass just the lane, site and observed value. The host checks the opcode
-at that site and records each step under the same worker gate. Other
-steps keep six arguments, including the callback and first producer
-needed at thread boundaries.
+at that site and records each step under the same worker gate.
+
+Consecutive ordinary phi transfers on one lane can share a call when
+the guest does not consume the return values. The host checks the first
+site and length, checks each opcode and records each transfer separately.
+All transfers read their sources on the incoming edge. A loop can thus
+exchange two values even when the first transfer rebinds a source of the
+second. When splitting a large recorder, a selector left without users
+needs no storage between parts. Other steps keep six arguments, including
+the callback and first producer needed at thread boundaries.
 The compiler encodes constant producer sites directly. When a phi chooses
 between constant sites and only the operand hook uses the result, the
 compiler encodes each incoming site. The executed branch still chooses
 the producer. Shared and dynamic selectors keep the operand hook.
 Link the matching host for `tower_native_serial_scalar_v1`,
-`tower_native_serial_load_v1` and `tower_native_serial_step_v1`.
+`tower_native_serial_load_v1`, `tower_native_serial_phis_v1` and
+`tower_native_serial_step_v1`.
 Omit the flag to use the general interface with that host.
 
 With `--serial`, a single-use address immediately before a load can

@@ -86,6 +86,55 @@ fn join_group(handle: void*): void {
 }
 fn record_group(context: void*): void { trap("Unexpected concurrent worker",1); }
 
+// Use adjacent transfers from the compiled loop. Site numbers and the
+// incoming edge can differ between the native and Wasm guests.
+fn check_phi_group(recorded: Serial*): void {
+    var s: Serial = {sites:recorded.sites, steps:recorded.steps, limit:5, ..default};
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    var lane = &s.coordinator;
+    lane.owner = &s;
+    s.lane = lane;
+    expect(open_lane(&s,lane),"Cannot open phi lane");
+    var tag = convert(u32,NativeOpcode.Phi)+1;
+    for (var id: u32 = 1; id < visit_count(&recorded.old); ++id) {
+        var a = read_visit(&recorded.old,id);
+        var b = read_visit(&recorded.old,id+1);
+        if a.control == 0 || a.control != b.control || b.site != a.site+1 ||
+            s.steps[a.site].tag != tag || s.steps[b.site].tag != tag { continue; }
+        var left = read_visit(&recorded.old,a.inputs[0]).site;
+        var right = read_visit(&recorded.old,b.inputs[0]).site;
+        if left == 0 || right == 0 || left == right { continue; }
+        lane.pred = read_visit(&recorded.old,a.control).site;
+        append(&s,{site:left,value:17,..default},site_binding(lane,left));
+        append(&s,{site:right,value:29,..default},site_binding(lane,right));
+        lane.control = append(&s,{site:convert(u32,lane.pred),..default},site_binding(lane,lane.pred));
+        lane.phi = lane.control;
+        lane.pc = a.site;
+        var p: GroupProbe = {host:&s,..default};
+        var gates: NativeGateProvider = {enter:enter_group,leave:leave_group,..default};
+        s.lock = bits(void*,&p);
+        s.gates = &gates;
+        tower_native_serial_phis_v1(lane,a.site,2);
+        expect(s.problem == null && p.entries == 1 && p.exits == 1 && lane.pc == b.site+1 &&
+            s.draft.visits.length == 5 && s.draft.stats.edges == 2 && s.draft.stats.executed == 2 &&
+            s.draft.stats.occurrences == 2,"Wrong phi range or gate");
+        var x = read_visit(&s.draft,4);
+        var y = read_visit(&s.draft,5);
+        expect(x.site == a.site && x.inputs[0] == 1 && x.value == 17 && x.control == 3 &&
+            y.site == b.site && y.inputs[0] == 2 && y.value == 29 && y.control == 3,"Lost phi producer");
+        lane.pc = a.site;
+        tower_native_serial_phis_v1(lane,a.site,2);
+        expect(s.problem != null && p.exits == 2 && s.cancelled && s.draft.visits.length == 5 &&
+            s.draft.stats.occurrences == 3,"Continued past a failed phi");
+        lane.pc = a.site;
+        tower_native_serial_phis_v1(lane,a.site,2);
+        expect(p.exits == 3 && s.draft.stats.occurrences == 3,"Ran phis after a failure");
+        return;
+    }
+    expect(false,"Expected adjacent loop phis");
+}
+
 fn check_serial_groups(cancel: bool): void {
     var s = tw_native_open();
     expect(s != null,"Missing group recorder");

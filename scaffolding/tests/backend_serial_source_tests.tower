@@ -6,6 +6,8 @@ import .backend.target;
 import .backend.native_opcodes;
 import .backend.native_opcode_types;
 import .backend.native_serial_calls as serial;
+import .backend.native_record_parts as parts;
+import .library.vector;
 import .backend.pipeline;
 import .backend.native_opcode_entries as entries;
 
@@ -55,12 +57,23 @@ fn check_serial_sources(): bool {
         sums[i] = sum;
     }
 
-    // Keep a use of each result. The final step has a dynamic opcode.
     var session = LLVMGetParam(record, 0);
-    var kinds: NativeOpcode[9] = {
+    // Three transfers can share one call across word conversions.
+    // A gap, another lane and an intervening operation each end the run.
+    var sites: u64[6] = {4,5,6,8,9,10};
+    for (var i: usize = 0; i < countof(sites); ++i) {
+        if i == 5 { sum = LLVMBuildAdd(b.builder, sum, dynamic, ""); }
+        var value = LLVMBuildZExt(b.builder, LLVMGetParam(record, 2), b.i64, "");
+        var fields: void*[9] = {i < 4 ? session : hook, LLVMConstInt(b.i64, sites[i], 0),
+            LLVMConstInt(b.i64, convert(u64,NativeOpcode.Phi), 0), plain, hook, value, literal, plain, plain};
+        LLVMBuildCall2(b.builder, full, step, &fields[0], 9, "");
+    }
+
+    // Keep a use of each result. The final step has a dynamic opcode.
+    var kinds: NativeOpcode[10] = {
         NativeOpcode.Scalar, NativeOpcode.Load, NativeOpcode.Store, NativeOpcode.Return,
         NativeOpcode.ThreadCapacity, NativeOpcode.SignalWait, NativeOpcode.WorkerTarget, NativeOpcode.WorkerArgument,
-        NativeOpcode.Scalar};
+        NativeOpcode.Phi, NativeOpcode.Scalar};
     var results: void*[countof(kinds)];
     var codes: void*[countof(kinds)];
     for (var i: usize = 0; i < countof(kinds); ++i) {
@@ -72,6 +85,18 @@ fn check_serial_sources(): bool {
     }
     LLVMBuildRet(b.builder, sum);
     if !serial.lower_serial_calls(b.module) || !backend_verify(b) { return false; }
+
+    var phis = LLVMGetNamedFunction(b.module, "tower_native_serial_phis_v1");
+    var start: u64[4] = {4,8,9,10};
+    var ranges: usize = 0;
+    for (var call = LLVMGetFirstInstruction(both); call != null; call = LLVMGetNextInstruction(call)) {
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != phis { continue; }
+        if ranges >= countof(start) || LLVMGetOperand(call,0) != (ranges < 2 ? session : hook) ||
+            LLVMGetOperand(call,1) != LLVMConstInt(b.i64, start[ranges], 0) ||
+            LLVMGetOperand(call,2) != LLVMConstInt(b.i64, ranges == 0 ? 3 : 1, 0) { return false; }
+        ++ranges;
+    }
+    if ranges != countof(start) { return false; }
 
     var packed = LLVMConstInt(b.i64, (convert(u64, 1) << 31) | 7, 0);
     for (var i: usize = 0; i < countof(ids); ++i) {
@@ -96,11 +121,35 @@ fn check_serial_sources(): bool {
             LLVMGetOperand(call, 2) != codes[i] || LLVMGetOperand(call, 3) != hook ||
             LLVMGetOperand(call, 4) != dynamic || LLVMGetOperand(call, 5) != literal { return false; }
     }
-    if !check_serial_fields() { return false; }
+    if !check_phi_storage(b) || !check_serial_fields() { return false; }
     for (var n: usize = 0; n < 9; ++n) {
         if !check_branch_pair(n) { return false; }
     }
     return true;
+}
+
+// The splitter sees unused selectors after compact lowering. Keep the
+// live value next to one and require exactly one incoming storage slot.
+fn check_phi_storage(b: Backend*): bool {
+    var args: void*[2] = {b.pointer_type,b.pointer_type};
+    var f = LLVMAddFunction(b.module,"part",LLVMFunctionType(b.i64,&args[0],2,0));
+    var from = LLVMAppendBasicBlockInContext(b.context,f,"from");
+    var to = LLVMAppendBasicBlockInContext(b.context,f,"to");
+    LLVMPositionBuilderAtEnd(b.builder,from);
+    LLVMBuildBr(b.builder,to);
+    LLVMPositionBuilderAtEnd(b.builder,to);
+    var value = LLVMConstInt(b.i64,39,0);
+    var dead = LLVMBuildPhi(b.builder,b.i64,"");
+    LLVMAddIncoming(dead,&value,&from,1);
+    var live = LLVMBuildPhi(b.builder,b.i64,"");
+    LLVMAddIncoming(live,&value,&from,1);
+    var ret = LLVMBuildRet(b.builder,live);
+    var s: parts.Split = {b:b.builder,layout:parts.LLVMGetModuleDataLayout(b.module),
+        byte:b.i8,wide:b.i64,..default};
+    defer vector_dispose(&s.blocks);
+    if !vector_push(&s.blocks,to) { return false; }
+    parts.separate_phis(&s);
+    return s.size == 16 && serial.LLVMIsALoadInst(LLVMGetOperand(ret,0)) != null && backend_verify(b);
 }
 
 // Run the directory builder and the compact lowering on the same calls.

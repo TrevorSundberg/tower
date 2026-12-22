@@ -254864,3 +254864,66 @@ one common executable path. Six alternating single-worker pairs yielded
 median whole-compile times of 296.3/303.1 ms (parent/candidate) on the small
 client and 306.6/311.0 ms on the table client. Commands, source and output
 are in the Language audit packet `roadmap-20261222-rule-views`.
+
+## 2026-12-22 — Record neighboring serial phis in one call
+
+In a private 195-frame Intgine prediction on Linux x64, counting the
+recorded sites gave 1,793,369 ordinary phi visits among 10,127,170 opcode
+occurrences. Loop headers often transfer several values from the same
+predecessor. Splitting the large generated recorder also saved the unused
+producer selectors on incoming edges.
+
+After building the entry directory, `native_serial_calls.tower` groups
+unused ordinary phi calls on the same lane with consecutive constant
+sites. Only the word conversions can separate the calls. A used result,
+a site gap, a lane change or other intervening work ends the group. The
+new three-argument host entry acquires the gate once. The existing
+`visit` still chooses every input from the compiled predecessor, maintains
+the visit chain, checks limits and handles corrections. The splitter
+skips storage for phis with no remaining uses. Live phi copies stay in
+incoming-edge order. Link serial recordings with the matching host.
+General recording calls, the Intgine library ABI and the repair policy
+are unchanged.
+
+Built on 6e753ad06 with the repository Linux bootstrap, Clang and LLVM 19.
+Both versions used the same deterministic interval bitcode. Used `instrument-recovery` with `--serial`,
+`opt-19 -passes=verify`, PIC `llc-19 -O1`, GNU as and LLD. All 14,013
+ordinary phi sites were covered once in 7,975 static groups. The visit
+counts agreed within every group. The 195-frame recording needs 444,925
+group calls. The linked guest shrank from 70,610,328 to 69,509,656 bytes.
+Factoring out a dedicated phi handler and special-casing two predecessors
+gave no clear additional benefit in a two-pair comparison, so both trials
+were dropped.
+
+Twelve detailed input combinations matched the previous outputs and edit
+traces on one, two and four lanes. The four detailed reports matched
+per-frame work apart from reserved capacity, including 41,495 repair
+dispatches. The comparison kept a 4 GiB process address limit. Native
+and Wasm interval checks exercise two live loop transfers, failure partway
+through a group, invalid ranges and gate release. The backend checks
+inspect the grouped calls and a live value next to an unused selector.
+Six host faults and five lowering or storage faults each failed their
+respective checks.
+
+The same host and guest matched the previous recorded outputs and
+receipts across 60 cases covering 92,000 physical frames, with 19,190
+observations and 7,190 corrections. Ten longer schedules at two and four
+workers covered 453,120 frames and matched all 2,410 observations.
+
+Four qualifying alternating pairs per row on the same i7, nine fresh
+histories per process. Use CPU 8 for direct runs and CPUs 0,2,4,6 for
+scheduled runs. Omit a whole pair if either process fails the idle check.
+One batch pair and two scheduled pairs were omitted.
+
+| Inputs | Previous elapsed | Revised elapsed | Previous peak KiB | Revised peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.165 s | 2.110 s | 427,132 | 426,368 |
+| Direct separate | 2.220 s | 2.170 s | 426,554 | 425,824 |
+| Four workers, scheduled batch | 3.330 s | 3.260 s | 442,568 | 441,406 |
+
+All twelve accepted pairs finished sooner. The direct correction medians
+were nearly unchanged at 5.066 to 5.070 ms and 11.853 to 11.863 ms.
+Scheduled corrections went from 6.009 to 5.733 ms. These comparisons
+measure the recorder change. Full prediction plus correction against
+managed Release at 5dee413fc remains an open performance goal. The next
+step is to measure the remaining per-visit work on the shorter call path.

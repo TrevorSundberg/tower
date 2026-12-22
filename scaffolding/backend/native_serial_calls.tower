@@ -231,6 +231,7 @@ fn lower_serial_calls(m: void*): bool {
     var name = "tower_native_serial_step_v1";
     if record == null || step == null || operand == null || LLVMGetNamedFunction(m, name) != null ||
         LLVMGetNamedFunction(m, "tower_native_serial_scalar_v1") != null ||
+        LLVMGetNamedFunction(m, "tower_native_serial_phis_v1") != null ||
         LLVMGetNamedFunction(m, "tower_native_serial_load_v1") != null ||
         LLVMGetNamedFunction(m, "tower_native_entries_v1") == null { return false; }
 
@@ -266,6 +267,7 @@ fn lower_serial_calls(m: void*): bool {
     var simple_type = LLVMFunctionType(word, &params[0], 3, 0);
     var scalar = LLVMAddFunction(m, "tower_native_serial_scalar_v1", simple_type);
     var load = LLVMAddFunction(m, "tower_native_serial_load_v1", simple_type);
+    var phis = LLVMAddFunction(m, "tower_native_serial_phis_v1", simple_type);
     var key = LLVMGetMDKindIDInContext(ctx, "tower.temporal.source", 21);
     for (var block = LLVMGetFirstBasicBlock(record); block != null; block = LLVMGetNextBasicBlock(block)) {
         var next: void* = null;
@@ -284,6 +286,27 @@ fn lower_serial_calls(m: void*): bool {
                     var op = LLVMConstIntGetZExtValue(args[2]);
                     if op == convert(u64, NativeOpcode.Scalar) { dest = scalar; }
                     if op == convert(u64, NativeOpcode.Load) { dest = load; }
+                    // The serial host selects each phi on the incoming edge.
+                    // Consecutive transfers need only the first site and count.
+                    if op == convert(u64, NativeOpcode.Phi) && LLVMGetFirstUse(i) == null &&
+                        LLVMIsAConstantInt(args[1]) != null {
+                        var prev = LLVMGetPreviousInstruction(i);
+                        while prev != null && (LLVMIsAZExtInst(prev) != null ||
+                            LLVMIsAPtrToIntInst(prev) != null || LLVMIsABitCastInst(prev) != null) {
+                            prev = LLVMGetPreviousInstruction(prev);
+                        }
+                        if prev != null && LLVMIsACallInst(prev) != null && LLVMGetCalledValue(prev) == phis &&
+                            LLVMGetOperand(prev,0) == args[0] {
+                            var n = LLVMConstIntGetZExtValue(LLVMGetOperand(prev,2));
+                            if LLVMConstIntGetZExtValue(LLVMGetOperand(prev,1))+n == LLVMConstIntGetZExtValue(args[1]) {
+                                LLVMSetOperand(prev,2,LLVMConstInt(word,n+1,0));
+                                LLVMInstructionEraseFromParent(i);
+                                continue;
+                            }
+                        }
+                        dest = phis;
+                        args[4] = LLVMConstInt(word,1,0);
+                    }
                 }
                 var call: void* = null;
                 if table != null && LLVMIsAConstantInt(args[2]) != null &&
