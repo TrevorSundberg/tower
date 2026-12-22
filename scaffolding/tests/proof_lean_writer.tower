@@ -467,7 +467,7 @@ fn lean_writer_interval(): void {
     puts("#print axioms WriteInterval.checked");
 }
 
-fn lean_writer_origin(): void {
+fn lean_writer_instruction(): void {
     puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace WriteOrigin");
     puts("set_option maxHeartbeats 5000000");
@@ -548,6 +548,10 @@ fn lean_writer_origin(): void {
     puts("    exact ⟨CopyImage.selected (Lifetime.replayTyped prior initialTyped) (fromStep hit),");
     puts("      interval bytes inputs earlier prior⟩");
     puts("");
+}
+
+fn lean_writer_origin(): void {
+    lean_writer_instruction();
     puts("-- Match the operation, the events and the active permission together.");
     puts("-- A second loan begins only after its predecessor has released its slots.");
     puts("inductive Intervals (r : Reconstruction) (a : Activation) (f : Flow) :");

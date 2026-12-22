@@ -65,6 +65,8 @@ The private helper reads each address once in parameter order and
 returns an `i32`. Both reads can refer to the same variable. After
 the function returns you can write through either saved address.
 See [the example and proof](../examples/proofs/README.md#read-one-variable-twice).
+To try shared reads, a copy and exclusive updates together,
+[save a score across updates](../examples/proofs/README.md#save-a-score-across-updates).
 
 Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.

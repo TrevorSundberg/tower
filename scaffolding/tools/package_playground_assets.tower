@@ -231,6 +231,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_increment", "Stronghold increment two scores")
         && playground_example(&json, source, root, "stronghold_copy", "Stronghold copy a score")
         && playground_example(&json, source, root, "stronghold_shared", "Stronghold read a score twice")
+        && playground_example(&json, source, root, "stronghold_round", "Stronghold save a score across updates")
         && playground_project(&json, source, "..", "sum_contract", "Sum contract", "program", "",
             &sum_files[0], countof(sum_files), false, null)
         && playground_project(&json, source, "..", "sort_contract", "Sort contract", "program", "",

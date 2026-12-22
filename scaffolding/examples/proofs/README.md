@@ -1822,6 +1822,68 @@ and pointer copies independently. It checks which function received
 each address and which variable that address pointed to, even when
 the two variables hold the same value.
 
+#### Save a score across updates
+
+[Save a score across updates](../stronghold_round.tower) combines
+the five supported helper forms in one caller. You can use ordinary
+Tower pointers without adding lifetimes or proof annotations.
+
+```tower
+var before = add_scores(saved, alias);
+transfer(&copy, alias);
+reset(saved);
+increment(alias);
+var after = add_scores(&copy, saved);
+var current = read_score(alias);
+return before + after + current;
+```
+
+The two reads of 21 give 42. The copy keeps 21 while the original
+changes to 11 and then 12. The second sum gives 33. Adding the last
+read of 12 gives 87. Try changing the input to 22 for 90.
+
+Replace `transfer(&copy, alias);` with `transfer(saved, alias);`.
+Both names refer to the same local. The copy needs exclusive access
+to its destination, so give it a separate variable again.
+
+```sh
+towerc --profile stronghold --interpret scaffolding/examples/stronghold_round.tower
+ctest --test-dir build/proofs -R '^tower-proof-(round|lean-export-stronghold_round)$' --no-tests=error --output-on-failure
+```
+
+The proof includes the same two theorems as the preceding example.
+`SharedCode.fromImage` proves that selecting a caller suffices to
+recover the destinations of returned values, the order and modes
+of the loans, and the positions of both pointers and their targets
+at each paired call. Its scan reads the typed instructions directly.
+`SharedCode.checkedWidths` compares the recovered information with
+the compiler observations at both pointer widths. A separate proof
+export is still required to check a specific program this way.
+
+#### Which names can I use together?
+
+Just before the first call, `saved` and `alias` both point to
+`score`. Try these combinations one at a time.
+
+| Call | What happens |
+| --- | --- |
+| `add_scores(saved, alias)` | Both arguments read the same score. |
+| `transfer(saved, alias)` | The destination would be written while it is also the source. Stronghold rejects the call. |
+| `transfer(&copy, alias)` | The destination and source are different variables. |
+| `reset(saved)` after the read | The shared reads have finished, so this write can proceed. |
+
+The optional proof export follows the declarations up to each caller
+instruction. `CallerAccess.permission` proves that its decisions on
+groups of names agree with the memory model, for every integer input
+that fits the parameter. This includes names that have yet to be
+declared and names that reach the same variable through copies.
+`CallerTrace.equivalence` proves that the projected program checker
+succeeds exactly when one complete report can pass replay. That
+report includes the output and memory accesses for the input in
+the program. These results cover the straight-line caller and helper
+forms described here. The compiler checks the profile automatically.
+The proofs run separately.
+
 #### Replay the single-reader, setter and copy examples
 
 For a separate proof of any of these programs or an edit, use a proof build

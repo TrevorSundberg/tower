@@ -12,6 +12,8 @@ import proof_lean_instruction_loans;
 import proof_lean_named_loans;
 import proof_lean_shared_calls;
 import proof_lean_shared_targets;
+import proof_lean_caller_trace;
+import proof_lean_caller_access;
 
 // Check both compiler projections against the same access and cleanup rules.
 fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool, shared: bool*): bool {
@@ -39,20 +41,29 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool, shared: bool*): bo
     if *shared {
         if fixture { return false; }
         puts("end TopLevel");
+        lean_reader_instruction();
+        puts("end ReaderOrigin");
+        puts("#print axioms ReaderOrigin.fromDecl");
+        puts("#print axioms ReaderOrigin.one");
+        lean_writer_instruction();
+        puts("end WriteOrigin");
+        puts("#print axioms WriteOrigin.fromStep");
+        puts("#print axioms WriteOrigin.active");
         lean_binding_positions();
         lean_target_initializers();
-        lean_target_lookup();
-        puts("end Targets");
-        puts("#print axioms Targets.resolved");
+        lean_target_steps();
+        lean_target_loans();
+        lean_instruction_bindings();
+        lean_instruction_calls();
         lean_named_bindings();
         lean_named_modes();
         lean_named_groups();
         lean_named_intervals();
         lean_named_temporaries();
         lean_shared_calls();
-        lean_target_steps();
-        lean_instruction_bindings();
         lean_shared_targets();
+        lean_caller_trace();
+        lean_caller_access();
         return true;
     }
     lean_borrow_report();

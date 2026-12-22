@@ -256739,3 +256739,16 @@ The previous tree passed the full hook in 842 s, pushed in 851 s and
 passed Jenkins 949. Its queue wait was 829.500 s before the pipeline plus
 about 535 s before executor allocation. The executor took under 1,075 s.
 The public receipt still named `d9eec2ad2` when checked.
+
+### 22 December 2026. Recovering mixed Stronghold calls
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--recovering-a-mixed-callers-complete-borrowing-report)
+records the proof that a selected caller determines all read destinations,
+loans and paired stack positions. A new example keeps a copied score
+across exclusive updates and reads through two aliases. This changes
+proof export and example coverage. Temporal repair is unchanged.
+
+The [caller permission check](research/stronghold-proofs-proposal.md#2026-12-22--deciding-permissions-between-calls)
+now compares any group of names and modes at each supported caller
+boundary against the modeled live memory. The journal records the
+timing failure and the corrected axiom audit.

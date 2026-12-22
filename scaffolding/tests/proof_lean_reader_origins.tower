@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Connect each report row to its instruction in the selected caller.
-fn lean_reader_origins(): void {
+fn lean_reader_instruction(): void {
     puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace ReaderOrigin");
     puts("set_option maxHeartbeats 3600000");
@@ -50,6 +50,10 @@ fn lean_reader_origins(): void {
     puts("      obtain ⟨_,eq⟩ := guarded ok");
     puts("      cases eq");
     puts("");
+}
+
+fn lean_reader_origins(): void {
+    lean_reader_instruction();
     puts("-- Each stage consumes one instruction. No search for a similar");
     puts("-- declaration elsewhere in the caller can justify a report.");
     puts("inductive Aligned (r : Reconstruction) (a : Activation) (f : Flow) :");

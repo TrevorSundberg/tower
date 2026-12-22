@@ -1,0 +1,36 @@
+import tower;
+
+fn add_scores(first: i32*, second: i32*): i32 {
+    return *first + *second;
+}
+
+fn transfer(destination: i32*, source: i32*): void {
+    *destination = *source;
+}
+
+fn read_score(points: i32*): i32 {
+    return *points;
+}
+
+fn reset(points: i32*): void {
+    *points = 11;
+}
+
+fn increment(points: i32*): void {
+    *points = *points + 1;
+}
+
+fn total(score: i32): i32 {
+    var copy = 0;
+    var saved = &score;
+    var alias = saved;
+    var before = add_scores(saved, alias);
+    transfer(&copy, alias);
+    reset(saved);
+    increment(alias);
+    var after = add_scores(&copy, saved);
+    var current = read_score(alias);
+    return before + after + current;
+}
+
+print(total(21));

@@ -60,18 +60,22 @@ if(EXPORT_SOURCE)
     NamedLoans.sequence NamedLoans.all NamedLoans.applies NamedLoans.admissions)
   if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score" OR
       EXPORT_NAME STREQUAL "stronghold_reset" OR EXPORT_NAME STREQUAL "stronghold_increment" OR
-      EXPORT_NAME STREQUAL "stronghold_copy" OR EXPORT_NAME STREQUAL "stronghold_shared")
+      EXPORT_NAME STREQUAL "stronghold_copy" OR EXPORT_NAME STREQUAL "stronghold_shared" OR
+      EXPORT_NAME STREQUAL "stronghold_round")
     set(mutations)
     set(inputs --borrowed "${EXPORT_SOURCE}")
     set(THEOREM ${borrow_rules} ${reader_rules})
     if(EXPORT_NAME STREQUAL "stronghold_copy")
       set(mutations --mutations)
       list(APPEND THEOREM BindingStack.controls Targets.changed FromCode.altered NamedLoans.controls)
-    elseif(EXPORT_NAME STREQUAL "stronghold_shared")
+    elseif(EXPORT_NAME STREQUAL "stronghold_shared" OR EXPORT_NAME STREQUAL "stronghold_round")
       set(mutations --mutations)
       set(THEOREM ${borrow_rules} ${call_rules}
+        ReaderOrigin.fromDecl ReaderOrigin.one WriteOrigin.fromStep WriteOrigin.active
         BindingStack.resolved BindingStack.positions BindingStack.decision BindingStack.exact
-        Targets.get Targets.copied Targets.inferred Targets.resolved
+        Targets.get Targets.copied Targets.inferred Targets.value Targets.acceptDecl Targets.acceptStep
+        Targets.start Targets.resolved Targets.reader Targets.writer Targets.agreement
+        FromCode.identity FromCode.rhs FromCode.declaration FromCode.table FromCode.silent FromCode.calls
         NamedLoans.key NamedLoans.binding NamedLoans.names NamedLoans.sameKey
         NamedLoans.extended NamedLoans.checked NamedLoans.exact NamedLoans.group
         NamedLoans.agrees NamedLoans.readOnly NamedLoans.excludes NamedLoans.conflict
@@ -82,10 +86,18 @@ if(EXPORT_SOURCE)
         ArgumentList.inferred SharedRead.distinct SharedRead.phase SharedRead.enter
         SharedRead.active SharedRead.keepQuiet SharedRead.call SharedRead.selected SharedRead.released
         SharedRead.advanceOne SharedRead.finish SharedRead.allInputs SharedRead.verified
-        SharedRead.bothWidths Targets.value Targets.acceptDecl Targets.acceptStep Targets.start
-        FromCode.identity FromCode.rhs FromCode.declaration FromCode.table
-        SharedCode.step SharedCode.steps SharedCode.reported SharedCode.fromImage
-        SharedCode.independent SharedCode.checkedWidths SharedRead.controls)
+        SharedRead.bothWidths SharedCode.step SharedCode.distance SharedCode.positionOK
+        SharedCode.paired SharedCode.extendLists SharedCode.steps SharedCode.fromImage
+        SharedCode.independent SharedCode.checkedWidths CallerTrace.append CallerTrace.visible
+        CallerTrace.observed CallerTrace.operands CallerTrace.retired CallerTrace.localStorage
+        CallerTrace.evaluate CallerTrace.ordinary CallerTrace.both CallerTrace.actions
+        CallerTrace.accessLog CallerTrace.acceptsReport CallerTrace.complete CallerTrace.unique
+        CallerTrace.equivalence CallerTrace.decideForAll CallerTrace.selectedWidths
+        CallerAccess.push CallerAccess.foundPointer CallerAccess.resolve CallerAccess.ordinaryNames
+        CallerAccess.nextNames CallerAccess.present CallerAccess.sameDecision CallerAccess.groups
+        CallerAccess.location CallerAccess.checkAt CallerAccess.stateAt
+        CallerAccess.deterministic
+        CallerAccess.permission SharedRead.controls CallerAccess.examples)
     endif()
     set(expected "")
     foreach(name IN LISTS THEOREM)

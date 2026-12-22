@@ -6671,3 +6671,178 @@ skip) passed. No receipt or commit was created. Integrated the opcode
 update `9cacbd620`, preserving both journal entries. Added the
 independent reconstruction to the same proof export for the next run.
 The timings are in `stronghold-live-results/qualify/live81-checkpoints.log`.
+
+### 2026-12-22 · Recovering a mixed caller's complete borrowing report
+
+**Previous qualification.** The first attempt on tree
+`da493bc3edd3cbe79913bd2df6972c485febc1f7` expired at 900 seconds
+during local deployment verification after 296 asset matches. No
+receipt or commit. Reusing verified inputs on the same tree and base
+`9cacbd620` allowed the complete run to pass in 780.849 seconds.
+The pre-push hook checked the same tree, base and archive. All five
+packaged borrowing examples matched their source files and menu
+entries. Pushed `ccfc2e58f`. Jenkins 950 passed in 1,051.231 seconds
+after 2 ms in the queue. It lists both site artifacts. The checksum
+request returned HTTP 404 and the public receipt still showed
+`d9eec2ad2`. Public deployment is unverified. Local and Jenkins
+checkpoints are in `stronghold-live-results/qualify/RESULTS.md`.
+
+**Decision.** A proof of simultaneous reads must account for the
+intervening writes as well. In [the new example](../../scaffolding/examples/stronghold_round.tower)
+two arguments first name one variable. The caller then copies the
+integer, resets and increments the original through saved addresses,
+reads two different locals together and finally reads one local.
+Every later declaration can change the distance to an older local.
+The compiler reports three reader destinations, six loans in order
+and three pairs of pointer and target positions. Counting calls or
+checking the printed answer alone would miss substitutions.
+
+**Mechanized claim.** [SharedCode](../../scaffolding/tests/proof_lean_shared_targets.tower)
+now builds all three lists during one traversal of the projected
+caller's typed instructions. Its only input is the image. The scan
+starts with the formal parameter, follows address initializers and
+copies by name, looks up each argument before adding a result and
+uses the called definition to distinguish a store from an update.
+The proof reuses the ordinary reader, writer and copy rules. The scan
+takes no reported targets, live slots, value trace or observer rows.
+
+* `SharedCode.step` recovers the next table and the loan row for a
+  selected action with its typed execution prefix. `distance` and
+  `positionOK` relate the distances in that table to the live bindings.
+* `paired` establishes both positions from two valid requests.
+  `extendLists` uses the permission interval for a transfer and the
+  checked argument list for simultaneous reads. A returned value goes
+  to the destination of that particular declaration.
+* `steps` constructs matching reports by induction on the instructions.
+  `fromImage` needs only successful selection by `SharedRead.program`.
+  It proves that both computations succeed and return the same lists,
+  without assuming that a proposed report exists. `independent` and
+  `checkedWidths` connect this to the verified observations at both
+  pointer widths. The earlier equality for shared rows follows by
+  filtering the complete equality. `SharedRead.allInputs` continues
+  to establish ordered, typed execution and cleanup of the selected
+  caller for every representable input.
+
+**Evidence.** With LLVM 19, Lean 4.37.0 and `TOWER_LEAN_KERNEL=ON`,
+ran `ctest -R '^tower-proof-(copy|shared|round|lean-export-stronghold_(copy|shared|round))$' -j3 --no-tests=error --output-on-failure`.
+All six passed in 261.03 s before the concurrent lane type update.
+The two-reader and mixed examples each audited 133 results without
+axioms. Lean's export checker and the Tower checker with one and four
+workers accepted the mixed source (917,582 records) and its reloaded
+Foundation (917,560 records), each with 2,186 checked declarations.
+The second argument of the first call has a different temporary ID
+after reloading. The two projections independently recover the same
+position pairs. At both widths the mixed controls distinguish 17
+altered loan lists, 11 changed position lists, two substitutions in
+result rows and a reversed trace. Replaced 19 individual proofs in
+the reloaded export. All 38 Tower checks rejected the changed record.
+
+The [guide](../../scaffolding/examples/proofs/README.md#save-a-score-across-updates)
+includes two edits. Both interpreters printed 90 with the new input
+and rejected a copy into a second name for the same variable. Ordinary
+Tower and Stronghold printed 87 in all 24 original runs over source and
+Foundation, one and four jobs, both interpreters and native execution.
+The eight native text sections were byte-identical. Six changed
+Foundation programs built under ordinary Tower. All 36 profile checks
+rejected them before output. They cover two ways to overlap copy
+arguments, two ways to read the wrong argument and writes inside
+each reader form. Reproduction files and logs are in the workspace at
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers/exclusive/pairs/groups/assembled`.
+
+**Scope and next check.** The proof trusts extraction of the typed
+image and layout, the definition of Foundation operations and the
+kernels. The scan is a consequence of selecting a supported program.
+Its success alone cannot certify a program. The native comparisons
+are tests. The next step is to relate the actual build decision for
+private scalar helpers to successful selection, including the
+lifetimes at each call. General ownership, escaping references, heap
+collections and concurrent programs still require separate work.
+
+**Updated base.** Fast-forwarded to `d5f2287a4`, rebuilt the proof
+checker and repeated all six tests in 253.32 s. The generated source,
+exported records and both checker reports for the three examples
+matched the earlier run byte for byte. Full recipe timings are
+recorded separately in `stronghold-live-results/qualify/RESULTS.md`.
+
+### 2026-12-22 · Deciding permissions between calls
+
+**Build history.** The candidate on `d5f2287a4` timed out at 900 s
+during the Wasm differential checks. The next run passed those
+checks. It failed the recursive Wasm timing check for edit 2 with
+61 of 62 operations repeated. Repair took 793,879 ns. A fresh run
+took 138,287 ns, giving a limit of 707,430 ns. Results, refusals,
+fallbacks, history and peak memory all met their checks for that
+fixture. Kept the limit. Both runs passed all 127 native tests,
+both sanitizer lanes and all 227 runnable browser cases. No
+commit or receipt. The full timings and the slowest browser cases
+are in `stronghold-live-results/qualify/RESULTS.md`. Integrated the
+serial history changes from `476549477` and moved proof jobs out of
+the next timed run. Other work was active during the failed timing
+check, so the cause of that result remains uncertain.
+
+**Decision.** A programmer should be able to ask which addresses
+can be used together before running the program. Use the declarations
+that precede the instruction, even when a pointer was copied several
+times. Reading the saved value through two names is legal. A write
+needs sole access to its target. When a call returns, a subsequent
+call can borrow that target again. The [guide](../../scaffolding/examples/proofs/README.md#which-names-can-i-use-together)
+shows examples.
+
+**Proof.** For the projected straight-line callers accepted by
+`SharedRead.program`, the following hold.
+
+* [CallerAccess](../../scaffolding/tests/proof_lean_caller_access.tower)
+  recovers a table from the typed instructions up to a chosen caller
+  position. Each declaration preserves visibility of earlier bindings.
+  Successful target lookup in this table, together with the live
+  layout, gives a typed request. The proof derives this fact for the
+  selected caller without assuming the supplied names already resolve.
+* `checkAt` gives an actual reachable memory and the correct table
+  before every action and the final return, for every representable
+  input. `stateAt` proves that evaluation to a position has a unique
+  result. `permission` therefore covers every such execution. For
+  any finite list of names and modes, the decision succeeds exactly
+  when all names designate valid live requests and all pairs satisfy
+  byte-level conflict freedom. The decision reads no input values,
+  execution trace, reports or physical slot assignments.
+* [CallerTrace](../../scaffolding/tests/proof_lean_caller_trace.tower)
+  proves that local computations and all five helper forms produce
+  only recordable storage events. The outer caller prints once after
+  return. `decideForAll` constructs an access log and establishes
+  checked replay and cleanup for every fitting input. For the input
+  actually encoded in the image, `equivalence` proves that selection
+  succeeds exactly when there is one complete accepted record of
+  results, loans, positions, accesses and output.
+
+**Audit correction.** The initial proof of determinism introduced
+propositional extensionality. The example lookup also introduced
+classical choice. The original axiom gate rejected both shared
+examples. Used evaluation of a finite prefix to prove uniqueness
+and the existing structural list lookup for the fixture. Retained
+the zero-axiom requirement.
+
+**Evidence.** The corrected source exports for both callers and the
+mixed example reloaded from raw Foundation each produced 164
+axiom-free results. Lean and the Tower checker with one and four
+workers accepted them. Tower checked 2,271 declarations in each
+export (949,877 records for shared reads, 951,063 for mixed calls
+and 951,041 on reload). For each projection at each pointer width
+the controls ran 21 decisions. These include a name before its
+declaration, both modes through aliases, three simultaneous
+requests, access after a return, a non-pointer and a position
+past the last instruction. The same controls used the renumbered
+argument names on reload. Replacing each of the 31 added proofs
+individually in the reloaded export produced 62 rejections, each
+at the altered declaration.
+
+**Trust and next step.** The optional export still trusts the
+projection of typed Foundation, the semantics assigned to its
+operations and the checking kernels. `allows` establishes access
+compatibility. It does not certify a particular helper body, add
+new call arities to the profile or prove that every successful
+build passes selection. The next check is to derive the selected
+caller's shape and the helper modes directly from the build walk,
+including the order of declarations, argument visits and cleanup.
+General heap ownership, references that outlive a call, collections
+and concurrency remain open. Reproduction files in the workspace
+are under `stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers/exclusive/pairs/groups/boundaries`.
