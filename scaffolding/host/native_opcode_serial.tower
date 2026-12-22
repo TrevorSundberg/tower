@@ -915,10 +915,13 @@ fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32): u64 {
     return value;
 }
 
-// A folded address keeps its site as a descriptor but the load names
-// the base producer directly. The offset is in bytes.
-fn field_address(s: Serial*, site: usize, base: u64): u64 {
-    if site > 1 && s.steps[site-1].tag == CompiledLoadOffset { return base+convert(u64,s.steps[site-1].width); }
+// Keep the address descriptor before the load. A nonzero width is
+// a fixed byte offset. Otherwise the second producer supplies it.
+fn field_address(s: Serial*, site: usize, base: u64, index: u64): u64 {
+    if site > 1 && s.steps[site-1].tag == CompiledLoadOffset {
+        var fixed = s.steps[site-1].width;
+        return base+(fixed == 0 ? index : convert(u64,fixed));
+    }
     return base;
 }
 
@@ -1003,7 +1006,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     // The guest already supplied the word. Loads also have to match
     // the recorded bytes and keep each reaching store as a dependency.
     if s.accepted == 0 && d.width <= 64 && (kind == NativeOpcode.Scalar ||
-        (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[1] == 0 && d.inputs[2] == 0)) {
+        (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[2] == 0)) {
         for (var i: usize = 0; i < 3; ++i) {
             if d.inputs[i] == 0 { continue; }
             var from = source_id(s,d.inputs[i],false);
@@ -1012,7 +1015,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             t.stats.edges++;
         }
         if kind == NativeOpcode.Load {
-            var addr = convert(usize,field_address(s,pc,t.visits.data[v.inputs[0]-1].value));
+            var index = v.inputs[1] == 0 ? convert(u64,0) : t.visits.data[v.inputs[1]-1].value;
+            var addr = convert(usize,field_address(s,pc,t.visits.data[v.inputs[0]-1].value,index));
             var captured: u64 = 0;
             transfer(s,addr,convert(usize,d.width/8),bits(u8*,&captured),0);
             if captured != observed { fail(s,"Load differs from captured bytes"); }
@@ -1064,7 +1068,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.value = reuse ? old.value : (args[0] != 0 ? args[1] : args[2]);
     } else if kind == NativeOpcode.Load {
         if size == 0 || size > sizeof(u64) { fail(s,"Load width"); return 0; }
-        transfer(s,convert(usize,field_address(s,pc,args[0])),size,bits(u8*,&args[1]),0);
+        var address = field_address(s,pc,args[0],args[1]);
+        args[1] = 0;
+        transfer(s,convert(usize,address),size,bits(u8*,&args[1]),0);
         reuse = reuse && args[1] == old.value;
         if cold {
             if args[1] != observed { fail(s,"Load differs from captured bytes"); }
@@ -1927,7 +1933,9 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
         }
     }
     if load {
-        transfer(s,convert(usize,field_address(s,pc,args[0])),convert(usize,d.width/8),bits(u8*,&args[1]),0);
+        var address = field_address(s,pc,args[0],args[1]);
+        args[1] = 0;
+        transfer(s,convert(usize,address),convert(usize,d.width/8),bits(u8*,&args[1]),0);
         if old != null && old.value != args[1] { old = null; }
     }
     if old != null { v.value = old.value; }
@@ -1989,7 +1997,7 @@ fn validate_order(s: Serial*): bool {
                     break;
                 }
                 if d.width <= 64 && d.inputs[2] == 0 && (tag == NativeOpcode.Scalar ||
-                    (tag == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[1] == 0)) {
+                    (tag == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0)) {
                     validate_word(s,d,tag == NativeOpcode.Load);
                 } else { visit(s,tag,0); }
             }
@@ -2185,7 +2193,7 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
             var from = &p.items.data[touched-1];
             var memory = bits(NativeOpcode,convert(u64,from.tag-1));
             if memory != NativeOpcode.Read && memory != NativeOpcode.Store { return false; }
-            var address = field_address(s,convert(usize,v.site),item.values[0]);
+            var address = field_address(s,convert(usize,v.site),item.values[0],item.values[1]);
             var ptr = from.values[1];
             var n = memory == NativeOpcode.Read ? from.value : convert(u64,from.width);
             var width = convert(u64,d.width/8);
@@ -2266,7 +2274,7 @@ fn evaluate(s: Serial*, input: u8*): bool {
         if k == NativeOpcode.Read {
             if a || b || c { return false; }
         } else if k == NativeOpcode.Load {
-            if a { return false; }
+            if a || b { return false; }
             if item.width == 0 { continue; }
             args[1] = 0;
             var source = item.extra == 0 ? input : bits(u8*,&p.items.data[item.extra-1].next);

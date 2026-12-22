@@ -114,9 +114,13 @@ fn serial_field(ctx: void*, prior: void*, entries: vector(void*)*): bool {
     var address = LLVMGetOperand(word, 0);
     if LLVMGetGEPSourceElementType(address) != LLVMIntTypeInContext(ctx, 8) || LLVMGetNumOperands(address) != 2 { return false; }
     var delta = LLVMGetOperand(address, 1);
-    if LLVMIsAConstantInt(delta) == null || LLVMGetIntTypeWidth(LLVMTypeOf(delta)) != 64 { return false; }
-    var offset = LLVMConstIntGetZExtValue(delta);
-    if offset == 0 || offset > 0xffffffff { return false; }
+    if LLVMTypeOf(delta) != LLVMIntTypeInContext(ctx,64) { return false; }
+    var indexed = LLVMIsAConstantInt(delta) == null;
+    var offset: u64 = 0;
+    if !indexed {
+        offset = LLVMConstIntGetZExtValue(delta);
+        if offset == 0 || offset > 0xffffffff { return false; }
+    }
     var use = LLVMGetFirstUse(word);
     if use == null || LLVMGetUser(use) != prior || LLVMGetNextUse(use) != null { return false; }
     var reads = 0;
@@ -132,20 +136,23 @@ fn serial_field(ctx: void*, prior: void*, entries: vector(void*)*): bool {
     var from = entries.data[site];
     var to = entries.data[site+1];
     var base = LLVMGetAggregateElement(from, 2);
+    var index = LLVMGetAggregateElement(from, 3);
     if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(from, 0)) != convert(u64, NativeOpcode.Scalar)+1 ||
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(from, 1)) != 64 || LLVMConstIntGetZExtValue(base) == 0 ||
-        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(from, 3)) != 0 || LLVMConstIntGetZExtValue(LLVMGetAggregateElement(from, 4)) != 0 ||
+        (LLVMConstIntGetZExtValue(index) != 0) != indexed || LLVMConstIntGetZExtValue(LLVMGetAggregateElement(from, 4)) != 0 ||
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 0)) != convert(u64, NativeOpcode.Load)+1 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 3)) != 0 || LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 4)) != 0 ||
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 2)) != convert(u64, site) { return false; }
     var i32type = LLVMTypeOf(base);
     var zero = LLVMConstNull(i32type);
     // Keep the existing site numbers for branch targets, phi edges and
-    // repair callbacks. Only the load data dependency moves to the base.
+    // repair callbacks. Variable byte offsets use the load's second input.
     var fields: void*[6] = {LLVMConstInt(i32type, convert(u64, CompiledLoadOffset), 0), LLVMConstInt(i32type, offset, 0),
         zero, zero, zero, LLVMConstNull(LLVMTypeOf(LLVMGetAggregateElement(from, 5)))};
     entries.data[site] = LLVMConstStructInContext(ctx, &fields[0], 6, 0);
     for (var i: u32 = 0; i < 6; ++i) { fields[i] = LLVMGetAggregateElement(to, i); }
     fields[2] = base;
+    fields[3] = index;
     entries.data[site+1] = LLVMConstStructInContext(ctx, &fields[0], 6, 0);
     return true;
 }

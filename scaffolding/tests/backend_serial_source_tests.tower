@@ -104,7 +104,7 @@ fn check_serial_sources(): bool {
 }
 
 // Run the directory builder and the compact lowering on the same calls.
-// Only the single-use, constant byte offset may disappear as a visit.
+// Only a single-use byte offset with all its producers can join a load.
 fn check_serial_fields(): bool {
     var b = backend_open("x86_64-pc-linux-gnu");
     if b == null { return false; }
@@ -129,26 +129,40 @@ fn check_serial_fields(): bool {
     var wide = LLVMConstInt(b.i64, 64, 0);
     var initial: void*[9] = {lane, producer, scalar, wide, hook, raw, zero, zero, zero};
     LLVMBuildCall2(b.builder, full, step, &initial[0], 9, "");
+    var second = LLVMConstInt(b.i64, 2, 0);
+    var variable = LLVMGetParam(record, 1);
+    initial[1] = second;
+    initial[5] = variable;
+    LLVMBuildCall2(b.builder, full, step, &initial[0], 9, "");
     var sum = zero;
-    // Dynamic index, scaled stride, escaped pointer, large offset,
-    // different source, different lane, second read and a used address word.
-    var offsets: u64[9] = {13, 13, 13, 13, convert(u64, 1)<<32, 13, 13, 13, 13};
+    // Fixed offset, missing index, scaled stride, escaped pointer, large
+    // offset, different source, different lane, second read, used address
+    // word, tracked index, narrow index, unexpected index producer and
+    // occupied second or third load input.
+    var offsets: u64[14] = {13, 13, 13, 13, convert(u64, 1)<<32, 13, 13, 13, 13, 0, 0, 13, 0, 0};
     for (var i: usize = 0; i < countof(offsets); ++i) {
-        var site = LLVMConstInt(b.i64, convert(u64, 2*i+2), 0);
-        var next = LLVMConstInt(b.i64, convert(u64, 2*i+3), 0);
-        var index = i == 1 ? LLVMGetParam(record, 1) : LLVMConstInt(b.i64, offsets[i], 0);
+        var site = LLVMConstInt(b.i64, convert(u64, 2*i+3), 0);
+        var next = LLVMConstInt(b.i64, convert(u64, 2*i+4), 0);
+        var index = i == 1 || i == 9 || i == 10 || i >= 12 ? variable : LLVMConstInt(b.i64, offsets[i], 0);
+        if i == 10 { index = LLVMBuildIntCast2(b.builder, variable, b.i32, 0, ""); }
         var element = i == 2 ? b.i32 : b.i8;
         var input: void*[3] = {lane, producer, raw};
         var source = LLVMBuildCall2(b.builder, signature, hook, &input[0], 3, "");
+        var delta = zero;
+        if i >= 9 {
+            var extra: void*[3] = {lane, second, variable};
+            delta = LLVMBuildCall2(b.builder, signature, hook, &extra[0], 3, "");
+        }
         var address = LLVMBuildGEP2(b.builder, element, base, &index, 1, "");
         var pointer = LLVMBuildPtrToInt(b.builder, address, b.i64, "");
-        var calc: void*[9] = {i == 6 ? base : lane, site, scalar, wide, hook, pointer, source, zero, zero};
+        var calc: void*[9] = {i == 6 ? base : lane, site, scalar, wide, hook, pointer, source, delta, zero};
         LLVMBuildCall2(b.builder, full, step, &calc[0], 9, "");
         var operand: void*[3] = {lane, i == 5 ? producer : site, LLVMBuildPtrToInt(b.builder, address, b.i64, "")};
         var from = LLVMBuildCall2(b.builder, signature, hook, &operand[0], 3, "");
         var byte = LLVMBuildLoad2(b.builder, b.i8, address, "");
         var word = LLVMBuildZExt(b.builder, byte, b.i64, "");
-        var read: void*[9] = {lane, next, load, LLVMConstInt(b.i64, 8, 0), hook, word, from, zero, zero};
+        var read: void*[9] = {lane, next, load, LLVMConstInt(b.i64, 8, 0), hook, word, from,
+            i == 12 ? delta : zero, i == 13 ? delta : zero};
         sum = LLVMBuildAdd(b.builder, sum, LLVMBuildCall2(b.builder, full, step, &read[0], 9, ""), "");
         if i == 3 { sum = LLVMBuildAdd(b.builder, sum, LLVMBuildPtrToInt(b.builder, address, b.i64, ""), ""); }
         if i == 7 { sum = LLVMBuildAdd(b.builder, sum, LLVMBuildLoad2(b.builder, b.i64, address, ""), ""); }
@@ -158,18 +172,22 @@ fn check_serial_fields(): bool {
     if !entries.native_emit_entries(b.context, b.module) || !serial.lower_serial_calls(b.module) || !backend_verify(b) { return false; }
     var table = LLVMGetInitializer(serial.serial_entries(b.module));
     for (var i: u32 = 0; i < convert(u32,countof(offsets)); ++i) {
-        var calc = LLVMGetAggregateElement(table, 2*i+2);
-        var read = LLVMGetAggregateElement(table, 2*i+3);
+        var calc = LLVMGetAggregateElement(table, 2*i+3);
+        var read = LLVMGetAggregateElement(table, 2*i+4);
         var tag = LLVMConstIntGetZExtValue(LLVMGetAggregateElement(calc, 0));
-        if i == 0 {
+        var folded = i == 0 || i == 9;
+        if folded {
             if tag != CompiledLoadOffset || LLVMConstIntGetZExtValue(LLVMGetAggregateElement(calc, 1)) != offsets[i] { return false; }
         } else if tag != convert(u64, NativeOpcode.Scalar)+1 { return false; }
-        if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(read, 2)) != (i == 0 || i == 5 ? 1 : 2*i+2) { return false; }
+        if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(read, 2)) != (folded || i == 5 ? 1 : 2*i+3) ||
+            LLVMConstIntGetZExtValue(LLVMGetAggregateElement(read, 3)) != (i == 9 || i == 12 ? 2 : 0) ||
+            LLVMConstIntGetZExtValue(LLVMGetAggregateElement(read, 4)) != (i == 13 ? 2 : 0) { return false; }
     }
     var calls: usize = 0;
     var short = LLVMGetNamedFunction(b.module, "tower_native_serial_scalar_v1");
     for (var use = LLVMGetFirstUse(short); use != null; use = LLVMGetNextUse(use)) {
-        if LLVMGetOperand(LLVMGetUser(use), 1) == LLVMConstInt(b.i64, 2, 0) { return false; }
+        var site = LLVMGetOperand(LLVMGetUser(use), 1);
+        if site == LLVMConstInt(b.i64, 3, 0) || site == LLVMConstInt(b.i64, 21, 0) { return false; }
         ++calls;
     }
     return calls == countof(offsets);

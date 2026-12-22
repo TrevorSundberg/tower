@@ -778,6 +778,100 @@ fn check_branch_operand(): void {
     }
 }
 
+// An index edit can select a different writer even if both cells hold
+// the same value. A negative byte offset also exercises the high bits
+// that must be cleared before receiving a narrow word.
+fn check_indexed_load(): void {
+    var steps: CompiledEntryStep[5] = default;
+    var load = convert(u32,NativeOpcode.Load)+1;
+    steps[1] = {tag:CompiledLoadOffset,..default};
+    steps[2] = {tag:load,width:16,inputs:{3,4,0},..default};
+    var read: function(void,u32,void**,void*,usize,usize*) = corrected_field;
+    var back: u64 = ~convert(u64,1);
+    for (var test: usize = 0; test < 4; ++test) {
+        var cells: u16[3] = {30,7,30};
+        var base = bits(usize,&cells[1]);
+        var s: Serial = {sites:countof(steps),steps:&steps[0],limit:8,..default};
+        var lane = &s.coordinator;
+        lane.owner = &s;
+        s.lane = lane;
+        defer dispose(&s.draft);
+        defer dispose(&s.old);
+        defer vector_dispose(&s.order);
+        defer release_work(&s);
+        require(open_lane(&s,lane),"No indexed recording lane");
+        claim(&s,base-2,sizeof(cells),Area.Loan,0);
+        append(&s,{site:3,value:convert(u64,base),..default},site_binding(lane,3));
+        append(&s,{site:4,value:back,..default},site_binding(lane,4));
+        lane.pc = 1;
+        require(tower_native_serial_load_v1(lane,2,30) == 30 && s.problem == null && lane.pc == 3 &&
+            s.draft.visits.length == 3 && s.draft.stats.edges == 2,"Missing indexed load");
+        var first = read_visit(&s.draft,3);
+        require(first.inputs[0] == 1 && first.inputs[1] == 2,"Missing indexed producers");
+        s.old = s.draft;
+        s.draft = default;
+        s.accepted = 1;
+        release_work(&s);
+        require(open_lane(&s,lane),"No revised index lane");
+        steps[2].callback = test == 0 ? null : bits(void*,read);
+        claim(&s,base-2,sizeof(cells),Area.Loan,0);
+        var value: u64 = test >= 2 ? 260 : 30;
+        append(&s,{value:value,..default},null);
+        transfer(&s,test == 1 ? base+2 : base-2,sizeof(u16),bits(u8*,&value),1);
+        append(&s,{site:3,value:convert(u64,base),..default},site_binding(lane,3));
+        append(&s,{site:4,value:test == 1 ? 2 : back,..default},site_binding(lane,4));
+        if test == 3 {
+            lane.pc = 2;
+            visit(&s,NativeOpcode.Load,0);
+        } else {
+            require(vector_push(&s.order,init(Boundary){lane:lane,site:3,kind:NativeOpcode.Return,..default}) &&
+                validate_order(&s) && lane.returned,"Indexed validation failed");
+        }
+        require(s.problem == null && s.draft.visits.length >= 4 && s.draft.uses.length == 1 &&
+            s.draft.uses.data[0].reader == 4 && s.draft.uses.data[0].writer == 1,"Stale indexed writer");
+        var v = read_visit(&s.draft,4);
+        require(v.value == value && v.inputs[0] == 2 && v.inputs[1] == 3 && s.draft.stats.edges == 2 &&
+            s.draft.stats.executed == (test == 0 ? 0 : 1),"Incorrect indexed word");
+    }
+}
+
+// A read supplies the corrected index as well as the bytes it selects.
+// An unchanged index can preview the old range. A move must revalidate.
+fn check_indexed_preview(): void {
+    var steps: CompiledEntryStep[5] = default;
+    var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
+    var load = convert(u32,NativeOpcode.Load)+1;
+    steps[1] = {tag:load,width:8,callback:bits(void*,read),..default};
+    steps[2] = {tag:CompiledLoadOffset,..default};
+    steps[3] = {tag:load,width:8,..default};
+    steps[4] = {tag:convert(u32,NativeOpcode.Read)+1,..default};
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:8,..default};
+    var lane = &s.coordinator;
+    s.lane = lane;
+    lane.owner = &s;
+    defer dispose(&s.draft);
+    defer clear_plan(&s.plan);
+    defer release_work(&s);
+    var packet: u8[4] = {2,19,30,30};
+    require(open_lane(&s,lane) && bytes_append(&s.draft.input,&packet[0],sizeof(packet)),"No indexed input");
+    var base = append(&s,{value:100,..default},null);
+    var source = site_binding(lane,4);
+    s.draft.stats.reads = 2;
+    var header: Visit = {site:4,inputs:{0,base,0},..default};
+    record_visit(&s,&header,source,true);
+    header.value = sizeof(packet);
+    var writer = record_visit(&s,&header,source,true);
+    var index = append(&s,{site:1,value:2,inputs:{base,0,0},..default},site_binding(lane,1));
+    var selected = append(&s,{site:3,value:30,inputs:{base,index,0},..default},site_binding(lane,3));
+    require(vector_push(&s.draft.uses,init(ByteUse){index,writer}) &&
+        vector_push(&s.draft.uses,init(ByteUse){selected,writer}) && build_plan(&s,null) &&
+        s.plan.items.length == 3 && s.plan.items.data[2].offset == 2 &&
+        s.plan.items.data[2].arguments[1] == 2,"Missing indexed preview range");
+    require(evaluate(&s,&packet[0]) && s.problem == null,"Unchanged indexed range refused");
+    packet[0] = 3;
+    require(!evaluate(&s,&packet[0]) && s.problem == null,"Preview followed a stale index");
+}
+
 fn check_corrected_words(): void {
     var entry: function(void,u32,void**,void*,usize,usize*) = corrected_sum;
     var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
@@ -930,6 +1024,8 @@ fn check_line_indices(): void {
 fn check_serial_preview(): i32 {
     check_line_indices();
     check_corrected_words();
+    check_indexed_load();
+    check_indexed_preview();
     check_branch_operand();
     span_lookups();
     scalar_peers();

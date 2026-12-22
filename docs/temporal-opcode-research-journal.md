@@ -254378,3 +254378,49 @@ objects against the 4,456,448-byte limit. Explicit and contextual
 capture used the same expected-rule check and entity registration.
 Sharing that code reduced the object set to 4,456,287 bytes in the
 browser packaging preflight. All tests and the package limit are retained.
+
+## 22 December 2026. Retaining the byte index on a serial load
+
+A survey of a 195-frame history found 558,963 separate visits to compute
+byte addresses for single loads. In this case the compiler can put the
+base and index directly on the load. It requires an adjacent pair on the
+same lane, one read, no escaping address, a byte stride, a 64-bit index
+with a producer and two free load inputs. The address site stays in the
+directory so other site numbers and branch targets stay stable. A zero
+descriptor width denotes the tracked byte index. Fixed offsets keep their
+nonzero encoding.
+
+The first recording and both correction paths use the current producers
+to track the selected bytes. A narrow read clears the temporary index
+word before copying the value into it. Preview records the exact selected
+range. Changing either address input requires ordinary validation, even
+if the new location holds the same bytes. Repair still uses the recorded
+opcodes and byte dependencies.
+
+The compiler test checks 14 shapes. The recorder test includes a negative
+index, equal bytes from different addresses, a new writer, narrow reads
+and a preview invalidated by an index edit. The tests rejected eight
+injected compiler faults and seven recorder faults. Nine focused x64 and
+six Wasm recorder checks passed.
+
+The private Linux x64 driver used the same input bitcode and C# reference
+pinned at 5dee413fc366e7fd30d2958c08d57198a05d19e8. All 60 recorded cases
+matched the saved outputs across 92,000 physical frames and 19,190
+observations, including 7,190 corrections. The 12 detailed configurations
+matched on outputs and effects. A direct batch history dropped from
+10,686,133 visits to 10,127,170. Retained capacity after correction fell
+from 419,992,888 to 405,926,688 bytes.
+
+Four qualifying alternating pairs per mode on the i7-12700KF compared
+against 71f1bb8b9. Elapsed time includes nine fresh histories per process.
+Correction time uses the middle five windows.
+
+| Mode | Previous elapsed | Revised elapsed | Previous correction | Revised correction |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.285 s | 2.245 s | 5.172 ms | 5.275 ms |
+| Separate inputs | 2.365 s | 2.300 s | 11.902 ms | 11.985 ms |
+| Scheduled batch, four workers | 3.455 s | 3.365 s | 5.788 ms | 5.630 ms |
+
+All 12 complete runs finished sooner. Direct corrections alone took
+slightly longer. The previous C# result of 1.665 seconds for nine batch
+histories still leads the complete run.
