@@ -53,6 +53,7 @@ var NativeLLVMSwitch: u32 = 3;
 var NativeLLVMPtrToInt: u32 = 39;
 var NativeLLVMIntToPtr: u32 = 40;
 var NativeLLVMFreeze: u32 = 68;
+var NativeLLVMIntEQ: u32 = 32;
 var NativePrivateLinkage: u32 = 9;
 
 struct NativeRepairLink { entry: void*; publish: void*; consumer_site: usize; }
@@ -1803,6 +1804,7 @@ fn native_strlen_calls(b: Backend*): bool {
 fn native_inline_resolved_callbacks(b: Backend*, entry: void*, options: void*, kind: u32, attribute: void*): bool {
     var noinline = LLVMGetEnumAttributeKindForName("noinline",8);
     loop {
+        if !native_callback_targets(b,entry) { return false; }
         var found = false;
         for (var block = LLVMGetFirstBasicBlock(entry); block != null; block = LLVMGetNextBasicBlock(block)) {
             for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
@@ -1822,6 +1824,85 @@ fn native_inline_resolved_callbacks(b: Backend*, entry: void*, options: void*, k
             var message = LLVMGetErrorMessage(error); backend_fail(b,message); LLVMDisposeErrorMessage(message); return false;
         }
     }
+}
+
+// LLVM's callees metadata names the complete set of possible functions
+// for a defined indirect call. Keep the evaluated arguments and caller
+// continuation in place. Only the arm selected by the actual callee runs.
+fn native_callback_targets(b: Backend*, entry: void*): bool {
+    var name = "callees";
+    var key = LLVMGetMDKindIDInContext(b.context,name,convert(u32,strlen(name)));
+    var source = temporal_source_key(b);
+    var targets: vector(void*) = default;
+    defer vector_dispose(&targets);
+    for (var block = LLVMGetFirstBasicBlock(entry); block != null; block = LLVMGetNextBasicBlock(block)) {
+        var call = LLVMGetFirstInstruction(block);
+        while call != null {
+            var inst = call;
+            call = LLVMGetNextInstruction(inst);
+            if LLVMIsACallInst(inst) == null || LLVMIsAFunction(LLVMGetCalledValue(inst)) != null ||
+                LLVMGetNumOperandBundles(inst) != 0 || LLVMGetTailCallKind(inst) > 1 { continue; }
+            var metadata = LLVMGetMetadata(inst,key);
+            if metadata == null { continue; }
+            var count = LLVMGetMDNodeNumOperands(metadata);
+            if count == 0 { continue; }
+            if !vector_reserve(&targets,convert(usize,count)) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+            LLVMGetMDNodeOperands(metadata,targets.data);
+            var target = LLVMGetCalledValue(inst);
+            var index = LLVMGetNumArgOperands(inst);
+            if LLVMGetNumOperands(inst) != convert(i32,index+1) || LLVMGetOperand(inst,index) != target { continue; }
+            var safe = true;
+            for (var i: u32 = 0; safe && i < count; ++i) {
+                var f = targets.data[i];
+                safe = f != null && LLVMIsAFunction(f) != null && f != entry && LLVMIsDeclaration(f) == 0 &&
+                    LLVMTypeOf(target) == LLVMTypeOf(f) &&
+                    LLVMGetCalledFunctionType(inst) == LLVMGlobalGetValueType(f) &&
+                    LLVMGetInstructionCallConv(inst) == LLVMGetFunctionCallConv(f);
+            }
+            if !safe { continue; }
+            if count == 1 {
+                LLVMSetOperand(inst,index,targets.data[0]);
+                LLVMSetMetadata(inst,key,null);
+                continue;
+            }
+            var builder = b.builder;
+            var test = native_split_before(b,block,inst,"target");
+            if test == null { return false; }
+            var span = LLVMGetMetadata(inst,source);
+            var result: void* = null;
+            if LLVMGetFirstUse(inst) != null {
+                LLVMPositionBuilderBefore(builder,inst);
+                result = LLVMBuildPhi(builder,LLVMTypeOf(inst),"call.result");
+                if span != null { LLVMSetMetadata(result,source,span); }
+            }
+            for (var i: u32 = 0; i < count; ++i) {
+                var run = test;
+                if i+1 < count {
+                    run = LLVMInsertBasicBlockInContext(b.context,block,"invoke");
+                    var next = LLVMInsertBasicBlockInContext(b.context,block,"target");
+                    LLVMPositionBuilderAtEnd(builder,test);
+                    var equal = LLVMBuildICmp(builder,NativeLLVMIntEQ,target,targets.data[i],"");
+                    var branch = LLVMBuildCondBr(builder,equal,run,next);
+                    if span != null {
+                        if LLVMIsAInstruction(equal) != null { LLVMSetMetadata(equal,source,span); }
+                        LLVMSetMetadata(branch,source,span);
+                    }
+                    test = next;
+                }
+                LLVMPositionBuilderAtEnd(builder,run);
+                var invoke = LLVMInstructionClone(inst);
+                LLVMSetOperand(invoke,index,targets.data[i]);
+                LLVMSetMetadata(invoke,key,null);
+                LLVMInsertIntoBuilder(builder,invoke);
+                var exit = LLVMBuildBr(builder,block);
+                if span != null { LLVMSetMetadata(exit,source,span); }
+                if result != null { LLVMAddIncoming(result,&invoke,&run,1); }
+            }
+            if result != null { LLVMReplaceAllUsesWith(inst,result); }
+            LLVMInstructionEraseFromParent(inst);
+        }
+    }
+    return true;
 }
 
 fn native_inline_entry(b: Backend*, entry: void*): bool {
@@ -2100,15 +2181,14 @@ fn native_join_conditional_inputs(b: Backend*, branch: void*, direct: u32): void
 
 // Move the prefix into a new predecessor. The suffix keeps its original
 // block identity, so successor phis still name the block that branches to them.
-fn native_worker_checkpoint(t: NativeLowering*, block: void*, first_body: void*, poll: void*, stop: void*): bool {
-    var b = t.b;
-    var check = LLVMInsertBasicBlockInContext(b.context,block,"worker.check");
+fn native_split_before(b: Backend*, block: void*, first_body: void*, name: u8*): void* {
+    var check = LLVMInsertBasicBlockInContext(b.context,block,name);
     var label = LLVMBasicBlockAsValue(block);
     while LLVMGetFirstUse(label) != null {
         var term = LLVMGetUser(LLVMGetFirstUse(label));
-        if LLVMIsAInstruction(term) == null { backend_fail(b,"Unsupported address of a recording block"); return false; }
+        if LLVMIsAInstruction(term) == null { backend_fail(b,"Unsupported address of a recording block"); return null; }
         var opcode = LLVMGetInstructionOpcode(term);
-        if opcode != TemporalBranch && opcode != NativeLLVMSwitch { return native_refuse(b,term); }
+        if opcode != TemporalBranch && opcode != NativeLLVMSwitch { native_refuse(b,term); return null; }
         var count = LLVMGetNumSuccessors(term);
         for (var i: u32 = 0; i < count; i++) {
             if LLVMGetSuccessor(term,i) == block { LLVMSetSuccessor(term,i,check); }
@@ -2120,6 +2200,12 @@ fn native_worker_checkpoint(t: NativeLowering*, block: void*, first_body: void*,
         LLVMInstructionRemoveFromParent(inst);
         LLVMInsertIntoBuilder(b.builder,inst);
     }
+    return check;
+}
+
+fn native_worker_checkpoint(t: NativeLowering*, block: void*, first_body: void*, poll: void*, stop: void*): bool {
+    var b = t.b;
+    if native_split_before(b,block,first_body,"worker.check") == null { return false; }
     var failed = native_call(b.builder,poll,&t.session,1);
     LLVMBuildCondBr(b.builder,LLVMBuildICmp(b.builder,32,failed,LLVMConstNull(b.i32),""),block,stop);
     return true;

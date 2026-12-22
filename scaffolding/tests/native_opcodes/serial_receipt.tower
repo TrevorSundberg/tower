@@ -6,6 +6,7 @@ import ..library.bytes;
 import {check_compiler_splices,check_source_splices,check_shifted_frames} from compiler_splices;
 import {check_literal_splices,check_name_splices,check_heap_splices} from compiler_splices;
 import {check_terminal_splices} from serial_traps;
+import {check_callbacks} from serial_callbacks;
 import {require,compare,project} from serial_checks;
 import ..library.vector;
 import oracle;
@@ -1029,6 +1030,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     if strcmp(argv[1],"heap-sweep") == 0 { return check_heap_splices(s,200); }
     if strcmp(argv[1],"serial_trap") == 0 { return check_terminal_splices(s,4); }
     if strcmp(argv[1],"trap-sweep") == 0 { return check_terminal_splices(s,100); }
+    if strcmp(argv[1],"callback") == 0 { return check_callbacks(s,4); }
+    if strcmp(argv[1],"callback-sweep") == 0 { return check_callbacks(s,100); }
     var resize = strcmp(argv[1],"local_resize") == 0;
     if resize {
         check_recycled_storage(); check_sparse_bindings(); check_binding_growth(); check_scalar_visits();

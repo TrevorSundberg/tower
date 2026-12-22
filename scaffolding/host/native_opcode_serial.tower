@@ -1892,10 +1892,10 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     if !finish(s) { invalidate(prior); return false; }
     if !s.eligible || !build_plan(s,prior) { clear_plan(&s.plan); }
     vector_dispose(&s.plan.other);
-    s.draft.stats.history = history_storage(s,&s.draft);
-    s.old = s.draft;
-    s.draft = default;
-    s.accepted = 1;
+    // Initial recording and repair publish the same private trace. Sharing
+    // this path also avoids compiling it lazily on the first Wasm edit.
+    s.pending = 1;
+    if !tw_native_accept(s,1) { return false; }
     s.prior = prior;
     if prior != null { prior.follows = s; }
     return true;
@@ -1974,12 +1974,16 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
         s.old.stats = s.draft.stats;
         s.coupled = s.later;
     } else {
-        clear_plan(&s.plan);
-        dispose(&s.old);
+        // The initial recording just built its plan. Only a replacement
+        // trace retires a previous plan and its accepted storage.
+        if s.accepted != 0 {
+            clear_plan(&s.plan);
+            dispose(&s.old);
+        }
         s.old = s.draft;
         // The final coordinator boundary belongs to this revision. Keep
         // previews private until acceptance, including a recovered trap.
-        if s.order.length != 0 {
+        if s.accepted != 0 && s.order.length != 0 {
             var last = &s.order.data[s.order.length-1];
             if last.lane == &s.coordinator && terminal(last.kind) {
                 var end = read_visit(&s.old,s.coordinator.completion);
@@ -2074,7 +2078,11 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     var task: VisitJob = default;
     start_visit_job(&task,s.prior);
     defer finish_visit_job(&task);
-    if !validate_order(s) || !projected(s) || !finish(s) { return false; }
+    if !validate_order(s) { return false; }
+    // Only a loan or an allocation in either revision can survive the
+    // interval. A newly allocated or retired region still needs checking.
+    if (s.loans.length != 0 || s.old.births.length != 0 || t.births.length != 0) && !projected(s) { return false; }
+    if !finish(s) { return false; }
     s.pending = revision;
     return true;
 }

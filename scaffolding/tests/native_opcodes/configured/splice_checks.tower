@@ -18,7 +18,7 @@ fn check_splices(directory: u8*): bool {
     defer bytes_dispose(&wasm);
     if !tool_join(&native,directory,"x86_64-pc-linux-gnu") ||
         !tool_join(&wasm,directory,"wasm32-unknown-unknown") { return false; }
-    var names: u8*[6] = {"source_scan","import_scan","literal_scan","name_scan","isolated_heap","serial_trap"};
+    var names: u8*[7] = {"source_scan","import_scan","literal_scan","name_scan","isolated_heap","serial_trap","callback"};
     foreach (var name in &names) {
         var path: ByteBuffer = default;
         defer bytes_dispose(&path);

@@ -84,6 +84,7 @@ build/opcode-check/literal_scan literal-sweep
 build/opcode-check/name_scan name-sweep
 build/opcode-check/isolated_heap heap-sweep
 build/opcode-check/serial_trap trap-sweep
+build/opcode-check/callback callback-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.serial.wasm compiler-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm source-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm source-sweep
@@ -91,6 +92,7 @@ node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/literal_sc
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/name_scan.wasm name-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/isolated_heap.wasm heap-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/serial_trap.wasm trap-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/callback.wasm callback-sweep
 ```
 
 The enum sweep changes the length word and name in one splice, using
@@ -100,6 +102,14 @@ delete the inserted bytes. Some candidates are discarded before retry.
 The literal sweep checks the magnitude accumulated before an invalid
 digit or overflow. The name sweep moves the second operand without
 dispatching another read of its length or spelling.
+
+The [callback sweep](serial_callbacks.tower) changes the selected function
+inside a loop. Switching `Laa` to `Raa` leaves stdout equal to `aa`. Both
+the store and the returned value must acquire the new producers, and the
+old stderr write must disappear. Changing the inactive byte to get `Rba`
+dispatches only the input read. The sweep also adds a second call, changes
+its target and removes it. This covers indirect calls for which LLVM supplies
+a closed list of defined targets in `!callees` metadata.
 
 The [trap sweep](serial_traps.tower) starts one session on each side of
 the conversion guard. Only accepted revisions change `tw_native_trap`.

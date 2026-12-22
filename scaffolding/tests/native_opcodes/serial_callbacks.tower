@@ -1,0 +1,79 @@
+import tower;
+import ..host.native_opcode_serial;
+import {native_source_at} from ..backend.native_opcode_types;
+import ..library.bytes;
+import ..library.bytes_types;
+import {strlen} from compiler_input;
+import {Totals,record,edit,report} from compiler_splices;
+import {require} from serial_checks;
+
+struct Producers { store: u32; returned: u32; }
+struct Splice { text: u8*; prefix: usize; suffix: usize; }
+
+// The first stdout byte comes from a store in the selected function.
+// The second comes through the call's return value and a store in the caller.
+fn producers(s: Serial*, output: usize): Producers {
+    var store: u32 = 0;
+    var result: u32 = 0;
+    foreach (var &edge in &s.old.uses) {
+        if edge.reader != output { continue; }
+        if store == 0 { store = edge.writer; }
+        else { result = edge.writer; }
+    }
+    require(store != 0 && result != 0 && store != result,"Missing callback stores");
+    var id = read_visit(&s.old,result).inputs[0];
+    require(id != 0,"Missing callback return");
+    var phi = read_visit(&s.old,id);
+    var span = native_source_at(tower_native_sources_v1(),phi.site);
+    require(phi.inputs[0] != 0 && span != null && span.end-span.start == strlen("selected(&result[0],bytes)"),
+        "Missing incoming callback value or call span");
+    return {read_visit(&s.old,store).site,read_visit(&s.old,phi.inputs[0]).site};
+}
+
+fn check_callbacks(s: Serial*, rounds: usize): i32 {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    record(s,&input,&totals);
+    var left: Producers = default;
+    var right: Producers = default;
+    // Enter the loop, switch to an equal value, edit the inactive and
+    // active bytes, repeat, cross EOF and switch just the second call.
+    var sequence: Splice[12] = {
+        {"Laa",0,0}, {"Raa",0,2}, {"Rba",1,1}, {"Rbc",2,0},
+        {"Lbc",0,2}, {"Lbc",0,0}, {"Lb",2,0}, {"Lbc",2,0},
+        {"LbcLaa",3,0}, {"LbcRaa",3,2}, {"Lbc",3,0}, {"",0,0}
+    };
+    for (var round: usize = 0; round < rounds; ++round) {
+        for (var i: usize = 0; i < countof(sequence); ++i) {
+            var step = &sequence[i];
+            require(bytes_assign_text(&input,step.text,strlen(step.text)),"Cannot form callback input");
+            edit(s,&input,&totals,step.prefix,step.suffix,i == 5 ? 0 : 1,i == 1 || i == 6);
+            if i == 2 { require(s.old.stats.executed == 1,"Inactive callback consumed an edit"); }
+            var effect: usize = 0;
+            for (var j: usize = 0; j+3 <= input.length; j += 3) {
+                var first = input.data[j] == *"L";
+                var want = input.data[j+(first ? 1 : 2)];
+                var write: Write;
+                if first {
+                    require(tw_native_write(s,effect++,&write) && write.stream == 2 && write.size == 1 &&
+                        write.bytes[0] == want && write.source != null &&
+                        write.source.end-write.source.start == strlen("platform_write(2,dst,1)"),"Wrong callback stderr");
+                }
+                require(tw_native_write(s,effect++,&write) && write.stream == 1 && write.size == 2 &&
+                    write.bytes[0] == want && write.bytes[1] == want && write.source != null &&
+                    write.source.end-write.source.start == strlen("platform_write(1,&result[0],sizeof(result))"),
+                    "Wrong callback stdout");
+                var actual = producers(s,write.occurrence);
+                var sites = first ? &left : &right;
+                if sites.store == 0 { *sites = actual; }
+                require(sites.store == actual.store && sites.returned == actual.returned,"Stale callback producer");
+            }
+            require(effect == s.old.effects.length,"Retired write survived callback change");
+            if i == 1 {
+                require(left.store != right.store && left.returned != right.returned,"Equal bytes kept prior producers");
+            }
+        }
+    }
+    return report(s,&totals);
+}

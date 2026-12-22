@@ -1,0 +1,24 @@
+import tower;
+import library.platform;
+
+fn left(dst: u8*, bytes: u8*): u8 {
+    *dst = bytes[1];
+    platform_write(2,dst,1);
+    return bytes[1];
+}
+
+fn right(dst: u8*, bytes: u8*): u8 {
+    *dst = bytes[2];
+    return bytes[2];
+}
+
+var input: u8[256];
+var n = platform_read(0,&input[0],sizeof(input));
+if n < 3 { return; }
+var result: u8[2];
+for (var i: usize = 0; i+3 <= convert(usize,n); i += 3) {
+    var bytes = &input[i];
+    var selected = bytes[0] == *"L" ? left : right;
+    result[1] = selected(&result[0],bytes);
+    platform_write(1,&result[0],sizeof(result));
+}

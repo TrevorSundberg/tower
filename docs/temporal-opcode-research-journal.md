@@ -255395,3 +255395,99 @@ Both layouts passed the frame and lifetime controls. The follow-up
 [private reader](research/stronghold-proofs-proposal.md#2026-12-22--lending-a-local-to-a-private-reader)
 checks the helper body and connects two actual calls to their
 continuations. More general pointer parameters remain outside this rule.
+
+## December 22 · Rejoining the caller after a changed callback
+
+The general re-execution rule applies when an input changes a function
+pointer. On `dcb5ba159` two small guests selected a pointer writer or a
+byte-returning function. Starting with an empty input, inserting `Laa`
+failed with `Invalid continuation` on x64 and Wasm in both guests.
+The optimized ordinary IR had an indirect call with a closed list of
+targets. The recording pass treated an unresolved call as terminal.
+That removed the continuation needed when the first edit entered the
+call, before the recording could reach either writer.
+
+The [LLVM pass](../scaffolding/backend/native_opcodes.tower) now reads
+`!callees` before each round of callback inlining. For an ordinary
+unbundled call with compatible, defined targets it keeps the evaluated
+callee and arguments, selects a direct call on the actual pointer and
+joins the result at a phi when needed. The final arm follows from the
+complete target list. Splitting off the prefix preserves the original
+block as the predecessor of its successors. Selection, jumps and phi
+retain the call span. The existing recorder and repair traversal see
+the selected operations and their byte dependencies. No callback names
+or input patterns participate in the decision.
+
+On both targets, `opt -passes=verify` accepted the module. Ordinary
+optimized IR and raw recorder input matched their respective baselines
+byte for byte. Switching from `Laa` to `Raa` kept the stdout byte at
+97 and moved its producer site from 14 to 18 in the pointer guest and
+14 to 16 in the return guest. A separate three-way test with another
+indirect call inside the first function visited writer sites 29, 36, 39
+and 25 on both targets. Each passed ten edits and two discards with 133
+guest dispatches, 187 recorder inspections and 217 fresh occurrences.
+These tests check defined target sets. A mutable table without metadata,
+recursion, foreign effects and arbitrary unoptimized calls remain open.
+Neither generic host file was present on main at `a9507812f`. This work
+does not clear any of the whole-compiler sweep failures.
+
+### Publication cost and callback sweep
+
+On the two small guests 28 of 40 Wasm repetitions exceeded the broad
+edit time bound, all on revision 2. All 40 x64 repetitions met it.
+Separate V8 compilation traces showed first use of the publication
+and heap projection functions during the first edit. The serial host
+now publishes the initial trace through `tw_native_accept`, keeping its
+newly validated plan. Only replacement retires the old plan. Heap
+projection runs when there is a loan or either revision has an allocation.
+An intermediate build passed 40 Wasm repetitions. Removing a redundant
+seed split left one miss in 40 (623,997 ns repair, 65,394 ns recording).
+The checks still include the first edit and publication.
+
+The [loop fixture](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+checks both return and store producers, stdout and stderr spans, retirement,
+a second call, length changes, cancellations and no-ops. The first test
+draft used a reserved name, then specified an inconsistent unchanged
+prefix on append. The test inputs were corrected. An early series of
+twelve 1,200-edit runs had one Wasm timing failure at revision 128
+(707,693 ns against 40,559 ns). The final test used the same inputs on
+the staged code at `bd089cf170`. Five processes per target each ran 1,200
+edits with 200 discards, 100 no-ops and 200 broad repairs. For each
+revision the harness checks the independent ordinary output, a separate
+recording, the live history limit, dependencies and digest. The inactive
+byte change dispatched one read. Identical input dispatched nothing.
+
+| Per 1,200 edits | x64 | Wasm |
+| --- | ---: | ---: |
+| Guest dispatches | 15,700 | 17,200 |
+| Recorder inspections | 34,500 | 38,300 |
+| Fresh occurrences | 37,800 | 42,000 |
+| Peak retained bytes | 10,640 | 9,344 |
+| Median initial recording, ms | 0.090 | 1.704 |
+| Median total repair, ms | 122.196 | 11.753 |
+| Median total fresh recording, ms | 132.038 | 16.571 |
+| Median total ordinary execution, ms | 0.118 | 2.625 |
+| Median process wall / user / system, s | 0.33 / 0.09 / 0.25 | 0.09 / 0.14 / 0.03 |
+| Maximum process RSS, KiB | 1,928 | 60,460 |
+
+All five runs on each target had zero wrong results, refusals, fallbacks,
+history mismatches, live size failures and excess peaks. x64 had zero
+timing failures. **Wasm failed the time criterion once** at revision
+212 in run two (3,232,790 ns against 53,533 ns). Its cause remains
+unconfirmed. Ordinary execution is faster than repair on this small guest.
+
+Linux x64, Xeon Gold 6130, LLVM 19 deterministic optimized objects, one
+guest lane, CPUs 17,19,21,23 and Node 24.22.3 for this series. Commands,
+inputs, IR and logs are under `build/temporal-targets` on the measurement
+host. Run the [linked suites](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host)
+and `callback-sweep` for the extended check. Full recipe checkpoints
+are under `build/temporal-ordered/qualification`.
+
+After integrating Stronghold at `a9507812f`, preflight on `a263378cd0`
+passed both linked suites, the platform handoffs and the configured
+splice checks. The eight extended sweeps ran serially on CPUs 16–31
+with Node 22.23.5 for Wasm. Each target accepted 9,403 edits with 1,678
+discards, 1,701 no-ops and 936 broad repairs. Each recorded zero wrong
+results, refusals, fallbacks, history differences, live byte violations,
+time violations and excess peaks in this run. The earlier Wasm timing
+failure is still open. Logs are in `build/temporal-ordered/a263378cd0-sweeps`.
