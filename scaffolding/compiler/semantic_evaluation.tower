@@ -154,7 +154,11 @@ fn sem_evaluation_failed(c: SemanticContext*, result: SemanticEvaluation*): bool
     }
     if result.inferred && result.resource_error == WorkBudgetError.None { return true; }
     if invocation.context.error.length != 0 {
-        sem_evaluation_fail_counted(c, result, invocation.context.error.data, invocation.context.error.length, sem_get(result.subject).start);
+        // An ordinary type function can deliberately reject its arguments.
+        // Only its explicit trap belongs to the call. Keep the stage location
+        // for interpreter failures and for explicit comptime expressions.
+        var site = result.trap_at_call && invocation.context.trapped ? result.expression : result.subject;
+        sem_evaluation_fail_counted(c, result, invocation.context.error.data, invocation.context.error.length, sem_get(site).start);
         return false;
     }
     var message: u8* = null;
@@ -225,9 +229,20 @@ fn sem_evaluation_begin_at(c: SemanticContext*, subject: void*): void {
     c.evaluation_staged = staged;
 }
 
+// A checked constructor owns failures from its nested type arguments.
+fn sem_checked_constructor_use(c: SemanticContext*, parent: void*): void* {
+    var use = c.generics == null ? null : generic_origin(c.generics, parent);
+    var prepared = use == null ? null : sem_prepared_call(c, use);
+    return prepared != null && prepared.checked_constructor ? use : null;
+}
+
+fn sem_evaluation_node(c: SemanticContext*, parent: void*): void* {
+    return sem_evaluation_node_at(c, parent, sem_checked_constructor_use(c, parent));
+}
+
 // These output nodes are coordinator-owned. Worker stage creation stays with
 // its existing ownership protocol; this helper never substitutes a default world.
-fn sem_evaluation_node(c: SemanticContext*, parent: void*): void* {
+fn sem_evaluation_node_at(c: SemanticContext*, parent: void*, use: void*): void* {
     if !sem_ok(c) { return null; }
     sem_require(c.entity_stage == null);
     var error: WorkBudgetError;
@@ -237,12 +252,8 @@ fn sem_evaluation_node(c: SemanticContext*, parent: void*): void* {
         sem_require(entity_attach_result(node, null, null) == WorkBudgetError.None);
         return null;
     }
-    // Synthetic results normally retain their source-base fallback. A
-    // checked constructor can also fail while evaluating a nested count.
     var value = sem_get(node);
-    var use = c.generics == null ? null : generic_origin(c.generics, parent);
-    var prepared = use == null ? null : sem_prepared_call(c, use);
-    value.start = sem_offset(c, prepared != null && prepared.checked_constructor ? use : node);
+    value.start = sem_offset(c, use ?? node);
     value.end = value.start;
     return node;
 }

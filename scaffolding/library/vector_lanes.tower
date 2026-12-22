@@ -23,3 +23,13 @@ fn vector_lane_count(V: type): usize {
 
 parse TowerExpression |= 'lanesof' '(' $input:TowerExpression ')'
     => replace { comptime(vector_lane_count(inspect_operand($input).resolved_type)) };
+
+// A scalar is its own lane type. Keep the same nominal tests as lanesof.
+fn lane_type(V: type): type {
+    if matching_lanes(V, f32) != 0 { return f32; }
+    if matching_lanes(V, i32) != 0 { return i32; }
+    if matching_lanes(V, u32) != 0 { return u32; }
+    if matching_lanes(V, bool) != 0 { return bool; }
+    trap("lane_type expects f32, i32, u32, bool or a vec of one of these types", 0);
+    return V;
+}

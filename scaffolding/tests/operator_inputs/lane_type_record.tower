@@ -1,0 +1,6 @@
+import tower;
+import library.vector_lanes as vectors;
+
+struct Triple { x: u32; y: u32; z: u32; }
+print(1);
+var invalid: vectors.lane_type(Triple);

@@ -80,6 +80,7 @@ struct IMContext {
     result: u64;
     returned: bool;
     strict: bool;
+    trapped: bool; // An executed trap supplied the diagnostic text.
     fuel: u64;
     initialized: work_vector(u8);
     // Strict heap bytes start at InterpreterStackBytes. Their logical extents

@@ -43,6 +43,7 @@ struct SemanticEvaluation {
     started: bool;
     inferred: bool;
     type_argument: bool;
+    trap_at_call: bool;
     capture_order: bool;
     capture_ordinal: usize;
     error: vector(u8);

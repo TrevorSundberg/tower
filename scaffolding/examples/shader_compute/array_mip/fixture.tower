@@ -4,9 +4,10 @@ import library.vector_lanes;
 
 var ActiveLayers: u32 = 4;
 var Layers: u32 = ActiveLayers + 1;
-var Channels: u32 = convert(u32, lanesof(pixels.f32_4));
+var Pixel: type = pixels.f32_4;
+var Channels: u32 = convert(u32, lanesof(Pixel));
 var LargestLevelCount: u32 = 8;
-var Guard: f32 = -12345.0;
+var Guard: lane_type(Pixel) = -12345.0;
 struct MipCase { width: u32; height: u32; levels: u32; edit: bool; }
 fn mip_case(variant: i32): MipCase {
     if variant == 2 { return {19, 15, 2, false}; }

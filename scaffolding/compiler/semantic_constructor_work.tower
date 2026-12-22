@@ -482,7 +482,8 @@ fn sem_constructor_step(c: SemanticContext*, result: SemanticDeclaration*): bool
                 if !sem_ok(c) { return false; }
                 var value = sem_operand(c, result.subject, sem_type_new(c, SType, 0, null));
                 if !sem_ok(c) { return false; }
-                var output = sem_evaluation_node(c, result.subject);
+                var enclosing = sem_checked_constructor_use(c, result.subject);
+                var output = sem_evaluation_node_at(c, result.subject, enclosing);
                 if output == null { return false; }
                 // When a checked wrapper constructs a nested type, its
                 // invocation owns diagnostics from evaluating that type.
@@ -497,6 +498,7 @@ fn sem_constructor_step(c: SemanticContext*, result: SemanticDeclaration*): bool
                 if !sem_ok(c) { return false; }
                 work.evaluation = sem_evaluation_get(c, output);
                 if work.evaluation == null { sem_type_resource(c, result.subject, WorkBudgetError.Invalid); return false; }
+                work.evaluation.trap_at_call = enclosing == null;
                 sem_evaluation_work_register(c, false);
                 if !sem_ok(c) { return false; }
             }

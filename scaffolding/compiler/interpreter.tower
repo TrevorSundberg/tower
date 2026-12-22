@@ -2486,6 +2486,7 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
         if ix_strict(m) && !ix_initialized(m, message + convert(u64, i), 1, false, at) { return; }
         end = bytes[i] == 0;
         if end {
+            if m.context != null { m.context.trapped = true; }
             ix_fail(m, i == 0 ? "Tower trap" : bytes, at);
             return;
         }

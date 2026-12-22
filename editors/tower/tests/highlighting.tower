@@ -94,6 +94,8 @@
 //              ^^^^^^ support.function.tower
     var components = lanesof(color);
 //                   ^^^^^^^ support.function.tower
+    var channel: lane_type(decltype(color)) = 0.0;
+//               ^^^^^^^^^ support.function.tower
     var copied: inspect_operand(color).resolved_type = color;
 //              ^^^^^^^^^^^^^^^ support.function.tower
     var letter = b'a';

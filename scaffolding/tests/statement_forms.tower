@@ -96,6 +96,9 @@ parse TowerExpression |= 'components' '(' $item:TowerExpression ')'
     => replace { comptime(vector_lane_count(inspect_operand($item).resolved_type)) };
 fn mask(V: type, sample: V): vec(bool, lanesof(V)) {
     var result: vec(bool, lanesof(sample)) = default;
+    var input = bits(lane_type(V)*, &sample);
+    var flags = bits(bool*, &result);
+    for (var i: usize = 0; i < lanesof(V); i++) { flags[i] = input[i] > 0; }
     return result;
 }
 var counts: u8[lanesof(vec(u32, 3))] = default;
@@ -104,7 +107,12 @@ require_layout(type_value(inspect_operand(u8).resolved_type) == type_value(u8)
 var signs: vec(i32, 3) = {-1, 0, 1};
 var position = 0;
 var resolved_type: inspect_operand(signs).resolved_type = signs;
+var positive = mask(signs);
+var channel: lane_type(decltype(next_pair(&position))) = 3.5;
 print(countof(counts) == 3 && components(mask(signs)) == 3 && lanesof(resolved_type) == 3
+    && !positive.x && !positive.y && positive.z && channel == 3.5
+    && type_value(lane_type(decltype(positive))) == type_value(bool)
+    && type_value(lane_type(u32)) == type_value(u32)
     && lanesof(next_pair(&position)) == 2 && position == 0 && components(f32_4) == 4
     && lanesof(false) == 1);
 

@@ -264,6 +264,32 @@ the vector's identity. A separate record with the same fields or byte size
 does not qualify. Use `countof(points)` to count elements in the array
 and `lanesof(points[0])` to count components in one element.
 
+### Selecting the type of one lane
+
+The same module provides `lane_type(V)`, an ordinary function that takes
+a type and returns a type. It accepts the same scalar and vector families
+as `lanesof`. A scalar is its own lane type. For a value, pass
+`decltype(value)` to inspect its type without evaluating it. A qualified
+import works with the function.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes as vectors;
+
+var Pixel: type = vec(u32, 4);
+var channel: vectors.lane_type(Pixel) = 17;
+var colors: f32_3[2] = default;
+var i = 0;
+var intensity: vectors.lane_type(decltype(colors[i++])) = 0.5;
+print(channel);    // 17
+print(i);          // 0
+```
+
+When a type function calls `trap` to reject an argument, the diagnostic
+identifies the call that requested the type. A record with three `f32`
+fields still needs its own component type policy.
+
 ### Constructing a four-lane float vector
 
 Use an open import of `library.float_constructors` to bring the fixed

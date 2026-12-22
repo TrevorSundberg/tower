@@ -256588,3 +256588,68 @@ and the native comparison. The two addresses can refer to one variable
 while both arguments read it. A write still needs exclusive access.
 The example returns 63, including the effect of a later write through
 a saved address. Temporal re-execution behavior is unchanged.
+
+## 2026-12-22 — Selecting a vector's scalar type with an ordinary type function
+
+**Motivation.** Draw f283b075 in `tower/shaders/scene_math.tower` still
+uses `vectors.element_type(V)` nine times after the lane-count trial. A
+previous grammar experiment accepted values directly, but took 969.5 ms
+to build the native scene test versus 882 ms with only the lane-count
+rule. An ordinary type function initially reported an invalid record at
+1:1, even when another call in the same file succeeded.
+
+**Implemented.** `library.vector_lanes` now supplies `lane_type(V)` for
+the scalar and nominal vector families already recognized by `lanesof`.
+It takes a type. For a value, use `lane_type(decltype(value))`. A qualified
+import works and the existing parser and formatter handle both calls.
+The array mipmap fixture derives its channel count and guard scalar from
+the same Pixel type. The Draw rewrite is a separate scratch experiment.
+
+A synthetic evaluation node normally points at its source base. The
+interpreter now distinguishes a deliberately raised trap from a failure
+to execute. When such a trap rejects an ordinary type application, the
+checker uses the checked call's location. The first attempt also moved
+three strided diagnostics from their callers into the stride library.
+Preserve the origin already selected by an enclosing checked wrapper.
+Recursion and unavailable output keep their previous locations.
+
+**Tests.** Built control and candidate with LLVM 19 and
+`playground/scripts/build-native.sh`. Used `tower-lr-work-tests
+scaffolding type-errors` with the backend, work and module suites
+enabled. The test initially used a reserved identifier and compared
+a combined program offset to the source file. Renamed the variable
+and used `frontend_modules_source_location` to check the file and call
+for ordinary, nested and numeric wrappers at 32 and 64 bits with one
+and four workers. Kept the existing failure and ownership checks.
+The revised `--jobs 1 --emit foundation` comparison over 788 inputs
+from Tower 9cacbd620 matched 453 outputs and 333 errors byte for byte.
+The only changes were the two ordinary wrapper traps, both now at 8:12.
+
+Seven working and sixteen rejected probes agreed under Linux graph and
+WASI fast interpretation. Replayed Foundation, formatted twice and ran
+native executables for the positive cases. Both TextMate fixtures passed.
+The focused browser build required clang on PATH and the LLVM reactor
+alongside the IDE build. After supplying both, all 36 operator and
+template tests passed. A project assembled with dependency paths from
+another checkout failed to map Bedrock. The preliminary browser size
+estimate used updated sources with the prior project's worker. Use the
+full release build for the exact measurement.
+
+**Hardware.** On an RTX 4060 Ti, ran `array_mip/check_resident.sh` and
+`scene_mip/check_vulkan.sh`. Readback checksums matched the previous
+release, including 3,523,040 stock bytes and descriptor restoration.
+Explicit u32, lane-count and projected-pointer storage pair shaders
+emitted identical SPIR-V and WGSL. Vulkan, recompiled GLSL and Chromium
+WebGPU matched all 89,712 guarded bytes from the native reference.
+
+**Cost and limits.** Six alternating warm samples per binary, same path,
+resources and one worker. Foundation medians were 1192 to 1185.5 ms for
+run_blocks and 2589 to 2586.5 ms for the interpreter. In a fresh Draw
+checkout with the 21 lane counts already expressed by `lanesof`, the nine
+scalar type substitutions changed the native compile median from 887.5
+to 892.5 ms. Both versions passed the same scene-math test each time.
+The ranges overlap. No new type grammar or implicit value conversion.
+Measure the cost of the existing vector module independently before
+wider adoption. Integrated the concurrent Stronghold changes on ccfc2e58f
+for full qualification through both hooks. Evidence is in the Language
+audit folder `roadmap-20261222-lane-type`.
