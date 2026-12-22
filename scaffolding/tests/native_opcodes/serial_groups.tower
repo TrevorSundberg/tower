@@ -141,6 +141,9 @@ fn storage_visit(id: u32): SavedVisit {
     if id == 1 { return {7,1,0,0,0}; }
     if id == 2 { return {(convert(u64,8)<<32)|7,1,0,0,2050}; }
     if id == 3 { return {9,ExtendedVisit,1,0,262144}; }
+    // A compact select with a 63-visit control distance and the false
+    // arm selected. Its encoded second word must survive producer_code.
+    if id == 64 { return {7,0xff000003,9,0x7f000017,0}; }
     if id == 262144 { return {10,ExtendedVisit,2,1,0}; }
     var a: u32 = id <= 8192 ? id-1 : (id%8192 == 0 ? id-8192 : 1);
     var b: u32 = id <= 8192 ? 0 : id-8191;
@@ -150,7 +153,56 @@ fn storage_visit(id: u32): SavedVisit {
     return {value,0x17000000|(id%17),a,b,next};
 }
 
+fn check_select_storage(): void {
+    // The last preceding visit can supply either arm after publication.
+    expect(compact_selection(0xffffff,1,1) && !compact_selection(0x1000000,1,1),
+        "Select producer limit");
+    var s: Serial = {limit:67,..default};
+    s.lane = &s.coordinator;
+    var chain: Binding = default;
+    var other: Binding = default;
+    defer dispose(&s.old);
+    defer clear_plan(&s.plan);
+    for (var i: u32 = 1; i <= 63; ++i) {
+        expect(append(&s,{value:7,..default},null) == i,"Missing select argument");
+    }
+    // Check both control distances at the boundary, the reserved
+    // header and a second compact occurrence on the same chain.
+    for (var id: u32 = 64; id <= 67; ++id) {
+        var site: u32 = id == 66 ? 0xffffff : VisitSiteMask-1;
+        var v: Visit = {site:site,control:id < 66 ? 1 : 0,value:7,
+            inputs:{9,id%2 == 0 ? 23 : 0,id%2 == 0 ? 0 : 63},..default};
+        record_select(&s,&v,id == 66 ? &other : &chain);
+        var saved = read_visit(&s.draft,id);
+        expect(saved.site == site && saved.control == v.control && saved.inputs[0] == 9 &&
+            saved.inputs[1] == (id%2 == 0 ? 23 : 0) && saved.inputs[2] == (id%2 == 0 ? 0 : 63),
+            "Wrong select producer or control");
+        expect((s.draft.visits.data[id-1].header == ExtendedVisit) == (id == 65 || id == 66),
+            "Wrong select encoding at boundary");
+        expect(vector_push(&s.plan.items,init(Item){id:id,tag:convert(u32,NativeOpcode.Select)+1,
+            sources:{9,23,63},next:7,..default}),"Missing previewed select");
+    }
+    var extra: Visit = {site:VisitSiteMask-1,..default};
+    record_select(&s,&extra,&chain);
+    expect(s.problem != null && s.draft.visits.length == 67 && s.draft.tails.length == 2 &&
+        chain.latest == 67 && chain.prior == 65 && read_visit(&s.draft,67).next == 0,"Select exceeded limit");
+    s.problem = null;
+    s.old = s.draft;
+    s.draft = default;
+    for (var pass: u32 = 0; pass < 2; ++pass) {
+        foreach (var &item in &s.plan.items) { item.values[0] = pass; }
+        publish_plan(&s);
+        for (var id: u32 = 64; id <= 67; ++id) {
+            var saved = read_visit(&s.old,id);
+            expect(saved.control == (id < 66 ? 1 : 0) && saved.inputs[0] == 9 &&
+                saved.inputs[1] == (pass == 0 ? 0 : 23) && saved.inputs[2] == (pass == 0 ? 63 : 0) &&
+                saved.next == (id == 64 ? 65 : id == 65 ? 67 : 0),"Preview lost an equal-valued select arm");
+        }
+    }
+}
+
 fn check_packed_visits(): void {
+    check_select_storage();
     var s: Serial = {accepted:1,projected:1,..default};
     var workers: NativeWorkerProvider = {start:start_storage,join:join_storage,..default};
     var worker: Lane = {provider:&workers,..default};
@@ -204,6 +256,9 @@ fn check_packed_visits(): void {
             got.first == want.first && got.second == want.second && got.next == want.next,"Packed visit changed");
     }
     var last = read_visit(t,262144);
+    var choice = read_visit(t,64);
+    expect(choice.site == 3 && choice.control == 1 && choice.inputs[0] == 9 &&
+        choice.inputs[1] == 0 && choice.inputs[2] == 23,"Lost a packed select operand");
     expect(last.site == 0x1000000 && last.control == 512 && last.inputs[0] == 2 &&
         last.inputs[1] == 5 && last.inputs[2] == 9,"Lost extended operands");
 }

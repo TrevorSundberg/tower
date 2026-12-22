@@ -32,8 +32,9 @@ struct Visit {
 }
 // Keep the decoded Visit local. In history, the low 24 bits of header
 // name the site and the high byte counts back to the controlling visit
-// (zero means none). For ExtendedVisit, second indexes the full fields
-// in this trace's tails. All visit IDs stay one-based and 32 bits wide.
+// (zero means none). A distance byte of 255 marks a select, except for
+// ExtendedVisit, where second indexes the full fields in this trace's
+// tails. All visit IDs stay one-based and 32 bits wide.
 struct SavedVisit {
     value: u64;
     header: u32;
@@ -43,6 +44,9 @@ struct SavedVisit {
 }
 struct VisitTail { site: u32; control: u32; second: u32; third: u32; }
 var VisitSiteMask: u32 = 0xffffff;
+var SelectHeader: u32 = 0xff000000;
+var SelectControlMask: u32 = 0x3f000000;
+var SelectFalse: u32 = 0x40000000;
 var ExtendedVisit: u32 = 0xffffffff;
 struct Effect { row: usize; stream: u32; offset: usize; start: usize; size: usize; }
 struct Binding { latest: u32; prior: u32; first: u32; }
@@ -785,6 +789,13 @@ fn read_visit(t: Trace*, id: u32): Visit {
         return {v.value,tail.site,{v.first,tail.second,tail.third},tail.control,v.next};
     }
     var distance = v.header>>24;
+    if v.header >= SelectHeader {
+        var active = v.second&VisitSiteMask;
+        var right = (v.second&SelectFalse) != 0;
+        distance = (v.second&SelectControlMask)>>24;
+        return {v.value,v.header&VisitSiteMask,{v.first,right ? 0 : active,right ? active : 0},
+            distance == 0 ? 0 : id-distance,v.next};
+    }
     return {v.value,v.header&VisitSiteMask,{v.first,v.second,0},distance == 0 ? 0 : id-distance,v.next};
 }
 
@@ -827,7 +838,7 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
 
 // Most visits have at most two inputs and a recent control predecessor.
 // The first recording keeps operations with unconditional planning rules
-// in extended form. A select also needs both input slots for publication.
+// in extended form.
 fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
     var t = &s.draft;
     var n = t.visits.length;
@@ -838,6 +849,13 @@ fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
         return append_saved(s,ExtendedVisit,v,b);
     }
     var header = v.site | (distance<<24);
+    return append_compact(s,header,v,b);
+}
+
+fn append_compact(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
+    var t = &s.draft;
+    var n = t.visits.length;
+    var id = convert(u32,n+1);
     if b == null || b.latest == 0 || n >= t.visits.capacity {
         return append_saved(s,header,v,b);
     }
@@ -851,6 +869,26 @@ fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
 
 fn append(s: Serial*, v: Visit, b: Binding*): u32 {
     return record_visit(s,&v,b,false);
+}
+
+// A select depends on its condition and one arm. The low 24 bits of
+// second hold the chosen producer, bits 24..29 keep the control distance
+// and bit 30 names the false arm. Leave bit 31 clear for producer_code.
+// Both arms must fit even when a preview later changes the condition.
+fn compact_selection(n: usize, site: u32, distance: u32): bool {
+    return n <= VisitSiteMask && site < VisitSiteMask && distance < 64;
+}
+
+fn record_select(s: Serial*, v: Visit*, b: Binding*): void {
+    var n = s.draft.visits.length;
+    if n >= s.limit { fail(s,"Trace limit"); return; }
+    var distance = v.control == 0 ? 0 : convert(u32,n+1)-v.control;
+    if !compact_selection(n,v.site,distance) {
+        append_saved(s,ExtendedVisit,v,b);
+        return;
+    }
+    v.inputs[1] = (distance<<24) | (v.inputs[2] == 0 ? v.inputs[1] : (SelectFalse|v.inputs[2]));
+    append_compact(s,SelectHeader|v.site,v,b);
 }
 
 fn literal_id(s: Serial*, site: usize): u32 {
@@ -1240,12 +1278,14 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     } else { fail(s,"Unsupported serial operation"); return 0; }
     if !reuse { t.stats.executed++; }
     t.stats.occurrences++;
-    if cold && s.eligible && kind == NativeOpcode.Select {
-        if alternate == 0 || !vector_push(&s.plan.other,alternate) { s.eligible = false; }
+    if kind == NativeOpcode.Select {
+        if cold && s.eligible && (alternate == 0 || !vector_push(&s.plan.other,alternate)) { s.eligible = false; }
+        record_select(s,&v,b);
+    } else {
+        var special = cold && (kind == NativeOpcode.Read || kind == NativeOpcode.Move ||
+            kind == NativeOpcode.Write || kind == NativeOpcode.Reallocate);
+        record_visit(s,&v,b,special);
     }
-    var special = kind == NativeOpcode.Select || (cold && (kind == NativeOpcode.Read ||
-        kind == NativeOpcode.Move || kind == NativeOpcode.Write || kind == NativeOpcode.Reallocate));
-    record_visit(s,&v,b,special);
     s.lane.pc = next;
     return v.value;
 }
@@ -2350,11 +2390,11 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
     var selection: usize = 0;
     for (var j: usize = 1; j <= t.visits.length; ++j) {
         taint[j] = 0;
-        // Check compact operands before scanning byte writers. Only
-        // consume a single incoming use for the exact visit. Mixed uses
-        // need the full check.
+        // Check ordinary compact operands before scanning byte writers.
+        // Each select must consume its alternate in order, even if both
+        // active inputs are quiet. Mixed byte uses need the full check.
         var saved = &t.visits.data[j-1];
-        if saved.header != ExtendedVisit {
+        if saved.header < SelectHeader {
             if saved.first >= j || saved.second >= j { return false; }
             if (taint[saved.first] | taint[saved.second]) == 0 {
                 if at == t.uses.length || t.uses.data[at].reader > j { continue; }
@@ -2637,9 +2677,14 @@ fn publish_plan(s:Serial*):void {
             if q != 0 { item.values[i] = p.items.data[q-1].next; }
         }
         if item.tag == convert(u32,NativeOpcode.Select)+1 {
-            var tail = &old.tails.data[v.second];
-            tail.second = item.values[0] != 0 ? item.sources[1] : 0;
-            tail.third = item.values[0] != 0 ? 0 : item.sources[2];
+            if v.header == ExtendedVisit {
+                var tail = &old.tails.data[v.second];
+                tail.second = item.values[0] != 0 ? item.sources[1] : 0;
+                tail.third = item.values[0] != 0 ? 0 : item.sources[2];
+            } else {
+                v.second = (v.second&SelectControlMask) | (item.values[0] != 0 ?
+                    item.sources[1] : (SelectFalse|item.sources[2]));
+            }
         }
         item.value = item.next;
         v.value = item.next;

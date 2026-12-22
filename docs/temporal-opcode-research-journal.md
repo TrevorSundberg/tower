@@ -254707,3 +254707,55 @@ base, iterating over the existing integer and constrained floating
 intrinsic prefixes reduced the package by 1,316 bytes to 4,455,739.
 Both the list of supported intrinsics and the size limit are unchanged.
 The full qualification must still run on the resulting tree.
+
+## 22 December 2026. Compact select operands in serial history
+
+An Intgine recording at f4af870a0 contained 493,351 selects in 195
+frames. Each needed a 16-byte extension for a third input, though
+only the condition and one arm are live at a time. The repair
+plan keeps the alternate producer so a later preview can change arms.
+
+A reserved control byte marks the compact form. The second word holds
+the chosen producer in 24 bits, the control distance in six and the arm
+in one. The top bit stays clear for relative producer encoding. Reserve
+the all-ones header for extensions. Fall back to the full record when
+the site or control distance exceeds its range or either producer
+might be too large. Preview publication replaces the chosen producer
+and arm together while keeping the control. Every select still consumes
+its alternate in plan order, including quiet conditions.
+
+The serial fixture checks the site and distance boundaries, the
+producer limit, repeated visits, trace exhaustion, packed history and
+two preview flips between equal-valued producers. Nine x64 and six
+Wasm recorder cases passed. The checks rejected 12 deliberate faults,
+including a plan that skipped an alternate.
+
+Against the saved comparisons at reference
+5dee413fc366e7fd30d2958c08d57198a05d19e8, all 60 cases matched over
+92,000 physical frames and 19,190 observations including 7,190 corrected
+visits. Ten extended runs with two and four workers matched through
+the final frame over 453,120 physical frames. All 12 detailed variants
+matched. Direct batch retained the same 10,127,170 visits and reduced
+post-repair capacity from 406,162,768 to 398,042,496 bytes with
+the guest instrumented at 8ecbaede8. The earlier instrumented guest
+also matched every observed output and effect.
+
+Four alternating pairs per mode compared 8ecbaede8 with this change
+on an i7-12700KF using the same freshly instrumented guest. Each
+process recorded and corrected nine independent histories.
+The table reports medians with correction times taken from the
+middle five windows.
+
+| Mode | Previous elapsed | Revised elapsed | Previous correction | Revised correction |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.190 s | 2.160 s | 5.100 ms | 5.054 ms |
+| Separate inputs | 2.250 s | 2.215 s | 11.993 ms | 11.870 ms |
+| Scheduled batch, four workers | 3.355 s | 3.355 s | 6.116 ms | 5.897 ms |
+
+All eight direct pairs finished sooner. The scheduled pairs split
+two each way. Median peak resident memory fell from 435,342 to
+426,962 KiB for direct batch, 434,494 to 426,614 KiB for separate
+inputs and 459,166 to 442,494 KiB with four workers. Earlier pairs
+at f4af870a0 showed a small correction slowdown, so the timing
+evidence is strongest for direct whole windows. C# still led on
+total time in the previous batch measurement at 1.670 s.
