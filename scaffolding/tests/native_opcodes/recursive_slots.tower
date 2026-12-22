@@ -1,0 +1,23 @@
+import tower;
+import library.platform;
+
+// A child writes directly to one of the caller's live local bytes.
+// The nested call at the same allocation site must have a different address.
+fn descend(depth: u8, parent: u8*, bytes: u8*): u8 {
+    if depth == 0 {
+        *parent = convert(u8,convert(u32,bytes[2])+1);
+        return *parent;
+    }
+    var local: u8[3];
+    local[0] = bytes[1]+depth;
+    local[2] = descend(depth-1,&local[1],bytes);
+    *parent = (local[0]^local[1])+depth;
+    platform_write(1,&local[0],sizeof(local));
+    return *parent;
+}
+
+var input: u8[4];
+if platform_read(0,&input[0],3) == 3 {
+    input[3] = descend(input[0] & 15,&input[3],&input[0]);
+    platform_write(2,&input[3],1);
+}

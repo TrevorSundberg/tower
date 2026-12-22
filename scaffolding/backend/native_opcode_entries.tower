@@ -202,7 +202,8 @@ fn native_emit_call_entries(ctx:void*,m:void*,calls:vector(BackendAssociation)*)
                 && kind != NativeOpcode.SignalPost && kind != NativeOpcode.SignalWait && kind != NativeOpcode.SignalTry
                 && kind != NativeOpcode.Allocate && kind != NativeOpcode.Reallocate && kind != NativeOpcode.Free
                 && kind != NativeOpcode.Move && kind != NativeOpcode.Fill && kind != NativeOpcode.Return
-                && kind != NativeOpcode.Trap && kind != NativeOpcode.Call && kind != NativeOpcode.Resume { continue; }
+                && kind != NativeOpcode.Trap && kind != NativeOpcode.Call && kind != NativeOpcode.Resume
+                && kind != NativeOpcode.StackSlot { continue; }
             var args: void*[6] = {LLVMConstInt(i32type,convert(u64,kind)+1,0),zero,zero,zero,zero,none};
             var width = LLVMConstIntGetZExtValue(LLVMGetOperand(i,3));
             if (kind == NativeOpcode.Scalar || kind == NativeOpcode.Select) && native_width_is_aggregate(width) {

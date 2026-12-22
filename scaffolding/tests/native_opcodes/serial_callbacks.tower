@@ -39,7 +39,7 @@ fn recursive_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
     require(tw_native_trap(s) == null && s.old.effects.length == 4,"Missing caller on trap recovery");
 }
 
-fn check_recursion(s: Serial*, rounds: usize): i32 {
+fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
     var totals: Totals = default;
@@ -62,9 +62,16 @@ fn check_recursion(s: Serial*, rounds: usize): i32 {
             var active: u32[16];
             var n: usize = 0;
             var entered: usize = 0;
+            var locals: usize = 0;
+            var last: u64 = 0;
             for (var id: u32 = 1; id <= visit_count(&s.old); ++id) {
                 var row = read_visit(&s.old,id);
                 var tag = s.steps[row.site].tag;
+                if tag == convert(u32,NativeOpcode.StackSlot)+1 {
+                    require(n != 0 && row.value > last,"Overlapping recursive locals");
+                    last = row.value;
+                    ++locals;
+                }
                 if tag == convert(u32,NativeOpcode.Call)+1 {
                     require(n < countof(active) && row.inputs[0] != 0,"Missing depth argument");
                     require(read_visit(&s.old,row.inputs[0]).value == depth-n,"Wrong argument producer");
@@ -79,6 +86,12 @@ fn check_recursion(s: Serial*, rounds: usize): i32 {
                 }
             }
             require(entered == depth+1 && n == 0 && s.old.effects.length == depth+1,"Wrong recursion depth");
+            if slots {
+                require(locals == entered && s.coordinator.roots.length == 0,"Missing recursive slot producer");
+                foreach (var &span in &s.old.live) {
+                    require(span.kind != Area.Stack,"Returned frame still owns stack bytes");
+                }
+            }
             if i == 1 { require(s.old.stats.executed < s.old.stats.occurrences,"Replayed all callers"); }
             if i == 7 { require(s.old.stats.executed == 1,"Replayed inactive recursive argument"); }
         }

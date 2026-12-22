@@ -255789,3 +255789,160 @@ Qualification on 94af0f8f6 stopped during deployment verification when
 main advanced to 2d8d07a1a. Playwright had passed 227 cases with one
 skip in 441 s. Discarded that result and repeated the full recipe with
 the concurrent Stronghold changes. No tests were removed.
+
+### December 22 · Caller locals first reached by an edit
+
+The preceding direct call change reached main at `41d9052cf`. Its exact
+tree `ac8e455950a57991bf3f8014e7c014edaed4cfae` took 847 seconds to
+qualify and 856 through push. Jenkins tower 936 passed in 1,075.366
+seconds with 1 ms between queue entry and pipeline start. The public
+receipt still named `d9eec2ad2` on recheck. The Jenkins artifact checksum
+request through kinmen-team returned HTTP 404. Live publication is
+unverified. No service or deployment changes were made.
+
+A separate guest called the compiler's `lr_items_sort` on rule IDs.
+On an empty first run no sort stack address existed. Inserting one
+item required an allocation at a site with no continuation entry.
+Both targets reported “Unsupported new operation”. Removing the
+temporary by inlining the sift helper had hidden this case.
+
+The isolated single-lane LLVM pass now emits an operation for each
+constant-sized local allocation. Its descriptor carries extent,
+alignment and whether a lifetime marker starts the allocation. During
+recording and repair the serial host derives an aligned guest address
+from the active calls. A byte belongs to its current lifetime and its
+last store, including equal-value stores. A return drops only that
+invocation's ranges. A terminal operation drops all remaining ranges.
+A load rejects writers older than the allocation's birth. The host
+disposes the temporary byte writers and local definition blocks after
+the run. It retains the occurrence links in history. Existing borrowed
+address sessions and worker stack handling stay separate.
+
+The [ordinary guest](../scaffolding/tests/native_opcodes/recursive_slots.tower)
+starts with a short read. An insertion reaches a recursive local array.
+Each child writes into its caller's middle byte and returns another
+byte. The parent consumes both and writes all three to stdout. The
+original call result goes to stderr. The [check](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+examines each argument and return link, distinct addresses, changed
+depth, cancellation, early return, a child trap and repair. At depth
+zero an edit to the inactive operand must run just the read. Identical
+input dispatches and inspects zero guest operations. A second test
+uses the same address for a later lifetime, rejects a read before its
+first store and verifies the new writer after an equal store.
+
+#### What failed during development
+
+The earlier Wasm LR sort exceeded the peak budget by 1,688 bytes.
+When few sites have executed in a large module, the existing sparse
+binding table now handles small traces too. A page per short-lived
+stack region still made all nine broad alias edits miss peak on both
+targets. The largest excess was 4,012 bytes on x64 and 4,964 on Wasm.
+Tracking writers and values in a single stack byte array reduced the
+Wasm overrun to 88 bytes. Grow this array on access.
+
+The first integrated build failed to compile a u32 and usize comparison
+in the lifetime bounds check. Both target jobs stopped after 30 s.
+The separate platform handoff finished in 264 s. The corrected check
+compares sizes at target pointer width. Charging for both buffers during
+growth then exposed a further 200-byte miss at revision 58 on Wasm.
+The draft used 7,088 bytes with 1,208 bytes of scratch and another 720
+needed to grow the definition table from 60 to 90 rows. The fresh
+allowance was 8,816. Blocks of 32 definitions now let active callers
+keep their storage as a child adds definitions. The transient pointer
+directory and stack byte growth are included in the peak check.
+
+#### Wasm timing boundary
+
+On Node 22.23.5 a 1,202-edit run with a recursive local exceeded the
+time bound at revision 364 on five consecutive runs. The harness asked
+the OS for process CPU time even for a monotonic wall-clock request.
+It also allocated a new DataView for every sample. Only CPU requests
+now query CPU usage. The view is renewed on Wasm memory growth. The
+[Tower clock check](../scaffolding/tests/native_opcodes/clock_growth.tower)
+samples both clocks in the newly added page and in the original memory.
+The limits and clocks used for the comparison are unchanged.
+
+For the same private Wasm binary, eight pairs using the earlier hook
+then the revised hook gave eight misses then zero across 9,616 edits
+per hook. For the already published scalar recursion binary, six pairs
+alternating the execution order gave five misses then zero across
+7,212 edits per hook. Mean cumulative repair times per scalar sweep
+were 17.22 and 16.21 ms. Mean process wall times were 0.117 and
+0.108 s, mean user CPU 0.165 and 0.167 s, mean system CPU 0.027 s
+for both and maximum process RSS 59,640 and 57,960 KiB. Guest and
+recorder counts, fresh history comparisons and byte limits agreed.
+This measures the test harness. The earlier pinned-CPU misses remain
+separate, and no general native speedup follows from the clock change.
+
+#### Integrated checks on 9941ee0c38
+
+With base `2d8d07a1a`, Linux x64 Xeon Gold 6130 CPUs 16–31,
+LLVM 19.1.7, one guest lane and Node 22.23.5, the release driver
+compiled both ordinary and isolated guests. The native opcode run
+script produced 87 native and 56 Wasm traces. After all build jobs
+finished, ran the [ten linked sweeps](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host)
+including `slots-sweep` and `recursive-sweep`. Each target accepted
+11,807 edits with 2,078 discarded previews and 1,901 no-ops. Wrong
+results, refusals, fallbacks, history mismatches, excess live storage
+and peak overruns each counted zero. Of 1,338 broad edits per target,
+x64 had zero time misses and Wasm one. Wasm callback revision 2 took
+1.144 ms against 0.400 ms for fresh recording. An earlier run stopped
+at Wasm heap revision 1258, 0.727 ms against 0.027 ms. Five additional
+runs each of the heap, callback and two recursive Wasm sweeps had zero
+misses. Both earlier timing violations remain failures.
+
+The stack fixture alone had zero misses on both targets. Each accepted
+1,202 edits, discarded 200 previews and executed 55,789 of 82,827
+fresh operations. The host inspected 74,427 occurrences. These are
+single runs with times summed over edits, including ordinary execution
+on the non-trapping inputs.
+
+| Metric | Native x64 | Wasm |
+| --- | ---: | ---: |
+| Peak retained bytes | 15,088 | 13,324 |
+| Empty initial recording, ms | 0.205 | 1.874 |
+| Repair, ms | 183.96 | 18.45 |
+| Fresh recording, ms | 192.32 | 18.42 |
+| Ordinary, ms | 0.178 | 0.792 |
+| Process wall, user, system, s | 0.46, 0.11, 0.35 | 0.10, 0.15, 0.04 |
+| Peak process RSS, KiB | 1,768 | 58,400 |
+
+The separate compiler sort still needed LLVM internalization and
+scalarization before instrumentation. This time the sift helper and its
+local allocation survived the pass. At LLVM O2 both targets accepted
+296 edits with 26 discarded previews and four no-ops each. Wrong,
+refused, fallback, history and budget failures each counted zero.
+There was only one broad edit. Native executed 929,606 operations
+against 2,060,652 fresh, inspecting 2,026,636. Wasm executed 921,199
+against 2,038,521 fresh, inspecting 2,004,885. Peak live storage was
+253,320 and 246,340 bytes respectively. Repair took 278 and 212 ms,
+fresh recording 369 and 205 ms, ordinary execution 0.55 and 1.11 ms.
+The native process used 0.78 s wall, 0.45 s user, 0.32 s system and
+2,264 KiB peak RSS. Wasm used 0.59 s, 0.69 s, 0.05 s and 65,624 KiB.
+
+Keep compiler-wide acceptance open. The 18 mixed and 255 length-changing
+refusals remain failures. These probes neither run the complete compiler
+nor skip inspections of entire unaffected stretches. The generic LLVM
+host is absent on this base. Next check exposed stack addresses and
+stack exhaustion against the other engines, handle ordinary exported
+callers and broader argument lists, and reduce recorder inspection.
+Commands, failed runs and per-target evidence are under
+`build/temporal-frames/receipts`.
+
+#### Local qualification on the stack change
+
+The first full recipe on `17107aba6b` reached 90 of 123 native
+language tests before the 595-second core deadline. Address, thread
+and native artifacts finished in 239, 392 and 404 seconds. The elapsed
+checkpoints are in
+`build/temporal-ordered/qualification/17107aba6b-171021.checkpoints`.
+Native CTest started at 128 seconds, compared with 18 seconds for
+the previous passing call change. Contract rejection and contract
+loans took 27.06 s and 24.53 s. Keep both checks. The earlier
+preflight differed from the final tree in this journal and the
+native opcode README. The retention helper compares all tracked
+inputs in that test directory, so that preflight could not supply
+the identical source set. Build the changed inputs with the test
+documentation present, preserve the tracked gate and run the full
+recipe after integrating the concurrent compiler changes. No tests
+or budgets changed.

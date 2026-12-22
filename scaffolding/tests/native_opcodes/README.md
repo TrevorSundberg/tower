@@ -85,6 +85,8 @@ build/opcode-check/name_scan name-sweep
 build/opcode-check/isolated_heap heap-sweep
 build/opcode-check/serial_trap trap-sweep
 build/opcode-check/callback callback-sweep
+build/opcode-check/recursive recursive-sweep
+build/opcode-check/recursive_slots slots-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.serial.wasm compiler-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm source-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm source-sweep
@@ -93,6 +95,8 @@ node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/name_scan.
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/isolated_heap.wasm heap-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/serial_trap.wasm trap-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/callback.wasm callback-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/recursive.wasm recursive-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/recursive_slots.wasm slots-sweep
 ```
 
 The enum sweep changes the length word and name in one splice, using
@@ -110,6 +114,17 @@ old stderr write must disappear. Changing the inactive byte to get `Rba`
 dispatches only the input read. The sweep also adds a second call, changes
 its target and removes it. This covers indirect calls for which LLVM supplies
 a closed list of defined targets in `!callees` metadata.
+
+The [recursive guest](recursive.tower) keeps a value live across a
+direct call. Its [stack variant](recursive_slots.tower) also passes
+the address of a caller local. Both start with empty input. The first
+insertion reaches calls absent from the initial recording. Each
+invocation needs its own argument producers, return and local bytes.
+The checks follow those links, change depth, cancel a preview, trap
+inside a child and recover on the next edit. A change to the inactive
+byte at depth zero executes only the read. An identical edit executes
+zero operations. The isolated serial host derives each constant-sized
+local's address and lifetime from the allocation and call occurrences.
 
 The [trap sweep](serial_traps.tower) starts one session on each side of
 the conversion guard. Only accepted revisions change `tw_native_trap`.

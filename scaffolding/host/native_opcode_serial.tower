@@ -5,7 +5,7 @@ import .library.bytes;
 import .library.bytes_types;
 import {runtime_format_value} from platform_output;
 import {RuntimePrintText} from runtime_output_tags;
-import {InterpreterStackBytes, InterpreterHeapBytes, im_align} from .compiler.interpreter_types;
+import {InterpreterRootBase, InterpreterStackBytes, InterpreterHeapBytes, im_align} from .compiler.interpreter_types;
 
 // Record the guest on its own threads. During serial validation, keep
 // the order of platform effects and follow each lane's current control
@@ -54,8 +54,10 @@ var ExtendedVisit: u32 = 0xffffffff;
 struct Effect { row: usize; stream: u32; offset: usize; start: usize; size: usize; }
 struct Binding { latest: u32; prior: u32; first: u32; }
 struct SiteBinding { key: u32; value: Binding; }
-struct Invocation { call: u32; entry: u32; base: usize; }
+struct Invocation { call: u32; entry: u32; base: usize; stack: usize; }
 struct Definition { latest: u32; prior: u32; }
+struct DefinitionBlock { slots: Definition[32]; }
+struct StackByte { writer: u32; value: u8; }
 var BindingCount: usize = 256;
 var SparseVisitGrowth: usize = 1024;
 
@@ -70,11 +72,13 @@ struct Lane {
     blocked: NativeSignalProvider*;
     roots: vector(Root);
     root: usize;
+    stack: usize;
     pc: usize; pred: usize; phi: usize; control: u32;
     map: Binding**;
     sparse: vector(SiteBinding);
     calls: vector(Invocation);
-    definitions: vector(Definition);
+    definitions: vector(DefinitionBlock*);
+    local_count: usize;
     returned: bool;
     // Only the owning lane reads this before taking the recording gate.
     // A nonzero count means the coordinator still owns it.
@@ -178,6 +182,7 @@ struct Serial {
     following: u32;
     literals: vector(u32);
     locals: PageMap;
+    stack_bytes: vector(StackByte);
     temp: ByteBuffer;
     scratch: vector(u8*);
     problem: u8*;
@@ -432,6 +437,34 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
         return;
     }
     var stack = area.kind == Area.Stack;
+    if stack && s.isolated && area.start >= InterpreterRootBase && area.end <= s.lane.stack {
+        var bytes = &s.stack_bytes;
+        var end = addr+n-InterpreterRootBase;
+        if end > bytes.length {
+            if end > bytes.capacity {
+                var capacity = vector_growth(bytes.capacity,end,sizeof(StackByte));
+                var peak = trace_storage(&s.draft)+workspace_storage(s)+capacity*sizeof(StackByte);
+                if peak > s.repair_bytes { s.repair_bytes = peak; }
+                if !vector_reserve(bytes,end) { fail(s,"Cannot allocate stack bytes"); return; }
+            }
+            fill(bytes.data+bytes.length,0,(end-bytes.length)*sizeof(StackByte));
+            bytes.length = end;
+        }
+        var first = bytes.data+(addr-InterpreterRootBase);
+        var prior = ~convert(u32,0);
+        for (var i: usize = 0; i < n; ++i) {
+            if writer != 0 {
+                first[i] = {writer,buf[i]};
+            } else {
+                // A popped frame or a previous lifetime at this address
+                // can only have writers older than the current birth.
+                if first[i].writer < area.generation { fail(s,"Undefined local byte"); return; }
+                if !read_use(s,convert(u32,s.draft.visits.length+1),&prior,first[i].writer) { return; }
+                buf[i] = first[i].value;
+            }
+        }
+        return;
+    }
     var pages = stack ? &s.locals : &s.draft.pages;
     var private_heap = area.kind == Area.Fresh && s.isolated;
     var temporary = s.accepted != 0 && area.kind == Area.Fresh && !survives(&s.old,area.start,area.generation);
@@ -1076,14 +1109,31 @@ fn bind_local(s: Serial*, site: u32, id: u32): bool {
     var frame = &lane.calls.data[lane.calls.length-1];
     if site < frame.entry { fail(s,"Invalid local definition"); return false; }
     var index = frame.base + convert(usize,site-frame.entry);
-    var slots = &lane.definitions;
-    if index < frame.base || index == maxof(usize) { fail(s,"Invalid local definition"); return false; }
-    if index >= slots.length {
-        if !vector_reserve(slots,index+1) { fail(s,"Cannot bind call result"); return false; }
-        fill(slots.data+slots.length,0,(index+1-slots.length)*sizeof(Definition));
-        slots.length = index+1;
+    var blocks = &lane.definitions;
+    var width = sizeof(DefinitionBlock)/sizeof(Definition);
+    if index < frame.base || index >= maxof(usize)/sizeof(Definition) { fail(s,"Invalid local definition"); return false; }
+    // Keep callers in place when a deeper invocation needs more slots.
+    // Blocks survive a return, but their old bindings do not.
+    while index >= lane.local_count {
+        var page = lane.local_count/width;
+        if page == blocks.length {
+            if blocks.length == blocks.capacity {
+                var count = vector_growth(blocks.capacity,page+1,sizeof(DefinitionBlock*));
+                var peak = trace_storage(&s.draft)+workspace_storage(s)+count*sizeof(DefinitionBlock*);
+                if peak > s.repair_bytes { s.repair_bytes = peak; }
+                if !vector_reserve(blocks,page+1) { fail(s,"Cannot index call definitions"); return false; }
+            }
+            var block = alloc(DefinitionBlock,1);
+            if block == null { fail(s,"Cannot bind call result"); return false; }
+            blocks.data[blocks.length++] = block;
+        }
+        var offset = lane.local_count%width;
+        var n = index+1-lane.local_count;
+        if n > width-offset { n = width-offset; }
+        fill(&blocks.data[page].slots[offset],0,n*sizeof(Definition));
+        lane.local_count += n;
     }
-    var slot = &slots.data[index];
+    var slot = &blocks.data[index/width].slots[index%width];
     slot.prior = slot.latest;
     slot.latest = id;
     return true;
@@ -1098,8 +1148,9 @@ fn local_source(s: Serial*, source: u32, phi: bool): u32 {
     }
     if source < frame.entry { return 0; }
     var index = frame.base + convert(usize,source-frame.entry);
-    if index < frame.base || index >= lane.definitions.length { return 0; }
-    var slot = &lane.definitions.data[index];
+    if index < frame.base || index >= lane.local_count { return 0; }
+    var width = sizeof(DefinitionBlock)/sizeof(Definition);
+    var slot = &lane.definitions.data[index/width].slots[index%width];
     return phi && slot.latest > lane.phi ? slot.prior : slot.latest;
 }
 
@@ -1339,6 +1390,39 @@ fn phi_definition(s: Serial*, pc: usize): u32 {
     return source_id(s,site,true);
 }
 
+// Guest stack addresses never refer to physical frames. A fresh
+// occurrence gives each byte a new owner even at a reused address.
+fn isolated_slot(s: Serial*, layout: u32, id: u32): u64 {
+    var size = convert(usize,layout & NativeSlotLength);
+    var power = (layout & ~NativeSlotMarked)>>NativeSlotShift;
+    if !s.isolated || power >= 32 || s.lane.stack < InterpreterRootBase {
+        fail(s,"Invalid isolated stack slot"); return 0;
+    }
+    var mask = (convert(usize,1)<<power)-1;
+    var ptr = (s.lane.stack+mask) & ~mask;
+    if size == 0 || size > InterpreterStackBytes || ptr > InterpreterStackBytes-size {
+        fail(s,"Tower call stack limit exceeded"); return 0;
+    }
+    s.lane.stack = ptr+size;
+    if (layout & NativeSlotMarked) == 0 { claim(s,ptr,size,Area.Stack,id); }
+    return convert(u64,ptr);
+}
+
+fn pop_slots(s: Serial*, base: usize): void {
+    if s.lane.stack == base { return; }
+    var live = &s.draft.live;
+    var at = span_index(&s.draft,base-1);
+    var keep = at;
+    while at < live.length {
+        var area = &live.data[at++];
+        if area.kind == Area.Stack && area.start < s.lane.stack { continue; }
+        if keep+1 != at { live.data[keep] = *area; }
+        ++keep;
+    }
+    live.length = keep;
+    s.lane.stack = base;
+}
+
 // The previous visit is a candidate for reuse, never a source of control
 // or address authority. Rebuild dependencies even on equal-valued inputs.
 // Only the current guard, current phi predecessor and current byte versions
@@ -1510,7 +1594,17 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.inputs[1] = call;
         ++t.stats.edges;
         v.value = args[0];
+    } else if kind == NativeOpcode.StackSlot {
+        v.value = isolated_slot(s,d.width,id);
+        reuse = reuse && old.value == v.value;
+        s.eligible = false;
     } else if kind == NativeOpcode.StackBegin {
+        if s.isolated && s.lane.stack > InterpreterRootBase {
+            var address = convert(usize,args[0]);
+            if address < InterpreterRootBase || address > s.lane.stack || convert(usize,d.width) > s.lane.stack-address {
+                fail(s,"Lifetime outside the guest stack"); return 0;
+            }
+        }
         claim(s,convert(usize,args[0]),convert(usize,d.width),Area.Stack,id);
     } else if kind == NativeOpcode.StackEnd {
         drop_span(s,convert(usize,args[0]),true,convert(usize,d.width));
@@ -1543,14 +1637,15 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     }
     if kind == NativeOpcode.Call {
         var lane = s.lane;
-        if !vector_push(&lane.calls,init(Invocation){id,d.width,lane.definitions.length}) {
+        if !vector_push(&lane.calls,init(Invocation){id,d.width,lane.local_count,lane.stack}) {
             fail(s,"Cannot enter compiled call"); return 0;
         }
         lane.control = id;
     } else if kind == NativeOpcode.Resume {
         var lane = s.lane;
         --lane.calls.length;
-        lane.definitions.length = lane.calls.data[lane.calls.length].base;
+        pop_slots(s,lane.calls.data[lane.calls.length].stack);
+        lane.local_count = lane.calls.data[lane.calls.length].base;
         lane.control = id;
         if lane.calls.length != 0 { bind_local(s,convert(u32,next-1),id); }
         else {
@@ -1786,7 +1881,9 @@ fn begin(s: Serial*): bool {
 fn release_work(s: Serial*): void {
     for (var lane = &s.coordinator; lane != null; lane = lane.next) {
         vector_dispose(&lane.calls);
+        foreach (var block in &lane.definitions) { free(block); }
         vector_dispose(&lane.definitions);
+        lane.local_count = 0;
         vector_dispose(&lane.sparse);
         if lane.map == null { continue; }
         for (var i: usize = 0; i < binding_blocks(s); ++i) {
@@ -1796,6 +1893,7 @@ fn release_work(s: Serial*): void {
         lane.map = null;
     }
     clear_map(&s.locals);
+    vector_dispose(&s.stack_bytes);
     bytes_dispose(&s.temp);
     vector_dispose(&s.literals);
     foreach (var p in &s.scratch) { free(p); }
@@ -2245,10 +2343,11 @@ export fn tw_native_read_heap(s: Serial*, revision: u32, address: usize, dst: u8
 fn binding_blocks(s: Serial*): usize { return (s.sites-1)/BindingCount+1; }
 fn open_lane(s: Serial*, lane: Lane*): bool {
     // Only single-lane repairs know the distinct site count for this
-    // lane. Keep dense blocks for recording, workers and small traces.
+    // lane. Keep dense blocks for recording, workers and small modules.
     var count = s.old.first.length;
-    if s.accepted != 0 && s.coordinator.next == null && count >= BindingCount && count < s.sites/8 {
-        if !grow_bindings(lane,(count+count/4)|1) { return false; }
+    if s.accepted != 0 && s.coordinator.next == null && s.sites > BindingCount && count < s.sites/8 {
+        var initial = (count+count/4)|1;
+        if !grow_bindings(lane,initial < 15 ? 15 : initial) { return false; }
     } else {
         var blocks = binding_blocks(s);
         lane.map = alloc(Binding*,blocks);
@@ -2261,6 +2360,7 @@ fn open_lane(s: Serial*, lane: Lane*): bool {
     lane.control = 0;
     lane.returned = false;
     lane.root = 0;
+    lane.stack = InterpreterRootBase;
     lane.completion = 0;
     return true;
 }
@@ -2479,6 +2579,7 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
         step.child.control = id;
     }
     if terminal(kind) {
+        pop_slots(s,InterpreterRootBase);
         lane.returned = true;
         lane.completion = id;
     }
@@ -2620,7 +2721,9 @@ fn workspace_storage(s: Serial*): usize {
     var n = page_storage(&s.locals)+s.temp.capacity+s.literals.capacity*sizeof(u32)
         +s.scratch.capacity*sizeof(u8*)+s.scratch_bytes;
     n += s.coordinator.sparse.capacity*sizeof(SiteBinding);
-    n += s.coordinator.calls.capacity*sizeof(Invocation)+s.coordinator.definitions.capacity*sizeof(Definition);
+    n += s.stack_bytes.capacity*sizeof(StackByte);
+    n += s.coordinator.calls.capacity*sizeof(Invocation)+s.coordinator.definitions.capacity*sizeof(DefinitionBlock*);
+    n += s.coordinator.definitions.length*sizeof(DefinitionBlock);
     var blocks = binding_blocks(s);
     var map = s.coordinator.map;
     if map != null {

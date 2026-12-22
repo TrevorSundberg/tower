@@ -516,14 +516,41 @@ fn native_stack_instruction(t: NativeLowering*, inst: void*, site: void*, event:
     var limit = b.pointer_bytes == 4 ? convert(u64,~convert(u32,0)) : ~convert(u64,0);
     if size == 0 || count == 0 || count > limit/size { return native_refuse(b,inst); }
     size *= count;
+    var isolated = b.execution_profile == BackendExecutionProfile.TemporalIsolatedV1 && t.workers == null;
     if event == NativeStackEvent.Address {
+        var marked = false;
         for (var use = LLVMGetFirstUse(slot); use != null; use = LLVMGetNextUse(use)) {
             var user = LLVMGetUser(use);
             if LLVMIsACallInst(user) != null && t.lifetime_start != null && LLVMGetCalledValue(user) == t.lifetime_start {
-                size = 0; break;
+                marked = true; break;
             }
         }
         LLVMPositionBuilderBefore(b.builder,LLVMGetNextInstruction(inst));
+        if isolated {
+            // The stack, like the heap, must have a guest address even
+            // when this invocation is first reached during a repair.
+            var alignment = LLVMGetAlignment(slot);
+            if alignment == 0 { alignment = LLVMABIAlignmentOfType(b.layout,LLVMGetAllocatedType(slot)); }
+            var power: u32 = 0;
+            while alignment > 1 { alignment >>= 1; ++power; }
+            // Zero denotes an extent larger than the entire guest stack.
+            // Only reaching this instruction can exhaust the stack.
+            var layout = power<<NativeSlotShift;
+            if size <= NativeSlotLength { layout |= convert(u32,size); }
+            if marked { layout |= NativeSlotMarked; }
+            var zero = LLVMConstNull(b.i64);
+            var args: void*[9] = {t.session,site,LLVMConstInt(b.i64,convert(u64,NativeOpcode.StackSlot),0),
+                LLVMConstInt(b.i64,convert(u64,layout),0),LLVMConstNull(b.pointer_type),zero,zero,zero,zero};
+            var call = native_call(b.builder,t.step,&args[0],countof(args));
+            var span = LLVMGetMetadata(inst,temporal_source_key(b));
+            if span != null { LLVMSetMetadata(call,temporal_source_key(b),span); }
+            var value = native_memory_value(b,call,b.pointer_type);
+            if !vector_push(&t.memory_values,init(NativeMemoryValue){inst,value}) || !vector_push(&t.replaced,inst) {
+                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+            }
+            return true;
+        }
+        if marked { size = 0; }
     } else {
         var length = LLVMGetOperand(inst,0);
         if LLVMIsAConstantInt(length) == null { return native_refuse(b,inst); }
@@ -535,6 +562,7 @@ fn native_stack_instruction(t: NativeLowering*, inst: void*, site: void*, event:
     var args: void*[6] = {t.session,site,LLVMConstInt(b.i32,convert(u64,event),0),source,
         native_word(b,slot),LLVMConstInt(b.i64,size,0)};
     var call = native_call(b.builder,t.stack,&args[0],6);
+    if isolated && !vector_push(&t.replaced,inst) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
     var key = temporal_source_key(b);
     var span = LLVMGetMetadata(inst,key);
     if span != null { LLVMSetMetadata(call,key,span); }

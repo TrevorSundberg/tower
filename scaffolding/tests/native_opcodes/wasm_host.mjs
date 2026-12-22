@@ -4,6 +4,7 @@ import {readFileSync, writeSync} from 'node:fs';
 const [file, ...args] = process.argv.slice(2);
 const decoder = new TextDecoder();
 const bytes = () => new Uint8Array(instance.exports.memory.buffer);
+let clockMemory;
 function string(address) {
   const memory = bytes();
   const end = memory.indexOf(0, address);
@@ -21,11 +22,16 @@ const env = {
     return text.length;
   },
   clock_gettime(id, address) {
-    const cpu = process.cpuUsage();
-    const ns = id === 1 ? process.hrtime.bigint() : BigInt(cpu.user + cpu.system) * 1000n;
-    const view = new DataView(instance.exports.memory.buffer);
-    view.setBigInt64(address, ns / 1000000000n, true);
-    view.setBigInt64(address + 8, ns % 1000000000n, true);
+    const buffer = instance.exports.memory.buffer;
+    if (clockMemory?.buffer !== buffer) clockMemory = new DataView(buffer);
+    let ns;
+    if (id === 1) ns = process.hrtime.bigint();
+    else {
+      const cpu = process.cpuUsage();
+      ns = BigInt(cpu.user + cpu.system) * 1000n;
+    }
+    clockMemory.setBigInt64(address, ns / 1000000000n, true);
+    clockMemory.setBigInt64(address + 8, ns % 1000000000n, true);
     return 0;
   }
 };
