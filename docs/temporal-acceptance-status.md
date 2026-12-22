@@ -25,6 +25,36 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 22 · Compiler routines on the serial LLVM host
+
+The [splice sweeps](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host)
+ran the same sequences on native x64 and Wasm. Counts below apply to
+each target separately. Each guest kept its first recording through
+edits, identical revisions, cancellations and undo.
+
+| Guest | Accepted | Discarded previews | Wrong | Refused | Fallbacks | History mismatches | Over live byte limit | ≥90% repairs | Over time | Over peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Enum lookup | 1,000 | 29 | 0 | 0 | 0 | 0 | 0 | 0 | — | — |
+| Source NUL scan | 1,200 | 68 | 0 | 0 | 0 | 0 | 0 | 12 | 0 | 0 |
+| Import UTF-8 scan | 1,200 | 68 | 0 | 0 | 0 | 0 | 0 | 24 | 0 | 0 |
+
+Each check compared ordinary output and a separate fresh recording.
+The time reference was the fresh recording. Peak covers the serial
+host's owned storage for these single-lane guests. No case trapped.
+The enum edits moved later reads without changing their order. Matching
+one such read by ordinal takes constant time before byte comparison.
+In a separate test, a single-lane loop read 96 fixed-size frames. A new
+frame that left the carried value unchanged executed only the inserted
+iteration. Its deletion executed zero guest operations. One read ran on
+insertion and none on deletion. Both targets passed 16 edits and eight
+cancellations each, including cases that changed the carried value.
+The host still inspects the selected path. Skipping validation of entire
+reusable stretches remains open.
+
+These are three compiler routines. The whole retained compiler still
+fails acceptance, including the mixed sweep above. See the
+[measurements and limitations](temporal-opcode-research-journal.md#december-22--ordered-reads-across-compiler-splices).
+
 ### Historical measurements
 
 This page lists the acceptance tests, the backends they cover and the

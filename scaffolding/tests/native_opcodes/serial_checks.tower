@@ -1,0 +1,31 @@
+import tower;
+import ..host.native_opcode_serial;
+import ..library.bytes;
+import oracle;
+
+fn require(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }
+
+fn compare(s: Serial*): void {
+    var offset: usize[2] = default;
+    for (var i: usize = 0; i < s.old.effects.length; ++i) {
+        var write: Write;
+        require(tw_native_write(s,i,&write) && write.stream >= 1 && write.stream <= 2,"Missing write");
+        var out = write.stream == 1 ? &oracle_stdout : &oracle_stderr;
+        var start = &offset[write.stream-1];
+        require(*start == write.offset && *start <= out.length && write.size <= out.length-*start &&
+            bytes_compare(out.data+*start,write.size,write.bytes,write.size) == 0,"Serial output differs from fresh execution");
+        *start += write.size;
+    }
+    require(offset[0] == oracle_stdout.length && offset[1] == oracle_stderr.length &&
+        s.old.stats.reads == oracle_reads,"Incomplete serial execution");
+}
+
+fn project(s: Serial*, loan: Region*, want: usize): Edit {
+    var count: usize = 0;
+    var n: usize = 0;
+    var edit: Edit = default;
+    var cap: usize = loan == null ? 0 : 1;
+    require(tw_native_project_heap(s,s.accepted,loan,cap,&count,&edit,1,&n) && count == cap &&
+        n == want,"Incorrect outgoing heap");
+    return edit;
+}

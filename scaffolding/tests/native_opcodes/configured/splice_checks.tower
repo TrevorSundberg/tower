@@ -1,0 +1,38 @@
+import tower;
+import "../../../tools/tool_process_linux.tower";
+import "../../../host/package_paths_posix.tower";
+import "../../../compiler/host_text.tower";
+import "../../../library/bytes.tower";
+import "../../../library/bytes_types.tower";
+
+extern fn puts(text: u8*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn fflush(file: void*): i32;
+
+// Use the products of this run. Run each guest alone so the wall-clock
+// comparison includes its own execution and publication on an idle host.
+fn check_splices(directory: u8*): bool {
+    var native: ByteBuffer = default;
+    var wasm: ByteBuffer = default;
+    defer bytes_dispose(&native);
+    defer bytes_dispose(&wasm);
+    if !tool_join(&native,directory,"x86_64-pc-linux-gnu") ||
+        !tool_join(&wasm,directory,"wasm32-unknown-unknown") { return false; }
+    var names: u8*[2] = {"source_scan","import_scan"};
+    foreach (var name in &names) {
+        var path: ByteBuffer = default;
+        defer bytes_dispose(&path);
+        if !tool_join(&path,native.data,name) { return false; }
+        var executable: u8*[3] = {path.data,name,null};
+        puts(path.data);
+        fflush(null);
+        if tool_process_status(tool_process(path.data,&executable[0])) != 0 { return false; }
+        if !tool_join(&path,wasm.data,name) || !bytes_append(&path,".wasm",strlen(".wasm")) ||
+            !host_text_terminate(&path) { return false; }
+        var runner: u8*[6] = {"/usr/bin/env","node","scaffolding/tests/native_opcodes/wasm_host.mjs",path.data,name,null};
+        puts(path.data);
+        fflush(null);
+        if tool_process_status(tool_process(runner[0],&runner[0])) != 0 { return false; }
+    }
+    return true;
+}

@@ -107,6 +107,8 @@ struct Trace {
     uses: vector(ByteUse);
     pages: PageMap;
     input: ByteBuffer;
+    read_ids: vector(u32);
+    read_dispatches: usize;
     output: ByteBuffer;
     aggregates: ByteBuffer;
     effects: vector(Effect);
@@ -145,7 +147,16 @@ struct Serial {
     steps: CompiledEntryStep*;
     sites: usize;
     old: Trace; draft: Trace;
+    recordings: usize;
+    scratch_bytes: usize;
+    repair_bytes: usize;
     cursor: usize;
+    previous_cursor: usize;
+    previous_read: usize;
+    previous_write: usize;
+    shared_tail: usize;
+    align_visits: bool;
+    following: u32;
     literals: vector(u32);
     locals: PageMap;
     temp: ByteBuffer;
@@ -178,6 +189,7 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.uses);
     clear_map(&t.pages);
     bytes_dispose(&t.input);
+    vector_dispose(&t.read_ids);
     bytes_dispose(&t.output);
     bytes_dispose(&t.aggregates);
     vector_dispose(&t.effects);
@@ -490,6 +502,7 @@ fn temporary_address(s: Serial*, n: usize): usize {
     while true {
         var p = alloc(u8,n);
         if p == null || !vector_push(&s.scratch,p) { free(p); fail(s,"Missing temporary storage"); return 0; }
+        s.scratch_bytes += n;
         var addr = bits(usize,p);
         if !reserved(s,addr,n) { return addr; }
     }
@@ -613,12 +626,18 @@ fn projected(s: Serial*): bool {
 
 // Allocate a block on the first visit to any of its sites. All pointers
 // into that block remain stable through the end of this validation.
+fn binding_count(s: Serial*, index: usize): usize {
+    var left = s.sites-index*BindingCount;
+    return left < BindingCount ? left : BindingCount;
+}
+
 fn site_binding(lane: Lane*, site: usize): Binding* {
     var group = &lane.map[site/BindingCount];
     if *group == null {
-        var block = alloc(Binding,BindingCount);
+        var n = binding_count(lane.owner,site/BindingCount);
+        var block = alloc(Binding,n);
         if block == null { fail(lane.owner,"Cannot allocate bindings"); return null; }
-        fill(block,0,BindingCount*sizeof(Binding));
+        fill(block,0,n*sizeof(Binding));
         *group = block;
     }
     return *group + site%BindingCount;
@@ -771,6 +790,17 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
             fail(s,"Cannot store visit operands"); return 0;
         }
     }
+    // An edit reserves from the last live length. If that reservation
+    // runs out, resume the normal growth series at the next power of
+    // two. Doubling an arbitrary reservation can nearly double the
+    // storage a fresh recording would need.
+    var capacity = t.visits.capacity;
+    if t.visits.length == capacity && capacity != 0 && (capacity & (capacity-1)) != 0 {
+        var target: usize = 8;
+        while target <= capacity { target *= 2; }
+        var data = realloc(SavedVisit,t.visits.data,target);
+        if data != null { t.visits = {data,capacity,target}; }
+    }
     if !vector_push(&t.visits,init(SavedVisit){v.value,header,v.inputs[0],second,0}) {
         fail(s,"Cannot store visits"); return 0;
     }
@@ -887,16 +917,91 @@ fn scalar(s: Serial*, d: CompiledEntryStep*, observed: u64, args: u64*, old: Vis
     return reuse;
 }
 
-fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32): u64 {
+// Keep both read orders moving forward. The splice identifies the shared
+// tail. Hold its first old read during an insertion and retire reads that
+// the new cursor has passed on a deletion. Matching a stretch then costs
+// one lookup per read, regardless of how much input follows it.
+fn prior_read(s: Serial*, site: u32): u32 {
+    var left = s.draft.input.length-s.cursor;
+    s.following = 0;
+    while s.previous_read < s.old.read_ids.length {
+        var remaining = s.old.input.length-s.previous_cursor;
+        if remaining <= s.shared_tail && remaining < left {
+            s.align_visits = s.coordinator.next == null;
+            return 0;
+        }
+        var id = s.old.read_ids.data[s.previous_read++];
+        s.previous_cursor += convert(usize,saved_word(&s.old,id));
+        if left > s.shared_tail || remaining == left {
+            if read_visit(&s.old,id).site != site { return 0; }
+            if s.align_visits { s.following = id+1; }
+            return id;
+        }
+        s.align_visits = s.coordinator.next == null;
+    }
+    return 0;
+}
+
+// A read also locates the following contiguous stretch of single-lane
+// work. Use it only to select a candidate. Every operation must still
+// validate the inputs it actually observes, including addressed bytes.
+fn previous_visit(s: Serial*, b: Binding*, site: u32): u32 {
+    if !s.align_visits || s.draft.read_ids.length == 0 { return b.first; }
+    var id = s.following;
+    s.following = 0;
+    if id == 0 { return 0; }
+    var end = s.previous_read < s.old.read_ids.length ?
+        convert(usize,s.old.read_ids.data[s.previous_read]-1) : visit_count(&s.old);
+    while id != 0 && id <= end {
+        var row = read_visit(&s.old,id);
+        if row.site == site { s.following = id+1; return id; }
+        if row.site != 0 { return 0; }
+        ++id;
+    }
+    return 0;
+}
+
+// Site and operands must already agree. A short read or EOF also depends
+// on the remaining length. The new read still produces its own bytes.
+fn reuse_read(s: Serial*, count: u64, request: u64): bool {
+    var n = convert(usize,count);
+    var start = s.previous_cursor-n;
+    var left = s.draft.input.length-s.cursor;
+    if left < n || (request != count && left != n) { return false; }
+    return n == 0 || bytes_compare(s.old.input.data+start,n,s.draft.input.data+s.cursor,n) == 0;
+}
+
+// Match an ordered write by its old occurrence. A shifted output offset
+// belongs to the new effect. Only its return value is reusable, and only
+// after reading every current source byte and rebinding its dependencies.
+fn reuse_write(s: Serial*, prior: u32, effect: Effect*): bool {
+    var effects = &s.old.effects;
+    while s.previous_write < effects.length {
+        var old = &effects.data[s.previous_write];
+        if old.row > prior { return false; }
+        ++s.previous_write;
+        if old.row == prior {
+            return old.stream == effect.stream && old.size == effect.size &&
+                (old.size == 0 || bytes_compare(s.old.output.data+old.start,old.size,
+                    s.draft.output.data+effect.start,effect.size) == 0);
+        }
+    }
+    return false;
+}
+
+fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, reused: bool*, prior: u32, old: Visit*): u64 {
     // The order of independent worker writes cannot be reconstructed
     // from a synchronization history. Keep streams on the coordinator.
     if s.lane != &s.coordinator { fail(s,"Worker stream operation"); return 0; }
     var t = &s.draft;
     var ptr = convert(usize,args[1]);
-    var value = tower_native_replay_v1(convert(u32,s.lane.pc),args[0],args[2],convert(u64,t.input.length-s.cursor));
+    var value = *reused ? old.value :
+        tower_native_replay_v1(convert(u32,s.lane.pc),args[0],args[2],convert(u64,t.input.length-s.cursor));
     if value == NativeReplayInvalid || args[0] > 2 { fail(s,"Invalid stream"); return 0; }
     var n = convert(usize,value);
     if kind == NativeOpcode.Read {
+        if !vector_push(&t.read_ids,id) { fail(s,"Cannot retain read order"); return 0; }
+        if !*reused { ++t.read_dispatches; }
         if n != 0 {
             transfer(s,ptr,n,t.input.data+s.cursor,id);
             if s.accepted == 0 && s.problem == null { copy(bits(u8*,ptr),t.input.data+s.cursor,n); }
@@ -909,6 +1014,11 @@ fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32): u64 {
         if n > ~convert(usize,0)-t.output.length || !bytes_reserve(&t.output,t.output.length+n)
             || !vector_push(&t.effects,effect) { fail(s,"Cannot retain output"); return 0; }
         if n != 0 { transfer(s,ptr,n,t.output.data+t.output.length,0); }
+        if *reused && s.problem == null && !reuse_write(s,prior,&effect) {
+            *reused = false;
+            value = tower_native_replay_v1(convert(u32,s.lane.pc),args[0],args[2],convert(u64,t.input.length-s.cursor));
+            if value != old.value { fail(s,"Inconsistent stream count"); return 0; }
+        }
         t.output.length += n;
         *offset += n;
     }
@@ -991,8 +1101,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.inputs[0] = from;
         v.value = t.visits.data[from-1].value;
         ++t.stats.edges;
-        if b.first != 0 {
-            var saved = saved_row(&s.old,b.first);
+        var prior = previous_visit(s,b,v.site);
+        if prior != 0 {
+            var saved = saved_row(&s.old,prior);
             b.first = saved.next;
             if saved.first != 0 && saved_word(&s.old,saved.first) == v.value {
                 v.value = saved.value;
@@ -1029,7 +1140,12 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         return observed;
     }
     var previous: Visit;
-    if b.first != 0 { previous = read_visit(&s.old,b.first); old = &previous; b.first = old.next; }
+    var prior = kind == NativeOpcode.Read ? prior_read(s,v.site) : previous_visit(s,b,v.site);
+    if prior != 0 {
+        previous = read_visit(&s.old,prior);
+        if previous.site == v.site { old = &previous; }
+        if kind != NativeOpcode.Read { b.first = previous.next; }
+    }
     var reuse = old != null;
     var cold = s.accepted == 0;
     var next = pc+1;
@@ -1042,12 +1158,14 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         var src = desc.inputs[i];
         if src == 0 { continue; }
         if kind == NativeOpcode.Select && i > 0 && i != (args[0] != 0 ? 1 : 2) {
-            if cold && s.eligible {
-                if (convert(usize,src)&CompiledLiteralSite) != 0 { alternate = literal_id(s,convert(usize,src) & ~CompiledLiteralSite); }
-                else if src < s.sites {
-                    var group = s.lane.map[src/BindingCount];
-                    if group != null { alternate = group[src%BindingCount].latest; }
-                }
+            // Literal rows occupy visit IDs even when only the optional
+            // preview plan needs them. Assign them in the same order on
+            // repair, without creating an edge to the unselected operand.
+            if (convert(usize,src)&CompiledLiteralSite) != 0 {
+                alternate = literal_id(s,convert(usize,src) & ~CompiledLiteralSite);
+            } else if cold && s.eligible && src < s.sites {
+                var group = s.lane.map[src/BindingCount];
+                if group != null { alternate = group[src%BindingCount].latest; }
             }
             continue;
         }
@@ -1097,8 +1215,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     } else if kind == NativeOpcode.StackEnd {
         drop_span(s,convert(usize,args[0]),true,convert(usize,d.width));
     } else if kind == NativeOpcode.Read || kind == NativeOpcode.Write {
-        reuse = false;
-        v.value = stream_step(s,kind,&args[0],id);
+        if kind == NativeOpcode.Read { reuse = reuse && reuse_read(s,old.value,args[2]); }
+        v.value = stream_step(s,kind,&args[0],id,&reuse,prior,old);
     } else if kind == NativeOpcode.Move || kind == NativeOpcode.Fill {
         var n = convert(usize,args[2]);
         if !bytes_reserve(&s.temp,n) { fail(s,"Missing memory transfer buffer"); return 0; }
@@ -1274,16 +1392,22 @@ fn matches_step(s: Serial*, site: u64, kind: NativeOpcode): bool {
     return false;
 }
 
-fn begin(s: Serial*, input: u8*, length: usize): bool {
+fn begin(s: Serial*): bool {
     s.steps = tower_native_entries_v1();
     s.sites = convert(usize,tower_native_entry_count_v1());
-    if s.sites <= 1 || s.steps == null || !bytes_append(&s.draft.input,input,length) { return false; }
+    if s.sites <= 1 || s.steps == null { return false; }
     s.lane = &s.coordinator;
     s.coordinator.owner = s;
     for (var lane = s.lane; lane != null; lane = lane.next) { if !open_lane(s,lane) { return false; } }
     s.lane.pc = 0;
     s.last = 0;
     s.cursor = 0;
+    s.previous_cursor = 0;
+    s.previous_read = 0;
+    s.previous_write = 0;
+    s.shared_tail = 0;
+    s.align_visits = false;
+    s.following = 0;
     foreach (var &r in &s.loans) { claim(s,r.start,r.size,Area.Loan,0); }
     foreach (var &r in &s.constants) { claim(s,r.start,r.size,Area.Constant,0); }
     foreach (var &r in &s.globals) { claim(s,r.start,r.size,Area.Global,0); }
@@ -1304,6 +1428,7 @@ fn release_work(s: Serial*): void {
     vector_dispose(&s.literals);
     foreach (var p in &s.scratch) { free(p); }
     vector_dispose(&s.scratch);
+    s.scratch_bytes = 0;
 }
 
 // A preview can touch previously unseen lines in the accepted interval.
@@ -1373,6 +1498,12 @@ fn finish(s: Serial*): bool {
     if s.problem != null { return false; }
     for (var lane = &s.coordinator; lane != null; lane = lane.next) { if !lane.returned { return false; } }
     var t = &s.draft;
+    // Single-lane validation grows these buffers monotonically until
+    // trimming. Measure before release_work drops the bindings and maps.
+    if s.accepted != 0 && s.coordinator.next == null &&
+        t.stats.executed >= t.stats.occurrences-t.stats.occurrences/10 {
+        s.repair_bytes = trace_storage(t)+workspace_storage(s);
+    }
     // A repair reserves these vectors from the previous revision. After
     // a deletion even a small reservation can dwarf the remaining trace.
     // Give each vector 1 KiB of the 4 KiB allowance for small differences.
@@ -1457,11 +1588,12 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     defer { s.line_indices = null; }
     for (var i: usize = 0; i < count; ++i) { if !vector_push(&s.loans,regions[i]) { return false; } }
     defer release_work(s);
-    if !begin(s,input,length) { return false; }
+    if !bytes_append(&s.draft.input,input,length) || !begin(s) { return false; }
     var task: VisitJob = default;
     start_visit_job(&task,prior);
     defer finish_visit_job(&task);
     s.lane.pc = 1;
+    ++s.recordings;
     tower_native_record_v1(&s.coordinator);
     close_threads(s);
     if !finish(s) { invalidate(prior); return false; }
@@ -1533,6 +1665,7 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
         }
     } else if s.unchanged {
         s.old.deltas.length = 0;
+        s.old.read_dispatches = 0;
         s.old.stats = s.draft.stats;
         s.coupled = s.later;
     } else {
@@ -1558,33 +1691,57 @@ export fn tw_native_discard(s: Serial*, revision: u32): bool {
 }
 
 export fn tw_native_heap_image(s: Serial*, base: u32, revision: u32, input: u8*, length: usize, delta: Edit*, n: usize): bool {
+    return s != null && prepare_edit(s,base,revision,0,s.old.input.length,input,length,delta,n);
+}
+
+export fn tw_native_splice(s: Serial*, base: u32, revision: u32, offset: usize, removed: usize,
+    inserted: u8*, size: usize): bool {
+    return prepare_edit(s,base,revision,offset,removed,inserted,size,null,0);
+}
+
+// A full input image replaces the entire accepted range. A direct edit
+// owns only its replacement until we assemble the candidate input once.
+fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: usize,
+    inserted: u8*, size: usize, delta: Edit*, n: usize): bool {
     if s == null || s.incomplete || base == 0 || s.projected != base || s.accepted != base
-        || revision <= s.latest || s.pending != 0 || (input == null && length != 0)
+        || revision <= s.latest || s.pending != 0 || (inserted == null && size != 0)
         || (n != 0 && delta == null) || n > ~convert(usize,0)/sizeof(Edit) { return false; }
+    var old = &s.old.input;
+    if offset > old.length || removed > old.length-offset || size > ~convert(usize,0)-(old.length-removed) {
+        return false;
+    }
     s.latest = revision;
+    s.repair_bytes = 0;
     s.problem = null;
     var t = &s.draft;
-    s.unchanged = n == 0 && s.old.input.length == length && bytes_compare(s.old.input.data,length,input,length) == 0;
+    s.unchanged = n == 0 && removed == size && (size == 0 || bytes_compare(old.data+offset,size,inserted,size) == 0);
     if s.unchanged {
-        t.stats = {occurrences:s.old.stats.occurrences,history:s.old.stats.history,writes:s.old.stats.writes,
+        t.stats = {occurrences:s.old.stats.occurrences,edges:s.old.stats.edges,history:s.old.stats.history,writes:s.old.stats.writes,
             stdout_bytes:s.old.stats.stdout_bytes,stderr_bytes:s.old.stats.stderr_bytes,reads:s.old.stats.reads,..default};
         s.later = next_coupling(s,false);
         s.pending = revision;
         return true;
     }
-    if s.plan.ready && length == s.old.input.length && try_preview(s,input,length,delta,n) {
+    var length = old.length-removed+size;
+    var tail = offset+removed;
+    defer { if s.pending == 0 { dispose(t); } }
+    if !bytes_reserve(&t.input,length) || !bytes_append(&t.input,old.data,offset) ||
+        !bytes_append(&t.input,inserted,size) ||
+        (tail < old.length && !bytes_append(&t.input,old.data+tail,old.length-tail)) { return false; }
+    if s.plan.ready && length == old.length && try_preview(s,t.input.data,delta,n) {
         s.later = next_coupling(s,n != 0);
         s.pending = revision;
         s.staged = true;
         return true;
     }
-    dispose(t);
+    // A preview may have reserved outgoing edits before reaching a guard.
+    // Its input remains owned by the same unpublished revision.
+    vector_dispose(&t.deltas);
+    t.stats = default;
     s.problem = null;
-    defer {
-        release_work(s);
-        if s.pending == 0 { dispose(t); }
-    }
-    if !begin(s,input,length) { return false; }
+    defer release_work(s);
+    if !begin(s) { return false; }
+    s.shared_tail = old.length-tail;
     // A single extra visit beyond the exact previous length would double
     // the retained buffer. Leave room for small changes in loop counts.
     var previous = visit_count(&s.old);
@@ -1917,7 +2074,8 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
     var v: Visit = {site:convert(u32,pc),control:lane.control,..default};
     var old: SavedVisit* = null;
     var previous: SavedVisit;
-    if b.first != 0 { previous = saved_row(&s.old,b.first); old = &previous; b.first = old.next; }
+    var candidate = previous_visit(s,b,v.site);
+    if candidate != 0 { previous = saved_row(&s.old,candidate); old = &previous; b.first = old.next; }
     var args: u64[3] = default;
     for (var i: usize = 0; i < 2; ++i) {
         var src = d.inputs[i];
@@ -2009,15 +2167,37 @@ fn validate_order(s: Serial*): bool {
     return true;
 }
 
-fn history_storage(s: Serial*, t: Trace*): usize {
-    var total = sizeof(Serial)+t.visits.capacity*sizeof(SavedVisit)
+fn page_storage(p: PageMap*): usize {
+    return p.lines.capacity*sizeof(Line)+p.slots.capacity*sizeof(u32)+p.sources.capacity*sizeof(LineWriters);
+}
+
+fn workspace_storage(s: Serial*): usize {
+    var n = page_storage(&s.locals)+s.temp.capacity+s.literals.capacity*sizeof(u32)
+        +s.scratch.capacity*sizeof(u8*)+s.scratch_bytes;
+    var blocks = binding_blocks(s);
+    var map = s.coordinator.map;
+    if map != null {
+        n += blocks*sizeof(Binding*);
+        for (var i: usize = 0; i < blocks; ++i) {
+            if map[i] != null { n += binding_count(s,i)*sizeof(Binding); }
+        }
+    }
+    return n;
+}
+
+fn trace_storage(t: Trace*): usize {
+    return t.visits.capacity*sizeof(SavedVisit)
         + (t.packed == null ? 0 : t.packed.storage)
         + t.tails.capacity*sizeof(VisitTail)+t.uses.capacity*sizeof(ByteUse)
-        + t.pages.lines.capacity*sizeof(Line)+t.pages.slots.capacity*sizeof(u32)+t.pages.sources.capacity*sizeof(LineWriters)
+        + page_storage(&t.pages)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
-        + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)+s.order.capacity*sizeof(Boundary)
-        + t.first.capacity*sizeof(u32)
-        + (s.loans.capacity+s.constants.capacity+s.globals.capacity+t.births.capacity)*sizeof(Region);
+        + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)
+        + (t.first.capacity+t.read_ids.capacity)*sizeof(u32)+t.births.capacity*sizeof(Region);
+}
+
+fn history_storage(s: Serial*, t: Trace*): usize {
+    var total = sizeof(Serial)+trace_storage(t)+s.order.capacity*sizeof(Boundary)
+        + (s.loans.capacity+s.constants.capacity+s.globals.capacity)*sizeof(Region);
     for (var lane = &s.coordinator; lane != null; lane = lane.next) {
         total += lane.roots.capacity*sizeof(Root);
         if lane != &s.coordinator { total += sizeof(Lane); }
@@ -2334,14 +2514,14 @@ fn cancel_inbox(s: Serial*): void {
     pages.lines.length = s.plan.original_lines;
     reindex_lines(pages);
 }
-fn try_preview(s: Serial*, input:u8*, length:usize, edits:Edit*, n:usize):bool {
+fn try_preview(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     s.plan.original_lines = s.old.pages.lines.length;
-    if inspect_changes(s,input,length,edits,n) { return true; }
+    if inspect_changes(s,input,edits,n) { return true; }
     cancel_inbox(s);
     return false;
 }
 
-fn inspect_changes(s: Serial*, input:u8*, length:usize, edits:Edit*, n:usize):bool {
+fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     var p = &s.plan;
     var t = &s.draft;
     var old = &s.old;
@@ -2355,7 +2535,7 @@ fn inspect_changes(s: Serial*, input:u8*, length:usize, edits:Edit*, n:usize):bo
     t.stats.executed = 0;
     if !evaluate(s,input) { return false; }
     if n > ~convert(usize,0)-p.publishes.length || !vector_reserve(&t.deltas,n+p.publishes.length) ||
-        !vector_reserve(&p.inbox,n) || !bytes_append(&t.input,input,length) { return false; }
+        !vector_reserve(&p.inbox,n) { return false; }
     p.inbox.length = 0;
     var span: Span* = null;
     var saved:Line* = null;
@@ -2431,6 +2611,7 @@ fn publish_plan(s:Serial*):void {
     old.deltas = s.draft.deltas;
     bytes_dispose(&old.input);
     old.input = s.draft.input;
+    old.read_dispatches = 0;
     old.stats = s.draft.stats;
     old.stats.history = history_storage(s,old);
 }

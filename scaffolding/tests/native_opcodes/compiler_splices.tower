@@ -1,0 +1,294 @@
+import tower;
+import ..host.native_opcode_serial;
+import ..library.bytes;
+import ..library.bytes_types;
+import {image,now,strlen} from compiler_input;
+import {require,compare,project} from serial_checks;
+import oracle;
+
+extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
+
+fn mix(h: u64, x: u64): u64 { return (h ^ x)*1099511628211; }
+
+// The compiler guests' allocations are private and released before return.
+// Two simultaneous sessions can use different addresses. Give private
+// pointers an allocation ordinal and offset. Output stays byte-exact.
+fn value_digest(s: Serial*, h: u64, x: u64): u64 {
+    var ordinal: u64 = 0;
+    foreach (var &r in &s.coordinator.roots) {
+        ++ordinal;
+        var offset = x-convert(u64,r.address);
+        if offset <= convert(u64,r.size) { return mix(mix(h,ordinal),offset); }
+    }
+    foreach (var &r in &s.old.births) {
+        ++ordinal;
+        var offset = x-convert(u64,r.start);
+        if offset <= convert(u64,r.size) { return mix(mix(h,ordinal),offset); }
+    }
+    return mix(mix(h,0),x);
+}
+
+fn digest(s: Serial*): u64 {
+    var t = &s.old;
+    var h = mix(14695981039346656037,convert(u64,visit_count(t)));
+    foreach (var &r in &t.births) { h = mix(h,convert(u64,r.size)); }
+    foreach (var id in &t.read_ids) { h = mix(h,convert(u64,id)); }
+    for (var i: u32 = 1; i <= visit_count(t); ++i) {
+        var row = read_visit(t,i);
+        h = mix(h,convert(u64,row.site));
+        h = mix(h,convert(u64,row.control));
+        h = mix(h,convert(u64,row.next));
+        foreach (var id in &row.inputs) { h = mix(h,convert(u64,id)); }
+        h = value_digest(s,h,row.value);
+    }
+    foreach (var &edge in &t.uses) {
+        h = mix(mix(h,convert(u64,edge.reader)),convert(u64,edge.writer));
+    }
+    foreach (var &effect in &t.effects) {
+        h = mix(mix(h,convert(u64,effect.row)),convert(u64,effect.stream));
+        h = mix(mix(h,convert(u64,effect.offset)),convert(u64,effect.size));
+    }
+    for (var i: usize = 0; i < t.input.length; ++i) { h = mix(h,convert(u64,t.input.data[i])); }
+    for (var i: usize = 0; i < t.output.length; ++i) { h = mix(h,convert(u64,t.output.data[i])); }
+    return h;
+}
+
+struct Totals {
+    repair: u64; ordinary: u64; recording: u64; dispatches: u64; inspected: u64;
+    operations: u64; peak: usize; cancelled: usize; noops: usize; reads: usize;
+    accepted: usize; initial: u64; broad: usize;
+    slow: usize; excess: usize; worst: u64; extra: usize;
+}
+
+fn verify(s: Serial*, b: ByteBuffer*, stats: Totals*, elapsed: u64): void {
+    var t = &s.old;
+    require(bytes_compare(t.input.data,t.input.length,b.data,b.length) == 0,"Wrong compiler input");
+    var start = now();
+    fresh(b.data,b.length);
+    stats.ordinary += now()-start;
+    compare(s);
+    var r = tw_native_open();
+    require(r != null,"Cannot open fresh compiler guest");
+    defer tw_native_close(r);
+    start = now();
+    require(tw_native_record_next(null,r,b.data,b.length,null,0),tw_native_problem(r) ?? "Fresh recording failed");
+    var recording = now()-start;
+    stats.recording += recording;
+    project(r,null,0);
+    compare(r);
+    var cold = &r.old;
+    require(t.stats.occurrences == cold.stats.occurrences && visit_count(t) == visit_count(cold),
+        "Changed live occurrence count");
+    require(t.stats.history == history_storage(s,t) && cold.stats.history == history_storage(r,cold),
+        "Stale history accounting");
+    require(t.stats.history <= cold.stats.history+cold.stats.history/8+4096,"Excess retained history");
+    require(t.uses.length == cold.uses.length && t.stats.edges == cold.stats.edges,"Changed dependency count");
+    require(t.read_ids.length == cold.read_ids.length && t.read_ids.length == t.stats.reads,"Lost compiler reads");
+    for (var i: usize = 0; i < t.read_ids.length; ++i) {
+        require(t.read_ids.data[i] == cold.read_ids.data[i],"Changed read order");
+    }
+    for (var i: u32 = 1; i <= visit_count(t); ++i) {
+        var a = read_visit(t,i);
+        var b = read_visit(cold,i);
+        require(a.site == b.site && a.control == b.control && a.next == b.next,"Wrong control or visit order");
+        for (var j: usize = 0; j < countof(a.inputs); ++j) {
+            require(a.inputs[j] == b.inputs[j],"Wrong compiler operand producer");
+        }
+    }
+    for (var i: usize = 0; i < t.uses.length; ++i) {
+        var a = &t.uses.data[i];
+        var b = &cold.uses.data[i];
+        require(a.reader == b.reader && a.writer == b.writer,"Wrong compiler memory producer");
+    }
+    require(digest(s) == digest(r),"Wrong live compiler digest");
+    if t.stats.executed >= cold.stats.occurrences-cold.stats.occurrences/10 {
+        ++stats.broad;
+        require(s.repair_bytes != 0,"Unmeasured broad repair");
+        if elapsed > stats.worst { stats.worst = elapsed; }
+        if elapsed > recording+recording/2+500000 {
+            ++stats.slow;
+            printf("slow_revision=%lu executed=%lu fresh_ops=%lu repair_ns=%lu fresh_ns=%lu input_bytes=%lu\n",
+                convert(u64,s.accepted),convert(u64,t.stats.executed),convert(u64,cold.stats.occurrences),
+                elapsed,recording,convert(u64,b.length),0,0);
+        }
+        if s.repair_bytes > cold.stats.history {
+            ++stats.excess;
+            var extra = s.repair_bytes-cold.stats.history;
+            if extra > stats.extra { stats.extra = extra; }
+            printf("peak_revision=%lu draft_bytes=%lu fresh_bytes=%lu excess_bytes=%lu\n",
+                convert(u64,s.accepted),convert(u64,s.repair_bytes),convert(u64,cold.stats.history),
+                convert(u64,extra),0,0,0,0);
+        }
+    }
+    if t.stats.history > stats.peak { stats.peak = t.stats.history; }
+    stats.dispatches += convert(u64,t.stats.executed);
+    stats.inspected += convert(u64,t.stats.inspected);
+    stats.operations += convert(u64,cold.stats.occurrences);
+    stats.reads += t.read_dispatches;
+}
+
+fn record(s: Serial*, b: ByteBuffer*, stats: Totals*): void {
+    var start = now();
+    require(tw_native_record_next(null,s,b.data,b.length,null,0),tw_native_problem(s) ?? "Cannot record compiler guest");
+    stats.initial = now()-start;
+    project(s,null,0);
+    fresh(b.data,b.length);
+    compare(s);
+    require(!tw_native_splice(s,s.accepted,2,b.length+1,0,null,0) &&
+        !tw_native_splice(s,s.accepted,2,b.length,1,null,0) &&
+        !tw_native_splice(s,s.accepted,2,0,0,b.data,maxof(usize)) &&
+        !tw_native_splice(s,0,2,0,0,null,0) && s.pending == 0 && s.latest == 1,"Accepted malformed splice");
+}
+
+fn edit(s: Serial*, b: ByteBuffer*, stats: Totals*, offset: usize, suffix: usize,
+    expected_reads: usize, cancel: bool): void {
+    var removed = s.old.input.length-offset-suffix;
+    var inserted = b.length-offset-suffix;
+    var identical = bytes_compare(s.old.input.data,s.old.input.length,b.data,b.length) == 0;
+    var ticket = s.latest+1;
+    if s.accepted > 1 {
+        require(!tw_native_splice(s,s.accepted-1,ticket,offset,removed,b.data+offset,inserted),
+            "Accepted a stale base revision");
+    }
+    if cancel {
+        var parent = digest(s);
+        require(tw_native_splice(s,s.accepted,ticket,offset,removed,b.data+offset,inserted),
+            tw_native_problem(s) ?? "Refused compiler preview");
+        require(tw_native_discard(s,ticket) && !tw_native_accept(s,ticket) && digest(s) == parent,
+            "Cancelled compiler edit changed history");
+        compare(s);
+        ++stats.cancelled;
+        ++ticket;
+    }
+    var start = now();
+    require(tw_native_splice(s,s.accepted,ticket,offset,removed,b.data+offset,inserted),
+        tw_native_problem(s) ?? "Refused compiler edit");
+    require(tw_native_accept(s,ticket),"Cannot publish compiler edit");
+    var elapsed = now()-start;
+    stats.repair += elapsed;
+    project(s,null,0);
+    require(s.accepted == ticket && s.recordings == 1,"Compiler recording fallback");
+    require(s.old.read_dispatches == expected_reads,"Wrong compiler read dispatches");
+    if identical {
+        require(s.old.stats.executed == 0 && s.old.stats.inspected == 0,"Identical edit ran guest");
+        ++stats.noops;
+    }
+    verify(s,b,stats,elapsed);
+    ++stats.accepted;
+}
+
+fn report(s: Serial*, stats: Totals*): i32 {
+    printf("accepted=%lu cancelled=%lu noops=%lu reads_executed=%lu refused=0 wrong=0 fallbacks=%lu history_failures=0 broad=%lu\n",
+        convert(u64,stats.accepted),convert(u64,stats.cancelled),convert(u64,stats.noops),convert(u64,stats.reads),convert(u64,s.recordings-1),convert(u64,stats.broad),0,0);
+    printf("ops=%lu inspected=%lu fresh_ops=%lu peak_history=%lu initial_ns=%lu repair_ns=%lu ordinary_ns=%lu recording_ns=%lu\n",
+        stats.dispatches,stats.inspected,stats.operations,convert(u64,stats.peak),stats.initial,stats.repair,stats.ordinary,stats.recording);
+    printf("slow=%lu excess_peak=%lu worst_repair_ns=%lu max_excess_bytes=%lu\n",
+        convert(u64,stats.slow),convert(u64,stats.excess),stats.worst,convert(u64,stats.extra),0,0,0,0);
+    return stats.slow == 0 && stats.excess == 0 ? 0 : 3;
+}
+
+fn check_compiler_splices(s: Serial*, rounds: usize): i32 {
+    var stats: Totals = default;
+    var b: ByteBuffer = default;
+    defer bytes_dispose(&b);
+    var field = image(&b,"loc_1001");
+    record(s,&b,&stats);
+    var key: u8[26] = default;
+    var width = strlen("loc_1000");
+    var zero = convert(usize,*"0");
+    for (var i: usize = 0; i < rounds; ++i) {
+        copy(&key[0],"loc_1000",width);
+        key[5] = convert(u8,zero+i/100);
+        key[6] = convert(u8,zero+i/10%10);
+        key[7] = convert(u8,zero+i%10);
+        var size = width+1+i%(countof(key)-width-1);
+        fill(&key[width],*"x",size-width);
+        // Grow, repeat, remove the added bytes, replace and undo.
+        for (var step: usize = 0; step < 5; ++step) {
+            key[step < 2 ? size : width] = 0;
+            image(&b,step == 3 ? "a" : &key[0]);
+            // Only the length word and its following read observe the
+            // replacement. Later reads shift with the cursor.
+            edit(s,&b,&stats,field.offset,field.suffix,step == 1 ? 0 : 2,step == 0 && i%7 == 0);
+        }
+    }
+    return report(s,&stats);
+}
+
+// The CLI's source and import validators both read one buffer then EOF.
+// Keep the expected input independent of the host's accepted bytes.
+fn check_source_splices(s: Serial*, rounds: usize): i32 {
+    var text = "import tower;\n// café\nprint(12);\n";
+    var length = strlen(text);
+    var b: ByteBuffer = default;
+    defer bytes_dispose(&b);
+    require(bytes_append(&b,text,length),"Missing source");
+    var stats: Totals = default;
+    record(s,&b,&stats);
+    var data: u8[5] = {0,255,65,195,169};
+    for (var i: usize = 0; i < rounds; ++i) {
+        var offset = i%(length+1);
+        var suffix = length-offset;
+        var at = i%countof(data);
+        var size = countof(data)-at;
+        b.length = offset;
+        require(bytes_append(&b,&data[at],size) && bytes_append(&b,text+offset,suffix),"Cannot insert bytes");
+        edit(s,&b,&stats,offset,suffix,1,i%11 == 0);
+        edit(s,&b,&stats,offset,suffix,0,false);
+        require(bytes_assign_text(&b,text,length),"Cannot restore source");
+        edit(s,&b,&stats,offset,suffix,1,i%13 == 0);
+    }
+    return report(s,&stats);
+}
+
+// Run the existing frame loop with an insertion before, within and
+// after its iterations. Its two XORs either change the carried value
+// or cancel each other. The guest writes stderr once per frame and
+// its final value to stdout.
+fn check_shifted_frames(): i32 {
+    var s = tw_native_open();
+    require(s != null,"Missing frame session");
+    defer tw_native_close(s);
+    var initial: ByteBuffer = default;
+    var next: ByteBuffer = default;
+    defer bytes_dispose(&initial);
+    defer bytes_dispose(&next);
+    var header: u8[196] = default;
+    var frame: u8[57] = default;
+    var count: usize = 96;
+    require(bytes_append(&initial,&header[0],sizeof(header)),"Missing header");
+    for (var i: usize = 0; i < count; ++i) {
+        frame[0] = convert(u8,i+1);
+        require(bytes_append(&initial,&frame[0],sizeof(frame)),"Missing frame");
+    }
+    var stats: Totals = default;
+    record(s,&initial,&stats);
+    var ranks: usize[4] = {0,1,count/2,count};
+    frame[0] = 255;
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        var converges = pass != 0;
+        frame[countof(frame)-1] = converges ? frame[0] : 0;
+        foreach (var rank in &ranks) {
+            var offset = sizeof(header)+rank*sizeof(frame);
+            var suffix = initial.length-offset;
+            next.length = 0;
+            require(bytes_append(&next,initial.data,offset) &&
+                bytes_append(&next,&frame[0],sizeof(frame)) &&
+                bytes_append(&next,initial.data+offset,suffix),"Cannot insert a frame");
+            var original = s.old.stats.occurrences;
+            edit(s,&next,&stats,offset,suffix,1,true);
+            var added = s.old.stats.occurrences-original;
+            require(added > 0 && s.old.stats.executed >= added,"Skipped inserted operations");
+            if converges {
+                require(s.old.stats.executed == added,"Replayed independent frames");
+            } else {
+                require(s.old.stats.executed >= added+count-rank+1,"Missed affected writes");
+            }
+            edit(s,&initial,&stats,offset,suffix,0,false);
+            require(s.old.stats.occurrences == original,"Missing old frame history");
+            if converges { require(s.old.stats.executed == 0,"Redid unchanged work on deletion"); }
+            else { require(s.old.stats.executed >= count-rank+1,"Missed restored writes"); }
+        }
+    }
+    return report(s,&stats);
+}

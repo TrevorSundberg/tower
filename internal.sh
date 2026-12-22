@@ -218,7 +218,7 @@ check_opcode_targets() {
   for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
     release_phase_boundary "temporal opcode differential tests for $target"
     TOWER_BUILD_JOBS="$recorder_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
-      bash scaffolding/tests/native_opcodes/run.sh "$native/towerc" "$repo/build/native-opcodes/$target" "$target" "$configured"
+      bash scaffolding/tests/native_opcodes/run.sh "$native/towerc" "$repo/build/native-opcodes/$target" "$target" "$configured" --time-after-join
   done
   release_phase_boundary
 }
@@ -419,8 +419,9 @@ else
   check_node_exports
   check_browser_release
 fi
-# Both profiles measure cached compiler loads against a 20 ms wall-clock
-# limit. Let the parallel compiler and browser checks exit before sampling.
+# Both the per-edit and cached-load limits need the parallel build to drain.
+release_phase_boundary 'temporal compiler splice timings'
+TOWER_SPLICE_TESTS="$repo/build/native-opcodes" "$core_state/opcode-fixture-project"
 release_phase_boundary 'deployment verification'
 npm run test:deployment --prefix playground
 release_phase_boundary

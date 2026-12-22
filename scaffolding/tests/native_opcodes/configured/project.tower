@@ -1,6 +1,7 @@
 import tower;
 import plain;
 import retained;
+import splice_checks;
 
 extern fn getenv(key: u8*): u8*;
 extern fn exit(code: i32): void;
@@ -22,4 +23,5 @@ fn build(): bool {
         && retained_object(tool, source, target, "retained.o", &retained_options[0], -1) == 0;
 }
 
-exit(build() ? 0 : 1);
+var checks = getenv("TOWER_SPLICE_TESTS");
+exit((checks == null ? build() : check_splices(checks)) ? 0 : 1);

@@ -126,6 +126,28 @@ is reusable when its consumed values are unchanged,
 including when an equal-valued producer was replaced. `tw_native_metrics`
 reports the number of inspected and executed visits for a preview.
 
+For a stdin-only edit, call `tw_native_splice(session, base, revision,
+offset, removed, inserted, size)` after projecting the accepted revision.
+Offsets and lengths count bytes. The host validates the ticket and range
+before changing the draft. An equal replacement skips guest execution.
+Accept or discard as for `tw_native_heap_image`.
+
+The serial host retains one visit ID per read. It walks the old and new
+read results in order, summing their byte counts to locate the next
+observations. A matching visit can reuse its count when the stream,
+destination, demand, delivered bytes and observable end of input agree.
+The host still installs the current byte producers. The
+[compiler guest checks](../scaffolding/tests/native_opcodes/compiler_splices.tower)
+exercise a growing identifier followed by independent reads at shifted
+positions. In the shared tail of a splice, a read also identifies the
+next stretch of single-lane work. A new read can leave the old one
+available. A deletion retires the reads it passed. The host finds the
+next candidate by order without searching the remaining suffix. It
+checks the consumed operands and bytes before reusing any result,
+including a write's return value. Each write keeps its new coordinates
+and current byte producers. Serial validation still inspects the selected
+path and builds a candidate history.
+
 The first worker installs a shared recording gate. The coordinator can
 keep it for up to 32 ordinary callbacks while every unjoined worker is
 waiting on a signal and no post is outstanding. At least one worker must

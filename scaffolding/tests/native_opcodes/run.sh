@@ -107,7 +107,7 @@ run_interval() {
         node "$f/wasm_host.mjs" "$out.wasm" "$name"
     fi
 }
-for fixture in live_heap compiler_join quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision literal_exit path_length final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm worker_select worker_phi worker_result worker_quotient worker_loop_exit worker_parallel worker_posts worker_return worker_nested_return paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
+for fixture in live_heap compiler_join source_scan import_scan quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision literal_exit path_length final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm worker_select worker_phi worker_result worker_quotient worker_loop_exit worker_parallel worker_posts worker_return worker_nested_return paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     option=
@@ -115,6 +115,7 @@ for fixture in live_heap compiler_join quotient range_scan local_resize bulk_exp
     host="$work/check.o"
     case "$fixture" in
         compiler_join) args=(extension compiler-join); source=scaffolding/tests/compiler_source_repair/enum_scan.tower;;
+        source_scan|import_scan) args=("$fixture"); host="$work/serial.o"; source="scaffolding/tests/compiler_source_repair/$fixture.tower";;
         literal_exit) args=(extension literal-exit);;
         path_length) args=(extension path-length);;
         quotient) args=(extension quotient);;
@@ -257,12 +258,16 @@ for fixture in live_heap compiler_join quotient range_scan local_resize bulk_exp
         llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
     if [[ $suffix = linux-x64 ]]; then
         "$tc" --sysroot "$sdk" --link-executable "$host" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
-        "$base" "${args[@]}" > "$base.trace"
+        run=("$base")
     else
         wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \
             "$host" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$base.wasm"
-        node "$f/wasm_host.mjs" "$base.wasm" "${args[@]}" > "$base.trace"
+        run=(node "$f/wasm_host.mjs" "$base.wasm")
     fi
+    # The full release runs the two timed compiler scans after its parallel
+    # lanes drain. A standalone invocation runs the same linked guests now.
+    if [[ ${5:-} == --time-after-join && ( $fixture == source_scan || $fixture == import_scan ) ]]; then continue; fi
+    "${run[@]}" "${args[@]}" > "$base.trace"
     if [[ $fixture = live_heap ]]; then
         if ! $reuse; then
             "$tc" "$f/borrowed_span.tower" --library "${flags[@]}" -o "$work/span.o"
@@ -270,7 +275,7 @@ for fixture in live_heap compiler_join quotient range_scan local_resize bulk_exp
         run_interval "$work/interval" "$fixture" "$work/interval.o" "$work/span.o" "$base.o"
     fi
     case "$fixture" in
-        live_heap|final_iteration|serial_frames|local_resize|typed_blocks)
+        live_heap|compiler_join|final_iteration|serial_frames|local_resize|typed_blocks)
             run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
             ;;
         worker_parallel|worker_posts|edited_pool)
@@ -310,7 +315,8 @@ if [[ $suffix = linux-x64 ]]; then
 fi
 
 if ! $reuse && [[ -n $cache ]]; then
-    # Publish both digests together only after every case has passed.
+    # Cache only compiled inputs. The release runs the linked timing
+    # checks after its parallel lanes drain, even on a cache hit.
     rm -f "$cache/stamp"
     tar -C "$work" -cf "$cache/objects.tar" -- "${products[@]}"
     tar -C "$work" -df "$cache/objects.tar"

@@ -1,0 +1,46 @@
+import tower;
+import ..library.bytes;
+import ..library.bytes_types;
+
+extern fn strlen(text: u8*): usize;
+struct Clock { seconds: i64; nanos: i64; }
+extern fn clock_gettime(id: i32, t: Clock*): i32;
+fn now(): u64 {
+    var t: Clock;
+    if clock_gettime(1,&t) != 0 { trap("Cannot read monotonic clock",1); }
+    return convert(u64,t.seconds)*1000000000 + convert(u64,t.nanos);
+}
+
+fn word(b: ByteBuffer*, value: usize): void {
+    if !bytes_append(b,bits(u8*,&value),sizeof(usize)) { trap("Cannot append word",1); }
+}
+fn name(b: ByteBuffer*, value: u8*): void {
+    var n = strlen(value);
+    word(b,n);
+    if !bytes_append(b,value,n) { trap("Cannot append name",1); }
+}
+
+// Same wire format as compiler_source_repair/enum_scan.tower. Both the
+// field offset and the size of the following member depend on the target.
+struct Field { offset: usize; suffix: usize; }
+fn image(b: ByteBuffer*, key: u8*): Field {
+    b.length = 0;
+    word(b,0);
+    word(b,23);
+    word(b,12);
+    name(b,"loc_1001");
+    word(b,8);
+    word(b,3);
+    word(b,45);
+    word(b,13);
+    name(b,"loc_1000");
+    word(b,57);
+    word(b,17);
+    var offset = b.length;
+    name(b,key);
+    var end = b.length;
+    word(b,66);
+    word(b,22);
+    name(b,"loc_1002");
+    return {offset,b.length-end};
+}

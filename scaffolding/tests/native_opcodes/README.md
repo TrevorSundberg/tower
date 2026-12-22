@@ -45,6 +45,51 @@ live history stops the sweep. Refusals and fallbacks fail the run. This
 measures a compiler routine with fixed-width names. Whole compiler and
 length-changing input tests have separate coverage.
 
+### Compiler splices on the serial LLVM host
+
+The runner also links the same enum guest with the serial host, plus
+two independent guests for the compiler's source NUL scan and import
+UTF-8 validation. Each guest starts with one recording. The standalone
+runner exercises both scans directly. The release runs those same linked
+checks after the parallel build and browser jobs exit so their wall-clock
+limits include no competing build jobs. For longer sweeps use the
+resulting executables.
+
+```sh
+build/opcode-check/compiler_join.serial compiler-sweep
+build/opcode-check/source_scan source-sweep
+build/opcode-check/import_scan source-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.serial.wasm compiler-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm source-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm source-sweep
+```
+
+The enum sweep changes the length word and name in one splice, using
+the accepted field width on each edit. The source sweeps insert binary
+and multibyte sequences at every byte boundary, repeat the revision and
+delete the inserted bytes. Some candidates are discarded before retry.
+The [Tower checks](compiler_splices.tower) compare output, occurrence order,
+control, producers, a semantic digest and retained bytes at every revision.
+The digest identifies private pointers by allocation order and offset.
+Observable output must match byte for byte. A separate ordinary guest
+and a separate instrumented recording supply the two references.
+
+`ops` counts guest dispatches and `inspected` counts validation work.
+`peak_history` is the largest accepted history. For repairs executing at
+least 90% of the fresh operations, the test checks time through acceptance
+against fresh recording and counts the extra bytes owned by the draft
+and its working storage before trimming. This measures buffer capacity,
+excluding allocator internals and the test's oracle sessions. Each
+violation fails the run. These tests exercise individual compiler routines.
+They leave whole-compiler acceptance open.
+
+The serial frame fixture also inserts one record before, within and
+after a 96-iteration loop. Two identical XOR operands cancel and let
+the following iterations reuse their results. A second input changes
+the carried value, so the affected writes must execute. Each undo
+removes the inserted iteration. Both directions compare the guest's
+stdout and stderr and the live history against fresh execution.
+
 With `TOWER_NATIVE_BUILD` set to the directory containing this compiler
 and its two service libraries, the runner saves objects and LLVM files
 under `native-opcode-inputs` after a successful run. Each target has

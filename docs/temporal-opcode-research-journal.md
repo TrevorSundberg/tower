@@ -254424,3 +254424,136 @@ Correction time uses the middle five windows.
 All 12 complete runs finished sooner. Direct corrections alone took
 slightly longer. The previous C# result of 1.665 seconds for nine batch
 histories still leads the complete run.
+
+### December 22 · Ordered reads across compiler splices
+
+The first variable-length enum experiment used the wrong removal width
+after growing a name. The regression now derives the replaced range from
+the accepted length and the wire field boundaries. It checks the complete
+accepted bytes against an independently encoded request. I saved the
+earlier sparse host experiment separately. It did not handle general
+changes in allocation or read order.
+
+The serial LLVM host now takes byte splices through the same draft and
+publication path as full inputs. Match each read by ordinal and visit ID.
+Use earlier read counts to locate the old and new ranges. Compare operands,
+delivered count and bytes before reusing a read. Install the new producer
+even when the bytes compare equal. An unmatched read executes normally.
+Discard releases the draft. The parent stays live until acceptance.
+
+Two failures surfaced when checking history on every edit.
+
+- The first enum change had 751 guest operations on each side but 798
+  versus 800 total rows. Row 96 diverged. Cold execution assigned IDs to
+  unused select literals while repair omitted them. Assign the same IDs
+  in both paths and keep the unselected operand independent.
+- Twelve broad import edits exceeded candidate storage by up to 2,848
+  bytes on x64. One used 26,778 against 23,930. Size the last binding
+  block to its sites. When a reservation based on the last visit count
+  fills, resume the normal power-of-two growth series. Doubling an
+  arbitrary reservation could nearly double the fresh allocation.
+
+On Linux x64, Xeon Gold 6130, LLVM 19, Node 22.23.5 and WASI SDK 34,
+`bash scaffolding/tests/native_opcodes/run.sh "$tc" "$work" "$target"`
+with four build jobs passed in 228.40 s on x86_64-pc-linux-gnu and
+172.86 s on wasm32-unknown-unknown. I ran the [long sweeps](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host)
+three times in new processes pinned to CPU 20. Each guest uses one
+retained session and one lane with no worker overlap. Each sample had
+3,400 accepted revisions, 165 discarded previews and 1,000 no-ops per
+target. Wrong results, refusals, extra recordings, history mismatches,
+retained byte violations, slow broad repairs and broad peak violations
+were each zero. All 36 broad edits per target were in the source scans.
+Peak covers candidate and working buffer capacities before trimming
+alongside the live parent. It excludes allocator overhead, stack and
+oracle sessions.
+
+| Target and guest | Dispatched | Inspected | Fresh operations | Largest retained bytes |
+| --- | ---: | ---: | ---: | ---: |
+| x64 enum | 146,020 | 590,938 | 757,260 | 52,897 |
+| x64 source | 73,028 | 229,600 | 341,600 | 19,406 |
+| x64 import | 127,464 | 320,420 | 458,840 | 24,397 |
+| Wasm enum | 145,265 | 593,338 | 760,260 | 49,933 |
+| Wasm source | 73,828 | 230,400 | 342,800 | 17,866 |
+| Wasm import | 128,264 | 321,220 | 460,040 | 22,857 |
+
+A separate Tower driver supplied the same 1,000 enum revisions through
+the full-input API to both hosts using identical guest objects. The
+control at `46a56ab0d` failed the row count check on all 1,000 edits per
+target. The updated host passed all. Times are medians of three samples.
+Process wall and CPU include both oracles. RSS is the maximum from
+`/usr/bin/time`.
+
+| Host | Dispatches | Repair ms | Largest history B | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 control | 160,420 | 223.22 | 52,049 | 0.73 | 0.73 | 1,752 |
+| x64 updated | 146,020 | 236.52 | 53,489 | 0.76 | 0.76 | 1,812 |
+| Wasm control | 159,665 | 87.40 | 48,013 | 0.25 | 0.25 | 63,184 |
+| Wasm updated | 145,265 | 86.29 | 49,613 | 0.25 | 0.25 | 56,928 |
+
+Read indexing and complete literal rows cost space. Fewer dispatches
+did not improve x64 latency. Direct enum splices took a median 233.37 ms
+total on x64 versus 31.90 ms ordinary and 430.04 ms fresh recorded.
+Wasm totals were 87.68, 2.88 and 106.31 ms. Looking up a read takes
+constant time before comparing bytes. Serial validation still walks the
+selected path and reconstructs the candidate. Skipping matching stretches
+and realigning changed read order remain open.
+
+The whole compiler still fails. Earlier local mixed and splice trials
+refused 18 and 255 of 424 proposals respectively. The shared generic
+LLVM host was absent at `46a56ab0d`. Run the compiler guest there when
+available. Local commands, control driver, timings and qualification
+logs are under `build/temporal-ordered` in the direction checkout.
+
+The initial local qualification of tree `9dd78eced8` hit the 595 s core
+deadline with language, native artifact and thread sanitizer checks
+outstanding. Mobile first edit timed out after 240 s at `Linking cross.wasm`.
+I stopped the remaining jobs and kept the partial timings in
+`qualification/9dd78eced8-020243.checkpoints`. Both focused recorder
+suites passed again after the interruption. Retry the full recipe on
+`ecd7df231` with CPU affinity 16–31, 14 build jobs and six browser workers.
+No tests were removed.
+
+### December 22 · Read order after an insertion
+
+I extended the same serial host to align reads where old and new
+observations reach the same remaining bytes in a splice. A read can
+now provide the following candidates for single-lane work. Compare
+actual inputs on every visit, read memory through the current writers
+and compare the bytes of each ordered effect. Preserve new dependencies
+and coordinates even if the stream callback can reuse its result.
+The cursors only move forward. Retiring reads takes work proportional
+to those passed. This still visits the selected path and constructs
+the live history. Skipping entire unchanged stretches remains open.
+
+The first version aligned all length changes. It turned 24 broad import
+edits into 60 and exceeded the Wasm peak bound by 32 bytes on 12 edits.
+Start aligning the other visits only when read order diverges. With the
+same compiler guests on base `71f1bb8b9`, the revised implementation had
+24 broad import edits and no peak violations. The long suites passed
+on both targets with the guest on one thread and CPUs 17,19,21,23
+available to the runtime. See the diagnostic runs in
+`build/temporal-ordered/shift/trial`.
+
+I ran a Tower probe against the ordinary 96-frame loop on x64 and Wasm.
+Inserting a neutral frame at the front had dispatched 98 reads and 701
+or 704 operations respectively. After aligning reads, intervening visits
+and writes, the insertion ran one read and just the added 24 or 27
+operations. Undo dispatched none. With a changed carried result the
+dependent writes ran. With the revised host the 16-edit tests inspected
+37,568 and 42,248 operations respectively. They executed 2,590 and
+2,614. Each target passed all output and fresh-history checks including
+eight discarded previews. No broad edit occurred in this frame test.
+
+The previous qualification on `3e946bed19` failed at 192 s in the
+Wasm import check. One broad repair took 6.93 ms while the other
+jobs were active. Node 24.22.3 pinned to CPU 20 reproduced the stall.
+V8 reported 5 ms compiling `tower.fn.visit` in that module. Node
+22.23.5 also missed the limit under one-CPU contention. Splitting
+cold operations from repair moved the failures on Node 24 to a later
+revision. I discarded that change. The misses remain in the logs.
+The timed compiler scans now run after the release jobs join. A
+standalone target run still executes them directly. Each measured
+revision must meet the same limit and a missing executable fails the
+driver. No test was removed. The compiler guest still needs a shared
+host that supports its call graph. The generic LLVM host was absent
+at `71f1bb8b9`.

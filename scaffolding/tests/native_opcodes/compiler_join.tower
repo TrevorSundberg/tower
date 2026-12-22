@@ -7,38 +7,9 @@ import ..compiler.temporal_opcodes;
 import ..compiler.temporal_opcode_types;
 import oracle;
 import {check,compare_bytes,compare_output} from edit_checks;
+import {image,now} from compiler_input;
 
-extern fn strlen(text: u8*): usize;
 extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
-
-fn word(b: ByteBuffer*, value: usize): void {
-    check(bytes_append(b,bits(u8*,&value),sizeof(usize)),"Cannot append word");
-}
-fn name(b: ByteBuffer*, value: u8*): void {
-    var n = strlen(value);
-    word(b,n);
-    check(bytes_append(b,value,n),"Cannot append name");
-}
-// Same wire format as compiler_source_repair/enum_scan.tower. The
-// changed identifier can move an insertion past an occupied table slot.
-fn image(b: ByteBuffer*, key: u8*): void {
-    b.length = 0;
-    word(b,0);
-    word(b,23);
-    word(b,12);
-    name(b,"loc_1001");
-    word(b,8);
-    word(b,3);
-    word(b,45);
-    word(b,13);
-    name(b,"loc_1000");
-    word(b,57);
-    word(b,17);
-    name(b,key);
-    word(b,66);
-    word(b,22);
-    name(b,"loc_1002");
-}
 
 // Compare live ordinals, including the producer of every guest operand.
 // Private allocations have different bases in the two simultaneous sessions.
@@ -167,14 +138,6 @@ fn check_compiler_join(): void {
         check(m.executed<active && (m.executed==0)==(i==2),"Wrong dispatch count after compiler edit");
         printf("edit=%lu ops=%lu rows=%lu bytes=%lu\n",convert(u64,i),convert(u64,m.executed),convert(u64,active),convert(u64,native_retained_bytes(&owner.run)),0,0,0,0);
     }
-}
-
-struct Clock { seconds: i64; nanos: i64; }
-extern fn clock_gettime(id: i32, t: Clock*): i32;
-fn now(): u64 {
-    var t: Clock;
-    check(clock_gettime(1,&t)==0,"Cannot read monotonic clock");
-    return convert(u64,t.seconds)*1000000000 + convert(u64,t.nanos);
 }
 
 // Optional larger run on the same pair of guest objects. The ordinary guest
