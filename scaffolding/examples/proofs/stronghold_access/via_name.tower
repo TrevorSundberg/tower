@@ -1,0 +1,24 @@
+import foundation_syntax;
+
+// Keep two names across a call. The first assignment names the scalar
+// directly so the proof also checks stores without a pointer operand.
+var i32: type = integer_type(32, 1);
+var bool: type = boolean_type();
+
+export fn adjust(count: i32): i32 {
+    var done: bool = count < 1;
+    if done { return 0; }
+    var total: i32 = count;
+    var first: i32* = &total;
+    var second: i32* = first;
+    var smaller: i32 = count - 1;
+    var rest: i32 = adjust(smaller);
+    var value: i32 = *first;
+    total = value + rest;
+    *second = total + 1;
+    var result: i32 = *first;
+    return result;
+}
+
+var result: i32 = adjust(9);
+print(result);

@@ -5388,3 +5388,155 @@ removed. The second run stopped when 279fd4794 reached main. See
 `stronghold-live-results/qualify/live31-checkpoints.log` and
 `live32-checkpoints.log` for partial timings. Neither run produced a
 receipt. The new syntax capture checks did not overlap this change.
+
+### 2026-12-22 · Keeping a copied address across recursion
+
+**Decision.** [Tally](../../scaffolding/examples/proofs/stronghold_access/tally.tower)
+keeps two names for a call's subtotal across a recursive call. Each
+invocation uses the same slot numbers. Requiring the previous call
+to have returned successfully before checking the next instruction
+would miss errors in unvisited paths. The recursive checker now
+derives the copies during its static scan and proves that the same
+checks hold in each relocated activation, with the caller's slots
+still present. This closes the earlier rejection of address copies
+in the general `--all-roots` scan for this fragment. The profile's
+restrictions on assignment, pointer parameters and returns are unchanged.
+
+**Proved in the model.** The [initializer](../../scaffolding/tests/proof_lean_recursive.tower)
+uses the declared destination type. Only a read of a known address
+can initialize another address this way. `SlotCopy.inspect` checks
+the source, target and fresh destination inside the activation. The
+equality with `SlotCopy.Plan` connects that executable decision to the
+relocation, suspension, progress and preservation lemmas. A load of
+the target still takes the scalar path. The first general export
+needed this distinction explicitly in the load proof.
+
+[RuntimeAccess.AllCopies](../../scaffolding/tests/proof_lean_transfers.tower)
+is part of `Restart.Certified` at both widths. For entry and every
+successful public launch it covers any reachable address copy.
+The three records prepare the destination, read the address and
+initialize the destination with the same address. The previous live
+values survive. Both names still identify the same live scalar.
+For every matching copy row the scan links the source and target
+to their actual placement and the destination to that same target.
+Rows are matched by operand identity. Repeated copies with identical
+operands need not have a unique source line.
+
+**Checks.** The [all-input test](../../scaffolding/tests/proof_lean_tally.tower)
+derives launch for every i32 bit pattern, safety at each reachable
+state, a next step and a well-typed result on normal return. It covers
+every finite evaluation budget and both widths, including exhaustion.
+The control uses actual projected slots in parent and child frames.
+It rejects a stale source, a stale target, a missing slot, a live
+destination, a self-copy and scalar/address confusion. A prototype
+using a pattern match on the first function depended on two Lean
+axioms. Selecting it with the existing indexed lookup removed both.
+The saved caller regression needed a separate rewrite of the
+membership proof before extending the live set.
+
+With Lean 4.37.0 and `TOWER_LEAN_KERNEL=ON`, run
+`ctest --test-dir build/proofs -R '^tower-proof-(tally|lean-export-tally)$' --output-on-failure`.
+The native export and independent audit passed in 49.76 s together.
+All six roots had no axioms. Lean's default kernel and Tower with one
+and four workers accepted 2,586 declarations. Both worker counts
+rejected each of 36 replaced proof terms at its own record. Eight
+existing recursive, loop and caller exports passed after the caller
+fix. All 18 executions of `tally(9)` printed 45 across source and
+both Foundation reloads, ordinary Tower and Stronghold, graph, fast
+and Linux x64 native execution. See
+`stronghold-resume-results/named/scan/README.md` in the workspace for
+the commands, exact reports and experiments.
+
+The model admits checked stack exhaustion. These theorems do not
+establish termination, correctness of the compiler's projection,
+backend correctness, general heap safety or concurrent borrowing.
+There is no new trusted inference rule. Next connect inferred access
+groups to the recursive transitions, including suspended callers.
+Validation of every program admitted by the build remains open.
+
+**Previous qualification.** The full checks on 279fd4794 timed out
+during deployment and then lost the upstream base. On 6e753ad06 the
+first attempt also timed out there. Both timeouts came after 227
+browser passes and one skip. The slow cases use different compiler
+edits on desktop and mobile. No test was removed. See
+`stronghold-live-results/qualify/live33-checkpoints.log` through
+`live36-checkpoints.log`. With verified inputs the complete recipe
+passed on tree b893929b3 in 785.846 s. Native passed 118, Node passed
+556 with two skips, Playwright passed 227 with one skip, and all
+283 packaged assets matched. The checked push delivered 83d4d9605.
+Jenkins 918 selected it with 1 ms in the queue. Its final result and
+public archive receipt were pending when this entry was prepared.
+
+### 2026-12-22 · Permissions through a pause or a return
+
+**Decision.** Apply the procedure checker's byte and permission
+rules to the recursive evaluator too. A saved address may stay in
+scope after a read. Derive the shared accesses from the operands
+and end them before taking exclusive access for the store. No new
+program annotations, runtime counters or changes to profile admission.
+
+**Proved in the model.** The general `--all-roots` export now includes
+[CopyRights.proved](../../scaffolding/tests/proof_lean_rights.tower).
+It derives the result from `CoversProgram` for entry and every successful
+public launch at both target widths. Every reachable instruction
+has a next step and a chain of callers. At every finite split, both
+the pause and the resumed result have checked access histories,
+including normal completion and checked stops. Each prefix supplies
+the legal event and the checked memory immediately before it.
+
+For an operand accepted by `valueAt`, `Batch` identifies the observed
+reads in order. The inferred requests are all shared, jointly
+permitted and held through the reads. A copy reads the pointer
+without borrowing its target. Immediately afterwards either name
+can share a read. The two requests conflict if either writes.
+A load into a fresh slot has a single shared request. For stores
+through an address, `OperandPlan.automatic` now takes the live access
+facts directly. The assignment checker grants the single writer
+after the reads. Storing the computed value has the same effect as
+the modeled instruction. For a store to a named scalar, `directGroup`
+accepts other requests exactly when they form a valid group whose
+pointer and target bytes are disjoint from the destination. Both
+kinds of store leave every byte and initialization mark outside the
+target unchanged, including all suspended caller slots.
+
+**Validation.** The original Tower source for a direct write lowered
+to an indirect store through a new temporary. The new
+[Foundation fixture](../../scaffolding/examples/proofs/stronghold_access/via_name.tower)
+uses a direct store and then a store through a copy. Inspect the two
+destinations in `flow32Template` and `flow64Template`. Run the proof
+build described above with
+`ctest --test-dir build/proofs -R '^tower-proof-(tally|via-name|lean-export-(tally|via_name))$' --output-on-failure`.
+The direct fixture passed four axiom checks and both kernels on
+2,764 declarations. The recursive controls use real slots to exercise the four pairs
+of access modes, another destination, the end of a read, a pointer
+destination and a different activation. An early simplification
+introduced an axiom and the first shared implementation discarded
+the write evidence before its second use. Explicit Boolean cases and keeping the
+original evidence fixed both failures. No axiom exception was added.
+
+On the isolated build from e9dac4e9c the updated tally test and
+audit passed together in 56.14 s. Lean's default kernel and Tower at
+one and four workers accepted 2,774 declarations. Tower rejected
+each of 45 individual proof substitutions at its own record at both
+worker counts. Separate source and raw Foundation projections of
+`adjust` passed four axiom audits each and both checkers on 2,764
+declarations each. All 24 execution checks printed 54 across the
+original source, the two emitted Foundation files and a direct
+store variant, with and without Stronghold in the two interpreters
+and native code. Those are observations. The theorem trusts the
+compiler projection, encoded semantics and proof kernels. This
+covers sequential stack accesses. Whole-profile coverage, escaping
+addresses, general heap ownership and concurrent access remain open.
+
+**Qualification.** Jenkins 918 succeeded on 83d4d9605 in 1,049.449 s
+after 1 ms in the queue. The artifact gateway returned HTTP 404 for
+the checksum. The public receipt still identified d9eec2ad2. For
+the recursive change, upstream moved during live37 and live39.
+On 09758ece4 the complete local attempt live38 timed out at 900 s
+during deployment verification after 119 native and 227 browser
+passes, one browser skip and all 283 asset comparisons. The slow
+shader, desktop comment and mobile operation edits took 408, 300 and
+198 s. Retain these distinct checks when sharing setup. No tests
+were removed. See `stronghold-live-results/qualify` for the partial
+timings. Combining the permission proof with the recursive work on
+32fdf1e0a requires a fresh complete qualification.

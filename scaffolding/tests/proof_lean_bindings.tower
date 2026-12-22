@@ -981,7 +981,9 @@ fn lean_load_value(): void {
     puts("  obtain ⟨_,done,run⟩ := bound run");
     puts("  rw [step] at done");
     puts("  dsimp only at done");
-    puts("  rw [head,initDispatch (src := .load i j) rfl] at done");
+    puts("  rw [head,initDispatch (src := .load i j) rfl,initializeAt,");
+    puts("    show copySource r s.now.frame d (.load i j) = none from rfl] at done");
+    puts("  dsimp only at done");
     puts("  obtain ⟨⟨dst,before⟩,reserved,done⟩ := bound done");
     puts("  obtain ⟨val,read,done⟩ := bound done");
     puts("  obtain ⟨p,t,equal,seen⟩ := readBytes safe.1 read");

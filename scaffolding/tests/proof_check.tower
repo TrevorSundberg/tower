@@ -11,6 +11,7 @@ import proof_prefix;
 import proof_lean_rows;
 import proof_lean_slots;
 import proof_lean_aliases;
+import proof_lean_tally;
 import proof_lean_loan_tests;
 import proof_lean_flow;
 import proof_lean_heap;
@@ -338,6 +339,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     if argc == 5 && mutate && argv[2] == "--all-roots" && argv[4] == "box-office" {
         return lean_slots(argv[1], argv[3], true, WriteFixture.BoxOffice, true) ? 0 : 1;
+    }
+    if argc == 5 && !mutate && argv[2] == "--all-roots" && argv[4] == "tally" {
+        if !lean_slots(argv[1], argv[3], false, WriteFixture.AllRoots, true) { return 1; }
+        lean_tally();
+        return 0;
     }
     if argc == 5 && !mutate && argv[2] == "--all-roots" && argv[4] == "count-pair" {
         if !lean_slots(argv[1], argv[3], false, WriteFixture.LocalAddress, true) { return 1; }

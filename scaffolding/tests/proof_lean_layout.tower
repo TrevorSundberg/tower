@@ -4,7 +4,9 @@ import proof_lean_bindings;
 import proof_lean_lifetimes;
 import proof_lean_fixed;
 import proof_lean_reachable;
+import proof_lean_transfers;
 import proof_lean_recursive;
+import proof_lean_rights;
 
 // Rebuild the owner table and targets from the instructions and measured
 // layout, then the full visits for the original whole-program decision.
@@ -581,6 +583,8 @@ fn lean_layout_safety(): void {
 
 fn lean_layout_program(): void {
     lean_checked_uses();
+    lean_copy_transitions();
+    lean_runtime_copies();
     puts("");
     lean_projected_program();
     puts("def slots32 := visits flow32Image layout32");
@@ -622,6 +626,7 @@ fn lean_layout_program(): void {
     puts("#print axioms program_slots");
     puts("#print axioms Restart.oneReport");
     puts("#print axioms Restart.bothLayouts");
+    lean_recursive_rights();
 }
 
 fn lean_projected_program(): void {

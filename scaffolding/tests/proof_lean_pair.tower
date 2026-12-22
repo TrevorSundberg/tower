@@ -458,7 +458,12 @@ fn lean_pair_locals(): void {
     puts("    (ok : step r now = some tick) : Advanced now tail tick := by");
     puts("  rw [step] at ok");
     puts("  dsimp only at ok");
-    puts("  rw [body,initDispatch plain] at ok");
+    puts("  rw [body,initDispatch plain,initializeAt] at ok");
+    puts("  split at ok");
+    puts("  · obtain ⟨⟨_,_,_⟩,_,ok⟩ := bound ok");
+    puts("    obtain ⟨_,_,ok⟩ := bound ok");
+    puts("    cases ok");
+    puts("    exact ⟨rfl,rfl,rfl⟩");
     puts("  obtain ⟨⟨_,_⟩,_,ok⟩ := bound ok");
     puts("  obtain ⟨_,_,ok⟩ := bound ok");
     puts("  unfold fillLocal at ok");

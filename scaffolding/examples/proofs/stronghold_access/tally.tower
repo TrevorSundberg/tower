@@ -1,0 +1,15 @@
+import tower;
+
+// Each call has its own subtotal. The address stays in this call
+// while the recursive call computes the rest of the sum.
+export fn tally(count: i32): i32 {
+    if count < 1 { return 0; }
+    var subtotal = count;
+    var first = &subtotal;
+    var second = first;
+    var rest = tally(count - 1);
+    *second = *first + rest;
+    return *first;
+}
+
+print(tally(9));

@@ -588,7 +588,7 @@ fn lean_lifetime_decision(): void {
     puts("  let image := code p ds");
     puts("  let xs := visits image (storage ds)");
     puts("  Recovers w make ss hs ∧ ForProgram w image xs hs rows ∧");
-    puts("    Resumable w image xs hs rows");
+    puts("    Resumable w image xs hs rows ∧ AllCopies w image xs hs rows");
     puts("");
     puts("theorem fromAudit {w make ss hs n rows} (ok : audit w make ss hs n rows = true) :");
     puts("    Certified w make ss hs rows := by");
@@ -598,7 +598,7 @@ fn lean_lifetime_decision(): void {
     puts("  have valid := AccessLog.checked (p := expand make ss) (ss := ss) (hs := hs)");
     puts("    recovered.2.2.2.2.2.2 agrees");
     puts("  have program := RuntimeAccess.program valid.1 valid.2.1.2.1");
-    puts("  exact ⟨recovered,program,safety program⟩");
+    puts("  exact ⟨recovered,program,safety program,allCopies program⟩");
     puts("");
     puts("-- Reports are fixed by the reconstructed operation sequence. Even a");
     puts("-- different validation budget cannot authorize a conflicting report.");

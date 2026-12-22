@@ -254927,3 +254927,20 @@ Scheduled corrections went from 6.009 to 5.733 ms. These comparisons
 measure the recorder change. Full prediction plus correction against
 managed Release at 5dee413fc remains an open performance goal. The next
 step is to measure the remaining per-visit work on the shorter call path.
+
+### 22 December 2026. Keeping two names for a local during recursion
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--keeping-a-copied-address-across-recursion)
+records the scan, relocation and replay proofs for address copies
+in a recursive function. The
+[example](../scaffolding/examples/proofs/stronghold_access/tally.tower)
+keeps a subtotal in each activation. The inner call cannot use a
+saved address from its caller, even with identical slot numbers.
+The theorem covers every i32 input on both target widths. Checked
+stack exhaustion remains possible.
+
+The same [proof suite](research/stronghold-proofs-proposal.md#2026-12-22--permissions-through-a-pause-or-a-return)
+now checks the read group, subsequent exclusive write and the saved
+callers on the two target layouts. [Direct assignment](../scaffolding/examples/proofs/stronghold_access/via_name.tower)
+also exercises a Foundation store with no temporary destination pointer.
+This is a result about projected sequential execution.

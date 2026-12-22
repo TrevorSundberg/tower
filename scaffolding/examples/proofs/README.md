@@ -1630,8 +1630,46 @@ in this call. Try moving `var cost = 0;` into the `if` block.
 The return then tries to read a variable outside its scope.
 Keep the declaration before the block so both paths have a value.
 The audit covers direct writes and reads and writes through a
-fixed local address. It excludes pointer copies, reassignment of
-the address itself and pointers passed between calls.
+fixed local address. The address cannot be reassigned or passed
+to a different call.
+
+### Keep two names for a local across a recursive call
+
+[Tally](stronghold_access/tally.tower) prints 45. Change `tally(9)`
+to `tally(4)` to get 10. Each call has its own `subtotal`. It saves
+that variable's address in `first` and copies the address to `second`.
+When the inner call finishes, writing through `second` updates the
+same number that `first` reads. No lifetime declarations are needed.
+
+From the repository root, run the proof checker on your edit.
+
+```sh
+file=scaffolding/examples/proofs/stronghold_access/tally.tower
+towerc --profile stronghold --interpret "$file"
+build/proofs/tower-proof-check "$PWD/scaffolding" --all-roots "$PWD/$file" > build/proofs/Tally.lean
+lean build/proofs/Tally.lean
+```
+
+The general checker verifies the entry and every exported call on
+both target widths. The `tower-proof-lean-export-tally` test also
+checks every 32-bit argument to the original function. It rejects
+mixing a caller's saved address or subtotal with the inner call's
+locals, even when their slot numbers match. A copy reads the address.
+Only the later dereference reads the number. The proof permits a
+checked stack limit and makes no promise that recursion terminates.
+
+Open `CopyRights.proved` in the generated file. The calculation reads
+the old subtotal before the store takes exclusive access. After the
+store, either name can read the updated value. No lifetime annotation
+is needed. The proof covers the modeled stack operations, including
+the callers waiting for the recursive result.
+
+In [the Foundation version](stronghold_access/via_name.tower), the
+first assignment names the local directly. The next uses its saved
+address. Each call adds one more than its count, so `adjust(9)`
+prints 54. Try `adjust(4)` for 14. Run the same commands with
+`via_name.tower` in place of `tally.tower`. Both store paths must
+preserve the outer call's subtotal.
 
 ### Stop before storing a count that cannot fit
 
@@ -1874,7 +1912,7 @@ live slots and the instruction that reads them. A branch contributes
 its condition before the selected arm runs. Calls contribute their
 argument reads before entering the callee. The proof covers completed
 runs and runs that exhaust their evaluation budget in the procedure
-model. The separate recursive evaluator has its own obligations.
+model. For the recursive evaluator, see [Tally](#keep-two-names-for-a-local-across-a-recursive-call).
 
 [`stronghold_void_saved_branch_nested.tower`](../stronghold_void_saved_branch_nested.tower)
 keeps that saved callback live while a conditional chooses between the

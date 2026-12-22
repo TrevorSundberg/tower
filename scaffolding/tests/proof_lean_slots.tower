@@ -848,9 +848,9 @@ fn reentrant_problem(n: FoundationNode*, at: usize*, general: bool): u8* {
     }
     // A scalar assignment can lower to &local, a call, then *saved = result.
     // The proof checks these instructions and their owners independently.
-    if kind == KOperand && n.type.pointers == 1 {
-        return "This recursive proof cannot copy a saved address yet. Use --progress for a procedure without recursion or loops.";
-    }
+    // The profile has already limited a pointer operand to the direct
+    // initializer of an address copy. The scan recovers the target.
+    if kind == KOperand && n.type.pointers == 1 { return null; }
     if n.type.pointers != 0 && kind != KDeclare && kind != KAddress {
         return "Keep the saved address in this frame. Pass the value to the function instead.";
     }

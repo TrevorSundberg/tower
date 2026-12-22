@@ -3,6 +3,12 @@ import utility_checks;
 
 // Replay shared and exclusive access for procedure traces. No user annotations.
 fn lean_procedure_loans(): void {
+    lean_memory_loans();
+    lean_loan_application();
+}
+
+// Both procedure traces and resumable call stacks use these byte rules.
+fn lean_memory_loans(): void {
     lean_loan_groups();
     lean_loan_positions();
     lean_loan_continuity();
@@ -12,7 +18,7 @@ fn lean_procedure_loans(): void {
     lean_loan_assignment();
     lean_loan_permitted();
     lean_loan_interval();
-    lean_loan_application();
+    lean_loan_prefix();
 }
 
 fn lean_loan_groups(): void {
@@ -702,7 +708,7 @@ fn lean_loan_interval(): void {
     puts("end Loans");
 }
 
-fn lean_loan_application(): void {
+fn lean_loan_prefix(): void {
     puts("namespace Loans");
     puts("open Lifetime Generation");
     puts("def AtMemory (bytes : Bytes) (inputs : Values) (hist : List Seen) (m : Memory) :=");
@@ -728,6 +734,12 @@ fn lean_loan_application(): void {
     puts("  · intro g loan d rhs t pass");
     puts("    exact Owner.permitted access typed pass");
     puts("");
+    puts("end Loans");
+}
+
+fn lean_loan_application(): void {
+    puts("namespace Loans");
+    puts("open Lifetime Generation");
     puts("def EveryAccess (types : List ExportType) (root : Flow) :=");
     puts("  ∀ e act, ModuleRun types root e act → ∀ bytes inputs,");
     puts("    let initial : State := ⟨blank bytes inputs,[],[]⟩");
