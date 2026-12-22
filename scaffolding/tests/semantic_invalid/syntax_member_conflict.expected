@@ -1,1 +1,1 @@
-Syntax member 'item' captures Key and Value in different productions of 'Entry'
+Syntax member 'item' captures Key and Value in different productions of 'Entry'. Widen the receiver to syntax() to read this member

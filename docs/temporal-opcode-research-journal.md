@@ -254759,3 +254759,26 @@ inputs and 459,166 to 442,494 KiB with four workers. Earlier pairs
 at f4af870a0 showed a small correction slowdown, so the timing
 evidence is strongest for direct whole windows. C# still led on
 total time in the previous batch measurement at 1.670 s.
+
+### 22 December 2026. Types of named captures across productions
+
+A rule with a scalar token capture and a repeated capture of the same token
+gave its named member the type of the last production. A function could
+return a single identifier as a list. Reversing the productions caused the
+same function to fail at its return. The checker now compares each named
+term's resolved view, including the list view for a repetition. On a
+conflict it identifies both views and suggests widening the receiver to
+`syntax()`. The diagnostic points to the written field.
+
+An imported grammar client checked the widened member against the original
+ordered child in both productions and stages. Required and optional
+captures of the same rule agree when present, as do both list repetition
+operators. At both pointer widths Graph and Fast agreed on the two
+production orders, the different-rule diagnostic and the absent-edge
+trap. Native executable and standalone bytecode agreed. Across 279
+existing Tower and Draw sources, the same 124 compiled and 155 failed.
+The sole diagnostic change was the repair text. A Draw Foundation
+comparison repeated at one tool path was identical. Six alternating
+single-worker compile pairs measured median times of 287.5 and 288.5 ms
+for a 32-production grammar and 322 ms on both compilers for the imported
+client. Both emitted the same Foundation for those cases.

@@ -84,6 +84,8 @@ fn execution_semantic_invalid(index: usize): u8* {
     if index == 57 { return "import tower; fn missing(): syntax() { return default; }"; }
     if index == 58 { return "import tower; var list = init_bytes(syntax(Identifier*), 0);"; }
     if index == 59 { return "import tower; var h: syntax(Expression) = 42; print(syntax_info(h).size[0]);"; }
+    if index == 60 { return "import tower; parse Leaf = Identifier; parse Entry = '{' $item:Leaf '}' | '[' $item:Leaf* ']'; fn pick(v: syntax(Entry)): syntax() { return v.item; }"; }
+    if index == 61 { return "import tower; parse Leaf = Identifier; parse Entry = '{' $item:Leaf* '}' | '[' $item:Leaf ']'; fn pick(v: syntax(Entry)): syntax() { return v.item; }"; }
     return null;
 }
 
@@ -149,6 +151,8 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 57 { return "Initialize the syntax handle with an existing handle or syntax(Rule, operand)"; }
     if index == 58 { return "Initialize syntax(Identifier*) from a repeated capture on its parent"; }
     if index == 59 { return "Indexing requires a pointer or an array"; }
+    if index == 60 { return "Syntax member 'item' captures Leaf and Leaf* in different productions of 'Entry'. Widen the receiver to syntax() to read this member"; }
+    if index == 61 { return "Syntax member 'item' captures Leaf* and Leaf in different productions of 'Entry'. Widen the receiver to syntax() to read this member"; }
     return null;
 }
 fn execution_semantic_offset(index: usize): usize {
@@ -212,6 +216,8 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 57 { return 32; }
     if index == 58 { return 11; }
     if index == 59 { return 38; }
+    if index == 60 { return 128; }
+    if index == 61 { return 128; }
     return 0;
 }
 

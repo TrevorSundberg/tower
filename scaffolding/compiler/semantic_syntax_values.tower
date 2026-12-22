@@ -511,10 +511,11 @@ fn sem_syntax_text_equal(text: vector(u8)*, name: u8*): bool {
 }
 
 // A named capture of a rule. Every production that declares it must select the
-// same rule; a production without it leaves the member absent, and reading it
+// same rule and list shape; a production without it leaves the member absent, and reading it
 // then traps. Diagnose only when the access itself is being checked.
 fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView*, name: u8*, field: void*): SyntaxRuleView* {
-    var selected: SyntaxNode* = null;
+    var revision = sem_syntax_revision(c, node);
+    var child: SyntaxRuleView* = null;
     var problem: u8* = null;
     for (var i: usize = 0; i < rule.count && problem == null; i++) {
         var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[i], CompilerSyntax));
@@ -522,32 +523,31 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
         foreach (var item in &sequence.items) {
             var term = bits(SyntaxNode*, compiler_node_get(item, CompilerSyntax));
             if term == null || !sem_syntax_text_equal(&term.capture, name) { continue; }
-            if selected != null && (selected.literal || term.literal || term.text.length != selected.text.length
-                || !sem_syntax_text_equal(&term.text, sem_text(c, selected.text.data, selected.text.length))) {
-                problem = sem_cat(c, "' captures ", sem_cat(c, sem_text(c, selected.text.data, selected.text.length),
-                    sem_cat(c, " and ", sem_cat(c, sem_text(c, term.text.data, term.text.length),
-                    sem_cat(c, " in different productions of '", sem_cat(c, rule.name, "'"))))));
+            if term.literal { problem = "' captures literal text; capture a grammar rule instead"; break; }
+            var current = sem_syntax_view(revision, term.text.data, term.text.length);
+            if current == null {
+                problem = sem_cat(c, "' captures unknown syntax ", sem_text(c, term.text.data, term.text.length));
+                break;
             }
-            selected = term;
+            if term.repetition != 0 && term.repetition != b'?' {
+                current = syntax_revision_list_view(revision, current);
+                if current == null { problem = "' repeats an element without a list view"; break; }
+            }
+            if child != null && child != current {
+                problem = sem_cat(c, "' captures ", sem_cat(c, child.name, sem_cat(c, " and ", sem_cat(c, current.name,
+                    sem_cat(c, " in different productions of '", sem_cat(c, rule.name, "'. Widen the receiver to syntax() to read this member"))))));
+                break;
+            }
+            child = current;
         }
     }
-    var spelling = selected == null ? null : sem_text(c, selected.text.data, selected.text.length);
     if !sem_ok(c) { return null; }
-    var child = spelling == null ? null : sem_syntax_view(sem_syntax_revision(c, node), spelling, sem_length(spelling));
-    if problem == null && selected == null {
-        if field != null { sem_fail(c, field, sem_cat(c, "Syntax rule '", sem_cat(c, rule.name, sem_cat(c, "' has no member '", sem_cat(c, name, "'"))))); }
-        return null;
-    }
-    if problem == null && selected.literal { problem = "' captures literal text; capture a grammar rule instead"; }
-    if problem == null && child == null { problem = sem_cat(c, "' captures unknown syntax ", spelling); }
-    // A repeated capture is one parser node whose ordered children are its items.
-    if problem == null && selected.repetition != 0 && selected.repetition != b'?' {
-        child = syntax_revision_list_view(sem_syntax_revision(c, node), child);
-        if child == null { problem = "' repeats an element without a list view"; }
-    }
     if problem != null {
         if field != null { sem_fail(c, field, sem_cat(c, "Syntax member '", sem_cat(c, name, problem))); }
         return null;
+    }
+    if child == null && field != null {
+        sem_fail(c, field, sem_cat(c, "Syntax rule '", sem_cat(c, rule.name, sem_cat(c, "' has no member '", sem_cat(c, name, "'")))));
     }
     return child;
 }

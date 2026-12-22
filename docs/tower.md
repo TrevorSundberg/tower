@@ -521,8 +521,21 @@ var brace = syntax_info(entry[0]).rule;    // ""
 Member results answer `child_count`, `source_start`, `source_end`, `text`,
 `name`, `rule` and their own members, during `comptime` and at run time. Typed projections
 such as `size` belong to the captured operand itself. Productions that name the
-same member must capture the same rule. A production without the member, such
-as `{}` above, traps when the member is read. A repeated capture is one parser
+same member must agree on its rule and whether it is a list. A required and
+an optional capture of the same rule both yield one child when present.
+`*` and `+` both yield a list. If the alternatives have different member
+types, widen the receiver before reading the named child.
+
+```tower
+parse EntryShape = '{' $item:Identifier '}' | '[' $item:Identifier* ']';
+fn entry_item(entry: syntax(EntryShape)): syntax() {
+    var receiver: syntax() = entry;
+    return receiver.item;
+}
+```
+
+A production without the member, such as `{}` in `JsonEntry`, traps when
+the member is read. A repeated capture is one parser
 node whose ordered children are its items. Its member has a list type, such as
 `syntax(JsonText*)`. `syntax_info(list).child_count` counts the items, and
 `list[i]` reads one with the element type. An index past the last item traps.

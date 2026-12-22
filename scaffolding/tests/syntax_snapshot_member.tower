@@ -193,3 +193,27 @@ fn contextual_checks(): usize {
         + syntax_info(number).source_end - syntax_info(number).source_start;
 }
 
+
+parse EntryShape = '{' $item:Identifier '}' | '[' $item:Identifier* ']';
+parse CompatibleShape = '{' $word:Identifier ':' $tail:Identifier* '}'
+                      | '[' $word:Identifier? ':' $tail:Identifier+ ']';
+
+fn entry_item(entry: syntax(EntryShape)): syntax() {
+    var receiver: syntax() = entry;
+    return receiver.item;
+}
+
+fn check_compatible(entry: syntax(CompatibleShape), count: usize): bool {
+    var word: syntax(Identifier) = entry.word;
+    var tail: syntax(Identifier*) = entry.tail;
+    return syntax_info(word).text[0] == b'a' && syntax_info(tail).child_count == count;
+}
+
+fn member_shape_checks(): bool {
+    var single = syntax(EntryShape, {alpha});
+    var group = syntax(EntryShape, [beta gamma]);
+    return entry_item(single) == single[1] && entry_item(group) == group[1]
+        && syntax_info(entry_item(group)).child_count == 2
+        && check_compatible(syntax(CompatibleShape, {alpha:}), 0)
+        && check_compatible(syntax(CompatibleShape, [alpha: beta]), 1);
+}
