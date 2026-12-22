@@ -47,10 +47,10 @@ length-changing input tests have separate coverage.
 
 ### Compiler splices on the serial LLVM host
 
-The runner also links the same enum guest with the serial host, plus
-two independent guests for the compiler's source NUL scan and import
-UTF-8 validation. Each guest starts with one recording. The standalone
-runner exercises both scans directly. The release runs those same linked
+The runner also links the same enum guest with the serial host. Other
+guests check source NULs, import UTF-8 validation, integer magnitudes,
+name equality and a checked conversion that can trap. Each session
+starts with one recording. The release runs the timed serial
 checks after the parallel build and browser jobs exit so their wall-clock
 limits include no competing build jobs. For longer sweeps use the
 resulting executables.
@@ -59,15 +59,34 @@ resulting executables.
 build/opcode-check/compiler_join.serial compiler-sweep
 build/opcode-check/source_scan source-sweep
 build/opcode-check/import_scan source-sweep
+build/opcode-check/literal_scan literal-sweep
+build/opcode-check/name_scan name-sweep
+build/opcode-check/serial_trap trap-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.serial.wasm compiler-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm source-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm source-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/literal_scan.wasm literal-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/name_scan.wasm name-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/serial_trap.wasm trap-sweep
 ```
 
 The enum sweep changes the length word and name in one splice, using
 the accepted field width on each edit. The source sweeps insert binary
 and multibyte sequences at every byte boundary, repeat the revision and
 delete the inserted bytes. Some candidates are discarded before retry.
+The literal sweep checks the magnitude accumulated before an invalid
+digit or overflow. The name sweep moves the second operand without
+dispatching another read of its length or spelling.
+
+The [trap sweep](serial_traps.tower) starts one session on each side of
+the conversion guard. Only accepted revisions change `tw_native_trap`.
+It returns a pointer to the module's immutable message and offset for
+a terminal literal trap, or null for a normal return. The test checks
+the expected error, the earlier stderr byte, the absence of stdout and
+the full history against a fresh recording. Ordinary execution would
+terminate the harness on those inputs, so its timings cover successful
+conversions and short reads only.
+
 The [Tower checks](compiler_splices.tower) compare output, occurrence order,
 control, producers, a semantic digest and retained bytes at every revision.
 The digest identifies private pointers by allocation order and offset.

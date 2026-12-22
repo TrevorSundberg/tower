@@ -37,10 +37,15 @@ edits, identical revisions, cancellations and undo.
 | Enum lookup | 1,000 | 29 | 0 | 0 | 0 | 0 | 0 | 0 | — | — |
 | Source NUL scan | 1,200 | 68 | 0 | 0 | 0 | 0 | 0 | 12 | 0 | 0 |
 | Import UTF-8 scan | 1,200 | 68 | 0 | 0 | 0 | 0 | 0 | 24 | 0 | 0 |
+| Integer magnitude | 1,200 | 60 | 0 | 0 | 0 | 0 | 0 | 100 | 0 | 0 |
+| Name equality | 1,000 | 50 | 0 | 0 | 0 | 0 | 0 | 0 | — | — |
+| Checked conversion, two sessions | 1,003 | 1,003 | 0 | 0 | 0 | 0 | 0 | 400 | 0 | 0 |
 
-Each check compared ordinary output and a separate fresh recording.
+Each check compared a separate fresh recording. For guest traps the
+test also checked the specified conversion error and the prefix written
+before it. All other outcomes were checked against ordinary output.
 The time reference was the fresh recording. Peak covers the serial
-host's owned storage for these single-lane guests. No case trapped.
+host's owned storage for these single-lane guests.
 The enum edits moved later reads without changing their order. Matching
 one such read by ordinal takes constant time before byte comparison.
 In a separate test, a single-lane loop read 96 fixed-size frames. A new
@@ -51,7 +56,8 @@ cancellations each, including cases that changed the carried value.
 The host still inspects the selected path. Skipping validation of entire
 reusable stretches remains open.
 
-These are three compiler routines. The whole retained compiler still
+These are five compiler routines and a separate conversion fixture.
+The whole retained compiler still
 fails acceptance, including the mixed sweep above. See the
 [measurements and limitations](temporal-opcode-research-journal.md#december-22--ordered-reads-across-compiler-splices).
 

@@ -1,0 +1,112 @@
+import tower;
+import ..host.native_opcode_serial;
+import ..backend.native_opcode_types;
+import {now} from compiler_input;
+import {digest,Totals,verify_history,report} from compiler_splices;
+import {require,project,compare} from serial_checks;
+import oracle;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+struct Sample { length: usize; input: u8[2]; }
+
+fn check_outcome(s: Serial*, sample: Sample*): void {
+    var failure = tw_native_trap(s);
+    var t = &s.old;
+    require(tw_native_problem(s) == null && t.stats.reads == 1,"Incomplete terminal trace");
+    var row = read_visit(t,convert(u32,visit_count(t)));
+    var last = &s.order.data[s.order.length-1];
+    require(last.site == row.site && last.result == row.value && last.lane == &s.coordinator &&
+        convert(u32,last.kind)+1 == s.steps[row.site].tag,"Terminal order still describes the previous path");
+    var sum = convert(u32,sample.input[0])+convert(u32,sample.input[1]);
+    if sample.length == countof(sample.input) && sum > maxof(u8) {
+        // Ordinary execution aborts the process on this conversion. Check
+        // its specified error and prefix directly, then compare the whole
+        // history against an independently instrumented fresh recording.
+        require(failure != null && failure.offset != 0 && failure.offset == row.value &&
+            strcmp(failure.message,"Numeric conversion out of range; use bits for bit reinterpretation") == 0 &&
+            s.steps[row.site].tag == convert(u32,NativeOpcode.Trap)+1,"Missing terminal conversion trap");
+        var write: Write;
+        require(t.effects.length == 1 && tw_native_write(s,0,&write) && write.stream == 2 &&
+            write.offset == 0 && write.size == 1 && write.bytes[0] == sample.input[0] &&
+            write.occurrence < visit_count(t),"Wrong effects before trap");
+    } else {
+        require(failure == null && s.steps[row.site].tag == convert(u32,NativeOpcode.Return)+1,
+            "Recovery still reports a trap");
+        compare(s);
+    }
+}
+
+fn ordinary(sample: Sample*, totals: Totals*): void {
+    if sample.length == countof(sample.input) &&
+        convert(u32,sample.input[0])+convert(u32,sample.input[1]) > maxof(u8) { return; }
+    var start = now();
+    fresh(&sample.input[0],sample.length);
+    totals.ordinary += now()-start;
+}
+
+fn check_terminal_splices(s: Serial*, rounds: usize): i32 {
+    var samples: Sample[11] = {
+        {2,{250,5}}, {2,{250,6}}, {2,{250,6}}, {2,{251,6}}, {2,{250,5}},
+        {2,{255,1}}, {1,{255,0}}, {2,{255,1}}, {0,{0,0}}, {2,{255,1}}, {2,{250,5}}
+    };
+    var cold = tw_native_open();
+    require(cold != null,"Cannot open initially trapped guest");
+    defer tw_native_close(cold);
+    var trapped: Sample[4] = {{2,{250,6}}, {2,{250,5}}, {2,{250,6}}, {2,{250,6}}};
+    if sequence(cold,&trapped[0],countof(trapped),1) != 0 { return 3; }
+    return sequence(s,&samples[0],countof(samples),rounds);
+}
+
+fn sequence(s: Serial*, samples: Sample*, count: usize, rounds: usize): i32 {
+    var totals: Totals = default;
+    var start = now();
+    require(tw_native_record_next(null,s,&samples[0].input[0],samples[0].length,null,0),
+        tw_native_problem(s) ?? "Initial terminal trace failed");
+    totals.initial = now()-start;
+    project(s,null,0);
+    ordinary(&samples[0],&totals);
+    check_outcome(s,&samples[0]);
+    for (var round: usize = 0; round < rounds; ++round) {
+        for (var i: usize = 1; i < count; ++i) {
+            var sample = &samples[i];
+            var ticket = s.latest+1;
+            var before = digest(s);
+            var previous = tw_native_trap(s);
+            var removed = s.old.input.length;
+            require(tw_native_splice(s,s.accepted,ticket,0,removed,&sample.input[0],sample.length),
+                tw_native_problem(s) ?? "Terminal preview failed");
+            require(tw_native_trap(s) == previous && tw_native_discard(s,ticket) &&
+                !tw_native_accept(s,ticket) && digest(s) == before,"Preview changed accepted trap");
+            ++totals.cancelled;
+            ++ticket;
+            start = now();
+            require(tw_native_splice(s,s.accepted,ticket,0,removed,&sample.input[0],sample.length) &&
+                tw_native_accept(s,ticket),tw_native_problem(s) ?? "Cannot publish terminal trace");
+            var elapsed = now()-start;
+            totals.repair += elapsed;
+            require(s.recordings == 1,"Terminal recording fallback");
+            project(s,null,0);
+            ordinary(sample,&totals);
+            check_outcome(s,sample);
+            if sample.length == samples[i-1].length && sample.input[0] == samples[i-1].input[0] &&
+                sample.input[1] == samples[i-1].input[1] {
+                require(s.old.stats.executed == 0 && s.old.stats.inspected == 0,"Identical trap ran the guest");
+                ++totals.noops;
+            }
+            var r = tw_native_open();
+            require(r != null,"Cannot open fresh terminal guest");
+            defer tw_native_close(r);
+            start = now();
+            require(tw_native_record_next(null,r,&sample.input[0],sample.length,null,0),
+                tw_native_problem(r) ?? "Fresh terminal recording failed");
+            var recording = now()-start;
+            totals.recording += recording;
+            project(r,null,0);
+            check_outcome(r,sample);
+            verify_history(s,r,&totals,elapsed,recording);
+            ++totals.accepted;
+        }
+    }
+    return report(s,&totals);
+}

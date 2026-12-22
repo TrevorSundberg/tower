@@ -281,13 +281,14 @@ fn native_integer_intrinsic(callee: void*): bool {
     if LLVMIsAFunction(callee) == null || LLVMGetIntrinsicID(callee) == 0 { return false; }
     var size: usize = 0;
     var name = LLVMGetValueName2(callee,&size);
-    return backend_prefix(name,"llvm.umin.") || backend_prefix(name,"llvm.umax.")
-        || backend_prefix(name,"llvm.smin.") || backend_prefix(name,"llvm.smax.")
-        || backend_prefix(name,"llvm.fshl.") || backend_prefix(name,"llvm.fshr.")
-        || backend_prefix(name,"llvm.umul.with.overflow.") || backend_prefix(name,"llvm.smul.with.overflow.")
-        || backend_prefix(name,"llvm.uadd.with.overflow.") || backend_prefix(name,"llvm.sadd.with.overflow.")
-        || backend_prefix(name,"llvm.usub.with.overflow.") || backend_prefix(name,"llvm.ssub.with.overflow.")
-        || backend_prefix(name,"llvm.abs.");
+    var prefixes: u8*[13] = {
+        "llvm.umin.", "llvm.umax.", "llvm.smin.", "llvm.smax.", "llvm.fshl.", "llvm.fshr.",
+        "llvm.umul.with.overflow.", "llvm.smul.with.overflow.",
+        "llvm.uadd.with.overflow.", "llvm.sadd.with.overflow.",
+        "llvm.usub.with.overflow.", "llvm.ssub.with.overflow.", "llvm.abs."
+    };
+    foreach (var prefix in &prefixes) { if backend_prefix(name,prefix) { return true; } }
+    return false;
 }
 
 fn native_value_width(b: Backend*, type: void*): u32 {
@@ -563,10 +564,10 @@ fn native_float_arity(b: Backend*, inst: void*): u32 {
     var prefix = "llvm.experimental.constrained.";
     if !backend_prefix(name,prefix) { return 0; }
     name += strlen(prefix);
-    if backend_prefix(name,"fadd.") || backend_prefix(name,"fsub.") || backend_prefix(name,"fmul.")
-        || backend_prefix(name,"fdiv.") || backend_prefix(name,"fcmp.") { return 2; }
-    if backend_prefix(name,"sitofp.") || backend_prefix(name,"uitofp.")
-        || backend_prefix(name,"fptrunc.") || backend_prefix(name,"fpext.") { return 1; }
+    var binary: u8*[5] = {"fadd.", "fsub.", "fmul.", "fdiv.", "fcmp."};
+    var unary: u8*[4] = {"sitofp.", "uitofp.", "fptrunc.", "fpext."};
+    foreach (var op in &binary) { if backend_prefix(name,op) { return 2; } }
+    foreach (var op in &unary) { if backend_prefix(name,op) { return 1; } }
     return 0;
 }
 
@@ -726,10 +727,7 @@ fn native_sync_imports(t: NativeLowering*, workers: bool): bool {
 fn native_provider_table(b: Backend*, table: void**, functions: void**, count: u32, name: u8*): void* {
     if *table == null {
         var value = LLVMConstStructInContext(b.context,functions,count,0);
-        *table = LLVMAddGlobal(b.module,LLVMTypeOf(value),name);
-        LLVMSetInitializer(*table,value);
-        LLVMSetGlobalConstant(*table,1);
-        LLVMSetLinkage(*table,TemporalInternalLinkage);
+        *table = native_constant(b.module,value,name);
     }
     return *table;
 }
@@ -1074,8 +1072,7 @@ fn native_branch_table(b: Backend*, block: NativeControlBlock*, term: void*): vo
         var fields: void*[3] = {LLVMConstArray2(b.i32,&words[0],3),LLVMGetOperand(trap,0),LLVMGetOperand(trap,1)};
         table = LLVMConstStructInContext(b.context,&fields[0],3,0);
     }
-    block.target_table = LLVMAddGlobal(b.module,LLVMTypeOf(table),"tower.branch.targets");
-    LLVMSetInitializer(block.target_table,table); LLVMSetGlobalConstant(block.target_table,1); LLVMSetLinkage(block.target_table,TemporalInternalLinkage);
+    block.target_table = native_constant(b.module,table,"tower.branch.targets");
     return block.target_table;
 }
 
@@ -1587,8 +1584,7 @@ fn native_opcode_sources(b: Backend*, instructions: vector(void*)*): bool {
     }
     words.data[0] = LLVMConstInt(b.i32,convert(u64,(words.length-1)/3),0);
     var values = LLVMConstArray2(b.i32,words.data,convert(u64,words.length));
-    var data = LLVMAddGlobal(b.module,LLVMTypeOf(values),"tower.opcode.source_ranges");
-    LLVMSetInitializer(data,values); LLVMSetGlobalConstant(data,1); LLVMSetLinkage(data,TemporalInternalLinkage);
+    var data = native_constant(b.module,values,"tower.opcode.source_ranges");
     var lookup = LLVMAddFunction(b.module,"tower_native_sources_v1",LLVMFunctionType(b.pointer_type,null,0,0));
     LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,lookup,"entry"));
     LLVMBuildRet(b.builder,data);
@@ -1648,8 +1644,7 @@ fn native_recorded_memory(t: NativeLowering*, entry: void*): void {
                 var value = LLVMGetOperand(inst,0);
                 if LLVMIsAConstantDataVector(value) != null {
                     var type = LLVMTypeOf(value);
-                    var source = LLVMAddGlobal(b.module,type,"tower.store.literal");
-                    LLVMSetInitializer(source,value); LLVMSetGlobalConstant(source,1); LLVMSetLinkage(source,TemporalInternalLinkage);
+                    var source = native_constant(b.module,value,"tower.store.literal");
                     LLVMPositionBuilderBefore(b.builder,inst);
                     var move = LLVMBuildMemMove(b.builder,LLVMGetOperand(inst,1),1,source,1,LLVMConstInt(b.size_type,LLVMStoreSizeOfType(b.layout,type),0));
                     var span = LLVMGetMetadata(inst,key);

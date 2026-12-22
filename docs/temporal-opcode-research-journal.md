@@ -254629,3 +254629,81 @@ exceeded the host activity threshold and was excluded in full. Median
 peak RSS for the scheduled runs rose from 448,900 to 454,332 KiB.
 Direct correction times changed little. The earlier C# batch result
 of 1.670 s still leads on total time.
+
+### December 22 · Literal traps and the two Wasm length checks
+
+Jenkins [909](https://kinmenkill.com/agents/jenkins/job/tower/909/console)
+passed on `f6bad7a61` in 1,046.528 s including executor wait. The first
+release timestamps bound that wait to 21 s. The queue item had expired.
+Playwright passed 227 tests and skipped the desktop-only rebuild on mobile.
+All 281 assets passed local deployment verification. The live site receipt
+still named `d9eec2ad2` at 06:14 UTC. Jenkins listed both site artifacts,
+but the team API returned HTTP 404 for the checksum. Publication remains
+unverified. Local `bash internal.sh` passed at 895 s on tree
+`7c68eefea721911752557e96edf53622c2fe0e7a`.
+
+On Wasm the literal and name guests failed on their first valid input.
+In the ordinary optimized IR the checked narrowing of the maximum signed
+64-bit size to 32 bits unconditionally called `tower_trap`. Neither
+guest reached its semantic operation. The guards now compare in 64 bits
+and reserve room for the extra terminator in the target allocation.
+
+The serial host reported an instruction mismatch at that trap. LLVM
+emitted the recording call but omitted the terminal site from the entry
+directory. For compiler-checked constant messages the module now owns an
+immutable message and offset entry. A changed guard follows its selected
+edge to a trap or return. Publication updates the terminal boundary,
+and the last accepted visit determines the diagnostic. Earlier writes
+survive. A discarded candidate leaves that visit and the order alone.
+The test crosses the conversion limit in both directions, starts a
+second session at a trap and exercises a short read, deletion, recovery,
+repeated traps, cancellation and undo. It compares the last operation,
+offset, message, ordered effects, all producers and the live digest with
+fresh instrumentation. A separately linked ordinary guest checks returning
+paths. A trapping ordinary guest would abort the test process, so those
+paths have explicit expected results and a fresh instrumented oracle.
+
+Focused runs used Linux x64, Xeon Gold 6130, LLVM 19, Node 22.23.5,
+one guest lane on cores 17,19,21,23, deterministic arithmetic, a warm
+build and a new process per sweep. See the [commands](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host).
+The paired guard experiment held the driver fixed. For 1,200 x64 literal
+edits the original and corrected guests used 0.52 and 0.49 s wall,
+0.52 and 0.48 s CPU and 1,808 and 1,748 KiB RSS. For 1,000 name edits
+these were 0.48 and 0.42 s wall, 0.48 and 0.41 s CPU and 1,720 and
+1,716 KiB RSS. Corrected Wasm used 0.16 and 0.10 s wall, 0.22 and
+0.18 s CPU and 57,732 and 58,064 KiB RSS respectively. No successful
+Wasm baseline exists. These single samples include the oracles.
+
+The first linked trap tests on each target accepted 1,003 edits and
+discarded 1,003 previews. Wrong results, refusals, fallbacks, digest
+and size failures were each zero. All 400 broad repairs per target met
+both limits. The x64 and Wasm histories peaked at 9,768 and 8,240 owned
+bytes. Wall, CPU and process peak were 0.36 s, 0.36 s and 2,028 KiB
+on x64 and 0.09 s, 0.14 s and 57,268 KiB on Wasm. The experiments
+are serial. No worker overlap or speedup is claimed.
+
+Dynamic trap messages, interrupted worker schedules, changed surviving
+heap regions and the whole compiler call graph remain open. The older
+compiler-slice refusals still fail acceptance. The generic host files
+were absent on this base. Keep the full compiler on the shared engine
+path and continue measuring the cost of inspecting unchanged visits.
+
+The first full recorder preflight failed the existing indexed word
+test on both targets. A scheduled return with no saved operands was
+charged as new. The selected terminal site now determines dispatch.
+Both targets passed that test after the fix. The focused Wasm literal
+check then exceeded the time bound once on revision 45, taking 1.692 ms
+against a 0.077 ms recording. Ten new processes on the same module
+ran the long sequence on Node 22 and 24. No repeat exceeded 0.162 ms
+among the broad edits. The original timing miss remains a failed run.
+The short suites also now schedule cancellations in the first round.
+No test or limit was removed.
+
+The first complete qualification stopped at site packaging. The 25
+first-edit compiler objects exceeded 4,456,448 bytes by 578. After
+updating the base and sharing the immutable LLVM table builder the
+excess was 607. In isolated browser packaging on the same updated
+base, iterating over the existing integer and constrained floating
+intrinsic prefixes reduced the package by 1,316 bytes to 4,455,739.
+Both the list of supported intrinsics and the size limit are unchanged.
+The full qualification must still run on the resulting tree.

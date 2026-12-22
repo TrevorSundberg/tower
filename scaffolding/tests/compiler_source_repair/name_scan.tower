@@ -9,7 +9,9 @@ fn word(): usize {
 }
 fn name(): u8* {
     var size = word();
-    if size >= convert(usize, ~convert(u64, 0) >> 1) { trap("Invalid lookup operand size", 0); }
+    if size == maxof(usize) || convert(u64,size) >= convert(u64,maxof(i64)) {
+        trap("Invalid lookup operand size", 0);
+    }
     var bytes = alloc(u8, size+1);
     if bytes == null || platform_read(0, bytes, size) != convert(i64, size) { trap("Incomplete lookup spelling", 0); }
     bytes[size] = 0;

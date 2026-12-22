@@ -6,6 +6,9 @@ struct CompiledEntryStep {
     inputs:u32[3];
     callback:void*;
 }
+// The entry for a terminal trap refers to immutable guest data. Keep the
+// offset at the width supplied by the recording call on both targets.
+struct NativeEntryTrap { message: u8*; offset: u64; }
 extern fn tower_native_entries_v1(): CompiledEntryStep*;
 extern fn tower_native_entry_count_v1(): u32;
 // Stream and requested extent for I/O, condition or predecessor for control.

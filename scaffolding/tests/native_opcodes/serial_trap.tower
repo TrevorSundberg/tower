@@ -1,0 +1,11 @@
+import tower;
+import library.platform;
+
+var input: u8[2];
+var count = platform_read(0,&input[0],sizeof(input));
+if count == 2 {
+    platform_write(2,&input[0],1);
+    var sum = convert(u32,input[0])+convert(u32,input[1]);
+    var result = convert(u8,sum);
+    platform_write(1,&result,1);
+}

@@ -2,7 +2,7 @@ import tower;
 import ..host.native_opcode_serial;
 import ..library.bytes;
 import ..library.bytes_types;
-import {image,now,strlen} from compiler_input;
+import {image,now,strlen,name,word} from compiler_input;
 import {require,compare,project} from serial_checks;
 import oracle;
 
@@ -50,6 +50,11 @@ fn digest(s: Serial*): u64 {
     }
     for (var i: usize = 0; i < t.input.length; ++i) { h = mix(h,convert(u64,t.input.data[i])); }
     for (var i: usize = 0; i < t.output.length; ++i) { h = mix(h,convert(u64,t.output.data[i])); }
+    var failure = tw_native_trap(s);
+    if failure != null {
+        h = mix(h,failure.offset);
+        for (var i: usize = 0; failure.message[i] != 0; ++i) { h = mix(h,convert(u64,failure.message[i])); }
+    }
     return h;
 }
 
@@ -76,6 +81,12 @@ fn verify(s: Serial*, b: ByteBuffer*, stats: Totals*, elapsed: u64): void {
     stats.recording += recording;
     project(r,null,0);
     compare(r);
+    require(tw_native_trap(s) == null && tw_native_trap(r) == null,"Unexpected compiler trap");
+    verify_history(s,r,stats,elapsed,recording);
+}
+
+fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recording: u64): void {
+    var t = &s.old;
     var cold = &r.old;
     require(t.stats.occurrences == cold.stats.occurrences && visit_count(t) == visit_count(cold),
         "Changed live occurrence count");
@@ -109,7 +120,7 @@ fn verify(s: Serial*, b: ByteBuffer*, stats: Totals*, elapsed: u64): void {
             ++stats.slow;
             printf("slow_revision=%lu executed=%lu fresh_ops=%lu repair_ns=%lu fresh_ns=%lu input_bytes=%lu\n",
                 convert(u64,s.accepted),convert(u64,t.stats.executed),convert(u64,cold.stats.occurrences),
-                elapsed,recording,convert(u64,b.length),0,0);
+                elapsed,recording,convert(u64,t.input.length),0,0);
         }
         if s.repair_bytes > cold.stats.history {
             ++stats.excess;
@@ -216,6 +227,82 @@ fn check_compiler_splices(s: Serial*, rounds: usize): i32 {
 }
 
 // The CLI's source and import validators both read one buffer then EOF.
+// The production reader returns the accumulated prefix when a digit is
+// invalid or would overflow. Check those values independently of both guests.
+struct Literal { text: u8*; prefix: u64; valid: bool; }
+
+fn expect_number(item: Literal*): void {
+    var answer: u64[2];
+    require(oracle_stdout.length == sizeof(answer),"Invalid magnitude response");
+    copy(&answer[0],oracle_stdout.data,sizeof(answer));
+    require(answer[0] == item.prefix && answer[1] == convert(u64,item.valid),"Incorrect magnitude or validity");
+}
+
+fn check_literal_splices(s: Serial*, rounds: usize): i32 {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var stats: Totals = default;
+    var cases: Literal[13] = {
+        {"15",15,true}, {"150",150,true}, {"15",15,true},
+        {"0xf",15,true}, {"0X0_F",15,true}, {"-0b1111",15,true},
+        {"-0b1112",7,false}, {"-0b1111",15,true},
+        {"18446744073709551615",maxof(u64),true},
+        {"18446744073709551616",maxof(u64)/10,false},
+        {"18446744073709551615",maxof(u64),true},
+        {"15",15,true}, {"15",15,true}
+    };
+    name(&input,cases[0].text);
+    record(s,&input,&stats);
+    expect_number(&cases[0]);
+    for (var round: usize = 0; round < rounds; ++round) {
+        for (var i: usize = 1; i < countof(cases); ++i) {
+            var length = input.length;
+            input.length = 0;
+            name(&input,cases[i].text);
+            var reads: usize = i+1 == countof(cases) ? 0 : (length == input.length ? 1 : 2);
+            edit(s,&input,&stats,0,0,reads,(round+i)%20 == 4);
+            expect_number(&cases[i]);
+        }
+    }
+    return report(s,&stats);
+}
+
+fn pair(b: ByteBuffer*, left: u8*, right: u8*): void {
+    b.length = 0;
+    word(b,1);
+    name(b,left);
+    name(b,right);
+}
+
+struct NameEdit { spelling: u8*; equal: bool; reads: usize; }
+
+// An edit can move the entire second name. Its length and spelling
+// must still come from reusable reads, even if equality changes.
+fn check_name_splices(s: Serial*, rounds: usize): i32 {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var stats: Totals = default;
+    var right = "token";
+    var cases: NameEdit[10] = {
+        {"toke",false,2}, {right,true,2}, {"tokens",false,2}, {right,true,2},
+        {"taken",false,1}, {"taken",false,0}, {right,true,1},
+        {"Token",false,1}, {right,true,1}, {right,true,0}
+    };
+    pair(&input,right,right);
+    record(s,&input,&stats);
+    for (var round: usize = 0; round < rounds; ++round) {
+        for (var i: usize = 0; i < countof(cases); ++i) {
+            pair(&input,cases[i].spelling,right);
+            edit(s,&input,&stats,sizeof(usize),sizeof(usize)+strlen(right),cases[i].reads,(round+i)%20 == 4);
+            var result: usize;
+            require(oracle_stdout.length == sizeof(result),"Invalid equality response");
+            copy(&result,oracle_stdout.data,sizeof(result));
+            require(result == convert(usize,cases[i].equal),"Incorrect name equality");
+        }
+    }
+    return report(s,&stats);
+}
+
 // Keep the expected input independent of the host's accepted bytes.
 fn check_source_splices(s: Serial*, rounds: usize): i32 {
     var text = "import tower;\n// café\nprint(12);\n";

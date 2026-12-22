@@ -10,6 +10,14 @@ extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
 extern fn LLVMBuildSwitch(builder: void*, value: void*, fallback: void*, cases: u32): void*;
 extern fn LLVMAddCase(branch: void*, value: void*, target: void*): void;
 
+fn native_constant(module: void*, value: void*, name: u8*): void* {
+    var data = LLVMAddGlobal(module,LLVMTypeOf(value),name);
+    LLVMSetInitializer(data,value);
+    LLVMSetGlobalConstant(data,1);
+    LLVMSetLinkage(data,TemporalInternalLinkage);
+    return data;
+}
+
 fn entry_export(ctx:void*,m:void*,name:u8*,value:void*):void {
     var b = LLVMCreateBuilderInContext(ctx); defer LLVMDisposeBuilder(b);
     var f = LLVMAddFunction(m,name,LLVMFunctionType(LLVMTypeOf(value),null,0,0));
@@ -185,7 +193,8 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
                 && kind != NativeOpcode.Read && kind != NativeOpcode.Write && kind != NativeOpcode.Print
                 && kind != NativeOpcode.SignalPost && kind != NativeOpcode.SignalWait && kind != NativeOpcode.SignalTry
                 && kind != NativeOpcode.Allocate && kind != NativeOpcode.Reallocate && kind != NativeOpcode.Free
-                && kind != NativeOpcode.Move && kind != NativeOpcode.Fill && kind != NativeOpcode.Return { continue; }
+                && kind != NativeOpcode.Move && kind != NativeOpcode.Fill && kind != NativeOpcode.Return
+                && kind != NativeOpcode.Trap { continue; }
             var args: void*[6] = {LLVMConstInt(i32type,convert(u64,kind)+1,0),zero,zero,zero,zero,none};
             var width = LLVMConstIntGetZExtValue(LLVMGetOperand(i,3));
             if (kind == NativeOpcode.Scalar || kind == NativeOpcode.Select) && native_width_is_aggregate(width) {
@@ -194,6 +203,13 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
             }
             args[1] = LLVMConstInt(i32type,width,0);
             if !native_is_signal(kind) { args[5] = LLVMGetOperand(i,4); }
+            if kind == NativeOpcode.Trap {
+                // native_literal_trap has already checked the message and
+                // offset. A changed guard can reach this site for the first time.
+                var fields: void*[2] = {args[5],LLVMGetOperand(i,5)};
+                var trap_info = LLVMConstStructInContext(ctx,&fields[0],2,0);
+                args[5] = native_constant(m,trap_info,"tower.native.trap");
+            }
             var supported = true;
             if kind == NativeOpcode.Conditional { args[4] = LLVMConstInt(i32type,native_deferred_end(step,i),0); }
             if phi {
@@ -215,9 +231,8 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
                     }
                     if !supported || n == 0 { continue; }
                     var array = LLVMConstArray2(i32type,edges.data,convert(u64,edges.length));
-                    var g = LLVMAddGlobal(m,LLVMTypeOf(array),"tower.native.incoming");
-                    LLVMSetGlobalConstant(g,1); LLVMSetInitializer(g,array); LLVMSetLinkage(g,TemporalInternalLinkage);
-                    args[1] = LLVMConstInt(i32type,convert(u64,n),0); args[5] = g;
+                    args[1] = LLVMConstInt(i32type,convert(u64,n),0);
+                    args[5] = native_constant(m,array,"tower.native.incoming");
                 }
             } else { if kind == NativeOpcode.Branch && LLVMGetNumSuccessors(LLVMGetBasicBlockTerminator(block)) == 1 {
                 var term = LLVMGetBasicBlockTerminator(block);
@@ -248,8 +263,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
     if entries.length == 0 && !vector_push(&entries,vacant) { return false; }
     native_replay_decisions(ctx,m,&entries);
     var array = LLVMConstArray2(LLVMTypeOf(vacant),entries.data,convert(u64,entries.length));
-    var global = LLVMAddGlobal(m,LLVMTypeOf(array),"tower.native.entries");
-    LLVMSetInitializer(global,array); LLVMSetGlobalConstant(global,1); LLVMSetLinkage(global,TemporalInternalLinkage);
+    var global = native_constant(m,array,"tower.native.entries");
     entry_export(ctx,m,"tower_native_entries_v1",global);
     entry_export(ctx,m,"tower_native_entry_count_v1",LLVMConstInt(i32type,convert(u64,entries.length),0));
     return true;

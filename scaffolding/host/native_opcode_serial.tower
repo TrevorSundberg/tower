@@ -1379,7 +1379,7 @@ fn dispatched_step(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
         || kind == NativeOpcode.DeferredFill || kind == NativeOpcode.DeferredCheck || kind == NativeOpcode.DeferredSelect { return 0; }
     if kind == NativeOpcode.WorkerTarget && lane == &s.coordinator { record_root(s,site,0,0); return 0; }
     if native_is_signal(kind) || kind == NativeOpcode.ThreadCapacity || kind == NativeOpcode.WorkerTarget ||
-        kind == NativeOpcode.WorkerArgument || kind == NativeOpcode.Return {
+        kind == NativeOpcode.WorkerArgument || terminal(kind) {
         var step: Boundary = {lane:lane,site:convert(usize,site),kind:kind,sources:{convert(u32,a),0},result:observed,..default};
         return boundary(s,&step,callback);
     }
@@ -1619,6 +1619,17 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
 
 export fn tw_native_problem(s: Serial*): u8* { return s == null ? null : s.problem; }
 
+// Like tw_native_write, this describes the accepted revision even while
+// a preview is pending. A guest trap is the last occurrence in that trace.
+export fn tw_native_trap(s: Serial*): NativeEntryTrap* {
+    if s == null || s.accepted == 0 { return null; }
+    var n = visit_count(&s.old);
+    if n == 0 { return null; }
+    var site = read_visit(&s.old,convert(u32,n)).site;
+    if site >= s.sites || s.steps[site].tag != convert(u32,NativeOpcode.Trap)+1 { return null; }
+    return bits(NativeEntryTrap*,s.steps[site].callback);
+}
+
 export fn tw_native_metrics(s: Serial*, m: Receipt*): bool {
     if s == null || m == null || s.accepted == 0 { return false; }
     *m = s.pending != 0 ? s.draft.stats : s.old.stats;
@@ -1681,6 +1692,17 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
         clear_plan(&s.plan);
         dispose(&s.old);
         s.old = s.draft;
+        // The final coordinator boundary belongs to this revision. Keep
+        // previews private until acceptance, including a recovered trap.
+        if s.order.length != 0 {
+            var last = &s.order.data[s.order.length-1];
+            if last.lane == &s.coordinator && terminal(last.kind) {
+                var end = read_visit(&s.old,s.coordinator.completion);
+                last.site = end.site;
+                last.kind = bits(NativeOpcode,convert(u64,s.steps[end.site].tag-1));
+                last.result = end.value;
+            }
+        }
         // The draft was measured while the previous preview plan was still live.
         s.old.stats.history = history_storage(s,&s.old);
     }
@@ -1998,6 +2020,10 @@ fn record_worker(s: Serial*, step: Boundary*, provider: NativeWorkerProvider*): 
     }
 }
 
+fn terminal(kind: NativeOpcode): bool {
+    return kind == NativeOpcode.Return || kind == NativeOpcode.Trap;
+}
+
 // Bind each effect again to the current execution. The schedule describes
 // only synchronization, never the path between two operations.
 fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
@@ -2008,6 +2034,19 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
     }
     var cold = s.accepted == 0;
     var kind = step.kind;
+    if kind == NativeOpcode.Trap {
+        if lane != &s.coordinator || s.unjoined != 0 {
+            fail(s,"Trapped thread has unfinished synchronization"); return 0;
+        }
+        var d = &s.steps[lane.pc];
+        var info = bits(NativeEntryTrap*,d.callback);
+        if d.tag != convert(u32,kind)+1 || info == null ||
+            (cold && (info.message != bits(u8*,provider) || info.offset != step.result)) {
+            fail(s,"Invalid terminal trap entry"); return 0;
+        }
+        step.result = info.offset;
+        if cold { s.eligible = false; }
+    }
     var v: Visit = {site:convert(u32,lane.pc),control:lane.control,..default};
     var count: usize = 0;
     if kind == NativeOpcode.ThreadStart { count = 2; }
@@ -2047,7 +2086,7 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
         step.child.target = v.inputs[1];
         step.child.control = id;
     }
-    if kind == NativeOpcode.Return {
+    if terminal(kind) {
         lane.returned = true;
         lane.completion = id;
     }
@@ -2132,8 +2171,8 @@ fn validate_order(s: Serial*): bool {
     foreach (var &step in &s.order) {
         var lane = step.lane;
         s.lane = lane;
-        // An edit may take an earlier return, but cannot bypass a wait,
-        // launch or join on the way there.
+        // The schedule tells us when the lane finishes. Its current
+        // control edges choose the terminal site, including on undo.
         var current = *step;
         while s.problem == null && lane.pc != step.site {
             if lane.pc == 0 || lane.pc >= s.sites || lane.returned { fail(s,"Invalid continuation"); return false; }
@@ -2158,9 +2197,14 @@ fn validate_order(s: Serial*): bool {
                 add_root(s,lane.roots.data[lane.root++]);
             } else {
                 var tag = bits(NativeOpcode,convert(u64,d.tag-1));
-                if tag == NativeOpcode.Return {
-                    if step.kind != NativeOpcode.Return { fail(s,"Return bypassed synchronization"); return false; }
+                if terminal(tag) {
+                    if !terminal(step.kind) { fail(s,"Return bypassed synchronization"); return false; }
+                    // Only a different terminal site executes. The scheduled
+                    // return or trap is reusable even without operand rows.
+                    ++s.draft.stats.executed;
                     current.site = lane.pc;
+                    current.kind = tag;
+                    current.result = 0;
                     break;
                 }
                 if d.width <= 64 && d.inputs[2] == 0 && (tag == NativeOpcode.Scalar ||
