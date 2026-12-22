@@ -1,6 +1,9 @@
 import rejections;
 
 test() {
+    var statement_only = "Only statement rules support '=> run'. Use '=> replace' for an expression";
+    expect_rejection("operator_inputs/run_call", statement_only);
+    expect_rejection("operator_inputs/run_group", statement_only);
     expect_rejection("operator_inputs/float4_short", "float4 needs exactly four components");
     expect_rejection("operator_inputs/float4_excess", "float4 needs exactly four components");
     expect_rejection("operator_inputs/float4_narrow", "Expected f32, got f64; use an explicit conversion");

@@ -1,0 +1,6 @@
+import tower;
+
+parse TowerExpression |= 'twice' '(' $value:TowerExpression ')' => run {
+    replace { $value + $value };
+};
+print(twice(3));

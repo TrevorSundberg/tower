@@ -11,6 +11,7 @@ import semantic_layout;
 import semantic_values;
 import semantic_syntax_values;
 import semantic_attributes;
+import semantic_check_builtins;
 import semantic_statements;
 import semantic_modules;
 import semantic_work_ids;
@@ -56,7 +57,9 @@ fn sem_surface_unwrap(n: void*): void* {
         wrapper ||= sem_is(n, "CoreTypeArgument");
         wrapper ||= sem_is(n, "CoreValue");
         wrapper ||= sem_is(n, "CoreMetadataOperand");
-        if !wrapper {
+        // A computed rule may also have a single child or a capture named
+        // value. Keep the rule until we know whether its result is needed.
+        if !wrapper || sem_attached_run(n) != null {
             return n;
         }
         // Declaration queries may append non-syntax entities to a parsed

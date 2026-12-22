@@ -255743,3 +255743,49 @@ through a borrowed address. The observer follows reads and writes
 in order. The registered reset example exercises a saved address
 and a second target. Its source and emitted Foundation proofs passed
 both kernels. The engines and the ordinary Tower profile are unchanged.
+
+### 22 December 2026. A computed expression must not fall through to a call
+
+While trying to reduce the four float4 grammar declarations to one, I
+tried a computed CoreCall rule. Only statement checking schedules its
+handler. With captures named `name` and `args`, the value checker executed
+the input as a plain call, even when the handler began with `report`. A
+rule with a `value` capture could also disappear as a grouped expression.
+Other spellings produced an internal missing-capture diagnostic.
+
+Keep a wrapper carrying a run action until the operand or call is checked.
+At that point diagnose the unsupported invocation and suggest a direct
+replacement. A standalone call uses a separate checking path. The
+[documented example](tower.md#computed-statement-rules-and-expression-replacements) uses an ordinary helper to
+evaluate a side-effecting argument once. This implements a diagnostic.
+Expression handlers would need to check selected syntax with the caller's
+expected type and lexical scope.
+
+A declaration check missed a rule added to TowerExpression later. Checking
+during expansion rejected discarded operands and unused generic bodies.
+The demand-time check preserves them and explicit parser-tree capture.
+The new calls in `run_blocks` and the two rejection harnesses exercise
+these distinctions. The existing statement rewrite examples still run.
+
+For the focused comparison I used the tracked bootstrap, LLVM 19 and
+`playground/scripts/build-native.sh` on 41d9052cf and the checker change.
+The three original inputs printed 12, 3 and 3. The changed compiler
+rejected all three before output at 8:7, 6:7 and 6:1. The 61 staged
+diagnostic tests passed. The standalone WASI reactor needed LLVM 19 on
+PATH for its host tools. Its browser operator rejection test passed.
+Two source formatting passes agreed on five fixtures. Native execution
+and Foundation replay on Linux x64 and wasm32-wasi agreed on the valid
+cases. The three direct replacements printed 28, 6 and 7.
+
+The differential compared 277 preflighted sources with one worker,
+including the expanded valid run_blocks input. All 56 acceptances and
+221 rejections agreed, with matching Foundation or diagnostics. In
+six warmed, alternating single-worker Foundation emissions per compiler
+at the same executable path, median run_blocks time was 1184.5 ms before
+and 1206.5 ms after. Interpreter unit medians were 2569 and 2571 ms.
+The ranges overlap. This comparison establishes no speedup.
+
+Qualification on 94af0f8f6 stopped during deployment verification when
+main advanced to 2d8d07a1a. Playwright had passed 227 cases with one
+skip in 441 s. Discarded that result and repeated the full recipe with
+the concurrent Stronghold changes. No tests were removed.

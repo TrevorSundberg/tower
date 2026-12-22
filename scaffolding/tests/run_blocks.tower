@@ -35,6 +35,15 @@ project_block witness { print(53); }
 print_branch 59 { refuse_body { print(never); } }
 expect_byte comptime(250 + 5);
 ignore_expression not_in_scope;
+// A discarded operand and an uninstantiated body need no expression result.
+parse CoreCall |= 'deferred_call' '[' $name:CoreLocation ':' $args:CoreArguments ']' => run {
+    report(checked_output(), "Unexpected evaluation");
+    replace { selected(0) };
+};
+ignore_expression deferred_call[selected:3];
+fn unused(T: type, value: T): i32 { return deferred_call[selected:4]; }
+var saved = syntax(CoreCall, deferred_call[selected:5]);
+print(syntax_info(saved).child_count > 0);
 var item = 50;
 two_names item;
 print(item);

@@ -405,6 +405,8 @@ When a declaration or import activates an invalid replacement from another
 source, the primary location points to that declaration or import. The
 diagnostic also gives the file, line and column in the replacement source.
 
+### Computed statement rules and expression replacements
+
 Template-introduced local variables and labels belong to one expansion.
 Names passed through holes keep their original bindings. A statement rule can
 also compute its output at compile time with `=> run { … }`. Its captures are
@@ -415,6 +417,25 @@ compiler checks the selected result in the caller's lexical scope. For example:
 parse Statement |= 'when_guard' $condition:CoreOperand $body:CoreBlock
     => run { replace { { var guard: bool = $condition; if guard $body } }; };
 ```
+
+For an expression rule, use a direct replacement. For example, the
+argument below appears once in the replacement, even when it has a side
+effect.
+
+```tower
+import tower;
+fn double_value(n: i32): i32 { return n + n; }
+parse TowerExpression |= 'twice' '(' $value:TowerExpression ')'
+    => replace { double_value($value) };
+var i = 3;
+print(twice(i++));  // 6
+print(i);           // 4
+```
+
+If an expression requires a computed `=> run` rule, the checker reports
+the invocation. This also applies to a call whose result is discarded.
+An unused operand of a rewrite and the body of an uninstantiated generic
+do not require an expression result.
 
 `$name` inserts an existing syntax value; `$(expression)` evaluates a Tower
 expression to obtain one. Ordinary helpers called by the run can build compound

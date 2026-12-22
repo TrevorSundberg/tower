@@ -55,6 +55,10 @@ fn sem_visible_ordinal(c: SemanticContext*, ordinal: usize): usize {
 
 fn sem_run_handler(c: SemanticContext*, node: void*): SyntaxCheckEntry* {
     if c.run_definitions == null { return null; }
+    return sem_attached_run(node);
+}
+
+fn sem_attached_run(node: void*): SyntaxCheckEntry* {
     var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
     if data == null { return null; }
     foreach (var &entry in &data.entries) { if sem_run_body(entry.check_body) { return entry; } }

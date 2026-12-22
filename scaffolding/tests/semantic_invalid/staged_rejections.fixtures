@@ -47,6 +47,7 @@ syntax_operand_position
 syntax_hole_rule
 syntax_hole_value
 run_report
+run_call_statement
 run_emitted_check
 run_hole_shape
 run_operand_range

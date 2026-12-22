@@ -421,12 +421,21 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
     return sem_surface_expected(c, n, expected_type);
 }
 
+// A computed rewrite produces a Statement. Checking its captures as an
+// ordinary expression would bypass both report() and the selected output.
+fn sem_check_expression_rewrite(c: SemanticContext*, n: void*): bool {
+    if sem_run_handler(c, n) == null { return true; }
+    sem_fail(c, n, "Only statement rules support '=> run'. Use '=> replace' for an expression");
+    return false;
+}
+
 fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
     if c.value_depth > 128 {
         sem_fail(c, n, "Foundation expression nesting limit is 128");
         return n;
     }
     n = sem_surface_unwrap(n);
+    if !sem_check_expression_rewrite(c, n) { return n; }
     if sem_is(n, "TowerSourceOffset") {
         var value = sem_node_result(c, n, KOperand);
         if value == null { return null; }
@@ -1197,6 +1206,7 @@ export fn sem_prepare_method_call(c: SemanticContext*, use: void*, definition: v
 }
 
 fn sem_call(c: SemanticContext*, n: void*): void* {
+    if !sem_check_expression_rewrite(c, n) { return null; }
     if sem_is(n, "TowerInvoke") {
         return sem_indirect_call(c, n, sem_member(n, "callee"), sem_collect(c, sem_member(n, "args"), "CoreCallArgument"));
     }

@@ -1,0 +1,6 @@
+import tower;
+fn show(n: i32): i32 { print(n); return n; }
+parse CoreCall |= 'invoke' '[' $name:CoreLocation ':' $args:CoreArguments ']' => run {
+    replace { show(7) };
+};
+invoke[show:3];

@@ -1,0 +1,8 @@
+import tower;
+
+fn four(n: i32): i32 { return n * 4; }
+parse CoreCall |= 'invoke' '[' $name:CoreLocation ':' $args:CoreArguments ']' => run {
+    report(checked_output(), "The call should have stopped here");
+    replace { four(7) };
+};
+print(invoke[four:3]);
