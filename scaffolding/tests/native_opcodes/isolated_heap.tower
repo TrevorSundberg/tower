@@ -1,0 +1,37 @@
+import tower;
+import library.platform;
+import {work_arena_chunk_allocate} from ..library.work_arena;
+import ..library.work_arena_types;
+
+var input = alloc(u8,16);
+var n = platform_read(0,input,8);
+if n <= 0 { free(input); return; }
+var capacity = convert(usize,input[0]);
+if capacity < 8 { capacity = 8; }
+var other = alloc(u8,16);
+var chunk: WorkArenaChunk = default;
+chunk.storage.data = other;
+chunk.storage.capacity = 16;
+chunk.used = 1;
+var slice = work_arena_chunk_allocate(&chunk,8,4);
+if slice == null { trap("Missing aligned slice",0); }
+var count = convert(usize,n);
+copy(slice,input,count);
+var resized = realloc(u8,input,capacity);
+var small = realloc(u8,resized,8);
+if count > 1 {
+    copy(small+1,small,count-1);
+    copy(small,small+1,count-1);
+    small[count-1] = slice[count-1];
+}
+platform_write(1,small,count);
+print(convert(u32,capacity));
+print(convert(u32,capacity%2));
+free(other);
+free(small);
+
+// The two adjacent freed blocks now hold one larger allocation.
+var again = alloc(u8,24);
+again[0] = convert(u8,capacity);
+if capacity > 16 { platform_write(2,again,1); }
+free(again);

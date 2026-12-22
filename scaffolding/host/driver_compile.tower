@@ -2,6 +2,7 @@ import tower;
 import .library.work_vector;
 import .library.work_vector_types;
 import .backend.linker_wasi;
+import .backend.codegen_types;
 import .compiler.frontend_revision_types;
 import .compiler.component_kinds;
 import driver_api;
@@ -466,7 +467,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         }
     }
     var entry = program.root;
-    if options.profile == BackendExecutionProfile.TemporalOpcodesV1 {
+    if backend_opcode_profile(options.profile) {
         var request: TemporalOpcodeRequest;
         if !temporal_opcode_request(program, entry, 1, &request) {
             driver_error("Invalid checked LLVM temporal entry", ""); return 1;

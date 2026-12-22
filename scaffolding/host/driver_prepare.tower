@@ -223,6 +223,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         }
         profile.data[profile.length - 1] = 0;
         if profile.length == strlen(profile.data) + 1 {
+            if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalIsolatedV1)) {
+                options.profile = BackendExecutionProfile.TemporalIsolatedV1;
+            }
             if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalOpcodesV1)) {
                 options.profile = BackendExecutionProfile.TemporalOpcodesV1;
             }
@@ -233,16 +236,16 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
                 options.profile = BackendExecutionProfile.TemporalFrameV1;
             }
         }
-        if !backend_x64_gnu_target(options.target) && !(options.profile == BackendExecutionProfile.TemporalOpcodesV1
+        if !backend_x64_gnu_target(options.target) && !(backend_opcode_profile(options.profile)
             && driver_same(options.target,"wasm32-unknown-unknown")) {
             driver_error("Unsupported target for the requested temporal profile: ",options.target); return 1;
         }
-        if options.profile == BackendExecutionProfile.TemporalOpcodesV1 {
+        if backend_opcode_profile(options.profile) {
             if options.library || options.symbol != null || options.providers != null {
                 driver_error("Temporal opcodes require a checked whole-program entry", ""); return 1;
             }
         }
-        if options.profile != BackendExecutionProfile.TemporalOpcodesV1 && options.profile != BackendExecutionProfile.Ordinary && !options.library {
+        if !backend_opcode_profile(options.profile) && options.profile != BackendExecutionProfile.Ordinary && !options.library {
             driver_error("Temporal scalar and frame profiles require --library", ""); return 1;
         }
         if options.profile == BackendExecutionProfile.Ordinary {

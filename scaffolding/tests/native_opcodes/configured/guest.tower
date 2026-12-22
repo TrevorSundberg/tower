@@ -13,12 +13,13 @@ extern fn write(fd: i32, data: u8*, size: usize): i64;
 extern fn strlen(text: u8*): usize;
 extern fn perror(label: u8*): void;
 
-fn profile_name(): u8* {
+fn profile_name(isolated: bool): u8* {
     var record = comptime(property_value(bool, init(module_property(bool)) { value: RecordOpcodes }));
-    return record ? backend.backend_execution_profile_name(backend.BackendExecutionProfile.TemporalOpcodesV1) : null;
+    var profile = isolated ? backend.BackendExecutionProfile.TemporalIsolatedV1 : backend.BackendExecutionProfile.TemporalOpcodesV1;
+    return record ? backend.backend_execution_profile_name(profile) : null;
 }
 
-fn build(tool: u8*, source: u8*, target: u8*, out: u8*, options: u8**, log: i32): i32 {
+fn build(tool: u8*, source: u8*, target: u8*, out: u8*, options: u8**, log: i32, isolated: bool): i32 {
     var prefix: u8*[12] = {"/usr/bin/env", tool, source, "--target", target, "--jobs", "1",
         "--emit", "object", "-o", out, null};
     var args: vector(u8*) = default;
@@ -30,7 +31,7 @@ fn build(tool: u8*, source: u8*, target: u8*, out: u8*, options: u8**, log: i32)
     defer bytes_dispose(&path);
     // Keep the profile choice in the importing Tower module. The compiler child
     // receives the existing profile-file ABI through an inherited memfd.
-    var name = profile_name();
+    var name = profile_name(isolated);
     if name != null {
         fd = memfd_create("tower-guest-profile", 0);
         if fd < 0 { perror("memfd_create"); return -1; }

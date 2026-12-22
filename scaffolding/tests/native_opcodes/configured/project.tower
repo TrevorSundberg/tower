@@ -4,6 +4,7 @@ import retained;
 import splice_checks;
 
 extern fn getenv(key: u8*): u8*;
+extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn exit(code: i32): void;
 
 fn build(): bool {
@@ -11,7 +12,8 @@ fn build(): bool {
     var source = getenv("TOWER_FIXTURE") ?? "scaffolding/tests/whole_program_bulk_expression_fixture.tower";
     var target = getenv("TOWER_OPCODE_TARGET") ?? "x86_64-pc-linux-gnu";
     var option = getenv("TOWER_FIXTURE_OPTION");
-    if option != null && option[0] == 0 { option = null; }
+    var isolated = option != null && strcmp(option,"--isolated-heap") == 0;
+    if option != null && (isolated || option[0] == 0) { option = null; }
     // The differential opcode harness compares two products byte-for-byte,
     // including NaN and signed-zero cases. Request deterministic numeric
     // semantics explicitly so the fresh oracle has the same canonicalization
@@ -20,7 +22,7 @@ fn build(): bool {
     var plain_options: u8*[6] = {"--numeric-semantics", "deterministic", "--optimized-ir", "plain.ll", option, null};
     var retained_options: u8*[8] = {"--numeric-semantics", "deterministic", "--raw-ir", "retained.raw.ll", "--optimized-ir", "retained.cells.ll", option, null};
     return plain_object(tool, source, target, "plain.o", &plain_options[0])
-        && retained_object(tool, source, target, "retained.o", &retained_options[0], -1) == 0;
+        && retained_object(tool, source, target, "retained.o", &retained_options[0], -1, isolated) == 0;
 }
 
 var checks = getenv("TOWER_SPLICE_TESTS");

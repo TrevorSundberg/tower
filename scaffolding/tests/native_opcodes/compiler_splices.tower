@@ -1,5 +1,6 @@
 import tower;
 import ..host.native_opcode_serial;
+import {InterpreterStackBytes,im_align} from ..compiler.interpreter_types;
 import ..library.bytes;
 import ..library.bytes_types;
 import {image,now,strlen,name,word} from compiler_input;
@@ -20,6 +21,9 @@ fn value_digest(s: Serial*, h: u64, x: u64): u64 {
         var offset = x-convert(u64,r.address);
         if offset <= convert(u64,r.size) { return mix(mix(h,ordinal),offset); }
     }
+    // Isolated heap addresses and integers derived from them must
+    // agree exactly, even across two independent cold recordings.
+    if s.isolated { return mix(mix(h,0),x); }
     foreach (var &r in &s.old.births) {
         ++ordinal;
         var offset = x-convert(u64,r.start);
@@ -31,7 +35,10 @@ fn value_digest(s: Serial*, h: u64, x: u64): u64 {
 fn digest(s: Serial*): u64 {
     var t = &s.old;
     var h = mix(14695981039346656037,convert(u64,visit_count(t)));
-    foreach (var &r in &t.births) { h = mix(h,convert(u64,r.size)); }
+    foreach (var &r in &t.births) {
+        if s.isolated { h = mix(h,convert(u64,r.start)); }
+        h = mix(h,convert(u64,r.size));
+    }
     foreach (var id in &t.read_ids) { h = mix(h,convert(u64,id)); }
     for (var i: u32 = 1; i <= visit_count(t); ++i) {
         var row = read_visit(t,i);
@@ -88,6 +95,15 @@ fn verify(s: Serial*, b: ByteBuffer*, stats: Totals*, elapsed: u64): void {
 fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recording: u64): void {
     var t = &s.old;
     var cold = &r.old;
+    require(s.isolated == r.isolated,"Different guest address models");
+    if s.isolated {
+        require(t.births.length == cold.births.length,"Changed guest allocation count");
+        for (var i: usize = 0; i < t.births.length; ++i) {
+            var a = &t.births.data[i];
+            var b = &cold.births.data[i];
+            require(a.start == b.start && a.size == b.size,"Different guest allocation");
+        }
+    }
     require(t.stats.occurrences == cold.stats.occurrences && visit_count(t) == visit_count(cold),
         "Changed live occurrence count");
     require(t.stats.history == history_storage(s,t) && cold.stats.history == history_storage(r,cold),
@@ -274,6 +290,64 @@ fn pair(b: ByteBuffer*, left: u8*, right: u8*): void {
     word(b,1);
     name(b,left);
     name(b,right);
+}
+
+fn check_heap_layout(s: Serial*, prints: usize): void {
+    var t = &s.old;
+    var base = InterpreterStackBytes;
+    var capacity: usize = t.input.length == 0 ? 0 : convert(usize,t.input.data[0]);
+    var count: usize = t.input.length == 0 ? 1 : (capacity > 16 ? 4 : 3);
+    var births = t.births.data;
+    require(s.isolated && t.births.length == count,"Wrong isolated heap lifetime count");
+    require(births[0].start == base && births[0].size == 16,"Wrong first guest address");
+    if count > 1 {
+        require(births[1].start == base+16 && births[1].size == 16,"Wrong arena address");
+        if capacity > 16 {
+            require(births[2].start == base+32 && births[2].size == im_align(capacity),"Wrong resized address");
+        }
+        require(births[count-1].start == base && births[count-1].size == im_align(24),"Missing coalesced reuse");
+    }
+    require(next_heap(t,0) == t.live.length,"Leaked guest allocation");
+    require(oracle_stdout.length >= t.input.length &&
+        bytes_compare(t.input.data,t.input.length,oracle_stdout.data,t.input.length) == 0,
+        "Overlapping moves or resizing lost input");
+    require(t.print_dispatches == prints,"Wrong scalar print dispatch count");
+    if count > 1 {
+        var first: Write;
+        var parity: Write;
+        require(tw_native_write(s,1,&first) && tw_native_write(s,2,&parity) &&
+            first.stream == 1 && first.offset == t.input.length && first.occurrence < parity.occurrence &&
+            first.source != null && first.source.start < first.source.end &&
+            parity.source != null && parity.source.start < parity.source.end &&
+            parity.offset == first.offset+first.size && parity.size == 2 &&
+            parity.bytes[0] == *"0"+convert(u8,capacity%2) && parity.bytes[1] == 10,
+            "Lost scalar print order, value or source");
+    }
+    require(oracle_stderr.length == convert(usize,capacity > 16) &&
+        (capacity <= 16 || oracle_stderr.data[0] == t.input.data[0]),"Wrong new lifetime output");
+}
+
+fn check_heap_splices(s: Serial*, rounds: usize): i32 {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var stats: Totals = default;
+    var data: u8[8] = {16,0,255,4,3,2,1,0};
+    require(bytes_assign_text(&input,&data[0],sizeof(data)),"Cannot prepare heap input");
+    record(s,&input,&stats);
+    check_heap_layout(s,2);
+    for (var round: usize = 0; round < rounds; ++round) {
+        var requests: u8[8] = {17,255,8,0,0,32,16,16};
+        // 17 to 255 moves the second print by one byte. Its input stays odd.
+        var prints: usize[8] = {2,1,2,0,2,1,1,0};
+        for (var i: usize = 0; i < countof(requests); ++i) {
+            data[0] = requests[i];
+            var length: usize = i == 3 ? 0 : (i == 4 ? 1 : sizeof(data));
+            require(bytes_assign_text(&input,&data[0],length),"Cannot resize heap input");
+            edit(s,&input,&stats,0,0,i+1 == countof(requests) ? 0 : 1,i == 0);
+            check_heap_layout(s,prints[i]);
+        }
+    }
+    return report(s,&stats);
 }
 
 struct NameEdit { spelling: u8*; equal: bool; reads: usize; }

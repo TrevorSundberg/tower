@@ -511,7 +511,7 @@ fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, va
 
 fn backend_expression(b: Backend*, entity: void*): void* {
     var value = backend_expression_value(b, entity);
-    if (b.map_import_source || b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1) && value != null
+    if (b.map_import_source || backend_opcode_profile(b.execution_profile)) && value != null
         && LLVMIsAInstruction(value) != null && LLVMGetMetadata(value, temporal_source_key(b)) == null {
         temporal_mark_source(b, value, sem_get(entity));
     }
@@ -1381,7 +1381,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             }
         }
         if b.uses_constrained_float {
-            scalar_float_scope_environment(b,function,b.execution_profile != BackendExecutionProfile.TemporalOpcodesV1);
+            scalar_float_scope_environment(b,function,!backend_opcode_profile(b.execution_profile));
             b.uses_constrained_float = false;
         }
         i++;

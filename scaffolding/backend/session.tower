@@ -323,7 +323,7 @@ fn backend_session_report(s: BackendSession*, functions: void**, count: usize): 
     backend_json_text(out, format);
     backend_text(out, ",\"target\":");
     backend_json_text(out, s.target.data);
-    if s.backend.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 {
+    if backend_opcode_profile(s.backend.execution_profile) {
         if !backend_text(out, ",\"executionProfile\":") || !backend_json_text(out, backend_execution_profile_name(s.backend.execution_profile)) {
             backend_resource_fail(s.backend, WorkBudgetError.Memory); return;
         }

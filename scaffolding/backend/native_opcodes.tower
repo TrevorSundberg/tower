@@ -47,6 +47,7 @@ extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
 extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
 extern fn LLVMBuildSwitch(builder: void*, value: void*, fallback: void*, cases: u32): void*;
 extern fn LLVMAddCase(branch: void*, value: void*, target: void*): void;
+extern fn LLVMSetIsInBounds(gep: void*, in_bounds: i32): void;
 
 var NativeLLVMSwitch: u32 = 3;
 var NativeLLVMPtrToInt: u32 = 39;
@@ -55,6 +56,7 @@ var NativeLLVMFreeze: u32 = 68;
 var NativePrivateLinkage: u32 = 9;
 
 struct NativeRepairLink { entry: void*; publish: void*; consumer_site: usize; }
+struct NativeMemoryValue { instruction: void*; value: void*; }
 
 // Group large modules by the original instruction site. The public callback
 // keeps its ABI and loops across groups without growing the guest stack.
@@ -104,6 +106,7 @@ struct NativeLowering {
     sites: NativeValueIndex;
     switch_targets: NativeValueIndex;
     replaced: vector(void*);
+    memory_values: vector(NativeMemoryValue);
     region: NativeRepairRegion;
     regions: vector(NativeRepairRegion);
     router: NativeRepairRouter;
@@ -733,8 +736,20 @@ fn native_provider_table(b: Backend*, table: void**, functions: void**, count: u
     return *table;
 }
 
+// Invert native_word for a scalar load or an allocation. Preserve the
+// representation of floating point values, including signed zero and NaNs.
+fn native_memory_value(b: Backend*, word: void*, type: void*): void* {
+    if type == b.pointer_type { return LLVMBuildIntToPtr(b.builder,word,type,""); }
+    if type == LLVMFloatTypeInContext(b.context) {
+        return LLVMBuildBitCast(b.builder,LLVMBuildIntCast2(b.builder,word,b.i32,0,""),type,"");
+    }
+    if type == LLVMDoubleTypeInContext(b.context) { return LLVMBuildBitCast(b.builder,word,type,""); }
+    return LLVMBuildIntCast2(b.builder,word,type,0,"");
+}
+
 fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: NativeControlBlock*): bool {
     var b = t.b;
+    var isolated = b.execution_profile == BackendExecutionProfile.TemporalIsolatedV1;
     var op = LLVMGetInstructionOpcode(inst);
     var next = LLVMGetNextInstruction(inst);
     var count = convert(u32, LLVMGetNumOperands(inst));
@@ -970,13 +985,16 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
         callback = native_site_block(t,inst,site,kind,count,slot);
         // The store already has both operands. Observe it before it overwrites
         // a live byte that a different input might read without this store.
-        if kind != NativeOpcode.Store { LLVMPositionBuilderBefore(b.builder,next); }
-        observed = native_observed(b,b.builder,inst,kind == NativeOpcode.Store ? LLVMGetOperand(inst, 0) : inst);
+        if !isolated || kind != NativeOpcode.Load {
+            if kind != NativeOpcode.Store { LLVMPositionBuilderBefore(b.builder,next); }
+            observed = native_observed(b,b.builder,inst,kind == NativeOpcode.Store ? LLVMGetOperand(inst, 0) : inst);
+        }
     }
     if op == TemporalBranch && count != 0 {
         observed = native_word(b,LLVMGetCondition(inst));
     }
-    if kind == NativeOpcode.Allocate || kind == NativeOpcode.Reallocate || kind == NativeOpcode.ThreadCapacity {
+    var allocation = kind == NativeOpcode.Allocate || kind == NativeOpcode.Reallocate;
+    if (!isolated && allocation) || kind == NativeOpcode.ThreadCapacity {
         LLVMPositionBuilderBefore(b.builder,next);
         observed = native_word(b,inst);
     }
@@ -1007,6 +1025,19 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
     var span = LLVMGetMetadata(inst, key);
     if span != null { LLVMSetMetadata(call, key, span); }
     var lane_value = kind == NativeOpcode.WorkerTarget || kind == NativeOpcode.WorkerArgument;
+    // The isolated guest's heap addresses are target offsets. Only the
+    // recorder may access their bytes, even on the initial compiled run.
+    if isolated && (allocation || kind == NativeOpcode.Load || kind == NativeOpcode.Store ||
+        kind == NativeOpcode.Free || kind == NativeOpcode.Fill || kind == NativeOpcode.Move) {
+        if allocation || kind == NativeOpcode.Load {
+            var value = native_memory_value(b,call,LLVMTypeOf(inst));
+            if !vector_push(&t.memory_values,init(NativeMemoryValue){inst,value}) {
+                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+            }
+        }
+        if !vector_push(&t.replaced,inst) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+        return true;
+    }
     if native_is_gate(kind) || native_is_signal(kind) || lane_value || worker_effect {
         var replacement: void* = null;
         if kind == NativeOpcode.GateOpen || kind == NativeOpcode.SignalOpen || kind == NativeOpcode.ThreadStart || lane_value {
@@ -2174,6 +2205,7 @@ fn native_opcode_lower(b: Backend*): bool {
     defer vector_dispose(&t.links);
     defer native_index_dispose(&t.switch_targets);
     defer vector_dispose(&t.replaced);
+    defer vector_dispose(&t.memory_values);
     var global = LLVMAddFunction(b.module,hooks[3],LLVMFunctionType(unit,&params[0],3,0));
     var immutable = LLVMAddFunction(b.module,hooks[4],LLVMFunctionType(unit,&params[0],3,0));
     var initialized = LLVMAddFunction(b.module,hooks[6],LLVMFunctionType(unit,&params[0],3,0));
@@ -2261,6 +2293,14 @@ fn native_opcode_lower(b: Backend*): bool {
         block = next;
     }
     LLVMDeleteFunction(entry);
+    var isolated = b.execution_profile == BackendExecutionProfile.TemporalIsolatedV1;
+    if isolated {
+        // An integer guest address need not denote a host allocation.
+        // Remove that assumption before cloning any repair instruction.
+        foreach (var inst in &instructions) {
+            if LLVMGetInstructionOpcode(inst) == TemporalGEP { LLVMSetIsInBounds(inst,0); }
+        }
+    }
     if instructions.length > convert(usize,~convert(u32,0)) {
         backend_fail(b,"Temporal module exceeds the 32-bit instruction site limit"); return false;
     }
@@ -2284,6 +2324,12 @@ fn native_opcode_lower(b: Backend*): bool {
         }
     }
     LLVMPositionBuilderBefore(b.builder, instructions.data[0]);
+    if isolated {
+        var hook = "tower_native_isolated_v1";
+        if LLVMGetNamedFunction(b.module,hook) != null { backend_fail(b,"Reserved native opcode symbol"); return false; }
+        var enter = LLVMAddFunction(b.module,hook,LLVMFunctionType(unit,&params[0],1,0));
+        native_call(b.builder,enter,&t.session,1);
+    }
     for (var g = LLVMGetFirstGlobal(b.module); g != null; g = LLVMGetNextGlobal(g)) {
         var initial = LLVMGetInitializer(g);
         if initial != null && (t.worker_step != null || native_recorded_global(g,func)) {
@@ -2330,6 +2376,9 @@ fn native_opcode_lower(b: Backend*): bool {
     native_link_repair_cases(&t);
     if !native_opcode_sources(b,&instructions) { return false; }
     native_literal_lookup(&t);
+    // Deferred arms and phi edges can refer to the original instructions
+    // until all operands have been emitted. Replace even these late uses.
+    foreach (var &pair in &t.memory_values) { LLVMReplaceAllUsesWith(pair.instruction,pair.value); }
     foreach (var inst in &t.replaced) { LLVMInstructionEraseFromParent(inst); }
     // Repair descriptors describe guest edges before cancellation polls split their blocks.
     if !native_emit_entries(b.context,b.module) { backend_fail(b,"Cannot emit temporal repair entries"); return false; }

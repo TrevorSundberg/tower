@@ -3,6 +3,9 @@ import .backend.native_opcode_types;
 import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
+import {runtime_format_value} from platform_output;
+import {RuntimePrintText} from runtime_output_tags;
+import {InterpreterStackBytes, InterpreterHeapBytes, im_align} from .compiler.interpreter_types;
 
 // Record the guest on its own threads. During serial validation, keep
 // the order of platform effects and follow each lane's current control
@@ -113,6 +116,7 @@ struct Trace {
     input: ByteBuffer;
     read_ids: vector(u32);
     read_dispatches: usize;
+    print_dispatches: usize;
     output: ByteBuffer;
     aggregates: ByteBuffer;
     effects: vector(Effect);
@@ -124,6 +128,9 @@ struct Trace {
 }
 struct Serial {
     plan: Plan;
+    isolated: bool;
+    heap_end: usize;
+    free_bytes: usize;
     // recent: the revision accepted before the latest, where its edits start. coupled: the
     // predecessor revision these bytes follow. later: the one they follow once it is accepted.
     recent: u32;
@@ -419,6 +426,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
     }
     var stack = area.kind == Area.Stack;
     var pages = stack ? &s.locals : &s.draft.pages;
+    var private_heap = area.kind == Area.Fresh && s.isolated;
     var temporary = s.accepted != 0 && area.kind == Area.Fresh && !survives(&s.old,area.start,area.generation);
     var reader = convert(u32,s.draft.visits.length+1);
     var prior = ~convert(u32,0);
@@ -448,7 +456,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
             // Stores mark their bytes known, so a writer elsewhere on the
             // line does not prevent capturing this range. Neither pointer
             // has to be word aligned.
-            if (line.known&span) == 0 && !stack && s.accepted == 0 {
+            if (line.known&span) == 0 && !stack && !private_heap && s.accepted == 0 {
                 if width == sizeof(u64) {
                     copy(&line.before[index],bits(u8*,a),sizeof(u64));
                     copy(&line.after[index],&line.before[index],sizeof(u64));
@@ -481,7 +489,12 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
             var lane = index+j;
             var mask = convert(u64,1)<<convert(u64,lane);
             if (line.known&mask) == 0 {
-                if stack || temporary {
+                if private_heap {
+                    // A new allocation starts with no readers or producers
+                    // from an earlier occupant of this numeric address.
+                    line.before[lane] = 0;
+                    line.after[lane] = 0;
+                } else if stack || temporary {
                     if writer == 0 { fail(s,"Undefined local byte"); return; }
                 } else {
                     var value = original(s,area,a+j);
@@ -544,7 +557,68 @@ fn temporary_address(s: Serial*, n: usize): usize {
     }
 }
 
+// The gaps between live guest allocations below heap_end are the
+// interpreter's coalesced first-fit ranges. The last gap remains separate
+// from unused address space. Bump allocation needs no scan in a full heap.
+fn isolated_address(s: Serial*, size: usize): usize {
+    if size <= s.free_bytes {
+        var start = InterpreterStackBytes;
+        var t = &s.draft;
+        for (var i = next_heap(t,0); i < t.live.length; i = next_heap(t,i+1)) {
+            var span = &t.live.data[i];
+            if size <= span.start-start { s.free_bytes -= size; return start; }
+            start = span.end;
+        }
+        if size <= s.heap_end-start { s.free_bytes -= size; return start; }
+    }
+    if size > InterpreterHeapBytes-s.heap_end { return 0; }
+    var address = s.heap_end;
+    s.heap_end += size;
+    return address;
+}
+
+// Run the same guest allocator on the first execution and on every
+// repair. A resize allocates before releasing its source. A failed
+// request leaves the source live. An in-place resize keeps its writers.
+fn isolated_heap(s: Serial*, kind: NativeOpcode, args: u64*, id: u32): u64 {
+    var old = kind == NativeOpcode.Allocate ? 0 : convert(usize,args[0]);
+    var previous: usize = 0;
+    if old != 0 {
+        var span = locate(s,old,1);
+        if span == null { return 0; }
+        if span.start != old || span.kind != Area.Fresh { fail(s,"Invalid isolated allocation"); return 0; }
+        previous = span.end-old;
+    }
+    var n: usize = 0;
+    if kind != NativeOpcode.Free {
+        var at: usize = kind == NativeOpcode.Allocate ? 0 : 1;
+        var width = convert(usize,args[at+1]);
+        if width == 0 || args[at] > InterpreterHeapBytes/width { return 0; }
+        n = convert(usize,args[at])*width;
+        if n == 0 && old == 0 { n = 1; }
+    }
+    if n == 0 {
+        if old != 0 { drop_span(s,old,false,0); s.free_bytes += previous; }
+        return 0;
+    }
+    n = im_align(n);
+    if n <= previous { return convert(u64,old); }
+    var addr = isolated_address(s,n);
+    if addr == 0 { return 0; }
+    if previous != 0 {
+        if !bytes_reserve(&s.temp,previous) { fail(s,"Missing resize buffer"); return 0; }
+        transfer(s,old,previous,s.temp.data,0);
+        drop_span(s,old,false,0);
+        s.free_bytes += previous;
+    }
+    if !vector_push(&s.draft.births,init(Region){addr,n}) { fail(s,"Cannot track lifetime"); return 0; }
+    claim(s,addr,n,Area.Fresh,id);
+    transfer(s,addr,previous,s.temp.data,id);
+    return convert(u64,addr);
+}
+
 fn handle_heap(s: Serial*, kind: NativeOpcode, args: u64*, result: u64*, id: u32, reuse: bool): void {
+    if s.isolated { *result = isolated_heap(s,kind,args,id); return; }
     var old = kind == NativeOpcode.Allocate ? 0 : convert(usize,args[0]);
     var n: usize = 0;
     var addr = convert(usize,*result);
@@ -609,7 +683,7 @@ fn same_regions(s: Serial*): bool {
 fn seed(s: Serial*, delta: Edit*, count: usize): bool {
     var t = &s.draft;
     foreach (var &item in &s.old.pages.lines) {
-        if item.generation != 0 && !survives(&s.old,item.owner,item.generation) { continue; }
+        if item.generation != 0 && (s.isolated || !survives(&s.old,item.owner,item.generation)) { continue; }
         var line = get_line(&t.pages,item.base,item.owner,item.generation);
         if line == null { fail(s,"Cannot seed input"); return false; }
         line.known = item.known;
@@ -638,6 +712,7 @@ fn seed(s: Serial*, delta: Edit*, count: usize): bool {
 }
 
 fn projected(s: Serial*): bool {
+    if s.isolated { return true; }
     var t = &s.draft;
     if !same_regions(s) { fail(s,"Changed surviving region"); return false; }
     foreach (var &line in &t.pages.lines) {
@@ -1044,19 +1119,48 @@ fn reuse_read(s: Serial*, count: u64, request: u64): bool {
 // Match an ordered write by its old occurrence. A shifted output offset
 // belongs to the new effect. Only its return value is reusable, and only
 // after reading every current source byte and rebinding its dependencies.
-fn reuse_write(s: Serial*, prior: u32, effect: Effect*): bool {
+fn previous_effect(s: Serial*, prior: u32): Effect* {
     var effects = &s.old.effects;
     while s.previous_write < effects.length {
         var old = &effects.data[s.previous_write];
-        if old.row > prior { return false; }
+        if old.row > prior { break; }
         ++s.previous_write;
-        if old.row == prior {
-            return old.stream == effect.stream && old.size == effect.size &&
-                (old.size == 0 || bytes_compare(s.old.output.data+old.start,old.size,
-                    s.draft.output.data+effect.start,effect.size) == 0);
-        }
+        if old.row == prior { return old; }
     }
-    return false;
+    return null;
+}
+
+fn reuse_write(s: Serial*, prior: u32, effect: Effect*): bool {
+    var old = previous_effect(s,prior);
+    return old != null && old.stream == effect.stream && old.size == effect.size &&
+        (old.size == 0 || bytes_compare(s.old.output.data+old.start,old.size,
+            s.draft.output.data+effect.start,effect.size) == 0);
+}
+
+// Print has three scalar inputs and no return value. Rebind the
+// effect to the new occurrence even when the formatted bytes survive.
+fn print_step(s: Serial*, args: u64*, id: u32, reused: bool*, prior: u32): void {
+    if s.lane != &s.coordinator { fail(s,"Worker stream operation"); return; }
+    var t = &s.draft;
+    var old = *reused ? previous_effect(s,prior) : null;
+    var text: u8[80];
+    var data = &text[0];
+    var size: usize;
+    if old != null {
+        data = s.old.output.data+old.start;
+        size = old.size;
+    } else {
+        *reused = false;
+        if args[0] == RuntimePrintText { fail(s,"Expected scalar print"); return; }
+        size = runtime_format_value(data,sizeof(text),convert(u32,args[0]),args[1],convert(u32,args[2]));
+        if size == 0 { fail(s,"Cannot format scalar print"); return; }
+        ++t.print_dispatches;
+    }
+    var effect: Effect = {convert(usize,id),1,t.stats.stdout_bytes,t.output.length,size};
+    if !bytes_append(&t.output,data,size) || !vector_push(&t.effects,effect) {
+        fail(s,"Cannot retain print"); return;
+    }
+    t.stats.stdout_bytes += size;
 }
 
 fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, reused: bool*, prior: u32, old: Visit*): u64 {
@@ -1074,7 +1178,7 @@ fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, reused: bool
         if !*reused { ++t.read_dispatches; }
         if n != 0 {
             transfer(s,ptr,n,t.input.data+s.cursor,id);
-            if s.accepted == 0 && s.problem == null { copy(bits(u8*,ptr),t.input.data+s.cursor,n); }
+            if !s.isolated && s.accepted == 0 && s.problem == null { copy(bits(u8*,ptr),t.input.data+s.cursor,n); }
         }
         s.cursor += n;
         t.stats.reads++;
@@ -1206,7 +1310,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             if d.width == 64 { transfer(s,addr,sizeof(captured),&captured,0); }
             else if d.width == 32 { transfer(s,addr,sizeof(u32),bits(u32*,&captured),0); }
             else { transfer(s,addr,convert(usize,d.width/8),bits(u8*,&captured),0); }
-            if captured != observed { fail(s,"Load differs from captured bytes"); }
+            if s.isolated { observed = captured; }
+            else if captured != observed { fail(s,"Load differs from captured bytes"); }
         }
         v.value = observed;
         t.stats.executed++;
@@ -1267,8 +1372,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         transfer(s,convert(usize,address),size,bits(u8*,&args[1]),0);
         reuse = reuse && args[1] == old.value;
         if cold {
-            if args[1] != observed { fail(s,"Load differs from captured bytes"); }
-            v.value = observed;
+            if !s.isolated && args[1] != observed { fail(s,"Load differs from captured bytes"); }
+            v.value = args[1];
         } else if reuse { v.value = old.value; }
         else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); }
     } else if kind == NativeOpcode.Store {
@@ -1290,6 +1395,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         claim(s,convert(usize,args[0]),convert(usize,d.width),Area.Stack,id);
     } else if kind == NativeOpcode.StackEnd {
         drop_span(s,convert(usize,args[0]),true,convert(usize,d.width));
+    } else if kind == NativeOpcode.Print {
+        print_step(s,&args[0],id,&reuse,prior);
     } else if kind == NativeOpcode.Read || kind == NativeOpcode.Write {
         if kind == NativeOpcode.Read { reuse = reuse && reuse_read(s,old.value,args[2]); }
         v.value = stream_step(s,kind,&args[0],id,&reuse,prior,old);
@@ -1334,6 +1441,16 @@ fn record_root(s: Serial*, site: u64, raw: u64, size: u64): void {
     var root: Root = {convert(usize,site),convert(usize,raw),convert(usize,size)};
     if !vector_push(&s.lane.roots,root) { fail(s,"Missing root"); return; }
     add_root(s,root);
+}
+
+// The isolated prologue runs before all guest operations and global
+// registrations. Its addresses can never be lent to a native interval.
+export fn tower_native_isolated_v1(lane: Lane*): void {
+    var s = lane.owner;
+    if lane != &s.coordinator || s.loans.length != 0 || s.coupled != 0 {
+        fail(s,"Isolated guest cannot borrow native memory"); return;
+    }
+    s.isolated = true;
 }
 
 export fn tower_native_constant_v1(lane: Lane*, raw: u64, size: u64): void {
@@ -1514,6 +1631,8 @@ fn begin(s: Serial*): bool {
     for (var lane = s.lane; lane != null; lane = lane.next) { if !open_lane(s,lane) { return false; } }
     s.lane.pc = 0;
     s.last = 0;
+    s.heap_end = InterpreterStackBytes;
+    s.free_bytes = 0;
     s.cursor = 0;
     s.previous_cursor = 0;
     s.previous_read = 0;
@@ -1671,7 +1790,7 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     if s == null || s.latest != 0 || s == prior || (input == null && length != 0)
         || (count != 0 && regions == null) || count > ~convert(usize,0)/sizeof(Region) { return false; }
     if prior != null {
-        if prior.incomplete || prior.pending != 0 || prior.follows != null || prior.accepted == 0
+        if prior.isolated || prior.incomplete || prior.pending != 0 || prior.follows != null || prior.accepted == 0
             || prior.projected != prior.accepted { return false; }
         var j = next_heap(&prior.old,0);
         for (var i: usize = 0; i < count; i++) {
@@ -1791,6 +1910,7 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
     } else if s.unchanged {
         s.old.deltas.length = 0;
         s.old.read_dispatches = 0;
+        s.old.print_dispatches = 0;
         s.old.stats = s.draft.stats;
         s.coupled = s.later;
     } else {
@@ -1901,7 +2021,7 @@ export fn tw_native_project_heap(s: Serial*, revision: u32, regions: Region*, ma
         || count == null || written == null || count == written || (maximum != 0 && regions == null)
         || (max != 0 && dst == null) || s.old.deltas.length > max { return false; }
     var at: usize = 0;
-    for (var i = next_heap(&s.old,0); i < s.old.live.length; i = next_heap(&s.old,i+1)) {
+    for (var i = next_heap(&s.old,0); !s.isolated && i < s.old.live.length; i = next_heap(&s.old,i+1)) {
         if at == maximum { return false; }
         var r = &s.old.live.data[i];
         regions[at++] = {r.start,r.end-r.start};
@@ -1925,7 +2045,7 @@ export fn tw_native_project_heap(s: Serial*, revision: u32, regions: Region*, ma
 // For an untouched lane, the next interval that accessed it still has
 // its input value, including when a later allocation replaced the loan.
 export fn tw_native_read_heap(s: Serial*, revision: u32, address: usize, dst: u8*, size: usize): bool {
-    if s == null || s.incomplete || revision == 0 || revision != s.accepted ||
+    if s == null || s.isolated || s.incomplete || revision == 0 || revision != s.accepted ||
         revision != s.projected || dst == null || size == 0 { return false; }
     var area = lookup(&s.old,address);
     if area == null || size > area.end-address ||
@@ -2782,6 +2902,7 @@ fn publish_plan(s:Serial*):void {
     bytes_dispose(&old.input);
     old.input = s.draft.input;
     old.read_dispatches = 0;
+    old.print_dispatches = 0;
     old.stats = s.draft.stats;
     old.stats.history = history_storage(s,old);
 }

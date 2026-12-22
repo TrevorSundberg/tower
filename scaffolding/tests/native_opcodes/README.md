@@ -47,6 +47,27 @@ length-changing input tests have separate coverage.
 
 ### Compiler splices on the serial LLVM host
 
+The optional `tower.temporal.isolated.v1` profile runs a self-contained
+guest with the interpreter's heap addresses. The serial host owns the
+bytes of each allocation during recording and repair. Guest code can
+compute with those pointers, including taking their integer values.
+They cannot be lent to a native interval. Use `tower.temporal.opcodes.v1`
+for a guest that borrows native memory. Neither profile changes the
+ordinary object used as the output oracle.
+
+The isolated heap fixture reads into an allocation and calls the
+compiler's arena allocator on a second one. Each edit checks the
+allocation addresses and sizes, the output on both streams and the
+repaired history against an independent recording. Shrinking an
+allocation preserves its writers. Growing it beyond capacity moves
+the bytes. Freeing adjacent blocks allows a larger allocation to reuse
+the first address with a new lifetime.
+
+The guest also prints the capacity and its parity. Changing 17 to 255
+adds a digit to the first print. The second print reuses its original
+bytes at the new offset. The test checks both source spans, occurrence
+order and the number of calls to the scalar formatter.
+
 The runner also links the same enum guest with the serial host. Other
 guests check source NULs, import UTF-8 validation, integer magnitudes,
 name equality and a checked conversion that can trap. Each session
@@ -61,12 +82,14 @@ build/opcode-check/source_scan source-sweep
 build/opcode-check/import_scan source-sweep
 build/opcode-check/literal_scan literal-sweep
 build/opcode-check/name_scan name-sweep
+build/opcode-check/isolated_heap heap-sweep
 build/opcode-check/serial_trap trap-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.serial.wasm compiler-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm source-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm source-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/literal_scan.wasm literal-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/name_scan.wasm name-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/isolated_heap.wasm heap-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/serial_trap.wasm trap-sweep
 ```
 

@@ -255036,3 +255036,110 @@ scheduled pairs it went from 5.780 to 5.717 ms. Peak resident memory
 fell in all sixteen accepted pairs across the three modes. Timings
 varied in both directions. End-to-end speed against the managed
 reference at 5dee413fc remains open.
+
+### Reproducible guest heap addresses in compiled Temporal sessions
+
+Two fresh recordings of a compiler name lookup disagreed before the
+first edit. The checked alignment in `work_arena_chunk_allocate` computes
+an integer from an allocation address. Even when both heaps returned the
+same lookup result, normalizing pointers in the test could not account
+for intermediate integers derived from different host addresses. A fixed
+slot per allocation in a private experiment confirmed the cause.
+
+The new `tower.temporal.isolated.v1` profile gives the serial host ownership
+of the guest heap. The same allocation operations in occurrence order
+use the interpreter's aligned first-fit layout on recording and repair.
+The existing live spans describe holes, including adjacent freed spans.
+Growth copies from the prior allocation before releasing it. A new
+allocation at a reused address has its own byte versions. A successful
+in-place resize retains the existing producers. Releasing the trace
+reclaims its private pages. Native intervals with loans retain their
+existing profile. Stack and literal addresses still use the target
+execution environment.
+
+LLVM still executes the initial guest. The pass takes load results from
+the recorded memory operations, removes the physical heap accesses,
+and preserves the original arithmetic on the resulting pointers. The
+first prototype replaced operands too early and failed LLVM verification.
+The pass now finishes all delayed inputs and phi edges before replacing
+the uses. The test compares exact heap addresses and integer results
+across recordings. Stack roots retain their relative identity.
+
+On a Xeon Gold 6130, one pinned CPU, LLVM 19 and Node 22.23.5, the
+[linked heap sweep](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host)
+took a bulk read through the arena helper, overlapping moves in both
+directions, resize, free and reuse. The input changed length down to
+EOF and back. Each target accepted 1,600 edits, including 200 no-ops,
+and discarded 200 previews. Each recorded zero wrong results, refusals,
+fallbacks, history differences and excess live histories. Before adding
+scalar prints all 200 broad repairs per target passed both time and
+peak checks. Retained history peaked at 26,400 bytes on x64 and
+23,964 bytes on Wasm.
+
+Printing the addresses exposed a missing scalar print operation on the
+serial host. The formatter now produces an ordered stdout effect. An
+unchanged print takes the retained bytes, binds them to the current
+occurrence and advances the current stream offset. Graph, Fast, x64
+and Wasm all printed 4194304, 4194320, 4194336, 4194336 and 4194304
+in a separate allocation, growth, shrink and reuse check.
+
+The linked fixture now prints the capacity and its parity. An edit
+from 17 to 255 must move the unchanged parity output without calling
+its formatter. Each target again accepted 1,600 edits with zero wrong
+results, refusals, fallbacks or history failures. Peak histories were
+26,416 bytes on x64 and 23,972 bytes on Wasm. All broad edits met the
+memory bound. On x64 all met the time bound. Wasm missed the time bound
+on three broad edits in a single-CPU sweep. V8 tracing showed a 7 ms
+TurboFan compile during an 8 ms repair on revision 7. With four CPUs
+available, one of three sweeps had one slow edit. With CPUs 16 through
+31, all three sweeps passed the unchanged limit. The single-CPU Wasm
+latency failure remains open. The regular recipe runs four rounds per
+target with the same checks.
+
+A separate private experiment on the compiler's `sem_entry_arena` and
+`sem_find` used 225 names. Three runs of 1,575 edits per target each
+had 33 cancelled previews, 225 no-ops and zero wrong results, refusals,
+fallbacks or history failures. No edit was broad. Totals below are for
+one sweep. Times are medians across three sweeps in milliseconds.
+
+| Target | Executed | Inspected | Fresh operations | Peak history bytes | Repair | Fresh recording | Ordinary |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 | 667,813 | 5,643,883 | 6,615,607 | 186,700 | 898 | 1,575 | 148 |
+| Wasm | 623,261 | 5,206,483 | 6,105,082 | 161,070 | 481 | 555 | 11 |
+
+The median process wall time including all oracles was 3.09 s on x64
+and 1.57 s on Wasm. User and system CPU times were 1.61 and 1.47 s
+for that x64 run and 1.51 and 0.05 s on Wasm. Maximum RSS across the
+three runs was 2,624 and 80,828 KiB respectively. Both repairs still
+cost more than ordinary execution. Most visits are inspected. The next
+performance issue is the cost of traversing unchanged history.
+
+The key changes from the 18 outstanding mixed proposals also passed 67
+edits and one cancelled preview per target in this lookup experiment.
+Those proposals remain open in the whole retained compiler. No second
+compiler-specific repair engine was added. The private measurements
+used the modified driver against 83d4d9605, with the lookup fixture
+from the earlier experiment. Commands and logs are in the local
+`build/temporal-heap` evidence directory. Full recipe evidence is
+indexed by staged tree under `build/temporal-ordered/qualification`.
+
+The first full recipe stopped at site packaging. On 32fdf1e0a the 25
+first-edit objects totaled 4,459,266 bytes, exceeding the 4,456,448
+byte limit by 2,818. The largest completed test times at that point
+were 82 s for Stronghold and 42 s for formatting. No test was removed.
+The size was in the shipped compiler, which includes the code for
+encoding foreign operators. A local array of the 44 spellings and
+their two ABI codes reduced the package to 4,456,944 bytes but rebuilt
+the array on every call. Dispatch by spelling length and operator bytes
+instead brought the package to 4,453,774 bytes. The isolated site build
+with both reactors and threads required passed in 58 s.
+
+A Tower probe called the original and revised encoders on 44 spellings
+for two ABIs, zero through two parameters and all three member modes.
+The 792 codes and the unsupported operator diagnostic matched exactly.
+On CPU 17 of the same machine, 20,000 repetitions in a single process
+took median wall and user CPU times of 0.74 s originally, 1.08 s for
+the array and 0.11 s for direct dispatch across three samples each.
+All had 0.00 s system time and peak RSS at most 1,452 KiB. This measures
+only the encoding function. It adds no worker or retained state. See
+`build/temporal-heap/receipts/foreign` for the probe and raw timings.

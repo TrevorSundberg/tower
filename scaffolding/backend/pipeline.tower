@@ -2,6 +2,7 @@ import tower;
 import bindings;
 import import_bindings;
 import context;
+import codegen_types;
 import constant_dispatch;
 import range_switch;
 import native_opcodes;
@@ -63,7 +64,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         return false;
     }
     if optimize {
-        if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 { backend_request_scalar_instructions(b); }
+        if backend_opcode_profile(b.execution_profile) { backend_request_scalar_instructions(b); }
         var options = LLVMCreatePassBuilderOptions();
         LLVMPassBuilderOptionsSetVerifyEach(options, BackendVerifyEach);
         // Early simplification exposes clamps and sign-selected biases while
@@ -87,7 +88,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                 }
             }
             var pairs: vector(NativeWritePair) = default; defer vector_dispose(&pairs);
-            if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 && !native_pair_writes(b,&pairs) {
+            if backend_opcode_profile(b.execution_profile) && !native_pair_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }
             error = LLVMRunPasses(b.module, "default<O2>", b.machine, options);
@@ -167,7 +168,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             return false;
         }
     }
-    if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 && !native_opcode_lower(b) { return false; }
+    if backend_opcode_profile(b.execution_profile) && !native_opcode_lower(b) { return false; }
     var valid = backend_verify(b);
     backend_observe(b, phase, false);
     phase = BackendPhase.OptimizedText;

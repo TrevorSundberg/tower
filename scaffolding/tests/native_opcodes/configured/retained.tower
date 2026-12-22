@@ -3,6 +3,6 @@ import guest(RecordOpcodes) as compiler;
 
 var RecordOpcodes: bool = true;
 
-fn retained_object(tool: u8*, source: u8*, target: u8*, out: u8*, options: u8**, log: i32): i32 {
-    return compiler.build(tool, source, target, out, options, log);
+fn retained_object(tool: u8*, source: u8*, target: u8*, out: u8*, options: u8**, log: i32, isolated: bool): i32 {
+    return compiler.build(tool, source, target, out, options, log, isolated);
 }

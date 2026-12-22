@@ -106,7 +106,7 @@ export fn backend_set_float_lowering(backend: Backend*, mode: FloatLowering): bo
     // The opcode profile records constrained LLVM operations directly and
     // therefore keeps native requests in its existing automatic lowering.
     if mode == FloatLowering.Native && backend.execution_profile != BackendExecutionProfile.Ordinary {
-        mode = backend.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 ? FloatLowering.Automatic : FloatLowering.Strict;
+        mode = backend_opcode_profile(backend.execution_profile) ? FloatLowering.Automatic : FloatLowering.Strict;
     }
     if mode == FloatLowering.Automatic && ((!backend.scoped_x64_float && !(backend.wasm && backend.pointer_bytes == 4))
         || backend.execution_profile == BackendExecutionProfile.TemporalScalarV1 || backend.execution_profile == BackendExecutionProfile.TemporalFrameV1) { mode = FloatLowering.Strict; }
@@ -119,14 +119,14 @@ export fn backend_enable_temporal_scalar(b: Backend*): bool {
 }
 
 export fn backend_enable_temporal_profile(b: Backend*, profile: BackendExecutionProfile): bool {
-    if profile != BackendExecutionProfile.TemporalScalarV1 && profile != BackendExecutionProfile.TemporalFrameV1 && profile != BackendExecutionProfile.TemporalOpcodesV1 { return false; }
+    if profile != BackendExecutionProfile.TemporalScalarV1 && profile != BackendExecutionProfile.TemporalFrameV1 && !backend_opcode_profile(profile) { return false; }
     if b == null || backend_failed(b) || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
-    if !b.x64_gnu && !(profile == BackendExecutionProfile.TemporalOpcodesV1 && b.wasm && b.pointer_bytes == 4) {
+    if !b.x64_gnu && !(backend_opcode_profile(profile) && b.wasm && b.pointer_bytes == 4) {
         backend_fail(b, "Temporal scalar lowering requires an x86-64 GNU/Linux target");
         return false;
     }
     if b.float_lowering == FloatLowering.Native || b.float_lowering == FloatLowering.Automatic {
-        b.float_lowering = profile == BackendExecutionProfile.TemporalOpcodesV1 ? FloatLowering.Automatic : FloatLowering.Strict;
+        b.float_lowering = backend_opcode_profile(profile) ? FloatLowering.Automatic : FloatLowering.Strict;
     }
     b.execution_profile = profile;
     return true;
