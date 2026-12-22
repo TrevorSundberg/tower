@@ -57,7 +57,7 @@ test('invalid operator operands are rejected before execution', async () => {
   const loaded = ['.tower/tests/operator_inputs/hint_helper.tower', '.tower/library/vector.tower',
     '.tower/library/range.tower', '.tower/library/assertions.tower', '.tower/library/stride.tower',
     '.tower/library/float_vectors.tower', '.tower/library/float_constructors.tower', '.tower/library/match_value.tower',
-    '.tower/library/inferred_arrays.tower']
+    '.tower/library/inferred_arrays.tower', '.tower/library/operand_type.tower', '.tower/library/vector_lanes.tower']
     .map(path => ({path, text:fixtureSource(path)}));
   const checks = await openTower({imports: {
     operator_execute(context, name) {

@@ -108,6 +108,7 @@ library/platform.tower
 library/platform_input.tower
 library/provider_constraint.tower
 library/queue.tower
+library/operand_type.tower
 library/reflection.tower
 library/script_import.tower
 library/script_application.tower
@@ -131,6 +132,7 @@ library/test_fixtures.tower
 library/test_rejections.tower
 library/testing.tower
 library/vector.tower
+library/vector_lanes.tower
 library/work_arena.tower
 library/work_arena_api.tower
 library/work_arena_types.tower

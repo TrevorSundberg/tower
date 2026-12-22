@@ -1,9 +1,11 @@
 import tower;
 import library.assertions;
 import library.stride as layout;
+import library.float_vectors;
 import library.float_constructors;
 import library.match_value;
 import library.inferred_arrays;
+import library.vector_lanes;
 
 // The same source is checked with four- and eight-byte pointers.
 struct Packet { tag: u8; payload: u8*; }
@@ -87,6 +89,24 @@ fn check_array(): bool {
     return countof(values) == 3 && values[0] == 1 && values[1] == 3 && values[2] == 4 && n == 4;
 }
 print(shades[0] == 255 && pixels[1].b == 6.0 && check_array());
+
+// The same projection is available to a user's own spelling. A type
+// argument and a value both yield a shape without evaluating the value.
+parse TowerExpression |= 'components' '(' $item:TowerExpression ')'
+    => replace { comptime(vector_lane_count(inspect_operand($item).resolved_type)) };
+fn mask(V: type, sample: V): vec(bool, lanesof(V)) {
+    var result: vec(bool, lanesof(sample)) = default;
+    return result;
+}
+var counts: u8[lanesof(vec(u32, 3))] = default;
+require_layout(type_value(inspect_operand(u8).resolved_type) == type_value(u8)
+    && type_value(inspect_operand(u8).static_type) == type_value(type));
+var signs: vec(i32, 3) = {-1, 0, 1};
+var position = 0;
+var resolved_type: inspect_operand(signs).resolved_type = signs;
+print(countof(counts) == 3 && components(mask(signs)) == 3 && lanesof(resolved_type) == 3
+    && lanesof(next_pair(&position)) == 2 && position == 0 && components(f32_4) == 4
+    && lanesof(false) == 1);
 
 // try returns a call's error code unless it is the zero value.
 fn step(fail: bool): Outcome { return fail ? Outcome.Failed : Outcome.None; }

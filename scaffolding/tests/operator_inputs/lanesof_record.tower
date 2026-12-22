@@ -1,0 +1,6 @@
+import tower;
+import library.vector_lanes;
+
+struct Pixel { r: f32; g: f32; b: f32; }
+print(1);
+print(lanesof(Pixel));

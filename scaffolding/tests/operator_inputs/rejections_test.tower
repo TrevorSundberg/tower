@@ -1,6 +1,9 @@
 import rejections;
 
 test() {
+    var need_lanes = "lanesof expects f32, i32, u32, bool or a vec of one of these types";
+    expect_rejection("operator_inputs/lanesof_record", need_lanes);
+    expect_rejection("operator_inputs/lanesof_scalar", need_lanes);
     var need_list = "An inferred array length needs a nonempty positional initializer";
     expect_rejection("operator_inputs/inferred_empty", need_list);
     expect_rejection("operator_inputs/inferred_missing", need_list);

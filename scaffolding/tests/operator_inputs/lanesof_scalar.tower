@@ -1,0 +1,6 @@
+import tower;
+import library.vector_lanes;
+
+var sample: u16 = 1;
+print(1);
+print(lanesof(sample));

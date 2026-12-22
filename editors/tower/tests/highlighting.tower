@@ -92,6 +92,10 @@
 //             ^^^^^^^ support.function.tower
     var color = float4(1.0);
 //              ^^^^^^ support.function.tower
+    var components = lanesof(color);
+//                   ^^^^^^^ support.function.tower
+    var copied: inspect_operand(color).resolved_type = color;
+//              ^^^^^^^^^^^^^^^ support.function.tower
     var letter = b'a';
 //               ^^^^ constant.character.byte.tower
     var line = b'\n';

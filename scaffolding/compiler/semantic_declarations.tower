@@ -703,15 +703,11 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             sem_declaration_scan_push(c, &scan, sem_member(node, "type"), true);
             continue;
         }
-        if sem_is(node, "TowerTypeProperty") {
+        if sem_is(node, "TowerTypeProperty") || sem_is(node, "CoreExpressionType") {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
-            if !type_input { sem_declaration_location(c, operand, &waiting, layout, 0); }
+            if !type_input && sem_is(node, "TowerTypeProperty") { sem_declaration_location(c, operand, &waiting, layout, 0); }
             sem_declaration_scan_push(c, &scan, operand, type_input);
-            continue;
-        }
-        if sem_is(node, "CoreExpressionType") {
-            sem_declaration_scan_push(c, &scan, sem_member(node, "value"), false);
             continue;
         }
         if !type && sem_is(node, "TowerInvoke") {
@@ -806,16 +802,12 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             sem_declaration_scan_push(c, &scan, annotation, true);
             continue;
         }
-        if sem_is(node, "TowerTypeProperty") {
+        if sem_is(node, "TowerTypeProperty") || sem_is(node, "CoreExpressionType") {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
             // Type operands use the ordinary named-type dependencies. The
             // staged evaluator requests the record layout when execution reaches it.
             sem_declaration_scan_push(c, &scan, operand, type_input);
-            continue;
-        }
-        if sem_is(node, "CoreExpressionType") {
-            sem_declaration_scan_push(c, &scan, sem_member(node, "value"), false);
             continue;
         }
         if !type && sem_value_call_syntax(node) {
@@ -1111,23 +1103,16 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
             sem_declaration_scan_push(c, &pending, sem_member(node, "type"), true);
             continue;
         }
-        if sem_is(node, "TowerTypeProperty") {
+        if sem_is(node, "TowerTypeProperty") || sem_is(node, "CoreExpressionType") {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
             if !type_input {
                 var waiting: usize = 0;
                 var layout: void* = null;
-                sem_declaration_location(c, operand, &waiting, &layout, 0);
+                if sem_is(node, "TowerTypeProperty") { sem_declaration_location(c, operand, &waiting, &layout, 0); }
                 if waiting != 0 || !sem_declaration_expression(c, operand) { return false; }
             }
             sem_declaration_scan_push(c, &pending, operand, type_input);
-            staged = true;
-            continue;
-        }
-        if sem_is(node, "CoreExpressionType") {
-            var value = sem_member(node, "value");
-            if !sem_declaration_expression(c, value) { return false; }
-            sem_declaration_scan_push(c, &pending, value, false);
             staged = true;
             continue;
         }
@@ -1685,14 +1670,10 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
             sem_declaration_call_push(c, &scan, node, true, entry.unevaluated, true, entry.evaluation_depth);
             continue;
         }
-        if sem_is(node, "TowerTypeProperty") {
+        if sem_is(node, "TowerTypeProperty") || sem_is(node, "CoreExpressionType") {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
             sem_declaration_call_push(c, &scan, operand, type_input, entry.unevaluated || !type_input, false, entry.evaluation_depth);
-            continue;
-        }
-        if sem_is(node, "CoreExpressionType") {
-            sem_declaration_call_push(c, &scan, sem_member(node, "value"), false, true, false, entry.evaluation_depth);
             continue;
         }
         if sem_is(node, "CoreRequiredValue") {

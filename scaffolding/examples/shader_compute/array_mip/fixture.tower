@@ -1,8 +1,10 @@
 import tower;
+import library.float_vectors as pixels;
+import library.vector_lanes;
 
 var ActiveLayers: u32 = 4;
 var Layers: u32 = ActiveLayers + 1;
-var Channels: u32 = 4;
+var Channels: u32 = convert(u32, lanesof(pixels.f32_4));
 var LargestLevelCount: u32 = 8;
 var Guard: f32 = -12345.0;
 struct MipCase { width: u32; height: u32; levels: u32; edit: bool; }

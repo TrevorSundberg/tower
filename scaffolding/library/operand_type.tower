@@ -1,0 +1,6 @@
+import tower;
+
+// Reuse the type-or-value operand of sizeof. The value's static type is
+// available without evaluating it. A type name denotes that type itself.
+[contextual][keyword] token ResolvedTypeProperty = /resolved_type/;
+parse CoreExpressionType |= 'inspect_operand' '(' $operand:TowerExpression ')' '.' ResolvedTypeProperty;

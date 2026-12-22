@@ -340,17 +340,17 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
 fn sem_layout_input(c: SemanticContext*, n: void*, type_input: bool*): void* {
     var operand = sem_member(n, "operand");
     if operand == null {
-        *type_input = true;
-        return sem_member(n, "type");
+        // type_layout always names a type. static_type always inspects a value.
+        var annotation = sem_member(n, "type");
+        *type_input = annotation != null;
+        return annotation ?? sem_member(n, "value");
     }
     *type_input = sem_operand_denotes_type(c, operand);
     return operand;
 }
 
-fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
-    var type_input = false;
-    var operand = sem_layout_input(c, n, &type_input);
-    var type: FoundationType* = null;
+// Completion and checking must agree on the role of an unevaluated operand.
+fn sem_inspected_type(c: SemanticContext*, n: void*, operand: void*, type_input: bool): FoundationType* {
     if sem_editor_contains(c, operand) && sem_member(n, "operand") != null {
         var place = sem_surface_unwrap(operand);
         if sem_is(place, "CoreLocation") && (sem_member(place, "base") == null || sem_namespace(c, place) != null)
@@ -358,15 +358,19 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
             c.editor.has_expected = false;
             c.editor.require_pointer = false;
             c.editor.require_integer = false;
-            return n;
+            return null;
         }
     }
-    if type_input { type = sem_type(c, operand); }
-    else {
-        var expression = sem_query_expression(c, operand);
-        if !sem_ok(c) || expression == null { return n; }
-        type = &sem_get(expression).type;
-    }
+    if type_input { return sem_type(c, operand); }
+    var expression = sem_query_expression(c, operand);
+    if !sem_ok(c) || expression == null { return null; }
+    return &sem_get(expression).type;
+}
+
+fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
+    var type_input = false;
+    var operand = sem_layout_input(c, n, &type_input);
+    var type = sem_inspected_type(c, n, operand, type_input);
     if !sem_ok(c) || type == null { return n; }
     var field = sem_member(n, "property");
     var name = sem_identifier(c, field);
@@ -409,7 +413,7 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
         var text = sem_cat(c, "Array extent requires a fixed-size array, got ", sem_type_name(c, type));
         if type.pointers != 0 { text = sem_cat(c, text, "; pass the element count with the pointer"); }
         while sem_is(operand, "CoreType") && sem_child_count(operand) == 1 { operand = sem_child(operand, 0); }
-        if sem_is(operand, "CoreExpressionType") { operand = sem_member(operand, "value"); }
+        if sem_is(operand, "CoreExpressionType") { operand = sem_member(operand, "value") ?? sem_member(operand, "operand"); }
         if sem_ok(c) { sem_fail(c, operand, text); }
         return n;
     }

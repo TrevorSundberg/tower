@@ -256322,3 +256322,69 @@ Every projected private call and saved-address assignment keeps its
 bindings and address generations through the operation. The theorem
 is limited to the selected scalar fragment and makes no change to
 temporal repair.
+
+## 2026-12-22 — Counting vector lanes through imported type reflection
+
+Draw c83fea2a7 in `tower/shaders/scene_math.tower` computes 21 component
+counts from the byte sizes of a vector and its element. Padding can make
+that formula incorrect. Tower's array mipmap fixture also gave its channel
+count separately from the pixel type.
+
+**Implemented.** Import `library.operand_type` to use
+`inspect_operand(e).resolved_type`. This uses the same lexical decision
+as `sizeof` for type and value operands. A type stands for itself, including
+a type parameter. A value supplies its static type without evaluation.
+The existing `.static_type` still returns `type` for the value `u8`.
+Type inspection, member completion, dependency collection and body worker
+admission now handle both operand roles. No backend change is needed.
+
+Import `library.vector_lanes` directly to use `lanesof(e)` in expressions,
+array bounds and vector type arguments. Its ordinary Tower code matches
+nominal vector types and the four scalar families supported by
+`library.float_vectors`. The staged call returns a `usize`. Arrays,
+pointers, unsupported scalars and same-size records fail at the invocation.
+The shared statement fixture also defines `components` in user code,
+checks a generic boolean mask and observes zero calls to an effectful
+operand. The array mipmap fixture derives Channels from `pixels.f32_4`.
+The Draw rewrite remains a separate trial.
+
+**Experiments.** A type-only rule excluded values. Using the value's
+static type alone lost the denoted type. A direct helper trap with offset
+zero could refer to 1:1. Staging the call at the expansion anchors the
+error on the user's invocation. Adding the grammar globally and placing
+the helper in the existing vector module changed 170 comparisons, including
+trap offsets and symbol numbers. Moving both into opt-in modules left 20
+path differences. With a common installed resource path, all 453 Foundation
+outputs and 335 diagnostics matched exactly on 788 original sources
+from e0d6ccd2a, using `--jobs 1 --emit foundation`.
+
+**Checks.** Built with `playground/scripts/build-native.sh` and LLVM 19.
+Ran 11 working and seven rejected examples with Linux graph and WASI fast
+interpretation. Replayed the Foundation output, formatted twice, ran the
+formatted versions and checked native executables built with clang-19.
+Both editor grammar tests and the browser reactor's statement and invalid
+operand checks passed. Ran `array_mip/check_resident.sh` and
+`scene_mip/check_vulkan.sh` on an RTX 4060 Ti. The array suite verified
+3,523,040 stock bytes, descriptor edits, rejection and restoration.
+The scene suite also passed after the shared fixture changed.
+
+**Cost and limits.** Measured six warm alternating runs per variant with
+one worker, the same compiler path and shared resources. Foundation
+medians were 1213.5 to 1201 ms for run_blocks and 2608 to 2597 ms for
+the interpreter unit. The Draw scene-math test passed in each variant.
+Native compile medians were 738 ms originally, 875 ms with the import
+alone, 879.5 ms calling the helper directly with that import and 883.5 ms
+using all 21 queries. Executables were 24,616 bytes. Investigate the
+cost of extending the active grammar before adopting the form broadly.
+An aliased import alone does not expose the helper to the replacement.
+Element type reflection and additional vector families remain proposals.
+The packaged compiler preflight measured 4,455,839 bytes across 25 objects,
+609 bytes below the limit. Qualify the staged tree through both hooks
+and check the Jenkins archive. Raw evidence is in the Language audit
+folder `roadmap-20261222-vector-lanes`.
+
+Main advanced to 841ae4959 during site packaging on 913f3a8c3.
+Stopped the obsolete run after the IDE reactor checks, retained partial
+checkpoints and incorporated the Stronghold proof changes. The original
+corpus comparison and performance figures above use e0d6ccd2a. Run all
+qualification stages on the integrated tree. No tests were removed.

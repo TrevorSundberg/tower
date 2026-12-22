@@ -239,6 +239,31 @@ lane must exist ("Lane 'z' is outside Cell, which has two lanes").
 library/float_vectors.tower declares the swizzle functions for f32_2,
 f32_3 and f32_4.
 
+### Counting vector lanes
+
+Use an open import of `library.vector_lanes` for `lanesof`. It accepts
+a type or a value and returns a compile-time `usize`. A scalar contributes
+one lane. A vector made by `vec(T, N)` contributes `N` lanes. Supported
+scalar types are `f32`, `i32`, `u32` and `bool`.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var points: f32_3[2] = default;
+var i = 0;
+var flags: vec(bool, lanesof(points[i++])) = default;
+print(lanesof(flags));          // 3
+print(i);                       // 0
+print(lanesof(vec(u32, 4)));    // 4
+```
+
+The query checks the operand without evaluating it. Type aliases preserve
+the vector's identity. A separate record with the same fields or byte size
+does not qualify. Use `countof(points)` to count elements in the array
+and `lanesof(points[0])` to count components in one element.
+
 ### Constructing a four-lane float vector
 
 Use an open import of `library.float_constructors` to bring the fixed
@@ -409,6 +434,13 @@ interpreter. Layout queries use the target's pointer width, field offsets and
 padding. The language module supplies the operator precedence, operand
 grammar and choice of query. The checker provides the shared queries and
 records their dependencies.
+
+Import `library.operand_type` for `inspect_operand(e).resolved_type`.
+It uses the same lexical lookup as `sizeof`. For a type name it returns
+the type that name denotes. For a value it returns the static type without
+running the expression. For example, `inspect_operand(u8).resolved_type`
+is `u8` and `inspect_operand(u8).static_type` is `type`. The
+`library.vector_lanes` module uses this projection to implement `lanesof`.
 
 A replacement keeps the identifier rule used to read its definition.
 If a caller changes that rule, names written inside the replacement and

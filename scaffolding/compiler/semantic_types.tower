@@ -810,11 +810,13 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         return storage;
     }
     if sem_is(query, "CoreExpressionType") {
-        var expression = sem_query_expression(c, sem_member(query, "value"));
-        if !sem_ok(c) || expression == null {
+        var type_input = false;
+        var operand = sem_layout_input(c, query, &type_input);
+        var input = sem_inspected_type(c, query, operand, type_input);
+        if !sem_ok(c) || input == null {
             return sem_type_new(c, SI32, 0, null);
         }
-        var type = sem_type_copy(c, &sem_get(expression).type);
+        var type = sem_type_copy(c, input);
         if !sem_ok(c) { return default; }
         sem_type_use(c, query, type);
         return type;
