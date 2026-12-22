@@ -190,6 +190,11 @@ fn lean_recursive_reads(): void {
     puts("  exact ⟨p,t,dst,next,eq,access,place,free,rfl,");
     puts("    readers (prepareTyped safe.1 free) (permission safe).1 valid,value,seen⟩");
     puts("");
+    lean_shared_modes();
+    lean_recursive_copies();
+}
+
+fn lean_shared_modes(): void {
     puts("def Modes (m : Memory) (s d t : Slot) :=");
     puts("  ∀ a b, checkGroup m.live [⟨s,t,a⟩,⟨d,t,b⟩] = (!a && !b)");
     puts("");
@@ -209,6 +214,9 @@ fn lean_recursive_reads(): void {
     puts("  rw [pair]");
     puts("  cases a <;> cases b <;> rfl");
     puts("");
+}
+
+fn lean_recursive_copies(): void {
     puts("def SharedCopy (r : Reconstruction) (now : Running) (i j : Nat) (tick : LoopTick) :=");
     puts("  let m := now.q.mem");
     puts("  ∃ d s t next, tick = LoopTick.run next ∧ SlotCopy.Plan r now.frame m.live i j d s t ∧");

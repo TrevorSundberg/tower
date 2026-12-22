@@ -255383,3 +255383,15 @@ After warming both sources, six single-job x86-64 object builds per
 source alternated in ABBA order at the same pathname. Median whole
 compile time rose from 313 to 456 ms. All 744-byte objects were identical.
 The additional staged type work is a compile cost for this small source.
+
+### 22 December 2026. Deriving access reports and checking helper storage
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--inferring-the-report-and-checking-a-borrowed-scalar)
+records executable inference from the projected instructions and the
+proof that it returns exactly the audited report. The separate helper
+model places the borrowed source and target in the caller. It checks
+the callee's pointer copies, returns the scalar and retires its locals.
+Both layouts passed the frame and lifetime controls. The follow-up
+[private reader](research/stronghold-proofs-proposal.md#2026-12-22--lending-a-local-to-a-private-reader)
+checks the helper body and connects two actual calls to their
+continuations. More general pointer parameters remain outside this rule.

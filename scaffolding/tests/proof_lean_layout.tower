@@ -7,6 +7,7 @@ import proof_lean_reachable;
 import proof_lean_transfers;
 import proof_lean_recursive;
 import proof_lean_rights;
+import proof_lean_report;
 
 // Rebuild the owner table and targets from the instructions and measured
 // layout, then the full visits for the original whole-program decision.
@@ -627,6 +628,7 @@ fn lean_layout_program(): void {
     puts("#print axioms Restart.oneReport");
     puts("#print axioms Restart.bothLayouts");
     lean_recursive_rights();
+    lean_infer_report();
 }
 
 fn lean_projected_program(): void {

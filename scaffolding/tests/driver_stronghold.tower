@@ -211,6 +211,19 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_build(compiler, "aliases.tower", "4", true, "aliases.foundation", null);
     profile_execution(compiler, "aliases.tower", null);
     profile_execution(compiler, "aliases.foundation", null);
+    // The same private reader must resolve the address anew on every
+    // invocation. Reusing the first target would print 39 instead of 42.
+    driver_units_fixture("borrow.tower", "import tower; fn inspect(p:i32*):i32 {return *p;} fn sum(n:i32):i32 {var x=n;var y=n+3;var a=&x;var b=&y;var one=inspect(a);var two=inspect(b);return one+two+*a+*b;} print(sum(9));");
+    profile_build(compiler, "borrow.tower", "4", true, "borrow.foundation", null);
+    profile_execution(compiler, "borrow.tower", null);
+    profile_execution(compiler, "borrow.foundation", null);
+    var reader = "Stronghold can only lend a local i32";
+    profile_reject(compiler, "import tower; fn set(p:i32*):i32 {*p=10;return *p;} fn use(n:i32):i32 {return set(&n);} print(use(42));", reader);
+    profile_execution(compiler, "ordinary.foundation", reader);
+    profile_reject(compiler, "import tower; fn read(p:i32*):i32 {return *p;} var x:i32=42; print(read(&x));", reader);
+    // Invoke the callback so its reference survives expansion after the
+    // approved direct call. The latter gives no indirect permission.
+    profile_reject(compiler, "import tower; fn read(p:i32*):i32 {return *p;} fn use(n:i32):i32 {var v=read(&n);var f:function(i32,i32*)=read;return v+f(&n);} print(use(42));", "Stronghold needs this address to stay in its own function");
     var redirect = "Stronghold cannot take the address of a pointer or change its target";
     profile_reject(compiler, "import tower; export fn change(start:i32):i32 {var x=start;var a=&x;var b=a;{var y:i32=2;var c=&y;b=c;}return *b;}", redirect);
     profile_execution(compiler, "ordinary.foundation", redirect);

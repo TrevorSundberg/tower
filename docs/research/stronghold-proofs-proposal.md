@@ -5540,3 +5540,362 @@ shader, desktop comment and mobile operation edits took 408, 300 and
 were removed. See `stronghold-live-results/qualify` for the partial
 timings. Combining the permission proof with the recursive work on
 32fdf1e0a requires a fresh complete qualification.
+
+### 2026-12-22 · Inferring the report and checking a borrowed scalar
+
+**Why.** A programmer using two names for a local should never have
+to supply a list of access permissions. Earlier proofs established
+uniqueness of an accepted list. Here the verifier constructs the list
+from the program. A second question is how a read through a borrowed
+argument could preserve the caller. Keep the profile restriction on
+pointer parameters while working out that call.
+
+**Inference.** The
+[report generator](../../scaffolding/tests/proof_lean_report.tower)
+takes the instruction template, slot shapes, public declarations,
+width and validation budget. It expands the operands, reconstructs
+the events and uses together, and counts every static visit to assign
+positions. Each pointer use consumes one operation. It fails on missing
+or leftover operations and unsupported static events. The ordinary
+`Restart.audit` independently checks the result. No list from the build
+checker is an input to inference. The first experiment traversed the
+image twice to propose the report. Sharing `reconstructBoth` removed
+that duplication without changing the independent audit.
+
+For any such inputs, `InferAccess.exactReport` proves inference returns
+a given list if and only if the audit accepts it at that budget.
+`certified` derives the existing restart, permission and copy results
+and uniqueness across budgets. `both` identifies the inferred list with
+the build checker's actual rows on both layouts. In the original tally,
+`tested` rejects eight different lists on each layout at *every* budget.
+They remove or duplicate the first copy, change its position, pointer,
+target or tag, or describe a load or store instead.
+
+**A read through a parameter.** An ordinary Tower helper with body
+`return *value;` lowers to a parameter, a pointer copy, a scalar
+temporary and return of that scalar. Returning the direct dereference
+in a first model missed the two temporaries. The
+[call proof](../../scaffolding/tests/proof_lean_scoped_arg.tower)
+now includes them. `resolve` reads the live source and its target by
+identity. Neither the pointee nor its value is supplied as evidence.
+`plan` assigns the two new pointer bindings that same target, checks
+fresh identities, byte ranges and scalar types. `run` reads the source,
+binds the parameter, makes the copy, loads and returns the scalar and
+retires all three private slots.
+
+Given typed memory and a successful plan, `ScopedArg.safeCall` proves
+success with the original scalar, checked events, continuous shared
+access to the caller's source and target, unchanged values of every
+live caller slot and restoration of the live list. The three retired
+slots have no initialized bytes. `stale` rules out reusing an earlier
+ticket after a new binding of the same pointer, even at the same
+address. A plan alone does not identify a frame. `locate` adds
+activation, owner, width, alignment, stack and depth checks.
+`confined` derives the frame step, placement of both caller slots in
+the caller and all three private slots in the callee, plus the call
+result. Its first proof rewrote the parameter before using its
+placement evidence. Splitting placement from bounds fixed that proof.
+
+**Boundary.** The general inference theorem applies to the supported
+sequential projection. We still trust the typed Foundation projection
+and the checking kernels. The call lemma is about a fixed read body
+and selected storage. It does not check that an arbitrary callee has
+that body or certify the compiler's translation of it. The controls
+reuse two real activations of tally for their slots. Tally itself
+takes a scalar. An ordinary Tower trial with a borrowed local of 21
+printed 42 after the caller read it again. Stronghold stopped before
+output with an ownership diagnostic. Preserve that boundary until
+the checker derives the private call, binds its actual instructions
+and proves the continuation. General pointer parameters, escaping
+references, heap ownership, threads and backend correctness remain open.
+
+**Reproduction.** Use the Lean 4.37.0 proof build described above with
+Clang 19 and `TOWER_LEAN_KERNEL=ON`. Run
+`ctest --test-dir build/proofs -j1 --output-on-failure -R '^tower-proof-(tally|via-name|lean-export-(tally|via_name))$'`.
+On the isolated sources updated to 059d76821 the four tests passed
+in 98.32 s. Lean's default kernel and Tower with one and four workers
+accepted 2,840 declarations for tally and 2,778 for via_name. All
+audited roots were axiom-free. Controls on both target widths exercise
+shared reads, competing writes, changed payloads, missing copies,
+bad slot types, overlaps, duplicate identities, wrong ownership,
+exhausted frames, use after return and a second call.
+
+**Previous qualification.** On 32fdf1e0a the first complete run
+timed out at 900 s in deployment verification. The complete retry
+with verified build inputs passed on tree
+`b33586bae386e269109e99c3419533a39e5d04ef` in 780.975 s. Jenkins
+921 passed dc6ea73f4 in 1,040.239 s after 2 ms in the queue, with
+120 native passes, both sanitizer lanes, 556 Node passes and two skips,
+227 browser passes and one skip, and all 283 assets verified. The
+gateway returned HTTP 404 for the archive checksum and the public
+receipt still named d9eec2ad2. Publication remains unverified.
+
+**Adversarial checks and timing.** Both worker counts rejected each
+of 24 substituted proof terms at its own record in the tally export.
+All seven other consumers of the inferred report passed in 457.35 s.
+The local hook run live42 on 059d76821 timed out at 900 s during
+deployment verification after comparing 283 assets. The native suite
+passed all 120 tests, the sanitizers passed, Node passed 556 with two
+skips and Playwright passed 227 with one skip in 666 s. Inspect the
+shader, comment and mobile operation edit checkpoints (396, 294 and
+192 s) for redundant setup before simplifying their fixtures. Keep
+all three behaviors. No tests were removed. Upstream advanced to
+8c9b47742. The next run includes that change and both journal entries.
+The separate private call experiment in the workspace has a first
+body match and resumption proof. The profile and its admission rules
+are unchanged in this increment.
+
+**Follow-up experiment, outside profile admission.** The workspace
+under `stronghold-resume-results/named/scan/permissions/scoped/borrow`
+holds `full_caller.tower`, `full_observed.tower`, the `AllInputs.tower`
+and `WholeCaller.tower` emitters, replay instructions, checksums and
+results. A first attempt at projection visited a load operand twice.
+Matching the Foundation walk produced all twelve caller instructions.
+The new scan consumes those instructions without choosing caller
+temporaries by hand. For each admitted straight-line caller in this
+model and every i32 input, the proof gives a legal typed execution,
+a live object behind every marked byte, a scalar return and no
+initialized bytes left at exit. The read helper is private with a fixed
+checked body. We still assume the projection is faithful.
+
+Both layouts passed. On input 21 all 45 observed memory actions in
+the caller and helper matched the model in order and the answer was
+42. Nineteen changed callers per width were rejected. The default
+Lean kernel and Tower with one and four workers accepted 1,557
+declarations, ten roots without axioms. Both worker counts rejected
+all sixteen substituted terms at the changed records. The next step
+is to put this check in the registered proof path and connect it to
+the enclosing program before changing pointer admission.
+
+**Qualification.** On 8c9b47742 the first run timed out in deployment
+verification. The retry on tree `f2db4b342aacc47bfabefe349d54d16a78d2b47e`
+passed in 763.108 s with 120 native passes, both sanitizers, 556 Node
+passes and two skips, 227 browser passes and one skip, and all 283
+local assets matching. The target advanced to bed2c64a2 during the
+run. The hook blocked the commit. Keep the timings in
+`stronghold-live-results/qualify/live44-checkpoints.log`. Requalify
+the combined tree including the new backend and both journal updates.
+
+**Compiler projection experiment.** On tree
+`9034fd5df1b42a15c43bac8223422d350a115b91`, the independent
+`borrow/typed/typed_program.tower` used the frontend and
+`image_instruction` to extract the enclosing call, output and caller.
+The first enclosing entry had been transcribed. Its equality to the
+extracted image now checks by reduction on both widths, including the
+slot, both functions and the order of the operations. The private
+helper shape and the link to its source still require a trusted
+projection. Inputs 21 and 37 gave 42 and 74. Each run had 48 visible
+memory actions. For 21 their addresses, sizes, actions and values agree
+with the Foundation observer. For 37 the proof checks the result and
+event count. Lean and Tower accepted 1,615 declarations with 19 roots
+free of axioms. One and four workers each rejected all 26 replacement
+proofs at the changed record. See the workspace `borrow/typed/README.md`
+for reproduction. This pilot remains separate from profile acceptance.
+
+The cold qualification on bed2c64a2 hit 900 s after all 283 asset
+comparisons. The warm run became stale when the syntax checks in
+2ded4bfc9 landed. I stopped that run, verified its worker groups
+exited and integrated both journal entries. See the workspace
+`stronghold-live-results/qualify/live45-checkpoints.log` and
+`live46-checkpoints.log`. The slow browser cases include different
+desktop and mobile edits and checks with and without shipped objects.
+Preserve those checks while reducing duplicate setup. No test was removed.
+
+**Reusing a private read helper.** A load in the initial projection
+named the first caller's object. For a private reader invoked twice
+this is the wrong place to choose the object. The separate
+`borrow/sites/pair.tower` experiment now uses the formal as the
+origin, looks up the live argument independently at each call and
+checks the callee's three instructions against that formal. Calling
+the same reader on two locals and reading both again gave 42. For
+each layout the parameter address was reused, first holding 36 and
+then 40. The Foundation observer and the model agree on all 98 memory
+events per layout at input 9. The caller safety result covers every
+i32 bit pattern. Only the example input has a trace comparison.
+
+An ambiguous name needed qualification. The first successful
+elaboration depended on propext and Classical.choice for the
+observation function. Using the same pattern matching option as the
+other projections removed both. All 17 roots now have no axioms.
+Lean and Tower accepted 1,584 declarations. Both worker counts
+rejected all 27 individual proof replacements at the changed records.
+See `stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/README.md`
+in the workspace. These results still rely on the experimental
+projection. They do not grant a pointer parameter permission in
+the driver. The next check must derive the same targets in the
+profile walk and the replay, including a second call.
+
+The session interruption ended the commit hook on tree
+`f81d5fb186cf0a9ceb15756c7446ae63d472c261` while its child tests
+were running. That run cannot qualify a commit. Timings are in
+`stronghold-live-results/qualify/live47-checkpoints.log`. Repeat the
+whole hook on the reconciled tree before committing.
+
+### 2026-12-22 · Lending a local to a private reader
+
+The [editable example](../../scaffolding/examples/stronghold_borrow.tower)
+lends two caller locals to the same function. The second call reuses
+the callee's storage. The caller then reads both originals and prints
+42. No lifetime or proof annotations are needed. This closes the
+driver gap in the preceding experiment for this one kind of loan.
+
+The profile checks the expanded Foundation target at each direct call
+that initializes a fresh scalar. It requires a private function with
+one `i32*` parameter and an `i32` result. Its body must copy the
+parameter to a local, load the pointee into a fresh scalar and return
+that scalar. Both local identities and the operands must agree. The
+address must come from a live caller local in a function frame. A
+direct call does not authorize later use through a callback. An active
+observer must account for the loan or checking fails. There is no
+change to ordinary Tower or to pointer syntax.
+
+The proof exporter consumes the caller visits and independently
+reconstructs the reader. The profile recorded (callee, source, cell,
+destination) as (3,12,1,13) and (3,14,2,15) at both widths.
+`PrivateRead.selected` and `continued` connect the selected targets
+to their callers. `BorrowedBody.whole` proves the certified caller
+safe for every 32-bit argument, including the second return and cleanup.
+`TopLevel.complete` and `uniqueReport` connect successful matching to
+the root execution and the unique report. `checkedPrograms` applies
+this to the two compiler projections. Nine changed reports per width
+exercise missing, extra, reordered, stale and substituted evidence.
+At input 9 the evaluator and the Foundation observer agreed on 98
+memory events per width, including address, size, action and bits.
+
+Reproduce with `tower-proof-check scaffolding --all-roots scaffolding/examples/proofs/stronghold_access/tally.tower tally scaffolding/examples/stronghold_borrow.tower`
+and CTest's `tower-proof-lean-export-tally`. In the private build the
+four tally and via-name tests passed in 211.24 s. Both worker counts
+checked 3,001 declarations in the combined tally export. The separate
+reader export passed the axiom audit, Lean replay and Tower replay
+with one and four workers. Both Tower runs rejected all 27 individual
+proof substitutions at the changed records. The two Stronghold driver
+tests passed in 138.09 s. The unused callback in the initial negative
+fixture disappeared during expansion, so the regression now calls it
+after a direct call.
+
+The source and ordinary Foundation matrix matched on 96 positive runs
+across Graph, Fast and native, one and four workers, with and without
+the profile. All 81 negative checks stopped before output or emission.
+The 16 native pairs had identical disassembly for `tower_main`. These
+constant inputs folded, so this gives no throughput estimate. Evidence
+is in the workspace under
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver`.
+
+The proof concerns the projected fragment. It trusts the correspondence
+between typed Foundation, the projection and the executable model,
+and the proof kernels. General profile builds do not run this Lean
+export. This result leaves more general readers, exclusive loans,
+heap ownership, concurrency and backend correctness open. Next,
+check a reader whose result feeds another operation in the helper,
+with the same non-escape and caller preservation obligations.
+
+The full local recipe from the earlier staged tree was interrupted
+on attempt 48. Attempts 49 and 51 lost their target base. Attempt 50
+expired at 900 s during deployment verification after matching 283
+assets, 120 native passes, 556 Node passes with two skips and 227
+browser passes with one skip. Core took 533 s and browser tests 689 s.
+Reusing verified inputs cut platform packaging from 604 s to 8 s
+and x86 differential checks from 428 s to 37 s. No tests were removed.
+See `stronghold-live-results/qualify/RESULTS.md` for bases, trees,
+checkpoints and subsequent qualification.
+
+### 2026-12-22 · Reusing a local after a read
+
+The [standalone command](../../scaffolding/examples/proofs/README.md#lend-a-local-to-a-function)
+now accepts a source file without a second program, a function name,
+an example-specific answer or a fixed number of calls. It derives
+the report on each layout. The original pair test still checks the
+two different targets, the 98 events and the exact printed text.
+
+The [new example](../../scaffolding/examples/proofs/stronghold_access/reuse.tower)
+borrows a parameter, changes it, reads another local and uses the
+saved address again. `BorrowedBody.stored` uses the live pointer and
+cell, the checked group for a single writer and a typed scalar
+expression. It proves that replay reads the address and expression
+before committing the write, preserves the live set and every other
+live value, and decodes the new value at that cell. `finishes` keeps
+the previous cleanup obligation even though this step adds no slot.
+The same continuation proof covers declarations, calls and updates.
+The writer belongs to the resumed caller. The helper remains read-only.
+
+The one, two and three call pilots returned 107, 154 and 102. Lean
+and Tower accepted all three exports on both layouts. The initial
+standalone generator omitted the shared lookup definitions and
+failed elaboration. Reusing the existing inspection rules fixed it.
+Two updates returned 61 and 42. The second lends the same parameter
+across an assignment. The three-call update printed 37 on Graph and
+Fast. Each update proof passed 23 axiom checks and independent replay
+of 1,601 declarations at one and four workers. Both worker counts
+rejected six substituted proofs at the altered records, including
+the write, continuation and agreement theorems. Reproduce with
+`tower-proof-lean-export-reuse`. See the workspace evidence under
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers`.
+
+These proofs still depend on the projection and both kernels. Agreement
+with the evaluator covers the scalar supplied to print and the event
+sequence for the concrete root input. The whole-caller result covers
+every i32 argument for this restricted body. Producing a Lean file
+alone is insufficient. Neither automatic proof replay for every
+admitted program nor general mutation through a borrowed parameter has
+been established.
+
+The preceding candidate passed the two focused exports and their
+registered source checks in 130.81 s. Its first full hook hit 900 s
+during deployment verification after all 285 assets matched and
+227 browser passes with one skip. The next run became stale at
+`b51493f5b`. The separate audit passed 238 Arena inputs but initially
+lacked the `tower-lean-mutation` executable for the successor test.
+Building that target and repeating the registered command passed in
+1.10 s. Include the tool in subsequent complete audits. See
+`stronghold-live-results/qualify/RESULTS.md` for the combined build.
+
+### 2026-12-22 · The lifetime of each read in the recorded execution
+
+A successful call followed by a successful write left a question
+about their order. The [proof generator](../../scaffolding/tests/proof_lean_borrowed_pair.tower)
+now carries the memory before and after each instruction through the
+actual event list. Each read holds a shared loan through the helper.
+Its target bytes stay unchanged, all three helper slots retire, and
+only then does the caller bind the result. A write excludes another
+request to that target in the same permission group. It stores the
+evaluated value and preserves the other live values. The induction
+also covers an empty list of prior instructions at return. It ends
+with no live cells or initialized bytes in the root.
+
+The caller statement covers all i32 arguments. At the example input
+`TopLevel.checkedAccesses` proves the ordered execution for each layout
+and ties its printed value and visible accesses to the Foundation
+observation. `TopLevel.uniqueObservation` proves any two successful
+checks for that projection agree on both. The observation lists
+preparations, reads and writes. The proof checks retirement separately.
+The projection and the fidelity of the observer to the evaluator
+remain trusted. Permission groups in this sequential model establish
+no general theorem about concurrent schedules.
+
+The separate sequence and observation pilots passed both kernels.
+An early imported-module proof used choice and propositional
+extensionality. Explicit instruction cases removed both. Four
+observation proofs and ten sequence proofs were each replaced in
+turn. Both worker counts rejected all 28 changed records. Six
+negative controls on each layout included a stale read, changing its
+write too and redirecting the last call without changing the expected
+print. See the workspace evidence in
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers`.
+The combined generator strengthens the existing induction so it
+reuses the same execution witness. Its registered reuse audit took
+45.25 s, with 27 axiom checks and 1,614 declarations at one and four
+workers. Lean also accepted the separate export replay.
+
+The earlier complete local run timed out after 223 browser passes.
+The verified-input rerun passed core in 396 s and bootstrap in 461 s
+before main advanced to `dcb5ba159`. The build was stopped, both
+journals reconciled and the full recipe queued for the combined tree.
+Timings and target revisions are in
+`stronghold-live-results/qualify/RESULTS.md`. Keep the next step focused
+on proving the effects of a computation inside the helper. A helper
+that writes through its parameter remains outside this rule.
+
+The combined tally program initially failed Lean elaboration because
+two imported namespaces both define `Site`. Selecting `PrivateRead.Site`
+explicitly resolves the intended record. The audit still requires the
+same checks in both the standalone and combined programs.

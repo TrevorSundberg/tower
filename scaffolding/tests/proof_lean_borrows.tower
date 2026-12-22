@@ -1,0 +1,377 @@
+import tower;
+import frontend_units;
+import utility_checks;
+import proof_lean_nat;
+import proof_lean_image;
+import .stronghold.profile;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.foundation_memory;
+import .compiler.foundation_meaning;
+import .compiler.semantic_program_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+extern fn semantic_size(t: FoundationType*): usize;
+
+extern fn semantic_alignment(t: FoundationType*): usize;
+
+fn borrow_width(root: u8*, path: u8*, width: u32, fixture: bool): bool {
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    var source: ByteBuffer = default;
+    defer bedrock.dispose();
+    defer foundation.dispose();
+    defer bytes_dispose(&source);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    if !driver_read_file(path, &source) {
+        return false;
+    }
+    var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root);
+    if batch == null {
+        return false;
+    }
+    defer frontend_units_close(batch);
+    if !frontend_units_source(batch, 1, path, source.data, source.length) {
+        return false;
+    }
+    while !frontend_units_step(batch, true) {}
+    var program = frontend_units_program(batch, 1);
+    if program == null {
+        puts(frontend_units_error(batch));
+        return false;
+    }
+    return borrow_program(program, width, frontend_units_work_budget(batch)) && borrow_trace(program, width, fixture);
+}
+
+// Project one helper and its caller. The parameter target comes from
+// the live call argument. The helper has no caller ID in its storage.
+
+fn borrow_print_frame(f: FoundationNode*, offset: usize, parent: bool): bool {
+    for (var i = 0 .. f.locals.length) {
+        var s = sem_get(f.locals.data[i]);
+        if s.global != (f.kind == KProgram) || s.index != i || s.type.scalar != SI32 ||
+        s.type.pointers > 1 || s.type.record != null || s.type.denied_arithmetic != 0 {
+            return false;
+        }
+        if i + offset != 0 {
+            puts(",");
+        }
+        lean_text("  ⟨");
+        lean_index(i + offset);
+        lean_text(", ");
+        lean_index(lean_scalar(&s.type));
+        lean_text(", ");
+        lean_index(convert(usize, s.type.pointers));
+        lean_text(", ");
+        lean_index(convert(usize, s.type.pointer_bytes));
+        lean_text(", ⟨0, ");
+        lean_index(s.byte_offset);
+        lean_text(", ");
+        lean_index(semantic_size(&s.type));
+        lean_text(", ");
+        lean_index(semantic_alignment(&s.type));
+        lean_text(", ");
+        lean_index(f.frame_size);
+        lean_text("⟩, ");
+        if parent && s.type.pointers == 1 {
+            var cell = stronghold_referent(s);
+            if !stronghold_local(f, cell) {
+                return false;
+            }
+            lean_text("some (");
+            lean_index(sem_get(cell).index);
+            lean_text(", ");
+            lean_index(sem_get(cell).byte_offset);
+            lean_text(")");
+        } else {
+            lean_text("none");
+        }
+        lean_text("⟩");
+    }
+    return true;
+}
+
+struct ReadLog {
+    image: WalkImage;
+    calls: work_vector(StrongholdBorrow);
+    pending: bool;
+}
+
+fn borrow_checked_call(context: void*, budget: WorkBudget*, site: StrongholdBorrow*): bool {
+    var log = bits(ReadLog*, context);
+    if log.pending || site.call.binding == null || !stronghold_local(site.frame, site.source)
+    || !stronghold_local(site.frame, site.target) || !stronghold_local(site.frame, site.result)
+    || stronghold_referent(sem_get(site.source)) != site.target
+    || sem_get(sem_get(site.result).value) != site.call {
+        return false;
+    }
+    log.pending = true;
+    return log.calls.push(budget, *site);
+}
+
+fn borrow_checked_event(context: void*, budget: WorkBudget*, event: StrongholdEvent*): bool {
+    var log = bits(ReadLog*, context);
+    if !log.pending {
+        return true;
+    }
+    var last = &log.calls.data[log.calls.length - 1];
+    if event.action != StrongholdAction.Use || event.binding != last.source || event.referent != last.target
+    || event.destination || event.access != null || event.operand != sem_get(last.call.items.data[0]) {
+        return false;
+    }
+    log.pending = false;
+    return true;
+}
+
+fn borrow_enter(context: void*, budget: WorkBudget*, frame: FoundationNode*, node: void*): bool {
+    return image_enter(bits(void*, &bits(ReadLog*, context).image), budget, frame, node);
+}
+
+// Use the actual admission order in the calling frame and at top level.
+// The private reader has a single straight-line body, checked at each
+// call. Extract its edges from the typed nodes for independent replay.
+fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*): bool {
+    var at: usize = 0;
+    var log: ReadLog = default;
+    var image = &log.image;
+    defer log.calls.dispose();
+    defer image.frames.dispose();
+    defer image.steps.dispose();
+    defer image.ids.dispose();
+    if !image.frames.reserve(budget, program.functions.length) {
+        return false;
+    }
+    image.frames.length = program.functions.length;
+    fill(image.frames.data, 0, image.frames.length * sizeof(ImageCursor));
+    var trace: StrongholdObserver = {
+        context: bits(void*, &log), record: borrow_checked_event,
+        entered: borrow_enter, borrowed: borrow_checked_call, .. default
+    };
+    var issue = stronghold_walk(program, width, budget, &at, null, &trace);
+    if issue != null {
+        puts(issue);
+        return false;
+    }
+    if log.pending || log.calls.length == 0 {
+        return false;
+    }
+    var a = &log.calls.data[0];
+    foreach (var &site in &log.calls) {
+        if site.frame != a.frame || site.call.binding != a.call.binding {
+            return false;
+        }
+    }
+    var caller = a.frame;
+    var reader = sem_get(a.call.binding);
+    var root = sem_get(program.root);
+    if caller.external || caller.exported || caller.parameters.length != 1 || caller.body == null
+    || !stronghold_plain(caller, 0, width) || !stronghold_plain(sem_get(caller.parameters.data[0]), 0, width)
+    || root.locals.length != 1 || !stronghold_plain(sem_get(root.locals.data[0]), 0, width) {
+        return false;
+    }
+    for (var i: usize = 1; i < image.frames.length; i++) {
+        if i != caller.index && image.frames.data[i].first != 0 {
+            return false;
+        }
+    }
+    var parent = image.frames.data[caller.index];
+    if !image_take(image, &parent, program.functions.data[caller.index])
+    || !image_take(image, &parent, caller.parameters.data[0]) {
+        return false;
+    }
+    lean_text("def typed");
+    lean_index(convert(usize, width));
+    puts(" : Reconstruction :=");
+    lean_text("⟨⟨[");
+    foreach (var id in &caller.locals) {
+        if !image.ids.push(id) {
+            return false;
+        }
+        lean_index(caller.index);
+        lean_text(",");
+    }
+    foreach (var id in &reader.locals) {
+        if !image.ids.push(id) {
+            return false;
+        }
+        lean_index(reader.index);
+        lean_text(",");
+    }
+    if !image.ids.push(root.locals.data[0]) {
+        return false;
+    }
+    lean_text("0], [⟨");
+    lean_index(caller.index);
+    lean_text(", [], ");
+    lean_index(caller.frame_size);
+    lean_text(", [");
+    if !image_id(image, caller.parameters.data[0]) {
+        return false;
+    }
+    lean_text("], none, ");
+    lean_index(lean_scalar(&caller.type));
+    lean_text(", ");
+    if !image_instruction(image, &parent, caller.body, 0) || parent.first != 0 {
+        return false;
+    }
+    var body = sem_get(reader.body);
+    var copy = sem_get(body.items.data[0]);
+    var load = sem_get(sem_get(body.items.data[1]).value);
+    var end = sem_get(body.items.data[2]);
+    var formal = reader.parameters.data[0];
+    lean_text("⟩, ⟨");
+    lean_index(reader.index);
+    lean_text(", [], ");
+    lean_index(reader.frame_size);
+    lean_text(", [");
+    if !image_id(image, formal) {
+        return false;
+    }
+    lean_text("], none, ");
+    lean_index(lean_scalar(&reader.type));
+    lean_text(", .block [.declare ");
+    if !image_id(image, body.items.data[0]) {
+        return false;
+    }
+    lean_text(" (.read ");
+    if !image_id(image, sem_get(copy.value).binding) {
+        return false;
+    }
+    lean_text("), .declare ");
+    if !image_id(image, body.items.data[1]) {
+        return false;
+    }
+    lean_text(" (.load ");
+    if !image_id(image, sem_get(load.value).binding) {
+        return false;
+    }
+    lean_text(" ");
+    if !image_id(image, formal) {
+        return false;
+    }
+    lean_text("), .giveBack (.read ");
+    if !image_id(image, sem_get(end.value).binding) {
+        return false;
+    }
+    lean_text(")]⟩], ");
+    lean_index(root.frame_size);
+    lean_text(", ");
+    var top = image.frames.data[0];
+    if !image_instruction(image, &top, program.root, 0) || top.first != 0 {
+        return false;
+    }
+    lean_text("⟩, ");
+    lean_index(convert(usize, width));
+    puts(", [");
+    if !borrow_print_frame(caller, 0, true) || !borrow_print_frame(reader, caller.locals.length, false)
+    || !borrow_print_frame(root, caller.locals.length + reader.locals.length, false) {
+        return false;
+    }
+    puts("]⟩");
+    lean_text("def reported");
+    lean_index(convert(usize, width));
+    puts(" : List (Nat × Nat × Nat × Nat) := [");
+    for (var i = 0 .. log.calls.length) {
+        if i != 0 {
+            puts(",");
+        }
+        var site = &log.calls.data[i];
+        lean_text("  (");
+        lean_index(sem_get(site.call.binding).index);
+        lean_text(", ");
+        if !image_id(image, site.source) {
+            return false;
+        }
+        lean_text(", ");
+        if !image_id(image, site.target) {
+            return false;
+        }
+        lean_text(", ");
+        if !image_id(image, site.result) {
+            return false;
+        }
+        lean_text(")");
+    }
+    puts("]");
+    return true;
+}
+
+struct BorrowEvents {
+    count: usize;
+    printed: usize;
+    result: u64;
+}
+
+fn borrow_print(m: Meaning*, node: void*, value: u64): void {
+    var trace = bits(BorrowEvents*, m.context);
+    trace.printed++;
+    trace.result = value;
+}
+
+fn borrow_record(m: Meaning*, action: usize, address: u64, size: usize, value: u64): void {
+    var trace = bits(BorrowEvents*, m.context);
+    if trace.count != 0 {
+        puts(",");
+    }
+    lean_text("  (");
+    lean_index(action);
+    lean_text(", ");
+    lean_decimal(address);
+    lean_text(", ");
+    lean_index(size);
+    lean_text(", ");
+    lean_decimal(value);
+    lean_text(")");
+    trace.count++;
+}
+
+fn borrow_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
+    borrow_record(m, 0, address, size, 0);
+}
+
+fn borrow_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    borrow_record(m, 1, address, size, value);
+}
+
+fn borrow_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    borrow_record(m, 2, address, size, value);
+}
+
+fn borrow_trace(program: SemanticProgram*, width: u32, fixture: bool): bool {
+    lean_text("def wholeTrace");
+    lean_index(convert(usize, width));
+    puts(" : List PrivateRead.Access := [");
+    var trace: BorrowEvents = default;
+    var m: Meaning = {
+        context: bits(void*, &trace), after_print: borrow_print, after_prepare: borrow_prepare,
+        after_scalar_read: borrow_read, after_scalar_write: borrow_write, .. default
+    };
+    defer meaning_close(&m);
+    foundation_meaning(&m, program.root, convert(usize, width), 10000);
+    puts("]");
+    if trace.count == 0 {
+        return false;
+    }
+    if m.outcome != MeaningOutcome.Returned || m.undefined != null || m.truncated || trace.printed != 1 {
+        return false;
+    }
+    if fixture && (m.output.length != 3 || m.output.data[0] != 52 || m.output.data[1] != 50 || m.output.data[2] != 10) {
+        return false;
+    }
+    lean_text("def printed");
+    lean_index(convert(usize, width));
+    lean_text(" : Nat := ");
+    lean_decimal(trace.result);
+    puts("");
+    return true;
+}

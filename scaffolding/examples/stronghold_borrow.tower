@@ -1,0 +1,19 @@
+import tower;
+
+// Read two different locals through one helper. The second call
+// reuses its stack frame. Both saved addresses remain valid.
+fn inspect(value: i32*): i32 {
+    return *value;
+}
+
+fn total(count: i32): i32 {
+    var left = count;
+    var right = count + 3;
+    var a = &left;
+    var b = &right;
+    var first = inspect(a);
+    var second = inspect(b);
+    return first + second + *a + *b;
+}
+
+print(total(9));

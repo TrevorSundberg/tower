@@ -1664,12 +1664,94 @@ store, either name can read the updated value. No lifetime annotation
 is needed. The proof covers the modeled stack operations, including
 the callers waiting for the recursive result.
 
+Look for `InferAccess.both` to check how the verifier gets the
+permissions. It reconstructs each use from the instructions and
+layout, then checks that the result agrees with the compiler on
+both targets. A missing use, an extra use or changing a copy into a
+write fails the check.
+
+The separate `ScopedArg.confined` proof uses these frame layouts
+to model lending a local to a helper that reads it once. The helper
+returns a number. Its private copies expire on return, even if the
+next call reuses the same addresses.
+
 In [the Foundation version](stronghold_access/via_name.tower), the
 first assignment names the local directly. The next uses its saved
 address. Each call adds one more than its count, so `adjust(9)`
 prints 54. Try `adjust(4)` for 14. Run the same commands with
 `via_name.tower` in place of `tally.tower`. Both store paths must
 preserve the outer call's subtotal.
+
+### Lend a local to a function
+
+In the Playground, choose **Stronghold read a borrowed local**.
+[The example](../stronghold_borrow.tower) calls `inspect` on two
+different variables, then reads them again in the caller. It prints
+42. Change `total(9)` to `total(37)` to get 154. The Playground runs
+ordinary Tower. Use the native compiler to check your edits.
+
+```sh
+towerc --profile stronghold --interpret scaffolding/examples/stronghold_borrow.tower
+```
+
+Try adding `*value = 0;` before the return. Stronghold rejects the
+write. For now the helper must be private, take one pointer to an
+initialized local `i32` and return the number it reads. The compiler
+checks this shape after expansion. A direct call can borrow the local
+until the helper returns. The caller can then update it or lend it
+again. You need no lifetime declarations.
+
+[Borrow again after an update](stronghold_access/reuse.tower) saves
+an address, reads 10, changes the number to 15, reads 12 from another
+local, then reads 15 through the saved address. The sum is 37. Try
+changing `before + 5` to `before + 6` and check that it prints 38.
+
+For a separate proof of either program or an edit, use a proof build
+with Lean and the Tower checker. From the repository root run
+
+```sh
+build/proofs/tower-proof-check "$PWD/scaffolding" --borrowed \
+  "$PWD/scaffolding/examples/proofs/stronghold_access/reuse.tower" \
+  > build/proofs/Reading.lean &&
+(
+  cd build/proofs &&
+  lean -o Reading.olean Reading.lean &&
+  LEAN_PATH=. leanexport Reading -- TopLevel.checkedPrograms \
+    TopLevel.checkedAccesses TopLevel.uniqueObservation \
+    TopLevel.agreesWithFoundation BorrowedBody.stored > Reading.ndjson &&
+  leanchecker --from-export Reading.ndjson &&
+  IN=Reading.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
+)
+```
+
+The first command writes the statement and its proposed proof. Check
+that every command succeeds. This exporter covers a straight-line
+private caller with one `i32` parameter, one private reader called one
+or more times and a single printed result. It supports local copies,
+arithmetic and updates between calls. The proof checks the caller
+for every 32-bit argument. It also compares the memory events and
+printed value with the Foundation evaluator for the input in the
+source. It does not prove text formatting or native code generation.
+
+To see when the caller can write again, look for `ReadInterval` in
+`Reading.lean`. The reader keeps the cell live and its bytes unchanged
+until it returns. The caller can then write to that cell. The proof
+checks that each assignment preserves the other live values.
+`TopLevel.checkedAccesses` connects those steps to the recorded run,
+including the result slot and cleanup. `TopLevel.uniqueObservation`
+rules out a different sequence of visible accesses even when the
+printed number stays the same.
+
+Run the registered audit of the update with
+`ctest --test-dir build/proofs -R '^tower-proof-lean-export-reuse$' --no-tests=error --output-on-failure`.
+Run the original pair of calls with
+`ctest --test-dir build/proofs -R '^tower-proof-lean-export-tally$' --no-tests=error --output-on-failure`.
+In `export_tally.lean`, `TopLevel.checkedPrograms` checks the two
+targets and the actual sequence of reported arguments, referents and
+results. It covers the caller for every 32-bit input. `TopLevel.answers`
+compares the original run with Foundation's memory events. The proof
+applies to this projected fragment. A successful build alone does
+not establish the theorem for an arbitrary edited program.
 
 ### Stop before storing a count that cannot fit
 
@@ -1892,8 +1974,8 @@ names read the same number. Each assignment finishes its reads before
 writing, so the second assignment sees the first update. Change
 `combine(20)` to `combine(21)` in the Playground to get 44 instead of 42.
 Stronghold infers the target from the declarations. To point at a
-different variable, declare a new name. A saved address must stay
-inside its function.
+different variable, declare a new name. A saved address may also be
+[lent to a private reader](#lend-a-local-to-a-function).
 
 Run `towerc --profile stronghold --interpret stronghold_aliases.tower`
 from the examples directory. The `tower-proof-aliases` test changes the

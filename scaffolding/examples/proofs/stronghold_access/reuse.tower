@@ -1,0 +1,17 @@
+import tower;
+
+fn read(value: i32*): i32 {
+    return *value;
+}
+
+fn total(start: i32): i32 {
+    var other = start + 2;
+    var saved = &start;
+    var before = read(saved);
+    start = before + 5;
+    var between = read(&other);
+    var after = read(saved);
+    return before + between + after;
+}
+
+print(total(10));

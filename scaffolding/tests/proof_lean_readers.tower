@@ -1,0 +1,47 @@
+import tower;
+import utility_checks;
+import proof_lean_slots;
+import proof_lean_flow;
+import proof_lean_history;
+import proof_lean_execution;
+import proof_lean_public;
+import proof_lean_image;
+import proof_lean_recursive;
+import proof_lean_progress;
+import proof_lean_reachable;
+import proof_lean_loops;
+import proof_lean_lifetimes;
+import proof_lean_loans;
+import proof_lean_layout;
+import proof_lean_rights;
+import proof_lean_scoped_arg;
+
+// Share the executable semantics and the loan proofs. There are
+// no fixture inputs, precomputed reports or example-specific axioms.
+fn lean_reader_rules(): void {
+    lean_scope_rules();
+    lean_flow_rules();
+    lean_history_rules();
+    lean_execution_rules();
+    lean_public_rules();
+    lean_image_rules(true);
+    lean_invocation_trace();
+    lean_reentrant_body();
+    lean_reentrant_stack();
+    lean_reentrant_progress();
+    lean_reentrant_inspection();
+    lean_scan_setup();
+    lean_loop_rules();
+    puts("end Reentrant");
+    puts("end");
+    lean_inspection(false);
+    puts("end Recover");
+    lean_shared_lifetimes();
+    puts("end Lifetime");
+    lean_memory_loans();
+    puts("namespace CopyRights");
+    puts("open Loans");
+    lean_shared_modes();
+    puts("end CopyRights");
+    lean_scoped_argument();
+}

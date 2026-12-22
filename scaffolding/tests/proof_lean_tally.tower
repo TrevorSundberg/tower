@@ -1,5 +1,7 @@
 import tower;
 import utility_checks;
+import proof_lean_report;
+import proof_lean_scoped_arg;
 
 // Run after the ordinary all-roots export. These controls use its
 // actual function headers, operand reports and slot layouts.
@@ -108,4 +110,7 @@ fn lean_tally(): void {
     puts("    RuntimeAccess.AllCopies 8 flow64Image slots64 flow64Decls checked64 :=");
     puts("  ⟨Restart.bothLayouts.1.2.2.2,Restart.bothLayouts.2.2.2.2⟩");
     puts("#print axioms tallyCopies");
+    lean_infer_controls();
+    lean_scoped_argument();
+    lean_scoped_controls();
 }
