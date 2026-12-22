@@ -31,6 +31,12 @@ fn syntax_property_needs_type(property: u32): bool {
         || property == convert(u32, SyntaxProperty.Integer);
 }
 
+fn syntax_unavailable_property(property: u32): u8* {
+    if property == SyntaxProperty.Extent { return "Syntax extent requires a captured array"; }
+    if syntax_property_needs_type(property) { return "This syntax property requires a capture with type information"; }
+    return "Requested property is unavailable on the captured syntax";
+}
+
 struct CapturedSyntax {
     tree: void*;
     identity: u64;

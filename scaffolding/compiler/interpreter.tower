@@ -829,7 +829,7 @@ export fn interpreter_supply_inspection(invocation: IMInvocation*, checked: void
         var type: FoundationType* = null;
         var value: u64 = 0;
         if !syntax_capture_fact(&row, convert(SyntaxProperty, op.op), &type, &value) {
-            ix_fail(&m, "Requested property is unavailable on the captured syntax", op.start); return false;
+            ix_fail(&m, syntax_unavailable_property(op.op), op.start); return false;
         }
         m.context.syntax_reply = type == null ? value : ix_type_reference(&m, type, op.start);
     }
@@ -1409,7 +1409,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
                 return 0;
             }
         }
-        ix_fail(m, "Requested property is unavailable on the captured syntax", offset);
+        ix_fail(m, syntax_unavailable_property(n.op), offset);
         return 0;
     }
     if n.kind == KTypeConstruct {

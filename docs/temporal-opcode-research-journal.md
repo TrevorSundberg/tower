@@ -254241,3 +254241,26 @@ direct batch. Clearing the entire dependency array first gave no gain,
 and caching a reader across visits did worse on the scheduled case.
 The original C# batch took 1.665 s on the same machine. Recording the
 history still needs work.
+
+### 22 December 2026. Run-time syntax property diagnostics
+
+On `de67aa59f`, two functions queried `syntax_info(node).size`. Both
+interpreters printed 4 for the captured integer passed to the first
+function. Passing a captured identifier token to the second reported the
+first function's `syntax_info` at 3:42. The lookup embedded the location of
+the first query when it built the shared trap.
+
+Property reads now retain the span of the written property. Every helper
+that can trap takes the calling site's offset. A run-time rule test still
+returns false on a miss and accepts only the handle. A property that
+requires type information distinguishes an untyped capture, and an extent
+query identifies its array requirement. Stage evaluation and generated
+lookups use the same messages.
+
+The failing size now reports the property at 5:30. A user-defined spelling
+that forwards the property through an imported replacement reports its
+argument at 6:5. The 256-row binary search uses the same caller argument
+as a two-row lookup. The multifile semantic test checks the precise location
+on 32- and 64-bit targets and checks a staged scalar extent at the
+`comptime` expression. Tests, examples and timings are in the Language
+packet `roadmap-20261222-property-diagnostic`.

@@ -497,11 +497,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
     if sem_syntax_text_property(property) { result.type = sem_type_value(c, SU8, 1, null); }
     result.value = value;
     result.op = property;
-    result.binding = c.program.modules.capture_kind;
-    var error: WorkBudgetError;
-    var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(node, result.binding, &error)));
-    if site == null { sem_type_resource(c, node, error); return null; }
-    *site = { tree: node, projection: true, ..default };
+    if sem_syntax_projection_site(c, node, result, field) == null { return null; }
     return sem_surface_expected(c, node, expected_type);
 }
 
@@ -584,17 +580,21 @@ fn sem_syntax_item(c: SemanticContext*, node: void*, value: FoundationNode*, ind
 }
 
 fn sem_syntax_projection(c: SemanticContext*, node: void*, value: FoundationNode*, operand: void*, property: SyntaxProperty, rule: SyntaxRuleView*): void* {
+    value.kind = KSyntaxProperty;
+    value.value = value.left;
+    value.left = null;
+    value.op = property;
+    value.type = sem_type_value(c, SSyntax, 0, bits(void*, rule));
+    return sem_syntax_projection_site(c, node, value, operand);
+}
+
+fn sem_syntax_projection_site(c: SemanticContext*, node: void*, value: FoundationNode*, operand: void*): void* {
     var span = sem_match(operand);
     if span != null {
         value.start = sem_offset(c, operand);
         value.end = value.start + span.length;
     }
-    value.kind = KSyntaxProperty;
-    value.value = value.left;
-    value.left = null;
-    value.op = property;
     value.binding = c.program.modules.capture_kind;
-    value.type = sem_type_value(c, SSyntax, 0, bits(void*, rule));
     var error: WorkBudgetError;
     var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(node, value.binding, &error)));
     if site == null { sem_type_resource(c, node, error); return null; }
@@ -673,13 +673,9 @@ fn sem_syntax_items(c: SemanticContext*, body: void*, located: SyntaxCaptureEnti
     }
 }
 
-// These lookups can fail for a valid handle. Their callers identify the operand to diagnose.
-fn sem_syntax_caller_offset(op: u32): bool {
-    return op == SyntaxProperty.Narrow || op == SyntaxProperty.Member || op == SyntaxProperty.Child;
-}
-
-fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, parameters: void**, body: void**): void* {
-    var count: usize = query.op == SyntaxProperty.Child ? 3 : (sem_syntax_caller_offset(query.op) ? 2 : 1);
+// A rule test returns false on a miss. All helpers that can trap take their caller's offset.
+fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, parameters: void**, body: void**, staged: bool): void* {
+    var count: usize = query.op == SyntaxProperty.Child ? 3 : (query.op == SyntaxProperty.Selects && !staged ? 1 : 2);
     var names: u8*[3] = { "capture", "source_offset", "index" };
     var types: FoundationType[3] = {
         sem_type_value(c, SU64, 0, null), sem_type_value(c, SU32, 0, null), sem_type_value(c, SUSize, 0, null)
@@ -693,7 +689,7 @@ fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, param
 fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, staged: bool): void* {
     var parameters: void*[3] = default;
     var body: void* = null;
-    var function = sem_syntax_lookup_function(c, query, &parameters[0], &body);
+    var function = sem_syntax_lookup_function(c, query, &parameters[0], &body, staged);
     if function == null { return null; }
     var saved = c.current;
     c.current = function;
@@ -1008,7 +1004,7 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
     var usize_type = sem_type_value(c, SUSize, 0, null);
     var parameters: void*[3] = default;
     var body: void* = null;
-    var function = sem_syntax_lookup_function(c, query, &parameters[0], &body);
+    var function = sem_syntax_lookup_function(c, query, &parameters[0], &body, false);
     if function == null { return null; }
     var saved = c.current;
     c.current = function;
@@ -1092,8 +1088,7 @@ fn sem_syntax_lookup_end(c: SemanticContext*, query: FoundationNode*, function: 
         var text = staged ? "Syntax query has no run-time lookup; only compile-time stages reach it" : sem_syntax_lookup_failure(c, query);
         if !sem_set_name(c, sem_get(message), text) { return null; }
         sem_get(finish).left = message;
-        sem_get(finish).right = source_offset != null ? sem_control_read(c, finish, source_offset)
-            : sem_surface_constant(c, finish, sem_type_new(c, SU32, 0, null), query.start);
+        sem_get(finish).right = sem_control_read(c, finish, source_offset);
     }
     sem_lift_append(c, body, finish);
     return sem_ok(c) ? function : null;
@@ -1104,7 +1099,7 @@ fn sem_syntax_lookup_failure(c: SemanticContext*, query: FoundationNode*): u8* {
     return property == SyntaxProperty.Member ? sem_cat(c, "Captured syntax has no member '", sem_cat(c, query.name.data, "'"))
         : property == SyntaxProperty.Child ? "Syntax child index is out of range"
         : property == SyntaxProperty.Narrow ? sem_cat(c, "Captured syntax is not a syntax(", sem_cat(c, bits(SyntaxRuleView*, query.type.record).name, ")"))
-        : "Requested property is unavailable on the captured syntax";
+        : syntax_unavailable_property(query.op);
 }
 
 // Many rows read a table; few keep the branch form, whose output is unchanged.
@@ -1401,7 +1396,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         sem_get(key).value = use.value;
         sem_get(key).type = sem_type_value(c, SU64, 0, null);
         if !sem_push_checked(c, &use.items, key) { return; }
-        if sem_syntax_caller_offset(use.op) {
+        if sem_get(helper).parameters.length > 1 {
             var offset_type = sem_type_value(c, SU32, 0, null);
             var offset = sem_surface_constant(c, node, &offset_type, use.start);
             if offset == null || !sem_push_checked(c, &use.items, offset) { return; }

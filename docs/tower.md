@@ -391,6 +391,14 @@ static type is `type` and the denoted type is `u8`. The `source_start` and
 snapshot. Compiler-owned handles have an internal ABI and belong to that
 snapshot.
 
+A captured token has a source span but may have no expression type. Given
+`var h = syntax(Identifier, height);`, `syntax_info(h).size` traps because
+the identifier was captured as a token. Read
+`syntax_info(h).source_end - syntax_info(h).source_start` for its byte
+length. The `extent` property requires an array. At run time these errors
+point to the property name. During `comptime` they point to the staging
+expression.
+
 `import library.reflection as reflection;` makes `reflection.layout_of(T)` available as
 an ordinary function returning a `Layout` with `size` and `alignment`
 fields. `reflection.expression_layout(e)` accepts a syntax handle and
