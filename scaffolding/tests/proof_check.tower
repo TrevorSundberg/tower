@@ -10,6 +10,7 @@ import proof_mutations;
 import proof_prefix;
 import proof_lean_rows;
 import proof_lean_slots;
+import proof_lean_loan_tests;
 import proof_lean_flow;
 import proof_lean_heap;
 import proof_lean_pair;
@@ -375,6 +376,11 @@ export fn main(argc: i32, argv: u8**): i32 {
         return lean_slots(argv[1], argv[3], false, WriteFixture.ClosedEntry, true) ? 0 : 1;
     }
     if argc == 4 && argv[2] == "--replay-entry" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.Entry, true) ? 0 : 1; }
+    if argc == 5 && mutate && argv[2] == "--replay-entry" && argv[4] == "borrows" {
+        if !lean_slots(argv[1], argv[3], true, WriteFixture.Entry, true) { return 1; }
+        lean_loan_tests();
+        return 0;
+    }
     if argc == 5 && mutate && argv[2] == "--replay-entry" && argv[4] == "recursive-sum" {
         return lean_slots(argv[1], argv[3], true, WriteFixture.RecursiveSum, true) ? 0 : 1;
     }

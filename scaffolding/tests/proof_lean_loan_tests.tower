@@ -1,0 +1,181 @@
+import tower;
+import utility_checks;
+
+// Exercise the actual slots and assignment in stronghold_void_saved_nested.
+// Only this example binds event indices and slot IDs.
+fn lean_loan_tests(): void {
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 8000000");
+    lean_loan_aliases();
+    lean_loan_reuse();
+    lean_loan_freeze();
+    lean_loan_owner();
+}
+
+fn lean_loan_aliases(): void {
+    puts("namespace LoanTest");
+    puts("open Lifetime Loans");
+    puts("def zero : Nat → Nat := fun _ => 0");
+    puts("def start : State := ⟨blank zero zero,[],[]⟩");
+    puts("def completedSteps : Execution → List Seen");
+    puts("  | .done q _ => q.history.reverse");
+    puts("  | .exhausted _ => []");
+    puts("  | .rejected => []");
+    puts("def trace (root : Flow) : List Seen := completedSteps (runFlow 100 root start)");
+    puts("");
+    puts("def findSlot (live : List Slot) (id : Nat) := live.find? fun s => s.id == id");
+    puts("def aliases (l : List Slot) : Option (Request × Request) := do");
+    puts("  let p ← findSlot l 23");
+    puts("  let t ← findSlot l 7");
+    puts("  let r ← findSlot l 22");
+    puts("  return (⟨p,t,false⟩, ⟨r,t,false⟩)");
+    puts("def admitted (live : List Slot) : List Bool :=");
+    puts("  match aliases live with");
+    puts("  | none => []");
+    puts("  | some (p,r) =>");
+    puts("    let pw := {p with write := true}");
+    puts("    let rw := {r with write := true}");
+    puts("    [[p,r],[p,rw],[pw,r],[pw,rw],[pw],[rw],[p,r,p],[r,rw],[rw,p,r]].map (checkGroup live)");
+    puts("");
+    puts("def inspect (root : Flow) (n : Nat) : Option (List Bool) := do");
+    puts("  let mem ← replay start.mem ((trace root).take n)");
+    puts("  return admitted mem.live");
+    puts("");
+    puts("def want := [true,false,false,false,true,true,true,false,false]");
+    puts("");
+    puts("def before (root : Flow) (n : Nat) := replay start.mem ((trace root).take n)");
+    puts("def checkLifetime (root : Flow) : Option (List Bool) := do");
+    puts("  let m ← LoanTest.before root 81");
+    puts("  let (p,r) ← aliases m.live");
+    puts("  let partialLive ← LoanTest.before root 93");
+    puts("  let retired ← LoanTest.before root 94");
+    puts("  let badTarget ← findSlot m.live 1");
+    puts("  let wrong := {p with target := badTarget}");
+    puts("  let falseAddr := {p with pointer := {p.pointer with target := some (7,0)}}");
+    puts("  let fake := {p with target := {p.target with scalar := 2}}");
+    puts("  let missing := {p with pointer := {p.pointer with id := 10000}}");
+    puts("  return [checkGroup partialLive.live [p],checkGroup partialLive.live [r],");
+    puts("    checkGroup retired.live [p],checkGroup retired.live [r],checkGroup m.live [wrong],");
+    puts("    checkGroup m.live [falseAddr],checkGroup m.live [fake],checkGroup m.live [missing],");
+    puts("    checkGroup m.live [p,wrong]]");
+    puts("def expectLifetime := [false,true,false,false,false,false,false,false,false]");
+}
+
+fn lean_loan_reuse(): void {
+    puts("end LoanTest");
+    puts("");
+    puts("namespace Retain");
+    puts("open LoanTest Loans Lifetime");
+    puts("-- Recreate the same slots at the same addresses in the next iteration.");
+    puts("def casesAt (root : Flow) : Option (List Bool) := do");
+    puts("  let a ← LoanTest.before root 81");
+    puts("  let (r,s) ← aliases a.live");
+    puts("  let b ← LoanTest.before root 90");
+    puts("  let c ← LoanTest.before root 227");
+    puts("  let earlier := ((LoanTest.trace root).drop 81).take 9");
+    puts("  let later := ((LoanTest.trace root).drop 81).take 146");
+    puts("  return [retain a earlier b r,retain a earlier b s,");
+    puts("    validRequest c.live r,validRequest c.live s,retain a later c r,retain a later c s]");
+    puts("def wantReuse := [true,true,true,true,false,false]");
+    puts("end Retain");
+}
+
+fn lean_loan_freeze(): void {
+    puts("namespace BorrowTest");
+    puts("open Lifetime Loans LoanTest Generation Freeze");
+    puts("def conflict (root : Flow) : Option (List Bool) := do");
+    puts("  let state ← LoanTest.before root 81");
+    puts("  let (shared,other) ← aliases state.live");
+    puts("  let exclusive := {shared with write := true}");
+    puts("  let counter := shared.target");
+    puts("  let value := decode state.bytes counter");
+    puts("  let read := ((LoanTest.trace root).drop 81).take 2");
+    puts("  let readAndWrite := ((LoanTest.trace root).drop 81).take 9");
+    puts("  let nextIteration := ((LoanTest.trace root).drop 81).take 146");
+    puts("  let unrelated ← findSlot state.live 1");
+    puts("  let same := [Seen.write counter value]");
+    puts("  let undo := [Seen.write counter (value+1),.write counter value]");
+    puts("  let after ← replay state undo");
+    puts("  let pass := fun r op => (hold state r op).isSome");
+    puts("  return [");
+    puts("    pass shared read,pass other read,pass exclusive read,");
+    puts("    pass shared readAndWrite,pass exclusive readAndWrite,");
+    puts("    pass shared [.read unrelated (decode state.bytes unrelated)],");
+    puts("    pass exclusive [.write unrelated 4],");
+    puts("    pass shared same,pass shared undo,pass exclusive same,");
+    puts("    decide (decode after.bytes counter = value),pass shared nextIteration]");
+    puts("def outcomes := [true,true,false,false,false,true,true,false,false,false,true,false]");
+    puts("");
+    puts("end BorrowTest");
+}
+
+fn lean_loan_owner(): void {
+    puts("namespace OwnerTest");
+    puts("open Lifetime Loans Generation Owner LoanTest");
+    puts("-- Obtain the instruction from the compiler's checked flow.");
+    puts("def pick (l r : Option Flow) : Option Flow :=");
+    puts("  match l with | some a => some a | none => r");
+    puts("def firstWrite : Flow → Option Flow");
+    puts("  | .assignment d r t => some (.assignment d r t)");
+    puts("  | .literal _ _ | .address _ | .readSlot _ | .indirect _ _ | .deref _ _");
+    puts("  | .jump _ | .skip | .finish => none");
+    puts("  | .binary _ _ _ a b | .declare _ a b | .converted _ a b | .seq a b | .branch a b =>");
+    puts("    pick (firstWrite a) (firstWrite b)");
+    puts("  | .loop f | .bind _ f | .emit f | .effect f | .giveBack f | .call0 f => firstWrite f");
+    puts("  | .choose c a b => pick (firstWrite c) (pick (firstWrite a) (firstWrite b))");
+    puts("");
+    puts("def endValue (target : Slot) : Execution → Option Nat");
+    puts("  | .done q .normal => some (decode q.mem.bytes target)");
+    puts("  | .done _ (.jump _) | .done _ .finished | .done _ (.returned _ _) | .done _ (.rangeError _ _ _)");
+    puts("  | .exhausted _ | .rejected => none");
+    puts("");
+    puts("def controls (root : Flow) (d rhs : Flow) (t : Slot) : Option (List Bool) := do");
+    puts("  let m ← LoanTest.before root 87");
+    puts("  let later ← LoanTest.before root 90");
+    puts("  let (p,r) ← aliases m.live");
+    puts("  let q : State := ⟨m,[],[]⟩");
+    puts("  let src ← findSlot m.live 25");
+    puts("  let g := advanceTable zero ((LoanTest.trace root).take 87)");
+    puts("  let owner := borrow g {r with write := true}");
+    puts("  let alias := borrow g {p with write := true}");
+    puts("  let write := runFlow 1 (.assignment d rhs t) q");
+    puts("  let stored ← endValue t write");
+    puts("  let req := owner.request");
+    puts("  let same := [Seen.write t (decode m.bytes t)]");
+    puts("  let undo := [Seen.write t 42,.write t (decode m.bytes t)]");
+    puts("  let reused := ((LoanTest.trace root).drop 87).take 146");
+    puts("  let unrelated ← findSlot m.live 1");
+    puts("  let ok := fun ops => assign m req [] ops d rhs t");
+    puts("  return [permit g owner q d rhs t,permit g alias q d rhs t,permit g (borrow g r) q d rhs t,");
+    puts("    permit g owner q (.indirect p.pointer t) rhs t,permit g owner q (.address t) rhs t,");
+    puts("    permit g owner q d (.deref p.pointer t) t,permit g owner q d (.readSlot t) t,");
+    puts("    permit g owner q d (.readSlot src) t,permit g owner q d (.literal 2 1) t,");
+    puts("    permit (bump g r.pointer.id) owner q d rhs t,");
+    puts("    decide (stored = 1),decide (stored = decode later.bytes t),");
+    puts("    ok [],ok [.read unrelated (decode m.bytes unrelated)],ok [.read t (decode m.bytes t)],");
+    puts("    ok same,ok undo,ok reused,assign m req [p] [] d rhs t,assign m req [req] [] d rhs t,");
+    puts("    assign m r [] [] d rhs t,assign m alias.request [] [] d rhs t]");
+    puts("def inspect (root : Flow) : Option (List Bool) :=");
+    puts("  match firstWrite root with");
+    puts("  | some (.assignment d rhs t) => controls root d rhs t");
+    puts("  | none | some (.literal _ _) | some (.address _) | some (.readSlot _) | some (.indirect _ _) | some (.deref _ _)");
+    puts("  | some (.jump _) | some .skip | some .finish | some (.binary _ _ _ _ _) | some (.declare _ _ _)");
+    puts("  | some (.converted _ _ _) | some (.seq _ _) | some (.branch _ _) | some (.loop _) | some (.bind _ _)");
+    puts("  | some (.emit _) | some (.effect _) | some (.giveBack _) | some (.call0 _) | some (.choose _ _ _) => none");
+    puts("def expected := [true,false,false,false,false,false,false,true,false,false,true,true,");
+    puts("    true,true,false,false,false,false,false,false,false,false]");
+    puts("");
+    puts("end OwnerTest");
+    puts("");
+    puts("-- The same executable decisions on each image. None (a missing slot,");
+    puts("-- instruction or trace prefix) is a failing outcome in every comparison.");
+    puts("def loanControls (root : Flow) :=");
+    puts("  LoanTest.inspect root 81 = some LoanTest.want ∧");
+    puts("  LoanTest.checkLifetime root = some LoanTest.expectLifetime ∧");
+    puts("  Retain.casesAt root = some Retain.wantReuse ∧");
+    puts("  BorrowTest.conflict root = some BorrowTest.outcomes ∧");
+    puts("  OwnerTest.inspect root = some OwnerTest.expected");
+    puts("theorem program_borrows : loanControls flow32 ∧ loanControls flow64 := by");
+    puts("  constructor <;> unfold loanControls <;> refine ⟨?_,?_,?_,?_,?_⟩ <;> decide +kernel");
+    puts("#print axioms program_borrows");
+}

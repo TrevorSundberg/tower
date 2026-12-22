@@ -1828,11 +1828,25 @@ The statement `*(&inner) = *(&inner) + 1;` reads and updates that loop's
 counter through its address. The next outer iteration starts a fresh
 lifetime for `inner`. Run
 `ctest --test-dir build/proofs -R '^tower-proof-lean-export-stronghold_void_saved_nested$' --no-tests=error --output-on-failure`
-to check the entry trace and the general lifetime theorem together. Its
-mutation replay changes the saved target and requires the proof export to
-reject the altered dispatch. This remains a finite typed-evaluator check and
-does not establish ABI behavior, extraction faithfulness, heap ownership,
-concurrency or termination.
+to check the entry trace, the general lifetime theorem and the borrowing
+rules on both target widths. The mutation test changes the saved target
+and requires the proof export to reject the altered dispatch.
+
+In the Playground, choose **Stronghold borrowed counters**. Try changing
+`nested(3);` to `nested(2);`. The last group of three numbers disappears
+and the program still prints 99. No lifetime annotation is needed.
+The Playground runs the program. The separate proof test calls
+`tower-proof-check --mutations ROOT --replay-entry SOURCE borrows` with
+the absolute scaffolding directory and the original source file.
+
+Two temporary addresses refer to the same live counter. Both can read
+together. Writing requires an exclusive turn. The test checks that a
+request made in one iteration cannot authorize the next iteration's
+write even when the address and slot identifiers repeat. The proof
+covers the modeled stack operations and the permission checks on supplied
+requests. Automatic inference for all accepted programs, ABI behavior,
+extraction faithfulness, heap ownership, concurrency and termination
+remain open.
 
 [`stronghold_void_saved_branch_nested.tower`](../stronghold_void_saved_branch_nested.tower)
 keeps that saved callback live while a conditional chooses between the

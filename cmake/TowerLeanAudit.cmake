@@ -26,6 +26,10 @@ if(EXPORT_SOURCE)
     list(APPEND inputs callback)
   elseif(EXPORT_NAME STREQUAL "stronghold_recursive")
     list(APPEND inputs recursive-sum)
+  elseif(EXPORT_NAME STREQUAL "stronghold_void_saved_nested")
+    list(APPEND inputs borrows)
+    list(APPEND THEOREM program_borrows)
+    string(APPEND expected "\n'program_borrows' does not depend on any axioms")
   elseif(EXPORT_NAME STREQUAL "stronghold_local_address" OR EXPORT_NAME STREQUAL "repeated"
       OR EXPORT_NAME STREQUAL "imported" OR EXPORT_NAME STREQUAL "scoped_calls"
       OR EXPORT_NAME STREQUAL "mixed" OR EXPORT_NAME STREQUAL "saved" OR EXPORT_NAME STREQUAL "branch")

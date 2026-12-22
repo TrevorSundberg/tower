@@ -12,6 +12,7 @@ import proof_lean_reachable;
 import proof_lean_loops;
 import proof_lean_external;
 import proof_lean_lifetimes;
+import proof_lean_loans;
 import proof_lean_layout;
 import .stronghold.profile;
 import .compiler.foundation_tags;
@@ -1410,6 +1411,7 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
     if progress {
         lean_procedure_lifetimes();
         lean_procedure_reports();
+        lean_procedure_loans();
         // Check each target's reconstructed image in a separate declaration.
         // Both proofs remain dependencies of the exported theorem.
         puts("theorem certified32 : CertifiedImage 4 flow32Image slots32 flow32Decls flow32Bodies flow32Entry :=");
@@ -1424,6 +1426,7 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         puts("    CertifiedImage 4 flow32Image slots32 flow32Decls flow32Bodies flow32Entry ∧");
         puts("    CertifiedImage 8 flow64Image slots64 flow64Decls flow64Bodies flow64Entry ∧");
         puts("    Lifetime.Procedures flow32Types flow32 ∧ Lifetime.Procedures flow64Types flow64 ∧");
+        puts("    Loans.EveryAccess flow32Types flow32 ∧ Loans.EveryAccess flow64Types flow64 ∧");
         puts("    ProcedureAudit.VerifiedReport 4 flow32Template shapes32 slots32 checked32 flow32Decls flow32Bodies flow32Entry ∧");
         puts("    ProcedureAudit.VerifiedReport 8 flow64Template shapes64 slots64 checked64 flow64Decls flow64Bodies flow64Entry := by");
         lean_text("  exact ⟨");
@@ -1435,6 +1438,7 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         }
         puts("conversionSafe, scalarConversionSafe, failedConversionSafe, depthRule, storesSafe, initializerSafe, prepareSafe, commits, rfl, rfl, rfl, rfl,");
         puts("    certified32, certified64, Lifetime.image certified32, Lifetime.image certified64,");
+        puts("    Loans.procedures (Lifetime.image certified32), Loans.procedures (Lifetime.image certified64),");
         puts("    ProcedureAudit.verify (make := flow32Template) (ss := shapes32) certified32 (by decide +kernel),");
         puts("    ProcedureAudit.verify (make := flow64Template) (ss := shapes64) certified64 (by decide +kernel)⟩");
     } else {

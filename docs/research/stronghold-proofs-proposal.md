@@ -5097,3 +5097,68 @@ independent release jobs instead of six on large hosts with at
 least 24 available CPUs, 48 GiB and a build budget of 14 or more.
 Keep each job's limits, dependencies, tests and deadlines unchanged.
 See `stronghold-live-results/qualify/live{12,13,14,15}-checkpoints.log`.
+
+### 2026-12-22 · Checking shared reads and exclusive writes on procedure stacks
+
+The previous change landed as c07b5f75d on base 71f1bb8b9. The
+first run on fbb871221 reached 900 s in deployment verification.
+The full retry with verified inputs passed in 771.708 s, including
+117 native tests, sanitizers, bootstrap, both differential suites,
+packaging, 227 browser passes with one skip and 281 local assets.
+The 13 separate kernel tests took 942.04 s under contention.
+Jenkins selected that revision for build 906. See the local
+`stronghold-live-results/qualify/live{16,17}-checkpoints.log`.
+
+For procedure exports, add `Loans.EveryAccess` to `program_slots`
+on both widths. At each operation of a checked finite projection,
+including inside a call, resolve the pointer and target against
+that prefix's live slots. `Loans.groups` proves that the executable
+check on a supplied list of simultaneous requests is equivalent to
+all requests being valid and every pair free of conflicting bytes.
+A write must be disjoint from both the other target and the other
+pointer. Read requests can share. Sequential uses need no annotations.
+
+`Loans.hold` starts at issuance and replays the intervening operations.
+It derives the current memory and the pointer's generation from that
+same list. A fresh binding at the same address cannot renew the old
+request. The generation is an unbounded proof value. There is no
+runtime counter or claim about wrapping machine integers.
+`Loans.held` proves uninterrupted lifetimes for pointer and target,
+and protection of each target byte throughout the interval.
+Other operations cannot read the exclusive target or write either
+kind of borrowed target, including same-value and restored writes.
+
+`Loans.assign` checks the initial group, interval and final assignment.
+`Loans.exclusive` derives the exact writable pointer and target from
+the typed destination. It proves that the right side leaves the
+target alone, the modeled store runs, and the stored value, other
+live values and pointer remain valid. The request cannot supply
+a final memory, a generation or an asserted writer identity.
+
+Run `ctest --test-dir build/proofs -R '^tower-proof-lean-export-stronghold_void_saved_nested$' --no-tests=error --output-on-failure`
+with the Lean kernel enabled. The registered audit passed in 77.44 s.
+Both roots were free of axioms. Lean and Tower at one and four
+workers checked 2,813 declarations. Each width checked 58 outcomes
+on the counter example. All 19 individual proof replacements failed
+at their changed declaration with each worker count. The original
+and edited nested counters matched in eight interpreter runs across
+both profiles, source and saved Foundation. The Playground test
+shares setup with the other control-flow examples. Evidence and
+hashes are in `stronghold-resume-results/permissions` beside the checkout.
+
+This establishes the rules for supplied requests and modeled
+single-level stack accesses. It does not establish that the build
+infers a complete request set for every admitted program. Next
+derive the requests and their end points from the actual evaluated
+operands, including aliases across calls. The projection, kernels,
+modeling choices and compiler boundary remain trusted as before.
+Heap ownership, concurrent use and backend correspondence remain open.
+
+Jenkins 906 passed on c07b5f75d in 1,019.650 s including workflow
+startup. The queue record shows 2 ms to create that workflow.
+Both site artifacts were listed. The gateway returned HTTP 404 for
+`site.sha256` and the public receipt still named d9eec2ad2 at
+05:12 UTC. Publication remains unverified. The initial borrowing
+qualification on f8f35f3c0 stopped when 37f80699d reached main.
+No files overlapped. Keep the interrupted run's partial timings in
+`stronghold-live-results/qualify/live18-checkpoints.log`.
