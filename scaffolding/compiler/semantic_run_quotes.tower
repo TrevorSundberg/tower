@@ -215,7 +215,7 @@ fn sem_run_fresh_name(c: SemanticContext*, job: SemanticEvaluation*): bool {
     if !interpreter_syntax_locate(&job.invocation, c.program.modules.capture_kind, job.invocation.context.syntax_arguments.data[0], &hint) {
         sem_fail(c, job.run_site, "Unknown identifier handle"); return false;
     }
-    var leaf = syntax_entity_narrow(hint.entity, "Identifier", hint.root, hint.root.grammar);
+    var leaf = syntax_entity_narrow(hint.entity, "Identifier", hint.root, hint.root.grammar, false);
     if leaf == null { sem_fail(c, job.run_site, "fresh_identifier requires an Identifier token"); return false; }
     hint.entity = leaf;
     var start: usize = 0;

@@ -26,7 +26,9 @@ extern fn semantic_integer(type: FoundationType*): bool;
 extern fn sem_get(node: void*): FoundationNode*;
 
 enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child,
-    Narrow, Selects, Name, Rule, Immediate, Integer, Invalid }
+    Narrow, Selects, Name, Rule, Immediate, Integer, Exact, Invalid }
+
+fn syntax_requires_rule(property: u32): bool { return property == SyntaxProperty.Narrow || property == SyntaxProperty.Exact; }
 
 fn syntax_property_needs_type(property: u32): bool {
     return property <= convert(u32, SyntaxProperty.Extent) || property == convert(u32, SyntaxProperty.Immediate)
@@ -132,11 +134,8 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
 // Entities of one capture's module keep their parse-order offsets, so a member's
 // identity follows from the capture's identity and the two entity ids.
 fn syntax_entity_identity(located: SyntaxCaptureEntity*): u64 {
-    if located.root.origins != null {
-        var actual = syntax_original_piece(*located);
-        return actual.root.identity + convert(u64, entity_id(actual.entity)) - convert(u64, entity_id(actual.root.tree));
-    }
-    return located.root.identity + convert(u64, entity_id(located.entity)) - convert(u64, entity_id(located.root.tree));
+    var actual = syntax_original_piece(*located);
+    return actual.root.identity + convert(u64, entity_id(actual.entity)) - convert(u64, entity_id(actual.root.tree));
 }
 
 fn syntax_capture_descendant(root: CapturedSyntax*, tree: void*, identity: u64): void* {
@@ -210,17 +209,12 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
 // The token that matched a token entity. Identifier and String have fixed
 // terminals; other named tokens are numbered from SyntaxTokenId.Token in
 // declaration order. A literal token has no name.
-fn syntax_token_name(root: CapturedSyntax*, id: u32): u8* {
+fn syntax_token_name(grammar: FrontendRevision*, id: u32): u8* {
     if id == SyntaxTokenId.Name { return "Identifier"; }
     if id == SyntaxTokenId.String { return "String"; }
     var base = convert(u32, SyntaxTokenId.Token);
-    if root == null || root.grammar == null || id < base || convert(usize, id - base) >= root.grammar.token_labels.length { return null; }
-    return root.grammar.token_labels.data[convert(usize, id - base)];
-}
-
-// Whether `names` lists the token that matched a token entity.
-fn syntax_token_listed(root: CapturedSyntax*, id: u32, names: u8*): bool {
-    return syntax_rule_listed(names, syntax_token_name(root, id));
+    if grammar == null || id < base || convert(usize, id - base) >= grammar.token_labels.length { return null; }
+    return grammar.token_labels.data[convert(usize, id - base)];
 }
 
 // A rule the grammar names. The parser's own productions for repetitions and
@@ -253,20 +247,20 @@ fn syntax_entity_label(located: SyntaxCaptureEntity*, property: SyntaxProperty):
     var parsed = sem_match(located.entity);
     if parsed == null { return null; }
     if parsed.rule != maxof(usize) { return syntax_named_rule(parsed.label.data) ? parsed.label.data : ""; }
-    return syntax_token_name(located.root, parsed.id) ?? "";
+    return syntax_token_name(located.root.grammar, parsed.id) ?? "";
 }
 
 extern fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
 
 // Parse tables can be reused across structurally equal grammars. Resolve the
 // selected ordinal in the capture's snapshot before comparing source entities.
-fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*, grammar: FrontendRevision*): void* {
-    for (var current = entity; current != null; current = syntax_unit_child(current)) {
+fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*, grammar: FrontendRevision*, exact: bool): void* {
+    for (var current = entity; current != null; current = exact ? null : syntax_unit_child(current)) {
         var actual = syntax_original_piece(init(SyntaxCaptureEntity){entity: current, root: root});
         var parsed = sem_match(actual.entity);
         if parsed == null { continue; }
         if parsed.rule == maxof(usize) {
-            if syntax_token_listed(actual.root, parsed.id, names) { return current; }
+            if syntax_rule_listed(names, syntax_token_name(actual.root.grammar, parsed.id)) { return current; }
         } else if parsed.alternative != 0 && syntax_rule_listed(names, parsed.label.data) {
             var supplied = syntax_revision_rule(actual.root.grammar, parsed.label.data, parsed.label.length);
             if supplied == null || parsed.alternative > supplied.count { continue; }
@@ -286,7 +280,7 @@ fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*, gramma
 fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, grammar: FrontendRevision*): void* {
     if property == SyntaxProperty.Member { return entity_child_at(located.entity, entity_member_index(located.entity, name)); }
     if property == SyntaxProperty.Child { return entity_child_at(located.entity, index); }
-    if property == SyntaxProperty.Narrow { return syntax_entity_narrow(located.entity, name, located.root, grammar); }
+    if syntax_requires_rule(property) { return syntax_entity_narrow(located.entity, name, located.root, grammar, property == SyntaxProperty.Exact); }
     return null;
 }
 
@@ -295,7 +289,7 @@ fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, 
 // captures only.
 fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, grammar: FrontendRevision*, bits_value: u64*): bool {
     if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(located.entity)); return true; }
-    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name, located.root, grammar) != null); return true; }
+    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name, located.root, grammar, false) != null); return true; }
     var child: SyntaxCaptureEntity = {entity: syntax_entity_child(located, property, name, index, grammar), root: located.root};
     if child.entity != null { *bits_value = syntax_entity_identity(&child); return true; }
     var start: usize = 0;

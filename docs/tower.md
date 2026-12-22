@@ -552,7 +552,12 @@ fn widths(list: syntax(JsonList)): usize {
 }
 ```
 
-An empty repetition still has its list node, with no items.
+An empty repetition still has its list node, with no items. When an importer
+extends the rule for a child, a typed read in the original module checks the
+selected production at the field or list index. For example, if an importer
+adds a production to `JsonText`, `widths` accepts an item parsed by a shared
+production and traps at `i` for an item parsed by the added production.
+Widen the receiver to `syntax()` to inspect that child without a typed read.
 
 `syntax()` is a handle to any parser entity. Every syntax type widens to it,
 and `is` and an expected `syntax(Rule)` narrow it back. Indexing any handle

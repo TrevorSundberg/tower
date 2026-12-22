@@ -151,6 +151,7 @@ fn execution_semantic_tests(modules: void*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
         execution_semantic_multifile(modules, width);
         execution_semantic_narrow_site(modules, width);
+        execution_semantic_nested_word(modules, width);
         execution_semantic_projection_site(modules, width, false);
         execution_semantic_projection_site(modules, width, true);
         execution_semantic_type_argument(modules, width);
@@ -240,4 +241,28 @@ fn execution_semantic_narrow_site(modules: void*, width: u32): void {
         && execution_text(&session.error, "Captured syntax is not a syntax(Word)")
         && session.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, operand) - bits(usize, source.data),
         "shared checked conversion reports the handle in the failing return");
+}
+
+fn execution_semantic_nested_word(modules: void*, width: u32): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    execution_check(driver_text(&source, "import tower; import tests.syntax_rule_origin as origin; parse Word |= '[' $item:Identifier* ']';\n")
+        && driver_text(&source, "fn same(a: syntax(), b: syntax()): bool { return a == b; }\n")
+        && driver_text(&source, "fn shared(): bool { var p = syntax(Phrase, (word height)); var batch = syntax(Words, <word depth [x y]>); var raw: syntax() = batch; return same(origin.phrase_word(p), p[1]) && same(origin.word_at(batch, 0), raw.words[0]) && syntax_info(raw.words[1].item).child_count == 2; }\n")
+        && driver_text(&source, "verify_splices plain name \"text\"; print(shared()); print(comptime(shared()));\n")
+        && driver_text(&source, width == 4 ? "print(syntax_info(origin.phrase_word(syntax(Phrase, ([a b])))).child_count);"
+            : "print(syntax_info(origin.word_at(syntax(Words, <word ok [a b]>), 1)).child_count);")
+        && host_text_terminate(&source), "nested typed projection source");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, modules);
+    if width == 8 { execution_check(execution_session_fast(&session), "prepare nested projection in Fast"); }
+    execution_drive(&session, 1000, 100000);
+    var local: usize; var line: usize; var column: usize;
+    var file = frontend_modules_source_location(modules, session.machine.error_offset, &local, &line, &column);
+    execution_check(session.machine.failed && execution_text(&session.output, "true\ntrue\ntrue\n")
+        && execution_text(&session.error, "Captured syntax is not a syntax(Word)")
+        && file != null && strstr(file, "syntax_rule_origin.tower") != null
+        && line == (width == 4 ? 10 : 11) && column == (width == 4 ? 60 : 71),
+        "typed projection checks the original production at its field or index");
 }

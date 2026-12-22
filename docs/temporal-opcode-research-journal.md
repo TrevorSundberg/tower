@@ -254944,3 +254944,32 @@ now checks the read group, subsequent exclusive write and the saved
 callers on the two target layouts. [Direct assignment](../scaffolding/examples/proofs/stronghold_access/via_name.tower)
 also exercises a Foundation store with no temporary destination pointer.
 This is a result about projected sequential execution.
+
+## 2026-12-22 — Typed reads of nested imported syntax
+
+On 32fdf1e0a a shared outer production could contain a child parsed by an
+importer's added alternative. The original module read that child as its own
+narrower rule. A function declared to return one Identifier returned the same
+two-item list seen through the erased handle. Both execution and comptime
+printed 12 in a fixture that added the list length to ten times the identity
+comparison.
+
+A typed member or list index now checks its result when another pinned
+grammar has an additional production for the child rule. The check uses the
+selected source alternative in the captured entity's snapshot. It preserves
+the projected entity, including a narrower rule or token spliced through a
+unit production. It never descends through an incompatible new wrapper to
+select a different entity. An erased receiver still reads its ordered or
+named children. Missing edges and index bounds are checked before the type.
+
+The first implementation rejected four existing sources using match. An enum
+pattern splices its CoreLocation into a TowerExpression field. Restricting
+the check to the outer rule name rejected that valid widening. The retained
+semantic fixture covers spliced rule and token identities, shared member and
+item reads, and the incompatible field and index in the imported source.
+No test was removed. The 72-case parent and candidate matrix includes both
+target widths, both interpreters, absence, bounds, a recursive extension,
+a stage failure and the 256-row generated lookup. All Foundation outputs
+or diagnostics on 279 preflighted Tower and Draw inputs match the parent.
+The native executable, bytecode replay and formatter round trip agree on
+the supported client. This change introduces no new capture spelling.

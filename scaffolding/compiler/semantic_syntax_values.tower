@@ -23,6 +23,7 @@ import semantic_check_builtins;
 import .library.work_budget_types;
 import semantic_expression_lowering;
 import .library.vector;
+import .library.byte_span;
 
 extern fn entity_id(node: void*): usize;
 extern fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
@@ -44,11 +45,7 @@ fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): Synta
 fn sem_syntax_token_entity(revision: FrontendRevision*, tree: void*): SyntaxRuleView* {
     var parsed = sem_match(tree);
     if revision == null || parsed == null || parsed.rule != maxof(usize) { return null; }
-    if parsed.id == SyntaxTokenId.Name { return syntax_revision_token_view(revision, "Identifier", 10); }
-    if parsed.id == SyntaxTokenId.String { return syntax_revision_token_view(revision, "String", 6); }
-    var base = convert(u32, SyntaxTokenId.Token);
-    if parsed.id < base || convert(usize, parsed.id - base) >= revision.token_labels.length { return null; }
-    var name = revision.token_labels.data[convert(usize, parsed.id - base)];
+    var name = syntax_token_name(revision, parsed.id);
     return name == null ? null : syntax_revision_token_view(revision, name, sem_length(name));
 }
 
@@ -114,6 +111,14 @@ fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
     return sem_type_new(c, SSyntax, 0, bits(void*, rule));
 }
 
+fn sem_unit_rule(revision: FrontendRevision*, alternative: void*): SyntaxRuleView* {
+    var sequence = bits(SyntaxNode*, compiler_node_get(alternative, CompilerSyntax));
+    if sequence == null || sequence.items.length != 1 { return null; }
+    var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
+    if term.literal || term.repetition != 0 { return null; }
+    return sem_syntax_view(revision, term.text.data, term.text.length);
+}
+
 // Unit productions admit exactly the child subtree. Punctuation, captures
 // with a repetition, and other siblings require constructing a different tree.
 fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_rule: SyntaxRuleView*, supplied: SyntaxRuleView*): bool {
@@ -125,13 +130,10 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
     for (var i = 0 .. pending.length) {
         var rule = bits(SyntaxRuleView*, pending.data[i]);
         for (var j = 0 .. rule.count) {
-            var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
-            if sequence == null || sequence.items.length != 1 { continue; }
-            var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
-            if term.literal || term.repetition != 0 { continue; }
-            var child = syntax_revision_rule(revision, term.text.data, term.text.length);
-            if sem_rule_includes(child ?? syntax_revision_token_view(revision, term.text.data, term.text.length), supplied) { return true; }
-            if child != null && !sem_has(pending, bits(void*, child)) && !sem_push_checked(c, pending, bits(void*, child)) { return false; }
+            var child = sem_unit_rule(revision, rule.alternatives[j]);
+            if child == null { continue; }
+            if sem_rule_includes(child, supplied) { return true; }
+            if child.count != 0 && !sem_has(pending, bits(void*, child)) && !sem_push_checked(c, pending, bits(void*, child)) { return false; }
         }
     }
     return false;
@@ -140,19 +142,15 @@ fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_
 // The requested rule and every rule its unit productions reach, separated by
 // spaces. A parsed entity narrows to the requested rule when its own rule is
 // one of them.
-fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: SyntaxRuleView*): u8* {
+fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: SyntaxRuleView*, include_tokens: bool): u8* {
     var pending = sem_list(c);
     if !sem_push_checked(c, pending, bits(void*, requested)) { return null; }
     var names = requested.name;
     for (var i = 0 .. pending.length) {
         var rule = bits(SyntaxRuleView*, pending.data[i]);
         for (var j = 0 .. rule.count) {
-            var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[j], CompilerSyntax));
-            if sequence == null || sequence.items.length != 1 { continue; }
-            var term = bits(SyntaxNode*, compiler_node_get(sequence.items.data[0], CompilerSyntax));
-            if term.literal || term.repetition != 0 { continue; }
-            var child = syntax_revision_rule(revision, term.text.data, term.text.length);
-            if child == null || sem_has(pending, bits(void*, child)) { continue; }
+            var child = sem_unit_rule(revision, rule.alternatives[j]);
+            if child == null || child.count == 0 && !include_tokens || sem_has(pending, bits(void*, child)) { continue; }
             if !sem_push_checked(c, pending, bits(void*, child)) { return null; }
             names = sem_cat(c, names, sem_cat(c, " ", child.name));
         }
@@ -165,21 +163,27 @@ fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: S
 fn sem_syntax_narrowing(c: SemanticContext*, revision: FrontendRevision*, entity: void*, value: void*, property: SyntaxProperty,
     requested: SyntaxRuleView*, type: FoundationType*): bool {
     revision = requested.grammar ?? revision;
-    var names = sem_rule_names(c, revision, requested);
+    // A splice can supply a narrower rule or token through a unit production.
+    // Check that original entity in place when projecting the typed child.
+    var names = sem_rule_names(c, revision, requested, property == SyntaxProperty.Exact);
     if names == null { return false; }
     var query = sem_get(entity);
     query.kind = KSyntaxProperty;
     query.value = value;
     query.op = property;
-    query.binding = c.program.modules.capture_kind;
     query.type = *type;
     query.element = sem_type_value(c, SSyntax, 0, bits(void*, requested));
     if !sem_set_name(c, query, names) { return false; }
-    var error: WorkBudgetError;
-    var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(entity, query.binding, &error)));
-    if site == null { sem_type_resource(c, entity, error); return false; }
-    *site = { tree: entity, projection: true, ..default };
-    return true;
+    return sem_syntax_projection_site(c, entity, query, null) != null;
+}
+
+fn sem_syntax_spelling(c: SemanticContext*, rule: SyntaxRuleView*): u8* {
+    return sem_cat(c, "syntax(", sem_cat(c, rule.name, ")"));
+}
+
+fn sem_syntax_mismatch(c: SemanticContext*, site: void*, wanted: SyntaxRuleView*, supplied: SyntaxRuleView*): void {
+    sem_fail(c, site, sem_cat(c, "Expected ", sem_cat(c, sem_syntax_spelling(c, wanted),
+        sem_cat(c, ", got ", sem_syntax_spelling(c, supplied)))));
 }
 
 // `h is syntax(Rule)` asks whether the unit productions from the handle's
@@ -199,8 +203,8 @@ fn sem_syntax_test(c: SemanticContext*, node: void*, expected_type: FoundationTy
     var requested = sem_syntax_view(revision, name, sem_length(name));
     if requested == null { sem_fail(c, rule, sem_cat(c, "Unknown syntax rule '", sem_cat(c, name, "'"))); return null; }
     var supplied = bits(SyntaxRuleView*, source.record);
-    var spelled = sem_cat(c, "syntax(", sem_cat(c, supplied.name, ")"));
-    var tested = sem_cat(c, "syntax(", sem_cat(c, requested.name, ")"));
+    var spelled = sem_syntax_spelling(c, supplied);
+    var tested = sem_syntax_spelling(c, requested);
     if sem_rule_accepts(c, revision, requested, supplied) {
         sem_fail(c, rule, sem_cat(c, "Every ", sem_cat(c, spelled, sem_cat(c, " is a ", sem_cat(c, tested, "; the test is always true")))));
         return null;
@@ -314,8 +318,7 @@ fn sem_syntax_capture_as(c: SemanticContext*, node: void*, tree: void*, revision
     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
         var requested = bits(SyntaxRuleView*, expected_type.record);
         if !sem_rule_accepts(c, revision, requested, rule) {
-            sem_fail(c, tree, sem_cat(c, "Expected syntax(", sem_cat(c, requested.name,
-                sem_cat(c, "), got syntax(", sem_cat(c, rule.name, ")")))));
+            sem_syntax_mismatch(c, tree, requested, rule);
             return null;
         }
         type = expected_type;
@@ -396,7 +399,7 @@ fn sem_syntax_coerce_handle(c: SemanticContext*, revision: FrontendRevision*, si
     var requested = bits(SyntaxRuleView*, wanted.record);
     if !sem_rule_accepts(c, revision, requested, source) {
         if !sem_rule_accepts(c, revision, source, requested) {
-            sem_fail(c, site, sem_cat(c, "Expected syntax(", sem_cat(c, requested.name, sem_cat(c, "), got syntax(", sem_cat(c, source.name, ")")))));
+            sem_syntax_mismatch(c, site, requested, source);
             return null;
         }
         var narrowed = sem_control_node(c, site, KSyntaxProperty);
@@ -500,20 +503,12 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
     return sem_surface_expected(c, node, expected_type);
 }
 
-fn sem_syntax_text_equal(text: vector(u8)*, name: u8*): bool {
-    var length = sem_length(name);
-    if text.length != length { return false; }
-    for (var i = 0 .. length) {
-        if text.data[i] != name[i] { return false; }
-    }
-    return true;
-}
-
 // A named capture of a rule. Every production that declares it must select the
 // same rule and list shape; a production without it leaves the member absent, and reading it
 // then traps. Diagnose only when the access itself is being checked.
 fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView*, name: u8*, field: void*): SyntaxRuleView* {
     var revision = sem_syntax_revision(c, node);
+    var length = sem_length(name);
     var child: SyntaxRuleView* = null;
     var problem: u8* = null;
     for (var i: usize = 0; i < rule.count && problem == null; i++) {
@@ -521,7 +516,7 @@ fn sem_syntax_member_rule(c: SemanticContext*, node: void*, rule: SyntaxRuleView
         if sequence == null { continue; }
         foreach (var item in &sequence.items) {
             var term = bits(SyntaxNode*, compiler_node_get(item, CompilerSyntax));
-            if term == null || !sem_syntax_text_equal(&term.capture, name) { continue; }
+            if term == null || term.capture.length != length || !bytes_equal(term.capture.data, name, length) { continue; }
             if term.literal { problem = "' captures literal text; capture a grammar rule instead"; break; }
             var current = sem_syntax_view(revision, term.text.data, term.text.length);
             if current == null {
@@ -579,12 +574,35 @@ fn sem_syntax_item(c: SemanticContext*, node: void*, value: FoundationNode*, ind
 }
 
 fn sem_syntax_projection(c: SemanticContext*, node: void*, value: FoundationNode*, operand: void*, property: SyntaxProperty, rule: SyntaxRuleView*): void* {
-    value.kind = KSyntaxProperty;
-    value.value = value.left;
+    // A shared containing production may refer to a rule extended by an
+    // importer. Check its selected child before exposing the narrower type.
+    var read = node;
+    var output = value;
+    if rule.count != 0 {
+        foreach (var grammar in &c.program.syntax_revisions) {
+            var other = syntax_revision_rule(grammar, rule.name, rule.name_length);
+            if other == null || sem_rule_includes(rule, other) { continue; }
+            read = sem_control_node(c, node, KSyntaxProperty);
+            if read == null { return null; }
+            output = sem_get(read);
+            output.name.move(&value.name);
+            output.right = value.right;
+            value.right = null;
+            break;
+        }
+    }
+    output.kind = KSyntaxProperty;
+    output.value = value.left;
     value.left = null;
-    value.op = property;
-    value.type = sem_type_value(c, SSyntax, 0, bits(void*, rule));
-    return sem_syntax_projection_site(c, node, value, operand);
+    output.op = property;
+    output.type = sem_type_value(c, SSyntax, 0, bits(void*, rule));
+    if sem_syntax_projection_site(c, read, output, operand) == null { return null; }
+    if read != node {
+        value.start = output.start;
+        value.end = output.end;
+        if !sem_syntax_narrowing(c, rule.grammar, node, read, SyntaxProperty.Exact, rule, &output.type) { return null; }
+    }
+    return node;
 }
 
 fn sem_syntax_projection_site(c: SemanticContext*, node: void*, value: FoundationNode*, operand: void*): void* {
@@ -637,7 +655,7 @@ fn sem_syntax_reach(c: SemanticContext*, root: CapturedSyntax*, entity: void*, n
 
 // Members and narrowings have one lookup per name; other properties share one.
 fn sem_syntax_named(op: u32): bool {
-    return op == SyntaxProperty.Member || op == SyntaxProperty.Narrow || op == SyntaxProperty.Selects;
+    return op == SyntaxProperty.Member || syntax_requires_rule(op) || op == SyntaxProperty.Selects;
 }
 
 // Emit one arm of a short lookup, keyed by a handle or an item index.
@@ -682,6 +700,15 @@ fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, param
     return sem_syntax_function(c, &query.type, &names[0], &types[0], count, parameters, body);
 }
 
+fn sem_syntax_lookup_fact(located: SyntaxCaptureEntity*, query: FoundationNode*, grammar: FrontendRevision*,
+    type: FoundationType**, value: u64*): bool {
+    var property = convert(SyntaxProperty, query.op);
+    if located.entity == located.root.tree && !sem_syntax_named(query.op) {
+        return syntax_capture_fact(located.root, property, type, value);
+    }
+    return syntax_entity_fact(located, property, query.name.data, 0, grammar, value);
+}
+
 // At the successful compilation join all capture sites and target layouts
 // have published. Materialize each requested projection once as an ordinary
 // function, so native, packaged and source targets share its semantics.
@@ -709,10 +736,8 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         } else if property == SyntaxProperty.Text || property == SyntaxProperty.Child {
             known = property == SyntaxProperty.Child ? entity_child_count(located.entity) != 0
                 : located.root.source != null && syntax_entity_span(&located, &start, &end);
-        } else if located.entity == located.root.tree && !sem_syntax_named(query.op) {
-            known = syntax_capture_fact(located.root, property, &type, &bits_value);
         } else {
-            known = syntax_entity_fact(&located, property, query.name.data, 0, grammar, &bits_value);
+            known = sem_syntax_lookup_fact(&located, query, grammar, &type, &bits_value);
         }
         if !known || property == SyntaxProperty.Selects && bits_value == 0 { continue; }
         var arm = sem_syntax_case(c, body, argument, syntax_entity_identity(&located));
@@ -823,12 +848,7 @@ fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entitie
         }
         var type: FoundationType* = null;
         var bits_value: u64 = 0;
-        var known = false;
-        if located.entity == located.root.tree && !sem_syntax_named(query.op) {
-            known = syntax_capture_fact(located.root, property, &type, &bits_value);
-        } else {
-            known = syntax_entity_fact(&located, property, query.name.data, 0, grammar, &bits_value);
-        }
+        var known = sem_syntax_lookup_fact(&located, query, grammar, &type, &bits_value);
         if !known || property == SyntaxProperty.Selects && bits_value == 0 { continue; }
         var record: SyntaxLookupRecord = { key: identity, index: 0, value: bits_value };
         if !records.push(record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
@@ -1097,7 +1117,7 @@ fn sem_syntax_lookup_failure(c: SemanticContext*, query: FoundationNode*): u8* {
     var property = convert(SyntaxProperty, query.op);
     return property == SyntaxProperty.Member ? sem_cat(c, "Captured syntax has no member '", sem_cat(c, query.name.data, "'"))
         : property == SyntaxProperty.Child ? "Syntax child index is out of range"
-        : property == SyntaxProperty.Narrow ? sem_cat(c, "Captured syntax is not a syntax(", sem_cat(c, bits(SyntaxRuleView*, query.type.record).name, ")"))
+        : syntax_requires_rule(property) ? sem_cat(c, "Captured syntax is not a ", sem_syntax_spelling(c, bits(SyntaxRuleView*, query.type.record)))
         : syntax_unavailable_property(query.op);
 }
 

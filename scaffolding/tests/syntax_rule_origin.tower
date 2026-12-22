@@ -1,5 +1,23 @@
 import tower;
 
-parse Word = 'word' $item:Identifier;
+parse PlainWord = 'plain' Identifier;
+parse Word = 'word' $item:Identifier | PlainWord | String;
 fn admits_word(value: syntax()): bool { return value is syntax(Word); }
 fn original_word(value: syntax()): syntax(Word) { return value; }
+
+parse Phrase = '(' $node:Word ')' | '(' ')';
+parse Words = '<' $words:Word* '>';
+fn phrase_word(p: syntax(Phrase)): syntax(Word) { return p.node; }
+fn word_at(p: syntax(Words), i: usize): syntax(Word) { return p.words[i]; }
+
+fn same_entity(a: syntax(), b: syntax()): bool { return a == b; }
+parse Statement |= 'verify_splices' $plain_value:PlainWord $literal:String ';' => run {
+    var word_value: syntax(Word) = plain_value;
+    var token_value: syntax(Word) = literal;
+    var first = syntax(Phrase, ($word_value));
+    var second = syntax(Phrase, ($token_value));
+    if !same_entity(phrase_word(first), plain_value) || !same_entity(phrase_word(second), literal) {
+        report(plain_value, "Typed child lost the original spliced entity");
+    }
+    replace { print(true); };
+};

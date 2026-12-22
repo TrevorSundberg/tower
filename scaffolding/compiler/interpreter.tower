@@ -1405,7 +1405,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
                 ix_fail_named(m, "Captured syntax has no member '", n.name.data, "'", offset);
                 return 0;
             }
-            if property == SyntaxProperty.Narrow && ix_ok(m) {
+            if syntax_requires_rule(property) && ix_ok(m) {
                 ix_fail_named(m, "Captured syntax is not a syntax(", n.name.data, ")", offset);
                 return 0;
             }
