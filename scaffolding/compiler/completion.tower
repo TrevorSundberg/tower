@@ -982,40 +982,27 @@ fn completion_methods(q: CompletionQuery*, record: void*): void {
     }
 }
 
-fn completion_table(q: CompletionQuery*, table: SemanticTable*, kind: u8*, category: u32): void {
+fn completion_table(q: CompletionQuery*, table: SemanticTable*, kind: u8*, detail: u8*, category: u32): void {
     if completion_semantic_failed(q) { return; }
     var scope: SemanticScope;
     scope.parent = null;
     scope.names = table;
     var nodes: vector(void*);
     vector_init(&nodes);
-    var local = table != q.context.functions && table != q.context.globals && table != q.context.types;
+    var local = detail == null && table != q.context.functions && table != q.context.globals && table != q.context.types;
     sem_scope_locals_filtered(&q.context, &scope, &nodes, local, local ? sem_lexical_mark(q.editor.node) : null);
-    foreach(var candidate in &nodes) {
-        if completion_semantic_failed(q) { break; }
-        var visible = true;
-        if !local {
-            visible = sem_completion_visible(&q.context, &q.editor, table, candidate);
-        }
-        if visible {
-            completion_semantic_node(q, candidate, kind, category);
-        }
-    }
-    nodes.dispose();
-}
-
-fn completion_templates(q: CompletionQuery*, table: SemanticTable*, kind: u8*, detail: u8*, category: u32): void {
-    if completion_semantic_failed(q) { return; }
-    var scope: SemanticScope;
-    scope.parent = null;
-    scope.names = table;
-    var nodes: vector(void*);
-    vector_init(&nodes);
-    sem_scope_locals(&q.context, &scope, &nodes);
     foreach(var node in &nodes) {
         if completion_semantic_failed(q) { break; }
-        var eligible = sem_completion_visible(&q.context, &q.editor, table, node);
-        if category == 0 {
+        if !local && !sem_completion_visible(&q.context, &q.editor, table, node) { continue; }
+        if detail == null {
+            completion_semantic_node(q, node, kind, category);
+            continue;
+        }
+        if category == 1 {
+            // Control flow can make an ordinary function produce a type. Inspect
+            // its declared result without evaluating a body during completion.
+            if table != q.context.type_functions && sem_token_text(&q.context, sem_member(node, "type")) != "type" { continue; }
+        } else {
             // Resolve return annotations with the ordinary type resolver when
             // possible. An unbound type parameter remains unknown, never guessed.
             q.program.error.length = 0;
@@ -1024,33 +1011,23 @@ fn completion_templates(q: CompletionQuery*, table: SemanticTable*, kind: u8*, d
             var known = sem_ok(&q.context);
             q.program.error.length = 0;
             if known {
-                if q.editor.value_required {
-                    var is_void = result.scalar == SVoid;
-                    is_void &&= result.pointers == 0;
-                    if is_void {
-                        eligible = false;
-                    }
-                }
-                if q.editor.has_expected {
-                    eligible &&= semantic_type_equal(result, &q.editor.type);
-                }
-                if q.editor.require_pointer {
-                    if !(result.pointers != 0) {
-                        eligible = false;
-                    }
-                }
+                if q.editor.value_required && result.scalar == SVoid && result.pointers == 0 { continue; }
+                if q.editor.has_expected && !semantic_type_equal(result, &q.editor.type) { continue; }
+                if q.editor.require_pointer && result.pointers == 0 { continue; }
             }
         }
-        if eligible {
-            completion_offer(q, completion_name(node), kind, detail, category);
-        }
+        completion_offer(q, completion_name(node), kind, detail, category);
     }
     nodes.dispose();
 }
 
 fn completion_types(q: CompletionQuery*): void {
-    completion_table(q, q.context.types, "type", 1);
-    completion_templates(q, q.context.type_functions, "type", "type function", 1);
+    completion_table(q, q.context.types, "type", null, 1);
+    completion_table(q, q.context.type_functions, "type", "type function", 1);
+    if q.editor.kind == 2 {
+        completion_table(q, q.context.templates, "type", "type function", 1);
+        completion_table(q, q.context.functions, "type", "type function", 1);
+    }
 }
 
 export fn completion_symbols(q: CompletionQuery*): void {
@@ -1115,14 +1092,14 @@ export fn completion_symbols(q: CompletionQuery*): void {
             if scope == null {
                 break;
             }
-            completion_table(q, scope.names, "variable", 0);
+            completion_table(q, scope.names, "variable", null, 0);
             scope = scope.parent;
         }
-        completion_table(q, q.context.globals, "variable", 0);
+        completion_table(q, q.context.globals, "variable", null, 0);
     }
     if q.editor.kind == EditorTypeOrValue { completion_types(q); }
-    completion_table(q, q.context.functions, "function", 0);
-    completion_templates(q, q.context.templates, "function", "generic function", 0);
+    completion_table(q, q.context.functions, "function", null, 0);
+    completion_table(q, q.context.templates, "function", "generic function", 0);
     if completion_semantic_failed(q) { return; }
     if qualified {
         return;

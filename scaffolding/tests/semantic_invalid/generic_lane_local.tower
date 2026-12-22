@@ -1,0 +1,8 @@
+import tower;
+import library.vector_lanes;
+fn test(T: type, value: T): usize {
+    var S: type = lane_type(T);
+    return sizeof(S);
+}
+var x: u16 = 5;
+print(test(x));

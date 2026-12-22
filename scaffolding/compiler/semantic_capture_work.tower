@@ -300,7 +300,8 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
             // its runtime initialization in source order.
             binding.value = value;
         }
-        var output = sem_evaluation_node(c, subject);
+        var enclosing = sem_checked_constructor_use(c, subject);
+        var output = sem_evaluation_node_at(c, subject, enclosing);
         if output == null { return SemanticPumpResult.Failed; }
         var clones = sem_table(c);
         if !sem_ok(c) { return SemanticPumpResult.Failed; }
@@ -314,6 +315,10 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
         if sem_ok(c) {
             result.evaluation = sem_evaluation_get(c, output);
             if result.evaluation == null { sem_type_resource(c, subject, WorkBudgetError.Invalid); return SemanticPumpResult.Failed; }
+            // A local can supply a type before the body finishes checking.
+            // Attribute a deliberate rejection just as a type annotation does.
+            result.evaluation.trap_at_call = enclosing == null && binding.type.scalar == SType
+                && binding.type.pointers == 0 && sem_get(value).kind == KCall;
             result.evaluation.capture_order = result.proof.owner == null;
             result.evaluation.capture_ordinal = result.proof.ordinal;
             sem_evaluation_work_register(c, false);

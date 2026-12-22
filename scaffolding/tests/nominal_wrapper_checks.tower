@@ -10,15 +10,16 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; call: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[5] = {
+    var cases: WrapperFailure[6] = {
         {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "binding is mutable, escaped or lacks an initializer", null},
         {"/tests/semantic_invalid/nominal_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/nominal_wrapper_order.tower", "before its initialization", null},
         {"/tests/semantic_invalid/nominal_wrapper_effect.tower", "Ordinary type-producing effect must execute", "ordinary(i32, 2)"},
+        {"/tests/semantic_invalid/generic_lane_local.tower", "lane_type expects", "lane_type(T)"},
         {"/tests/operator_inputs/stride_large.tower", "Stride padding exceeds 1048576 array elements", "strided(u32, 4194312)"}
     };
     nominal_wrapper_failures(root, &cases[0], countof(cases));
-    puts("Nominal wrappers: 20 runtime, identity, initializer-order and effect failures passed.");
+    puts("Nominal wrappers: 24 runtime, identity, initializer-order and effect failures passed.");
 }
 
 fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): void {
