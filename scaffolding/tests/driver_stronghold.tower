@@ -217,7 +217,15 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_build(compiler, "borrow.tower", "4", true, "borrow.foundation", null);
     profile_execution(compiler, "borrow.tower", null);
     profile_execution(compiler, "borrow.foundation", null);
+    // The named local and lifted temporaries occupy different slots
+    // after reload. Both orders must still define each operand first.
+    driver_units_fixture("compute.tower", "import tower; fn square(p:i32*):i32 {var x=*p+1;return x*x-7;} fn use(n:i32):i32 {return square(&n);} print(use(6));");
+    profile_build(compiler, "compute.tower", "4", true, "compute.foundation", null);
+    profile_execution(compiler, "compute.tower", null);
+    profile_execution(compiler, "compute.foundation", null);
     var reader = "Stronghold can only lend a local i32";
+    profile_reject(compiler, "import tower; fn extra(p:i32*):i32 {var x=*p+1;*p=x;return x;} fn use(n:i32):i32 {return extra(&n);} print(use(41));", reader);
+    profile_execution(compiler, "ordinary.foundation", reader);
     profile_reject(compiler, "import tower; fn set(p:i32*):i32 {*p=10;return *p;} fn use(n:i32):i32 {return set(&n);} print(use(42));", reader);
     profile_execution(compiler, "ordinary.foundation", reader);
     profile_reject(compiler, "import tower; fn read(p:i32*):i32 {return *p;} var x:i32=42; print(read(&x));", reader);

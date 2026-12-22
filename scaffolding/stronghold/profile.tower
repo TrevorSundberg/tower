@@ -442,9 +442,10 @@ fn stronghold_plain(n: FoundationNode*, depth: u32, width: u32): bool {
         && n.type.record == null && n.type.denied_arithmetic == 0;
 }
 
-// Only the listed value, body and item edges can contain operations.
+// A binary initializer additionally has exactly two checked operand edges.
 fn stronghold_reader_node(n: FoundationNode*, kind: u32, items: usize): bool {
-    return n != null && n.kind == kind && n.items.length == items && n.left == null && n.right == null
+    return n != null && n.kind == kind && n.items.length == items
+        && (kind == KBinary || n.left == null && n.right == null)
         && n.third == null && n.target == null && n.otherwise == null && n.body == null
         && n.parameters.length == 0 && (kind == KBlock || n.locals.length == 0) && !n.external && !n.exported
         && !n.indirect && !n.script_call;
@@ -457,31 +458,78 @@ fn stronghold_reader_use(node: void*, slot: void*, depth: u32, width: u32): bool
         && stronghold_plain(n, depth, width);
 }
 
-// Check the complete private body, including the compiler's temporaries.
-// Its only effects are to copy the formal, read through that copy and
-// return the loaded integer. No other path can expose the borrowed address.
-fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*): bool {
+// Each slot uses one byte from the walk's existing work_vector(u8) type.
+var ReaderAbsent: u8 = 0;
+var ReaderPending: u8 = 1;
+var ReaderPointer: u8 = 2;
+var ReaderInteger: u8 = 3;
+
+// The helper only reads the loan during its initial load. After the
+// load every initializer is an integer computation on earlier local
+// values. Even an unused initializer must meet these conditions.
+fn stronghold_reader_operand(f: FoundationNode*, node: void*, ready: u8*, width: u32): bool {
+    if node == null { return false; }
+    var n = sem_get(node);
+    if !stronghold_reader_node(n, KOperand, 0) || n.value != null || !stronghold_plain(n, 0, width) { return false; }
+    if n.constant { return n.binding == null && stronghold_operation(n, width) == null; }
+    if !stronghold_local(f, n.binding) { return false; }
+    var id = sem_get(n.binding).index;
+    return ready[id] == ReaderInteger;
+}
+
+fn stronghold_reader_value(f: FoundationNode*, node: void*, ready: u8*, width: u32): bool {
+    if node == null { return false; }
+    var n = sem_get(node);
+    if !stronghold_plain(n, 0, width) { return false; }
+    if n.kind != KBinary { return stronghold_reader_operand(f, node, ready, width); }
+    return stronghold_reader_node(n, KBinary, 0) && n.value == null
+        && stronghold_reader_operand(f, n.left, ready, width)
+        && stronghold_reader_operand(f, n.right, ready, width)
+        && stronghold_expression(n) == null && stronghold_operation(n, width) == null;
+}
+
+fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*, ready: u8*): bool {
     if !stronghold_plain(f, 0, width) || f.kind != KFunction || f.external || f.exported || f.body == null
-        || f.parameters.length != 1 || f.locals.length != 3 || f.items.length != 0 || f.value != null
+        || f.parameters.length != 1 || f.locals.length < 3 || f.items.length != 0 || f.value != null
         || f.left != null || f.right != null || f.third != null || f.target != null || f.otherwise != null
         || stronghold_parameters(f) != null || stronghold_frame(f, width, at) != null { return false; }
     var body = sem_get(f.body);
-    if !stronghold_reader_node(body, KBlock, 3) || body.value != null || f.locals.data[0] != f.parameters.data[0]
-        || body.locals.length != 2 || body.locals.data[0] != body.items.data[0] || body.locals.data[1] != body.items.data[1]
-        || f.locals.data[1] != body.items.data[0] || f.locals.data[2] != body.items.data[1]
-        || body.items.data[2] == null { return false; }
+    var count = f.locals.length;
+    if !stronghold_reader_node(body, KBlock, count) || body.value != null || f.locals.data[0] != f.parameters.data[0]
+        || body.locals.length != count - 1 || body.items.data[count - 1] == null { return false; }
     var p = sem_get(f.locals.data[0]);
-    var t = sem_get(f.locals.data[1]);
-    var s = sem_get(f.locals.data[2]);
-    var end = sem_get(body.items.data[2]);
-    if !stronghold_reader_node(p, KParameter, 0) || p.global || p.value != null || !stronghold_plain(p, 1, width)
-        || !stronghold_reader_node(t, KDeclare, 0) || t.global || !stronghold_plain(t, 1, width)
-        || !stronghold_reader_use(t.value, f.locals.data[0], 1, width)
-        || !stronghold_reader_node(s, KDeclare, 0) || s.global || s.value == null || !stronghold_plain(s, 0, width)
-        || !stronghold_reader_node(end, KReturn, 0) || !stronghold_reader_use(end.value, f.locals.data[2], 0, width) { return false; }
-    var read = sem_get(s.value);
-    return stronghold_reader_node(read, KLoad, 0) && stronghold_plain(read, 0, width)
-        && stronghold_reader_use(read.value, f.locals.data[1], 1, width);
+    if !stronghold_reader_node(p, KParameter, 0) || p.global || p.value != null || !stronghold_plain(p, 1, width) { return false; }
+    // Slot order, block membership order and execution order can all
+    // differ after Foundation reload. Check each block member once,
+    // then consume each declaration in the order in which it runs.
+    fill(ready, ReaderAbsent, count);
+    ready[0] = ReaderPointer;
+    foreach (var member in &body.locals) {
+        if !stronghold_local(f, member) { return false; }
+        var slot = sem_get(member).index;
+        if ready[slot] != ReaderAbsent { return false; }
+        ready[slot] = ReaderPending;
+    }
+    for (var i: usize = 0; i < count - 1; i++) {
+        var id = body.items.data[i];
+        if !stronghold_local(f, id) { return false; }
+        var n = sem_get(id);
+        if ready[n.index] != ReaderPending || !stronghold_reader_node(n, KDeclare, 0) || n.value == null { return false; }
+        if i == 0 {
+            if !stronghold_plain(n, 1, width) || !stronghold_reader_use(n.value, f.locals.data[0], 1, width) { return false; }
+            ready[n.index] = ReaderPointer;
+        } else {
+            if !stronghold_plain(n, 0, width) { return false; }
+            if i == 1 {
+                var read = sem_get(n.value);
+                if !stronghold_reader_node(read, KLoad, 0) || !stronghold_plain(read, 0, width)
+                    || !stronghold_reader_use(read.value, body.items.data[0], 1, width) { return false; }
+            } else if !stronghold_reader_value(f, n.value, ready, width) { return false; }
+            ready[n.index] = ReaderInteger;
+        }
+    }
+    var end = sem_get(body.items.data[count - 1]);
+    return stronghold_reader_node(end, KReturn, 0) && stronghold_reader_operand(f, end.value, ready, width);
 }
 
 // Calls write arguments in signature order, while reads name frame slots.
@@ -546,6 +594,8 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
     var targets: work_vector(void*) = default;
     defer targets.dispose();
     var visited: work_vector(u8) = default;
+    var reader_slots: work_vector(u8) = default;
+    defer reader_slots.dispose();
     defer pending.dispose();
     defer visited.dispose();
     var full = "Stronghold ran out of space while checking this program.";
@@ -752,7 +802,7 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
         // visited. A function reference must still pass the ordinary walk.
         var borrow = n.kind == KCall && n.items.length == 1 && sem_get(n.items.data[0]).type.pointers != 0;
         if borrow {
-            var denied = "Stronghold can only lend a local i32 to a private function that returns its value. Pass the integer instead.";
+            var denied = "Stronghold can only lend a local i32 to a private function that reads it once and computes with integers. Pass the integer instead.";
             var arg = sem_get(n.items.data[0]);
             if frame.kind != KFunction || reference == null || n.value != null || n.indirect || n.script_call
                 || !stronghold_plain(n, 0, width) || !stronghold_local(frame, visit.initializer)
@@ -765,8 +815,10 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             if !stronghold_local(frame, cell) || stronghold_live(&live, cell) == live.length
                 || !stronghold_plain(sem_get(cell), 0, width) { return denied; }
             var reader = sem_get(reference);
+            if reader == null { return missing; }
+            if !reader_slots.reserve(budget, reader.locals.length) { return full; }
             if reader.index >= program.functions.length || program.functions.data[reader.index] != reference
-                || !stronghold_reader(reader, width, at) { return denied; }
+                || !stronghold_reader(reader, width, at, reader_slots.data) { return denied; }
             if trace != null {
                 var site: StrongholdBorrow = {frame:frame, call:n, source:arg.binding, target:cell, result:visit.initializer};
                 if trace.borrowed == null { return "Stronghold needs a proof projection that includes borrowed arguments."; }

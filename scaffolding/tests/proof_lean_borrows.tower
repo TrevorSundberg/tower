@@ -227,7 +227,6 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*): b
     var body = sem_get(reader.body);
     var copy = sem_get(body.items.data[0]);
     var load = sem_get(sem_get(body.items.data[1]).value);
-    var end = sem_get(body.items.data[2]);
     var formal = reader.parameters.data[0];
     lean_text("⟩, ⟨");
     lean_index(reader.index);
@@ -259,11 +258,28 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*): b
     if !image_id(image, formal) {
         return false;
     }
-    lean_text("), .giveBack (.read ");
-    if !image_id(image, sem_get(end.value).binding) {
-        return false;
+    lean_text(")");
+    // The checked scalar tail has at most one binary operation per
+    // initializer. Reuse the normal instruction writer and require that
+    // it consumes every operand in order.
+    for (var i: usize = 2; i < body.items.length; i++) {
+        var id = body.items.data[i];
+        var rhs = sem_get(id).value;
+        if !image_enter(bits(void*, image), budget, reader, id)
+            || !image_enter(bits(void*, image), budget, reader, rhs) { return false; }
+        var n = sem_get(rhs);
+        if n.kind == KBinary {
+            if !image_enter(bits(void*, image), budget, reader, n.left)
+                || !image_enter(bits(void*, image), budget, reader, n.right) { return false; }
+        }
     }
-    lean_text(")]⟩], ");
+    var tail = image.frames.data[reader.index];
+    for (var i: usize = 2; i < body.items.length; i++) {
+        lean_text(", ");
+        if !image_instruction(image, &tail, body.items.data[i], 0) { return false; }
+    }
+    if tail.first != 0 { return false; }
+    lean_text("]⟩], ");
     lean_index(root.frame_size);
     lean_text(", ");
     var top = image.frames.data[0];

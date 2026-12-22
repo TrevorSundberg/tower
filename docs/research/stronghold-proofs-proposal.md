@@ -5899,3 +5899,73 @@ The combined tally program initially failed Lean elaboration because
 two imported namespaces both define `Site`. Selecting `PrivateRead.Site`
 explicitly resolves the intended record. The audit still requires the
 same checks in both the standalone and combined programs.
+
+### 2026-12-22 · Computing with an integer during a shared loan
+
+The preceding reader and update landed as `a9507812f`. The full
+local hook on tree `8131eaa0d` over `dcb5ba159` passed in 790.273 s
+including bootstrap, packaging and 227 browser passes with one skip.
+The first attempt expired after 219 browser passes. The rerun used
+verified inputs and ran the complete recipe. The archive checksum
+and packaged reader matched. Jenkins 930 selected the revision after
+2 ms in the queue. Qualification records and partial timings are in
+the workspace at `stronghold-live-results/qualify/RESULTS.md`.
+
+The [score example](../../scaffolding/examples/stronghold_score.tower)
+uses a shared read, a named temporary and two further integer
+operations. The caller changes the borrowed local, lends a different
+one and finally reuses its saved address. No user proof or lifetime
+declaration is needed to build this program. The
+[replay instructions](../../scaffolding/examples/proofs/README.md#lend-a-local-to-a-function)
+describe the separate proof.
+
+One read through the formal's copy must come first. Each subsequent
+declaration in the private helper must initialize a fresh integer from
+a typed literal, an earlier integer or a checked binary expression.
+All operands and effects are checked, including unused declarations.
+This excludes a second dereference, writes, callbacks, forwarding and
+division without evidence. The walk uses one reusable byte per slot
+of the largest reader. A separate vector specialization hit the
+bootstrap's 512 instance limit, so the state tags use the existing
+byte vector. The isolated native build initially lacked
+`CMAKE_PROJECT_scaffolding_INCLUDE`. Including `cmake/TowerBackend.cmake`
+as in the native build recipe resolved the missing backend symbol.
+
+Two failed experiments separated the three orders. The source
+declared slots 2, 3, 4, 1, 5, 6, 7, 8. Requiring increasing slot
+numbers rejected it. Its emitted Foundation declared slots 1 through
+8 but listed block members 1, 2, 3, 5, 6, 7, 8, 4. Comparing those
+members positionally rejected the reload. Now each block member must
+belong to the frame exactly once, and each declaration must consume
+one pending entry in execution order. Only a completed integer can
+feed arithmetic. The driver suite retains both representations and
+a write after an otherwise valid calculation.
+
+`Compute.finishes` constructs a typed execution by induction on the
+remaining checked instructions. `Compute.retiring` follows the same
+push order through all declarations. At return every byte of every
+helper slot has its initialization bit cleared. `Compute.call`
+keeps the shared loan through that entire interval, preserves all live
+caller values and restores the caller's permissions. The caller proof
+applies to all 32-bit inputs. For the literal entry the observation
+theorem also compares the print and the ordered memory accesses with
+the Foundation evaluator on both pointer widths. The proof trusts
+the meaning of those operations, the typed graph projection, observer
+and kernels. It establishes neither the correctness of native code
+generation nor safety of every program admitted by the profile.
+
+With Lean 4.37.0 and LLVM 19, the native driver pair passed in 96.78 s.
+The tally, reuse and score tests with their three registered Lean
+audits passed in 163.37 s. Both kernels checked the 31 axiom-free
+roots for the score, reloaded Foundation and a wrapping input.
+The Tower checker replayed 1,656 declarations for each with one and
+four workers and rejected all 62 individual proof substitutions
+against the score. The 96 interpreter and native runs produced 37,
+41, 23447 and 94 as expected. All 16 pairs of ordinary and Stronghold
+executables matched byte for byte. The 42 negative runs stopped before
+output, 39 at the profile and three at name resolution. These are
+fixture results. The workspace evidence is under
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers/arith`.
+The next obligation is to derive the helper's checked instructions
+directly from the events of the admission walk, including a check
+against missing or reordered operands before extending loan modes.

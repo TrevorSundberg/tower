@@ -226,6 +226,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_void_saved_nested", "Stronghold borrowed counters")
         && playground_example(&json, source, root, "stronghold_aliases", "Stronghold shared addresses")
         && playground_example(&json, source, root, "stronghold_borrow", "Stronghold read a borrowed local")
+        && playground_example(&json, source, root, "stronghold_score", "Stronghold calculate a score")
         && playground_project(&json, source, "..", "sum_contract", "Sum contract", "program", "",
             &sum_files[0], countof(sum_files), false, null)
         && playground_project(&json, source, "..", "sort_contract", "Sort contract", "program", "",

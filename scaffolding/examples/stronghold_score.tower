@@ -1,0 +1,20 @@
+import tower;
+
+// Only the first line of this helper uses the borrowed address.
+fn score(value: i32*): i32 {
+    var adjusted = *value + 2;
+    return adjusted * adjusted + 1;
+}
+
+fn total(start: i32): i32 {
+    var other = start + 2;
+    var saved = &start;
+    var before = score(saved);
+    start = before + 5;
+    var between = score(&other);
+    var after = score(saved);
+    return before + between + after;
+}
+
+// Try replacing 10 with 2147483647 to exercise wrapping arithmetic.
+print(total(10));

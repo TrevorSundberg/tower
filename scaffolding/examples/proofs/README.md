@@ -1695,18 +1695,26 @@ towerc --profile stronghold --interpret scaffolding/examples/stronghold_borrow.t
 ```
 
 Try adding `*value = 0;` before the return. Stronghold rejects the
-write. For now the helper must be private, take one pointer to an
-initialized local `i32` and return the number it reads. The compiler
-checks this shape after expansion. A direct call can borrow the local
-until the helper returns. The caller can then update it or lend it
-again. You need no lifetime declarations.
+write. For now the helper must be private and start by reading one
+initialized local `i32` through its pointer parameter. It can calculate
+with that value and return an integer. Stronghold checks the expanded
+body, including unused declarations. The caller can update the local
+or lend it again when the call returns. You need no lifetime declarations.
 
 [Borrow again after an update](stronghold_access/reuse.tower) saves
 an address, reads 10, changes the number to 15, reads 12 from another
 local, then reads 15 through the saved address. The sum is 37. Try
 changing `before + 5` to `before + 6` and check that it prints 38.
 
-For a separate proof of either program or an edit, use a proof build
+In the Playground, choose [Stronghold calculate a score](../stronghold_score.tower)
+to try the same borrowing pattern with arithmetic. Each call adds
+two to the number it reads, squares
+that sum and adds one. The first call returns 145, so the update stores
+150. The other two calls return 197 and 23105. The program prints 23447.
+Try changing the input to 2147483647. With 32-bit wrapping arithmetic,
+the result is 94.
+
+For a separate proof of any of these programs or an edit, use a proof build
 with Lean and the Tower checker. From the repository root run
 
 ```sh
@@ -1735,15 +1743,17 @@ source. It does not prove text formatting or native code generation.
 
 To see when the caller can write again, look for `ReadInterval` in
 `Reading.lean`. The reader keeps the cell live and its bytes unchanged
-until it returns. The caller can then write to that cell. The proof
+until it returns. `Compute.call` checks that the reader retires all its
+locals and temporary results before the caller uses the result.
+The caller can then write to that cell. The proof
 checks that each assignment preserves the other live values.
 `TopLevel.checkedAccesses` connects those steps to the recorded run,
 including the result slot and cleanup. `TopLevel.uniqueObservation`
 rules out a different sequence of visible accesses even when the
 printed number stays the same.
 
-Run the registered audit of the update with
-`ctest --test-dir build/proofs -R '^tower-proof-lean-export-reuse$' --no-tests=error --output-on-failure`.
+Run the registered audits of the update and the calculation with
+`ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score)$' --no-tests=error --output-on-failure`.
 Run the original pair of calls with
 `ctest --test-dir build/proofs -R '^tower-proof-lean-export-tally$' --no-tests=error --output-on-failure`.
 In `export_tally.lean`, `TopLevel.checkedPrograms` checks the two

@@ -21,13 +21,14 @@ if(EXPORT_SOURCE)
   set(module "export_${EXPORT_NAME}")
   set(inputs --replay-entry "${EXPORT_SOURCE}")
   set(borrow_rules ScopedArg.resolves ScopedArg.safeCall ScopedArg.stale ScopedArg.confined)
-  set(reader_rules PrivateRead.placed PrivateRead.matchesBody PrivateRead.selected PrivateRead.continued
+  set(reader_rules Compute.heldAcross Compute.finishes Compute.opened Compute.call
+    PrivateRead.placed PrivateRead.matchesBody PrivateRead.selected PrivateRead.continued
     BorrowedBody.progressLocal BorrowedBody.progressBorrow BorrowedBody.stored BorrowedBody.soleWriter BorrowedBody.pending
     BorrowedBody.finalSafe BorrowedBody.finishes BorrowedBody.clean BorrowedBody.whole
     TopLevel.called TopLevel.output TopLevel.executed TopLevel.complete TopLevel.uniqueReport
     TopLevel.checkedPrograms TopLevel.agreesWithFoundation
     TopLevel.observedSafe TopLevel.uniqueObservation TopLevel.checkedAccesses)
-  if(EXPORT_NAME STREQUAL "reuse")
+  if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score")
     set(mutations)
     set(inputs --borrowed "${EXPORT_SOURCE}")
     set(THEOREM ${borrow_rules} ${reader_rules})

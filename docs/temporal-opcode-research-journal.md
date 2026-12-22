@@ -255491,3 +255491,14 @@ discards, 1,701 no-ops and 936 broad repairs. Each recorded zero wrong
 results, refusals, fallbacks, history differences, live byte violations,
 time violations and excess peaks in this run. The earlier Wasm timing
 failure is still open. Logs are in `build/temporal-ordered/a263378cd0-sweeps`.
+
+### 22 December 2026. Calculations during a Stronghold read
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--computing-with-an-integer-during-a-shared-loan)
+records the execution order discovered on Foundation reload, the
+per-slot check and a proof of caller preservation and complete reader
+cleanup. A [score](../scaffolding/examples/stronghold_score.tower)
+uses the borrowed value in a calculation. Both pointer layouts replayed
+with both kernels. The native comparisons are tests, and the proof
+covers the projected Foundation fragment. The full qualification
+records remain separate from the proof replay results.

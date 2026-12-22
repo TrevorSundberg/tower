@@ -1,9 +1,12 @@
 import tower;
 import utility_checks;
 import proof_lean_borrows;
+import proof_lean_computed_loan;
 
 // Check both compiler projections against the same read and cleanup rules.
 fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
+    lean_scalar_locals();
+    lean_computed_loan();
     lean_private_storage();
     lean_private_selection();
     lean_private_return();
@@ -71,23 +74,23 @@ fn lean_private_storage(): void {
     puts("-- Only a direct call of a private read helper has these instructions.");
     puts("-- The projected load names the formal, a symbolic origin for this");
     puts("-- private helper. The actual caller slot comes from the live argument.");
-    puts("def inspect (f : Definition) : Option (Nat × Nat × Nat) := do");
+    puts("def inspect (f : Definition) : Option (Nat × Nat × Nat × List Instruction) := do");
     puts("  let [i] := f.params | none");
-    puts("  let .block [.declare j (.read fromArg),.declare k (.load via target),.giveBack (.read out)] := f.body | none");
-    puts("  guard (f.symbol = [] ∧ f.callback = none ∧ fromArg = i ∧ via = j ∧ target = i ∧ out = k)");
-    puts("  return (i,j,k)");
+    puts("  let .block (.declare j (.read fromArg) :: .declare k (.load via target) :: tail) := f.body | none");
+    puts("  guard (f.symbol = [] ∧ f.callback = none ∧ fromArg = i ∧ via = j ∧ target = i)");
+    puts("  return (i,j,k,tail)");
     puts("");
-    puts("theorem matchesBody {f i j k} (ok : inspect f = some (i,j,k)) :");
+    puts("theorem matchesBody {f i j k tail} (ok : inspect f = some (i,j,k,tail)) :");
     puts("    f.symbol = [] ∧ f.callback = none ∧ f.params = [i] ∧");
-    puts("    f.body = .block [.declare j (.read i),.declare k (.load j i),.giveBack (.read k)] := by");
+    puts("    f.body = .block (.declare j (.read i) :: .declare k (.load j i) :: tail) := by");
     puts("  unfold inspect at ok");
     puts("  split at ok");
     puts("  · rename_i n arg");
     puts("    split at ok");
     puts("    · rename_i j' v k' via target out body");
-    puts("      obtain ⟨⟨privateName,noncb,same,ptr,dst,last⟩,eq⟩ := guarded ok");
+    puts("      obtain ⟨⟨privateName,noncb,same,ptr,dst⟩,eq⟩ := guarded ok");
     puts("      cases eq");
-    puts("      exact ⟨privateName,noncb,arg,by rw [body,same,ptr,dst,last]⟩");
+    puts("      exact ⟨privateName,noncb,arg,by rw [body,same,ptr,dst]⟩");
     puts("    · contradiction");
     puts("  · contradiction");
     puts("");
@@ -112,6 +115,9 @@ fn lean_private_selection(): void {
     puts("  copy : Slot");
     puts("  loaded : Slot");
     puts("  returned : Slot");
+    puts("  tail : List Instruction");
+    puts("  locals : List Compute.Assign");
+    puts("  result : Flow");
     puts("");
     puts("def check (r : Reconstruction) (c : Activation) (live : List Slot) (op : Instruction) :");
     puts("    Option Site := do");
@@ -122,16 +128,17 @@ fn lean_private_selection(): void {
     puts("  let src ← declaredSlot r c arg");
     puts("  let pair ← src.target");
     puts("  let cell ← declaredSlot r c pair.1");
-    puts("  let (i,j,k) ← inspect f");
+    puts("  let (i,j,k,tail) ← inspect f");
     puts("  let p ← bindStorage r a i src");
     puts("  let t ← bindStorage r a j src");
     puts("  let out ← declaredSlot r a k");
     puts("  let dst ← declaredSlot r c d");
-    puts("  guard (f.result = tag ∧ cell.scalar = tag ∧ out.scalar = tag ∧ dst.scalar = tag)");
+    puts("  guard (tag = 0 ∧ f.result = tag ∧ cell.scalar = tag ∧ out.scalar = tag ∧ dst.scalar = tag)");
     puts("  guard (resultReady dst live && unused d live)");
     puts("  let (s,b,u,v) ← plan live arg p t out");
     puts("  guard ((sameSlot src s && sameSlot cell b) && (sameSlot p u && sameSlot t v))");
-    puts("  return ⟨f,a,src,cell,p,t,out,dst⟩");
+    puts("  let (ks,g) ← Compute.check r a (out :: t :: p :: live) tail");
+    puts("  return ⟨f,a,src,cell,p,t,out,dst,tail,ks,g⟩");
     puts("");
     puts("def ValidSite (r : Reconstruction) (c : Activation) (live : List Slot)");
     puts("    (op : Instruction) (s : Site) :=");
@@ -143,13 +150,13 @@ fn lean_private_selection(): void {
     puts("  op = .declare dst.id (.call f.index f.result [.read s.src.id]) ∧");
     puts("  byCode (f.index+1) r.image.functions = some f ∧");
     puts("  f.symbol = [] ∧ f.callback = none ∧ f.params = [p.id] ∧");
-    puts("  f.body = .block [.declare t.id (.read p.id),.declare out.id (.load t.id p.id),");
-    puts("    .giveBack (.read out.id)] ∧");
+    puts("  f.body = .block (.declare t.id (.read p.id) :: .declare out.id (.load t.id p.id) :: s.tail) ∧");
     puts("  s.cell.scalar = f.result ∧ out.scalar = f.result ∧ dst.scalar = f.result ∧");
     puts("  FrameStep r c f s.frame ∧ Inside r.width c s.src ∧ Inside r.width c s.cell ∧");
     puts("  Inside r.width s.frame p ∧ Inside r.width s.frame t ∧ Inside r.width s.frame out ∧");
     puts("  Inside r.width c dst ∧ resultReady dst live = true ∧ unused dst.id live = true ∧");
-    puts("  plan live s.src.id p t out = some (s.src,s.cell,p,t)");
+    puts("  plan live s.src.id p t out = some (s.src,s.cell,p,t) ∧ dst.scalar = 0 ∧");
+    puts("  Compute.check r s.frame (out :: t :: p :: live) s.tail = some (s.locals,s.result)");
     puts("");
     puts("theorem selected {r c l op site} (ok : check r c l op = some site) :");
     puts("    ValidSite r c l op site := by");
@@ -162,15 +169,16 @@ fn lean_private_selection(): void {
     puts("    obtain ⟨src,source,ok⟩ := bound ok");
     puts("    obtain ⟨pair,origin,ok⟩ := bound ok");
     puts("    obtain ⟨cell,owned,ok⟩ := bound ok");
-    puts("    obtain ⟨⟨i,j,k⟩,body,ok⟩ := bound ok");
+    puts("    obtain ⟨⟨i,j,k,tail⟩,body,ok⟩ := bound ok");
     puts("    obtain ⟨p,param,ok⟩ := bound ok");
     puts("    obtain ⟨t,copy,ok⟩ := bound ok");
     puts("    obtain ⟨out,loaded,ok⟩ := bound ok");
     puts("    obtain ⟨dst,returned,ok⟩ := bound ok");
-    puts("    obtain ⟨⟨kind,read,value,dest⟩,ok⟩ := guarded ok");
+    puts("    obtain ⟨⟨tagOK,kind,read,value,dest⟩,ok⟩ := guarded ok");
     puts("    obtain ⟨free,ok⟩ := guarded ok");
     puts("    obtain ⟨⟨s,b,u,v⟩,planned,ok⟩ := bound ok");
-    puts("    obtain ⟨matchSlots,eq⟩ := guarded ok");
+    puts("    obtain ⟨matchSlots,ok⟩ := guarded ok");
+    puts("    obtain ⟨⟨ks,g⟩,checked,eq⟩ := bound ok");
     puts("    cases eq");
     puts("    obtain ⟨caller,child⟩ := splitBool _ _ matchSlots");
     puts("    obtain ⟨first,second⟩ := splitBool _ _ caller");
@@ -192,7 +200,7 @@ fn lean_private_selection(): void {
     puts("    rw [pi,tj,declaredId source,declaredId returned,declaredId loaded,idx,kind]");
     puts("    exact ⟨rfl,callee,privateName,noncb,params,code,read,value,dest,step,");
     puts("      withinFrame nonzero source,withinFrame nonzero owned,pin,tin,withinFrame pos loaded,");
-    puts("      withinFrame nonzero returned,ready,fresh,planned⟩");
+    puts("      withinFrame nonzero returned,ready,fresh,planned,dest.trans tagOK,checked⟩");
     puts("  · contradiction");
     puts("");
     puts("end PrivateRead");
@@ -208,7 +216,7 @@ fn lean_private_return(): void {
     puts("");
     puts("def resume (m : Memory) (s : Site) := do");
     puts("  let ready ← replaySeen m (.prepare s.returned)");
-    puts("  let (x,last) ← ScopedArg.run ready s.src.id s.parameter s.copy s.loaded");
+    puts("  let (x,_,last) ← Compute.evaluate ready s.src.id s.parameter s.copy s.loaded s.result s.locals");
     puts("  replaySeen last (.init s.returned x)");
     puts("");
     puts("theorem newLocal {m : Memory} {dst x} (safe : TypedMemory m)");
@@ -231,35 +239,37 @@ fn lean_private_return(): void {
     puts("  have other := outside fresh (found s l lookup)");
     puts("  rw [lookupSlot,ite_eq_right other,lookup]");
     puts("");
+    puts("def readBody (m : Memory) (s : Site) :=");
+    puts("  Compute.evaluate (prepared m s.returned) s.src.id s.parameter s.copy s.loaded s.result s.locals");
+    puts("");
     puts("def Resumed (m : Memory) (s : Site) :=");
-    puts("  let x := decode m.bytes s.cell");
-    puts("  let events := Seen.prepare s.returned ::");
-    puts("    (full s.src s.cell s.parameter s.copy s.loaded x ++ [.init s.returned x])");
-    puts("  ∃ n, resume m s = some n ∧ TypedMemory n ∧ n.live = s.returned :: m.live ∧");
-    puts("    CheckedPrefix m events n ∧ decode n.bytes s.returned = x ∧");
+    puts("  ∃ x ops last n,");
+    puts("    readBody m s = some (x,ops,last) ∧");
+    puts("    Held (prepared m s.returned) ⟨s.src,s.cell,false⟩ ops last ∧");
+    puts("    TypedMemory last ∧ last.live = m.live ∧");
+    puts("    (∀ u ∈ Compute.retiring [s.loaded,s.copy,s.parameter] s.locals, ∀ i, covers u i → last.bits i = false) ∧");
+    puts("    replaySeen last (.init s.returned x) = some n ∧");
+    puts("    resume m s = some n ∧ TypedMemory n ∧ n.live = s.returned :: m.live ∧");
+    puts("    CheckedPrefix m (.prepare s.returned :: (ops ++ [.init s.returned x])) n ∧ decode n.bytes s.returned = x ∧");
     puts("    replaySeen n (.read s.returned x) = some n ∧");
     puts("    (∀ mode, validRequest n.live ⟨s.src,s.cell,mode⟩ = true) ∧");
     puts("    (∀ u ∈ m.live, decode n.bytes u = decode m.bytes u)");
     puts("");
     puts("theorem continued {r c m op site} (typed : TypedMemory m)");
     puts("    (ok : check r c m.live op = some site) :");
-    puts("    ValidSite r c m.live op site ∧");
-    puts("    After (prepared m site.returned) site.src.id site.parameter site.copy site.loaded site.src site.cell site.parameter site.copy ∧");
-    puts("    Resumed m site := by");
+    puts("    ValidSite r c m.live op site ∧ Resumed m site := by");
     puts("  have valid := selected ok");
     puts("  refine ⟨valid,?_⟩");
-    puts("  obtain ⟨_,_,_,_,_,_,cell,_,dst,_,_,_,_,_,_,_,free,fresh,planOK⟩ := valid");
+    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,free,fresh,planOK,tag,checked⟩ := valid");
     puts("  have unusedBytes := (splitBool _ _ free).1");
     puts("  have cleared := ScopedArg.prepare (m := m) unusedBytes");
-    puts("  have done := safeCall (prepareTyped typed unusedBytes) planOK");
-    puts("  refine ⟨done,?_⟩");
-    puts("  obtain ⟨last,ran,fit,safe,slots,_,loan,old,_,_,_,_,issued⟩ := done");
-    puts("  have compatible : site.returned.scalar = site.cell.scalar := dst.trans cell.symm");
-    puts("  rw [←compatible] at fit");
+    puts("  obtain ⟨x,ops,last,ran,fit,safe,slots,loan,_,old,clear,issued⟩ :=");
+    puts("    Compute.call (prepareTyped typed unusedBytes) planOK checked");
+    puts("  have fits : fitsScalar site.returned.scalar x = true := by rw [tag]; exact fit");
     puts("  change last.live = m.live at slots");
     puts("  rw [←slots] at free fresh");
-    puts("  obtain ⟨n,steps,next,live,stored,keep⟩ := newLocal safe free fit");
-    puts("  refine ⟨n,?_,next,live.trans (congrArg (List.cons _) slots),");
+    puts("  obtain ⟨n,steps,next,live,stored,keep⟩ := newLocal safe free fits");
+    puts("  refine ⟨x,ops,last,n,ran,loan,safe,slots,clear,steps,?_,next,live.trans (congrArg (List.cons _) slots),");
     puts("    (Replayed.step cleared (combine loan.1 (.step steps .done))).checked typed,stored,?_,?_,?_⟩");
     puts("  · rw [resume,cleared]");
     puts("    dsimp only [Bind.bind,Option.bind]");
@@ -268,7 +278,6 @@ fn lean_private_return(): void {
     puts("  · have first : lookupSlot site.returned n.live = true := by");
     puts("      rw [live,lookupSlot,ite_eq_left rfl]");
     puts("      exact decide_eq_true ⟨rfl,rfl,rfl,rfl,rfl⟩");
-    puts("    change decode n.bytes site.returned = decode m.bytes site.cell at stored");
     puts("    rw [←stored]; exact readStep next first");
     puts("  · intro mode");
     puts("    have read : checkFlow (.deref site.src site.cell) last.live = true := issued mode");
@@ -327,13 +336,10 @@ fn lean_borrow_stages(): void {
     puts("  | .update p t rhs => do");
     puts("    let x ← evalScalar (decode m.bytes) rhs");
     puts("    return .read p (decode m.bytes p) :: (Owner.observed m rhs ++ [.write t x])");
-    puts("  | .localValue dst rhs => do");
-    puts("    let x ← evalLocal m rhs");
-    puts("    return .prepare dst :: (Owner.observed m rhs ++ [.init dst x])");
+    puts("  | .localValue dst rhs => localEvents m dst rhs");
     puts("  | .borrow s => do");
-    puts("    let x := decode m.bytes s.cell");
-    puts("    return .prepare s.returned ::");
-    puts("      (full s.src s.cell s.parameter s.copy s.loaded x ++ [.init s.returned x])");
+    puts("    let (x,ops,_) ← readBody m s");
+    puts("    return .prepare s.returned :: (ops ++ [.init s.returned x])");
     puts("");
     puts("def step (m : Memory) (k : Stage) := do");
     puts("  let events ← k.events m");
@@ -343,12 +349,11 @@ fn lean_borrow_stages(): void {
     puts("-- The helper's shared loan ends before the caller binds its result.");
     puts("-- The same caller address is usable again in either mode.");
     puts("def ReadInterval (m n : Memory) (events : List Seen) (s : PrivateRead.Site) :=");
-    puts("  let x := decode m.bytes s.cell");
-    puts("  let ops := full s.src s.cell s.parameter s.copy s.loaded x");
-    puts("  ∃ last, events = Seen.prepare s.returned :: (ops ++ [.init s.returned x]) ∧");
+    puts("  ∃ x ops last, readBody m s = some (x,ops,last) ∧");
+    puts("    events = Seen.prepare s.returned :: (ops ++ [.init s.returned x]) ∧");
     puts("    Held (prepared m s.returned) ⟨s.src,s.cell,false⟩ ops last ∧");
     puts("    TypedMemory last ∧ last.live = m.live ∧");
-    puts("    (∀ t ∈ [s.loaded,s.copy,s.parameter], ∀ i, covers t i → last.bits i = false) ∧");
+    puts("    (∀ t ∈ Compute.retiring [s.loaded,s.copy,s.parameter] s.locals, ∀ i, covers t i → last.bits i = false) ∧");
     puts("    replaySeen last (.init s.returned x) = some n ∧ decode n.bytes s.returned = x ∧");
     puts("    (∀ mode, checkGroup n.live [⟨s.src,s.cell,mode⟩] = true) ∧");
     puts("    ∀ u ∈ m.live, decode n.bytes u = decode m.bytes u");
@@ -370,46 +375,18 @@ fn lean_borrow_stages(): void {
     puts("theorem progressLocal {m : Memory} {d rhs}");
     puts("    (safe : TypedMemory m) (ok : localReady d rhs m.live = true) :");
     puts("    Advance m (.localValue d rhs) := by");
-    puts("  obtain ⟨free,read⟩ := splitBool _ _ (splitBool _ _ ok).1");
-    puts("  have pre := prepareTyped safe free");
-    puts("  obtain ⟨q,start,_,live,value,old⟩ := localStarts ok (q := prepared m d) rfl pre");
-    puts("  have same : SameStore (prepared m d) (prepared m d) := ⟨rfl,rfl,rfl,fun _ => rfl⟩");
-    puts("  obtain ⟨n,init,eq⟩ := replayFormal same start");
-    puts("  have seen : Replayed (prepared m d) (Owner.observed m rhs) (prepared m d) :=");
-    puts("    Owner.observation pre read");
-    puts("  let events := Seen.prepare d :: (Owner.observed m rhs ++ [.init d (decode q.bytes d)])");
-    puts("  have path : Replayed m events n :=");
-    puts("    .step (prepare free) (combine seen (.step init .done))");
-    puts("  change evalLocal m rhs = _ at value");
-    puts("  have get : Stage.events m (.localValue d rhs) = some events := by");
-    puts("    rw [Stage.events,value]");
-    puts("    rfl");
-    puts("  refine ⟨n,events,?_,path,(seenSafe pre init).2,eq.1.trans live,?_⟩");
-    puts("  · rw [step,get]");
-    puts("    dsimp only [Bind.bind,Option.bind]");
-    puts("    rw [execute path]");
-    puts("    rfl");
-    puts("  · intro u h");
-    puts("    rw [eq.2.1]");
-    puts("    exact old u h");
+    puts("  exact progressLocalStep safe ok");
     puts("");
     puts("theorem progressBorrow {r c m op s} (typed : TypedMemory m)");
     puts("    (ok : PrivateRead.check r c m.live op = some s) :");
     puts("    Advance m (.borrow s) := by");
-    puts("  obtain ⟨valid,after,resumed⟩ := continued typed ok");
-    puts("  obtain ⟨last,ran,_,safe,slots,_,loan,_,clear,_⟩ := after");
-    puts("  obtain ⟨n,back,tn,ln,checked,value,_,restored,old⟩ := resumed");
+    puts("  obtain ⟨_,x,ops,last,n,ran,loan,safe,slots,clear,init,_,tn,ln,checked,value,_,restored,old⟩ :=");
+    puts("    continued typed ok");
     puts("  have path := (Lifetime.track checked).1");
-    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,free,_⟩ := valid");
-    puts("  have first := ScopedArg.prepare (m := m) (splitBool _ _ free).1");
-    puts("  refine ⟨n,_,?_,path,tn,ln,last,rfl,loan,safe,slots,clear,?_,value,?_,old⟩");
-    puts("  · rw [step,Stage.events]");
+    puts("  refine ⟨n,_,?_,path,tn,ln,x,ops,last,ran,rfl,loan,safe,slots,clear,init,value,?_,old⟩");
+    puts("  · rw [step,Stage.events,ran]");
     puts("    dsimp only [Bind.bind,Option.bind,Pure.pure]");
     puts("    rw [execute path]");
-    puts("  · rw [resume,first] at back");
-    puts("    dsimp only [Bind.bind,Option.bind] at back");
-    puts("    rw [ran] at back");
-    puts("    exact back");
     puts("  · intro mode");
     puts("    rw [checkGroup,restored]");
     puts("    rfl");
@@ -460,7 +437,6 @@ fn lean_borrow_declaration(): void {
     puts("      cases eq");
     puts("      exact progressBorrow typed site");
     puts("  · contradiction");
-    puts("");
 }
 
 fn lean_borrow_update(): void {
@@ -538,32 +514,9 @@ fn lean_borrow_update(): void {
     puts("    rw [bytes]");
     puts("    exact expr");
     puts("  · exact pendingDeclaration typed ok");
-    puts("");
 }
 
 fn lean_borrow_scan(): void {
-    puts("def finalExpr (r : Reconstruction) (a : Activation) (l : List Slot)");
-    puts("    (op : Instruction) : Option Flow := do");
-    puts("  let .giveBack v := op | none");
-    puts("  guard (scalarSyntax 8 v)");
-    puts("  let f ← translate r 8 a v");
-    puts("  guard (scalarKind f = some 0 ∧ checkFlow f l = true)");
-    puts("  return f");
-    puts("");
-    puts("theorem finalSafe {r a m op f} (typed : TypedMemory m)");
-    puts("    (ok : finalExpr r a m.live op = some f) :");
-    puts("    ∃ x, evalScalar (decode m.bytes) f = some x ∧ fitsScalar 0 x = true ∧");
-    puts("      Replayed m (Owner.observed m f) m := by");
-    puts("  unfold finalExpr at ok");
-    puts("  split at ok");
-    puts("  · obtain ⟨_,ok⟩ := guarded ok");
-    puts("    obtain ⟨_,_,ok⟩ := bound ok");
-    puts("    obtain ⟨⟨tag,reads⟩,eq⟩ := guarded ok");
-    puts("    cases eq");
-    puts("    obtain ⟨x,ev,fit⟩ := scalarProgress reads _ typed.2 0 (.inl (.inl rfl)) tag");
-    puts("    exact ⟨x,ev,fit,Owner.observation typed reads⟩");
-    puts("  · contradiction");
-    puts("");
     puts("def scan (r : Reconstruction) (a : Activation) (l : List Slot) :");
     puts("    List Instruction → Option (List Stage × Flow)");
     puts("  | [] => none");
@@ -578,7 +531,6 @@ fn lean_borrow_scan(): void {
     puts("");
     puts("-- Execute only reconstructed operations. Every return includes the");
     puts("-- actual read effects and retires all live slots of this caller.");
-    puts("abbrev Outcome := Nat × List Seen × Memory");
     puts("def run (m : Memory) (f : Flow) : List Stage → Option Outcome");
     puts("  | [] => do");
     puts("    let x ← evalScalar (decode m.bytes) f");
@@ -1001,8 +953,6 @@ fn lean_borrow_observer(): void {
     puts("  | [] => []");
     puts("  | .print _ _ :: rest => visible rest");
     puts("  | op :: rest => op :: visible rest");
-    puts("");
-    puts("");
 }
 
 fn lean_borrow_report(): void {
@@ -1061,7 +1011,6 @@ fn lean_borrow_report(): void {
     puts("");
     puts("theorem checkedPrograms : Complete typed4 reported4 ∧ Complete typed8 reported8 :=");
     puts("  ⟨complete (by decide +kernel),complete (by decide +kernel)⟩");
-    puts("");
 }
 
 fn lean_borrow_agreement(): void {
@@ -1151,5 +1100,4 @@ fn lean_borrowed_controls(): void {
     puts("theorem answers :");
     puts("    checkedPair typed4 wholeTrace4 = true ∧ checkedPair typed8 wholeTrace8 = true := by");
     puts("  constructor <;> decide +kernel");
-    puts("");
 }

@@ -45,7 +45,9 @@ Heap allocation and general pointer ownership are still outside the profile.
 [Lend a local to a function](../examples/proofs/README.md#lend-a-local-to-a-function)
 shows a direct call to a private reader. Stronghold checks the live
 target separately on each call and confines the pointer to a single
-read of an `i32`. The reader cannot write, forward or return the address.
+read of an `i32`. It can use that number in
+[a calculation](../examples/stronghold_score.tower) with
+local integers, but cannot write through, forward or return the address.
 
 Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.
