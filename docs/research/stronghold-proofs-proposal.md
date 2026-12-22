@@ -6377,3 +6377,191 @@ bootstrap, 556 Node passes and two skips, 227 browser passes
 and one skip, and 292 matching assets. The hook blocked the commit
 when upstream advanced to `db63a2c10`. Integrated both journal
 entries and the independently tested binding checks for a fresh run.
+
+### 2026-12-22 · Deriving Stronghold loans from Foundation instructions
+
+When a caller saves an address and later passes a copy of it, the
+variable named by the initializer determines what gets borrowed.
+Computing that fact by looking at the destination's proposed target
+would already assume part of the answer. The independent check now
+starts from the entry and the projected function bodies.
+
+* [Targets](../../scaffolding/tests/proof_lean_loan_targets.tower)
+  starts with a plain argument. An entry can be absent, a plain
+  value or an address. Taking an address records its operand's
+  identity. A copy consumes the earlier declaration. The derivation
+  uses no target supplied by the new binding. `Targets.iffRows`
+  characterizes success on an arbitrary reconstructed caller and
+  includes rejection when program selection fails.
+* [FromCode](../../scaffolding/tests/proof_lean_instruction_loans.tower)
+  reconstructs the list before slot placement. It reads the entry,
+  the declarations in order, the argument names and the literal or
+  arithmetic operation in a one-argument setter. A transfer follows
+  both arguments and requires distinct referents. It needs no values
+  from execution, no slot list, no reported calls and no staged plan.
+  `FromCode.selected` proves that this list is exactly the sequence
+  used in the model for **any** successful selection in the borrowed
+  caller fragment. `FromCode.independent` proves that two successful
+  reconstructions of the same instruction image cannot disagree about
+  these loans. The existing `WriteOrigin.uniformAdmissions` and
+  `BindingStack.admissions` cover the modeled calls for every
+  representable input, including permission checks, byte accesses
+  and cleanup. The same ordered rows apply to all such inputs.
+
+**Scope.** This strengthens the link to the admission walk. It does
+not prove the graph projection or that every program the profile
+accepts has a successful reconstruction. A matching loan list alone
+cannot validate a program. Selection still checks the other operands,
+types, helper bodies and layouts. The model covers straight-line
+callers with initialized stack locals and the four private scalar
+helper forms. General ownership, branches across loans, allocation,
+thread safety and compiler self-hosting remain open. We still trust
+the graph extraction, the correspondence between the model and
+Foundation, and the checking kernels. There is no new runtime check
+or backend change.
+
+**Checks.** An early entry proof introduced classical choice and
+propositional extensionality. Splitting on instruction constructors
+removed both. The first initializer proof required a report and used
+a sample execution at zero. The final result follows from selection
+and the actual entry, with no report premise. The copy test changes
+each of the following at both the staged and instruction levels on
+both widths. Changing the first address to the other variable creates
+a conflict. Dropping its declaration, reading the destination before
+the declaration, and copying an integer as a pointer each fail.
+Taking the right address directly preserves the report. All fifteen
+existing position edits remain checked.
+
+Use the [proof build](../../scaffolding/examples/proofs/README.md#lend-a-local-to-a-function)
+with Lean 4.37.0, Clang 19 and the Tower checker. Run
+`ctest --test-dir build/proofs -j2 -R '^tower-proof-(lean-export-)?(tally|reuse|score|reset|increment|copy|stronghold_score|stronghold_reset|stronghold_increment|stronghold_copy)$' --no-tests=error --output-on-failure`.
+The checker export for the copy test uses `--mutations` before the
+resource root. A user program uses `--borrowed` without the fixture
+controls. The proof runs separately from the ordinary profile build.
+
+The isolated initializer version had 108 axiom-free results and
+2,006 checked declarations. The integrated copy version has 122 and
+2,046 respectively. Lean and Tower with one and four workers accepted
+both exports. Replacing the 17 new initializer proof terms and 14 new
+instruction proof terms individually gave 34 and 28 expected Tower
+rejections at the changed records on the respective builds.
+
+All twelve registered tests passed on each build. On the initializer
+version, the copy tests took 87.41 s and the other ten took 389.85 s.
+With both derivations they took 81.17 s and 429.41 s. These are test
+durations under shared load. They are unsuitable as benchmarks.
+
+A mixed caller takes two addresses and performs six calls. It scores
+21 through a copy, transfers 21 to the other variable, resets the
+first to 11, doubles the second, scores the first again and copies 42
+back. All sixteen interpreter runs printed 74 across the two profiles,
+source and reloaded Foundation, Graph and Fast, and one and four
+workers. The four Foundation outputs were byte-identical. Reloading
+renumbers a declaration. Each of the two integrated exports passed
+119 axiom checks and 2,025 declarations in both kernels. Assigning
+directly to a variable between reads through a saved address also
+worked. Foundation already lowers the assignment through a temporary
+address. Its source export passed the same 119 checks, printed 42 and
+observed both loans of the original variable. No rule change was needed.
+
+See the workspace evidence under
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers/exclusive/pairs`
+in `derived`, `instructions` and `assign`. Previous revision
+`da8a0b6be` passed local qualification on tree `9dde62499` against
+`db63a2c10` in 785.350 s. The first attempt expired after 292 matching
+deployment assets. The full rerun preserved all tests and verified the
+build inputs. Both sanitizers, 125 native tests, bootstrap, 556 Node
+passes with two skips and 227 browser passes with one skip passed.
+The hook verified the archive checksum and parent before push.
+Jenkins #943 selected that revision after 2 ms in the queue.
+
+### 2026-12-22 · Resolving simultaneous borrows throughout a call
+
+How much information does the permission decision need? The argument
+list gives an address binding and a mode for each argument. The modes
+come from the operations the private helper performs. A caller may
+have several names for one address. The decision needs to resolve
+those names before comparing the original variables. Counting names
+alone would allow a write to conflict with a read through an alias.
+
+The [Tower proof emitter](../../scaffolding/tests/proof_lean_named_loans.tower)
+defines a table with three states for each original live variable.
+A shared reader can join shared readers. An exclusive writer needs
+the variable to be unused. The table is local to a group. It represents
+a decision procedure in the proof model and adds no runtime storage
+to the example. Its functional representation gives no cost bound.
+
+**Mechanized claim.** For any finite list of address bindings and
+modes in a memory reached by replay from blank memory,
+`NamedLoans.exact` proves equivalence between success and the
+existence of valid, pairwise compatible requests for exactly that
+list. A valid request links the live pointer to its live target.
+Each writer's target bytes must be disjoint from every other pointer
+and target in the group. Empty lists and repeated shared reads are
+allowed. The equivalence includes failure to resolve a name.
+`NamedLoans.agrees` connects it to the previous pairwise algorithm
+when given valid requests. A successful call cannot justify a later
+one after a change of bindings. Each decision uses its own live list.
+
+`NamedLoans.all` assumes a successful selection of the projected
+caller. It derives the ordered loan report from the input instructions
+and proves a complete checked run for **every** representable caller
+argument. Each planned instruction is matched to its own interval
+in the execution. For a private reader, a literal store, an arithmetic
+update, a two-argument copy or an assignment through an address,
+the active group is resolved again at every split of that interval,
+including the empty prefix and the complete interval. The live
+requests match, the pointer bytes decode to the original targets
+and the generation of each borrowed address stays current. The
+callee's local allocations and retirement cannot hide either binding.
+The caller returns with typed memory, an empty live list and all
+initialization marks clear. This claim leaves ordinary declarations
+to the existing typed step rules.
+
+An earlier version checked just copies. For the reader the saved
+address and the target must survive all temporary variables in the
+body and the return to the caller. A first proof of fresh temporary
+IDs introduced propositional extensionality and classical choice.
+Splitting on the instruction constructor before inspecting a
+declaration removed both dependencies. The [copy test](../../scaffolding/examples/stronghold_copy.tower)
+also corrected an assumption in the initial test. The first
+destination has one address, the second has an alias. The final test
+checks both cases explicitly.
+
+**Evidence.** Used Linux x64, Clang 19, Lean 4.37.0, the checked
+bootstrap compiler and the proof build and test commands in the
+preceding entry. The first integrated version passed the two copy
+checks in 112.61 s and the other ten in 785.36 s. All 19 individually
+altered results failed replay at the intended declaration with one
+and four workers. The expanded version passed the two copy checks
+in 85.45 s with 155 axiom-free results and 2,129 checked declarations.
+In the six-call example above, both source and reloaded Foundation
+preserved their previous exported instructions exactly. Both had
+151 axiom-free results and 2,099 checked declarations. Lean replay
+and Tower replay with one and four workers passed for each. Times
+include competing builds. See the workspace evidence in
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers/exclusive/pairs/groups`,
+including the extended experiment in `all`.
+
+**Limits.** This expands the proof obligations for the accepted
+straight-line fragment. There is no new profile admission. The
+proof does not establish arbitrary helper bodies, heap lifetimes,
+cross-thread sharing or a correspondence for every Stronghold build.
+It still trusts the extraction of typed instructions, the definitions
+of memory and instruction effects and the kernels. Native code and
+the transfer from the running compiler remain separate obligations.
+The next useful generalization is to derive the requested modes for
+each address argument from the helper body and to allow a pair of
+readers to share a referent in the compiler.
+
+**Qualification history.** The first full hook on the instruction
+changes expired at 900 s after matching 292 deployment assets.
+After integrating `2e323e9a1`, another full run passed 125 native
+checks, both sanitizers, bootstrap, Node (556 passes, two skips)
+and Playwright (227 passes, one skip). It expired with the Wasm
+differential still running. Neither produced a receipt or commit.
+The only overlap with `e0d6ccd2a` was the temporal journal. Kept
+both entries, checked all seven proof and guide files against the
+isolated build and combined the changes for qualification. Partial
+timings and subsequent full runs are in
+`stronghold-live-results/qualify/RESULTS.md` in the workspace.

@@ -1794,7 +1794,10 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --borrowed \
     WriteOrigin.excludes Adjust.correct AdjustImage.selected \
     BorrowedBody.progressAdjust WriteOrigin.intervals CopyImage.selected \
     CopyRule.correct HeldTogether.during WriteOrigin.uniformAdmissions \
-    BindingStack.exact BindingStack.admissions > Reading.ndjson &&
+    BindingStack.exact BindingStack.admissions Targets.iffRows \
+    Targets.admissions FromCode.selected FromCode.independent \
+    FromCode.admissions NamedLoans.exact NamedLoans.readOnly NamedLoans.conflict \
+    NamedLoans.during NamedLoans.all NamedLoans.admissions > Reading.ndjson &&
   leanchecker --from-export Reading.ndjson &&
   IN=Reading.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
 )
@@ -1869,6 +1872,50 @@ registered copy test changes each position in turn, swaps the calls
 and checks for missing or extra calls. This checks the evidence
 supplied by the compiler. The translation of the typed graph into
 the proof still needs to be trusted.
+
+Where does a saved address point? `Targets.derive` starts with the
+caller's integer parameter. Each address initializer records the
+local it names. Copying an address looks up the earlier declaration.
+The next call uses that table to find the original variable for
+each argument. `Targets.iffRows` proves the computed list agrees
+exactly with the calls in a successfully reconstructed program.
+`Targets.admissions` checks the compiler's list at both widths.
+The two-copy test changes the address initializer, removes a
+declaration, reads a variable before it exists and copies an
+integer in place of an address. All four break the lookup or
+produce a conflict. Taking the original address directly works.
+
+`FromCode.reportOf` can compute the same list directly from the entry
+and the function bodies. It uses the names in the instructions, before
+slot layout and execution. In this fragment, changing a slot's proposed
+target cannot change which variables an admitted program borrows.
+`FromCode.independent` proves this for any two successful reconstructions
+of one instruction image. The separate admission checks remain necessary
+for types, actual address bytes, helper bodies and permissions. Try
+changing the address used by the first call so the two arguments
+refer to one variable. The copy test checks this edit on the instructions
+themselves at both pointer widths.
+
+Can two arguments point to the same variable? Shared readers can.
+A writer needs the variable to itself for the call. For instance,
+copying an address twice still leaves one underlying variable.
+Reading through both copies is compatible. Writing through one
+while reading through the other conflicts in either argument order.
+
+`NamedLoans.check` takes each live address by its binding and requested
+access. It follows the address before checking the mode of the original
+variable. `NamedLoans.exact` proves that the check succeeds exactly when
+all requests resolve and the byte ranges satisfy the access rules, for
+any number of requests in the replayed memory. `NamedLoans.during` checks
+the bindings, address bytes and allocation generations at every boundary
+of a projected loan. This includes local variables created and retired
+inside the helper. `NamedLoans.all` proves this for each call in a
+successfully reconstructed caller, for every representable input. It
+also checks assignments through a saved address. The copy test tries
+repeated reads, distinct writers and conflicts through aliases. These
+additional groups
+exercise the proof model. The compiler still admits only the helper
+forms described above.
 
 Run the registered audits of these examples with
 `ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score|stronghold_reset|stronghold_increment|stronghold_copy)$' --no-tests=error --output-on-failure`.

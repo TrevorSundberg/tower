@@ -256303,3 +256303,22 @@ main advanced to `da8a0b6be`. Playwright took 690 seconds, Node tests
 The checkpoint log is `build/temporal-ordered/qualification/c6aec93c54-194007.checkpoints`.
 The new base includes a Stronghold change and a journal entry.
 Preserve both and rerun the complete recipe on the integrated tree.
+
+### 22 December 2026. Following a borrowed address from an instruction
+
+The [Stronghold loan check](research/stronghold-proofs-proposal.md#2026-12-22--deriving-stronghold-loans-from-foundation-instructions)
+reconstructs each call's original local from its address and copies.
+In the admitted straight-line fragment, changing the proposed layout
+cannot change the loan list while keeping the same instructions.
+The proof includes a caller with six loans on two variables. It makes
+no change to temporal execution or its acceptance criteria.
+
+### 22 December 2026. Checking groups of borrowed addresses
+
+The [simultaneous borrow proof](research/stronghold-proofs-proposal.md#2026-12-22--resolving-simultaneous-borrows-throughout-a-call)
+checks groups by argument binding and mode. It proves that repeated
+readers are compatible and that a writer excludes overlapping uses.
+Every projected private call and saved-address assignment keeps its
+bindings and address generations through the operation. The theorem
+is limited to the selected scalar fragment and makes no change to
+temporal repair.

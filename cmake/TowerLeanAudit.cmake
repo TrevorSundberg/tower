@@ -41,7 +41,21 @@ if(EXPORT_SOURCE)
     WriteOrigin.fromStep WriteOrigin.active WriteOrigin.intervals WriteOrigin.parameterLive
     WriteOrigin.complete WriteOrigin.excludes WriteOrigin.admissions WriteOrigin.uniform WriteOrigin.uniformAdmissions
     BindingStack.resolved BindingStack.positions BindingStack.decision BindingStack.exact
-    BindingStack.accepted BindingStack.follow BindingStack.caller BindingStack.excludes BindingStack.admissions)
+    BindingStack.accepted BindingStack.follow BindingStack.caller BindingStack.excludes BindingStack.admissions
+    Targets.get Targets.copied Targets.inferred Targets.value Targets.acceptDecl Targets.acceptStep Targets.start
+    Targets.resolved Targets.reader Targets.writer Targets.agreement Targets.chain Targets.selected
+    Targets.iffRows Targets.all Targets.admissions
+    FromCode.identity FromCode.rhs FromCode.declaration FromCode.table FromCode.silent FromCode.calls
+    FromCode.instructions FromCode.compatible FromCode.entry FromCode.selected
+    FromCode.independent FromCode.evidence FromCode.admissions
+    NamedLoans.key NamedLoans.binding NamedLoans.names NamedLoans.sameKey
+    NamedLoans.extended NamedLoans.checked NamedLoans.exact NamedLoans.group
+    NamedLoans.agrees NamedLoans.readOnly NamedLoans.excludes NamedLoans.conflict
+    NamedLoans.present NamedLoans.during NamedLoans.joined NamedLoans.onlyReads
+    NamedLoans.declared NamedLoans.freed NamedLoans.separate NamedLoans.temporaries
+    NamedLoans.frame NamedLoans.opening NamedLoans.suspend NamedLoans.solo
+    NamedLoans.acrossRead NamedLoans.acrossWrite NamedLoans.acrossStore NamedLoans.forStep
+    NamedLoans.sequence NamedLoans.all NamedLoans.applies NamedLoans.admissions)
   if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score" OR
       EXPORT_NAME STREQUAL "stronghold_reset" OR EXPORT_NAME STREQUAL "stronghold_increment" OR
       EXPORT_NAME STREQUAL "stronghold_copy")
@@ -50,7 +64,7 @@ if(EXPORT_SOURCE)
     set(THEOREM ${borrow_rules} ${reader_rules})
     if(EXPORT_NAME STREQUAL "stronghold_copy")
       set(mutations --mutations)
-      list(APPEND THEOREM BindingStack.controls)
+      list(APPEND THEOREM BindingStack.controls Targets.changed FromCode.altered NamedLoans.controls)
     endif()
     set(expected "")
     foreach(name IN LISTS THEOREM)
