@@ -6125,3 +6125,95 @@ fragment. Backend correctness, general heap ownership, concurrency
 and a proof for every accepted build remain open. Next, establish
 the rule for a helper that reads, computes and then writes under one
 exclusive permission.
+
+### 2026-12-22 · Updating a borrowed integer under one exclusive loan
+
+**Previous revision.** `2d8d07a1a` passed the full local recipe in
+768.775 s with verified build inputs after three timeouts. Deployment
+verification was the last stage on the preceding attempt. No tests
+were removed. Jenkins 937 waited 1 ms and passed in 1,049.969 s with
+123 native passes, both sanitizer lanes, 556 Node passes and two skips,
+227 browser passes and one skip. All 289 assets matched. The archive
+checksum request returned HTTP 404 and the public receipt still named
+`d9eec2ad2`. Publication remains unverified. The separate eight-worker
+Mathlib replay checked 739,167 declarations in 473.90 s on that revision.
+
+**Decision.** Extend the same direct private call and the same
+executable caller semantics to a helper that reads the borrowed
+`i32`, combines it with a literal and stores the result once. The
+[example](../../scaffolding/examples/stronghold_increment.tower)
+uses two saved addresses for one score and updates a second score in
+between. The [guide](../../scaffolding/examples/proofs/README.md#lend-a-local-to-a-function)
+shows how to edit it and reproduce the proof. The programmer writes
+neither a lifetime nor a proof term.
+
+The [profile](../../scaffolding/stronghold/profile.tower) checks both
+address copies against the same parameter. The first supplies the
+destination. The second feeds a single load. The operation must take
+that loaded integer and a literal of the same type. The store must use
+the result. Addition, subtraction, multiplication and the three bitwise
+operations are total on the modeled 32-bit values. Division, remainder,
+a second load or store, and forwarding or retaining the address still
+fail. Ordinary Tower and the pointer grammar are unchanged.
+
+**Observer.** A direct loan followed by a function reference to the
+same helper used to make proof export report exhausted space. It
+expected a repeated loan beginning at the formal parameter. The build
+rejected the reference for a different reason. Checking the pointer
+parameter at the function reference now tells the programmer to call
+the helper directly or pass the integer to the callback. On four
+fixtures in source and Foundation at both widths, diagnostic mismatches
+fell from eight of sixteen to zero. Every configuration rejected all
+sixteen cases.
+
+**Proof.** [Adjust.correct](../../scaffolding/tests/proof_lean_adjust.tower)
+starts with typed memory and a successful permission and layout check.
+It proves the new bits at the target, preservation of every other
+live caller value, retirement of all five callee slots and availability
+of either access mode on return. For states reached by replay from a
+blank memory it also proves exclusion of conflicting requests throughout
+the call, including cleanup. `AdjustImage.selected` reconstructs the
+typed operation and function from the call. `BorrowedBody.progressAdjust`
+composes this step with the caller. `WriteOrigin.intervals` follows
+the ordered instructions through all three kinds of loan.
+`WriteOrigin.excludes` rules out any different loan report for the
+fixed reconstruction. Both pointer widths are checked.
+
+Lean 4.37.0 initially reported two elaboration errors. After those
+fixes, 24 results still depended on axioms through the generated
+matcher for `BorrowedBody.planStep`. Restoring the local sparse-case
+setting when reopening the namespace removed those dependencies.
+Lean reported 66 axiom-free results on each of the source and reloaded
+Foundation examples. The default kernel and Tower with one and four
+workers accepted each export with 1,812 declarations. Replacing the
+66 proof terms individually in the source export produced 132
+rejections at the expected records. Controls also rejected changes
+to each loan field, omitted and reordered loans, and a paired stale
+store and load with the same final score. Reloading renumbered
+temporary slots. The 14 reads and writes of the two scores agreed in
+both projections at each width. Each complete trace was checked against
+its own reconstruction.
+
+**Tests.** In the proof build run
+`ctest -j3 -R '^tower-proof-(lean-export-)?(tally|reuse|score|reset|increment|stronghold_score|stronghold_reset|stronghold_increment)$' --no-tests=error --output-on-failure`.
+All ten passed in 348.04 s. In the native build run
+`ctest -R '^tower-driver-stronghold(-units)?$' --no-tests=error --output-on-failure`.
+Both passed in 142.93 s. The former rejected increment now runs in
+source and Foundation. The driver keeps separate rejections for a second
+read, division and an indirect update. Nine programs including overflow
+and all three bitwise operations produced 216 matching runs across
+Graph, Fast and native execution, both profiles, source and Foundation,
+and one and four jobs. All 36 pairs of native binaries matched byte for
+byte. Constants permit folding here. These runs establish no speed bound.
+Fifteen invalid programs in both formats at both job counts gave 60
+rejections before output. The workspace evidence under the calculation
+entry continues in `exclusive/update/integration`.
+
+**Limit.** The proof covers successfully reconstructed straight-line
+callers for all representable arguments. The trace comparison covers
+the entry value in the supplied program. The typed graph and its
+projection, observer, modeled operations and kernels remain trusted.
+General profile admission, heap lifetimes, concurrent use and backend
+correctness remain open. Next, check simultaneous arguments to one
+call, including a read alongside a disjoint write and a conflicting
+alias disguised by an address copy.

@@ -46,10 +46,12 @@ Heap allocation and general pointer ownership are still outside the profile.
 shows how to pass the address of an initialized local `i32`. A private
 reader can load it once and use the number in
 [a calculation](../examples/stronghold_score.tower). A private void
-function can instead [reset the number](../examples/stronghold_reset.tower)
-with one literal assignment. Stronghold checks the target on every call.
-The caller can use the address again when the helper returns. Neither
-helper can forward or return the address.
+function can [reset the number](../examples/stronghold_reset.tower)
+or [increment it](../examples/stronghold_increment.tower) with
+`*points = *points + 1;`. Stronghold checks the target on every call.
+An update gives the helper exclusive access for the read and write.
+The caller can use the address again when the helper returns. Helpers
+cannot forward or return the address.
 
 Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.

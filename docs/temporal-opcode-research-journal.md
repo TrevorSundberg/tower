@@ -255946,3 +255946,14 @@ the identical source set. Build the changed inputs with the test
 documentation present, preserve the tracked gate and run the full
 recipe after integrating the concurrent compiler changes. No tests
 or budgets changed.
+
+### 22 December 2026. Updating a borrowed Stronghold integer
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--updating-a-borrowed-integer-under-one-exclusive-loan)
+records the call rule, proof limits and checks for a private helper
+that reads an integer and writes its updated value. The two target
+scores have the same 14 reads and writes in source and reloaded
+Foundation at each width. Each projection has its own complete trace
+proof. The [example](../scaffolding/examples/stronghold_increment.tower)
+uses saved addresses and updates two scores. Temporal execution is
+unchanged.

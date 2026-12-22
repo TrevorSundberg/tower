@@ -1,0 +1,24 @@
+import tower;
+
+fn value(points: i32*): i32 { return *points; }
+fn increment(points: i32*): void { *points = *points + 1; }
+fn double(points: i32*): void { *points = *points * 2; }
+fn reset(points: i32*): void { *points = 20; }
+
+fn score(start: i32): i32 {
+    var other = 7;
+    var saved = &start;
+    var alias = saved;
+    reset(saved);
+    var before = value(alias);
+    increment(saved);
+    double(&other);
+    increment(&other);
+    increment(alias);
+    var after = value(saved);
+    return before + after + other;
+}
+
+// The two scores finish at 22 and 15. The first read was 20.
+// Try adding 2 in increment. The total changes from 57 to 60.
+print(score(23));

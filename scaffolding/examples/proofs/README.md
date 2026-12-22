@@ -1725,11 +1725,33 @@ Change the assignment to `*points = 10;` to get 40.
 towerc --profile stronghold --interpret scaffolding/examples/stronghold_reset.tower
 ```
 
-Try replacing the assignment with `*points = *points + 1;`. Stronghold
-rejects this combination of a read and a write in one helper. For now,
-make that calculation in the caller. A setter must be a direct call to
-a private void function that only stores one `i32` literal. It cannot
-keep the pointer, forward it or use another address during the call.
+Try replacing the assignment with `*points = *points + 1;`. Now the
+helper reads the score and updates it before giving access back.
+The three terms are 20, 21 and 22, so the program prints 63.
+
+In [Stronghold increment a score](../stronghold_increment.tower),
+`saved` and `alias` point at the same score. Each call borrows one
+score exclusively for the update. After the call either name works
+again. You don't need to specify a lifetime.
+
+```tower
+fn increment(points: i32*): void { *points = *points + 1; }
+```
+
+```sh
+towerc --profile stronghold --interpret scaffolding/examples/stronghold_increment.tower
+```
+
+The first read gives 20. Two increments bring that score to 22.
+Doubling the other score and incrementing it gives 15. The program
+prints 57. Change `+ 1` to `+ 2` and it prints 60.
+
+Call the private void helper directly with an initialized local
+`i32`. It can assign a literal or combine one read of that same
+integer with an integer literal using `+`, `-`, `*`, `&`, `|` or `^`.
+Arithmetic wraps to 32 bits. For a calculation that needs a second
+read, do the calculation in the caller. The helper cannot keep the
+address, pass it on or write twice.
 
 For a separate proof of any of these programs or an edit, use a proof build
 with Lean and the Tower checker. From the repository root run
@@ -1744,7 +1766,8 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --borrowed \
   LEAN_PATH=. leanexport Reading -- TopLevel.checkedPrograms \
     TopLevel.checkedAccesses TopLevel.uniqueObservation ReaderOrigin.admissions \
     TopLevel.agreesWithFoundation BorrowedBody.stored WriteOrigin.admissions \
-    WriteOrigin.excludes > Reading.ndjson &&
+    WriteOrigin.excludes Adjust.correct AdjustImage.selected \
+    BorrowedBody.progressAdjust WriteOrigin.intervals > Reading.ndjson &&
   leanchecker --from-export Reading.ndjson &&
   IN=Reading.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
 )
@@ -1753,7 +1776,7 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --borrowed \
 The first command writes the statement and its proposed proof. Check
 that every command succeeds. This exporter covers a straight-line
 private caller with one `i32` parameter, direct calls to private readers
-or setters and a single printed result. It supports local copies,
+or writers and a single printed result. It supports local copies,
 arithmetic and updates between calls. The proof checks the caller
 for every 32-bit argument. It also compares the memory events and
 printed value with the Foundation evaluator for the input in the
@@ -1778,17 +1801,25 @@ that sequence through the return. `ReaderOrigin.admissions` checks
 that the rows follow the instructions of the selected caller. The
 same helper can read a different local on the next call.
 
-For the reset example, substitute `scaffolding/examples/stronghold_reset.tower`
-for the input above. In `loans4` and `loans8` a row starting with `true`
-records a write and ends with the stored bits. A row starting with
-`false` records a read and ends with the result slot. The three middle
-numbers identify the helper, address slot and local. `WriteOrigin.admissions`
-checks the order of both kinds of call against the program and the
-access trace. `WriteInterval.checked` covers every point in the setter,
-including cleanup of its two pointer slots.
+For the increment example, substitute `scaffolding/examples/stronghold_increment.tower`
+for the input above. Each row of `loans4` and `loans8` starts with the
+kind of call. The next three numbers identify the helper, address slot
+and local. The last two numbers depend on the call.
 
-Run the registered audits of the update, calculation and reset with
-`ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score|stronghold_reset)$' --no-tests=error --output-on-failure`.
+| First number | Operation | Fifth number | Last number |
+| --- | --- | --- | --- |
+| 0 | Read | 0 | Result slot |
+| 1 | Assign a literal | 0 | Stored bits |
+| 2 | Read and update | Operator code, such as 0 for addition or 2 for multiplication | Literal operand |
+
+`AdjustImage.selected` checks which function and operation the caller
+selected. `Adjust.correct` checks the calculation, preserves other live
+values and retires the helper's five slots. `WriteOrigin.intervals`
+tracks access through cleanup. `WriteOrigin.admissions` checks the
+order of the calls against the program and the access trace.
+
+Run the registered audits of these examples with
+`ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score|stronghold_reset|stronghold_increment)$' --no-tests=error --output-on-failure`.
 Run the original pair of calls with
 `ctest --test-dir build/proofs -R '^tower-proof-lean-export-tally$' --no-tests=error --output-on-failure`.
 In `export_tally.lean`, `TopLevel.checkedPrograms` checks the two

@@ -4,6 +4,7 @@ import proof_lean_borrows;
 import proof_lean_computed_loan;
 import proof_lean_reader_origins;
 import proof_lean_writer;
+import proof_lean_adjust;
 
 // Check both compiler projections against the same access and cleanup rules.
 fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
@@ -15,6 +16,7 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
     lean_borrow_observations();
     lean_writer_rules();
     lean_writer_interval();
+    lean_adjust_shape();
     lean_borrow_stages();
     lean_borrow_declaration();
     lean_borrow_update();
@@ -332,12 +334,13 @@ fn lean_borrow_stages(): void {
     puts("  | localValue (dst : Slot) (rhs : Flow)");
     puts("  | borrow (site : PrivateRead.Site)");
     puts("  | lend (s : Writer.Site)");
+    puts("  | adjust (s : Adjust.Site)");
     puts("  | update (ptr cell : Slot) (rhs : Flow)");
     puts("");
     puts("def Stage.after (l : List Slot) : Stage → List Slot");
     puts("  | .localValue d _ => d :: l");
     puts("  | .borrow s => s.returned :: l");
-    puts("  | .update .. | .lend _ => l");
+    puts("  | .update .. | .lend _ | .adjust _ => l");
     puts("");
     puts("def Stage.events (m : Memory) : Stage → Option (List Seen)");
     puts("  | .update p t rhs => do");
@@ -345,6 +348,7 @@ fn lean_borrow_stages(): void {
     puts("    return .read p (decode m.bytes p) :: (Owner.observed m rhs ++ [.write t x])");
     puts("  | .localValue dst rhs => localEvents m dst rhs");
     puts("  | .lend s => some (Writer.steps s.src s.cell s.formal s.temp s.value)");
+    puts("  | .adjust s => some (Adjust.events s (decode m.bytes s.cell))");
     puts("  | .borrow s => do");
     puts("    let (x,ops,_) ← readBody m s");
     puts("    return .prepare s.returned :: (ops ++ [.init s.returned x])");
@@ -369,6 +373,14 @@ fn lean_borrow_stages(): void {
     puts("def Effect (m n : Memory) (events : List Seen) : Stage → Prop");
     puts("  | .localValue _ _ => ∀ u ∈ m.live, decode n.bytes u = decode m.bytes u");
     puts("  | .borrow s => ReadInterval m n events s");
+    puts("  | .adjust s =>");
+    puts("    events = Adjust.events s (decode m.bytes s.cell) ∧");
+    puts("    decode n.bytes s.cell = applyScalar s.op 0 (decode m.bytes s.cell) s.delta ∧");
+    puts("    (∀ u ∈ m.live, u ≠ s.cell → decode n.bytes u = decode m.bytes u) ∧");
+    puts("    (∀ u ∈ Adjust.retiring s, ∀ i, covers u i → n.bits i = false) ∧");
+    puts("    (∀ mode, checkGroup n.live [⟨s.src,s.cell,mode⟩] = true) ∧");
+    puts("    ∀ bytes inputs earlier, Replayed (blank bytes inputs) earlier m →");
+    puts("      WriteInterval.ProtectedAtEveryStep s.src s.cell m events n");
     puts("  | .lend s =>");
     puts("    Writer.run m s.src.id s.formal s.temp s.value [] = some n ∧");
     puts("    events = Writer.steps s.src s.cell s.formal s.temp s.value ∧");
@@ -504,11 +516,46 @@ fn lean_borrow_update(): void {
     puts("  rw [step,Stage.events,eval]");
     puts("  dsimp only [Bind.bind,Option.bind,Pure.pure]");
     puts("  rw [execute record]");
+    puts("end BorrowedBody");
+    lean_adjust_rules();
+    lean_adjust_image();
+    puts("namespace BorrowedBody");
+    puts("set_option maxHeartbeats 4500000");
+    puts("set_option maxRecDepth 16384");
+    puts("set_option backward.match.sparseCases false");
+    puts("theorem progressAdjust {r a m op s} (typed : TypedMemory m)");
+    puts("    (ok : AdjustImage.select r a m.live [] op = some s) : Advance m (.adjust s) := by");
+    puts("  obtain ⟨⟨n,ran,path,_,safe,live,value,old,clear,again,loan⟩,_⟩ :=");
+    puts("    AdjustImage.selected typed ok");
+    puts("  refine ⟨n,_,?_,path,safe,live,rfl,value,old,clear,again,loan⟩");
+    puts("  rw [step,Stage.events]");
+    puts("  dsimp only [Bind.bind,Option.bind,Pure.pure]");
+    puts("  rw [ran]");
     puts("");
     puts("theorem keptLive {k : Stage} {s : Slot} {l : List Slot} (old : s ∈ l) : s ∈ k.after l := by");
     puts("  cases k with");
-    puts("  | update | lend => exact old");
+    puts("  | update | lend | adjust => exact old");
     puts("  | localValue | borrow => exact .tail _ old");
+    puts("");
+    puts("def loanStep (r : Reconstruction) (a : Activation) (l : List Slot)");
+    puts("    (op : Instruction) : Option Stage :=");
+    puts("  match Writer.check r a l [] op with");
+    puts("  | some s => some (.lend s)");
+    puts("  | none => do return .adjust (← AdjustImage.select r a l [] op)");
+    puts("");
+    puts("theorem loanKind {r a l op k} (ok : loanStep r a l op = some k) :");
+    puts("    (∃ s, Writer.check r a l [] op = some s ∧ k = .lend s) ∨");
+    puts("    (∃ s, AdjustImage.select r a l [] op = some s ∧ k = .adjust s) := by");
+    puts("  unfold loanStep at ok");
+    puts("  cases hit : Writer.check r a l [] op with");
+    puts("  | some s =>");
+    puts("    rw [hit] at ok");
+    puts("    exact .inl ⟨s,rfl,(Option.some.inj ok).symm⟩");
+    puts("  | none =>");
+    puts("    rw [hit] at ok");
+    puts("    dsimp only at ok");
+    puts("    obtain ⟨s,found,eq⟩ := bound ok");
+    puts("    exact .inr ⟨s,found,(Option.some.inj eq).symm⟩");
     puts("");
     puts("def planStep (r : Reconstruction) (a : Activation) (l : List Slot)");
     puts("    (op : Instruction) : Option Stage :=");
@@ -521,7 +568,7 @@ fn lean_borrow_update(): void {
     puts("    let v ← translate r 8 a rhs");
     puts("    guard (scalarKind v = some 0 ∧ checkFlow v l = true)");
     puts("    return .update p t v");
-    puts("  | .call .. => do return .lend (← Writer.check r a l [] op)");
+    puts("  | .call .. => loanStep r a l op");
     puts("  | _ => declaration r a l op");
     puts("");
     puts("theorem soleWriter {p t : Slot} {l} (other : Request) (alias : other.target = t) :");
@@ -549,9 +596,9 @@ fn lean_borrow_update(): void {
     puts("    refine ⟨n,events,hit,path,safe,live,request,soleWriter,?_,ptr,others⟩");
     puts("    rw [bytes]");
     puts("    exact expr");
-    puts("  · obtain ⟨_,hit,eq⟩ := bound ok");
-    puts("    cases eq");
-    puts("    exact progressWrite typed hit");
+    puts("  · rcases loanKind ok with ⟨s,hit,rfl⟩ | ⟨s,hit,rfl⟩");
+    puts("    · exact progressWrite typed hit");
+    puts("    · exact progressAdjust typed hit");
     puts("  · exact pendingDeclaration typed ok");
 }
 
@@ -638,6 +685,8 @@ fn lean_borrow_scan(): void {
     puts("");
     puts("end BorrowedBody");
     puts("#print axioms BorrowedBody.stored");
+    puts("#print axioms BorrowedBody.progressAdjust");
+    puts("#print axioms BorrowedBody.loanKind");
     puts("#print axioms BorrowedBody.soleWriter");
     puts("#print axioms BorrowedBody.pending");
     puts("#print axioms BorrowedBody.finalSafe");

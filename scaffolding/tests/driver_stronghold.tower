@@ -229,9 +229,18 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_build(compiler, "reset.tower", "4", true, "reset.foundation", null);
     profile_execution(compiler, "reset.tower", null);
     profile_execution(compiler, "reset.foundation", null);
+    // A single helper can update two different locals in succession.
+    // The old name must read the new value when the borrow ends.
+    driver_units_fixture("increment.tower", "import tower; fn increment(p:i32*):void {*p=*p+1;} fn use(n:i32):i32 {var other=17;var saved=&n;increment(&n);increment(&other);return *saved+other;} print(use(23));");
+    profile_build(compiler, "increment.tower", "4", true, "increment.foundation", null);
+    profile_execution(compiler, "increment.tower", null);
+    profile_execution(compiler, "increment.foundation", null);
     var reader = "Stronghold can only lend a local i32";
-    profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=*p+1;} fn use(n:i32):i32 {reset(&n);return n;} print(use(23));", reader);
+    profile_reject(compiler, "import tower; fn update(p:i32*):void {*p=*p/2;} fn use(n:i32):i32 {update(&n);return n;} print(use(23));", reader);
     profile_execution(compiler, "ordinary.foundation", reader);
+    profile_reject(compiler, "import tower; fn update(p:i32*):void {*p=*p+*p;} fn use(n:i32):i32 {update(&n);return n;} print(use(23));", reader);
+    profile_reject(compiler, "import tower; fn update(p:i32*):void {*p=*p+1;} fn use(n:i32):i32 {update(&n);var f:function(void,i32*)=update;f(&n);return n;} print(use(23));", "Call the helper directly");
+    profile_execution(compiler, "ordinary.foundation", "Call the helper directly");
     profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=17;*p=19;} fn use(n:i32):i32 {reset(&n);return n;} print(use(23));", reader);
     profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=17;} fn use(n:i32):i32 {var f:function(void,i32*)=reset;reset(&n);f(&n);return n;} print(use(23));", "Stronghold needs this address to stay in its own function");
     profile_reject(compiler, "import tower; fn extra(p:i32*):i32 {var x=*p+1;*p=x;return x;} fn use(n:i32):i32 {return extra(&n);} print(use(41));", reader);

@@ -302,6 +302,43 @@ fn borrow_add_ids(image: WalkImage*, frame: FoundationNode*): bool {
     return true;
 }
 
+// Follow the profile's exact cursor, including both pointer copies,
+// load, integer operands, saved value and destination. Never obtain
+// the address for this helper from a previous invocation.
+fn borrow_computed(image: WalkImage*, formal: void*, body: FoundationNode*, tail: ImageCursor*): bool {
+    var via = body.items.data[1];
+    var origin = sem_get(sem_get(via).value);
+    var loaded = body.items.data[2];
+    var read = sem_get(sem_get(loaded).value);
+    if !image_take(image, tail, loaded) || !image_take(image, tail, sem_get(loaded).value)
+        || !image_take(image, tail, read.value) { return false; }
+    lean_text("), .declare ");
+    if !image_id(image, via) { return false; }
+    lean_text(" (.read ");
+    if !image_id(image, origin.binding) { return false; }
+    lean_text("), .declare ");
+    if !image_id(image, loaded) { return false; }
+    lean_text(" (.load ");
+    if !image_id(image, sem_get(read.value).binding) { return false; }
+    lean_text(" ");
+    if !image_id(image, formal) { return false; }
+    lean_text("), ");
+    if !image_instruction(image, tail, body.items.data[3], 0) { return false; }
+    var store = sem_get(body.items.data[4]);
+    var target = sem_get(store.target);
+    if !image_take(image, tail, body.items.data[4]) || !image_take(image, tail, store.value)
+        || !image_take(image, tail, store.target) || !image_take(image, tail, target.value)
+        || tail.first != 0 { return false; }
+    lean_text(", .store (.read ");
+    if !image_id(image, sem_get(store.value).binding) { return false; }
+    lean_text(") (.load ");
+    if !image_id(image, sem_get(target.value).binding) { return false; }
+    lean_text(" ");
+    if !image_id(image, formal) { return false; }
+    lean_text(")]");
+    return true;
+}
+
 fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
     var body = sem_get(helper.body);
     var copy = sem_get(body.items.data[0]);
@@ -331,6 +368,7 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
     if !image_id(image, sem_get(copy.value).binding) {
         return false;
     }
+    if writing && body.items.length == 5 { return borrow_computed(image, formal, body, &tail); }
     if writing {
         var target = sem_get(action.target);
         if !image_take(image, &tail, action.target) || !image_take(image, &tail, target.value) { return false; }
@@ -368,7 +406,7 @@ fn borrow_rows(log: BorrowLog*, width: u32, combined: bool): bool {
     var image = &log.image;
     lean_text(combined ? "def loans" : "def reported");
     lean_index(convert(usize, width));
-    if combined { puts(" : List (Bool × Nat × Nat × Nat × Nat) := ["); }
+    if combined { puts(" : List (Nat × Nat × Nat × Nat × Nat × Nat) := ["); }
     else { puts(" : List (Nat × Nat × Nat × Nat) := ["); }
     var first = true;
     foreach (var &site in &log.calls) {
@@ -378,17 +416,28 @@ fn borrow_rows(log: BorrowLog*, width: u32, combined: bool): bool {
         if !first { puts(","); }
         first = false;
         lean_text("  (");
-        if combined { lean_text(writing ? "true, " : "false, "); }
+        var body = sem_get(helper.body);
+        var computed = writing && body.items.length == 5;
+        if combined { lean_text(computed ? "2, " : writing ? "1, " : "0, "); }
         lean_index(helper.index);
         lean_text(", ");
         if !image_id(image, site.source) { return false; }
         lean_text(", ");
         if !image_id(image, site.target) { return false; }
         lean_text(", ");
-        if writing {
-            var store = sem_get(sem_get(helper.body).items.data[1]);
+        if computed {
+            var op = sem_get(sem_get(body.items.data[3]).value);
+            lean_index(convert(usize, op.op));
+            lean_text(", ");
+            lean_decimal(sem_get(op.right).bits);
+        } else if writing {
+            lean_text("0, ");
+            var store = sem_get(body.items.data[1]);
             lean_decimal(sem_get(store.value).bits);
-        } else if !image_id(image, site.result) { return false; }
+        } else {
+            if combined { lean_text("0, "); }
+            if !image_id(image, site.result) { return false; }
+        }
         lean_text(")");
     }
     puts("]");

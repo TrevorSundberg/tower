@@ -25,7 +25,9 @@ if(EXPORT_SOURCE)
     PrivateRead.placed PrivateRead.matchesBody PrivateRead.selected PrivateRead.continued
     Writer.unavailable Writer.maintained Writer.safe Writer.matchesAction Writer.selected Writer.isolated
     WriteInterval.present WriteInterval.prefixes WriteInterval.protectedDuring WriteInterval.unshadowed WriteInterval.checked
-    BorrowedBody.progressWrite BorrowedBody.progressLocal BorrowedBody.progressBorrow BorrowedBody.stored BorrowedBody.soleWriter BorrowedBody.pending
+    BorrowedBody.progressWrite BorrowedBody.progressLocal BorrowedBody.progressBorrow
+    Adjust.calculated Adjust.saved Adjust.outsideFrame Adjust.correct AdjustImage.sameCode AdjustImage.selected
+    BorrowedBody.stored BorrowedBody.progressAdjust BorrowedBody.loanKind BorrowedBody.soleWriter BorrowedBody.pending
     BorrowedBody.finalSafe BorrowedBody.finishes BorrowedBody.clean BorrowedBody.whole
     TopLevel.called TopLevel.output TopLevel.executed TopLevel.complete TopLevel.uniqueReport
     TopLevel.checkedPrograms TopLevel.agreesWithFoundation
@@ -33,7 +35,8 @@ if(EXPORT_SOURCE)
     ReaderOrigin.fromDecl ReaderOrigin.one ReaderOrigin.aligned ReaderOrigin.checkedSites
     ReaderOrigin.checkedCaller ReaderOrigin.fixed ReaderOrigin.emitted ReaderOrigin.consistent ReaderOrigin.admissions
     WriteOrigin.fromStep WriteOrigin.active WriteOrigin.intervals WriteOrigin.complete WriteOrigin.excludes WriteOrigin.admissions)
-  if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score" OR EXPORT_NAME STREQUAL "stronghold_reset")
+  if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score" OR
+      EXPORT_NAME STREQUAL "stronghold_reset" OR EXPORT_NAME STREQUAL "stronghold_increment")
     set(mutations)
     set(inputs --borrowed "${EXPORT_SOURCE}")
     set(THEOREM ${borrow_rules} ${reader_rules})
