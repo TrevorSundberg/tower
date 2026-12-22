@@ -3,6 +3,7 @@ import library.assertions;
 import library.stride as layout;
 import library.float_constructors;
 import library.match_value;
+import library.inferred_arrays;
 
 // The same source is checked with four- and eight-byte pointers.
 struct Packet { tag: u8; payload: u8*; }
@@ -72,6 +73,20 @@ var cursor = 0;
 var selected = choose(&cursor);
 var size_probe: u8[match 1 => { 1 => 4, _ => 2 }] = default;
 print(selected == 2 && cursor == 12 && match advance(&cursor) => { _ => countof(size_probe) } == 4 && cursor == 13);
+
+// Count only outer entries, including a forwarded initializer. Preserve
+// contextual element types and evaluate the local list once, in order.
+parse Statement |= 'palette' $name:Identifier '=' $items:TowerInitializer ';'
+    => replace { var $name: u8[_] = $items; };
+palette shades = {255,};
+var pixels: RGB[_] = {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}};
+require_layout(countof(shades) == 1 && sizeof(shades) == 1 && countof(pixels) == 2);
+fn check_array(): bool {
+    var n = 0;
+    var values: i32[_] = {advance(&n), (advance(&n), advance(&n)), advance(&n),};
+    return countof(values) == 3 && values[0] == 1 && values[1] == 3 && values[2] == 4 && n == 4;
+}
+print(shades[0] == 255 && pixels[1].b == 6.0 && check_array());
 
 // try returns a call's error code unless it is the zero value.
 fn step(fail: bool): Outcome { return fail ? Outcome.Failed : Outcome.None; }

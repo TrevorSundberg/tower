@@ -326,6 +326,35 @@ on a run-time parameter gets the usual `comptime` capture diagnostic.
 Successful assertions add no run-time check. For a condition that depends on
 input, use an ordinary branch or the `assert` statement from `library.testing`.
 
+### Inferred array length
+
+Import `library.inferred_arrays` directly without an alias so that the
+declaration rule can call its length helper. Use `[_]` to infer the last
+bound of a local or module variable from its initializer. The result is an
+ordinary fixed array. Changing the list also changes bounds that use `countof`.
+
+```tower
+import tower;
+import library.inferred_arrays;
+
+var offsets: i32[2][_] = {{-1, 0}, {0, 0}, {1, 0},};
+var weights: u8[countof(offsets)] = {1, 2, 1};
+print(countof(offsets));  // 3
+print(offsets[2][0]);     // 1
+```
+
+Each outer entry contributes one element. A trailing comma, a nested list
+or a comma inside parentheses adds no extra element. The imported rule
+counts the entries at compile time by following the initializer's syntax
+tree. The usual initializer checks each entry against the element type
+and evaluates it once, in order.
+
+Write a nonempty positional list directly after `=`. A missing initializer,
+`{}`, named fields, `..base`, `default` and other expressions such as
+`init(u8[2]){1, 2}` report `An inferred array length needs a nonempty
+positional initializer`. Use an explicit bound for these other expressions.
+The placeholder applies only to the last dimension in a `var` declaration.
+
 ### Explicit array stride
 
 Use `import library.stride;` to space successive elements a fixed number
@@ -417,6 +446,10 @@ compiler checks the selected result in the caller's lexical scope. For example:
 parse Statement |= 'when_guard' $condition:CoreOperand $body:CoreBlock
     => run { replace { { var guard: bool = $condition; if guard $body } }; };
 ```
+
+A rule that declares a module variable must use `=> replace` so that
+the compiler sees the variable when it collects module storage. A
+computed `=> run` rule can still declare a local inside a function.
 
 For an expression rule, use a direct replacement. For example, the
 argument below appears once in the replacement, even when it has a side

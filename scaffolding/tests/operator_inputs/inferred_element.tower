@@ -1,0 +1,4 @@
+import tower;
+import library.inferred_arrays;
+print(1);
+var palette: u32[_] = {0, true, 3};

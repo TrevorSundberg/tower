@@ -1,0 +1,7 @@
+import tower;
+parse Statement |= 'bind' $name:Identifier ';' => run {
+    replace { var $name: i32 = 7; };
+};
+print(1);
+bind value;
+print(value);

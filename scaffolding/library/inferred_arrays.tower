@@ -1,0 +1,35 @@
+import tower;
+
+// Wrap the original value in a syntax argument. Its elements still need
+// the declaration's expected type and may read or change local storage.
+parse InferredArraySource = '[' $source:CoreValue ']';
+parse CoreCallArgument |= InferredArraySource;
+
+fn inferred_array_length(list: syntax(InferredArraySource)): usize {
+    var message = "An inferred array length needs a nonempty positional initializer";
+    // A user rule can forward a TowerInitializer through single-child
+    // productions. Follow those edges up to the actual brace list.
+    var source: syntax() = list.source;
+    while syntax_info(source).child_count == 1 { source = source[0]; }
+    if !(source is syntax(TowerInitializer)) { trap(message, 0); }
+    var init_list: syntax(TowerInitializer) = source;
+    // Only bare braces have three children. Named fields and ..base
+    // use TowerInitializerEntries instead of the positional comma list.
+    if syntax_info(init_list).child_count != 3 { trap(message, 0); }
+    if !(init_list.fields[0] is syntax(TowerComma)) { trap(message, 0); }
+    var elements = init_list.fields.elements;
+    var length: usize = 1;
+    while syntax_info(elements).child_count > 1 {
+        elements = elements.left;
+        length++;
+    }
+    return length;
+}
+
+parse CoreDeclare |= 'var' $name:Identifier ':' $element:CoreType '[' '_' ']' '=' $items:CoreValue ';'
+    => replace { var $name: $element[comptime(inferred_array_length([$items]))] = $items; };
+
+// Route missing and empty initializers through the same staged diagnostic.
+parse MissingInferredArraySource = ';' | '=' '{' '}' ';';
+parse CoreDeclare |= 'var' $name:Identifier ':' $element:CoreType '[' '_' ']' MissingInferredArraySource
+    => replace { var $name: $element[_] = default; };

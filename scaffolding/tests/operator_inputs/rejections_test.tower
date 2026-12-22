@@ -1,6 +1,13 @@
 import rejections;
 
 test() {
+    var need_list = "An inferred array length needs a nonempty positional initializer";
+    expect_rejection("operator_inputs/inferred_empty", need_list);
+    expect_rejection("operator_inputs/inferred_missing", need_list);
+    expect_rejection("operator_inputs/inferred_named", need_list);
+    expect_rejection("operator_inputs/inferred_default", need_list);
+    expect_rejection("operator_inputs/inferred_element", "Expected u32, got bool; use an explicit conversion");
+    expect_rejection("operator_inputs/run_global", "Use '=> replace' to declare a module variable before statement checking");
     var statement_only = "Only statement rules support '=> run'. Use '=> replace' for an expression";
     expect_rejection("operator_inputs/run_call", statement_only);
     expect_rejection("operator_inputs/run_group", statement_only);

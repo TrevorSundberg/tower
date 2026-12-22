@@ -128,6 +128,8 @@
 //             ^^^^^^^^^^ support.function.tower
     var byte_size = sizeof(lanes);
 //                  ^^^^^^ support.function.tower
+    var taps: u8[_] = {1, 2};
+//               ^ constant.language.tower
     var size = bytesof(lanes);
 //             ^^^^^^^ support.function.tower
     var offset = offsetof(Header, payload);

@@ -1,5 +1,6 @@
 import tower;
 import library.assertions;
+import library.inferred_arrays;
 import library.match_value;
 
 extern fn write(fd: i32, data: u8*, size: usize): i64;
@@ -75,7 +76,7 @@ fn write_case(extent: Extent, pattern: i32): bool {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    var extents: Extent[5] = {{1, 1}, {8, 8}, {9, 1}, {1, 9}, {19, 13}};
+    var extents: Extent[_] = {{1, 1}, {8, 8}, {9, 1}, {1, 9}, {19, 13}};
     var depth_patterns: i32 = 3;
     foreach (var &extent in &extents) {
         for (var pattern: i32 = 0; pattern < depth_patterns; pattern++) {

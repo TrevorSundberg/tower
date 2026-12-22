@@ -107,7 +107,7 @@
     },
     "values": {
       "patterns": [
-        { "name": "constant.language.tower", "match": "\\b(true|false|null|default|implicit)\\b" },
+        { "name": "constant.language.tower", "match": "\\b(true|false|null|default|implicit|_)\\b" },
         { "name": "support.type.tower", "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|isize|usize|bool|void|type)\\b" },
         { "name": "constant.numeric.integer.hexadecimal.tower", "match": "\\b0[xX][0-9a-fA-F](?:[0-9a-fA-F_]*[0-9a-fA-F])?\\b" },
         { "name": "constant.numeric.integer.binary.tower", "match": "\\b0[bB][01](?:[01_]*[01])?\\b" },

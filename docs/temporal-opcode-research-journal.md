@@ -256163,3 +256163,56 @@ by Stronghold. Checking their actual bytes distinguishes a different
 variable with the same value. The test changes each recorded position
 and the order of the calls at both pointer widths. This evidence
 applies to the reconstructed caller. Temporal execution is unchanged.
+
+## 2026-12-22 — Inferring a fixed array bound in an imported declaration rule
+
+The C, GLSL, WGSL and Rust audit found three repeated lengths in
+Draw e6f9ab136, `tower/shaders/bloom_compute.tower` lines 37–43. Two
+offset arrays have 13 elements each and the index array has 20. Tower's
+Temporal neighborhood reference also repeated the number of test extents.
+
+**Implemented.** Import `library.inferred_arrays` directly and write
+`var taps: u8[_] = {7, 11, 23};`. The rule rewrites a declaration before
+storage collection. Its helper uses an opaque argument around the original
+value so counting entries needs no contextual element type and never
+evaluates an element. Following single-child parser edges handles a user
+rule that forwards a captured `TowerInitializer`. The left spine of the
+positional `TowerComma` gives the outer count. The original initializer
+then sees the ordinary fixed array type. Only a positive bound crosses the
+stage. No parser storage is needed to initialize the array at run time.
+
+**Experiments.** Direct expression capture checked a bare aggregate too
+early. Computing a declaration in a statement handler worked locally but
+crashed both interpreters on a module variable in db63a2c10. At that point
+the module has already collected storage. Reject that output at the rule
+invocation and suggest a direct replacement. Keep computed locals working.
+
+**Evidence.** Built control and candidate with `playground/scripts/build-native.sh`
+and LLVM 19. Ran nine working and eleven rejected programs with Linux graph
+and WASI fast interpretation. Replayed Foundation, formatted twice and ran
+native executables for the positive cases. All 46 Draw entries matched
+bit for bit. The last element and count agreed at lengths 127, 256 and 1024.
+The converted Temporal reference, linked with the Linux runtime by clang-19,
+reproduced all 61,560 pinned bytes. Compared 407 preflighted sources using
+`--jobs 1 --emit foundation`. All 168 outputs and 239 errors matched.
+The browser reactor passed the statement and rejection tests in
+`operators.test.mjs`. Both editor grammar fixtures passed.
+
+**Timing and limits.** Six warm alternating samples per binary at one path,
+with the same resources and a single compiler job, gave median compile
+times of 1205.5 to 1178.5 ms for run_blocks and 2580.5 to 2587 ms for the
+interpreter unit. Compiling the small reference took 514 ms originally,
+741.5 ms with the feature, and 741.5 ms with the import alone. Its native
+object has 1959 bytes of text in both versions. Keep the rule opt-in.
+Only the last bound in a declaration can be inferred. The replacement
+needs the helper visible in the caller. Aliased import lookup remains a
+separate issue. No Draw, compiler or build source adopts the new form.
+Qualify the exact staged tree through both hooks and verify the Jenkins
+archive. Evidence is in the Language audit folder
+`roadmap-20261222-inferred-arrays`.
+
+Main advanced to da8a0b6be during the first browser run on 7ba777db6.
+Stopped the obsolete run after 55 browser passes, kept its partial
+checkpoints and integrated the Stronghold changes. The native lanes,
+bootstrap comparison and site packaging had passed. Requalify all stages
+on the current tree. No tests were removed.
