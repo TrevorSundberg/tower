@@ -21,3 +21,6 @@ parse Statement |= 'verify_splices' $plain_value:PlainWord $literal:String ';' =
     }
     replace { print(true); };
 };
+
+fn captured_word(value: syntax(Word)): syntax(Word) { return value; }
+fn captured_location(value: syntax(CoreLocation)): syntax() { return value; }

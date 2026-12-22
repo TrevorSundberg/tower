@@ -91,6 +91,14 @@ fn sem_rule_includes(destination: SyntaxRuleView*, source: SyntaxRuleView*): boo
     return true;
 }
 
+fn sem_syntax_named_view(c: SemanticContext*, revision: FrontendRevision*, category: void*): SyntaxRuleView* {
+    var name = sem_identifier(c, category);
+    if !sem_ok(c) { return null; }
+    var rule = sem_syntax_view(revision, name, sem_length(name));
+    if rule == null { sem_fail(c, category, sem_cat(c, "Unknown syntax rule '", sem_cat(c, name, "'"))); }
+    return rule;
+}
+
 fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
     var arguments = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
     if !sem_ok(c) { return null; }
@@ -100,14 +108,8 @@ fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
     }
     if arguments.length == 0 { return sem_type_new(c, SSyntax, 0, bits(void*, sem_syntax_any_view(c, node))); }
     if arguments.length != 1 { sem_fail(c, node, "syntax requires one grammar rule name"); return null; }
-    var category = arguments.data[0];
-    var name = sem_identifier(c, category);
-    if !sem_ok(c) { return null; }
-    var rule = sem_syntax_view(sem_syntax_revision(c, node), name, sem_length(name));
-    if rule == null {
-        sem_fail(c, category, sem_cat(c, "Unknown syntax rule '", sem_cat(c, name, "'")));
-        return null;
-    }
+    var rule = sem_syntax_named_view(c, sem_syntax_revision(c, node), arguments.data[0]);
+    if rule == null { return null; }
     return sem_type_new(c, SSyntax, 0, bits(void*, rule));
 }
 
@@ -119,43 +121,48 @@ fn sem_unit_rule(revision: FrontendRevision*, alternative: void*): SyntaxRuleVie
     return sem_syntax_view(revision, term.text.data, term.text.length);
 }
 
-// Unit productions admit exactly the child subtree. Punctuation, captures
-// with a repetition, and other siblings require constructing a different tree.
-fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_rule: SyntaxRuleView*, supplied: SyntaxRuleView*): bool {
-    if sem_rule_includes(requested_rule, supplied) || sem_syntax_any(requested_rule) { return true; }
-    if revision == null || supplied == null || requested_rule == null { return false; }
-    revision = requested_rule.grammar ?? revision;
+// Follow the unit productions of a rule once. A membership query can stop
+// at its first match. A runtime query records the names it will test later.
+fn sem_walk_unit_rules(c: SemanticContext*, revision: FrontendRevision*, root: SyntaxRuleView*,
+    supplied: SyntaxRuleView*, names: u8**, include_tokens: bool): bool {
     var pending = sem_list(c);
-    if !sem_push_checked(c, pending, bits(void*, requested_rule)) { return false; }
+    if !sem_push_checked(c, pending, bits(void*, root)) { return false; }
     for (var i = 0 .. pending.length) {
         var rule = bits(SyntaxRuleView*, pending.data[i]);
         for (var j = 0 .. rule.count) {
             var child = sem_unit_rule(revision, rule.alternatives[j]);
             if child == null { continue; }
-            if sem_rule_includes(child, supplied) { return true; }
-            if child.count != 0 && !sem_has(pending, bits(void*, child)) && !sem_push_checked(c, pending, bits(void*, child)) { return false; }
+            if supplied != null && sem_rule_includes(child, supplied) { return true; }
+            if child.count == 0 && !include_tokens || sem_has(pending, bits(void*, child)) { continue; }
+            if !sem_push_checked(c, pending, bits(void*, child)) { return false; }
+            if names != null { *names = sem_cat(c, *names, sem_cat(c, " ", child.name)); }
         }
     }
-    return false;
+    return names != null && sem_ok(c);
 }
 
-// The requested rule and every rule its unit productions reach, separated by
-// spaces. A parsed entity narrows to the requested rule when its own rule is
-// one of them.
-fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: SyntaxRuleView*, include_tokens: bool): u8* {
-    var pending = sem_list(c);
-    if !sem_push_checked(c, pending, bits(void*, requested)) { return null; }
-    var names = requested.name;
-    for (var i = 0 .. pending.length) {
-        var rule = bits(SyntaxRuleView*, pending.data[i]);
-        for (var j = 0 .. rule.count) {
-            var child = sem_unit_rule(revision, rule.alternatives[j]);
-            if child == null || child.count == 0 && !include_tokens || sem_has(pending, bits(void*, child)) { continue; }
-            if !sem_push_checked(c, pending, bits(void*, child)) { return null; }
-            names = sem_cat(c, names, sem_cat(c, " ", child.name));
+fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_rule: SyntaxRuleView*, supplied: SyntaxRuleView*): bool {
+    if sem_rule_includes(requested_rule, supplied) || sem_syntax_any(requested_rule) { return true; }
+    if revision == null || supplied == null || requested_rule == null { return false; }
+    return sem_walk_unit_rules(c, requested_rule.grammar ?? revision, requested_rule, supplied, null, false);
+}
+
+// A concrete capture supplies one selected production, even when its grammar
+// imports alternatives the expected type cannot accept. Keep the original
+// view for tokens and for handles whose parser match has no named production.
+fn sem_rule_accepts_capture(c: SemanticContext*, revision: FrontendRevision*, requested: SyntaxRuleView*,
+    supplied: SyntaxRuleView*, tree: void*): bool {
+    var selected: SyntaxRuleView;
+    if supplied != null && supplied != requested && supplied.count != 0 {
+        var parsed = sem_match(tree);
+        if parsed != null && parsed.alternative != 0 && parsed.alternative <= supplied.count && sem_equal(parsed.label.data, supplied.name) {
+            selected = *supplied;
+            selected.alternatives = &supplied.alternatives[parsed.alternative - 1];
+            selected.count = 1;
+            supplied = &selected;
         }
     }
-    return sem_ok(c) ? names : null;
+    return sem_rule_accepts(c, revision, requested, supplied);
 }
 
 // Narrowing and its test read the entity selected along the unit productions
@@ -165,8 +172,8 @@ fn sem_syntax_narrowing(c: SemanticContext*, revision: FrontendRevision*, entity
     revision = requested.grammar ?? revision;
     // A splice can supply a narrower rule or token through a unit production.
     // Check that original entity in place when projecting the typed child.
-    var names = sem_rule_names(c, revision, requested, property == SyntaxProperty.Exact);
-    if names == null { return false; }
+    var names = requested.name;
+    if !sem_walk_unit_rules(c, revision, requested, null, &names, property == SyntaxProperty.Exact) { return false; }
     var query = sem_get(entity);
     query.kind = KSyntaxProperty;
     query.value = value;
@@ -182,6 +189,10 @@ fn sem_syntax_spelling(c: SemanticContext*, rule: SyntaxRuleView*): u8* {
 }
 
 fn sem_syntax_mismatch(c: SemanticContext*, site: void*, wanted: SyntaxRuleView*, supplied: SyntaxRuleView*): void {
+    if sem_equal(wanted.name, supplied.name) {
+        sem_fail(c, site, sem_cat(c, "This capture does not match a production of the expected ", sem_syntax_spelling(c, wanted)));
+        return;
+    }
     sem_fail(c, site, sem_cat(c, "Expected ", sem_cat(c, sem_syntax_spelling(c, wanted),
         sem_cat(c, ", got ", sem_syntax_spelling(c, supplied)))));
 }
@@ -198,10 +209,8 @@ fn sem_syntax_test(c: SemanticContext*, node: void*, expected_type: FoundationTy
     }
     var revision = sem_syntax_revision(c, node);
     var rule = sem_member(node, "rule");
-    var name = sem_identifier(c, rule);
-    if !sem_ok(c) { return null; }
-    var requested = sem_syntax_view(revision, name, sem_length(name));
-    if requested == null { sem_fail(c, rule, sem_cat(c, "Unknown syntax rule '", sem_cat(c, name, "'"))); return null; }
+    var requested = sem_syntax_named_view(c, revision, rule);
+    if requested == null { return null; }
     var supplied = bits(SyntaxRuleView*, source.record);
     var spelled = sem_syntax_spelling(c, supplied);
     var tested = sem_syntax_spelling(c, requested);
@@ -317,7 +326,7 @@ fn sem_syntax_capture_as(c: SemanticContext*, node: void*, tree: void*, revision
     var rule = bits(SyntaxRuleView*, type.record);
     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
         var requested = bits(SyntaxRuleView*, expected_type.record);
-        if !sem_rule_accepts(c, revision, requested, rule) {
+        if !sem_rule_accepts_capture(c, revision, requested, rule, tree) {
             sem_syntax_mismatch(c, tree, requested, rule);
             return null;
         }
@@ -384,8 +393,12 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
     while tree != null {
         var label = sem_label(tree);
         var supplied = syntax_revision_rule(revision, label, sem_length(label)) ?? sem_syntax_token_entity(revision, tree);
-        if sem_rule_accepts(c, revision, requested_rule, supplied) {
+        if sem_rule_accepts_capture(c, revision, requested_rule, supplied, tree) {
             return sem_capture_entity(c, node, tree, revision, supplied, expected_type);
+        }
+        if supplied != null && sem_equal(requested_rule.name, supplied.name) {
+            sem_syntax_mismatch(c, tree, requested_rule, supplied);
+            return null;
         }
         tree = syntax_unit_child(tree);
     }

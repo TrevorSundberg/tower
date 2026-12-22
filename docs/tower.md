@@ -642,6 +642,20 @@ an alternative with `parse Rule |= ...`, a test in the original module accepts
 a shared production and rejects the added production. A typed function
 parameter in the original module makes the same check on a forwarded handle.
 
+For a directly written capture the parser has already selected the production.
+An imported module can declare a rule and read its named child.
+
+```tower
+parse Mark = '{' $item:Identifier '}';
+fn item(mark: syntax(Mark)): syntax(Identifier) { return mark.item; }
+```
+
+An importer can add `parse Mark |= '[' $items:Identifier* ']';` and call
+`item(syntax(Mark, {alpha}))` directly. The argument retains the original
+`Mark` entity. Writing `item(syntax(Mark, [alpha beta]))` reports the added
+production at its operand during checking. A contextual capture of a shared
+rule also retains that rule's entity, including when its only child is a token.
+
 ```tower
 parse JsonTree = String | Number | JsonObject;
 parse JsonObject = '{' $key:String ':' $value:JsonTree '}' | '{' '}';

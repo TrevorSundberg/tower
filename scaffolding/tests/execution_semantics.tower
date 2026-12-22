@@ -223,10 +223,14 @@ fn execution_semantic_narrow_site(modules: void*, width: u32): void {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
     execution_check(driver_text(&source, "import tower; import tests.syntax_rule_origin as origin; parse Word |= '[' $item:Identifier* ']';\n")
+        && driver_text(&source, "parse CoreLocation |= 'extra_location';\n")
         && driver_text(&source, "fn first(node: syntax()): syntax(Word) { return node; }\n")
         && driver_text(&source, "fn second(node: syntax()): syntax(Word) {\n    return node;\n}\n")
         && driver_text(&source, "fn extended(value: syntax()): bool { return value is syntax(Word); }\n")
-        && driver_text(&source, "fn membership(): bool { var shared = syntax(Word, word height); var added = syntax(Word, [a b]); return origin.admits_word(shared) && !origin.admits_word(added) && extended(added) && origin.original_word(shared) == shared; }\n")
+        && driver_text(&source, "fn membership(): bool { var shared = syntax(Word, word height); var added = syntax(Word, [a b]);\n")
+        && driver_text(&source, "var direct = origin.captured_word(syntax(Word, word height)); var local = 3; var location = origin.captured_location(local);\n")
+        && driver_text(&source, "return syntax_info(direct.item).text[0] == b'h' && syntax_info(location).child_count == 1 && origin.admits_word(shared)\n")
+        && driver_text(&source, " && !origin.admits_word(added) && extended(added) && origin.original_word(shared) == shared; }\n")
         && driver_text(&source, "print(membership()); print(comptime(membership()));\n")
         && driver_text(&source, "print(syntax_info(first(syntax(Word, word height))).child_count);\n")
         && driver_text(&source, "print(syntax_info(second(syntax(Number, 7))).child_count);")
@@ -241,6 +245,20 @@ fn execution_semantic_narrow_site(modules: void*, width: u32): void {
         && execution_text(&session.error, "Captured syntax is not a syntax(Word)")
         && session.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, operand) - bits(usize, source.data),
         "shared checked conversion reports the handle in the failing return");
+
+    // The parser has already selected the offending production at these sites.
+    var denied = width == 4
+        ? "import tower; import tests.syntax_rule_origin as origin; parse Word |= '[' Identifier* ']'; origin.captured_word(syntax(Word, [extra]));"
+        : "import tower; import tests.syntax_rule_origin as origin; parse CoreLocation |= 'extra_location'; origin.captured_location(extra_location);";
+    var rejected: ExecutionSession = default;
+    defer execution_session_close(&rejected);
+    var at = width == 4 ? strstr(denied, "[extra]") : strstr(denied, "(extra_location)") + 1;
+    execution_check(!execution_session_compile(&rejected, denied, strlen(denied), width, modules)
+        && execution_text(&rejected.error, width == 4
+            ? "This capture does not match a production of the expected syntax(Word)"
+            : "This capture does not match a production of the expected syntax(CoreLocation)")
+        && rejected.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, at) - bits(usize, denied),
+        "an inline or contextual capture reports the incompatible production at the operand");
 }
 
 fn execution_semantic_nested_word(modules: void*, width: u32): void {

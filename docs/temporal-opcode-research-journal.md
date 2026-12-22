@@ -255143,3 +255143,35 @@ the array and 0.11 s for direct dispatch across three samples each.
 All had 0.00 s system time and peak RSS at most 1,452 KiB. This measures
 only the encoding function. It adds no worker or retained state. See
 `build/temporal-heap/receipts/foreign` for the probe and raw timings.
+
+## 2026-12-22 — Checking the production of a direct syntax capture
+
+On 8c9b47742 an importer that extended Mark could pass a local variable
+holding a shared Mark to an original-module parameter. Writing the same
+capture inline failed with "Expected syntax(Mark), got syntax(Mark)".
+The operand's parser match already identified the selected production. The
+checker tested every alternative in the extended rule. For a contextual
+CoreLocation argument it could skip the shared location entity and
+capture its identifier token, losing the ordered child.
+
+For a concrete named match, the checker now borrows just its selected source
+alternative from the caller's pinned rule view for the acceptance check.
+It still captures the actual entity with its original rule, source span and
+lexical environment. Typed handles with unknown values still use the
+existing checks. A failed same-name match identifies the expected rule's
+production constraint at the operand. Contextual capture stops there once
+it reaches that named rule. Widening through unit rules, token captures and
+unrelated-type diagnostics retain their existing meaning.
+
+The native two-width semantic fixture checks direct and contextual arguments
+both live and staged, and checks the exact source offsets of both failures.
+The external matrix covers 104 parent/candidate outcomes using Graph and
+Fast on WASI and Linux layouts, including a user-defined capture spelling,
+imported record initializers and returns, and an independently redeclared
+rule with identical text. Bytecode, native execution and formatted-source
+replay agree. At 256 call sites the directly written shared productions pass
+without building run-time conversions; the equivalent forwarded fixture
+reaches the existing node budget on both compilers. The shipped-object
+preflight first exceeded its budget by 68 bytes. Sharing the unit-rule walk
+and named type lookup reduced the final 25 objects to 4,456,023 bytes.
+No tests or platforms were removed.
