@@ -26,6 +26,7 @@ struct LRGrammarName {
 
 struct LRGrammarRule {
     node: void*;
+    alternative: usize;
     generated: bool;
 }
 
@@ -330,6 +331,7 @@ fn lr_grammar_rules(value: LRGrammar*, root: void*, kind: void*): bool {
             return false;
         }
         metadata.generated = source.generated;
+        metadata.alternative = source.alternative;
         rule.precedence = source.precedence;
         rule.associativity = source.associativity;
         ok = lr_grammar_name_add(value, node_rule_name(source), &rule.owner);

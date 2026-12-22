@@ -254829,3 +254829,38 @@ of 1,364,823 on Wasm. Recorder inspections remained at 1,136,713 and
 module. Ordinary execution remains faster. This fixture feeds compiler
 observations directly into the real routines. It does not settle
 whole-compiler edits or indirect calls. Keep those failures open.
+
+### 2026-12-22 — Captured syntax across imported rule extensions
+
+An imported function declared before `parse Mark |= '[' $item:Identifier* ']'`
+accepted the new alternative as its original `syntax(Mark)` and returned a
+list under the single-identifier type. The parent also reported true for an
+erased handle tested against a distinct module's identically spelled and
+shaped rule.
+
+Parser matches now carry the selected alternative's one-based ordinal within
+its named rule. The ordinal survives syntax expansion and parser metadata
+copies. A query resolves it in the captured entity's pinned revision and
+compares the original sequence entity with the requested rule view. Staged
+evaluation copies the requested syntax type with its operation. Generated
+lookups share a helper only for compatible queries in the same grammar.
+This changes tests and checked conversions on named productions. The target
+handle, parser entity, source span and ordered children keep their identity.
+
+Storing the emitter's entity ID directly failed the second width in the
+semantic oracle. A table may be reused across grammars with structurally
+equal productions. Resolving the ordinal in the current snapshot keeps both
+that cache hit and the proper identity. The ordinary two-width semantic
+fixture extends the imported rule, checks both views and their shared
+production during staging and execution, and retains its failing-return
+location assertion.
+
+Graph and Fast on wasm32 and Linux x86-64 passed 56 parent/candidate outcomes
+for the module boundary, unit wrappers, erased reads, checked parameters and
+returns, and a 258-production-instance lookup. Native code and bytecode ran the
+membership checks. Both compilers accepted 124 and rejected 155 of 279
+preflighted Tower and Draw sources with identical Foundation or diagnostics at
+one common executable path. Six alternating single-worker pairs yielded
+median whole-compile times of 296.3/303.1 ms (parent/candidate) on the small
+client and 306.6/311.0 ms on the table client. Commands, source and output
+are in the Language audit packet `roadmap-20261222-rule-views`.

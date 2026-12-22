@@ -93,10 +93,7 @@ fn sem_check_register_capture(c: SemanticContext*, cap_entity: void*, root_base:
     row.start = root_base + (span == null ? convert(usize, 0) : span.start);
     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
     row.source = c.source;
-    if revision != null {
-        row.tokens = revision.token_labels.data;
-        row.token_count = revision.token_labels.length;
-    }
+    row.grammar = revision;
     var checked = sem_get(cap_entity);
     if checked != null {
         row.typed = true;

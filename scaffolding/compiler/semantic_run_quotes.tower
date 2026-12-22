@@ -189,7 +189,7 @@ fn sem_run_make_syntax(c: SemanticContext*, job: SemanticEvaluation*): bool {
     var start = sem_get(job.subject).start;
     v.capture_origins = {pieces: v.origins.data, count: v.origins.length, inputs: v.inputs.data, input_count: v.inputs.length};
     v.capture = {tree: raw.root, identity: identity, start: start, end: start + sem_match(job.run_site).length,
-        source: c.source, origins: &v.capture_origins, tokens: plan.version.grammar.token_labels.data, token_count: plan.version.grammar.token_labels.length, ..default};
+        source: c.source, origins: &v.capture_origins, grammar: plan.version.grammar, ..default};
     var root: SyntaxCaptureEntity = {entity: raw.root, root: &v.capture};
     if interpreter_syntax_supply(&job.invocation, &root) { return true; }
     if job.invocation.state.storage_error != WorkBudgetError.None { sem_type_resource(c, job.run_site, job.invocation.state.storage_error); }
@@ -215,7 +215,7 @@ fn sem_run_fresh_name(c: SemanticContext*, job: SemanticEvaluation*): bool {
     if !interpreter_syntax_locate(&job.invocation, c.program.modules.capture_kind, job.invocation.context.syntax_arguments.data[0], &hint) {
         sem_fail(c, job.run_site, "Unknown identifier handle"); return false;
     }
-    var leaf = syntax_entity_narrow(hint.entity, "Identifier", hint.root);
+    var leaf = syntax_entity_narrow(hint.entity, "Identifier", hint.root, hint.root.grammar);
     if leaf == null { sem_fail(c, job.run_site, "fresh_identifier requires an Identifier token"); return false; }
     hint.entity = leaf;
     var start: usize = 0;
@@ -241,8 +241,7 @@ fn sem_run_fresh_name(c: SemanticContext*, job: SemanticEvaluation*): bool {
     work.nodes = made.generated_nodes + made.copied_nodes;
     var earlier = sem_run_value(work, &hint);
     v.revision = earlier == null ? sem_syntax_revision(c, leaf) : earlier.revision;
-    v.capture = {tree: made.root, source: hint.root.source, start: start, end: end, tokens: hint.root.tokens,
-        token_count: hint.root.token_count, origins: &v.capture_origins,
+    v.capture = {tree: made.root, source: hint.root.source, start: start, end: end, grammar: hint.root.grammar, origins: &v.capture_origins,
         identity: (RunSyntaxNamespace + convert(u64, work.values.length)) << 32, ..default};
     v.code = made.root;
     entity_retain(v.code);

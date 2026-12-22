@@ -192,6 +192,7 @@ export fn lr_tree_reduce_kind(parser: LRParser*, forest: void*, grammar: LRGramm
         var id = rule.owner &4294967295;
         data.id = id;
         data.rule = step.rule;
+        data.alternative = grammar.rule_metadata[step.rule].alternative;
         data.start = step.start;
         data.length = step.end - step.start;
         parser.storage_error = node_match_set_label_result(data, lr_grammar_name(grammar, rule.owner));

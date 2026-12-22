@@ -209,7 +209,7 @@ export fn syntax_revision_declare_result(base: FrontendRevision*, entity: void*,
         for(var i: usize = 0; i < node.items.length; ++i) {
             alternatives.data[before + i] = node.items.data[i];
         }
-        var rule: SyntaxRuleView = { name: node.name.data, name_length: node.name.length, alternatives: alternatives.data, count: total };
+        var rule: SyntaxRuleView = { name: node.name.data, name_length: node.name.length, alternatives: alternatives.data, count: total, ..default };
         result = syntax_revision_overlay_result(base, &rule, 1, null, 0, kind, resource_error);
     }
     alternatives.dispose();

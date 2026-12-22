@@ -119,6 +119,7 @@ fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
 fn sem_rule_accepts(c: SemanticContext*, revision: FrontendRevision*, requested_rule: SyntaxRuleView*, supplied: SyntaxRuleView*): bool {
     if sem_rule_includes(requested_rule, supplied) || sem_syntax_any(requested_rule) { return true; }
     if revision == null || supplied == null || requested_rule == null { return false; }
+    revision = requested_rule.grammar ?? revision;
     var pending = sem_list(c);
     if !sem_push_checked(c, pending, bits(void*, requested_rule)) { return false; }
     for (var i = 0 .. pending.length) {
@@ -163,6 +164,7 @@ fn sem_rule_names(c: SemanticContext*, revision: FrontendRevision*, requested: S
 // from the handle's entity. The query lists the rule names that select it.
 fn sem_syntax_narrowing(c: SemanticContext*, revision: FrontendRevision*, entity: void*, value: void*, property: SyntaxProperty,
     requested: SyntaxRuleView*, type: FoundationType*): bool {
+    revision = requested.grammar ?? revision;
     var names = sem_rule_names(c, revision, requested);
     if names == null { return false; }
     var query = sem_get(entity);
@@ -171,6 +173,7 @@ fn sem_syntax_narrowing(c: SemanticContext*, revision: FrontendRevision*, entity
     query.op = property;
     query.binding = c.program.modules.capture_kind;
     query.type = *type;
+    query.element = sem_type_value(c, SSyntax, 0, bits(void*, requested));
     if !sem_set_name(c, query, names) { return false; }
     var error: WorkBudgetError;
     var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(entity, query.binding, &error)));
@@ -270,11 +273,7 @@ fn sem_capture_handle(c: SemanticContext*, node: void*, tree: void*, revision: F
     row.start = sem_node_offset(c, tree);
     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
     row.source = c.source;
-    // Token entities name their token through the grammar that parsed them.
-    if revision != null {
-        row.tokens = revision.token_labels.data;
-        row.token_count = revision.token_labels.length;
-    }
+    row.grammar = revision;
     // A token capture has text and a span but no expression type; its
     // identifier, for example, need not name anything.
     var expression = !inspect || sem_syntax_token(supplied) ? null : sem_captured_expression(c, revision, tree, supplied);
@@ -686,7 +685,7 @@ fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, param
 // At the successful compilation join all capture sites and target layouts
 // have published. Materialize each requested projection once as an ordinary
 // function, so native, packaged and source targets share its semantics.
-fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, staged: bool): void* {
+fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, grammar: FrontendRevision*, staged: bool): void* {
     var parameters: void*[3] = default;
     var body: void* = null;
     var function = sem_syntax_lookup_function(c, query, &parameters[0], &body, staged);
@@ -713,7 +712,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         } else if located.entity == located.root.tree && !sem_syntax_named(query.op) {
             known = syntax_capture_fact(located.root, property, &type, &bits_value);
         } else {
-            known = syntax_entity_fact(&located, property, query.name.data, 0, &bits_value);
+            known = syntax_entity_fact(&located, property, query.name.data, 0, grammar, &bits_value);
         }
         if !known || property == SyntaxProperty.Selects && bits_value == 0 { continue; }
         var arm = sem_syntax_case(c, body, argument, syntax_entity_identity(&located));
@@ -809,7 +808,7 @@ fn sem_syntax_records_sort(records: vector(SyntaxLookupRecord)*): void {
 
 // The rows one lookup answers, as the branch form would emit them.
 fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*,
-    records: vector(SyntaxLookupRecord)*): bool {
+    grammar: FrontendRevision*, records: vector(SyntaxLookupRecord)*): bool {
     var property = convert(SyntaxProperty, query.op);
     for (var i = 0 .. entities.length) {
         var located: SyntaxCaptureEntity = { entity: entities.data[i], root: bits(CapturedSyntax*, roots.data[i]) };
@@ -828,7 +827,7 @@ fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entitie
         if located.entity == located.root.tree && !sem_syntax_named(query.op) {
             known = syntax_capture_fact(located.root, property, &type, &bits_value);
         } else {
-            known = syntax_entity_fact(&located, property, query.name.data, 0, &bits_value);
+            known = syntax_entity_fact(&located, property, query.name.data, 0, grammar, &bits_value);
         }
         if !known || property == SyntaxProperty.Selects && bits_value == 0 { continue; }
         var record: SyntaxLookupRecord = { key: identity, index: 0, value: bits_value };
@@ -1103,12 +1102,12 @@ fn sem_syntax_lookup_failure(c: SemanticContext*, query: FoundationNode*): u8* {
 }
 
 // Many rows read a table; few keep the branch form, whose output is unchanged.
-fn sem_syntax_lookup_build(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, hex: void**): void* {
-    if !sem_syntax_table_eligible(convert(SyntaxProperty, query.op)) { return sem_syntax_lookup(c, query, entities, roots, false); }
+fn sem_syntax_lookup_build(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, grammar: FrontendRevision*, hex: void**): void* {
+    if !sem_syntax_table_eligible(convert(SyntaxProperty, query.op)) { return sem_syntax_lookup(c, query, entities, roots, grammar, false); }
     var records: vector(SyntaxLookupRecord) = default;
     defer records.dispose();
-    if !sem_syntax_table_records(c, query, entities, roots, &records) { return null; }
-    if records.length < SyntaxLookupTableRows { return sem_syntax_lookup(c, query, entities, roots, false); }
+    if !sem_syntax_table_records(c, query, entities, roots, grammar, &records) { return null; }
+    if records.length < SyntaxLookupTableRows { return sem_syntax_lookup(c, query, entities, roots, grammar, false); }
     *hex ??= sem_syntax_hex_function(c);
     if *hex == null { return null; }
     return sem_syntax_table_lookup(c, query, &records, *hex);
@@ -1377,15 +1376,18 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         var named = sem_syntax_named(use.op);
         var uses = reached ? named_uses : staged_uses;
         var built = reached ? named_helpers : staged_helpers;
+        var grammar = syntax_query_grammar(use);
         if named {
             helper = null;
             for (var j = 0 .. uses.length) {
                 var previous = bits(FoundationNode*, uses.data[j]);
-                if previous.op == use.op && sem_equal(previous.name.data, use.name.data) { helper = built.data[j]; }
+                if previous.op == use.op && grammar == syntax_query_grammar(previous) && sem_equal(previous.name.data, use.name.data) {
+                    helper = built.data[j]; break;
+                }
             }
         }
         if helper == null {
-            helper = reached ? sem_syntax_lookup_build(c, use, entities, roots, &hex) : sem_syntax_lookup(c, use, unreached, unreached, true);
+            helper = reached ? sem_syntax_lookup_build(c, use, entities, roots, grammar, &hex) : sem_syntax_lookup(c, use, unreached, unreached, grammar, true);
             if helper == null { return; }
             if named {
                 if !sem_push_checked(c, uses, bits(void*, use)) || !sem_push_checked(c, built, helper) { return; }

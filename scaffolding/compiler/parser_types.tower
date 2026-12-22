@@ -9,6 +9,7 @@ struct ParserRuleData {
     generated: bool;
     precedence: u32;
     associativity: u32;
+    alternative: usize; // One-based alternative in the named source rule, or zero for a generated rule.
 }
 
 struct ParserReferenceData {
@@ -30,5 +31,6 @@ struct ParserMatchData {
     start: usize;
     length: usize;
     rule: usize;
+    alternative: usize; // Stable across table renumbering and parser-tree copies.
     label: vector(u8);
 }

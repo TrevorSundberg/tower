@@ -601,6 +601,7 @@ fn emission_sequence(value: SyntaxEmission*, name: usize, entity: void*, alterna
     }
     var sequence = emission_node(value, entity);
     var payload = bits(ParserRuleData*, entity_component_data(entity_component_get(rule, value.input.rule_kind)));
+    payload.alternative = alternative + 1;
     payload.precedence = sequence.precedence;
     payload.associativity = sequence.associativity;
     var index: usize = 0;

@@ -227,6 +227,7 @@ export fn expansion_copy_node(state: ExpansionState*, source: void*, copied: boo
             var from = expansion_match(state, source);
             data.id = from.id;
             data.rule = from.rule;
+            data.alternative = from.alternative;
             data.start = from.start;
             data.length = from.length;
             ok = node_match_set_label(data, node_text_get(&from.label));

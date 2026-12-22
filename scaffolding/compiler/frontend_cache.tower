@@ -66,7 +66,7 @@ fn frontend_revision_token_views(revision: FrontendRevision*): bool {
         var name = revision.token_names.data + revision.token_names.length;
         revision.token_labels.data[revision.token_labels.length - 1] = name;
         if !bytes_append(&revision.token_names, node.name.data, node.name.length) || !revision.token_names.push(0) { return false; }
-        revision.token_views.data[revision.token_views.length] = { name: name, name_length: node.name.length, alternatives: null, count: 0 };
+        revision.token_views.data[revision.token_views.length] = { name: name, name_length: node.name.length, alternatives: null, count: 0, grammar: revision };
         revision.token_views.length++;
     }
     return true;
@@ -77,7 +77,7 @@ fn frontend_revision_list_view(revision: FrontendRevision*, element: SyntaxRuleV
     if !bytes_append(&revision.list_names, element.name, element.name_length) || !revision.list_names.push(b'*')
         || !revision.list_names.push(0) { return false; }
     revision.list_views.data[revision.list_views.length] = {
-        name: name, name_length: element.name_length + 1, alternatives: bits(void**, element), count: 0 };
+        name: name, name_length: element.name_length + 1, alternatives: bits(void**, element), count: 0, grammar: revision };
     revision.list_views.length++;
     return true;
 }
@@ -126,7 +126,7 @@ fn frontend_revision_create(rules: SyntaxRuleView*, count: usize, tokens: void**
     }
     *revision = default;
     revision.references = 1;
-    revision.any_view = { name: "", name_length: 0, alternatives: null, count: 0 };
+    revision.any_view = { name: "", name_length: 0, alternatives: null, count: 0, grammar: revision };
     // One names buffer and one retained-alternative buffer for the revision.
     // Rule views borrow these stable allocations; nothing grows after linking.
     var names: usize = 0;
@@ -167,6 +167,7 @@ fn frontend_revision_create(rules: SyntaxRuleView*, count: usize, tokens: void**
         target.name = &revision.names.data[revision.names.length];
         target.name_length = rules[i].name_length;
         target.count = rules[i].count;
+        target.grammar = revision;
         target.alternatives = null;
         if target.count != 0 {
             target.alternatives = &revision.alternatives.data[revision.alternatives.length];

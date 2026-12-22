@@ -168,6 +168,7 @@ fn compiler_node_copy_metadata_owned_result(source: Entity*, destination: Entity
         target.start = span.start;
         target.length = span.length;
         target.rule = span.rule;
+        target.alternative = span.alternative;
     }
     var error = syntax_origin_copy_owned_result(world, source, destination, owner);
     if error != WorkBudgetError.None { return error; }
@@ -197,6 +198,7 @@ export fn compiler_node_copy_metadata_staged_result(source: Entity*, destination
         target.start = span.start;
         target.length = span.length;
         target.rule = span.rule;
+        target.alternative = span.alternative;
     }
     var error = syntax_origin_copy_staged_result(world, source, destination, stage);
     if error != WorkBudgetError.None { return error; }

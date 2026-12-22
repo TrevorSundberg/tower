@@ -5,6 +5,8 @@ import semantic_program_types;
 import interpreter_context_types;
 import parser_types;
 import syntax_emission_types;
+import frontend_revision_types;
+import syntax_view;
 import syntax_expansion_types;
 import .library.entity_types;
 
@@ -49,12 +51,15 @@ struct CapturedSyntax {
     expression_type: FoundationType;
     layout_type: FoundationType;
     source: u8*; // The snapshot's source text; [start, end) is this capture.
-    // The token names of the grammar that parsed the tree, in the order that
-    // numbers their terminals; null for an unnamed token. Borrowed from the
-    // module's revision, so executors need no compiler components.
-    tokens: u8**;
-    token_count: usize;
+    // Pinned by the checked program. Captures interpret their own terminals;
+    // narrowing sites resolve accepted productions in their requested view.
+    grammar: FrontendRevision*;
     origins: SyntaxCaptureOrigins*;
+}
+
+// The requested syntax type travels with Foundation copies used by staged evaluation.
+fn syntax_query_grammar(query: FoundationNode*): FrontendRevision* {
+    return query.element.scalar == SSyntax ? bits(SyntaxRuleView*, query.element.record).grammar : null;
 }
 
 // A parser entity of a captured tree and the registered capture holding it.
@@ -209,8 +214,8 @@ fn syntax_token_name(root: CapturedSyntax*, id: u32): u8* {
     if id == SyntaxTokenId.Name { return "Identifier"; }
     if id == SyntaxTokenId.String { return "String"; }
     var base = convert(u32, SyntaxTokenId.Token);
-    if root == null || id < base || convert(usize, id - base) >= root.token_count { return null; }
-    return root.tokens[convert(usize, id - base)];
+    if root == null || root.grammar == null || id < base || convert(usize, id - base) >= root.grammar.token_labels.length { return null; }
+    return root.grammar.token_labels.data[convert(usize, id - base)];
 }
 
 // Whether `names` lists the token that matched a token entity.
@@ -251,50 +256,48 @@ fn syntax_entity_label(located: SyntaxCaptureEntity*, property: SyntaxProperty):
     return syntax_token_name(located.root, parsed.id) ?? "";
 }
 
-// The first entity along the unit productions from this one whose rule or
-// token the requested rule accepts: the entity a capture with that rule
-// selects. A token is labelled with its text; its terminal names its token.
-fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*): void* {
+extern fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
+
+// Parse tables can be reused across structurally equal grammars. Resolve the
+// selected ordinal in the capture's snapshot before comparing source entities.
+fn syntax_entity_narrow(entity: void*, names: u8*, root: CapturedSyntax*, grammar: FrontendRevision*): void* {
     for (var current = entity; current != null; current = syntax_unit_child(current)) {
-        var parsed = sem_match(current);
+        var actual = syntax_original_piece(init(SyntaxCaptureEntity){entity: current, root: root});
+        var parsed = sem_match(actual.entity);
         if parsed == null { continue; }
-        if parsed.rule != maxof(usize) ? syntax_rule_listed(names, parsed.label.data) : syntax_token_listed(root, parsed.id, names) { return current; }
+        if parsed.rule == maxof(usize) {
+            if syntax_token_listed(actual.root, parsed.id, names) { return current; }
+        } else if parsed.alternative != 0 && syntax_rule_listed(names, parsed.label.data) {
+            var supplied = syntax_revision_rule(actual.root.grammar, parsed.label.data, parsed.label.length);
+            if supplied == null || parsed.alternative > supplied.count { continue; }
+            if actual.root.grammar == grammar { return current; }
+            var requested = syntax_revision_rule(grammar, parsed.label.data, parsed.label.length);
+            if requested == null { continue; }
+            var sequence = supplied.alternatives[parsed.alternative - 1];
+            for (var i = 0 .. requested.count) {
+                if requested.alternatives[i] == sequence { return current; }
+            }
+        }
     }
     return null;
 }
 
 // The parser entity a member, item or narrowing query reads, below the same capture.
-fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize): void* {
+fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, grammar: FrontendRevision*): void* {
     if property == SyntaxProperty.Member { return entity_child_at(located.entity, entity_member_index(located.entity, name)); }
     if property == SyntaxProperty.Child { return entity_child_at(located.entity, index); }
-    if property == SyntaxProperty.Narrow { return syntax_entity_narrow(located.entity, name, located.root); }
+    if property == SyntaxProperty.Narrow { return syntax_entity_narrow(located.entity, name, located.root, grammar); }
     return null;
 }
 
 // Facts of any located entity: its ordered children, a named member, an item
 // of a repeated capture and its source span. Typed facts belong to registered
 // captures only.
-fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, bits_value: u64*): bool {
+fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, grammar: FrontendRevision*, bits_value: u64*): bool {
     if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(located.entity)); return true; }
-    if property == SyntaxProperty.Member {
-        var member: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, entity_member_index(located.entity, name)), root: located.root };
-        if member.entity == null { return false; }
-        *bits_value = syntax_entity_identity(&member);
-        return true;
-    }
-    if property == SyntaxProperty.Child {
-        var item: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, index), root: located.root };
-        if item.entity == null { return false; }
-        *bits_value = syntax_entity_identity(&item);
-        return true;
-    }
-    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name, located.root) != null); return true; }
-    if property == SyntaxProperty.Narrow {
-        var narrowed: SyntaxCaptureEntity = { entity: syntax_entity_narrow(located.entity, name, located.root), root: located.root };
-        if narrowed.entity == null { return false; }
-        *bits_value = syntax_entity_identity(&narrowed);
-        return true;
-    }
+    if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name, located.root, grammar) != null); return true; }
+    var child: SyntaxCaptureEntity = {entity: syntax_entity_child(located, property, name, index, grammar), root: located.root};
+    if child.entity != null { *bits_value = syntax_entity_identity(&child); return true; }
     var start: usize = 0;
     var end: usize = 0;
     if !syntax_entity_span(located, &start, &end) { return false; }

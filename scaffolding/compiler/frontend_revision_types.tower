@@ -6,31 +6,6 @@ var SyntaxFoundationBaseline: u32 = 0;
 var SyntaxBedrockBaseline: u32 = 1;
 var SyntaxSeedBaseline: u32 = 2;
 
-// Immutable revision indexes pin the original shared grammar entities. The
-// coordinator owns reference/slot mutation; pinned readers only borrow views.
-struct FrontendRevision {
-    references: usize;
-    slot: usize;
-    rules: vector(SyntaxRuleView);
-    names: vector(u8);
-    alternatives: vector(void*);
-    tokens: vector(void*);
-    // A syntax handle can name a token. Its view has no productions and
-    // borrows a zero-terminated copy of the token's name.
-    token_views: vector(SyntaxRuleView);
-    token_names: vector(u8);
-    // Each token declaration's name in declaration order, the order that
-    // numbers named terminals; null for an unnamed declaration.
-    token_labels: vector(u8*);
-    // `R*` for each rule and token view: the parser node of a repeated
-    // capture, whose ordered children are its items. Its alternatives field
-    // holds the element view and it has no productions.
-    list_views: vector(SyntaxRuleView);
-    list_names: vector(u8);
-    // `syntax()`, which names no rule. Only this view has an empty name.
-    any_view: SyntaxRuleView;
-}
-
 var FrontendCacheLimit: usize = 64;
 struct FrontendCache {
     entries: vector(FrontendRevision*);

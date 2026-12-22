@@ -632,7 +632,10 @@ entity a capture with that rule would select. Narrowing a handle that parsed
 another alternative traps with `Captured syntax is not a syntax(Rule)`.
 At run time the diagnostic points to the expression being narrowed, including
 when several functions narrow handles to the same rule.
-Narrowing a widened handle gives back the same entity.
+Narrowing a widened handle gives back the same entity. When an importer adds
+an alternative with `parse Rule |= ...`, a test in the original module accepts
+a shared production and rejects the added production. A typed function
+parameter in the original module makes the same check on a forwarded handle.
 
 ```tower
 parse JsonTree = String | Number | JsonObject;

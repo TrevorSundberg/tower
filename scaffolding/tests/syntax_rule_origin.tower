@@ -1,0 +1,5 @@
+import tower;
+
+parse Word = 'word' $item:Identifier;
+fn admits_word(value: syntax()): bool { return value is syntax(Word); }
+fn original_word(value: syntax()): syntax(Word) { return value; }

@@ -1390,9 +1390,10 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
             var index: usize = 0;
             if property == SyntaxProperty.Child { index = ix_read(m, n.right, offset); }
             var value: u64 = 0;
-            if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, &value) {
+            var grammar = syntax_query_grammar(n);
+            if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, grammar, &value) {
                 // Remember a member or item, so reading it next needs no search.
-                var child: SyntaxCaptureEntity = { entity: syntax_entity_child(&located, property, n.name.data, index), root: located.root };
+                var child: SyntaxCaptureEntity = { entity: syntax_entity_child(&located, property, n.name.data, index, grammar), root: located.root };
                 if child.entity != null && !ix_syntax_remember(m, value, &child) { return 0; }
                 return value;
             }
