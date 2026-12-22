@@ -7,6 +7,7 @@ import .backend.native_opcodes;
 import .backend.native_opcode_types;
 import .backend.native_serial_calls as serial;
 import .backend.pipeline;
+import .backend.native_opcode_entries as entries;
 
 // The three site selectors differ only in use count and whether the
 // second edge is constant. Start with a literal to expose a partial
@@ -95,5 +96,77 @@ fn check_serial_sources(): bool {
             LLVMGetOperand(call, 2) != codes[i] || LLVMGetOperand(call, 3) != hook ||
             LLVMGetOperand(call, 4) != dynamic || LLVMGetOperand(call, 5) != literal { return false; }
     }
-    return true;
+    return check_serial_fields();
+}
+
+// Run the directory builder and the compact lowering on the same calls.
+// Only the single-use, constant byte offset may disappear as a visit.
+fn check_serial_fields(): bool {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null { return false; }
+    defer backend_close(b);
+    var args: void*[3] = {b.pointer_type, b.i64, b.i64};
+    var signature = LLVMFunctionType(b.i64, &args[0], 3, 0);
+    var hook = LLVMAddFunction(b.module, "tower_native_operand_v1", signature);
+    var types: void*[9] = {b.pointer_type, b.i64, b.i64, b.i64, b.pointer_type, b.i64, b.i64, b.i64, b.i64};
+    var full = LLVMFunctionType(b.i64, &types[0], 9, 0);
+    var step = LLVMAddFunction(b.module, "tower_native_step_v3", full);
+    // Exercise an entry table whose preferred name was already in use.
+    LLVMAddGlobal(b.module, b.i64, "tower.native.entries");
+    var record = LLVMAddFunction(b.module, "tower_native_record_v1", signature);
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, record, "entry"));
+    var lane = LLVMGetParam(record, 0);
+    var base = LLVMBuildLoad2(b.builder, b.pointer_type, lane, "");
+    var raw = LLVMBuildPtrToInt(b.builder, base, b.i64, "");
+    var zero = LLVMConstNull(b.i64);
+    var producer = LLVMConstInt(b.i64, 1, 0);
+    var scalar = LLVMConstInt(b.i64, convert(u64, NativeOpcode.Scalar), 0);
+    var load = LLVMConstInt(b.i64, convert(u64, NativeOpcode.Load), 0);
+    var wide = LLVMConstInt(b.i64, 64, 0);
+    var initial: void*[9] = {lane, producer, scalar, wide, hook, raw, zero, zero, zero};
+    LLVMBuildCall2(b.builder, full, step, &initial[0], 9, "");
+    var sum = zero;
+    // Dynamic index, scaled stride, escaped pointer, large offset,
+    // different source, different lane, second read and a used address word.
+    var offsets: u64[9] = {13, 13, 13, 13, convert(u64, 1)<<32, 13, 13, 13, 13};
+    for (var i: usize = 0; i < countof(offsets); ++i) {
+        var site = LLVMConstInt(b.i64, convert(u64, 2*i+2), 0);
+        var next = LLVMConstInt(b.i64, convert(u64, 2*i+3), 0);
+        var index = i == 1 ? LLVMGetParam(record, 1) : LLVMConstInt(b.i64, offsets[i], 0);
+        var element = i == 2 ? b.i32 : b.i8;
+        var input: void*[3] = {lane, producer, raw};
+        var source = LLVMBuildCall2(b.builder, signature, hook, &input[0], 3, "");
+        var address = LLVMBuildGEP2(b.builder, element, base, &index, 1, "");
+        var pointer = LLVMBuildPtrToInt(b.builder, address, b.i64, "");
+        var calc: void*[9] = {i == 6 ? base : lane, site, scalar, wide, hook, pointer, source, zero, zero};
+        LLVMBuildCall2(b.builder, full, step, &calc[0], 9, "");
+        var operand: void*[3] = {lane, i == 5 ? producer : site, LLVMBuildPtrToInt(b.builder, address, b.i64, "")};
+        var from = LLVMBuildCall2(b.builder, signature, hook, &operand[0], 3, "");
+        var byte = LLVMBuildLoad2(b.builder, b.i8, address, "");
+        var word = LLVMBuildZExt(b.builder, byte, b.i64, "");
+        var read: void*[9] = {lane, next, load, LLVMConstInt(b.i64, 8, 0), hook, word, from, zero, zero};
+        sum = LLVMBuildAdd(b.builder, sum, LLVMBuildCall2(b.builder, full, step, &read[0], 9, ""), "");
+        if i == 3 { sum = LLVMBuildAdd(b.builder, sum, LLVMBuildPtrToInt(b.builder, address, b.i64, ""), ""); }
+        if i == 7 { sum = LLVMBuildAdd(b.builder, sum, LLVMBuildLoad2(b.builder, b.i64, address, ""), ""); }
+        if i == 8 { sum = LLVMBuildAdd(b.builder, sum, pointer, ""); }
+    }
+    LLVMBuildRet(b.builder, sum);
+    if !entries.native_emit_entries(b.context, b.module) || !serial.lower_serial_calls(b.module) || !backend_verify(b) { return false; }
+    var table = LLVMGetInitializer(serial.serial_entries(b.module));
+    for (var i: u32 = 0; i < convert(u32,countof(offsets)); ++i) {
+        var calc = LLVMGetAggregateElement(table, 2*i+2);
+        var read = LLVMGetAggregateElement(table, 2*i+3);
+        var tag = LLVMConstIntGetZExtValue(LLVMGetAggregateElement(calc, 0));
+        if i == 0 {
+            if tag != CompiledLoadOffset || LLVMConstIntGetZExtValue(LLVMGetAggregateElement(calc, 1)) != offsets[i] { return false; }
+        } else if tag != convert(u64, NativeOpcode.Scalar)+1 { return false; }
+        if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(read, 2)) != (i == 0 || i == 5 ? 1 : 2*i+2) { return false; }
+    }
+    var calls: usize = 0;
+    var short = LLVMGetNamedFunction(b.module, "tower_native_serial_scalar_v1");
+    for (var use = LLVMGetFirstUse(short); use != null; use = LLVMGetNextUse(use)) {
+        if LLVMGetOperand(LLVMGetUser(use), 1) == LLVMConstInt(b.i64, 2, 0) { return false; }
+        ++calls;
+    }
+    return calls == countof(offsets);
 }

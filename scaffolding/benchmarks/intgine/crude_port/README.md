@@ -1396,6 +1396,14 @@ Link the matching host for `tower_native_serial_scalar_v1`,
 `tower_native_serial_load_v1` and `tower_native_serial_step_v1`.
 Omit the flag to use the general interface with that host.
 
+With `--serial`, a single-use address immediately before a load can
+share its dynamic visit. The compiler leaves a byte offset at the old
+address site and makes the load depend on the base pointer. Only a
+positive constant byte offset that fits in 32 bits qualifies. A shared
+address or variable index still has its own visit. The host checks the
+observed word against the tracked bytes at the effective address and
+retains the current writers. Build the host and the guest together.
+
 Use `llc-19 -O1` for repeated x64 gameplay runs. For a shorter local
 build, use `-O0` on the same bitcode. With `--serial` the compiler keeps
 the replay switch on the direct lowering path when its block count

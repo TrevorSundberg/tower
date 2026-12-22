@@ -171,6 +171,18 @@ the new writer. Both paths keep the current control and operand links.
 The [serial preview fixture](../scaffolding/tests/native_opcodes/serial_preview.tower)
 checks these cases with compact and extended operand records.
 
+The [serial lowering](../scaffolding/backend/native_serial_calls.tower)
+can fold a constant byte displacement into the following load. It
+requires a single-index byte GEP, one reader in the same lane and no
+other use of the address. The address site becomes a
+`CompiledLoadOffset` entry with the displacement in its width field.
+Its number stays available to control flow. The next entry is a load
+whose input names the base pointer. Only the load produces a visit.
+The recorder, validator and preview planner use the same effective
+address. A change to the base forces ordinary validation even when the
+new bytes compare equal. This encoding is private to a matching serial
+guest and host. The general recording interface keeps both visits.
+
 The host exports `tw_native_open`, `tw_native_record_next`,
 `tw_native_heap_image`, `tw_native_accept`, `tw_native_discard` and
 `tw_native_project_heap`. It also exposes the existing output iterator and

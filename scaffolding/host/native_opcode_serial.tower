@@ -915,6 +915,13 @@ fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32): u64 {
     return value;
 }
 
+// A folded address keeps its site as a descriptor but the load names
+// the base producer directly. The offset is in bytes.
+fn field_address(s: Serial*, site: usize, base: u64): u64 {
+    if site > 1 && s.steps[site-1].tag == CompiledLoadOffset { return base+convert(u64,s.steps[site-1].width); }
+    return base;
+}
+
 // The previous visit is a candidate for reuse, never a source of control
 // or address authority. Rebuild dependencies even on equal-valued inputs.
 // Only the current guard, current phi predecessor and current byte versions
@@ -962,7 +969,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             t.stats.edges++;
         }
         if kind == NativeOpcode.Load {
-            var addr = convert(usize,t.visits.data[v.inputs[0]-1].value);
+            var addr = convert(usize,field_address(s,pc,t.visits.data[v.inputs[0]-1].value));
             var captured: u64 = 0;
             transfer(s,addr,convert(usize,d.width/8),bits(u8*,&captured),0);
             if captured != observed { fail(s,"Load differs from captured bytes"); }
@@ -1012,7 +1019,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.value = reuse ? old.value : (args[0] != 0 ? args[1] : args[2]);
     } else if kind == NativeOpcode.Load {
         if size == 0 || size > sizeof(u64) { fail(s,"Load width"); return 0; }
-        transfer(s,convert(usize,args[0]),size,bits(u8*,&args[1]),0);
+        transfer(s,convert(usize,field_address(s,pc,args[0])),size,bits(u8*,&args[1]),0);
         reuse = reuse && args[1] == old.value;
         if cold {
             if args[1] != observed { fail(s,"Load differs from captured bytes"); }
@@ -1201,10 +1208,15 @@ fn dispatched_step(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
 }
 
 fn matches_step(s: Serial*, site: u64, kind: NativeOpcode): bool {
-    if site != s.lane.pc || site >= s.sites || s.steps[s.lane.pc].tag != convert(u32,kind)+1 {
-        fail(s,"Instruction differs from compiled entry"); return false;
+    if site < s.sites && s.steps[site].tag == convert(u32,kind)+1 {
+        if site == s.lane.pc { return true; }
+        if kind == NativeOpcode.Load && site > 1 && site-1 == s.lane.pc && s.steps[s.lane.pc].tag == CompiledLoadOffset {
+            ++s.lane.pc;
+            return true;
+        }
     }
-    return true;
+    fail(s,"Instruction differs from compiled entry");
+    return false;
 }
 
 fn begin(s: Serial*, input: u8*, length: usize): bool {
@@ -1866,7 +1878,7 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
         }
     }
     if load {
-        transfer(s,convert(usize,args[0]),convert(usize,d.width/8),bits(u8*,&args[1]),0);
+        transfer(s,convert(usize,field_address(s,pc,args[0])),convert(usize,d.width/8),bits(u8*,&args[1]),0);
         if old != null && old.value != args[1] { old = null; }
     }
     if old != null { v.value = old.value; }
@@ -1902,6 +1914,13 @@ fn validate_order(s: Serial*): bool {
         while s.problem == null && lane.pc != step.site {
             if lane.pc == 0 || lane.pc >= s.sites || lane.returned { fail(s,"Invalid continuation"); return false; }
             var d = &s.steps[lane.pc];
+            if d.tag == CompiledLoadOffset {
+                if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,NativeOpcode.Load)+1 {
+                    fail(s,"Missing field load"); return false;
+                }
+                ++lane.pc;
+                continue;
+            }
             if d.tag == 0 {
                 if lane.root >= lane.roots.length { fail(s,"Unsupported new operation"); return false; }
                 add_root(s,lane.roots.data[lane.root++]);
@@ -2108,7 +2127,7 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
             var from = &p.items.data[touched-1];
             var memory = bits(NativeOpcode,convert(u64,from.tag-1));
             if memory != NativeOpcode.Read && memory != NativeOpcode.Store { return false; }
-            var address = item.values[0];
+            var address = field_address(s,convert(usize,v.site),item.values[0]);
             var ptr = from.values[1];
             var n = memory == NativeOpcode.Read ? from.value : convert(u64,from.width);
             var width = convert(u64,d.width/8);

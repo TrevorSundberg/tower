@@ -254145,3 +254145,48 @@ keeps its diagnostic at `comptime`. The two-width semantics oracle runs a
 successful projection before either a missing index or a missing name.
 Both failure paths exercise the short lookup in Graph and the table in Fast.
 The Language evidence packet is `roadmap-20261222-child-index`.
+
+## 2026-12-22 — Record a field load with its base pointer
+
+The Intgine serial recorder saved 11,970,953 visits while predicting
+195 frames on Linux x64. Many computed a fixed byte address for just
+one load. Moving loop invariants in the guest made little difference.
+Combining two host calls while retaining both visits also gave mixed
+timings. Neither experiment is included.
+
+The serial lowering now recognizes adjacent sites for a byte address
+and a nonvolatile, non-atomic load in the same lane. It checks all uses
+of the pointer and its recorder word, the directory entries and the
+constant index before removing a scalar call. It follows the exported
+table even if LLVM renamed the global. A descriptor retains the original
+address site and the offset. The load consumes the current base producer.
+A variable subscript, scaled index or shared pointer keeps both records.
+The general recorder keeps its existing calls.
+
+Recording checks the effective address against the loan and current
+byte writers. Validation rejects an orphaned descriptor. Preview computes
+the offset relative to the changing writer and declines a moved base.
+The backend test constructs nine address patterns and verifies the
+resulting calls and directory. The existing serial fixtures check a
+moved base with equal bytes, a changed word, field bounds and writer
+links. Private Linux runs caught nine deliberate lowering faults and
+five host faults. The host fixtures also passed under WebAssembly
+where available. Worker-only cases ran on Linux.
+
+With the same linked gameplay input as `b61b99c4d`, the Linux x64
+`instrument-recovery --serial` build removed 30,426 scalar calls and
+kept all 81,706 static load calls. LLVM 19 verified the bitcode.
+All 12 detailed configurations matched, including all 41,495 repair
+dispatches in each of four measured histories. The direct run saved
+841,000 visits and reduced the sum of corrected history capacities
+from 451,516,448 to 430,926,048 bytes. The 60 delayed-input cases
+matched across 92,000 physical frames and 19,190 accepted observations.
+
+Four alternating quiet pairs on the i7-12700KF measured nine complete
+195-frame windows per process. Direct batch time moved from 2.430 to
+2.415 s, separate submissions from 2.490 to 2.465 s and scheduled
+batches on four workers from 3.635 to 3.640 s. Median peak RSS dropped
+by 19 to 21 MiB across the three cases. The four-worker correction timer
+rose from 5.66 to 6.11 ms. Two more pairs gave 6.03 to 5.64 ms.
+Only the memory gain was consistent across modes. Full windows still
+exceed the earlier C# times. Prediction remains the next bottleneck.
