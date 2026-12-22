@@ -1,0 +1,14 @@
+import tower;
+
+// Both names refer to total. Each update finishes reading the old
+// value before it writes the new one.
+export fn combine(start: i32): i32 {
+    var total = start;
+    var left = &total;
+    var right = left;
+    *left = *right + *left;
+    *right = *left + 2;
+    return total;
+}
+
+print(combine(20));

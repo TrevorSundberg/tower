@@ -78,6 +78,11 @@ test('Stronghold control flow and exports on every backend', async ({page}) => {
     await executeProject(page, '0\n0\n1\n0\n1\n2\n99\n');
     await editAndExecute(page, 'nested(3);', 'nested(2);', '0\n0\n1\n99\n');
   });
+  await test.step('two names update the same variable', async () => {
+    await selectStronghold(page, 'aliases');
+    await executeProject(page, '42\n');
+    await editAndExecute(page, 'combine(20)', 'combine(21)', '44\n');
+  });
   await test.step('loops and branches', async () => {
     await selectStronghold(page, 'control');
     await executeProject(page, '42\n');

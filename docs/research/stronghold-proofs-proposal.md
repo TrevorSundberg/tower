@@ -5162,3 +5162,229 @@ Both site artifacts were listed. The gateway returned HTTP 404 for
 qualification on f8f35f3c0 stopped when 37f80699d reached main.
 No files overlapped. Keep the interrupted run's partial timings in
 `stronghold-live-results/qualify/live18-checkpoints.log`.
+
+### 2026-12-22 · Copying a live stack address by name
+
+[Stronghold shared addresses](../../scaffolding/examples/stronghold_aliases.tower)
+lets a programmer write `var right = left` when `left` already holds
+the address of a live scalar. Both names see the next completed
+write. The profile admits this use only as the direct initializer of
+another fixed address in the same frame. The compiler records the
+original binding, checks that it is still live with the expected type
+and width, and removes it on scope exit. No lifetime syntax or runtime
+owner object is involved. A copy reads the address itself. A load or
+store accesses the target too. Passing an address, returning it,
+redirecting it or taking its address remains outside this rule.
+
+The first native build hit the bootstrap compiler's 512 template
+specializations with a new vector element type. Parallel binding and
+target stacks now share the existing pointer vector implementation and
+the same scope mark. A failed push aborts the walk. The independent
+projection follows immutable declaration edges with cycle detection.
+The mutation test redirects an initializer to itself, requires rejection
+and verifies that restoring its source restores acceptance.
+
+The [proof exporter](../../scaffolding/tests/proof_lean_aliases.tower)
+checks that a copy after a typed replay from blank memory starts a
+fresh slot for the same unique live target, preserves the earlier
+values and records preparation, read and initialization. It connects
+this step to block entry and checks retirement after a completed
+body. A pair of simultaneous requests on the original and its copy
+passes exactly when the source and target still resolve and both
+requests are reads. A hidden older binding cannot authorize a loan.
+The example's separate writes follow their reads.
+
+Run `ctest --test-dir build/proofs --no-tests=error --output-on-failure -R '^tower-proof-(aliases|lean-export-stronghold_aliases)$'`
+with the Lean kernel enabled. The two tests passed in 54.36 s.
+All seven roots were free of axioms. Lean and Tower at one and four
+workers accepted 2,814 declarations. Replacing each of eight proof
+terms individually caused rejection at the changed record with both
+worker counts. Each target width checked 13 uses, rejected 12 altered
+reports including a different source with the same value, and checked
+the export at 0, 20, 2147483647 and 4294967295. The driver and unit
+tests passed in 101.34 s. Three programs matched across 54 source,
+Foundation, interpreter and native runs. Nine invalid programs failed
+before producing output both from source and on Foundation reload.
+The evidence is under `stronghold-resume-results/named/candidate`
+beside the checkout.
+
+These theorems concern the modeled scalar stack and checked
+projections. The semantic frontend, projection and correspondence to
+generated code remain trusted. The recursive proof path still expects
+scalar operands in its initializer rule. An exploratory expansion hit
+its memory limit. It now reports the unsupported saved address copy
+before expansion. The procedure proof and entry replay cover this
+example. Next connect the recursive initializer rule to the copy
+transition and derive the full access set on reachable continuations.
+General heap ownership, concurrency and safety of every admitted
+program remain open.
+
+The prior stack permission change c6afa0d8a passed the full local hook
+on c9812358b in 771.032 s after a cold timeout in deployment verification.
+Jenkins 910 passed in 1,014.056 s including workflow startup. Queue
+entry to workflow creation took 2 ms. Both artifacts were listed,
+but the checksum gateway returned HTTP 404 and the public receipt
+still named d9eec2ad2 at 06:42 UTC. Keep the partial and full timings
+under `stronghold-live-results/qualify/live23-checkpoints.log` and
+`live24-checkpoints.log`. Public delivery remains unverified.
+
+A separate experiment on this example builds read groups from the
+current instruction's operands, including argument reads before a
+call and condition reads before selecting an arm. It derives the
+executable layout for structural sites from image acceptance. A
+modified finite evaluator checks the inferred reads and indirect
+stores. Lean and Tower accepted 2,518 declarations for the theorem
+that both evaluators agree from typed matching layouts, including
+exports, suspension and checked failure. All six queried roots used
+no axioms. This result is separate from the compiler's acceptance
+rule. See `stronghold-resume-results/driver/ModuleReaders.tower` and
+`stronghold-resume-results/named/candidate/inference/ModuleReaders.sha256`
+beside the checkout. A proof connecting each dynamic access to its
+structural site and the recursive case remains open.
+
+The first full qualification on d73487f3e reached 900 s after 226
+browser passes. The 408 s shader edit, 306 s desktop comment edit
+and 198 s mobile operation edit exercise different compiler changes
+and transports. They already share setup within each case. Keep
+their independent full builds. The retry reused verified build
+inputs and took 34 s for x86 differential tests and 39 s for Wasm.
+It stopped when f4af870a0 reached main. No files overlapped.
+The staged change was restored byte for byte before adding this note.
+Partial timings are in `stronghold-live-results/qualify/live25-checkpoints.log`
+and `live26-checkpoints.log`. Neither attempt produced a receipt.
+
+On f4af870a0 both address-copy tests passed in 107.93 s during
+qualification. The Lean source, declaration stream and both reports
+matched the earlier checksums. The cold run reached the 900 s limit
+during deployment verification after 227 browser passes and one skip.
+The retry took 8 s for platform handoffs, 33 s for x86 and 38 s for
+Wasm. It stopped when 8ecbaede8 reached main. Both attempts lack a
+receipt. See the adjacent evidence directory for
+`live27-checkpoints.log` and `live28-checkpoints.log`.
+
+A separate Tower experiment now connects instruction sites to actual
+reads and writes in the finite model. For each checked module entry or
+admitted export, a completed or depth-limited execution has an exact
+sequence of instruction inputs and computed stores, with shared reads
+and a separate exclusive phase for an indirect write. Call setup and
+cleanup cannot introduce extra reads or writes. Lean and Tower checked
+2,567 declarations. All three final roots are axiom-free. Both Tower
+worker counts rejected 27 individually changed terms. See
+`stronghold-resume-results/driver/ActualImage.tower` and
+`stronghold-resume-results/named/candidate/inference/ActualImage.sha256`.
+Integrating that result into the exporter, covering recursive frames
+and verifying the compiler projection are separate outstanding checks.
+
+### 2026-12-22 · Deriving permissions from each procedure instruction
+
+For `*left = *right + *left`, the program first reads the saved
+destination address and evaluates the two loads. Both loads need shared
+access to the same live scalar. After evaluating the sum, the assignment
+can take exclusive access and write the saved result. A pointer copy
+reads the address alone. Neither case requires an annotation, a
+reference count or an extra instruction in the compiled program.
+
+The [operand proof](../../scaffolding/tests/proof_lean_inference.tower)
+computes the read group from the immediate operands. It includes a
+conditional's test and a call's arguments. It defers the branch bodies,
+the callee and the continuation until each runs. `ReadPhase.inferredSafe`
+proves equality with the evaluator's input records, validity of the
+simultaneous requests and continuous liveness during the read interval.
+For an indirect write, `OperandPlan.automatic` proves that the exclusive
+request succeeds after these reads, storing the evaluated scalar gives
+the same memory as the original assignment, the pointer still identifies
+the target and every byte outside it stays unchanged.
+
+The [history proof](../../scaffolding/tests/proof_lean_permissions.tower)
+uses the ordinary evaluator. It derives the instruction and layout
+from structural membership in the admitted image and the actual
+execution. Each read group must follow from that instruction at its
+replayed prefix. Each recorded assignment must immediately follow its
+own inputs and contain the computed value. Auxiliary events cannot
+supply extra reads or writes. `AccessHistory.image` connects these
+facts to `CertifiedImage`. Both widths are now part of `program_slots`
+for ordinary procedure progress and entry replay. This covers all
+finite evaluation budgets, arbitrary initial bytes and values, and
+matching public invocations. It includes iteration, nested calls,
+returns, checked errors and suspension. Structurally identical
+instructions with the same layout need no distinct source identity
+for this property.
+
+The first combined audit found an ambiguous name for `chain` between
+the evaluator and the declaration reconstruction. Qualifying the two
+uses with `_root_` fixed it. With the Lean kernel enabled, run
+`ctest --test-dir build/proofs --no-tests=error --output-on-failure -R '^tower-proof-(aliases|lean-export-stronghold_aliases)$'`.
+Both tests passed in 104.66 s while sharing this machine with the
+release build. All eight roots were free of axioms. Lean's default
+checker and Tower at one and four workers accepted the 2,997-declaration
+export. Replacing each of 53 theorem bodies individually led to
+rejection at the expected record with both worker counts. The controls
+include a hidden binding, a missing source or target, two uses of the
+same operand, an unevaluated continuation and a simultaneous read
+and write. The mutation list and reports are under
+`stronghold-resume-results/named/candidate/integrated/changes` beside
+the checkout.
+
+The result depends on the existing projection of typed Foundation
+and the proof checkers. There is no new axiom or second evaluator.
+The actual compiler's correspondence to the projection, recursive
+address copies in `--all-roots`, borrowing across calls, general heap
+ownership, interleaving and backend correctness are still open. A
+successful profile build alone does not certify the whole program.
+
+The separate optional run of 13 more registered proof tests passed
+in 907.41 s while the release checks shared the machine. It covers
+generated code, imports, exports, arithmetic, conversions, callbacks,
+checked errors and the nested procedures. Both Tower worker counts
+returned identical reports on all 14 inputs including the alias
+fixture. See the adjacent evidence directory for
+`named/candidate/integrated/other.log` and `checked.sha256`.
+
+For the named-address change alone, tree 40b9cff09 on 8ecbaede8
+reached 900 s during deployment verification on a cold build after
+checking 283 assets. The verified-input retry reduced platform
+packaging from 594 s to 8 s, x86 differential tests from 416 s to
+36 s and Wasm differential tests from 257 s to 39 s. The full recipe
+passed in 785.336 s. It completed all 118 native tests, Node with
+556 passes and two skips,
+and Playwright with 227 passes and one skip, including the editable
+shared-address example on mobile and desktop. Main advanced to
+c30fe8db3 while the build was running. No source files overlapped.
+See `stronghold-live-results/qualify/live29-checkpoints.log` and
+`live30-checkpoints.log`. Combining the two changes requires a
+fresh qualification of the resulting tree.
+
+Lean's default checker independently accepted the same 14 streams
+with `leanchecker --from-export`. Their digests matched the inputs
+of the two Tower runs. See `integrated/leanchecker.sha256`.
+
+A separate recursive-frame experiment uses the same typed image.
+It derives the referent from the source's declared target. Its proof
+carries the check through frame relocation and suspension, with fresh
+storage and cleanup for the copy. It dispatches ordinary instructions
+to the existing evaluator. For a successful finite replay from a
+valid state, the resulting state is active or closed with checked
+history. Progress at later instructions still assumes their check
+succeeds. This is a prototype outside the profile and the recursive
+scanner. It cannot authorize additional programs.
+
+For `combine(20)`, 23 steps agree with all 85 observations of the
+existing procedure evaluator at each width, including the output 42
+and cleanup. Lean and Tower replayed the 3,212-declaration agreement
+proof without axioms. The two Tower worker counts rejected all 11
+single-term changes at the expected records. The new controls include
+a stale source from an earlier frame and a stale target. See
+`stronghold-resume-results/named/recursive/README.md` for the Tower
+drivers, statements and replay commands. Next prove acceptance of the
+successor configuration and integrate the transition into the scan.
+
+The first combined run on c30fe8db3 timed out at 900 s in deployment
+verification after all 283 local assets matched. Native passed 118,
+Node passed 556 with two skips and Playwright passed 227 with one
+skip. The three slowest browser cases exercise the shader emitter,
+a desktop comment edit and a mobile operation edit with different
+compiler inputs. They reuse their setup internally. No cases were
+removed. The second run stopped when 279fd4794 reached main. See
+`stronghold-live-results/qualify/live31-checkpoints.log` and
+`live32-checkpoints.log` for partial timings. Neither run produced a
+receipt. The new syntax capture checks did not overlap this change.

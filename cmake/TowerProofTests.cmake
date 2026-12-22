@@ -24,6 +24,8 @@ add_test(NAME tower-proof-void-nested-progress COMMAND tower-proof-check --mutat
   "${proof_root}" --progress "${proof_root}/examples/stronghold_void_nested.tower")
 add_test(NAME tower-proof-void-saved-nested-progress COMMAND tower-proof-check --mutations
   "${proof_root}" --progress "${proof_root}/examples/stronghold_void_saved_nested.tower")
+add_test(NAME tower-proof-aliases COMMAND tower-proof-check --mutations
+  "${proof_root}" --replay-entry "${proof_root}/examples/stronghold_aliases.tower" aliases)
 add_test(NAME tower-proof-void-saved-branch-nested-progress COMMAND tower-proof-check --mutations
   "${proof_root}" --progress "${proof_root}/examples/stronghold_void_saved_branch_nested.tower")
 add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
@@ -171,7 +173,7 @@ if(TOWER_LEAN_EXECUTABLE)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
   foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_local_address stronghold_control
-      proofs/stronghold_access/repeated proofs/stronghold_access/imported proofs/stronghold_access/scoped_calls
+      stronghold_aliases proofs/stronghold_access/repeated proofs/stronghold_access/imported proofs/stronghold_access/scoped_calls
       proofs/stronghold_access/mixed proofs/stronghold_access/saved proofs/stronghold_access/branch)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}

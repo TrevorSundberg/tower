@@ -1848,6 +1848,34 @@ requests. Automatic inference for all accepted programs, ABI behavior,
 extraction faithfulness, heap ownership, concurrency and termination
 remain open.
 
+In **Stronghold shared addresses**, [`combine`](../stronghold_aliases.tower)
+saves the address of `total` in `left` and copies it to `right`. Both
+names read the same number. Each assignment finishes its reads before
+writing, so the second assignment sees the first update. Change
+`combine(20)` to `combine(21)` in the Playground to get 44 instead of 42.
+Stronghold infers the target from the declarations. To point at a
+different variable, declare a new name. A saved address must stay
+inside its function.
+
+Run `towerc --profile stronghold --interpret stronghold_aliases.tower`
+from the examples directory. The `tower-proof-aliases` test changes the
+source of a copy while keeping the numerical result fixed. With the
+Lean audit enabled, `tower-proof-lean-export-stronghold_aliases` checks
+the projected example and the rules for copying and sharing a live
+stack address. These rules cover one level of indirection in a single
+thread. The compiler's translation to that model remains trusted.
+
+The ordinary procedure proof now infers the requests for each
+instruction. In `*left = *right + *left`, the two loads share a read
+interval. Only after that interval ends can the store take exclusive
+access to `total`. Copying `left` into `right` reads the address alone.
+`AccessHistory.Safe` in `program_slots` ties each group to the current
+live slots and the instruction that reads them. A branch contributes
+its condition before the selected arm runs. Calls contribute their
+argument reads before entering the callee. The proof covers completed
+runs and runs that exhaust their evaluation budget in the procedure
+model. The separate recursive evaluator has its own obligations.
+
 [`stronghold_void_saved_branch_nested.tower`](../stronghold_void_saved_branch_nested.tower)
 keeps that saved callback live while a conditional chooses between the
 indirect call and a direct void call on alternating inner-loop iterations.

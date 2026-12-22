@@ -11,6 +11,23 @@ import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
 
+// The proof projection must also resolve copies after the walk has discarded
+// its live list. Independently follow the immutable declarations. Check for
+// cycles without assuming that allocation offsets are in execution order.
+fn stronghold_referent(n: FoundationNode*): void* {
+    var slow = n;
+    var advance = false;
+    while stronghold_saved_slot(n) {
+        var value = sem_get(n.value);
+        if value.kind == KAddress { return sem_get(value.value).binding; }
+        n = sem_get(value.binding);
+        if advance { slow = sem_get(sem_get(slow.value).binding); }
+        if n == slow { return null; }
+        advance = !advance;
+    }
+    return null;
+}
+
 // Reconstruct the module from the admission walk. Keep direct calls
 // symbolic, read relative layouts from the checked initialization events
 // and compute absolute frames in Lean. Avoid sparse match eliminators
@@ -438,9 +455,10 @@ fn lean_image_rules(receiver: bool): void {
     puts("  | some pair =>");
     puts("    obtain ⟨i,a⟩ := pair");
     puts("    rw [eq] at ok");
-    puts("    have h := of_decide_eq_true (show decide (src.target = some (i,a) ∧ src.width = dst.width ∧");
-    puts("        codeTarget src i a ∧ codeTarget dst i a) = true from ok)");
-    puts("    exact ⟨h.1.symm,h.2.1.symm,h.2.2.2.1.trans tag.symm,h.2.2.2.2.1.trans h.2.2.1.2.1.symm⟩");
+    puts("    have h := of_decide_eq_true (show decide (compatibleCopy src dst i a) = true from ok)");
+    puts("    rcases h.2.2 with ⟨left,right⟩ | data");
+    puts("    · exact ⟨h.1.symm,h.2.1.symm,right.1.trans tag.symm,right.2.1.trans left.2.1.symm⟩");
+    puts("    · exact False.elim (data.1 tag)");
     puts("");
     puts("def ForwardSafe (r : Reconstruction) := ∀ q src last dst,");
     puts("  Forwarded q src last dst → TypedMemory q → checkCode r src = true → src.scalar = functionTag →");
@@ -2759,7 +2777,7 @@ fn lean_image_tests(): void {
 // Positions are one-based so a zero cursor means the frame is exhausted.
 struct ImageStep { node: void*; next: usize; }
 struct ImageCursor { first: usize; last: usize; }
-struct CheckedReferent { position: usize; pointer: void*; target: void*; scalar: usize; destination: bool; }
+struct CheckedReferent { position: usize; pointer: void*; target: void*; scalar: usize; destination: bool; copied: bool; }
 struct WalkImage {
     infer_loads: bool;
     position: usize;
@@ -2788,9 +2806,13 @@ fn image_event(context: void*, budget: WorkBudget*, event: StrongholdEvent*): bo
     if image.infer_loads {
         if event.referent != null {
             if event.action != StrongholdAction.Use || event.type.pointers != 1 { return false; }
-            if event.access == null || event.access.kind != KLoad || event.access.type.pointers != 0 { return false; }
+            var copied = event.access == null;
+            if copied {
+                if event.destination || event.operand == null || event.operand.kind != KOperand
+                    || event.operand.binding != event.binding { return false; }
+            } else if event.access.kind != KLoad || event.access.type.pointers != 0 { return false; }
             var access: CheckedReferent = {position:image.position, pointer:event.binding, target:event.referent,
-                scalar:lean_scalar(&event.access.type), destination:event.destination};
+                scalar:lean_scalar(&sem_get(event.referent).type), destination:event.destination, copied:copied};
             if !image.accesses.push(budget, access) { return false; }
         } else if event.action == StrongholdAction.Use && event.type.pointers != 0 { return false; }
         image.position++;
@@ -2816,7 +2838,7 @@ fn image_id(image: WalkImage*, binding: void*): bool {
 // Emit a separate comparison using the admission walk. These ordinals
 // are never inputs to operand filling or reconstruction.
 fn lean_checked_referents(image: WalkImage*, name: u8*): bool {
-    lean_text("def "); lean_text(name); puts(" : List (Nat × Nat × Nat × Nat × Bool) := [");
+    lean_text("def "); lean_text(name); puts(" : List (Nat × Nat × Nat × Nat × Option Bool) := [");
     for (var i = 0 .. image.accesses.length) {
         var access = &image.accesses.data[i];
         if i != 0 { puts(","); }
@@ -2825,7 +2847,7 @@ fn lean_checked_referents(image: WalkImage*, name: u8*): bool {
         lean_text(", ");
         if !image_id(image, access.target) { return false; }
         lean_text(", "); lean_index(access.scalar);
-        lean_text(access.destination ? ", true)" : ", false)");
+        lean_text(access.copied ? ", none)" : access.destination ? ", some true)" : ", some false)");
     }
     puts("]");
     return true;
@@ -2930,7 +2952,8 @@ fn image_instruction(image: WalkImage*, cursor: ImageCursor*, node: void*, depth
             lean_text(")");
             return true;
         }
-        var target = sem_get(sem_get(sem_get(ref).value).value).binding;
+        var target = stronghold_referent(sem_get(ref));
+        if target == null { return false; }
         lean_text("(.load "); if !image_id(image, ref) { return false; }
         lean_text(" "); if !image_id(image, target) { return false; }
     } else if k == KBinary {

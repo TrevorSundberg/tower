@@ -1626,14 +1626,18 @@ fn lean_flow_rules(): void {
     puts("def addressSource : Flow → Option Slot");
     puts("  | .address t => some t");
     puts("  | .jump _ | .skip | .finish | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .indirect _ _ | .assignment _ _ _ | .converted _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .call0 _ | .effect _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("abbrev sameAddressType (src dst : Slot) :=");
+    puts("  src.scalar ≠ functionTag ∧ src.scalar = dst.scalar ∧ src.pointers = 1 ∧ dst.pointers = 1");
+    puts("abbrev compatibleCopy (src dst : Slot) (i a : Nat) :=");
+    puts("  src.target = some (i,a) ∧ src.width = dst.width ∧");
+    puts("    ((codeTarget src i a ∧ codeTarget dst i a) ∨ sameAddressType src dst)");
     puts("set_option backward.match.sparseCases false in");
     puts("def savedSource (s : Slot) (r : Flow) :=");
     puts("  match s.target with");
     puts("  | none => matchesScalar s r");
     puts("  | some (i,a) => match r with");
     puts("    | .literal k x => decide (s.scalar = functionTag ∧ k = functionTag ∧ x = a ∧ a = i+1)");
-    puts("    | .readSlot t => decide (t.target = some (i,a) ∧ t.width = s.width ∧");
-    puts("        codeTarget t i a ∧ codeTarget s i a)");
+    puts("    | .readSlot t => decide (compatibleCopy t s i a)");
     puts("    | _ => false");
     puts("def localSource (s : Slot) (r : Flow) :=");
     puts("  match addressSource r with");
@@ -1699,8 +1703,7 @@ fn lean_flow_rules(): void {
     puts("          decide (s.scalar = functionTag ∧ k = functionTag ∧ x = a ∧ a = i+1) = true from source)).2.2.1");
     puts("        exact ⟨x,rfl,hit.symm⟩");
     puts("      | readSlot t =>");
-    puts("        have hit := of_decide_eq_true (show decide (t.target = some (i,a) ∧ t.width = s.width ∧");
-    puts("          codeTarget t i a ∧ codeTarget s i a) = true from source)");
+    puts("        have hit := of_decide_eq_true (show decide (compatibleCopy t s i a) = true from source)");
     puts("        have stored := safe.1.2.2 t (found t q.live ok) i a hit.1");
     puts("        exact ⟨decode q.bytes t,rfl,stored.symm⟩");
     puts("      | _ => contradiction");
@@ -3621,7 +3624,8 @@ fn trace_place(c: TraceCursor*, node: void*, index: usize*): bool {
     if n.kind == KLoad {
         if !trace_node(c, n.value) { return false; }
         var saved = sem_get(sem_get(n.value).binding);
-        var target = sem_get(sem_get(saved.value).value).binding;
+        var target = stronghold_referent(saved);
+        if target == null { return false; }
         if !trace_storage(c, target, &cell) || cell.address != c.value { return false; }
     } else if n.kind == KOperand && !n.constant {
         if !trace_storage(c, n.binding, &cell) { return false; }
@@ -3875,7 +3879,8 @@ fn observe_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64)
     var n = sem_get(node);
     if n.type.pointers != 0 {
         var saved = sem_get(n.binding);
-        var target = sem_get(sem_get(saved.value).value).binding;
+        var target = stronghold_referent(saved);
+        if target == null { audit.failed = true; return; }
         var place = sem_get(target);
         var base = place.global ? MeaningBase : m.frame;
         if size != m.width || value != convert(u64, base + place.byte_offset) { audit.failed = true; }
@@ -3900,7 +3905,8 @@ fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64
     if n.kind == KDeclare {
         audit.declarations++;
         if n.type.pointers != 0 {
-            var target = sem_get(sem_get(sem_get(n.value).value).binding);
+            var target = sem_get(stronghold_referent(n));
+            if target == null { audit.failed = true; return; }
             var base = target.global ? MeaningBase : m.frame;
             if size != m.width || value != convert(u64, base + target.byte_offset) { audit.failed = true; }
             audit.saved++;
@@ -4475,9 +4481,8 @@ fn lean_target(ids: vector(void*)*, binding: void*, frame: FlowFrame, global_bas
     }
     if slot.type.pointers == 0 { lean_text(", none"); return true; }
     if slot.kind != KDeclare || slot.value == null { return false; }
-    var address = sem_get(slot.value);
-    if address.kind != KAddress || address.value == null { return false; }
-    var target = sem_get(address.value).binding;
+    var target = stronghold_referent(slot);
+    if target == null { return false; }
     for (var i = 0 .. ids.length) {
         if ids.data[i] == target {
             var place = sem_get(target);
@@ -4643,7 +4648,8 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     if k == KLoad {
         var operand = sem_get(n.value);
         var saved = sem_get(operand.binding);
-        var target = sem_get(sem_get(saved.value).value).binding;
+        var target = stronghold_referent(saved);
+        if target == null { return false; }
         if !project_access(out, &out.audit.reads, n.value, operand.binding, &operand.type)
             || !project_access(out, &out.audit.reads, node, target, &n.type) { return false; }
         lean_text("(.deref ");
@@ -4678,7 +4684,8 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         if place.kind == KLoad {
             var operand = sem_get(place.value);
             var saved = sem_get(operand.binding);
-            target = sem_get(sem_get(saved.value).value).binding;
+            target = stronghold_referent(saved);
+            if target == null { return false; }
             if !project_access(out, &out.audit.reads, place.value, operand.binding, &operand.type) { return false; }
             lean_text("(some ");
             if !flow_slot(out, operand.binding, &operand.type) { return false; }

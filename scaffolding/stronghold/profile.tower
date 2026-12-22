@@ -19,8 +19,8 @@ extern fn foundation_execution_item(parent: FoundationNode*, child: FoundationNo
 extern fn foundation_execution_reference(node: FoundationNode*): void*;
 
 // sem_lift_target saves &x before evaluating the right side of x = f().
-// Allow only an immutable address of a scalar slot. Pointer assignments,
-// copies, arguments, returns, arithmetic and nested addresses stay forbidden.
+// An immutable address may be saved in a later slot in the same frame.
+// Arguments, returns, pointer assignment and nested addresses stay forbidden.
 fn stronghold_slot(address: FoundationNode*): bool {
     if address == null || address.kind != KAddress || address.type.pointers != 1 || address.value == null { return false; }
     var place = sem_get(address.value);
@@ -33,10 +33,18 @@ fn stronghold_slot(address: FoundationNode*): bool {
         && slot.type.pointer_bytes == address.type.pointer_bytes && semantic_type_equal(&slot.type, &element);
 }
 
+// Check one initializer edge. The walk resolves it only against bindings
+// that have already finished initialization and are still in scope.
 fn stronghold_saved_slot(n: FoundationNode*): bool {
     if n == null || n.kind != KDeclare || n.type.pointers != 1 || n.value == null { return false; }
-    var address = sem_get(n.value);
-    return stronghold_slot(address) && semantic_type_equal(&n.type, &address.type);
+    var value = sem_get(n.value);
+    if value == null || value.type.pointer_bytes != n.type.pointer_bytes
+        || !semantic_type_equal(&value.type, &n.type) { return false; }
+    if stronghold_slot(value) { return true; }
+    if value.kind != KOperand || value.constant || value.binding == null { return false; }
+    var source = sem_get(value.binding);
+    return source != null && source.kind == KDeclare && source.value != null && source.global == n.global
+        && source.type.pointer_bytes == n.type.pointer_bytes && semantic_type_equal(&source.type, &n.type);
 }
 
 // Check every callback body when its reference enters the program. The only
@@ -145,7 +153,7 @@ fn stronghold_expression(n: FoundationNode*): u8* {
 
 // Policy is linked into the build tool. A source module cannot replace it.
 // Admission is an experimental restriction on typed Foundation.
-// There is no safety theorem yet.
+// The procedure proofs cover a subset of the admitted programs.
 fn stronghold_operation(n: FoundationNode*, width: u32): u8* {
     var kind = n.kind;
     if kind == KProgram || kind == KBlock || kind == KType { return null; }
@@ -216,6 +224,12 @@ fn stronghold_operation(n: FoundationNode*, width: u32): u8* {
         }
     }
     if stronghold_saved_slot(n) || stronghold_slot(n) { return null; }
+    if kind == KDeclare && n.type.pointers > 1 && n.value != null && sem_get(n.value).kind == KAddress {
+        return "Stronghold cannot take the address of a pointer or change its target. Declare a new name for the other address.";
+    }
+    if n.type.pointers != 0 && (kind == KFunction || kind == KParameter) {
+        return "Stronghold needs this address to stay in its own function. Pass or return the value it points to instead.";
+    }
     if kind == KLoad && n.value != null {
         var ref = sem_get(n.value);
         if ref != null && ref.kind == KOperand && !ref.constant && ref.binding != null && stronghold_saved_slot(sem_get(ref.binding)) {
@@ -257,18 +271,21 @@ fn stronghold_operation(n: FoundationNode*, width: u32): u8* {
 // A global can have an initializer and still be read by a function called
 // before initialization. Remember completed declarations in execution order.
 // Reach a function through the earliest call or as an independent export.
-struct StrongholdVisit { node: void*; caller: FoundationNode*; in_loop: bool; leave: bool; destination: bool; mark: usize; }
+struct StrongholdVisit { node: void*; caller: FoundationNode*; in_loop: bool; leave: bool; destination: bool; address_copy: bool; mark: usize; }
 
 fn stronghold_visit(todo: work_vector(StrongholdVisit)*, budget: WorkBudget*, node: void*): bool {
     var visit: StrongholdVisit = {node:node, ..default};
     return todo.push(budget, visit);
 }
 
-fn stronghold_live(live: work_vector(void*)*, slot: void*): bool {
+// Parallel stacks reuse the compiler's pointer vectors. Ordinary lookup
+// touches only bindings. Every binding has a target entry, null for a
+// scalar. A failed push aborts the walk before either stack is read again.
+fn stronghold_live(live: work_vector(void*)*, slot: void*): usize {
     for (var i = live.length; i != 0;) {
-        if live.data[--i] == slot { return true; }
+        if live.data[--i] == slot { return i; }
     }
-    return false;
+    return live.length;
 }
 
 // Compare with the build target independently of structural type equality.
@@ -462,6 +479,8 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
     var pending: work_vector(StrongholdVisit) = default;
     var live: work_vector(void*) = default;
     defer live.dispose();
+    var targets: work_vector(void*) = default;
+    defer targets.dispose();
     var visited: work_vector(u8) = default;
     defer pending.dispose();
     defer visited.dispose();
@@ -522,7 +541,22 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
                 }
             }
             live.length = visit.mark;
-            if n.kind == KDeclare && !live.push(budget, node) { return full; }
+            targets.length = visit.mark;
+            if n.kind == KDeclare {
+                var referent: void* = null;
+                if n.type.pointers == 1 {
+                    var value = sem_get(n.value);
+                    if value.kind == KAddress {
+                        referent = sem_get(value.value).binding;
+                    } else {
+                        var source = stronghold_live(&live, value.binding);
+                        if source == live.length { return missing; }
+                        referent = targets.data[source];
+                    }
+                    if referent == null || stronghold_live(&live, referent) == live.length { return missing; }
+                }
+                if !live.push(budget, node) || !targets.push(budget, referent) { return full; }
+            }
             continue;
         }
         *at = n.start;
@@ -585,29 +619,38 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             || sem_get(n.value).type.scalar != SBool || sem_get(n.value).type.pointers != 0) {
             return "Stronghold needs a boolean condition. Compare the value explicitly.";
         }
-        var error = stronghold_operation(n, width);
-        if error != null { return error; }
+        // Only the direct operand of a checked address declaration can
+        // copy a pointer. Never propagate this permission into its children.
+        if !visit.address_copy {
+            var error = stronghold_operation(n, width);
+            if error != null { return error; }
+        } else if n.kind != KOperand || n.constant || n.binding == null || n.type.pointers != 1
+            || !stronghold_width(&n.type, width) || !stronghold_saved_slot(sem_get(n.binding)) {
+            return "Stronghold needs an initialized address in this frame. Take the address of a live local variable.";
+        }
         if trace != null && trace.entered != null && !trace.entered(trace.context, budget, frame, node) { return full; }
-        if n.kind == KParameter && !live.push(budget, node) { return full; }
-        if trace != null && n.kind == KParameter {
-            var param_event: StrongholdEvent = {action:StrongholdAction.Initialize, binding:node, type:n.type, ..default};
-            if !trace.record(trace.context, budget, &param_event) { return full; }
+        if n.kind == KParameter {
+            if !live.push(budget, node) || !targets.push(budget, null) { return full; }
+            if trace != null {
+                var param_event: StrongholdEvent = {action:StrongholdAction.Initialize, binding:node, type:n.type, ..default};
+                if !trace.record(trace.context, budget, &param_event) { return full; }
+            }
         }
         if n.kind == KOperand && !n.constant || n.kind == KLoad {
             var operand = n.kind == KLoad ? sem_get(n.value) : n;
-            if !stronghold_live(&live, operand.binding) {
+            var binding = stronghold_live(&live, operand.binding);
+            if binding == live.length {
                 return "Stronghold cannot see an initialized value here. Initialize it before this use or pass it as an argument.";
             }
             var bound = sem_get(operand.binding);
             var referent: void* = null;
-            if n.kind == KLoad {
-                // The pointer is immutable. Its initializer is the only
-                // possible source of the address used at this load.
-                var target = sem_get(sem_get(bound.value).value).binding;
+            if n.kind == KLoad || visit.address_copy {
+                var target = targets.data[binding];
+                if target == null { return missing; }
                 var slot = sem_get(target);
                 var source = slot.global ? sem_get(program.root) : frame;
-                if !stronghold_live(&live, target) || slot.index >= source.locals.length
-                    || source.locals.data[slot.index] != target || n.type.pointers != 0
+                if stronghold_live(&live, target) == live.length || slot.index >= source.locals.length
+                    || source.locals.data[slot.index] != target || n.type.pointers != (visit.address_copy ? 1 : 0)
                     || n.type.scalar != slot.type.scalar || n.type.pointer_bytes != slot.type.pointer_bytes
                     || n.type.record != slot.type.record || n.type.denied_arithmetic != slot.type.denied_arithmetic {
                     return "Stronghold needs this saved address to refer to a live variable of the same type.";
@@ -649,9 +692,11 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             var target_visit: StrongholdVisit = {node:n.target, destination:n.kind == KAssign, ..default};
             if !pending.push(budget, target_visit) { return full; }
         }
-        // KLoad above already resolved the exact operand and checked its
-        // binding. No other use of a stored pointer is accepted.
-        if n.kind != KLoad && n.value != null && !stronghold_visit(&pending, budget, n.value) { return full; }
+        // A copy reads only the address slot. A load also reads the target.
+        if n.kind == KDeclare && n.type.pointers == 1 && n.value != null && sem_get(n.value).kind == KOperand {
+            var copy_visit: StrongholdVisit = {node:n.value, address_copy:true, ..default};
+            if !pending.push(budget, copy_visit) { return full; }
+        } else if n.kind != KLoad && n.value != null && !stronghold_visit(&pending, budget, n.value) { return full; }
         if n.right != null && !stronghold_visit(&pending, budget, n.right) { return full; }
         if n.left != null && !stronghold_visit(&pending, budget, n.left) { return full; }
         for (var i = n.items.length; i != 0;) {

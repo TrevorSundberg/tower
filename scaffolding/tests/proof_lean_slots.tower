@@ -13,6 +13,8 @@ import proof_lean_loops;
 import proof_lean_external;
 import proof_lean_lifetimes;
 import proof_lean_loans;
+import proof_lean_inference;
+import proof_lean_permissions;
 import proof_lean_layout;
 import .stronghold.profile;
 import .compiler.foundation_tags;
@@ -728,6 +730,31 @@ fn lean_reject_offset(program: SemanticProgram*, budget: WorkBudget*, binding: v
         && at == slot.start;
 }
 
+// Change only the source binding. Even a self-copy with the right
+// type and offset has no initialized value at this point.
+fn lean_reject_copy(program: SemanticProgram*, budget: WorkBudget*, events: work_vector(StrongholdEvent)*): bool {
+    foreach (var &event in events) {
+        if event.action != StrongholdAction.Initialize || event.type.pointers != 1 { continue; }
+        var decl = sem_get(event.binding);
+        if !stronghold_saved_slot(decl) { continue; }
+        var value = sem_get(decl.value);
+        if value.kind != KOperand { continue; }
+        var source = value.binding;
+        var target = stronghold_referent(decl);
+        value.binding = event.binding;
+        var at: usize = 0;
+        var error = stronghold_check(program, budget, &at);
+        var cyclic = stronghold_referent(decl);
+        value.binding = source;
+        if error == null || cyclic != null || target == null || stronghold_referent(decl) != target {
+            puts("Stronghold failed to distinguish a self-copy from an earlier saved address");
+            return false;
+        }
+        return stronghold_check(program, budget, &at) == null;
+    }
+    return true;
+}
+
 fn lean_reject_layout(program: SemanticProgram*, budget: WorkBudget*, events: work_vector(StrongholdEvent)*): bool {
     // The checker must derive the layout from the selected target, even
     // when every operand agrees with a declaration from the wrong width.
@@ -821,6 +848,9 @@ fn reentrant_problem(n: FoundationNode*, at: usize*, general: bool): u8* {
     }
     // A scalar assignment can lower to &local, a call, then *saved = result.
     // The proof checks these instructions and their owners independently.
+    if kind == KOperand && n.type.pointers == 1 {
+        return "This recursive proof cannot copy a saved address yet. Use --progress for a procedure without recursion or loops.";
+    }
     if n.type.pointers != 0 && kind != KDeclare && kind != KAddress {
         return "Keep the saved address in this frame. Pass the value to the function instead.";
     }
@@ -1345,6 +1375,7 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         if mutate && (loop_test || fixture == WriteFixture.Counter || fixture == WriteFixture.Control)
             && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), loop_test ? WriteFixture.Counter : fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
+        if mutate && !lean_reject_copy(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_retyped(program, budget, &image, fixture == WriteFixture.Callback || recursive_sum || public_test || loop_test) {
             puts("Expected the changed operand to fail its binding or argument type check.");
@@ -1412,6 +1443,8 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         lean_procedure_lifetimes();
         lean_procedure_reports();
         lean_procedure_loans();
+        lean_operand_inference();
+        lean_access_history();
         // Check each target's reconstructed image in a separate declaration.
         // Both proofs remain dependencies of the exported theorem.
         puts("theorem certified32 : CertifiedImage 4 flow32Image slots32 flow32Decls flow32Bodies flow32Entry :=");
@@ -1427,6 +1460,7 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         puts("    CertifiedImage 8 flow64Image slots64 flow64Decls flow64Bodies flow64Entry ∧");
         puts("    Lifetime.Procedures flow32Types flow32 ∧ Lifetime.Procedures flow64Types flow64 ∧");
         puts("    Loans.EveryAccess flow32Types flow32 ∧ Loans.EveryAccess flow64Types flow64 ∧");
+        puts("    AccessHistory.Safe flow32Types flow32 ∧ AccessHistory.Safe flow64Types flow64 ∧");
         puts("    ProcedureAudit.VerifiedReport 4 flow32Template shapes32 slots32 checked32 flow32Decls flow32Bodies flow32Entry ∧");
         puts("    ProcedureAudit.VerifiedReport 8 flow64Template shapes64 slots64 checked64 flow64Decls flow64Bodies flow64Entry := by");
         lean_text("  exact ⟨");
@@ -1439,6 +1473,7 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         puts("conversionSafe, scalarConversionSafe, failedConversionSafe, depthRule, storesSafe, initializerSafe, prepareSafe, commits, rfl, rfl, rfl, rfl,");
         puts("    certified32, certified64, Lifetime.image certified32, Lifetime.image certified64,");
         puts("    Loans.procedures (Lifetime.image certified32), Loans.procedures (Lifetime.image certified64),");
+        puts("    AccessHistory.image certified32, AccessHistory.image certified64,");
         puts("    ProcedureAudit.verify (make := flow32Template) (ss := shapes32) certified32 (by decide +kernel),");
         puts("    ProcedureAudit.verify (make := flow64Template) (ss := shapes64) certified64 (by decide +kernel)⟩");
     } else {

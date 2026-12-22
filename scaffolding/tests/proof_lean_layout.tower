@@ -98,7 +98,8 @@ fn lean_layout_rebuild(): void {
     puts("-- A continuation appends to the observed prefix in constant time.");
     puts("-- A load also records its operands and type. Only the immediate");
     puts("-- destination of a store is a write. Nested operands are reads.");
-    puts("abbrev PointerUse := Nat × Nat × Nat × Bool");
+    puts("-- none reads the saved address. some false and some true access the target.");
+    puts("abbrev PointerUse := Nat × Nat × Nat × Option Bool");
     puts("structure Emission where");
     puts("  events : List Event → List Event");
     puts("  uses : List PointerUse → List PointerUse");
@@ -108,8 +109,10 @@ fn lean_layout_rebuild(): void {
     puts("");
     puts("def appendUse (out : Emission) (s : Slot) (role : Option (Nat × Bool)) : Emission :=");
     puts("  ⟨fun tail => out.events (.use s :: tail), fun tail => out.uses (match role with");
-    puts("    | none => tail");
-    puts("    | some (target,dst) => (s.id,target,s.scalar,dst) :: tail)⟩");
+    puts("    | none => match s.target with");
+    puts("      | some (target,_) => if s.pointers = 1 then (s.id,target,s.scalar,none) :: tail else tail");
+    puts("      | none => tail");
+    puts("    | some (target,dst) => (s.id,target,s.scalar,some dst) :: tail)⟩");
     puts("");
     puts("structure Builder where");
     puts("  seen : List Nat");

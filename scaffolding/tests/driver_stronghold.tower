@@ -205,6 +205,18 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_build(compiler, "stores.tower", "4", true, "stores.foundation", null);
     profile_execution(compiler, "stores.tower", null);
     profile_execution(compiler, "stores.foundation", null);
+    // Each copy keeps the original binding. Either name can be used
+    // after a write completes, including after Foundation reload.
+    driver_units_fixture("aliases.tower", "import tower; export fn adjust(start:i32):i32 {var x=start;var a=&x;var b=a;var c=b;*c=*a+*b;*a=*b+2;return *c;} print(adjust(20));");
+    profile_build(compiler, "aliases.tower", "4", true, "aliases.foundation", null);
+    profile_execution(compiler, "aliases.tower", null);
+    profile_execution(compiler, "aliases.foundation", null);
+    var redirect = "Stronghold cannot take the address of a pointer or change its target";
+    profile_reject(compiler, "import tower; export fn change(start:i32):i32 {var x=start;var a=&x;var b=a;{var y:i32=2;var c=&y;b=c;}return *b;}", redirect);
+    profile_execution(compiler, "ordinary.foundation", redirect);
+    var escape = "Stronghold needs this address to stay in its own function";
+    profile_reject(compiler, "import tower; export fn escape(start:i32):i32* {var x=start;var a=&x;var b=a;return b;}", escape);
+    profile_execution(compiler, "ordinary.foundation", escape);
     // The inner break leaves only the inner loop. Both outer paths return.
     driver_units_fixture("returns.tower", "import tower; fn choose(x:i32):i32 { loop { loop { break; } if x < 1 { return 0; } return x; } } print(choose(42));");
     profile_build(compiler, "returns.tower", "4", true, "returns.foundation", null);
