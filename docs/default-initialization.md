@@ -30,6 +30,19 @@ conversion. Exact typing still applies; `default(u32)` does not convert to i32.
 Bare `default` has no independent type. Typed arguments can constrain it during
 generic inference, but `identity(default)` alone cannot determine a type argument.
 
+A syntax handle identifies a parser entity. Initialize it with an existing handle
+or capture source using the grammar rule for the operand. A repeated capture
+comes from the named field of its parent, including when it has no items.
+
+```tower
+import tower;
+parse Words = '[' $items:Identifier* ']';
+var words = syntax(Words, []);
+var items: syntax(Identifier*) = words.items;
+var retained: syntax() = items;
+print(syntax_info(retained).child_count); // 0
+```
+
 A complete struct or array declaration initializer constructs its zero state in
 the existing destination. `value = default;`, `*pointer = default;`, and
 `values[index] = default;` reset complete aggregate storage. The destination is
@@ -46,10 +59,12 @@ dispose them first. No automatic drop, clone, move, bounds check or trap unwindi
 is introduced. Use `init_bytes` for a typed numeric destination and `fill` for partial
 storage, externally sized buffers and allocation batches.
 
-Scalar defaults work in ordinary compile-time execution. Aggregate defaults use
-the same memory operations as handwritten Foundation; the current strict staged
-interpreter rejects those operations without a storage/value capability. This
-feature does not expand that capability contract or add a constant evaluator.
+Scalar defaults and aggregate defaults in local storage work during
+`comptime`. For example, a function can initialize a local record with
+`default`, assign a captured syntax handle to a field, and return the record.
+The returned field keeps the capture's identity. See the
+[staged storage rules](tower.md#compile-time-value-goals) for the storage a
+stage can read, modify and return.
 
 Checking uses existing declaration queries and worker-owned ECS stages. Named
 types/default scalars need no structural coordinator operation; type applications

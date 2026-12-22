@@ -112,7 +112,7 @@ fn sem_storage_fill(c: SemanticContext*, n: void*, expected_type: FoundationType
     }
     sem_set_type(&value.type, type);
     if type.pointers == 0 && type.scalar == SSyntax {
-        sem_fail(c, n, "A syntax handle requires captured syntax");
+        sem_fail(c, n, sem_syntax_fill_diagnostic(c, type));
         return n;
     }
     if type.pointers == 0 && type.scalar == SType {

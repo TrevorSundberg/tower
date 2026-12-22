@@ -254355,3 +254355,26 @@ declarations, visits and pointer report. Replacing both a visit
 and its report with a different alias cannot pass. Six compiler
 examples and their Foundation reloads agreed on both target widths
 even when their physical frame sizes differed.
+
+### 22 December 2026. Initializing a syntax handle
+
+The checker rejected byte initialization of syntax handles with the same
+message for an ordinary grammar rule, an erased handle and a repeated
+capture. It now prints the applicable explicit capture spelling for a rule
+or token. A repeated capture comes from its parent field. The semantic
+oracle checks all three errors at the written operand on both target widths.
+
+An imported module defined a word list and returned its handle. A client
+captured two identifiers and an empty list, staged the first handle and
+read the ordered items. Graph, Fast and a native executable agreed on
+handle equality, the count of two, the second spelling and the empty count.
+The standalone and imported repairs produced byte-identical Foundation on
+the parent and candidate. Six alternating whole-compile pairs gave medians
+of 0.29s on the parent and 0.28s on the candidate for the standalone example,
+and 0.28s for both on the imported example, at 0.01s resolution.
+
+The first release run reported 4,456,645 bytes for the 25 first-edit
+objects against the 4,456,448-byte limit. Explicit and contextual
+capture used the same expected-rule check and entity registration.
+Sharing that code reduced the object set to 4,456,287 bytes in the
+browser packaging preflight. All tests and the package limit are retained.
