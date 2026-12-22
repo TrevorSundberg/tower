@@ -254190,3 +254190,20 @@ by 19 to 21 MiB across the three cases. The four-worker correction timer
 rose from 5.66 to 6.11 ms. Two more pairs gave 6.03 to 5.64 ms.
 Only the memory gain was consistent across modes. Full windows still
 exceed the earlier C# times. Prediction remains the next bottleneck.
+
+### 22 December 2026. Source locations for checked syntax conversions
+
+On `51158cbcc`, two functions returned a `syntax()` handle as `syntax(Word)`.
+The first conversion succeeded. When the second failed, Graph and Fast both
+reported the first return at 4:46. The shared lookup for the requested rule
+used the offset from the site that first generated its body.
+
+Each checked conversion now supplies its own operand offset through the same
+lookup parameter used for member and child errors. Both interpreters report
+the second return at 6:12. A field initializer, a function argument in a
+client of an imported grammar, and an explicit syntax hole report their own
+operands. A failed `comptime` conversion still identifies the staging
+expression. The semantic oracle checks the first result, message and exact
+offset at both target widths. The Language packet
+`roadmap-20261222-narrow-site` includes short and 260-row cases, generated
+Foundation and paired compiler timings.

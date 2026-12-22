@@ -606,6 +606,8 @@ passing or returning the handle where `syntax(Rule)` is expected narrows it.
 The narrowed handle identifies the parser entity of that production, the
 entity a capture with that rule would select. Narrowing a handle that parsed
 another alternative traps with `Captured syntax is not a syntax(Rule)`.
+At run time the diagnostic points to the expression being narrowed, including
+when several functions narrow handles to the same rule.
 Narrowing a widened handle gives back the same entity.
 
 ```tower

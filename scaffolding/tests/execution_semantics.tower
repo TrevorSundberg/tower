@@ -129,6 +129,7 @@ fn execution_semantic_tests(modules: void*): void {
     fill(&session, 0, sizeof(ExecutionSession));
     for (var width: u32 = 4; width <= 8; width += 4) {
         execution_semantic_multifile(modules, width);
+        execution_semantic_narrow_site(modules, width);
         execution_semantic_projection_site(modules, width, false);
         execution_semantic_projection_site(modules, width, true);
         execution_semantic_type_argument(modules, width);
@@ -194,4 +195,25 @@ fn execution_semantic_tests(modules: void*): void {
         }
     }
     puts("Semantic oracle fixtures passed at both target widths");
+}
+
+fn execution_semantic_narrow_site(modules: void*, width: u32): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    execution_check(driver_text(&source, "import tower; parse Word = 'word' Identifier;\n")
+        && driver_text(&source, "fn first(node: syntax()): syntax(Word) { return node; }\n")
+        && driver_text(&source, "fn second(node: syntax()): syntax(Word) {\n    return node;\n}\n")
+        && driver_text(&source, "print(syntax_info(first(syntax(Word, word height))).child_count);\n")
+        && driver_text(&source, "print(syntax_info(second(syntax(Number, 7))).child_count);")
+        && host_text_terminate(&source), "checked syntax conversion source");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, modules);
+    if width == 8 { execution_check(execution_session_fast(&session), "prepare checked conversion in Fast"); }
+    execution_drive(&session, 1000, 100000);
+    var operand = strstr(source.data, "node;\n}");
+    execution_check(session.machine.failed && execution_text(&session.output, "2\n")
+        && execution_text(&session.error, "Captured syntax is not a syntax(Word)")
+        && session.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, operand) - bits(usize, source.data),
+        "shared checked conversion reports the handle in the failing return");
 }

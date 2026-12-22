@@ -673,9 +673,13 @@ fn sem_syntax_items(c: SemanticContext*, body: void*, located: SyntaxCaptureEnti
     }
 }
 
-// Projections take the written operand’s offset. Child lookups also take the evaluated index.
+// These lookups can fail for a valid handle. Their callers identify the operand to diagnose.
+fn sem_syntax_caller_offset(op: u32): bool {
+    return op == SyntaxProperty.Narrow || op == SyntaxProperty.Member || op == SyntaxProperty.Child;
+}
+
 fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, parameters: void**, body: void**): void* {
-    var count: usize = query.op == SyntaxProperty.Child ? 3 : (query.op == SyntaxProperty.Member ? 2 : 1);
+    var count: usize = query.op == SyntaxProperty.Child ? 3 : (sem_syntax_caller_offset(query.op) ? 2 : 1);
     var names: u8*[3] = { "capture", "source_offset", "index" };
     var types: FoundationType[3] = {
         sem_type_value(c, SU64, 0, null), sem_type_value(c, SU32, 0, null), sem_type_value(c, SUSize, 0, null)
@@ -1397,8 +1401,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         sem_get(key).value = use.value;
         sem_get(key).type = sem_type_value(c, SU64, 0, null);
         if !sem_push_checked(c, &use.items, key) { return; }
-        // A shared projection traps at the field or index written by its caller.
-        if use.op == SyntaxProperty.Member || use.op == SyntaxProperty.Child {
+        if sem_syntax_caller_offset(use.op) {
             var offset_type = sem_type_value(c, SU32, 0, null);
             var offset = sem_surface_constant(c, node, &offset_type, use.start);
             if offset == null || !sem_push_checked(c, &use.items, offset) { return; }
