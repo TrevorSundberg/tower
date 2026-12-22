@@ -11,7 +11,7 @@ test() {
     // 5 + 5 + 7 = 17, cpu_factorial(5) = 120, alt_valid_stage(3) = 8, doubled_param(4) = 8 -> 153; report(10) = 11.
     assert(run_check_hooks_smoke() + report(10) == 164, "check hooks pass and preserve runtime execution");
     check_fixture_rejection("tests/check_hooks_cases/report_node.tower", "report_node.expected", 383, 14, 12);
-    check_fixture_rejection("tests/check_hooks_cases/report_syntax.tower", "report_syntax.expected", 356, 15, 7);
+    check_fixture_rejection("tests/check_hooks_cases/report_syntax.tower", "report_syntax.expected", 331, 14, 7);
     check_fixture_rejection("tests/check_hooks_cases/report_offset.tower", "report_offset.expected", 310, 12, 1);
     check_fixture_rejection("tests/check_hooks_cases/shader_direct.tower", "shader_direct.expected", 397, 14, 12);
     check_fixture_rejection("tests/check_hooks_cases/shader_mutual.tower", "shader_mutual.expected", 200, 11, 12);

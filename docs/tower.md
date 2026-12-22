@@ -481,7 +481,10 @@ argument. Standalone programs use a generated lookup for this scalar property.
 A capture name in the grammar is also a member of the handle. `h.key` follows
 the ECS edge named `key` to the child parser entity and has the type of the
 rule that the productions capture there. `syntax_info(h).text` returns the
-source text of any handle as a zero-terminated `u8*`.
+source text of any handle as a zero-terminated `u8*`. Index it directly to
+read a byte. For example, `syntax_info(syntax(Identifier, beta)).text[1]`
+reads `b'e'` both at run time and in `comptime`. The string properties
+`rule` and `name` support the same indexing.
 
 If a rule has no capture named `key`, the checker reports the name in
 `entry.key`. When only some alternatives capture `key`, the lookup can

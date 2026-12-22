@@ -4,8 +4,7 @@ import library.checked;
 parse NoXName = 'named' $id:Identifier '=' $val:TowerExpression ';'
     => replace { var $id = $val; }
     check {
-        var text = syntax_info(id).text;
-        if text[0] == b'x' {
+        if syntax_info(id).text[0] == b'x' {
             report(id, "named identifier must not start with x");
         }
     };

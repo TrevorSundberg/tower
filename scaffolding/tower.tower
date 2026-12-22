@@ -98,7 +98,8 @@ parse TowerExpression |= TowerNullAccess;
 parse CoreLocation |= '(' $base:TowerComma ')' '.' $field:Identifier
                      | '(' $base:TowerComma ')' '[' $index:TowerExpression ']'
                      | $base:CoreCall '.' $field:Identifier | $base:CoreCall '[' $index:TowerExpression ']';
-parse CoreLocation |= $base:TowerInvoke '.' $field:Identifier | $base:TowerInvoke '[' $index:TowerExpression ']';
+parse CoreLocation |= $base:TowerInvoke '.' $field:Identifier | $base:TowerInvoke '[' $index:TowerExpression ']'
+                     | $base:CoreSyntaxProperty '[' $index:TowerExpression ']';
 // Disable the Foundation binary alternative before activating nested operands.
 parse CoreValue = CoreOperand;
 parse CoreCallArgument = CoreOperand;

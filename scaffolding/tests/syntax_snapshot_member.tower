@@ -157,6 +157,7 @@ fn token_checks(): usize {
     for (var i: usize = 0 .. syntax_info(items).child_count) { total = total * 100 + token_kind(items[i]); }
     var quoted = syntax(String, "xyz");
     var wide: syntax(JsonText) = quoted;
+    if syntax_info(wide).text[2] != b'y' { return 0; }
     return total * 10 + token_kind(wide) - 10;
 }
 

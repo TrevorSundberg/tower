@@ -83,6 +83,7 @@ fn execution_semantic_invalid(index: usize): u8* {
     if index == 56 { return "import tower; var word = default(syntax(Identifier));"; }
     if index == 57 { return "import tower; fn missing(): syntax() { return default; }"; }
     if index == 58 { return "import tower; var list = init_bytes(syntax(Identifier*), 0);"; }
+    if index == 59 { return "import tower; var h: syntax(Expression) = 42; print(syntax_info(h).size[0]);"; }
     return null;
 }
 
@@ -147,6 +148,7 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 56 { return "Initialize the syntax handle with an existing handle or syntax(Identifier, operand)"; }
     if index == 57 { return "Initialize the syntax handle with an existing handle or syntax(Rule, operand)"; }
     if index == 58 { return "Initialize syntax(Identifier*) from a repeated capture on its parent"; }
+    if index == 59 { return "Indexing requires a pointer or an array"; }
     return null;
 }
 fn execution_semantic_offset(index: usize): usize {
@@ -209,6 +211,7 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 56 { return 11; }
     if index == 57 { return 32; }
     if index == 58 { return 11; }
+    if index == 59 { return 38; }
     return 0;
 }
 

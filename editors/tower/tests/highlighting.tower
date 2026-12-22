@@ -101,6 +101,10 @@
 //             ^^^^^^^^^^^^^^ support.function.tower
     var width_again = syntax_info(captured).size;
 //                    ^^^^^^^^^^^ support.function.tower
+    var first = syntax_info(captured).text[0];
+//                                        ^ punctuation.section.tower
+//                                         ^ constant.numeric.integer.decimal.tower
+//                                          ^ punctuation.section.tower
     var narrowed = captured is syntax(Expression);
 //                          ^^ keyword.operator.word.tower
 //                             ^^^^^^ support.function.tower

@@ -254557,3 +254557,30 @@ revision must meet the same limit and a missing executable fails the
 driver. No test was removed. The compiler guest still needs a shared
 host that supports its call graph. The generic LLVM host was absent
 at `71f1bb8b9`.
+
+### 22 December 2026. Direct indexing of syntax property results
+
+The checked grammar example bound a captured identifier's text to a local
+before checking its first byte. Directly writing the subscript produced a
+parse error at the opening bracket. Tower's existing location production
+now also accepts a syntax property as an index base. The ordinary checker
+resolves the property, checks the index and scales it by the element size.
+
+The checked grammar example now reads the spelling directly. Its saved
+rejection still selects the original identifier at column 7. A runtime
+and staged token fixture indexes inside a quoted spelling. The semantic
+oracle rejects indexing a scalar size at the source expression. Two-width
+Graph and Fast checks covered a user-defined grammar, name and rule text,
+empty terminators, unknown properties, noninteger indices, and ordered,
+single evaluation of the base and index. The formatter round trip and
+TextMate scope checks passed. Six alternating single-worker compile pairs
+at the same executable and resource paths had median times of 0.27s for a
+small unchanged program on both versions, and 0.27s and 0.28s for the
+parenthesized expression. The latter's emitted Foundation differed only
+in the source offset, which moved by the added prelude text.
+
+The unoptimized linker fixtures also carry source offsets in two trap
+calls. The x86-64 and arm64 macOS images and the x86-64 Windows image
+each moved those arguments by 79 bytes. Their optimized images retained
+the previous digests. The raw image pins were updated after comparing
+both library IR and disassembly on all three targets.
