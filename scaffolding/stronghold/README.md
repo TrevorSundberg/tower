@@ -57,8 +57,14 @@ To [copy a score](../examples/stronghold_copy.tower), give a private
 helper two addresses and write `*destination = *source;`. The first
 argument grants exclusive access and the second grants read access.
 Stronghold follows saved addresses back to their original variables.
-Two names for one variable conflict, even if a copy would leave the
-value unchanged. The caller can swap the two roles on the next call.
+For a copy, two names for one variable conflict even if the value
+would stay the same. The caller can swap the two roles on the next call.
+
+Two readers can [share one score](../examples/stronghold_shared.tower).
+The private helper reads each address once in parameter order and
+returns an `i32`. Both reads can refer to the same variable. After
+the function returns you can write through either saved address.
+See [the example and proof](../examples/proofs/README.md#read-one-variable-twice).
 
 Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.

@@ -33,7 +33,9 @@ if(EXPORT_SOURCE)
     BorrowedBody.stored BorrowedBody.progressAdjust BorrowedBody.progressTransfer BorrowedBody.loanKind
     BorrowedBody.soleWriter BorrowedBody.pending
     BorrowedBody.finalSafe BorrowedBody.finishes BorrowedBody.clean BorrowedBody.whole
-    TopLevel.called TopLevel.output TopLevel.executed TopLevel.complete TopLevel.uniqueReport
+    TopLevel.called TopLevel.output TopLevel.executed)
+  set(call_rules ${reader_rules})
+  list(APPEND reader_rules TopLevel.complete TopLevel.uniqueReport
     TopLevel.checkedPrograms TopLevel.agreesWithFoundation
     TopLevel.observedSafe TopLevel.uniqueObservation TopLevel.checkedAccesses
     ReaderOrigin.fromDecl ReaderOrigin.one ReaderOrigin.aligned ReaderOrigin.checkedSites
@@ -58,13 +60,32 @@ if(EXPORT_SOURCE)
     NamedLoans.sequence NamedLoans.all NamedLoans.applies NamedLoans.admissions)
   if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score" OR
       EXPORT_NAME STREQUAL "stronghold_reset" OR EXPORT_NAME STREQUAL "stronghold_increment" OR
-      EXPORT_NAME STREQUAL "stronghold_copy")
+      EXPORT_NAME STREQUAL "stronghold_copy" OR EXPORT_NAME STREQUAL "stronghold_shared")
     set(mutations)
     set(inputs --borrowed "${EXPORT_SOURCE}")
     set(THEOREM ${borrow_rules} ${reader_rules})
     if(EXPORT_NAME STREQUAL "stronghold_copy")
       set(mutations --mutations)
       list(APPEND THEOREM BindingStack.controls Targets.changed FromCode.altered NamedLoans.controls)
+    elseif(EXPORT_NAME STREQUAL "stronghold_shared")
+      set(mutations --mutations)
+      set(THEOREM ${borrow_rules} ${call_rules}
+        BindingStack.resolved BindingStack.positions BindingStack.decision BindingStack.exact
+        Targets.get Targets.copied Targets.inferred Targets.resolved
+        NamedLoans.key NamedLoans.binding NamedLoans.names NamedLoans.sameKey
+        NamedLoans.extended NamedLoans.checked NamedLoans.exact NamedLoans.group
+        NamedLoans.agrees NamedLoans.readOnly NamedLoans.excludes NamedLoans.conflict
+        NamedLoans.present NamedLoans.during NamedLoans.joined NamedLoans.onlyReads
+        NamedLoans.declared NamedLoans.freed NamedLoans.separate NamedLoans.temporaries
+        ArgumentList.observe ArgumentList.setupAll ArgumentList.apartLast ArgumentList.kept
+        ArgumentList.stableReads ArgumentList.order ArgumentList.planned ArgumentList.allShared
+        ArgumentList.inferred SharedRead.distinct SharedRead.phase SharedRead.enter
+        SharedRead.active SharedRead.keepQuiet SharedRead.call SharedRead.selected SharedRead.released
+        SharedRead.advanceOne SharedRead.finish SharedRead.allInputs SharedRead.verified
+        SharedRead.bothWidths Targets.value Targets.acceptDecl Targets.acceptStep Targets.start
+        FromCode.identity FromCode.rhs FromCode.declaration FromCode.table
+        SharedCode.step SharedCode.steps SharedCode.reported SharedCode.fromImage
+        SharedCode.independent SharedCode.checkedWidths SharedRead.controls)
     endif()
     set(expected "")
     foreach(name IN LISTS THEOREM)

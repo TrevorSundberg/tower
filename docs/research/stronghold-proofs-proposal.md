@@ -6565,3 +6565,109 @@ both entries, checked all seven proof and guide files against the
 isolated build and combined the changes for qualification. Partial
 timings and subsequent full runs are in
 `stronghold-live-results/qualify/RESULTS.md` in the workspace.
+
+### 2026-12-22 · Sharing one variable between two read arguments
+
+**Previous qualification.** The complete local hook for `841ae4959`
+passed in 786.425 seconds on tree `6812bd89c7f79c8268a2755c0b73b651a55e753d`
+and parent `e0d6ccd2a`. The pre-push hook verified the same tree,
+parent and site checksum. Jenkins 946 passed in 1,050.383 seconds
+after a 1 ms queue wait. The job listed both artifacts and verified
+293 assets. The artifact gateway returned 404 for the checksum and
+the public receipt named `d9eec2ad2`. Publication remains unverified.
+
+**Decision.** Allow [two shared arguments](../../scaffolding/examples/stronghold_shared.tower)
+to name the same initialized local integer. Check a direct private
+reader's actual parameter slots, pointer copies and loads in signature
+order on each visit. Each load must use its own copy. The scalar
+calculation can use either loaded value repeatedly. The helper cannot
+retain an address. A copy assignment still requires different source
+and destination cells. The caller can write through a saved alias
+as soon as both reads finish. This adds no annotation or runtime
+permission object. The ordinary grammar and ordinary Tower admission
+are unchanged.
+
+**Mechanized claim.** The [export](../../scaffolding/tests/proof_lean_shared_calls.tower)
+resolves all argument names before installing the callee parameters.
+`SharedRead.enter` derives both loaded values from the original bytes.
+`SharedRead.call` establishes the validity and identity of each shared
+borrow at every event boundary through the calculation and unwind.
+`SharedRead.released` proves that after the return an individual
+address can be used in either mode. It also checks that the return
+binding cannot shadow a caller binding. `SharedRead.allInputs`
+constructs a typed, ordered run of a selected straight-line caller
+for every representable integer input, including printing, an empty
+live list and cleared initialization bits. `SharedRead.bothWidths`
+also checks the actual observer rows, binding positions, memory
+operations and result for the program's recorded input at both
+pointer widths. Selection computes the call sequence from typed
+instructions before comparing reports.
+
+**Independent reconstruction.** The [instruction scan](../../scaffolding/tests/proof_lean_shared_targets.tower)
+reads only the projected image. It starts the caller with one scalar
+parameter, follows address initializers and pointer copies in declaration
+order and records both arguments of each shared call. It never takes
+targets from the proposed report, allocated slots, values or events.
+`SharedCode.step` relates one instruction to the selected action.
+`SharedCode.steps` lifts that result to the caller. Given a verified
+projection, `SharedCode.independent` proves equality with the ordered
+shared rows of the observer report. Other calls still affect the
+binding table, but their rows are outside this equality.
+`SharedCode.checkedWidths` applies the theorem at both widths.
+The selector proves the instruction identity and readiness together,
+so the two proofs use the same call site. The final export keeps
+definitions and proofs together. Splitting imported pattern matches
+in a prototype introduced propositional extensionality and classical
+choice. The integrated audit requires every named theorem to be
+axiom-free.
+
+**Evidence.** On Linux x64 with LLVM 19 and Lean 4.37.0, built
+`tower-proof-check` and `tower-check-lean` with `TOWER_LEAN_KERNEL=ON`.
+Ran `ctest -R '^tower-proof-(copy|shared|lean-export-stronghold_(copy|shared))$' --no-tests=error --output-on-failure`.
+All four passed in 165.23 seconds on the updated base. The shared proof
+had 121 axiom-free results and 2,116 checked declarations on source and
+reloaded Foundation (859,604 and 859,588 records respectively).
+Lean and the Tower checker with one and four workers accepted each.
+The controls change function or argument identity, ordering, access
+mode, target, return slot, lookup depths and the access sequence.
+One substitution changes the address name while preserving its
+target. Replacing each of the 29 argument, shared-read and instruction
+proofs in turn in the reloaded export caused all 58 Tower replays
+to fail at the changed record. A separate
+prototype established the argument-list rule before specializing
+to the two loads and the observed temporary slots.
+
+The isolated driver tests passed in 119.79 seconds. The example
+printed 63 in 24 runs across ordinary Tower and Stronghold, source
+and reloaded Foundation, one and four jobs, both interpreters and
+native code. All eight native text sections matched. Changing the
+input from 21 to 22 yielded 65 on both interpreters. Eight altered
+Foundation fixtures built in ordinary Tower and failed all 48
+profile checks before output. The cases cover a repeated formal,
+a load through the wrong temporary, a missing initializer, a write,
+a redirected pointer, a missing load, unsupported arithmetic and
+an exported address argument. Reproduction details are in the
+[guide](../../scaffolding/examples/proofs/README.md#read-one-variable-twice).
+Workspace records are under
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers/exclusive/pairs/groups/shared`.
+
+**Limits.** These theorems assume the emitted typed Foundation image,
+the model of its operations and the proof kernels. The build checks
+the profile directly. The separate export does not prove that every
+profile admission has a successful projection or that native code
+refines the model. Still open are general borrow inference beyond
+these private helper shapes, heap ownership, collections and safe
+concurrency. The next check is to derive the position of each
+pointer and its target in the live bindings from the same instructions.
+The present proof compares the observer's positions against a lookup
+in the projected slots.
+
+**Qualification history.** The local hook on tree `58230fa16` and
+parent `e979ee740` expired at 900 seconds during deployment verification.
+The 296 assets matched. The two browser profiles had not finished.
+All 126 language tests, both sanitizers, bootstrap, platform packaging,
+Node (556 passes and two skips) and Playwright (227 passes and one
+skip) passed. No receipt or commit was created. Integrated the opcode
+update `9cacbd620`, preserving both journal entries. Added the
+independent reconstruction to the same proof export for the next run.
+The timings are in `stronghold-live-results/qualify/live81-checkpoints.log`.

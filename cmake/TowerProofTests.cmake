@@ -35,6 +35,8 @@ add_test(NAME tower-proof-increment COMMAND tower-proof-check
   "${proof_root}" --borrowed "${proof_root}/examples/stronghold_increment.tower")
 add_test(NAME tower-proof-copy COMMAND tower-proof-check
   "${proof_root}" --borrowed "${proof_root}/examples/stronghold_copy.tower")
+add_test(NAME tower-proof-shared COMMAND tower-proof-check --mutations
+  "${proof_root}" --borrowed "${proof_root}/examples/stronghold_shared.tower")
 add_test(NAME tower-proof-score COMMAND tower-proof-check
   "${proof_root}" --borrowed "${proof_root}/examples/stronghold_score.tower")
 add_test(NAME tower-proof-via-name COMMAND tower-proof-check
@@ -188,7 +190,7 @@ if(TOWER_LEAN_EXECUTABLE)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
   foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_local_address stronghold_control
-      stronghold_aliases stronghold_score stronghold_reset stronghold_increment stronghold_copy
+      stronghold_aliases stronghold_score stronghold_reset stronghold_increment stronghold_copy stronghold_shared
       proofs/stronghold_access/tally proofs/stronghold_access/via_name proofs/stronghold_access/reuse
       proofs/stronghold_access/repeated proofs/stronghold_access/imported proofs/stronghold_access/scoped_calls
       proofs/stronghold_access/mixed proofs/stronghold_access/saved proofs/stronghold_access/branch)

@@ -24,7 +24,7 @@ extern fn semantic_size(t: FoundationType*): usize;
 
 extern fn semantic_alignment(t: FoundationType*): usize;
 
-fn borrow_width(root: u8*, path: u8*, width: u32, fixture: bool): bool {
+fn borrow_width(root: u8*, path: u8*, width: u32, fixture: bool, shared: bool*): bool {
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     var source: ByteBuffer = default;
@@ -50,7 +50,8 @@ fn borrow_width(root: u8*, path: u8*, width: u32, fixture: bool): bool {
         puts(frontend_units_error(batch));
         return false;
     }
-    return borrow_program(program, width, frontend_units_work_budget(batch), fixture) && borrow_trace(program, width, fixture);
+    return borrow_program(program, width, frontend_units_work_budget(batch), fixture, shared)
+        && borrow_trace(program, width, fixture);
 }
 
 // Project one helper and its caller. The parameter target comes from
@@ -120,7 +121,8 @@ fn borrow_checked_call(context: void*, budget: WorkBudget*, site: StrongholdBorr
     if helper == null || helper != log.active || site.call.items.length != helper.parameters.length { return false; }
     if helper.parameters.length == 2 {
         if !stronghold_local(site.frame, site.read_source) || !stronghold_local(site.frame, site.read_target)
-            || site.read_target == site.target || stronghold_referent(sem_get(site.read_source)) != site.read_target { return false; }
+            || (helper.type.scalar == SVoid && site.read_target == site.target)
+            || stronghold_referent(sem_get(site.read_source)) != site.read_target { return false; }
     } else if site.read_source != null || site.read_target != null { return false; }
     var cursor = &log.repeated.data[helper.index];
     if cursor.first != 0 { return false; }
@@ -186,7 +188,7 @@ fn borrow_reject_arguments(log: BorrowLog*, budget: WorkBudget*): bool {
         var second: StrongholdEvent = {action:StrongholdAction.Use, binding:site.read_source,
             operand:sem_get(site.call.items.data[1]), referent:site.read_target, ..default};
         var changed = second;
-        changed.referent = site.target;
+        changed.referent = site.target == site.read_target ? site.source : site.target;
         return !borrow_checked_event(context, budget, &second)
             && borrow_checked_event(context, budget, &first)
             && !borrow_complete(&sample)
@@ -228,7 +230,7 @@ fn borrow_reject_visits(log: BorrowLog*, budget: WorkBudget*): bool {
 // Keep the first admitted body and compare every subsequent visit
 // to the same helper against it. At export each frame cursor must
 // be consumed exactly once by the projected instructions.
-fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fixture: bool): bool {
+fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fixture: bool, shared: bool*): bool {
     var at: usize = 0;
     var log: BorrowLog = default;
     var image = &log.image;
@@ -261,6 +263,7 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
     var caller = log.calls.data[0].frame;
     foreach (var &site in &log.calls) {
         if site.frame != caller { return false; }
+        if site.read_source != null && site.result != null { *shared = true; }
     }
     var root = sem_get(program.root);
     if caller.external || caller.exported || caller.parameters.length != 1 || caller.body == null
@@ -436,7 +439,7 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
     if !image_id(image, sem_get(copy.value).binding) {
         return false;
     }
-    if helper.parameters.length == 2 {
+    if writing && helper.parameters.length == 2 {
         return borrow_transfer(image, formal, helper.parameters.data[1], body, &tail);
     }
     if writing && body.items.length == 5 { return borrow_computed(image, formal, body, &tail); }
@@ -462,7 +465,25 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
     }
     lean_text(")");
     // Consume the operations actually visited by the profile.
-    for (var i: usize = 2; i < body.items.length; i++) {
+    var consumed: usize = 2;
+    if helper.parameters.length == 2 {
+        var second = sem_get(body.items.data[3]);
+        var load = sem_get(second.value);
+        lean_text(", ");
+        if !image_instruction(image, &tail, body.items.data[2], 0)
+            || !image_take(image, &tail, body.items.data[3])
+            || !image_take(image, &tail, second.value)
+            || !image_take(image, &tail, load.value) { return false; }
+        lean_text(", .declare ");
+        if !image_id(image, body.items.data[3]) { return false; }
+        lean_text(" (.load ");
+        if !image_id(image, sem_get(load.value).binding) { return false; }
+        lean_text(" ");
+        if !image_id(image, helper.parameters.data[1]) { return false; }
+        lean_text(")");
+        consumed = 4;
+    }
+    for (var i = consumed .. body.items.length) {
         lean_text(", ");
         if !image_instruction(image, &tail, body.items.data[i], 0) { return false; }
     }
@@ -522,14 +543,14 @@ fn borrow_rows(log: BorrowLog*, width: u32, combined: bool): bool {
         var body = sem_get(helper.body);
         var computed = writing && body.items.length == 5;
         var paired = site.read_source != null;
-        if combined { lean_text(paired ? "3, " : computed ? "2, " : writing ? "1, " : "0, "); }
+        if combined { lean_text(paired ? (writing ? "3, " : "4, ") : computed ? "2, " : writing ? "1, " : "0, "); }
         lean_index(helper.index);
         lean_text(", ");
         if !image_id(image, site.source) { return false; }
         lean_text(", ");
         if !image_id(image, site.target) { return false; }
         lean_text(", ");
-        if paired {
+        if paired && combined {
             if !image_id(image, site.read_source) { return false; }
             lean_text(", ");
             if !image_id(image, site.read_target) { return false; }

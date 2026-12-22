@@ -4,7 +4,7 @@ import utility_checks;
 // Project the loan report directly from typed Foundation instructions.
 // The safety theorem separately requires successful program selection.
 fn lean_instruction_bindings(): void {
-    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
+    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace FromCode");
     puts("set_option maxHeartbeats 4200000");
     puts("set_option maxRecDepth 16384");

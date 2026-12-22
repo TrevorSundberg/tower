@@ -241,10 +241,19 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_build(compiler, "transfer.tower", "4", true, "transfer.foundation", null);
     profile_execution(compiler, "transfer.tower", null);
     profile_execution(compiler, "transfer.foundation", null);
+    // Both arguments may point at n. After the call, overwrite n and
+    // read through an old alias alongside a different local.
+    driver_units_fixture("shared.tower", "import tower; fn add(a:i32*,b:i32*):i32 {return *a+*b;} fn use(n:i32):i32 {var x=7;var p=&n;var q=p;var first=add(p,q);*q=13;return first+add(&x,p);} print(use(11));");
+    profile_build(compiler, "shared.tower", "4", true, "shared.foundation", null);
+    profile_execution(compiler, "shared.tower", null);
+    profile_execution(compiler, "shared.foundation", null);
     var conflict = "while the second reads the same local";
     profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var a=&n;var b=a;put(b,a);return n;} print(use(21));", conflict);
     profile_execution(compiler, "ordinary.foundation", conflict);
     var reader = "Stronghold can only lend a local i32";
+    profile_reject(compiler, "import tower; fn add(a:i32*,b:i32*):i32 {var x=*a+*b;*b=7;return x;} fn use(n:i32):i32 {return add(&n,&n);} print(use(21));", reader);
+    profile_execution(compiler, "ordinary.foundation", reader);
+    profile_reject(compiler, "import tower; fn add(a:i32*,b:i32*):i32 {return *a+*b;} fn use(n:i32):i32 {var f:function(i32,i32*,i32*)=add;return f(&n,&n);} print(use(21));", "Call the helper directly");
     profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*s=*d;} fn use(n:i32):i32 {var x=7;put(&x,&n);return n;} print(use(21));", reader);
     profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var x=7;put(&x,&n);var f:function(void,i32*,i32*)=put;f(&n,&x);return n;} print(use(21));", "Call the helper directly");
     profile_reject(compiler, "import tower; fn update(p:i32*):void {*p=*p/2;} fn use(n:i32):i32 {update(&n);return n;} print(use(23));", reader);

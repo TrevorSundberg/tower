@@ -10,9 +10,11 @@ import proof_lean_binding_positions;
 import proof_lean_loan_targets;
 import proof_lean_instruction_loans;
 import proof_lean_named_loans;
+import proof_lean_shared_calls;
+import proof_lean_shared_targets;
 
 // Check both compiler projections against the same access and cleanup rules.
-fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
+fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool, shared: bool*): bool {
     lean_scalar_locals();
     lean_computed_loan();
     lean_private_storage();
@@ -31,7 +33,28 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
     lean_borrow_caller();
     lean_borrow_root();
     lean_borrow_observer();
-    if !borrow_width(root, path, 4, fixture) || !borrow_width(root, path, 8, fixture) { return false; }
+    var other = false;
+    if !borrow_width(root, path, 4, fixture, shared) || !borrow_width(root, path, 8, fixture, &other)
+        || *shared != other { return false; }
+    if *shared {
+        if fixture { return false; }
+        puts("end TopLevel");
+        lean_binding_positions();
+        lean_target_initializers();
+        lean_target_lookup();
+        puts("end Targets");
+        puts("#print axioms Targets.resolved");
+        lean_named_bindings();
+        lean_named_modes();
+        lean_named_groups();
+        lean_named_intervals();
+        lean_named_temporaries();
+        lean_shared_calls();
+        lean_target_steps();
+        lean_instruction_bindings();
+        lean_shared_targets();
+        return true;
+    }
     lean_borrow_report();
     lean_borrow_agreement();
     if fixture { lean_borrowed_controls(); }

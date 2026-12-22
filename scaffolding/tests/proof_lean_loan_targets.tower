@@ -118,7 +118,7 @@ fn lean_target_initializers(): void {
 }
 
 fn lean_target_steps(): void {
-    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin");
+    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace Targets");
     puts("set_option maxHeartbeats 3600000");
     puts("set_option maxRecDepth 16384");
@@ -200,8 +200,8 @@ fn lean_target_steps(): void {
     puts("#print axioms Targets.start");
 }
 
-fn lean_target_loans(): void {
-    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
+fn lean_target_lookup(): void {
+    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace Targets");
     puts("set_option maxHeartbeats 3600000");
     puts("set_option maxRecDepth 16384");
@@ -221,6 +221,11 @@ fn lean_target_loans(): void {
     puts("  rw [follow,get got,reference,cell,ptr]");
     puts("  rfl");
     puts("");
+}
+
+fn lean_target_loans(): void {
+    lean_target_lookup();
+    puts("open ReaderOrigin WriteOrigin");
     puts("theorem reader {r a l op s} (hit : planStep r a l op = some (.borrow s)) :");
     puts("    follow (describe l) s.src.id = some s.cell.id := by");
     puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,planned,_⟩ := (ReaderOrigin.one hit).2");

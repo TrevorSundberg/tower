@@ -39,6 +39,7 @@ fn lean_binding_positions(): void {
     puts("");
     puts("-- Record reverse indices, in the order returned by the two searches.");
     puts("abbrev Position := Nat × Nat");
+    puts("abbrev Pair := Position × Position");
     puts("def locate (l : List Slot) (i : Nat) : Option Position := do");
     puts("  let p ← depth i l");
     puts("  let binding ← entry l p");
@@ -123,7 +124,6 @@ fn lean_binding_pair(): void {
     puts("set_option maxRecDepth 16384");
     puts("set_option backward.match.sparseCases false");
     puts("");
-    puts("abbrev Pair := Position × Position");
     puts("");
     puts("def positionsAt (l : List Slot) (s : CopyRule.Site) : Option Pair := do");
     puts("  let w ← locate l s.writer.id");

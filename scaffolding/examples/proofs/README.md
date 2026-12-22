@@ -1778,6 +1778,52 @@ Both arguments point to `n`. Stronghold rejects the call because it
 would lend the same variable for reading and exclusive writing at once.
 Use a separate destination, or remove the redundant copy.
 
+#### Read one variable twice
+
+In [Stronghold read a score twice](../stronghold_shared.tower),
+`saved` and `alias` both point to `score`. Passing them together
+works because this private helper only reads through them.
+
+```tower
+fn add_scores(first: i32*, second: i32*): i32 {
+    return *first + *second;
+}
+```
+
+```sh
+towerc --profile stronghold --interpret scaffolding/examples/stronghold_shared.tower
+```
+
+With `total(21)`, the first call gives 42. Both borrows end at the
+return. The assignment `*alias = 12;` changes what `saved` points
+to, so the second call adds 9 and 12. The program prints 63.
+Try `total(22)` for 65. To see the safety check, insert
+`*second = 7;` before the helper returns and build with the profile.
+Move the assignment back to the caller to let both reads finish first.
+
+For now, load each address once in parameter order before doing
+arithmetic. Both addresses must lead to initialized local `i32`
+variables. The helper cannot retain either address. The Playground
+runs ordinary Tower. Use the command above for Stronghold diagnostics.
+
+To replay this example in a proof build, run
+
+```sh
+ctest --test-dir build/proofs -R '^tower-proof-(shared|lean-export-stronghold_shared)$' --no-tests=error --output-on-failure
+```
+
+For an edited two-reader program, use `--borrowed` as below with
+your source path. Export `SharedRead.bothWidths` and
+`SharedCode.checkedWidths` in place of the listed theorem names.
+The first checks the recorded accesses and output for the supplied
+input and proves safety for every `i32` input of the selected caller
+in the Foundation model. The second follows the caller's declarations
+and pointer copies independently. It checks which function received
+each address and which variable that address pointed to, even when
+the two variables hold the same value.
+
+#### Replay the single-reader, setter and copy examples
+
 For a separate proof of any of these programs or an edit, use a proof build
 with Lean and the Tower checker. From the repository root run
 

@@ -256579,3 +256579,12 @@ indirect calls. The syntax error still reached two clock reads.
 See `build/temporal-call-edges/evidence/driver` for the probes,
 source inputs, counts, command history and diagnostics. These are
 clean-run measurements. The retained compiler still fails acceptance.
+
+### 22 December 2026. Sharing a local across two Stronghold reads
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--sharing-one-variable-between-two-read-arguments)
+records the profile change, the all-input proof for a selected caller
+and the native comparison. The two addresses can refer to one variable
+while both arguments read it. A write still needs exclusive access.
+The example returns 63, including the effect of a later write through
+a saved address. Temporal re-execution behavior is unchanged.

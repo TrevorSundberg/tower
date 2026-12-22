@@ -4,7 +4,7 @@ import utility_checks;
 // Resolve argument identities before testing for competing accesses.
 // Relate this check to the actual byte ranges at each call boundary.
 fn lean_named_bindings(): void {
-    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
+    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace NamedLoans");
     puts("set_option maxHeartbeats 4200000");
     puts("set_option maxRecDepth 16384");
@@ -109,7 +109,7 @@ fn lean_named_bindings(): void {
 }
 
 fn lean_named_modes(): void {
-    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
+    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace NamedLoans");
     puts("set_option maxHeartbeats 4200000");
     puts("set_option maxRecDepth 16384");
@@ -217,7 +217,7 @@ fn lean_named_modes(): void {
 }
 
 fn lean_named_groups(): void {
-    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
+    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace NamedLoans");
     puts("set_option maxHeartbeats 4200000");
     puts("set_option maxRecDepth 16384");
@@ -302,7 +302,7 @@ fn lean_named_groups(): void {
 }
 
 fn lean_named_intervals(): void {
-    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
+    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace NamedLoans");
     puts("set_option maxHeartbeats 4200000");
     puts("set_option maxRecDepth 16384");
@@ -340,7 +340,7 @@ fn lean_named_intervals(): void {
 }
 
 fn lean_named_temporaries(): void {
-    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
+    puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("namespace NamedLoans");
     puts("set_option maxHeartbeats 4200000");
     puts("set_option maxRecDepth 16384");

@@ -1,0 +1,17 @@
+import tower;
+
+fn add_scores(first: i32*, second: i32*): i32 {
+    return *first + *second;
+}
+
+fn total(score: i32): i32 {
+    var other = 9;
+    var saved = &score;
+    var alias = saved;
+    var before = add_scores(saved, alias);
+    *alias = 12;
+    var after = add_scores(&other, saved);
+    return before + after;
+}
+
+print(total(21));
