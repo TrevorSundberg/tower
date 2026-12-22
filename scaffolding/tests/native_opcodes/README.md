@@ -180,6 +180,15 @@ and output must agree. The repaired history must fit within 9/8 of
 the fresh history plus 4 KiB. The comparison counts reserved space,
 including unused visits, extended operands and memory dependencies.
 
+The serial recorder keeps the byte writers of every load through
+acceptance. Standalone compiler comparisons inspect these pairs after
+heap projection as well. In a chain, a successful projection releases
+the pairs for that interval. Its receipt keeps the dependency count
+and reports the smaller allocation. A failed projection preserves the
+pairs for retry. Previews use the prepared plan and ordinary validation
+resolves each loaded byte again. The `serial_preview` fixture checks
+the count against the recorded operands before and after a correction.
+
 On Linux three additional serial checks record native workers.
 `worker_parallel` checks independent jobs, `worker_posts` checks two
 signal consumptions and `edited_pool` reuses two workers for three pairs

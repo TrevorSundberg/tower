@@ -120,6 +120,7 @@ struct Trace {
     live: vector(Span);
     deltas: vector(Edit);
     stats: Receipt;
+    use_count: usize;
 }
 struct Serial {
     plan: Plan;
@@ -1120,6 +1121,14 @@ fn checked_target(s: Serial*, site: usize, args: u64*): u64 {
     return tower_native_replay_v1(convert(u32,site),result,0,0);
 }
 
+// Earlier phis may already have rebound their sites. All operands
+// still come from the edge which entered this block.
+fn phi_definition(s: Serial*, pc: usize): u32 {
+    var site = compiled_phi_input(pc,s.lane.pred);
+    if site == 0 { fail(s,"Missing phi input"); return 0; }
+    return source_id(s,site,true);
+}
+
 // The previous visit is a candidate for reuse, never a source of control
 // or address authority. Rebuild dependencies even on equal-valued inputs.
 // Only the current guard, current phi predecessor and current byte versions
@@ -1159,13 +1168,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         s.lane.pc = convert(usize,v.value);
         return v.value;
     }
-    // Each phi reads exactly one definition on the incoming edge.
-    // An earlier phi in this block may already have rebound its site.
     var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi;
     if phi {
-        var src = compiled_phi_input(pc,s.lane.pred);
-        if src == 0 { fail(s,"Missing phi input"); return 0; }
-        var from = source_id(s,src,true);
+        var from = phi_definition(s,pc);
         if from == 0 { return 0; }
         v.inputs[0] = from;
         v.value = t.visits.data[from-1].value;
@@ -1402,7 +1407,8 @@ fn observed_visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     return value;
 }
 
-// Each phi still gets a separate visit on the same incoming edge.
+// Initial recording has no previous trace to search. Keep the ordinary
+// visit chain and its per-instruction limit even inside a group.
 export fn tower_native_serial_phis_v1(lane: Lane*, site: u64, count: u64): u64 {
     var s = acquire(lane);
     defer release_visit(s);
@@ -1414,7 +1420,23 @@ export fn tower_native_serial_phis_v1(lane: Lane*, site: u64, count: u64): u64 {
         if s.steps[site+i].tag != convert(u32,NativeOpcode.Phi)+1 {
             fail(s,"Instruction differs from compiled entry"); return 0;
         }
-        visit(s,NativeOpcode.Phi,0);
+        if s.accepted != 0 {
+            visit(s,NativeOpcode.Phi,0);
+        } else {
+            var pc = lane.pc;
+            var b = site_binding(lane,pc);
+            if b == null { return 0; }
+            var from = phi_definition(s,pc);
+            if from == 0 { return 0; }
+            var t = &s.draft;
+            var v: Visit = {site:convert(u32,pc),control:lane.control,inputs:{from,0,0},
+                value:t.visits.data[from-1].value,..default};
+            ++t.stats.executed;
+            ++t.stats.occurrences;
+            ++t.stats.edges;
+            record_visit(s,&v,b,false);
+            lane.pc = pc+1;
+        }
         if s.problem != null { return 0; }
     }
     return 0;
@@ -1540,7 +1562,7 @@ fn slot_reservation(lines: usize): usize {
 // Adjacent intervals often have similar counts. Each reservation is a hint.
 // Append can still grow the buffer when there are more dependencies.
 fn reserve_dependencies(t: Trace*, old: Trace*): void {
-    vector_reserve(&t.uses,old.uses.length+old.uses.length/32);
+    vector_reserve(&t.uses,old.use_count+old.use_count/32);
     vector_reserve(&t.tails,old.tails.length+old.tails.length/32);
     var lines = old.pages.lines.length;
     if lines >= 32 { vector_reserve(&t.pages.lines,line_reservation(lines)); }
@@ -1608,7 +1630,8 @@ fn finish(s: Serial*): bool {
     t.stats.writes = t.effects.length;
     t.stats.inspected = t.stats.occurrences;
     t.stats.validated = t.stats.occurrences-t.stats.executed;
-    t.stats.edges += t.uses.length;
+    t.use_count = t.uses.length;
+    t.stats.edges += t.use_count;
     t.stats.history = history_storage(s,t);
     return true;
 }
@@ -1886,6 +1909,13 @@ export fn tw_native_project_heap(s: Serial*, revision: u32, regions: Region*, ma
     *count = at;
     *written = s.old.deltas.length;
     if *written != 0 { copy(dst,s.old.deltas.data,*written*sizeof(Edit)); }
+    // Standalone traces expose the reader and writer pairs for history
+    // comparisons. A projected interval in a chain needs only its plan
+    // and byte versions. Validation rebuilds the pairs from current loads.
+    if (s.prior != null || s.follows != null) && s.old.uses.capacity != 0 {
+        vector_dispose(&s.old.uses);
+        s.old.stats.history = history_storage(s,&s.old);
+    }
     s.projected = revision;
     return true;
 }

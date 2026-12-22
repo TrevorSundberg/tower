@@ -23,9 +23,30 @@ fn project(s:Serial*, ptr:u8*, delta:Edit*):usize {
     var count:usize = 0;
     var n:usize = 0;
     var loan:Region;
+    var uses = s.old.use_count;
+    var edges = s.old.stats.edges;
     require(tw_native_project_heap(s,s.accepted,&loan,1,&count,delta,BlockSize,&n) && count == 1 &&
         loan.start == bits(usize,ptr) && loan.size == BlockSize,"Wrong loan");
+    if s.prior != null || s.follows != null {
+        require(s.old.uses.data == null && s.old.uses.capacity == 0 && s.old.uses.length == 0,
+            "Projected chain retained readers");
+    } else {
+        require(s.old.uses.length == uses && s.old.uses.data != null,"Standalone projection lost readers");
+    }
+    require(s.old.use_count == uses && s.old.stats.edges == edges &&
+        s.old.stats.history == history_storage(s,&s.old),"Wrong projected dependencies");
     return n;
+}
+
+// Each nonzero instruction operand accounts for one dependency. The
+// remaining edges in this fixture come from the recorded byte writers.
+fn check_load_edges(t: Trace*, uses: usize): void {
+    var edges = uses;
+    for (var id: u32 = 1; id <= visit_count(t); ++id) {
+        var v = read_visit(t,id);
+        foreach (var from in &v.inputs) { if from != 0 { ++edges; } }
+    }
+    require(uses != 0 && t.stats.edges == edges,"Missing load edges in receipt");
 }
 
 fn start(prior:Serial*,ptr:u8*,data:u8*):Serial* {
@@ -40,6 +61,12 @@ fn start(prior:Serial*,ptr:u8*,data:u8*):Serial* {
     }
     require(tw_native_record_next(prior,s,data,sizeof(ptr)+4,&loan,1),tw_native_problem(s) ?? "record failed");
     require(s.line_indices == null,"Accepted recording kept temporary indices");
+    check_load_edges(&s.old,s.old.use_count);
+    var count:usize = 0;
+    var written:usize = 0;
+    require(!tw_native_project_heap(s,1,null,0,&count,null,0,&written) &&
+        s.old.uses.length == s.old.use_count && s.old.uses.data != null &&
+        s.old.stats.history == history_storage(s,&s.old),"Failed projection discarded readers");
     if prior != null {
         require(s.old.visits.capacity == s.old.visits.length && s.old.uses.capacity == s.old.uses.length &&
             s.old.tails.capacity == s.old.tails.length,"Unused history retained");
@@ -221,10 +248,17 @@ fn fallback(mode:u8):void {
     if mode == 2 { edits[0]={a,5,17}; count=1; initial[5]=17; }
     if mode == 3 { set_packet(data,ptr+16,55,37,1,0); }
     if mode == 4 { ++n; }
+    var prior = s.old.use_count;
     require(tw_native_heap_image(s,6,7,data,n,&edits[0],count),tw_native_problem(s) ?? "replay");
+    var used = s.draft.uses.length;
+    check_load_edges(&s.draft,used);
     require(!s.staged && tw_native_discard(s,7) && s.plan.ready,"Changed control, address, or consumed input used fast path");
+    require(s.old.use_count == prior && s.draft.uses.data == null,"Discard changed the accepted use count");
     proof(s,ptr,&wanted[0]);
     require(tw_native_heap_image(s,6,8,data,n,&edits[0],count) && !s.staged && tw_native_accept(s,8) && !s.plan.ready,"Full fallback");
+    check_load_edges(&s.old,s.old.use_count);
+    require(s.old.use_count == used && s.old.uses.length == used && s.old.uses.data != null,
+        "Fallback lost readers before projection");
     wanted=initial;
     check_fresh(&wanted[0],data,mode==3?16:0,n);
     changes=project(s,ptr,&edits[0]);
@@ -477,6 +511,7 @@ fn smaller_interval(prior: Trace*, count: usize): void {
     defer dispose(&s.draft);
     var pages = &s.draft.pages;
     reserve_dependencies(&s.draft,prior);
+    require(s.draft.uses.length == 0 && s.draft.uses.capacity >= 66,"Missing reader reservation");
     var lines = prior.pages.lines.length;
     require(pages.lines.capacity >= lines+lines/8 && pages.lines.capacity < lines+lines/4 &&
         pages.sources.capacity >= prior.pages.sources.length && pages.slots.length == 4096,"Missing page reservation");
@@ -524,7 +559,7 @@ fn smaller_interval(prior: Trace*, count: usize): void {
 // Growing a table of saved bytes and reindexing all of its entries
 // should be separate steps. The indices are also used by pending edits.
 fn line_growth(): void {
-    var prior: Trace = default;
+    var prior: Trace = {use_count:64,..default};
     defer dispose(&prior);
     var pages = &prior.pages;
     var owner: usize = 4096;

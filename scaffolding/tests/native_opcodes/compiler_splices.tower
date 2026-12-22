@@ -93,6 +93,8 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
     require(t.stats.history == history_storage(s,t) && cold.stats.history == history_storage(r,cold),
         "Stale history accounting");
     require(t.stats.history <= cold.stats.history+cold.stats.history/8+4096,"Excess retained history");
+    require(t.uses.length == t.use_count && cold.uses.length == cold.use_count,
+        "Missing compiler memory producers");
     require(t.uses.length == cold.uses.length && t.stats.edges == cold.stats.edges,"Changed dependency count");
     require(t.read_ids.length == cold.read_ids.length && t.read_ids.length == t.stats.reads,"Lost compiler reads");
     for (var i: usize = 0; i < t.read_ids.length; ++i) {

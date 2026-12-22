@@ -254973,3 +254973,66 @@ a stage failure and the 256-row generated lookup. All Foundation outputs
 or diagnostics on 279 preflighted Tower and Draw inputs match the parent.
 The native executable, bytecode replay and formatter round trip agree on
 the supported client. This change introduces no new capture spelling.
+
+## 2026-12-22 — Release byte dependencies after projecting a linked interval
+
+The private 195-frame Intgine prediction on Linux x64 logged 2,581,812
+reader and writer pairs. The preview planner needs the pairs during
+recording. After projection a linked interval already has its plan and
+the byte versions needed for validation. Ordinary validation follows the
+current loads and rebuilds the pairs, including incoming bytes with a zero
+writer. Keep the count on the trace so that the next recording can reserve
+space even when its predecessor has released the list. Recompute retained
+capacity after release. The receipt still counts every dependency.
+
+Two earlier release points broke a check. The compiler compares the actual
+producers on two standalone traces after acceptance and projection.
+Releasing both lists at either point made an empty comparison pass.
+`compiler_splices` now checks the lengths against the recorded counts
+before comparing producers. Release a list only when the interval has a
+neighbor and heap projection has succeeded. Failed projections keep their
+data for retry. `serial_preview` checks the receipt against the operands
+and writer count, including a discarded correction and a full validation.
+
+For an ordinary phi group the first recording has no older visit to look
+up. Record each transfer directly, keeping the same incoming definition
+lookup as validation. The group test shadows one of the definitions after
+the incoming edge to distinguish that value from the current binding.
+
+With the same compiler and guest as 32fdf1e0a, all twelve combinations
+of one, two or four workers, direct or scheduled input and batched or
+separate corrections matched. Four work reports agreed on the edits,
+visits and operations. For a single direct worker, the total retained
+capacity across the 195 intervals fell from 389,756,320 to 368,655,568
+bytes on prediction and from 398,044,672 to 376,681,776 bytes after
+correction. These counts exclude the rest of the process.
+
+Run the serial fixtures through `scaffolding/tests/native_opcodes/run.sh`
+on Linux x64 and Wasm. Six Linux fixtures also passed address, leak and
+thread checks. Ten deliberate defects failed the corresponding assertions
+on x64, including premature disposal, a missing reservation and reading
+the shadowing definition. The 60 recorded cases matched the saved visits
+and receipts over 92,000 physical frames and 19,190 observations. Ten
+longer two- and four-worker schedules matched all 2,410 observations over
+453,120 frames.
+
+Using the same nine histories per process as the earlier phi measurement
+on the i7-12700KF, keep four alternating pairs for each row, excluding
+a whole pair on a busy sample. CPU 8 ran the direct cases and CPUs 0,2,4,6
+ran the scheduled case.
+
+| Inputs | Previous elapsed | Revised elapsed | Previous peak KiB | Revised peak KiB | Excluded pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct batch | 2.110 s | 2.105 s | 426,344 | 405,546 | 3 |
+| Direct separate | 2.165 s | 2.155 s | 425,844 | 405,054 | 0 |
+| Four workers, scheduled batch | 3.235 s | 3.220 s | 440,870 | 420,822 | 2 |
+
+Median correction time went from 5.068 to 5.108 ms for a batch, from
+11.810 to 11.727 ms for separate inputs and from 5.786 to 6.062 ms
+for the scheduled batch. I repeated the scheduled measurement with
+four additional accepted pairs and one excluded pair. Its correction
+median moved the other way, from 5.645 to 5.578 ms. Over all eight
+scheduled pairs it went from 5.780 to 5.717 ms. Peak resident memory
+fell in all sixteen accepted pairs across the three modes. Timings
+varied in both directions. End-to-end speed against the managed
+reference at 5dee413fc remains open.
