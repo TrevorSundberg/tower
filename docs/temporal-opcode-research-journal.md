@@ -254782,3 +254782,50 @@ comparison repeated at one tool path was identical. Six alternating
 single-worker compile pairs measured median times of 287.5 and 288.5 ms
 for a 32-production grammar and 322 ms on both compilers for the imported
 client. Both emitted the same Foundation for those cases.
+
+### December 22 · Module storage in retained LLVM entries
+
+A separate compiler guest imported the actual semantic table insertion and
+lookup functions. On Wasm the linker put `alloc` at bytes [264414,264420)
+inside `realloc` at [264412,264420), including their terminators. Both
+were immutable. The serial recorder rejected that overlap before stdin,
+then the guest reported an incomplete read. Keep both raw addresses and
+merge overlapping constant spans only. Check the entire interval before
+changing the live table. Preserve adjacent objects and reject writes and
+overlaps with mutable storage. Run this test with the existing local
+resize guest. Reversing the host change fails on both targets.
+
+After inlining, the compiler registered even private globals used only by
+other exported functions. Every edit paid for their pages. The serial
+recording now checks LLVM uses before emitting registration calls. Keep
+every directly referenced global on every arm, nonlocal linkage and
+noninstruction users including aliases and initializers. Leave the full
+set for worker entries. Reversing the filter retains a separate export's
+257-byte buffer on both targets. With the filter, the input and three
+conditional trap strings stay registered on each target.
+
+The private experiment used the configured deterministic LLVM guest,
+`opt -passes='internalize,globaldce'` with the six retained ABI exports
+and `llc` 19 for Linux x64 and Wasm. Export pruning let this fixture
+link without unrelated compiler services. Both sides used the same
+serial host with pooled constants, ordinary oracle object and 225 keys
+including UTF-8. Three alternating samples on a Xeon Gold 6130 used
+one guest lane and affinity 17,19,21,23 with Node 22.23.5 for Wasm.
+Per sample and target, 1,575 accepted edits, 33 cancellations, zero
+wrong results, refusals, fallbacks or history discrepancies. No edit
+reached 90% dispatch. Median aggregate times and the second process's
+wall, user, system and peak RSS from `/usr/bin/time -v` follow.
+
+| Target and registration | Initial live bytes | Peak live bytes | Repair ms | Fresh record ms | Ordinary ms | Process wall/user/system s | KiB RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| x64 all | 527149 | 534807 | 1074 | 2982 | 62.4 | 4.35/2.22/2.13 | 2984 |
+| x64 filtered | 71501 | 79159 | 478 | 871 | 60.6 | 1.59/0.55/1.03 | 1884 |
+| Wasm all | 475205 | 483255 | 693 | 1659 | 5.0 | 2.54/2.70/0.04 | 66968 |
+| Wasm filtered | 64965 | 73015 | 146 | 179 | 4.5 | 0.51/0.62/0.03 | 60268 |
+
+Guest dispatches stayed at 229,030 of 1,352,448 on x64 and 233,355
+of 1,364,823 on Wasm. Recorder inspections remained at 1,136,713 and
+1,147,513. The live byte reduction of 86% applies to this imported
+module. Ordinary execution remains faster. This fixture feeds compiler
+observations directly into the real routines. It does not settle
+whole-compiler edits or indirect calls. Keep those failures open.

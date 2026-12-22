@@ -1,6 +1,10 @@
 import tower;
 import library.platform;
 
+// Only a separate module entry can observe this mutable storage.
+var other_input: u8[257];
+export fn other_request(): u8* { return &other_input[0]; }
+
 var input: u8[5];
 fn respond(): void {
     if platform_read(0,&input[0],5) != 5 { trap("Missing request",1); }

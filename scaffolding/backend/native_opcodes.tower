@@ -52,6 +52,7 @@ var NativeLLVMSwitch: u32 = 3;
 var NativeLLVMPtrToInt: u32 = 39;
 var NativeLLVMIntToPtr: u32 = 40;
 var NativeLLVMFreeze: u32 = 68;
+var NativePrivateLinkage: u32 = 9;
 
 struct NativeRepairLink { entry: void*; publish: void*; consumer_site: usize; }
 
@@ -1741,7 +1742,7 @@ fn native_strlen_calls(b: Backend*): bool {
     foreach (var call in &calls) {
         var text = LLVMGetOperand(call,0);
         if LLVMIsAGlobalVariable(text) != null && LLVMIsGlobalConstant(text) != 0
-            && (LLVMGetLinkage(text) == TemporalInternalLinkage || LLVMGetLinkage(text) == 9) {
+            && (LLVMGetLinkage(text) == TemporalInternalLinkage || LLVMGetLinkage(text) == NativePrivateLinkage) {
             var data = LLVMGetInitializer(text);
             if data != null && LLVMIsConstantString(data) != 0 {
                 var count: usize = 0;
@@ -2114,6 +2115,19 @@ fn native_worker_checkpoints(t: NativeLowering*, record: void*, blocks: vector(N
     return true;
 }
 
+// The serial entry contains the inlined guest, including untaken arms.
+// A local global used only by other functions cannot feed its instructions.
+// Keep escapes through aliases, constant expressions and initializers.
+fn native_recorded_global(g: void*, func: void*): bool {
+    var linkage = LLVMGetLinkage(g);
+    if linkage != TemporalInternalLinkage && linkage != NativePrivateLinkage { return true; }
+    for (var use = LLVMGetFirstUse(g); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if LLVMIsAInstruction(user) == null || LLVMGetBasicBlockParent(LLVMGetInstructionParent(user)) == func { return true; }
+    }
+    return false;
+}
+
 fn native_opcode_lower(b: Backend*): bool {
     var entry = LLVMGetNamedFunction(b.module, "tower_main");
     if entry == null || LLVMGetFirstUse(entry) != null || LLVMCountParams(entry) != 0 {
@@ -2272,7 +2286,7 @@ fn native_opcode_lower(b: Backend*): bool {
     LLVMPositionBuilderBefore(b.builder, instructions.data[0]);
     for (var g = LLVMGetFirstGlobal(b.module); g != null; g = LLVMGetNextGlobal(g)) {
         var initial = LLVMGetInitializer(g);
-        if initial != null {
+        if initial != null && (t.worker_step != null || native_recorded_global(g,func)) {
             var args: void*[3] = {t.session,native_word(b,g),
                 LLVMConstInt(b.i64,LLVMABISizeOfType(b.layout, LLVMGlobalGetValueType(g)),0)};
             var registration = global;

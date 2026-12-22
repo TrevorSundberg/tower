@@ -291,6 +291,30 @@ fn claim(s: Serial*, start: usize, n: usize, kind: Area, generation: u32): void 
     var t = &s.draft;
     var at = span_index(t,start);
     if !vacant(t,at,start,n) {
+        // Linkers can share bytes between immutable module constants.
+        // Keep their addresses and cover the union of overlapping bytes.
+        // Adjacent objects and mutable allocations stay distinct.
+        if kind == Area.Constant && start != 0 && start+n > start {
+            var first = at;
+            if first != 0 && t.live.data[first-1].end > start { --first; }
+            var last = first;
+            var end = start+n;
+            while last < t.live.length && t.live.data[last].start < end {
+                var other = &t.live.data[last];
+                if other.kind != Area.Constant { fail(s,"Overlapping mutable storage"); return; }
+                if other.end > end { end = other.end; }
+                ++last;
+            }
+            var merged = &t.live.data[first];
+            if merged.start > start { merged.start = start; }
+            merged.end = end;
+            if last > first+1 {
+                var removed = last-first-1;
+                for (var i = last; i < t.live.length; ++i) { t.live.data[i-removed] = t.live.data[i]; }
+                t.live.length -= removed;
+            }
+            return;
+        }
         fail(s,"Empty or overlapping allocation"); return;
     }
     if !vector_reserve(&t.live,t.live.length+1) { fail(s,"Cannot retain live ranges"); return; }
