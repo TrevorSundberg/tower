@@ -53,7 +53,9 @@ var SelectFalse: u32 = 0x40000000;
 var ExtendedVisit: u32 = 0xffffffff;
 struct Effect { row: usize; stream: u32; offset: usize; start: usize; size: usize; }
 struct Binding { latest: u32; prior: u32; first: u32; }
+struct SiteBinding { key: u32; value: Binding; }
 var BindingCount: usize = 256;
+var SparseVisitGrowth: usize = 1024;
 
 // The coordinator and each recorded thread have independent stacks, SSA
 // bindings and control predecessors. The heap and its byte writers are shared.
@@ -68,6 +70,7 @@ struct Lane {
     root: usize;
     pc: usize; pred: usize; phi: usize; control: u32;
     map: Binding**;
+    sparse: vector(SiteBinding);
     returned: bool;
     // Only the owning lane reads this before taking the recording gate.
     // A nonzero count means the coordinator still owns it.
@@ -742,7 +745,56 @@ fn binding_count(s: Serial*, index: usize): usize {
     return left < BindingCount ? left : BindingCount;
 }
 
+// Site zero belongs to literals. Keep an empty slot so even an unseen
+// producer terminates the probe. The key is the full compiled site.
+fn sparse_slot(rows: SiteBinding*, n: usize, site: u32): SiteBinding* {
+    var i = convert(usize,site*2654435761)%n;
+    while rows[i].key != 0 && rows[i].key != site {
+        if ++i == n { i = 0; }
+    }
+    return &rows[i];
+}
+
+fn grow_bindings(lane: Lane*, n: usize): bool {
+    var table = &lane.sparse;
+    if n <= table.capacity || n > ~convert(usize,0)/sizeof(SiteBinding) { return false; }
+    var data = alloc(SiteBinding,n);
+    if data == null { return false; }
+    fill(data,0,n*sizeof(SiteBinding));
+    if table.capacity != 0 {
+        for (var i: usize = 0; i < table.capacity; ++i) {
+            var row = &table.data[i];
+            if row.key != 0 { *sparse_slot(data,n,row.key) = *row; }
+        }
+        var s = lane.owner;
+        // Both tables are live during migration.
+        var peak = trace_storage(&s.draft)+workspace_storage(s)+n*sizeof(SiteBinding);
+        if peak > s.repair_bytes { s.repair_bytes = peak; }
+        free(table.data);
+    }
+    table.data = data;
+    table.capacity = n;
+    return true;
+}
+
+// A sparse borrow lasts through the current operation. Its operand
+// lookups never insert. Reacquire by site after any later insertion.
 fn site_binding(lane: Lane*, site: usize): Binding* {
+    var table = &lane.sparse;
+    if table.capacity != 0 {
+        var row = sparse_slot(table.data,table.capacity,convert(u32,site));
+        if row.key == 0 {
+            if table.length >= table.capacity-table.capacity/8 {
+                if !grow_bindings(lane,2*table.capacity+1) {
+                    fail(lane.owner,"Cannot grow bindings"); return null;
+                }
+                row = sparse_slot(table.data,table.capacity,convert(u32,site));
+            }
+            row.key = convert(u32,site);
+            ++table.length;
+        }
+        return &row.value;
+    }
     var group = &lane.map[site/BindingCount];
     if *group == null {
         var n = binding_count(lane.owner,site/BindingCount);
@@ -908,14 +960,14 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
             fail(s,"Cannot store visit operands"); return 0;
         }
     }
-    // An edit reserves from the last live length. If that reservation
-    // runs out, resume the normal growth series at the next power of
-    // two. Doubling an arbitrary reservation can nearly double the
-    // storage a fresh recording would need.
+    // A sparse run can grow into a new path. Bound its slack before
+    // trimming. Other edits resume normal power-of-two growth.
     var capacity = t.visits.capacity;
-    if t.visits.length == capacity && capacity != 0 && (capacity & (capacity-1)) != 0 {
+    var sparse = s.coordinator.sparse.capacity != 0 && capacity >= SparseVisitGrowth;
+    if t.visits.length == capacity && capacity != 0 && ((capacity & (capacity-1)) != 0 || sparse) {
         var target: usize = 8;
         while target <= capacity { target *= 2; }
+        if sparse && capacity+capacity/16 < target { target = capacity+capacity/16; }
         var data = realloc(SavedVisit,t.visits.data,target);
         if data != null { t.visits = {data,capacity,target}; }
     }
@@ -1016,9 +1068,15 @@ fn source_id(s: Serial*, source: u32, phi: bool): u32 {
     if site == 0 || site >= s.sites { fail(s,"Invalid producer site"); return 0; }
     // All phis in a block select their operands on the incoming edge.
     // Do not let an earlier phi from this visit shadow the prior visit.
-    var block = s.lane.map[site/BindingCount];
-    if block == null { fail(s,"Missing reaching definition"); return 0; }
-    var link = &block[site%BindingCount];
+    var link: Binding* = null;
+    var table = &s.lane.sparse;
+    if table.capacity != 0 {
+        link = &sparse_slot(table.data,table.capacity,source).value;
+    } else {
+        var block = s.lane.map[site/BindingCount];
+        if block == null { fail(s,"Missing reaching definition"); return 0; }
+        link = &block[site%BindingCount];
+    }
     var id = phi && link.latest > s.lane.phi ? link.prior : link.latest;
     if id == 0 { fail(s,"Missing reaching definition"); }
     return id;
@@ -1648,6 +1706,7 @@ fn begin(s: Serial*): bool {
 
 fn release_work(s: Serial*): void {
     for (var lane = &s.coordinator; lane != null; lane = lane.next) {
+        vector_dispose(&lane.sparse);
         if lane.map == null { continue; }
         for (var i: usize = 0; i < binding_blocks(s); ++i) {
             if lane.map[i] != null { free(lane.map[i]); }
@@ -1734,7 +1793,8 @@ fn finish(s: Serial*): bool {
     // trimming. Measure before release_work drops the bindings and maps.
     if s.accepted != 0 && s.coordinator.next == null &&
         t.stats.executed >= t.stats.occurrences-t.stats.occurrences/10 {
-        s.repair_bytes = trace_storage(t)+workspace_storage(s);
+        var total = trace_storage(t)+workspace_storage(s);
+        if total > s.repair_bytes { s.repair_bytes = total; }
     }
     // A repair reserves these vectors from the previous revision. After
     // a deletion even a small reservation can dwarf the remaining trace.
@@ -1998,10 +2058,14 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     defer release_work(s);
     if !begin(s) { return false; }
     s.shared_tail = old.length-tail;
-    // A single extra visit beyond the exact previous length would double
-    // the retained buffer. Leave room for small changes in loop counts.
+    // Reserve less of the previous path when the sparse table is live.
+    // Visits can then grow in sixteenths as the new path takes shape.
     var previous = visit_count(&s.old);
     var extra = previous/32;
+    if s.coordinator.sparse.capacity != 0 && previous >= SparseVisitGrowth {
+        previous -= previous/10;
+        extra = 0;
+    }
     if extra > s.limit-previous { extra = 0; }
     if !vector_reserve(&t.visits,previous+extra) &&
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
@@ -2091,10 +2155,17 @@ export fn tw_native_read_heap(s: Serial*, revision: u32, address: usize, dst: u8
 }
 fn binding_blocks(s: Serial*): usize { return (s.sites-1)/BindingCount+1; }
 fn open_lane(s: Serial*, lane: Lane*): bool {
-    var count = binding_blocks(s);
-    lane.map = alloc(Binding*,count);
-    if lane.map == null { return false; }
-    fill(lane.map,0,count*sizeof(Binding*));
+    // Only single-lane repairs know the distinct site count for this
+    // lane. Keep dense blocks for recording, workers and small traces.
+    var count = s.old.first.length;
+    if s.accepted != 0 && s.coordinator.next == null && count >= BindingCount && count < s.sites/8 {
+        if !grow_bindings(lane,(count+count/4)|1) { return false; }
+    } else {
+        var blocks = binding_blocks(s);
+        lane.map = alloc(Binding*,blocks);
+        if lane.map == null { return false; }
+        fill(lane.map,0,blocks*sizeof(Binding*));
+    }
     lane.pc = 1;
     lane.pred = 0;
     lane.phi = 0;
@@ -2459,6 +2530,7 @@ fn page_storage(p: PageMap*): usize {
 fn workspace_storage(s: Serial*): usize {
     var n = page_storage(&s.locals)+s.temp.capacity+s.literals.capacity*sizeof(u32)
         +s.scratch.capacity*sizeof(u8*)+s.scratch_bytes;
+    n += s.coordinator.sparse.capacity*sizeof(SiteBinding);
     var blocks = binding_blocks(s);
     var map = s.coordinator.map;
     if map != null {

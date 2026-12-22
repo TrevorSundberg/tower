@@ -255292,3 +255292,66 @@ staging. Both objects were 4,152 bytes. The unoptimized Foundation can
 retain the helper declaration. The successful check itself adds no
 run-time call. The separate C/GLSL/WGSL/Rust audit tracks vector
 construction, shader layout and value-producing match as future work.
+
+### Sparse site bindings during compiled repair
+
+A private x64 guest calling the compiler's `sem_control_name` exposed
+a peak-memory failure after the isolated heap change. It reserved a
+spelling from stdin and requested three names. The 18 groups from the
+remaining mixed compiler failures supplied the names. Additional edits
+reserved names the function would actually emit, changed the length,
+deleted a name, repeated an edit and undid changes. The experiment uses
+the actual compiler routines for semantic tables, entities and identifier
+decoding. It tests this operation in isolation. The full compiler's 18
+mixed and 255 splice refusals remain open.
+
+The ordinary compiler units needed linking before instrumentation.
+Importing the world directly conflicted with an opaque declaration.
+The first linked module had a missing identifier decoder and an
+unsupported vector insert. Linking the syntax reader and running
+LLVM 19 scalarization including loads and stores gave a scalar
+program. The Tower probe then invoked `native_opcode_lower` on that
+module. The bitcode grew from 42,552 to 31,059,372 bytes. This linking
+experiment has no source map and generated size remains a concern.
+
+Each run accepted 170 edits including 22 no-ops and discarded 18
+previews. Each revision checked ordinary execution, a new recording,
+visit and operand order, memory producers, semantic digest and retained
+bytes. All 34 broad repairs exceeded the peak limit on bed2c64a2.
+On revision 10 the inlined guest reached 1,867 of 155,121 sites.
+Each touched block held up to 256 bindings. The binding index alone
+used 247,356 bytes, compared with 155,056 for the entire fresh history.
+Smaller visit reservations by themselves left 34 failures.
+
+Single-lane repair can instead index each visited site by its full
+site number. Only the storage choice uses the previous distinct count.
+The same three binding fields select candidates, preserve the incoming
+phi edge and link occurrences. Operand lookups borrow without inserting.
+The next instruction can grow the index. The peak includes both tables
+during migration. The draft reserves fewer visits on this path and
+grows in smaller steps. The lane releases the table with its other
+temporary allocations. The `local_resize` fixture exercises growth,
+old and new sites, repeated visits, phi selection, missing producers
+and disposal on both linked targets.
+
+Three idle runs per version on the Xeon Gold 6130 used one guest lane
+with CPUs 17,19,21,23 available. The linked guest and ordinary oracle
+objects were fixed. Each ran 136,130 operations, inspected 372,267 and
+checked 433,758 fresh operations. The following times are median totals
+in milliseconds. The last two columns measure bytes.
+
+| Host | Repair | Fresh recording | Ordinary | Largest live history | Worst peak excess |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Paged | 160.54 | 187.49 | 1.43 | 145,328 | 216,940 |
+| Sparse | 127.59 | 181.40 | 1.35 | 147,680 | 0 |
+
+The new host had zero wrong results, refusals, fallbacks, history
+failures, slow broad edits or peak excesses in all three runs. One
+additional run pinned to CPU 17 took 129.50 ms in repair. No guest
+workers ran in parallel. Whole-process medians including both oracles
+were 0.54 and 0.50 s wall, 0.31 and 0.31 s user, 0.23 and 0.18 s
+system. Maximum RSS was 20,312 and 19,836 KiB. The improvement concerns
+temporary memory. Retained bytes rose slightly and ordinary execution
+was faster than repair. See `build/temporal-heap/receipts/control` for
+the guest, proposals, commands and measurements, and
+`build/temporal-ordered/qualification` for the full recipe checkpoints.
