@@ -9,7 +9,7 @@ struct SweepBody {
     center: FixedVec2; half_size: FixedVec2; rotation: FixedQ32;
     entity: i16; layer: i32; collides: i32; contacts: i32;
 }
-struct SweepGroupOwner { storage: u8*; capacity_bytes: usize; row_limit: i32; needs_order: bool; view: SweepGroup; }
+struct SweepGroupOwner { storage: u8*; capacity_bytes: usize; row_limit: i32; needs_order: bool; retained: bool; view: SweepGroup; }
 // A coordinator can supply a synchronous ordering service for disjoint groups.
 // It owns the context and keeps it alive through the last world preparation.
 struct SweepGroupOrder { context: void*; run: function(bool, void*, SweepGroupOwner**, usize); }
@@ -58,6 +58,7 @@ fn reserve_sweep_group(owner: SweepGroupOwner*, kind: u8, rectangles: bool, rece
         (owner.view.half_width != null) == rectangles && (owner.view.contacts != null) == receives {
         owner.view.count = 0;
         owner.needs_order = false;
+        owner.retained = false;
         owner.view.axes = null;
         return true;
     }
@@ -75,6 +76,7 @@ fn reserve_sweep_group(owner: SweepGroupOwner*, kind: u8, rectangles: bool, rece
     owner.view.kind = kind;
     owner.row_limit = convert(i32, count);
     owner.needs_order = false;
+    owner.retained = false;
     return true;
 }
 
@@ -160,9 +162,36 @@ fn sift_sweep_row(g: SweepGroup*, parent: i32, end: i32, row: i32): void {
     g.order[parent] = row;
 }
 
+// A retained order can form new ties. Insert by (left edge, dense row)
+// so those ties have the same order as a fresh gather. Strict order of
+// the prefix also detects duplicate rows. On failure discard the prefix.
+fn repair_sweep_order(g: SweepGroup*): bool {
+    var remaining = g.count;
+    for (var i: i32 = 0; i < g.count; ++i) {
+        var row = g.order[i];
+        if row < 0 || row >= g.count { return false; }
+        var pos = i;
+        while pos > 0 {
+            var prev = g.order[pos - 1];
+            if sweep_row_less(g, prev, row) { break; }
+            if prev == row || remaining == 0 { return false; }
+            --remaining;
+            g.order[pos] = prev;
+            --pos;
+        }
+        if pos != i { g.order[pos] = row; }
+    }
+    return true;
+}
+
 fn order_sweep_group(owner: SweepGroupOwner*): void {
     if !owner.needs_order { return; }
     var g = &owner.view;
+    if owner.retained {
+        owner.retained = false;
+        if repair_sweep_order(g) { owner.needs_order = false; return; }
+        for (var i: i32 = 0; i < g.count; ++i) { g.order[i] = i; }
+    }
     // Coherent frames generally shift only a few rows. Finish a bounded
     // insertion pass in that case and cap the cost on unordered inputs.
     var moves: i64 = 0;

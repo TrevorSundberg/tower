@@ -1962,11 +1962,18 @@ edges. The gather still refreshes rotation, owner, filters and response
 data, including for groups large enough to sort on workers.
 
 If geometry or membership changes, the gather rebuilds the bounds and
-checks whether the old order still works. When a new sort is needed,
-groups of 256 or more live rows start in dense row order and use the
-usual worker or serial sort. This keeps equal left edges in dense row
-order even when a move creates a new tie. A failed worker batch leaves
-the sort pending, so the next gather cannot reuse an unsorted view.
+checks whether the old order still works. With the same live count,
+an invalidated order can be repaired in place. The ordering pass
+compares the left edge first and the dense row second, including
+when two edges become equal. A group of n live rows can shift at most
+n indices in total. If another shift is needed, or a row is out of
+range or repeated, the pass discards the partial index and sorts from
+dense order. A count change starts directly from dense order.
+
+Groups of 256 or more live rows still use the usual worker or serial
+sort. The worker owns both the repair attempt and its fallback. A
+failed worker batch leaves the sort pending, so the next gather cannot
+reuse an unsorted view.
 
 The contact search can also reuse a successful check that the right
 edges increase or stay equal in that order. A wider box can break this

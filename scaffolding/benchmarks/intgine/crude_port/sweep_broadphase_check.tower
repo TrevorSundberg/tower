@@ -40,23 +40,68 @@ fn check_column_reuse(): void {
     var positions = owner.view.x;
     var borrowed: SweepRotation = default;
     owner.view.axes = &borrowed;
+    owner.needs_order = true;
+    owner.retained = true;
     require(reserve_sweep_group(&owner, tag, true, true, 3) && owner.view.count == 0 &&
-        owner.view.axes == null && owner.view.x == positions, "compatible layout retained old observations");
+        !owner.needs_order && !owner.retained && owner.view.axes == null && owner.view.x == positions,
+        "compatible layout retained old observations");
+    owner.needs_order = true;
+    owner.retained = true;
     require(reserve_sweep_group(&owner, tag, false, true, 3) && owner.view.half_width == null && owner.view.contacts != null,
         "changing shape width reused the old layout");
+    require(!owner.needs_order && !owner.retained, "changed layout retained a pending sort");
     require(reserve_sweep_group(&owner, tag, false, false, 3) && owner.view.contacts == null,
         "removing contact columns reused the old layout");
     for (var i: i32 = 0; i < 3; ++i) { append_sorted_sweep_body(&owner, default); }
     var view = &owner.view;
     require(valid_sweep_order(view), "dense ties rejected");
     view.order[0] = 1;
-    require(!valid_sweep_order(view), "duplicate sweep row accepted");
+    require(!valid_sweep_order(view) && !repair_sweep_order(view), "duplicate sweep row accepted");
     view.order[1] = 0;
     require(!valid_sweep_order(view), "unstable dense ties accepted");
     view.min_x[1].raw = -1;
     require(valid_sweep_order(view), "valid reordered minima rejected");
     view.order[2] = -1;
-    require(!valid_sweep_order(view), "invalid sweep row accepted");
+    require(!valid_sweep_order(view) && !repair_sweep_order(view), "invalid sweep row accepted");
+    view.order[2] = 3;
+    refresh_sweep_order(&owner, 3);
+    require(valid_sweep_order(view) && view.order[0] == 1, "small group kept an out-of-range row");
+    view.min_x[1].raw = 0;
+    refresh_sweep_order(&owner, 3);
+    require(valid_sweep_order(view) && view.order[0] == 0, "small group kept a reversed tie");
+    dispose_sweep_group(&owner);
+}
+
+fn check_order_budget(): void {
+    var owner: SweepGroupOwner = default;
+    require(reserve_sweep_group(&owner, convert(u8, ShapeKind.StaticRectangle), true, false, 256), "order budget layout");
+    var view = &owner.view;
+    for (var i: i32 = 0; i < 256; ++i) { append_sorted_sweep_body(&owner, default); }
+    // Moving the last row to the front creates 255 inversions. One
+    // more is within budget, two more must discard a partial repair.
+    for (var extra: i32 = 1; extra <= 2; ++extra) {
+        view.order[0] = 255;
+        for (var i: i32 = 1; i < 256; ++i) { view.order[i] = i <= extra ? i : i - 1; }
+        view.order[extra + 1] = 0;
+        require(repair_sweep_order(view) == (extra == 1), "wrong displacement limit");
+        if extra == 1 { require(valid_sweep_order(view), "repair lost a tie at the limit"); }
+    }
+    // The failed pass may have overwritten a row. Start again with a
+    // complete reversed permutation and exercise the worker fallback.
+    for (var i: i32 = 0; i < 256; ++i) { view.order[i] = 255 - i; }
+    refresh_sweep_order(&owner, 256);
+    require(owner.needs_order && owner.retained && view.order[0] == 255, "replaced a retained worker order early");
+    order_sweep_group(&owner);
+    require(!owner.needs_order && !owner.retained && valid_sweep_order(view), "worker kept an incomplete permutation");
+    view.min_x[255].raw = -1;
+    refresh_sweep_order(&owner, 256);
+    order_sweep_group(&owner);
+    require(!owner.needs_order && !owner.retained && view.order[0] == 255 && valid_sweep_order(view),
+        "worker lost a new left edge");
+    refresh_sweep_order(&owner, 255);
+    require(owner.needs_order && !owner.retained && view.order[0] == 0, "changed count reused a prior index");
+    order_sweep_group(&owner);
+    require(valid_sweep_order(view), "changed count lost a row");
     dispose_sweep_group(&owner);
 }
 
@@ -437,6 +482,7 @@ if getenv("INTGINE_SWEEP_WORLD_TRACE") != null {
     check_swept_scene(getenv("INTGINE_SWEEP_WORLD_REORDER") != null);
 } else {
     check_column_reuse();
+    check_order_budget();
     check_retained_order();
     check_retained_rectangles();
     check_swept_scene(false);

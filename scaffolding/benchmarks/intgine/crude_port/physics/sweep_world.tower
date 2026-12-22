@@ -83,12 +83,16 @@ fn refresh_sweep_order(owner: SweepGroupOwner*, prior_count: i32): void {
     var g = &owner.view;
     if g.count == prior_count && valid_sweep_order(g) { return; }
     if g.count >= 256 {
-        // Start from dense order so newly equal minima keep their tie break.
-        // Let the usual worker dispatch handle this disordered group.
-        for (var i: i32 = 0; i < g.count; ++i) { g.order[i] = i; }
+        // Keep the previous permutation for the worker when it still
+        // covers the same range of dense indices.
+        owner.retained = g.count == prior_count;
+        if !owner.retained {
+            for (var i: i32 = 0; i < g.count; ++i) { g.order[i] = i; }
+        }
         owner.needs_order = true;
         return;
     }
+    if g.count == prior_count && repair_sweep_order(g) { return; }
     for (var i: i32 = 0; i < g.count; ++i) { insert_sweep_row(g, i, i, g.min_x[i].raw); }
 }
 

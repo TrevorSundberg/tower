@@ -254038,3 +254038,69 @@ A private three-interval test used the Linux worker provider to check
 recording, trace refusal, discard, retry and corrections on a borrowed
 heap. This and the updated fixture passed address, leak and thread
 checks on the host. Reducing prediction time remains the next priority.
+
+## 2026-12-22 — Repair the sweep index after a collider moves
+
+The gather can retain a permutation even when a change in the left
+edges invalidates its order. Previously a single such change discarded
+the index. Rebuilding from dense rows repeated much of the work on
+groups whose insertion order differed from their spatial order.
+
+With the same live count, use the previous indices as a starting
+permutation. Insertion compares the pair of left edge and dense row
+so new ties match a fresh sort. Check bounds before reading a row.
+Each inserted prefix is strictly ordered, so a duplicate must meet
+its equal row on the way to its insertion point. Stop after at most
+n shifts in total for n rows. An interrupted insertion can leave
+a duplicate in the prefix. Restart from dense order on any failure.
+Only the index changes. This needs no extra column or allocation.
+
+The existing worker dispatch handles large groups. The owner records
+whether a pending job can start from the old permutation. A successful
+reserve clears that state, including on retry after a failed batch.
+An earlier experiment tried the same repair on fresh orders. It more than
+doubled the time for an otherwise coherent first pass, so fresh groups
+continue to use their original sort.
+
+Linux x64 measurements compared with `06f0e6208` on one i7-12700KF
+core using the repository compiler and deterministic numeric semantics.
+Static rectangles started at x coordinates given by the dense index
+modulo 11 in world units. Row 17 alternated by one raw fixed-point
+unit either side of x = 6. Each sample gathered the ECS rows, refreshed
+response data, read a sorted index and closed the view. After 32
+warmups each run took the integer quotient of 1,200,000 by the group
+size as its iteration count. The table gives medians of 24 alternating
+pairs. All moving cases were faster in every pair.
+
+| Rows | From dense order | With repair |
+| ---: | ---: | ---: |
+| 100 | 24.313 ms | 17.053 ms |
+| 256 | 27.879 ms | 18.346 ms |
+| 512 | 30.202 ms | 18.616 ms |
+| 1,024 | 65.517 ms | 18.272 ms |
+
+Stationary controls between 31 and 2,048 rows ranged from 0.3% faster
+to 1.6% slower. In 12 alternating pairs per fresh order, reverse,
+repeated, strided and almost sorted inputs ranged from 0.6% faster to
+3.4% slower. These controls showed no consistent improvement.
+
+The broadphase and worker checks cover ties, duplicates, invalid
+indices, the exact movement limit, fallback after a partially written
+prefix, layout changes, failed dispatch and retry. Nine deliberate
+faults tripped the intended checks. The focused tests passed on Linux
+x64 and emulated ARM64 and under address, leak and thread sanitizers
+on x64. Public archive symbols matched the previous set.
+
+The private C# reference remained at `5dee413fc`. The 32 forward
+scenarios matched on one, two and four workers, covering 1,020,319
+frames per worker count. All 60 recorded cases and 12 detailed
+rollback combinations also matched their expected observations.
+In a separate comparison against the previous Tower archive, the
+195-frame single-lane prediction recorded 11,970,953 operations,
+1,560 more than before. Median elapsed time for nine whole windows
+over four qualifying pairs went from 2.455 to 2.430 s for direct
+batches, 2.510 to 2.490 s for separate submissions and 3.625 to
+3.600 s for four scheduled workers. One extra pair in each direct
+mode was excluded for background load. The four-worker correction
+alone rose from 5.77 to 5.92 ms. These small changes leave the
+overall gap to C# open.

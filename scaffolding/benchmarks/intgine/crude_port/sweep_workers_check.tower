@@ -245,13 +245,13 @@ close_sweep_world(&parallel);
 crude_transform_store_set_local(&candidate.scene.sim.world.transforms, first.id, default);
 close_sweep_workers(&workers);
 if prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null, false, ordering) ||
-    parallel.pin != null || candidate.scene.store.views != 0 || !boxes.columns.needs_order {
+    parallel.pin != null || candidate.scene.store.views != 0 || !boxes.columns.needs_order || !boxes.columns.retained {
     trap("failed sweep ordering retained the view or lost the pending sort", 1);
 }
 if !open_sweep_world(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null) {
     trap("could not prepare world after discarding failed order", 1);
 }
-if !valid_sweep_order(&parallel.views[3]) || parallel.views[3].order[0] != 0 {
+if boxes.columns.retained || boxes.columns.needs_order || !valid_sweep_order(&parallel.views[3]) || parallel.views[3].order[0] != 0 {
     trap("reused unsorted boxes after a failed worker batch", 1);
 }
 close_sweep_world(&parallel);
