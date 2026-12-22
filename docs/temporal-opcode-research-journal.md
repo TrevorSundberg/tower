@@ -254207,3 +254207,37 @@ expression. The semantic oracle checks the first result, message and exact
 offset at both target widths. The Language packet
 `roadmap-20261222-narrow-site` includes short and 260-row cases, generated
 Foundation and paired compiler timings.
+
+## 2026-12-22 — Check compact inputs before scanning byte writers
+
+On 51158cbcc, planning a correction walked the byte-use list even at
+visits that cannot depend on the edited input. The serial planner now
+checks compact input bounds and their dependencies first. It can pass
+a visit with no use, or consume one incoming use whose reader is that
+exact visit. An earlier unread writer still fails the plan. A changed
+operand, a mixed load or an extended record gets the full check. This
+keeps the same stored uses, writer identities and correction mechanism.
+
+The receipt test visits one load site three times. Only the middle
+address points into the edited read. It also checks an extra reader
+past the end of the trace. The old test passed two deliberate faults,
+skipping the next reader and allowing an unread tail. The new assertions
+caught both. The focused serial checks passed on Linux x64 and Wasm.
+
+I rebuilt the Tower host with the Linux bootstrap compiler and LLVM 19,
+keeping the serial guest and drivers fixed. The read-only managed
+reference was 5dee413fc366e7fd30d2958c08d57198a05d19e8. All 60 retained
+scenarios matched the previous receipts and output, covering 92,000
+physical frames and 19,190 observations including 7,190 corrections.
+All 12 detailed configurations matched. The four per-frame reports
+agreed on executed and reused work, edit counts and effects.
+
+Four quiet alternating pairs on the i7-12700KF measured nine independent
+195-frame histories per launch. Median elapsed seconds changed from
+2.415 to 2.375 for direct batch, 2.480 to 2.430 for separate inputs and
+3.620 to 3.585 for scheduled four-worker batch. The scheduled runs were
+more variable. Correction alone changed from 5.160 to 5.170 ms for
+direct batch. Clearing the entire dependency array first gave no gain,
+and caching a reader across visits did worse on the scheduled case.
+The original C# batch took 1.665 s on the same machine. Recording the
+history still needs work.

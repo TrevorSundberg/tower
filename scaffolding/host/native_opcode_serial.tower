@@ -2052,23 +2052,24 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
     var selection: usize = 0;
     for (var j: usize = 1; j <= t.visits.length; ++j) {
         taint[j] = 0;
-        while at < t.uses.length && t.uses.data[at].reader < j {
-            if t.uses.data[at].writer != 0 { return false; }
-            ++at;
-        }
-        // Check compact operands before decoding the instruction.
-        // A single incoming use adds no dependency on the edited read.
-        // Keep a mixed use intact for the full check.
+        // Check compact operands before scanning byte writers. Only
+        // consume a single incoming use for the exact visit. Mixed uses
+        // need the full check.
         var saved = &t.visits.data[j-1];
         if saved.header != ExtendedVisit {
             if saved.first >= j || saved.second >= j { return false; }
             if (taint[saved.first] | taint[saved.second]) == 0 {
                 if at == t.uses.length || t.uses.data[at].reader > j { continue; }
-                if t.uses.data[at].writer == 0 && (at+1 == t.uses.length || t.uses.data[at+1].reader > j) {
+                if t.uses.data[at].reader == j && t.uses.data[at].writer == 0 &&
+                    (at+1 == t.uses.length || t.uses.data[at+1].reader > j) {
                     ++at;
                     continue;
                 }
             }
+        }
+        while at < t.uses.length && t.uses.data[at].reader < j {
+            if t.uses.data[at].writer != 0 { return false; }
+            ++at;
         }
         var v = read_visit(t,convert(u32,j));
         if v.site == 0 { continue; }

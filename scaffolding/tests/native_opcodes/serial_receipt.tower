@@ -299,7 +299,7 @@ fn check_plan_load(): void {
     steps[2] = {tag:convert(u32,NativeOpcode.Store)+1,width:8,..default};
     steps[3] = {tag:convert(u32,NativeOpcode.Load)+1,width:8,..default};
     var links: Binding[4] = default;
-    var s: Serial = {steps:&steps[0],sites:countof(steps),limit:5,..default};
+    var s: Serial = {steps:&steps[0],sites:countof(steps),limit:7,..default};
     s.lane = &s.coordinator;
     var t = &s.draft;
     defer dispose(t);
@@ -355,6 +355,23 @@ fn check_plan_load(): void {
     t.uses.data[1].writer = 3;
     require(!build_plan(&s,null),
         "Accepted a mixed load with a changing second byte");
+    clear_plan(&s.plan);
+    // Replace the store with an address just outside the two-byte read.
+    // Only the middle visit to the load site reads an edited byte.
+    steps[3].width = 8;
+    t.visits.data[3] = {value:2,..default};
+    load.first = 4;
+    t.uses.data[0] = {5,0};
+    t.uses.data[1] = {6,3};
+    require(append(&s,{site:3,inputs:{1,0,0},..default},&links[3]) == 6 &&
+        append(&s,{site:3,inputs:{4,0,0},..default},&links[3]) == 7 &&
+        vector_push(&t.uses,init(ByteUse){7,0}),"Missing consecutive loads");
+    require(build_plan(&s,null) && items.length == 2 && items.data[1].id == 6 &&
+        items.data[1].width == 1 && items.data[1].extra == 0 &&
+        t.uses.length == 3 && t.uses.data[1].writer == 3,"Lost the middle load");
+    clear_plan(&s.plan);
+    t.uses.data[2].reader = 8;
+    require(!build_plan(&s,null),"Consumed a use past the end of the trace");
 }
 
 // The same address can come from two different visits. A narrow load
