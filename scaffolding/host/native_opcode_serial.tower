@@ -2063,10 +2063,25 @@ fn slot_reservation(lines: usize): usize {
 
 // Adjacent intervals often have similar counts. Each reservation is a hint.
 // Append can still grow the buffer when there are more dependencies.
-fn reserve_dependencies(t: Trace*, old: Trace*): void {
+fn reserve_dependencies(s: Serial*, old: Trace*): void {
+    var t = &s.draft;
     vector_reserve(&t.uses,old.use_count+old.use_count/32);
     vector_reserve(&t.tails,old.tails.length+old.tails.length/32);
     var lines = old.pages.lines.length;
+    // Isolated guests seed every initialized global and cannot lend
+    // pages to another interval. Their heap lifetimes start anew.
+    if s.isolated {
+        if lines >= 32 && old.heap.length != 0 {
+            // Count the lines by owner, even when two globals share a
+            // boundary line. begin has checked each nonempty range.
+            lines = 0;
+            foreach (var &r in &s.globals) {
+                lines += (r.start+r.size-1)/LineSize-r.start/LineSize+1;
+            }
+        }
+        if lines >= 32 { vector_reserve(&t.pages.lines,lines); }
+        return;
+    }
     if lines >= 32 { vector_reserve(&t.pages.lines,line_reservation(lines)); }
     var writers = old.pages.sources.length;
     if writers >= 32 { vector_reserve(&t.pages.sources,writers+writers/32); }
@@ -2196,7 +2211,7 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
             var extra = previous/32;
             if extra > s.limit-previous { extra = 0; }
             vector_reserve(&s.draft.visits,previous+extra);
-            reserve_dependencies(&s.draft,&prior.old);
+            reserve_dependencies(s,&prior.old);
         }
     }
     s.coupled = prior == null ? 0 : prior.accepted;
@@ -2399,7 +2414,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     if extra > s.limit-previous { extra = 0; }
     if !vector_reserve(&t.visits,previous+extra) &&
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
-    reserve_dependencies(t,&s.old);
+    reserve_dependencies(s,&s.old);
     if !seed(s,delta,n) { return false; }
     var task: VisitJob = default;
     start_visit_job(&task,s.prior);

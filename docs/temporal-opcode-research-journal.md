@@ -256216,3 +256216,90 @@ Stopped the obsolete run after 55 browser passes, kept its partial
 checkpoints and integrated the Stronghold changes. The native lanes,
 bootstrap comparison and site packaging had passed. Requalify all stages
 on the current tree. No tests were removed.
+
+### 22 December 2026. Global page reservations in isolated LLVM sessions
+
+The preceding transfer change reached main as `db63a2c10`. The tracked
+hooks ran the full Linux recipe on tree
+`ba5637b2b694d2022e871fe99e5896c288b6e76d` over `36ec1e0c8`.
+Local qualification through push took 844 s, including 678 s of Playwright.
+Jenkins 942 passed the pushed revision in 979,806 ms after 1 ms in queue.
+Both runs checked 291 deployment assets and passed 227 browser cases with
+one configured skip. The public receipt still named `d9eec2ad2` at 19:32
+UTC. The Jenkins reader listed the archive but returned HTTP 404 for
+`artifact/site.sha256`. Public deployment remains unverified.
+
+#### Compiler routine and regression
+
+A private guest read up to 64 terminal IDs and called the compiler's
+`lr_state_symbol_result` with caller-owned storage. The growth branch
+needed the real work arena and host memory definitions even though the
+fixture supplies enough slots. I linked both into the guest, eliminated
+dead definitions and scalarized the optimized IR with LLVM 19.1.7.
+The same IR fed the ordinary and isolated builds on each target. The driver
+checked the ordered set against a separate presence table, fresh execution
+and a fresh history after each edit. It appended 48 bytes, replaced and
+undid 100 bytes and shrank to empty. Each target accepted 296 edits with
+26 discarded previews, two no-ops and one broad repair. Changed inputs
+visited 8,209 moves and reused 6,728 of 8,795 moves and fills.
+
+The first insertion reran 96 of 99 x64 operations. Its host peak exceeded
+the additional fresh history budget by 2,336 bytes in each baseline run.
+The draft held 113 line slots (18,984 bytes) against 96 (16,128 bytes)
+in the fresh trace. Room for a linked successor was useless in an isolated
+session. Removing all line reservations fixed x64 but left Wasm 856 bytes
+over budget. The revised host reserves the lines that seed will actually
+import, then grows writers, indices and new allocations on demand. If
+there were heap requests, count the initialized ranges by owner instead
+of scanning previous heap pages. The native loan path keeps its existing
+reservation. The linked `serial_preview` check imports two globals sharing
+a line and covers an expired heap page as well as a run without heap work.
+
+Linux x64, CPUs 16–31, one guest lane, Node 22.23.5 for Wasm.
+Three alternating pairs per target, medians. Repair is the sum for one
+sequence. Wall, CPU and RSS include the independent oracles. Peak history
+is the maximum reported by the serial host. These are serial measurements.
+
+| Target | Dispatches | Inspections | Peak history B | Repair ms | Fresh record ms | Ordinary ms | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 before | 489,699 | 2,408,919 | 301,167 | 210.98 | 324.92 | 0.68 | 0.68 | 0.68 | 2,596 |
+| x64 after | 489,699 | 2,408,919 | 297,647 | 211.72 | 321.17 | 0.68 | 0.68 | 0.68 | 2,692 |
+| Wasm before | 491,947 | 2,409,505 | 291,487 | 191.17 | 192.77 | 1.03 | 0.59 | 0.75 | 65,840 |
+| Wasm after | 491,947 | 2,409,505 | 289,567 | 191.89 | 192.02 | 1.04 | 0.59 | 0.76 | 66,776 |
+
+Wrong results, refusals, fallbacks, history mismatches, excess live bytes,
+broad time failures and excess peak counts were each zero in the revised
+runs. The reservation saves history bytes. Process RSS and median repair
+time rose slightly. The stand-alone guest, driver, commands, input hashes,
+per-edit counts and failed trials are in
+`build/temporal-transfers/evidence` under `lr_symbols` and `experiments.txt`.
+
+#### Full compiler remains blocked
+
+A separate one-worker Foundation emission probe linked the compiler
+driver and its parser, semantic and backend units for x64. A Tower
+wrapper calls the driver with an ordinary file argument. File and tool
+imports still need effect handling. The instrumenter timed out after
+105 s and again after 490 s (6,549,088 KiB peak RSS on the longer attempt).
+Independent checks overlapped this diagnostic. Neither attempt produced a
+guest or evidence about compiler repair latency. In a private diagnostic
+copy, bypassing `native_inline_entry` exposed a four-argument
+`driver_message` call in 0.77 s. The current call descriptor admits
+three arguments. Forcing inlining only for wider calls also timed out
+after 80 s at 4,678,152 KiB. Neither diagnostic change ships. Next,
+carry variable argument counts on direct call edges and use the linked
+driver to measure how much forced inlining can be removed. Preserve the
+original target types and the producer of each argument. This work
+leaves the full compiler sweeps open.
+
+#### Qualification on the preceding base
+
+The full local recipe on tree `c6aec93c5` over `db63a2c10` passed,
+including both opcode suites, 124 native tests, the sanitizer lanes,
+packaging, 227 browser checks with one configured skip and all 291
+deployment assets. The hook stopped the commit at 858 seconds because
+main advanced to `da8a0b6be`. Playwright took 690 seconds, Node tests
+602 and bootstrap comparison 453, overlapping. No tests were removed.
+The checkpoint log is `build/temporal-ordered/qualification/c6aec93c54-194007.checkpoints`.
+The new base includes a Stronghold change and a journal entry.
+Preserve both and rerun the complete recipe on the integrated tree.

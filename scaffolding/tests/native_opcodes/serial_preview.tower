@@ -510,7 +510,7 @@ fn smaller_interval(prior: Trace*, count: usize): void {
     var s: Serial = default;
     defer dispose(&s.draft);
     var pages = &s.draft.pages;
-    reserve_dependencies(&s.draft,prior);
+    reserve_dependencies(&s,prior);
     require(s.draft.uses.length == 0 && s.draft.uses.capacity >= 66,"Missing reader reservation");
     var lines = prior.pages.lines.length;
     require(pages.lines.capacity >= lines+lines/8 && pages.lines.capacity < lines+lines/4 &&
@@ -553,6 +553,43 @@ fn smaller_interval(prior: Trace*, count: usize): void {
         require(line == &pages.lines.data[i] && line.after[0] == convert(u8,i%251+1) &&
             line.writers == convert(u32,i+1) && pages.sources.data[line.writers-1].ids[0] == line.writers,
             "Lost saved writer");
+    }
+}
+
+// Two globals share a boundary line but have separate owners. No
+// heap page from a previous isolated lifetime should be imported.
+fn check_isolated_lines(count: usize, heap: bool): void {
+    var data: u8[97*LineSize] = default;
+    var base = (bits(usize,&data[0])+LineSize-1)/LineSize*LineSize;
+    var bytes = bits(u8*,base);
+    var s = tw_native_open();
+    require(s != null && count*LineSize <= sizeof(data)-LineSize,"Isolated fixture size");
+    defer tw_native_close(s);
+    s.lane = &s.coordinator;
+    s.lane.owner = s;
+    tower_native_isolated_v1(s.lane);
+    bytes[0] = 42;
+    for (var i: usize = 0; i < count; ++i) { bytes[i*LineSize+1] = convert(u8,i); }
+    tower_native_initialized_v1(s.lane,convert(u64,base),1);
+    tower_native_initialized_v1(s.lane,convert(u64,base+1),convert(u64,count*LineSize-1));
+    require(s.problem == null && s.draft.pages.lines.length == count+1,"Missing global lines");
+    release_work(s);
+    s.old = s.draft;
+    s.draft = default;
+    if heap {
+        var addr = base+count*LineSize;
+        require(vector_push(&s.old.heap,init(HeapEffect){row:1,claimed:1,..default}) &&
+            get_line(&s.old.pages,addr,addr,1) != null,"Missing previous heap line");
+    }
+    reserve_dependencies(s,&s.old);
+    require(seed(s,null,0),"Cannot seed isolated globals");
+    var pages = &s.draft.pages;
+    var first = find_line(pages,base,base,0);
+    require(pages.lines.capacity == count+1 && pages.lines.length == count+1 &&
+        first != null && first.after[0] == 42,"Isolated global reservation");
+    for (var i: usize = 0; i < count; ++i) {
+        var line = find_line(pages,base+i*LineSize,base+1,0);
+        require(line != null && line.after[1] == i,"Lost isolated global");
     }
 }
 
@@ -1065,6 +1102,8 @@ fn check_serial_preview(): i32 {
     span_lookups();
     scalar_peers();
     line_growth();
+    check_isolated_lines(69,true);
+    check_isolated_lines(95,false);
     single();
     preview_then_ordinary(1,18);
     preview_then_ordinary(0,18);
