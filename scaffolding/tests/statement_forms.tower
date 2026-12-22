@@ -1,4 +1,11 @@
 import tower;
+import library.assertions;
+
+// The same source is checked with four- and eight-byte pointers.
+struct Packet { tag: u8; payload: u8*; }
+static_assert(offsetof(Packet, payload) == sizeof(u8*), "aligned packet payload");
+parse Statement |= 'require_layout' '(' $test:TowerExpression ')' ';'
+    => replace { static_assert($test); };
 
 // try returns a call's error code unless it is the zero value.
 enum Outcome: u32 { None, Failed }
@@ -11,6 +18,7 @@ fn run(fail: bool): Outcome {
 }
 
 fn first(values: i32*, count: usize): i32 {
+    require_layout(sizeof(Packet) == 2 * sizeof(usize));
     if count == 0 { return -1; }
     if values != null { return values[0]; }
     return -2;

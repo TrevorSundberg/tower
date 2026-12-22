@@ -80,6 +80,8 @@
 //                   ^^^^^^^ support.function.tower
     var widest = maxof(usize);
 //               ^^^^^ support.function.tower
+    static_assert(sizeof(u32) == 4, "word size");
+//  ^^^^^^^^^^^^^ support.function.tower
     var letter = b'a';
 //               ^^^^ constant.character.byte.tower
     var line = b'\n';

@@ -1,0 +1,6 @@
+import tower;
+import library.assertions;
+
+print(123);
+struct Header { tag: u8; count: u32; }
+static_assert(sizeof(Header) == 5, "Header must be five bytes");

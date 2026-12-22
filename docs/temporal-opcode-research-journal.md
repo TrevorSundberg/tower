@@ -255250,3 +255250,45 @@ separate pairs and two scheduled pairs. The scheduled timings varied
 enough that their median alone gives weak evidence. The direct runs
 suggest a small saving when recording and correcting a history together.
 This change does not improve correction alone.
+
+## Compile-time checks for shader records (22 December 2026)
+
+The C, GLSL, WGSL and Rust comparison found two Tower shader examples
+checking fixed record sizes inside their entry points. A mismatched layout
+could reach a user as exit status 2 or a replay error. C23 §6.7.11 and WGSL
+§10 both allow the compiler to reject a failed assertion. Tower already
+has target layout queries and staged traps. The December 19 prototype
+put a rule into the prelude. The current implementation puts both rules in
+`library.assertions` so existing source keeps its grammar. It accepts a
+boolean condition and an optional string literal. No new evaluator operation
+or capture representation is involved.
+
+In the storage-pair native example the record must match the replay byte
+count. In the temporal-neighborhood reference each sample must occupy four
+floats. Changing 906 words to 905 and adding one float respectively now
+reject object emission at the assertion. The unmodified particle program
+linked with its Vulkan provider. Running the reference reproduced all
+61,560 bytes of reference.bin (SHA-256
+`0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3`).
+Checks on input data still run in the program.
+
+The statement fixture wraps the imported rule in a user-defined spelling.
+The operator suite checks Foundation round trips for both pointer widths,
+LLVM/Wasm and zero execution steps on a false assertion, an unused function
+with a false assertion and a condition reading a run-time parameter. The
+first browser rejection probe lacked the imported file in its explicit
+file list. Supplying the module to the host fixed it. All 20 tests passed
+with the prior reactors. The formatter reached a fixed point in one pass
+and both TextMate cases passed. In Graph and Fast, a separate imported
+eight-byte-pointer check failed at header.tower:4:1 on wasm32-wasi and
+succeeded on x86_64-pc-linux-gnu.
+
+An isolated Release build using LLVM 19 compared 460 existing C, Rust
+and shader-language probes against 2ded4bfc9 with no changed compiler
+outcomes or normalized Foundation differences. In six alternating
+one-job x64 object builds per version of the small temporal reference,
+median elapsed time rose from 303.5 to 385 ms including module load and
+staging. Both objects were 4,152 bytes. The unoptimized Foundation can
+retain the helper declaration. The successful check itself adds no
+run-time call. The separate C/GLSL/WGSL/Rust audit tracks vector
+construction, shader layout and value-producing match as future work.

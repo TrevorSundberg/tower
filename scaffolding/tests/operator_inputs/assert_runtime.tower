@@ -1,0 +1,8 @@
+import tower;
+import library.assertions;
+
+fn check(count: i32): i32 {
+    static_assert(count == 3, "expected three");
+    return count;
+}
+print(check(3));

@@ -279,6 +279,29 @@ copies retain their staged-value dependencies. Generic/type construction,
 legacy session adapters and remaining parser/backend phases still need work;
 these features do not imply a completely threaded compiler yet.
 
+### Compile-time assertions
+
+Import `library.assertions` to check a condition at module scope or inside
+a function. The condition must be a `bool` that `comptime` can evaluate
+for the compilation target. An optional string literal explains the failure.
+
+```tower
+import tower;
+import library.assertions;
+
+struct Packet { tag: u8; payload: u8*; }
+static_assert(offsetof(Packet, payload) == sizeof(u8*), "aligned packet payload");
+static_assert(sizeof(Packet) == 2 * sizeof(usize));
+```
+
+This checks an eight-byte packet on a target with four-byte pointers and
+a sixteen-byte packet on a target with eight-byte pointers. A false condition
+stops compilation at the assertion, including in an imported module. The
+default diagnostic is `static assertion failed`. A condition that depends
+on a run-time parameter gets the usual `comptime` capture diagnostic.
+Successful assertions add no run-time check. For a condition that depends on
+input, use an ordinary branch or the `assert` statement from `library.testing`.
+
 ## Compile-time value goals
 
 The Tower prelude defines `sizeof`, `alignof`, `countof`, `offsetof`,

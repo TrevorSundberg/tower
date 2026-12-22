@@ -1,9 +1,11 @@
 import tower;
+import library.assertions;
 
 extern fn write(fd: i32, data: u8*, size: usize): i64;
 
 struct Extent { width: i32; height: i32; }
 struct Sample { luma: f32; co: f32; cg: f32; depth: f32; }
+static_assert(sizeof(Sample) == 4 * sizeof(f32), "Sample must contain four packed floats");
 
 fn clamp_pixel(value: i32, limit: i32): i32 {
     return value < 0 ? 0 : (value >= limit ? limit - 1 : value);
@@ -70,7 +72,6 @@ fn write_case(extent: Extent, pattern: i32): bool {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if sizeof(Sample) != 4 * sizeof(f32) { return 2; }
     var extents: Extent[5] = {{1, 1}, {8, 8}, {9, 1}, {1, 9}, {19, 13}};
     var depth_patterns: i32 = 3;
     foreach (var &extent in &extents) {

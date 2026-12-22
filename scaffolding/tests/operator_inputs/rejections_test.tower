@@ -1,6 +1,10 @@
 import rejections;
 
 test() {
+    expect_rejection("operator_inputs/assert_layout", "Header must be five bytes");
+    expect_rejection("operator_inputs/assert_default", "static assertion failed");
+    expect_rejection("operator_inputs/assert_runtime",
+    "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer");
     expect_rejection("operator_inputs/bool_postfix",
     "This operation requires integer operands");
     expect_rejection("increment/literal_place",
