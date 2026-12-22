@@ -5,6 +5,8 @@ import proof_lean_computed_loan;
 import proof_lean_reader_origins;
 import proof_lean_writer;
 import proof_lean_adjust;
+import proof_lean_paired;
+import proof_lean_binding_positions;
 
 // Check both compiler projections against the same access and cleanup rules.
 fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
@@ -17,6 +19,7 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
     lean_writer_rules();
     lean_writer_interval();
     lean_adjust_shape();
+    lean_paired_rules();
     lean_borrow_stages();
     lean_borrow_declaration();
     lean_borrow_update();
@@ -39,6 +42,10 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool): bool {
     puts("#print axioms TopLevel.checkedAccesses");
     lean_reader_origins();
     lean_writer_origin();
+    lean_binding_positions();
+    lean_binding_pair();
+    lean_binding_chain();
+    lean_binding_caller();
     if fixture {
         puts("#print axioms TopLevel.changedReports");
         puts("#print axioms TopLevel.answers");
@@ -335,12 +342,13 @@ fn lean_borrow_stages(): void {
     puts("  | borrow (site : PrivateRead.Site)");
     puts("  | lend (s : Writer.Site)");
     puts("  | adjust (s : Adjust.Site)");
+    puts("  | transfer (s : CopyRule.Site)");
     puts("  | update (ptr cell : Slot) (rhs : Flow)");
     puts("");
     puts("def Stage.after (l : List Slot) : Stage → List Slot");
     puts("  | .localValue d _ => d :: l");
     puts("  | .borrow s => s.returned :: l");
-    puts("  | .update .. | .lend _ | .adjust _ => l");
+    puts("  | .update .. | .lend _ | .adjust _ | .transfer _ => l");
     puts("");
     puts("def Stage.events (m : Memory) : Stage → Option (List Seen)");
     puts("  | .update p t rhs => do");
@@ -349,6 +357,7 @@ fn lean_borrow_stages(): void {
     puts("  | .localValue dst rhs => localEvents m dst rhs");
     puts("  | .lend s => some (Writer.steps s.src s.cell s.formal s.temp s.value)");
     puts("  | .adjust s => some (Adjust.events s (decode m.bytes s.cell))");
+    puts("  | .transfer s => some (CopyRule.events s (decode m.bytes s.source))");
     puts("  | .borrow s => do");
     puts("    let (x,ops,_) ← readBody m s");
     puts("    return .prepare s.returned :: (ops ++ [.init s.returned x])");
@@ -373,6 +382,15 @@ fn lean_borrow_stages(): void {
     puts("def Effect (m n : Memory) (events : List Seen) : Stage → Prop");
     puts("  | .localValue _ _ => ∀ u ∈ m.live, decode n.bytes u = decode m.bytes u");
     puts("  | .borrow s => ReadInterval m n events s");
+    puts("  | .transfer s =>");
+    puts("    events = CopyRule.events s (decode m.bytes s.source) ∧");
+    puts("    decode n.bytes s.target = decode m.bytes s.source ∧");
+    puts("    (∀ u ∈ m.live, u ≠ s.target → decode n.bytes u = decode m.bytes u) ∧");
+    puts("    (∀ u ∈ CopyRule.retiring s, ∀ i, covers u i → n.bits i = false) ∧");
+    puts("    Held m (CopyRule.reads s) events n ∧");
+    puts("    ∀ bytes inputs earlier, Replayed (blank bytes inputs) earlier m →");
+    puts("      HeldTogether.Retained (CopyRule.group s []) m events n ∧");
+    puts("      WriteInterval.ProtectedAtEveryStep s.writer s.target m events n");
     puts("  | .adjust s =>");
     puts("    events = Adjust.events s (decode m.bytes s.cell) ∧");
     puts("    decode n.bytes s.cell = applyScalar s.op 0 (decode m.bytes s.cell) s.delta ∧");
@@ -519,6 +537,7 @@ fn lean_borrow_update(): void {
     puts("end BorrowedBody");
     lean_adjust_rules();
     lean_adjust_image();
+    lean_paired_proof();
     puts("namespace BorrowedBody");
     puts("set_option maxHeartbeats 4500000");
     puts("set_option maxRecDepth 16384");
@@ -532,20 +551,32 @@ fn lean_borrow_update(): void {
     puts("  dsimp only [Bind.bind,Option.bind,Pure.pure]");
     puts("  rw [ran]");
     puts("");
+    puts("theorem progressTransfer {r a m op s} (typed : TypedMemory m)");
+    puts("    (ok : CopyImage.select r a m.live [] op = some s) : Advance m (.transfer s) := by");
+    puts("  obtain ⟨⟨n,ran,path,_,safe,live,value,old,clear,held,_,loan⟩,_⟩ :=");
+    puts("    CopyImage.selected typed ok");
+    puts("  refine ⟨n,_,?_,path,safe,live,rfl,value,old,clear,held,loan⟩");
+    puts("  rw [step,Stage.events]");
+    puts("  dsimp only [Bind.bind,Option.bind,Pure.pure]");
+    puts("  rw [ran]");
+    puts("");
     puts("theorem keptLive {k : Stage} {s : Slot} {l : List Slot} (old : s ∈ l) : s ∈ k.after l := by");
     puts("  cases k with");
-    puts("  | update | lend | adjust => exact old");
+    puts("  | update | lend | adjust | transfer => exact old");
     puts("  | localValue | borrow => exact .tail _ old");
     puts("");
     puts("def loanStep (r : Reconstruction) (a : Activation) (l : List Slot)");
     puts("    (op : Instruction) : Option Stage :=");
     puts("  match Writer.check r a l [] op with");
     puts("  | some s => some (.lend s)");
-    puts("  | none => do return .adjust (← AdjustImage.select r a l [] op)");
+    puts("  | none => match AdjustImage.select r a l [] op with");
+    puts("    | some s => some (.adjust s)");
+    puts("    | none => do return .transfer (← CopyImage.select r a l [] op)");
     puts("");
     puts("theorem loanKind {r a l op k} (ok : loanStep r a l op = some k) :");
     puts("    (∃ s, Writer.check r a l [] op = some s ∧ k = .lend s) ∨");
-    puts("    (∃ s, AdjustImage.select r a l [] op = some s ∧ k = .adjust s) := by");
+    puts("    (∃ s, AdjustImage.select r a l [] op = some s ∧ k = .adjust s) ∨");
+    puts("    (∃ s, CopyImage.select r a l [] op = some s ∧ k = .transfer s) := by");
     puts("  unfold loanStep at ok");
     puts("  cases hit : Writer.check r a l [] op with");
     puts("  | some s =>");
@@ -554,8 +585,15 @@ fn lean_borrow_update(): void {
     puts("  | none =>");
     puts("    rw [hit] at ok");
     puts("    dsimp only at ok");
-    puts("    obtain ⟨s,found,eq⟩ := bound ok");
-    puts("    exact .inr ⟨s,found,(Option.some.inj eq).symm⟩");
+    puts("    cases update : AdjustImage.select r a l [] op with");
+    puts("    | some s =>");
+    puts("      rw [update] at ok");
+    puts("      exact .inr (.inl ⟨s,rfl,(Option.some.inj ok).symm⟩)");
+    puts("    | none =>");
+    puts("      rw [update] at ok");
+    puts("      dsimp only at ok");
+    puts("      obtain ⟨s,found,eq⟩ := bound ok");
+    puts("      exact .inr (.inr ⟨s,found,(Option.some.inj eq).symm⟩)");
     puts("");
     puts("def planStep (r : Reconstruction) (a : Activation) (l : List Slot)");
     puts("    (op : Instruction) : Option Stage :=");
@@ -596,9 +634,10 @@ fn lean_borrow_update(): void {
     puts("    refine ⟨n,events,hit,path,safe,live,request,soleWriter,?_,ptr,others⟩");
     puts("    rw [bytes]");
     puts("    exact expr");
-    puts("  · rcases loanKind ok with ⟨s,hit,rfl⟩ | ⟨s,hit,rfl⟩");
+    puts("  · rcases loanKind ok with ⟨s,hit,rfl⟩ | ⟨s,hit,rfl⟩ | ⟨s,hit,rfl⟩");
     puts("    · exact progressWrite typed hit");
     puts("    · exact progressAdjust typed hit");
+    puts("    · exact progressTransfer typed hit");
     puts("  · exact pendingDeclaration typed ok");
 }
 
@@ -686,6 +725,7 @@ fn lean_borrow_scan(): void {
     puts("end BorrowedBody");
     puts("#print axioms BorrowedBody.stored");
     puts("#print axioms BorrowedBody.progressAdjust");
+    puts("#print axioms BorrowedBody.progressTransfer");
     puts("#print axioms BorrowedBody.loanKind");
     puts("#print axioms BorrowedBody.soleWriter");
     puts("#print axioms BorrowedBody.pending");

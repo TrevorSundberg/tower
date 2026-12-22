@@ -235,7 +235,18 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_build(compiler, "increment.tower", "4", true, "increment.foundation", null);
     profile_execution(compiler, "increment.tower", null);
     profile_execution(compiler, "increment.foundation", null);
+    // After the first loan, the caller can write through an old name and
+    // exchange the two roles. A second name alone never separates targets.
+    driver_units_fixture("transfer.tower", "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var x=7;var a=&n;var b=a;put(&x,a);*b=18;put(a,&x);return *b+x;} print(use(21));");
+    profile_build(compiler, "transfer.tower", "4", true, "transfer.foundation", null);
+    profile_execution(compiler, "transfer.tower", null);
+    profile_execution(compiler, "transfer.foundation", null);
+    var conflict = "while the second reads the same local";
+    profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var a=&n;var b=a;put(b,a);return n;} print(use(21));", conflict);
+    profile_execution(compiler, "ordinary.foundation", conflict);
     var reader = "Stronghold can only lend a local i32";
+    profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*s=*d;} fn use(n:i32):i32 {var x=7;put(&x,&n);return n;} print(use(21));", reader);
+    profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var x=7;put(&x,&n);var f:function(void,i32*,i32*)=put;f(&n,&x);return n;} print(use(21));", "Call the helper directly");
     profile_reject(compiler, "import tower; fn update(p:i32*):void {*p=*p/2;} fn use(n:i32):i32 {update(&n);return n;} print(use(23));", reader);
     profile_execution(compiler, "ordinary.foundation", reader);
     profile_reject(compiler, "import tower; fn update(p:i32*):void {*p=*p+*p;} fn use(n:i32):i32 {update(&n);return n;} print(use(23));", reader);

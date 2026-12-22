@@ -36,7 +36,7 @@ fn lean_reader_origins(): void {
     puts("  case declare i rhs => exact fromDecl (op := .declare i rhs) ok");
     puts("  case call idx tag args =>");
     puts("    change loanStep r a l (.call idx tag args) = some (.borrow s) at ok");
-    puts("    rcases loanKind ok with ⟨_,_,eq⟩ | ⟨_,_,eq⟩ <;> cases eq");
+    puts("    rcases loanKind ok with ⟨_,_,eq⟩ | ⟨_,_,eq⟩ | ⟨_,_,eq⟩ <;> cases eq");
     puts("  case store rhs dst =>");
     puts("    cases dst <;> try contradiction");
     puts("    case load i j =>");
@@ -92,7 +92,7 @@ fn lean_reader_origins(): void {
     puts("      obtain ⟨j,mem,origin⟩ := ih s h");
     puts("      exact ⟨j,.tail _ mem,origin⟩");
     puts("    cases k with");
-    puts("    | localValue | update | lend | adjust => exact later");
+    puts("    | localValue | update | lend | adjust | transfer => exact later");
     puts("    | borrow site =>");
     puts("      intro s h");
     puts("      cases h with");

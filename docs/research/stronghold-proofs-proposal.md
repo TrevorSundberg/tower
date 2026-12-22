@@ -6217,3 +6217,163 @@ General profile admission, heap lifetimes, concurrent use and backend
 correctness remain open. Next, check simultaneous arguments to one
 call, including a read alongside a disjoint write and a conflicting
 alias disguised by an address copy.
+
+### 2026-12-22 · Keeping two Stronghold arguments separate
+
+**Decision.** The [copy example](../../scaffolding/examples/stronghold_copy.tower)
+lends two addresses for the duration of one direct private call. The
+first formal receives a write and the second receives a read. The
+helper does exactly `*destination = *source`. The profile checks the
+typed body and resolves both arguments through the live locals and
+their recorded targets. Equal integers in different locations are
+fine. Two address copies naming one location fail even when the
+assignment would leave its value unchanged. Subsequent calls may
+reverse the roles. No lifetime annotation, pointer grammar change or
+change to ordinary Tower is needed.
+
+**Evidence from the checker.** The [observer](../../scaffolding/tests/proof_lean_borrows.tower)
+records both pointer bindings and their targets in argument order.
+The export checks both address reads, both parameter bindings, the
+two temporary addresses, the load, the store and retirement of five
+callee slots. Dropping an argument visit, duplicating it, changing
+its target or reversing the visits fails reconstruction. The
+Foundation round trip can renumber temporaries. Check each ordered
+trace against its own projection.
+
+**Proof.** In [the paired argument rules](../../scaffolding/tests/proof_lean_paired.tower),
+`CopyImage.selected` ties the reconstructed step to the direct call,
+definition and slots. Given typed memory and a passing layout and
+permission check, `CopyRule.correct` proves the destination receives
+the original source value, every other live caller value survives,
+the callee retires its slots and access returns to the caller.
+`HeldTogether.during` keeps both requests valid with their original
+object generations at each prefix of the call, including cleanup,
+for memory reached by replay from an initial state.
+
+The [caller proof](../../scaffolding/tests/proof_lean_writer.tower)
+uses `WriteOrigin.uniform` to fix the instructions, layout and ordered
+loan report from a checked reconstruction before choosing the input.
+`WriteOrigin.uniformAdmissions` applies it at both pointer widths.
+For every representable i32 argument, evaluation follows those
+permission intervals and completes with typed memory, no live slots
+and no initialized bytes. The proof allows the values and accesses
+to depend on that argument. The observed trace check uses the actual
+entry argument in each example.
+
+**Reproduce.** In the repo root with the built compiler on PATH run
+`towerc --profile stronghold --interpret scaffolding/examples/stronghold_copy.tower`.
+It prints 42. Changing `total(21)` to `total(25)` gives 50. Changing
+the first call to `copy_score(alias, saved)` identifies the conflicting
+read and write. The [guide](../../scaffolding/examples/proofs/README.md#copy-between-two-borrowed-locals)
+gives the proof commands. In the proof build run
+`ctest -j2 -R '^tower-proof-(lean-export-)?(tally|reuse|score|reset|increment|copy|stronghold_score|stronghold_reset|stronghold_increment|stronghold_copy)$' --no-tests=error --output-on-failure`.
+The initial twelve tests passed in 705.75 s. Adding the all-input
+theorem changed the proof emitter, audit list and guide only.
+
+Both native driver tests passed in 300.83 s under load with
+`ctest -R '^tower-driver-stronghold(-units)?$' --no-tests=error --output-on-failure`.
+Eight examples gave 192 matching Graph, Fast and native results with
+both profiles, source and Foundation and one and four jobs. All 32
+native pairs matched byte for byte. These constant inputs establish
+no performance bound. All 96 negative builds from 24 cases rejected
+before producing output. They include alias copies, shadowed names,
+a conflict on an untaken branch, an uninitialized pointee, a second
+store, an export and an indirect call following a direct call.
+
+The final twelve tests passed in 701.18 s. Lean 4.37.0 reported 81
+axiom-free results per projection. Lean's default kernel and Tower
+with one and four workers accepted 1,879 declarations in each export.
+Individual replacements of the first 78 proof terms in the original
+source export and the three additional terms in the final Foundation
+export produced 162 rejections at the expected records. The workspace
+evidence continues in `exclusive/pairs/observed`.
+
+**Limits.** The theorem covers a successfully reconstructed straight-line
+caller and a private synchronous helper with the stated body. It trusts
+the typed graph, projection, observer, modeled operations and proof
+kernels. A profile build alone does not replay this proof. General
+admission, heap lifetimes, escaping references, concurrent access and
+backend correctness remain open. Next, relate the admission walk's
+live binding and target stacks to the byte ranges used by the
+permission test, including address copies.
+
+**Previous qualification.** Commit `c44653aab` added single-argument
+updates. The complete pre-commit recipe passed on `4ace9df6f` against
+`f7a6e4d8c` in 785.586 s with 124 native tests, both sanitizers,
+bootstrap, 556 Node passes and two skips, 227 browser passes and one
+skip and 290 matching assets. Two cold attempts reached 900 s and
+the first warm run missed the temporal splice time limit by 3,544 ns.
+The successful run kept that limit and all cases. No other proof
+worker remained during the splice measurements. Pre-push verified
+the same tree, base and archive. The qualification log records each
+attempt separately.
+
+### 2026-12-22 · Checking which live variables the compiler borrowed
+
+At a call to [copy_score](../../scaffolding/examples/stronghold_copy.tower),
+the [profile walk](../../scaffolding/stronghold/profile.tower) already
+searches for the two arguments and both original variables. The proof
+observer now records all four positions. Zero means the newest live
+binding. A failed search never produces a position. Computing the
+positions uses the four indices from admission without another search.
+No expression or check is added to the compiled guest.
+
+The [binding proof](../../scaffolding/tests/proof_lean_binding_positions.tower)
+computes the positions independently from the reconstructed stages.
+`BindingStack.exact` proves that for a valid write and read in memory
+reached by replay, comparing the target identities gives permission
+exactly when no written byte overlaps either the source address or
+the source value. `BindingStack.admissions` links each recorded
+position to the slot, actual pointer bytes and permissions in its
+own call. For the example, the two records are `((1,6),(0,7))` and
+`((1,10),(0,9))`. They apply to every representable caller argument
+at each pointer width. Moving an entry to the wrong call fails even
+when the numerical results would agree.
+
+**Reproduce.** Use the proof build in the [guide](../../scaffolding/examples/proofs/README.md#lend-a-local-to-a-function).
+Run
+`ctest -j2 -R '^tower-proof-(lean-export-)?(tally|reuse|score|reset|increment|copy|stronghold_copy)$' --no-tests=error --output-on-failure`.
+The ordinary proof exporter works with any number of copy calls
+otherwise supported by that command. Only this example passes
+`--mutations` before the resource root. The test requires two calls
+and proves that all fifteen changed reports fail on both widths.
+They include eight individual position changes, missing, extra and
+reordered reports, a swap within one call and an alias.
+
+**Evidence.** An early derivation used propositional extensionality.
+Direct composition of the equivalences removed the dependency.
+Before integrating the negative test, seven checks passed in 206.19 s.
+The source and reloaded Foundation exports each had 90 axiom-free
+results and 1,923 declarations checked by Lean and Tower. An initial
+manual invocation placed `--mutations` after the resource root and
+printed usage. With the corrected order, the emitted proof matched
+the ordinary proof followed by the separately checked controls.
+All nine registered tests above passed in 432.35 s. The copy export
+took 78.98 s. It has 91 axiom-free results and 1,931 declarations.
+Lean 4.37.0's default kernel and Tower with one and four workers
+accepted it. Replacing each of the ten new terms gave 20 rejections
+at the expected records. The workspace evidence is in
+`exclusive/pairs/positions`.
+
+**Limits.** The proof checks the compiler's report for a successfully
+reconstructed caller. The typed graph, observer, translation, modeled
+operations and proof kernels remain trusted. The build profile does
+not invoke this audit. The next step is to reconstruct the walk's
+table of targets from the address initializers and copies themselves.
+
+**Qualification history.** Jenkins 940 verified `c44653aab` in
+1,042.571 s after 1 ms queued. It listed the site and checksum.
+The gateway returned 404 for the latter and the public receipt still
+identified `d9eec2ad2`. The first two local runs with the copy rule
+reached 900 s. The second matched 292 assets before timeout. Both
+passed 125 native tests, both sanitizer lanes and 227 browser tests
+with one skip. Retained the slow browser cases for shader inputs,
+compiler rebuilds and mobile editing. The retry used verified build
+inputs. The next upstream change required a new base. Keep the
+same full recipe, time budget and browser coverage.
+On tree `ef6932f0f` against `36ec1e0c8` the complete warm run
+passed in 787.659 s with 125 native passes, both sanitizers,
+bootstrap, 556 Node passes and two skips, 227 browser passes
+and one skip, and 292 matching assets. The hook blocked the commit
+when upstream advanced to `db63a2c10`. Integrated both journal
+entries and the independently tested binding checks for a fresh run.

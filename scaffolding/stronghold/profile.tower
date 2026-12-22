@@ -426,14 +426,22 @@ struct StrongholdObserver {
     borrowed: function(bool, void*, WorkBudget*, StrongholdBorrow*);
 }
 
-// A borrow is local to this call. A second use of the same reader can
-// name an entirely different object, even when the frame is reused.
+// A borrow is local to this call. The optional second argument reads
+// from a different object. Record both the address slot and its target.
 struct StrongholdBorrow {
     frame: FoundationNode*;
     call: FoundationNode*;
     source: void*;
     target: void*;
     result: void*;
+    read_source: void*;
+    read_target: void*;
+    // Count from the newest live binding, just as stronghold_live searches.
+    // These indices are consumed only by the proof observer.
+    source_depth: usize;
+    target_depth: usize;
+    read_source_depth: usize;
+    read_target_depth: usize;
 }
 
 fn stronghold_local(frame: FoundationNode*, node: void*): bool {
@@ -581,30 +589,53 @@ fn stronghold_calculation(f: FoundationNode*, width: u32, budget: WorkBudget*, t
         && trace.entered(trace.context, budget, f, op.right);
 }
 
-// In a private void call allow one store, either of a literal or
-// of the result of one integer operation on the borrowed value.
+// The first address is exclusive. With two arguments, the load must
+// come from the second parameter and the result goes to the first.
+fn stronghold_transfer(f: FoundationNode*, width: u32, budget: WorkBudget*, trace: StrongholdObserver*): bool {
+    var slots = f.locals.data;
+    var via = sem_get(slots[3]);
+    var load = sem_get(slots[4]);
+    var read = sem_get(load.value);
+    if !stronghold_reader_use(via.value, slots[1], 1, width)
+        || !stronghold_reader_node(read, KLoad, 0) || !stronghold_plain(read, 0, width)
+        || !stronghold_reader_use(read.value, slots[3], 1, width) { return false; }
+    if trace == null { return true; }
+    return trace.entered(trace.context, budget, f, slots[3])
+        && trace.entered(trace.context, budget, f, via.value)
+        && trace.entered(trace.context, budget, f, slots[4])
+        && trace.entered(trace.context, budget, f, load.value)
+        && trace.entered(trace.context, budget, f, read.value);
+}
+
 fn stronghold_setter(f: FoundationNode*, width: u32, at: usize*, budget: WorkBudget*, trace: StrongholdObserver*): bool {
+    var params = f.parameters.length;
+    var paired = params == 2;
     if f.kind != KFunction || f.type.scalar != SVoid || f.type.pointers != 0 || f.type.record != null
         || f.type.denied_arithmetic != 0 || f.external || f.exported || f.body == null
-        || f.parameters.length != 1 || (f.locals.length != 2 && f.locals.length != 5) || f.items.length != 0 || f.value != null
+        || (params != 1 && !paired) || (f.locals.length != 5 && (paired || f.locals.length != 2))
+        || f.items.length != 0 || f.value != null
         || f.left != null || f.right != null || f.third != null || f.target != null || f.otherwise != null
         || f.indirect || f.script_call || stronghold_parameters(f) != null || stronghold_frame(f, width, at) != null { return false; }
     var body = sem_get(f.body);
     var count = f.locals.length;
-    var computed = count == 5;
-    if !stronghold_reader_node(body, KBlock, count) || body.value != null || body.locals.length != count - 1
-        || f.locals.data[0] != f.parameters.data[0] || body.items.data[count - 1] == null { return false; }
-    var p = sem_get(f.locals.data[0]);
-    if !stronghold_reader_node(p, KParameter, 0) || p.global || p.value != null || !stronghold_plain(p, 1, width) { return false; }
-    for (var i: usize = 1; i < count; i++) {
+    var computed = count == 5 && !paired;
+    var last = count - params;
+    if !stronghold_reader_node(body, KBlock, last + 1) || body.value != null || body.locals.length != last
+        || body.items.data[last] == null { return false; }
+    for (var i = 0 .. params) {
+        var p = sem_get(f.locals.data[i]);
+        if f.locals.data[i] != f.parameters.data[i] || !stronghold_reader_node(p, KParameter, 0)
+            || p.global || p.value != null || !stronghold_plain(p, 1, width) { return false; }
+    }
+    for (var i = params; i < count; i++) {
         var id = f.locals.data[i];
         var item = sem_get(id);
-        if body.locals.data[i - 1] != id || body.items.data[i - 1] != id || !stronghold_reader_node(item, KDeclare, 0)
-            || item.value == null || item.global || !stronghold_plain(item, i <= 2 ? 1 : 0, width) { return false; }
+        if body.locals.data[i - params] != id || body.items.data[i - params] != id || !stronghold_reader_node(item, KDeclare, 0)
+            || item.value == null || item.global || !stronghold_plain(item, i - params < 2 ? 1 : 0, width) { return false; }
     }
-    var t = sem_get(f.locals.data[1]);
+    var t = sem_get(f.locals.data[params]);
     if !stronghold_reader_use(t.value, f.locals.data[0], 1, width) { return false; }
-    var store = sem_get(body.items.data[count - 1]);
+    var store = sem_get(body.items.data[last]);
     if store == null || store.kind != KAssign || store.value == null || store.target == null
         || store.items.length != 0 || store.parameters.length != 0 || store.locals.length != 0
         || store.body != null || store.otherwise != null || store.left != null || store.right != null
@@ -612,20 +643,24 @@ fn stronghold_setter(f: FoundationNode*, width: u32, at: usize*, budget: WorkBud
     var rhs = sem_get(store.value);
     var dest = sem_get(store.target);
     if !stronghold_reader_node(dest, KLoad, 0) || !stronghold_plain(dest, 0, width)
-        || !stronghold_reader_use(dest.value, f.locals.data[1], 1, width)
+        || !stronghold_reader_use(dest.value, f.locals.data[params], 1, width)
         || stronghold_operation(store, width) != null { return false; }
-    if computed {
+    if computed || paired {
         if !stronghold_reader_use(store.value, f.locals.data[4], 0, width) { return false; }
     } else if !stronghold_reader_node(rhs, KOperand, 0) || !rhs.constant || rhs.binding != null || rhs.value != null
         || !stronghold_plain(rhs, 0, width) || stronghold_operation(rhs, width) != null { return false; }
-    if trace == null { return !computed || stronghold_calculation(f, width, budget, null); }
-    if trace.entered == null || trace.borrowed == null { return false; }
-    return trace.entered(trace.context, budget, f, f.locals.data[0])
-        && trace.entered(trace.context, budget, f, f.body)
-        && trace.entered(trace.context, budget, f, f.locals.data[1])
-        && trace.entered(trace.context, budget, f, t.value)
-        && (!computed || stronghold_calculation(f, width, budget, trace))
-        && trace.entered(trace.context, budget, f, body.items.data[count - 1])
+    if trace != null {
+        if trace.entered == null || trace.borrowed == null { return false; }
+        foreach (var param in &f.parameters) {
+            if !trace.entered(trace.context, budget, f, param) { return false; }
+        }
+        if !trace.entered(trace.context, budget, f, f.body)
+            || !trace.entered(trace.context, budget, f, f.locals.data[params])
+            || !trace.entered(trace.context, budget, f, t.value) { return false; }
+    }
+    if paired && !stronghold_transfer(f, width, budget, trace) { return false; }
+    if computed && !stronghold_calculation(f, width, budget, trace) { return false; }
+    return trace == null || trace.entered(trace.context, budget, f, body.items.data[last])
         && trace.entered(trace.context, budget, f, store.value)
         && trace.entered(trace.context, budget, f, store.target)
         && trace.entered(trace.context, budget, f, dest.value);
@@ -899,12 +934,18 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
         // stronghold_operation has already matched the argument and result
         // types. Resolve this call separately, without marking the reader
         // visited. A function reference must still pass the ordinary walk.
-        var borrow = n.kind == KCall && n.items.length == 1 && sem_get(n.items.data[0]).type.pointers != 0;
+        var paired = n.kind == KCall && n.items.length == 2 && sem_get(n.items.data[0]).type.pointers != 0
+            && sem_get(n.items.data[1]).type.pointers != 0;
+        var borrow = paired || n.kind == KCall && n.items.length == 1 && sem_get(n.items.data[0]).type.pointers != 0;
         if borrow {
             var denied = "Stronghold can only lend a local i32 to a private reader or a helper that assigns once. Use a literal, an update like *p = *p + 1, or pass the integer instead.";
+            if paired {
+                denied = "Stronghold can only lend a local i32 alongside a second address to a private helper that copies from the second to the first. Use *destination = *source or pass the value instead.";
+            }
             var setter = visit.statement && visit.initializer == null && n.type.scalar == SVoid
                 && n.type.pointers == 0 && n.type.record == null && n.type.denied_arithmetic == 0
-                && stronghold_reader_node(n, KCall, 1);
+                && stronghold_reader_node(n, KCall, n.items.length);
+            if paired && !setter { return denied; }
             var arg = sem_get(n.items.data[0]);
             if frame.kind != KFunction || reference == null || n.value != null || n.indirect || n.script_call
                 || !setter && (!stronghold_plain(n, 0, width) || !stronghold_local(frame, visit.initializer)
@@ -914,8 +955,28 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             var index = stronghold_live(&live, arg.binding);
             if index == live.length { return denied; }
             var cell = targets.data[index];
-            if !stronghold_local(frame, cell) || stronghold_live(&live, cell) == live.length
+            if !stronghold_local(frame, cell) { return denied; }
+            var target_index = stronghold_live(&live, cell);
+            if target_index == live.length
                 || !stronghold_plain(sem_get(cell), 0, width) { return denied; }
+            var read_source: void* = null;
+            var read_target: void* = null;
+            var read_index: usize = 0;
+            var read_target_index: usize = 0;
+            if paired {
+                read_source = sem_get(n.items.data[1]).binding;
+                if !stronghold_local(frame, read_source) || !stronghold_reader_use(n.items.data[1], read_source, 1, width) { return denied; }
+                read_index = stronghold_live(&live, read_source);
+                if read_index == live.length { return denied; }
+                read_target = targets.data[read_index];
+                if !stronghold_local(frame, read_target) { return denied; }
+                read_target_index = stronghold_live(&live, read_target);
+                if read_target_index == live.length
+                    || !stronghold_plain(sem_get(read_target), 0, width) { return denied; }
+                if cell == read_target {
+                    return "Stronghold cannot write through the first argument while the second reads the same local. Use two different variables or save the value before the call.";
+                }
+            }
             var reader = sem_get(reference);
             if reader == null { return missing; }
             if reader.index >= program.functions.length || program.functions.data[reader.index] != reference { return denied; }
@@ -926,7 +987,11 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
                 if !stronghold_reader(reader, width, at, reader_slots.data, budget, trace) { return denied; }
             }
             if trace != null {
-                var site: StrongholdBorrow = {frame:frame, call:n, source:arg.binding, target:cell, result:visit.initializer};
+                var site: StrongholdBorrow = {frame:frame, call:n, source:arg.binding, target:cell,
+                    result:visit.initializer, read_source:read_source, read_target:read_target,
+                    source_depth:live.length - 1 - index, target_depth:live.length - 1 - target_index,
+                    read_source_depth:paired ? live.length - 1 - read_index : 0,
+                    read_target_depth:paired ? live.length - 1 - read_target_index : 0};
                 if trace.borrowed == null { return "Stronghold needs a proof projection that includes borrowed arguments."; }
                 if !trace.borrowed(trace.context, budget, &site) { return full; }
             }

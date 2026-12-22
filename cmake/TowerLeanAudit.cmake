@@ -25,21 +25,33 @@ if(EXPORT_SOURCE)
     PrivateRead.placed PrivateRead.matchesBody PrivateRead.selected PrivateRead.continued
     Writer.unavailable Writer.maintained Writer.safe Writer.matchesAction Writer.selected Writer.isolated
     WriteInterval.present WriteInterval.prefixes WriteInterval.protectedDuring WriteInterval.unshadowed WriteInterval.checked
+    HeldTogether.transfer HeldTogether.during CopyRule.bindings CopyRule.splitSetup CopyRule.distinct
+    CopyRule.outsideFrame CopyRule.protectedSource
     BorrowedBody.progressWrite BorrowedBody.progressLocal BorrowedBody.progressBorrow
     Adjust.calculated Adjust.saved Adjust.outsideFrame Adjust.correct AdjustImage.sameCode AdjustImage.selected
-    BorrowedBody.stored BorrowedBody.progressAdjust BorrowedBody.loanKind BorrowedBody.soleWriter BorrowedBody.pending
+    CopyRule.neverRebound CopyRule.correct CopyImage.matchesBody CopyImage.selected
+    BorrowedBody.stored BorrowedBody.progressAdjust BorrowedBody.progressTransfer BorrowedBody.loanKind
+    BorrowedBody.soleWriter BorrowedBody.pending
     BorrowedBody.finalSafe BorrowedBody.finishes BorrowedBody.clean BorrowedBody.whole
     TopLevel.called TopLevel.output TopLevel.executed TopLevel.complete TopLevel.uniqueReport
     TopLevel.checkedPrograms TopLevel.agreesWithFoundation
     TopLevel.observedSafe TopLevel.uniqueObservation TopLevel.checkedAccesses
     ReaderOrigin.fromDecl ReaderOrigin.one ReaderOrigin.aligned ReaderOrigin.checkedSites
     ReaderOrigin.checkedCaller ReaderOrigin.fixed ReaderOrigin.emitted ReaderOrigin.consistent ReaderOrigin.admissions
-    WriteOrigin.fromStep WriteOrigin.active WriteOrigin.intervals WriteOrigin.complete WriteOrigin.excludes WriteOrigin.admissions)
+    WriteOrigin.fromStep WriteOrigin.active WriteOrigin.intervals WriteOrigin.parameterLive
+    WriteOrigin.complete WriteOrigin.excludes WriteOrigin.admissions WriteOrigin.uniform WriteOrigin.uniformAdmissions
+    BindingStack.resolved BindingStack.positions BindingStack.decision BindingStack.exact
+    BindingStack.accepted BindingStack.follow BindingStack.caller BindingStack.excludes BindingStack.admissions)
   if(EXPORT_NAME STREQUAL "reuse" OR EXPORT_NAME STREQUAL "stronghold_score" OR
-      EXPORT_NAME STREQUAL "stronghold_reset" OR EXPORT_NAME STREQUAL "stronghold_increment")
+      EXPORT_NAME STREQUAL "stronghold_reset" OR EXPORT_NAME STREQUAL "stronghold_increment" OR
+      EXPORT_NAME STREQUAL "stronghold_copy")
     set(mutations)
     set(inputs --borrowed "${EXPORT_SOURCE}")
     set(THEOREM ${borrow_rules} ${reader_rules})
+    if(EXPORT_NAME STREQUAL "stronghold_copy")
+      set(mutations --mutations)
+      list(APPEND THEOREM BindingStack.controls)
+    endif()
     set(expected "")
     foreach(name IN LISTS THEOREM)
       list(APPEND expected "'${name}' does not depend on any axioms")

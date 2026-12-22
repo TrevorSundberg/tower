@@ -13,6 +13,7 @@ import proof_lean_slots;
 import proof_lean_aliases;
 import proof_lean_tally;
 import proof_lean_borrowed_pair;
+import proof_lean_binding_positions;
 import proof_lean_readers;
 import proof_lean_loan_tests;
 import proof_lean_flow;
@@ -320,9 +321,12 @@ fn check_file(root: u8*, path: u8*, theorem: u8*, logic: NatProof*, mutate: bool
 export fn main(argc: i32, argv: u8**): i32 {
     var mutate = argc > 1 && argv[1] == "--mutations";
     if mutate { argc--; argv++; }
-    if argc == 4 && !mutate && argv[2] == "--borrowed" {
+    if argc == 4 && argv[2] == "--borrowed" {
         lean_reader_rules();
-        if lean_borrowed_program(argv[1], argv[3], false) { return 0; }
+        if lean_borrowed_program(argv[1], argv[3], false) {
+            if mutate { lean_binding_controls(); }
+            return 0;
+        }
         puts("The loan proof needs a private caller, direct calls to private readers or setters and one printed result.");
         return 1;
     }
@@ -442,6 +446,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-program SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-permissions SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ [LOAN_CONFLICT]]]]");
         puts("       tower-proof-check RESOURCE_ROOT --borrowed SOURCE");
+        puts("       tower-proof-check --mutations RESOURCE_ROOT --borrowed TWO_COPY_EXAMPLE");
         puts("       tower-proof-check RESOURCE_ROOT --closed-entry SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --all-roots SOURCE [count-pair | repeated | team | call-chain EXPORT | tally [BORROW_SOURCE]]");
         return 2;

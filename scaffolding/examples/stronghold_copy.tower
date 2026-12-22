@@ -1,0 +1,17 @@
+import tower;
+
+fn copy_score(destination: i32*, source: i32*): void {
+    *destination = *source;
+}
+
+fn total(n: i32): i32 {
+    var other = 7;
+    var saved = &n;
+    var alias = saved;
+    copy_score(&other, saved);
+    *alias = 18;
+    copy_score(saved, &other);
+    return *alias + other;
+}
+
+print(total(21));

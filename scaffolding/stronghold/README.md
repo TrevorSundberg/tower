@@ -53,6 +53,13 @@ An update gives the helper exclusive access for the read and write.
 The caller can use the address again when the helper returns. Helpers
 cannot forward or return the address.
 
+To [copy a score](../examples/stronghold_copy.tower), give a private
+helper two addresses and write `*destination = *source;`. The first
+argument grants exclusive access and the second grants read access.
+Stronghold follows saved addresses back to their original variables.
+Two names for one variable conflict, even if a copy would leave the
+value unchanged. The caller can swap the two roles on the next call.
+
 Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.
 When a fact cannot be established automatically, the diagnostic names the

@@ -104,20 +104,24 @@ fn borrow_print_frame(f: FoundationNode*, offset: usize, parent: bool): bool {
 struct BorrowLog {
     image: WalkImage;
     calls: work_vector(StrongholdBorrow);
-    pending: bool;
+    pending: usize;
     repeated: work_vector(ImageCursor);
     active: FoundationNode*;
 }
 
 fn borrow_checked_call(context: void*, budget: WorkBudget*, site: StrongholdBorrow*): bool {
     var log = bits(BorrowLog*, context);
-    if log.pending || site.call.binding == null || !stronghold_local(site.frame, site.source)
+    if log.pending != 0 || site.call.binding == null || !stronghold_local(site.frame, site.source)
     || !stronghold_local(site.frame, site.target)
     || stronghold_referent(sem_get(site.source)) != site.target {
         return false;
     }
     var helper = sem_get(site.call.binding);
-    if helper == null || helper != log.active { return false; }
+    if helper == null || helper != log.active || site.call.items.length != helper.parameters.length { return false; }
+    if helper.parameters.length == 2 {
+        if !stronghold_local(site.frame, site.read_source) || !stronghold_local(site.frame, site.read_target)
+            || site.read_target == site.target || stronghold_referent(sem_get(site.read_source)) != site.read_target { return false; }
+    } else if site.read_source != null || site.read_target != null { return false; }
     var cursor = &log.repeated.data[helper.index];
     if cursor.first != 0 { return false; }
     if helper.type.scalar == SVoid {
@@ -130,28 +134,31 @@ fn borrow_checked_call(context: void*, budget: WorkBudget*, site: StrongholdBorr
     *cursor = log.image.frames.data[helper.index];
     if cursor.first == 0 { return false; }
     log.active = null;
-    log.pending = true;
+    log.pending = site.call.items.length;
     return log.calls.push(budget, *site);
 }
 
 fn borrow_checked_event(context: void*, budget: WorkBudget*, event: StrongholdEvent*): bool {
     var log = bits(BorrowLog*, context);
-    if !log.pending {
+    if log.pending == 0 {
         return true;
     }
     var last = &log.calls.data[log.calls.length - 1];
-    if event.action != StrongholdAction.Use || event.binding != last.source || event.referent != last.target
-    || event.destination || event.access != null || event.operand != sem_get(last.call.items.data[0]) {
+    var arg = last.call.items.length - log.pending;
+    var input = arg == 0 ? last.source : last.read_source;
+    var cell = arg == 0 ? last.target : last.read_target;
+    if event.action != StrongholdAction.Use || event.binding != input || event.referent != cell
+    || event.destination || event.access != null || event.operand != sem_get(last.call.items.data[arg]) {
         return false;
     }
-    log.pending = false;
+    log.pending--;
     return true;
 }
 
 fn borrow_enter(context: void*, budget: WorkBudget*, frame: FoundationNode*, node: void*): bool {
     var log = bits(BorrowLog*, context);
-    if frame.parameters.length == 1 && sem_get(frame.parameters.data[0]).type.pointers == 1 {
-        if log.pending || frame.index >= log.repeated.length { return false; }
+    if frame.parameters.length != 0 && sem_get(frame.parameters.data[0]).type.pointers == 1 {
+        if log.pending != 0 || frame.index >= log.repeated.length { return false; }
         if log.active == null { log.active = frame; }
         if log.active != frame { return false; }
         var cursor = &log.repeated.data[frame.index];
@@ -161,7 +168,34 @@ fn borrow_enter(context: void*, budget: WorkBudget*, frame: FoundationNode*, nod
 }
 
 fn borrow_complete(log: BorrowLog*): bool {
-    return !log.pending && log.calls.length != 0 && log.active == null;
+    return log.pending == 0 && log.calls.length != 0 && log.active == null;
+}
+
+// Reuse a real two-argument call. A matching first argument cannot
+// stand in for the second, even when the caller uses saved addresses.
+fn borrow_reject_arguments(log: BorrowLog*, budget: WorkBudget*): bool {
+    for (var i: usize = 0; i < log.calls.length; i++) {
+        var site = &log.calls.data[i];
+        if site.read_source == null { continue; }
+        var sample = *log;
+        sample.calls.length = i + 1;
+        sample.pending = 2;
+        var context = bits(void*, &sample);
+        var first: StrongholdEvent = {action:StrongholdAction.Use, binding:site.source,
+            operand:sem_get(site.call.items.data[0]), referent:site.target, ..default};
+        var second: StrongholdEvent = {action:StrongholdAction.Use, binding:site.read_source,
+            operand:sem_get(site.call.items.data[1]), referent:site.read_target, ..default};
+        var changed = second;
+        changed.referent = site.target;
+        return !borrow_checked_event(context, budget, &second)
+            && borrow_checked_event(context, budget, &first)
+            && !borrow_complete(&sample)
+            && !borrow_checked_event(context, budget, &first)
+            && !borrow_checked_event(context, budget, &changed)
+            && borrow_checked_event(context, budget, &second)
+            && borrow_complete(&sample);
+    }
+    return true;
 }
 
 // A complete call resets the cursor to the start of its helper.
@@ -219,7 +253,8 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
         puts(issue);
         return false;
     }
-    if !borrow_complete(&log) || (fixture && !borrow_reject_visits(&log, budget)) {
+    if !borrow_complete(&log) || !borrow_reject_arguments(&log, budget)
+    || (fixture && !borrow_reject_visits(&log, budget)) {
         puts("The checked helper visits must match each reported call in order.");
         return false;
     }
@@ -290,7 +325,33 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
     }
     if !borrow_print_frame(root, offset, false) { return false; }
     puts("]⟩");
-    return borrow_rows(&log, width, false) && borrow_rows(&log, width, true);
+    if !borrow_rows(&log, width, false) || !borrow_rows(&log, width, true) { return false; }
+    borrow_positions(&log, width);
+    return true;
+}
+
+// Preserve the positions selected by the walk. Do not derive them
+// from the frame's allocation order or the reconstructed slots.
+fn borrow_positions(log: BorrowLog*, width: u32): void {
+    lean_text("def positions");
+    lean_index(convert(usize, width));
+    puts(" : List ((Nat × Nat) × (Nat × Nat)) := [");
+    var first = true;
+    foreach (var &site in &log.calls) {
+        if site.read_source == null { continue; }
+        if !first { puts(","); }
+        first = false;
+        lean_text("  ((");
+        lean_index(site.source_depth);
+        lean_text(", ");
+        lean_index(site.target_depth);
+        lean_text("), (");
+        lean_index(site.read_source_depth);
+        lean_text(", ");
+        lean_index(site.read_target_depth);
+        lean_text("))");
+    }
+    puts("]");
 }
 
 fn borrow_add_ids(image: WalkImage*, frame: FoundationNode*): bool {
@@ -347,7 +408,10 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
     var rhs = sem_get(action.value);
     var formal = helper.parameters.data[0];
     var tail = image.frames.data[helper.index];
-    if !image_take(image, &tail, formal) || !image_take(image, &tail, helper.body)
+    foreach (var param in &helper.parameters) {
+        if !image_take(image, &tail, param) { return false; }
+    }
+    if !image_take(image, &tail, helper.body)
         || !image_take(image, &tail, body.items.data[0]) || !image_take(image, &tail, copy.value)
         || !image_take(image, &tail, body.items.data[1]) || !image_take(image, &tail, action.value) { return false; }
     lean_text("⟩, ⟨");
@@ -358,6 +422,10 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
     if !image_id(image, formal) {
         return false;
     }
+    if helper.parameters.length == 2 {
+        lean_text(", ");
+        if !image_id(image, helper.parameters.data[1]) { return false; }
+    }
     lean_text("], none, ");
     lean_index(lean_scalar(&helper.type));
     lean_text(", .block [.declare ");
@@ -367,6 +435,9 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
     lean_text(" (.read ");
     if !image_id(image, sem_get(copy.value).binding) {
         return false;
+    }
+    if helper.parameters.length == 2 {
+        return borrow_transfer(image, formal, helper.parameters.data[1], body, &tail);
     }
     if writing && body.items.length == 5 { return borrow_computed(image, formal, body, &tail); }
     if writing {
@@ -400,6 +471,38 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
     return true;
 }
 
+// Both address copies come from the checked instructions. The load
+// names the second formal and the store names the first.
+fn borrow_transfer(image: WalkImage*, writer: void*, reader: void*, body: FoundationNode*, tail: ImageCursor*): bool {
+    var via = body.items.data[1];
+    var loaded = body.items.data[2];
+    var read = sem_get(sem_get(loaded).value);
+    var store = sem_get(body.items.data[3]);
+    var target = sem_get(store.target);
+    if !image_take(image, tail, loaded) || !image_take(image, tail, sem_get(loaded).value)
+        || !image_take(image, tail, read.value) || !image_take(image, tail, body.items.data[3])
+        || !image_take(image, tail, store.value) || !image_take(image, tail, store.target)
+        || !image_take(image, tail, target.value) || tail.first != 0 { return false; }
+    lean_text("), .declare ");
+    if !image_id(image, via) { return false; }
+    lean_text(" (.read ");
+    if !image_id(image, sem_get(sem_get(via).value).binding) { return false; }
+    lean_text("), .declare ");
+    if !image_id(image, loaded) { return false; }
+    lean_text(" (.load ");
+    if !image_id(image, sem_get(read.value).binding) { return false; }
+    lean_text(" ");
+    if !image_id(image, reader) { return false; }
+    lean_text("), .store (.read ");
+    if !image_id(image, sem_get(store.value).binding) { return false; }
+    lean_text(") (.load ");
+    if !image_id(image, sem_get(target.value).binding) { return false; }
+    lean_text(" ");
+    if !image_id(image, writer) { return false; }
+    lean_text(")]");
+    return true;
+}
+
 // The shared-read proof still checks the result slots. The combined
 // proof also checks the order of reads and writes across helpers.
 fn borrow_rows(log: BorrowLog*, width: u32, combined: bool): bool {
@@ -418,14 +521,19 @@ fn borrow_rows(log: BorrowLog*, width: u32, combined: bool): bool {
         lean_text("  (");
         var body = sem_get(helper.body);
         var computed = writing && body.items.length == 5;
-        if combined { lean_text(computed ? "2, " : writing ? "1, " : "0, "); }
+        var paired = site.read_source != null;
+        if combined { lean_text(paired ? "3, " : computed ? "2, " : writing ? "1, " : "0, "); }
         lean_index(helper.index);
         lean_text(", ");
         if !image_id(image, site.source) { return false; }
         lean_text(", ");
         if !image_id(image, site.target) { return false; }
         lean_text(", ");
-        if computed {
+        if paired {
+            if !image_id(image, site.read_source) { return false; }
+            lean_text(", ");
+            if !image_id(image, site.read_target) { return false; }
+        } else if computed {
             var op = sem_get(sem_get(body.items.data[3]).value);
             lean_index(convert(usize, op.op));
             lean_text(", ");

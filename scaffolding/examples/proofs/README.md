@@ -1753,6 +1753,31 @@ Arithmetic wraps to 32 bits. For a calculation that needs a second
 read, do the calculation in the caller. The helper cannot keep the
 address, pass it on or write twice.
 
+### Copy between two borrowed locals
+
+In [Stronghold copy a score](../stronghold_copy.tower), the helper
+borrows a destination to write and a source to read. Stronghold infers
+both permissions from the assignment.
+
+```tower
+fn copy_score(destination: i32*, source: i32*): void {
+    *destination = *source;
+}
+```
+
+```sh
+towerc --profile stronghold --interpret scaffolding/examples/stronghold_copy.tower
+```
+
+The first call copies 21 into `other`. The caller then changes `n` to 18
+through `alias`. The second call copies 21 back into `n`, so the sum
+is 42. Try changing `total(21)` to `total(25)` to get 50.
+
+Now replace `copy_score(&other, saved);` with `copy_score(alias, saved);`.
+Both arguments point to `n`. Stronghold rejects the call because it
+would lend the same variable for reading and exclusive writing at once.
+Use a separate destination, or remove the redundant copy.
+
 For a separate proof of any of these programs or an edit, use a proof build
 with Lean and the Tower checker. From the repository root run
 
@@ -1767,7 +1792,9 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --borrowed \
     TopLevel.checkedAccesses TopLevel.uniqueObservation ReaderOrigin.admissions \
     TopLevel.agreesWithFoundation BorrowedBody.stored WriteOrigin.admissions \
     WriteOrigin.excludes Adjust.correct AdjustImage.selected \
-    BorrowedBody.progressAdjust WriteOrigin.intervals > Reading.ndjson &&
+    BorrowedBody.progressAdjust WriteOrigin.intervals CopyImage.selected \
+    CopyRule.correct HeldTogether.during WriteOrigin.uniformAdmissions \
+    BindingStack.exact BindingStack.admissions > Reading.ndjson &&
   leanchecker --from-export Reading.ndjson &&
   IN=Reading.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
 )
@@ -1811,6 +1838,7 @@ and local. The last two numbers depend on the call.
 | 0 | Read | 0 | Result slot |
 | 1 | Assign a literal | 0 | Stored bits |
 | 2 | Read and update | Operator code, such as 0 for addition or 2 for multiplication | Literal operand |
+| 3 | Copy between locals | Source address slot | Source local |
 
 `AdjustImage.selected` checks which function and operation the caller
 selected. `Adjust.correct` checks the calculation, preserves other live
@@ -1818,8 +1846,32 @@ values and retires the helper's five slots. `WriteOrigin.intervals`
 tracks access through cleanup. `WriteOrigin.admissions` checks the
 order of the calls against the program and the access trace.
 
+For the copy example, use `scaffolding/examples/stronghold_copy.tower`.
+`CopyImage.selected` checks the call, both arguments, the helper body
+and all five temporary slots. `CopyRule.correct` shows that the final
+destination holds the original source value, the other caller values
+survive, and the helper releases its slots. `HeldTogether.during`
+checks that the two permissions and their object identities stay
+valid together through each step, including cleanup.
+`WriteOrigin.uniformAdmissions` fixes the instructions and ordered loan
+rows before choosing an input. It checks this same sequence of loans
+through cleanup for every 32-bit argument. The values read and written
+can change with the argument.
+
+For each copy the checker also records the positions of both address
+variables and both integers, counting from the newest live binding.
+`BindingStack.admissions` follows those positions for every input.
+It checks the pointer bytes and the target slots at the corresponding
+call. `BindingStack.exact` shows that for two valid requests in
+reachable memory the target comparison for a write and a read agrees
+in both directions with separation of the memory they access. The
+registered copy test changes each position in turn, swaps the calls
+and checks for missing or extra calls. This checks the evidence
+supplied by the compiler. The translation of the typed graph into
+the proof still needs to be trusted.
+
 Run the registered audits of these examples with
-`ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score|stronghold_reset|stronghold_increment)$' --no-tests=error --output-on-failure`.
+`ctest --test-dir build/proofs -R '^tower-proof-lean-export-(reuse|stronghold_score|stronghold_reset|stronghold_increment|stronghold_copy)$' --no-tests=error --output-on-failure`.
 Run the original pair of calls with
 `ctest --test-dir build/proofs -R '^tower-proof-lean-export-tally$' --no-tests=error --output-on-failure`.
 In `export_tally.lean`, `TopLevel.checkedPrograms` checks the two

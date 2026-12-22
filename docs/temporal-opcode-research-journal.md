@@ -256143,3 +256143,23 @@ Reproduce with the [native tests](../scaffolding/tests/native_opcodes/README.md#
 The local logs are in `build/temporal-transfers/evidence`, with the
 unchanged sequence under `before` and `frozen`, and the expanded one
 under `joined`.
+
+### 22 December 2026. Reading and writing separate Stronghold arguments
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-22--keeping-two-stronghold-arguments-separate)
+records the two-argument call check and its proof for a reconstructed
+caller. The [example](../scaffolding/examples/stronghold_copy.tower)
+reverses the read and write permissions after the first call returns.
+Different addresses may hold equal values. Copies of the same address
+conflict. The proof fixes both permissions for every caller input at
+each pointer width. The observed traces cover the supplied entry
+value. Temporal execution is unchanged.
+
+### 22 December 2026. Following the bindings selected for a copy
+
+The [binding proof](research/stronghold-proofs-proposal.md#2026-12-22--checking-which-live-variables-the-compiler-borrowed)
+ties each pair of borrowed addresses to the live variables selected
+by Stronghold. Checking their actual bytes distinguishes a different
+variable with the same value. The test changes each recorded position
+and the order of the calls at both pointer widths. This evidence
+applies to the reconstructed caller. Temporal execution is unchanged.
