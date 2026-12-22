@@ -95,6 +95,10 @@ if(NOT TOWER_LEAN_EXECUTABLE)
     "${proof_root}" --all-roots "${proof_examples}/stronghold_access/scoped_calls.tower" call-chain total_after_two_calls)
   add_test(NAME tower-proof-mixed-calls-export COMMAND tower-proof-check
     "${proof_root}" --all-roots "${proof_examples}/stronghold_access/mixed.tower" call-chain total)
+  add_test(NAME tower-proof-saved-calls-export COMMAND tower-proof-check
+    "${proof_root}" --all-roots "${proof_examples}/stronghold_access/saved.tower" call-chain total)
+  add_test(NAME tower-proof-branch-calls-export COMMAND tower-proof-check
+    "${proof_root}" --all-roots "${proof_examples}/stronghold_access/branch.tower" call-chain total)
   add_test(NAME tower-proof-closed-export COMMAND tower-proof-check
     "${proof_root}" --closed-entry "${proof_root}/examples/stronghold_calls.tower")
   add_test(NAME tower-proof-loop-export COMMAND tower-proof-check --mutations
@@ -168,7 +172,7 @@ if(TOWER_LEAN_EXECUTABLE)
   endif()
   foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_local_address stronghold_control
       proofs/stronghold_access/repeated proofs/stronghold_access/imported proofs/stronghold_access/scoped_calls
-      proofs/stronghold_access/mixed)
+      proofs/stronghold_access/mixed proofs/stronghold_access/saved proofs/stronghold_access/branch)
     get_filename_component(export_name "${entry}" NAME)
     add_test(NAME tower-proof-lean-export-${export_name}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

@@ -124,14 +124,7 @@ fn lean_code_index(): void {
     puts("  | zero => rfl");
     puts("  | succ x ih => exact ih");
     puts("");
-    puts("theorem indexEqual {x y : Nat} (same : (x == y) = true) : x = y := by");
-    puts("  induction x generalizing y with");
-    puts("  | zero => cases y <;> first | rfl | contradiction");
-    puts("  | succ x ih =>");
-    puts("    cases y with");
-    puts("    | zero => contradiction");
-    puts("    | succ y => exact congrArg Nat.succ (ih same)");
-    puts("");
+    lean_index_equal();
     puts("theorem codeMatches {fs : List Definition} {f : Definition} {word}");
     puts("    (hit : byCode word fs = some f) : fs.find? (fun g => g.index == f.index) = some f := by");
     puts("  have id := byCodeIndex hit");
@@ -307,4 +300,15 @@ fn lean_fixed_steps(): void {
     puts("      rfl");
     puts("    · obtain ⟨_,_,_,_,_,_,_,_,_,current⟩ := choice");
     puts("      exact current");
+}
+
+fn lean_index_equal(): void {
+    puts("theorem indexEqual {x y : Nat} (same : (x == y) = true) : x = y := by");
+    puts("  induction x generalizing y with");
+    puts("  | zero => cases y <;> first | rfl | contradiction");
+    puts("  | succ x ih =>");
+    puts("    cases y with");
+    puts("    | zero => contradiction");
+    puts("    | succ y => exact congrArg Nat.succ (ih same)");
+    puts("");
 }

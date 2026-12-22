@@ -1,0 +1,17 @@
+import tower;
+import mixed_helpers as queue;
+
+export fn total(start: i32): i32 {
+    var below = start < 0;
+    var first = queue.add_pair(start);
+    if below {
+        var current = first;
+        var copy = current;
+    } else {
+        var saved = first;
+    }
+    return queue.add_four(first);
+}
+
+print(total(36));
+print(total(-8));

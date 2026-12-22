@@ -1,24 +1,33 @@
 import tower;
 import utility_checks;
 import proof_lean_bindings;
+import proof_lean_lifetimes;
+import proof_lean_fixed;
+import proof_lean_reachable;
+import proof_lean_recursive;
 
 // Rebuild the owner table and targets from the instructions and measured
 // layout, then the full visits for the original whole-program decision.
 fn lean_reconstruct_visits(): void {
-    lean_layout_inspection();
-    lean_layout_rebuild();
-    lean_layout_reads();
-    lean_layout_functions();
-    lean_layout_instructions();
-    lean_layout_roots();
-    lean_layout_declarations();
+    lean_inspection(true);
     lean_layout_safety();
     puts("end Recover");
     lean_binding_rules();
     lean_layout_program();
 }
 
-fn lean_layout_inspection(): void {
+fn lean_inspection(recursive: bool): void {
+    lean_walk_inspection();
+    if recursive { lean_recursive_walk(); }
+    lean_layout_rebuild();
+    lean_layout_reads();
+    lean_layout_functions();
+    lean_layout_instructions();
+    lean_layout_roots();
+    lean_layout_declarations();
+}
+
+fn lean_walk_inspection(): void {
     puts("open Reentrant");
     puts("namespace Recover");
     puts("");
@@ -73,6 +82,9 @@ fn lean_layout_inspection(): void {
     puts("def Observed (p : Image) (es : List Event) :=");
     puts("  walkMatches p es = true ∧ replaySlots es [] = true");
     puts("");
+}
+
+fn lean_recursive_walk(): void {
     puts("theorem checkedWalk {w p xs n} (ok : checkProgram p w xs n = some ()) : Observed p xs := by");
     puts("  unfold checkProgram at ok");
     puts("  obtain ⟨_,ok⟩ := guarded ok");
@@ -567,31 +579,21 @@ fn lean_layout_safety(): void {
 fn lean_layout_program(): void {
     lean_checked_uses();
     puts("");
-    puts("open Recover");
-    puts("def flow32Source := OperandTarget.expand flow32Template shapes32");
-    puts("def flow64Source := OperandTarget.expand flow64Template shapes64");
-    puts("def rows32 := bindings flow32Source shapes32");
-    puts("def rows64 := bindings flow64Source shapes64");
-    puts("def flow32Image := code flow32Source rows32");
-    puts("def flow64Image := code flow64Source rows64");
-    puts("def layout32 := storage rows32");
-    puts("def layout64 := storage rows64");
+    lean_projected_program();
     puts("def slots32 := visits flow32Image layout32");
     puts("def slots64 := visits flow64Image layout64");
+    lean_lifetime_rules();
     puts("theorem program_targets :");
     puts("    OperandTarget.Recovers 4 flow32Template shapes32 flow32Decls ∧");
     puts("    OperandTarget.Recovers 8 flow64Template shapes64 flow64Decls :=");
-    puts("  ⟨OperandTarget.recover (n := 1024) (by decide +kernel) (by decide +kernel),");
-    puts("   OperandTarget.recover (n := 1024) (by decide +kernel) (by decide +kernel)⟩");
+    puts("  ⟨Restart.bothLayouts.1.1,Restart.bothLayouts.2.1⟩");
     puts("theorem program_accesses :");
     puts("    (AccessLog.Agrees 4 flow32Image slots32 checked32 ∧");
     puts("     Verified 4 flow32Source shapes32 flow32Decls ∧ StaticWalk.EveryUse 4 flow32Image.owners slots32) ∧");
     puts("    (AccessLog.Agrees 8 flow64Image slots64 checked64 ∧");
     puts("     Verified 8 flow64Source shapes64 flow64Decls ∧ StaticWalk.EveryUse 8 flow64Image.owners slots64) :=");
-    puts("  ⟨AccessLog.checked (p := flow32Source) (ss := shapes32) (hs := flow32Decls)");
-    puts("      program_targets.1.2.2.2.2.2.2 (by decide +kernel),");
-    puts("   AccessLog.checked (p := flow64Source) (ss := shapes64) (hs := flow64Decls)");
-    puts("      program_targets.2.2.2.2.2.2.2 (by decide +kernel)⟩");
+    puts("  ⟨⟨Restart.bothLayouts.1.2.1.2.1,program_targets.1.2.2.2.2.2.2⟩,");
+    puts("   ⟨Restart.bothLayouts.2.2.1.2.1,program_targets.2.2.2.2.2.2.2⟩⟩");
     puts("theorem program_links :");
     puts("    (Verified 4 flow32Source shapes32 flow32Decls ∧ StaticWalk.EveryUse 4 flow32Image.owners slots32) ∧");
     puts("    (Verified 8 flow64Source shapes64 flow64Decls ∧ StaticWalk.EveryUse 8 flow64Image.owners slots64) :=");
@@ -608,12 +610,199 @@ fn lean_layout_program(): void {
     puts("theorem program_addresses :");
     puts("    RuntimeAccess.ForProgram 4 flow32Image slots32 flow32Decls checked32 ∧");
     puts("    RuntimeAccess.ForProgram 8 flow64Image slots64 flow64Decls checked64 :=");
-    puts("  ⟨RuntimeAccess.program program_accesses.1.1 program_layout.1.1,");
-    puts("   RuntimeAccess.program program_accesses.2.1 program_layout.2.1⟩");
+    puts("  ⟨Restart.bothLayouts.1.2.1,Restart.bothLayouts.2.2.1⟩");
     puts("");
     puts("theorem program_slots :");
     puts("    CoversProgram 4 flow32Image slots32 flow32Decls ∧");
     puts("    CoversProgram 8 flow64Image slots64 flow64Decls :=");
     puts("  ⟨program_addresses.1.1,program_addresses.2.1⟩");
     puts("#print axioms program_slots");
+    puts("#print axioms Restart.oneReport");
+    puts("#print axioms Restart.bothLayouts");
+}
+
+fn lean_projected_program(): void {
+    puts("open Recover");
+    puts("def flow32Source := OperandTarget.expand flow32Template shapes32");
+    puts("def flow64Source := OperandTarget.expand flow64Template shapes64");
+    puts("def rows32 := bindings flow32Source shapes32");
+    puts("def rows64 := bindings flow64Source shapes64");
+    puts("def flow32Image := code flow32Source rows32");
+    puts("def flow64Image := code flow64Source rows64");
+    puts("def layout32 := storage rows32");
+    puts("def layout64 := storage rows64");
+}
+
+// Procedures use the same layout and access rules without requiring a scalar return.
+fn lean_procedure_reports(): void {
+    puts("namespace Reentrant");
+    lean_indexed_slots();
+    lean_index_equal();
+    lean_guard_allows();
+    lean_option_facts();
+    puts("end Reentrant");
+    lean_inspection(false);
+    puts("end Recover");
+    lean_declaration_rules();
+    puts("end");
+    puts("end Recover");
+    lean_binding_uses(false);
+    lean_static_referent();
+    lean_fill_unique();
+    lean_template();
+    puts("end");
+    puts("end OperandTarget");
+    lean_access_agreement();
+    puts("end");
+    puts("end AccessLog");
+    puts("namespace ProcedureAudit");
+    puts("open Reentrant Recover StaticWalk AccessLog");
+    puts("set_option maxHeartbeats 3000000");
+    puts("set_option maxRecDepth 16384");
+    puts("");
+    puts("def acceptsReport (w : Nat) (p : Image) (xs : List Event) (rows : List Typed) :=");
+    puts("  indexedSlots 0 (initSlots xs) && checkLinks w p.owners xs [] &&");
+    puts("    accepts p (initSlots xs) xs rows");
+    puts("");
+    puts("def Confirmed (w : Nat) (p : Image) (xs : List Event) (rows : List Typed) :=");
+    puts("  reconstruct p (initSlots xs) = some xs ∧ EveryUse w p.owners xs ∧ Agrees w p xs rows");
+    puts("");
+    puts("theorem fromWalk {w p xs rows}");
+    puts("    (walked : Observed p xs) (ok : acceptsReport w p xs rows = true) :");
+    puts("    Confirmed w p xs rows := by");
+    puts("  obtain ⟨conditions,agree⟩ := splitBool _ _ ok");
+    puts("  obtain ⟨table,links⟩ := splitBool _ _ conditions");
+    puts("  have live := slots_safe xs [] walked.2");
+    puts("  have uses := allUses table (walkOK .empty links walked.2)");
+    puts("  exact ⟨recoverAll walked,uses,agreement live uses agree⟩");
+    puts("");
+    puts("theorem fromImage {w p xs hs bs root rows} (ok : CertifiedImage w p xs hs bs root)");
+    puts("    (matched : acceptsReport w p xs rows = true) : Confirmed w p xs rows := by");
+    puts("  obtain ⟨decision,built,_⟩ := ok");
+    puts("  rw [checkImage,built] at decision");
+    puts("  dsimp only at decision");
+    puts("  split at decision");
+    puts("  · rename_i checks");
+    puts("    obtain ⟨_,rest⟩ := splitBool _ _ checks");
+    puts("    obtain ⟨both,_⟩ := splitBool _ _ rest");
+    puts("    exact fromWalk (splitBool _ _ (splitBool _ _ both).1) matched");
+    puts("  · contradiction");
+    puts("");
+    puts("-- The input carries layout and instructions, but no owner, resolved");
+    puts("-- load operand or pointer target. Require a successful derivation even");
+    puts("-- if the expected event list is empty.");
+    puts("open OperandTarget");
+    puts("def validate (w : Nat) (make : Template) (ss : List SlotShape) (xs : List Event)");
+    puts("    (report : List Typed) : Bool :=");
+    puts("  let src := expand make ss");
+    puts("  let rows := bindings src ss");
+    puts("  (fits make ss && (derive src ss).isSome) &&");
+    puts("    (sameList (storage rows) (initSlots xs) && acceptsReport w (code src rows) xs report)");
+    puts("");
+    puts("def Checked (w : Nat) (make : Template) (ss : List SlotShape) (xs : List Event)");
+    puts("    (report : List Typed) :=");
+    puts("  let src := expand make ss");
+    puts("  let rows := bindings src ss");
+    puts("  let p := code src rows");
+    puts("  FromCode src ss rows ∧ (∀ other, FromCode src ss other → other = rows) ∧");
+    puts("    storage rows = initSlots xs ∧ src = make (fill (initSlots xs)) ∧");
+    puts("    Confirmed w p xs report ∧");
+    puts("    (∀ l s tail, At [] xs l (.use s :: tail) → s.pointers ≠ 0 →");
+    puts("      ∃ t ∈ l, fill (initSlots xs) s.id = .load s.id t.id ∧ getItem (initSlots xs) t.id = some t ∧");
+    puts("        Shaped w t ∧ Refers p.owners s t ∧ ∀ u ∈ l, Refers p.owners s u → u = t)");
+    puts("");
+    puts("theorem inferred {w make ss xs hs bs root report}");
+    puts("    (ok : CertifiedImage w (code (expand make ss) (bindings (expand make ss) ss)) xs hs bs root)");
+    puts("    (pass : validate w make ss xs report = true) : Checked w make ss xs report := by");
+    puts("  obtain ⟨both,rest⟩ := splitBool _ _ pass");
+    puts("  obtain ⟨fit,derived⟩ := splitBool _ _ both");
+    puts("  obtain ⟨same,agrees⟩ := splitBool _ _ rest");
+    puts("  have result := fromImage ok agrees");
+    puts("  have layout := sameListIff.mp same");
+    puts("  have origin : FromCode (expand make ss) ss (bindings (expand make ss) ss) := by");
+    puts("    unfold bindings");
+    puts("    cases h : derive (expand make ss) ss with");
+    puts("    | none => rw [h] at derived; contradiction");
+    puts("    | some entries => exact fromCode h");
+    puts("  exact ⟨origin,fun _ h => uniqueRows h origin,layout,");
+    puts("    congrArg (fun ds => make (fill ds)) ((fitsLayout fit).trans layout),");
+    puts("    result,fun _ _ _ path ptr => atUse result.2.1 path ptr⟩");
+    puts("");
+    puts("-- Even coordinated changes of events and reported accesses cannot");
+    puts("-- change what is accepted for this template and physical layout.");
+    puts("theorem uniqueEvidence {w make ss xs report ys other}");
+    puts("    (left : Checked w make ss xs report) (right : Checked w make ss ys other) :");
+    puts("    xs = ys ∧ report = other := by");
+    puts("  obtain ⟨_,_,layout,_,⟨visits,_,agreement⟩,_⟩ := left");
+    puts("  obtain ⟨_,_,layout',_,⟨visits',_,agreement'⟩,_⟩ := right");
+    puts("  have same : xs = ys := Option.some.inj");
+    puts("    (visits.symm.trans ((congrArg (reconstruct _) (layout.symm.trans layout')).trans visits'))");
+    puts("  cases same");
+    puts("  exact ⟨rfl,agreement.2.1 other agreement'.1⟩");
+    puts("");
+    lean_procedure_decision();
+    puts("end ProcedureAudit");
+    // Exact image comparison unfolds the two declaration passes here.
+    puts("set_option maxRecDepth 16384");
+    puts("set_option maxHeartbeats 3000000");
+    lean_projected_program();
+}
+
+// The emitted program theorem depends on this decision, including the
+// proof that all conflicting event or access lists are rejected.
+fn lean_procedure_decision(): void {
+    puts("def procedureImage (make : Template) (ss : List SlotShape) :=");
+    puts("  let src := expand make ss");
+    puts("  code src (bindings src ss)");
+    puts("");
+    puts("def decideProgram (w : Nat) (make : Template) (ss : List SlotShape)");
+    puts("    (xs : List Event) (report : List Typed) :=");
+    puts("  if validate w make ss xs report then checkImage w (procedureImage make ss) xs else none");
+    puts("");
+    puts("theorem accepted {w make ss xs report hs bs entry}");
+    puts("    (ok : decideProgram w make ss xs report = some (hs,bs,entry)) :");
+    puts("    Checked w make ss xs report ∧");
+    puts("    CertifiedImage w (procedureImage make ss) xs hs bs entry ∧");
+    puts("    Lifetime.Procedures (publicTypes hs) (publicFlow bs entry) := by");
+    puts("  unfold decideProgram at ok");
+    puts("  split at ok");
+    puts("  · rename_i matched");
+    puts("    have image := checkImage_safe ok");
+    puts("    exact ⟨inferred image matched,image,Lifetime.image image⟩");
+    puts("  · contradiction");
+    puts("");
+    puts("theorem rejectConflict {w make ss xs report hs bs entry}");
+    puts("    (first : decideProgram w make ss xs report = some (hs,bs,entry))");
+    puts("    {ys other} (conflict : xs ≠ ys ∨ report ≠ other) :");
+    puts("    decideProgram w make ss ys other = none := by");
+    puts("  cases result : decideProgram w make ss ys other with");
+    puts("  | none => rfl");
+    puts("  | some out =>");
+    puts("    obtain ⟨_,_,_⟩ := out");
+    puts("    have same := uniqueEvidence (accepted first).1 (accepted result).1");
+    puts("    cases conflict with");
+    puts("    | inl bad => exact False.elim (bad same.1)");
+    puts("    | inr bad => exact False.elim (bad same.2)");
+    puts("");
+    puts("theorem admitted {w make ss xs report hs bs entry}");
+    puts("    (image : CertifiedImage w (procedureImage make ss) xs hs bs entry)");
+    puts("    (matched : validate w make ss xs report = true) :");
+    puts("    decideProgram w make ss xs report = some (hs,bs,entry) := by");
+    puts("  rw [decideProgram,ite_eq_left matched]");
+    puts("  exact image.1");
+    puts("");
+    puts("def VerifiedReport (w : Nat) (make : Template) (ss : List SlotShape)");
+    puts("    (xs : List Event) (report : List Typed) (hs : List PublicDecl) (bs : List PublicBody) (entry : Flow) :=");
+    puts("  decideProgram w make ss xs report = some (hs,bs,entry) ∧ Checked w make ss xs report ∧");
+    puts("    (∀ ys other, xs ≠ ys ∨ report ≠ other → decideProgram w make ss ys other = none) ∧");
+    puts("    Lifetime.Procedures (publicTypes hs) (publicFlow bs entry)");
+    puts("");
+    puts("theorem verify {w make ss xs report hs bs entry}");
+    puts("    (image : CertifiedImage w (procedureImage make ss) xs hs bs entry)");
+    puts("    (matched : validate w make ss xs report = true) :");
+    puts("    VerifiedReport w make ss xs report hs bs entry := by");
+    puts("  have pass := admitted image matched");
+    puts("  have facts := accepted pass");
+    puts("  exact ⟨pass,facts.1,fun _ _ changed => rejectConflict pass changed,facts.2.2⟩");
+    puts("");
 }

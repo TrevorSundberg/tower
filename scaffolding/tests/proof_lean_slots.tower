@@ -11,6 +11,8 @@ import proof_lean_progress;
 import proof_lean_reachable;
 import proof_lean_loops;
 import proof_lean_external;
+import proof_lean_lifetimes;
+import proof_lean_layout;
 import .stronghold.profile;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
@@ -954,9 +956,10 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
     var public_test = seats || fixture == WriteFixture.Admission || fixture == WriteFixture.Fees || fixture == WriteFixture.Tickets || fixture == WriteFixture.BoxOffice || fixture == WriteFixture.Rides || fixture == WriteFixture.Parcel;
     var pair = fixture == WriteFixture.LocalAddress;
     var visits = fixture == WriteFixture.Repeated || fixture == WriteFixture.Team;
-    var derive = fixture == WriteFixture.AllRoots || pair || visits;
-    var all_roots = public_test || derive;
+    var derive_visits = fixture == WriteFixture.AllRoots || pair || visits;
+    var all_roots = public_test || derive_visits;
     var reentrant = loop_test || recursive_sum || fixture == WriteFixture.ClosedEntry || all_roots;
+    var infer_targets = derive_visits || (progress && !reentrant);
     if reentrant && !progress { return false; }
     if (recursive_sum || public_test || loop_test) && !mutate { return false; }
     var bedrock: vector(u8) = default;
@@ -975,7 +978,7 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         lean_execution_rules();
         lean_public_rules();
         lean_image_rules(reentrant && !recursive_sum);
-        if derive {
+        if infer_targets {
             puts("structure Projected where");
             puts("  functions : List Definition");
             puts("  frameSize : Nat");
@@ -1256,8 +1259,8 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         var declarations: work_vector(void*) = default;
         defer declarations.dispose();
         var budget = frontend_units_work_budget(batch);
-        var image: WalkImage = {events:&events, infer_loads:derive, ..default};
-        if derive && !pair { image.events = null; }
+        var image: WalkImage = {events:&events, infer_loads:infer_targets, ..default};
+        if derive_visits && !pair { image.events = null; }
         defer image.accesses.dispose();
         defer image.frames.dispose();
         defer image.steps.dispose();
@@ -1315,15 +1318,16 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
             puts("Expected each pointer read, write and private call to be checked at its own site.");
             return false;
         }
-        if progress && !lean_image(program, &image, name, reentrant && !recursive_sum, derive) {
+        if progress && !lean_image(program, &image, name, reentrant && !recursive_sum, infer_targets) {
             puts("Cannot reconstruct all checked Stronghold instructions in their original frames.");
             return false;
         }
-        if derive {
+        if infer_targets {
             lean_shapes(&image.ids, width == 4 ? "shapes32" : "shapes64");
             if !lean_checked_referents(&image, width == 4 ? "checked32" : "checked64") { return false; }
-            if pair && !lean_trace(program, &events, width == 4 ? "observed32" : "observed64", false) { return false; }
-        } else if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        }
+        if !derive_visits && !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        if pair && !lean_trace(program, &events, width == 4 ? "observed32" : "observed64", false) { return false; }
         if fixture == WriteFixture.Admission && !lean_check_admission_calls(program, budget, &image) {
             puts("Expected two callback choices, a recursive handoff and two dispatches.");
             return false;
@@ -1404,6 +1408,8 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         puts("example : completed 4 (.seq (.loop (.jump false)) (.emit (.literal 0 42))) = false := by decide");
     }
     if progress {
+        lean_procedure_lifetimes();
+        lean_procedure_reports();
         // Check each target's reconstructed image in a separate declaration.
         // Both proofs remain dependencies of the exported theorem.
         puts("theorem certified32 : CertifiedImage 4 flow32Image slots32 flow32Decls flow32Bodies flow32Entry :=");
@@ -1416,7 +1422,10 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
         puts("    flow32Types = publicTypes flow32Decls ∧ flow32 = publicFlow flow32Bodies flow32Entry ∧");
         puts("    flow64Types = publicTypes flow64Decls ∧ flow64 = publicFlow flow64Bodies flow64Entry ∧");
         puts("    CertifiedImage 4 flow32Image slots32 flow32Decls flow32Bodies flow32Entry ∧");
-        puts("    CertifiedImage 8 flow64Image slots64 flow64Decls flow64Bodies flow64Entry := by");
+        puts("    CertifiedImage 8 flow64Image slots64 flow64Decls flow64Bodies flow64Entry ∧");
+        puts("    Lifetime.Procedures flow32Types flow32 ∧ Lifetime.Procedures flow64Types flow64 ∧");
+        puts("    ProcedureAudit.VerifiedReport 4 flow32Template shapes32 slots32 checked32 flow32Decls flow32Bodies flow32Entry ∧");
+        puts("    ProcedureAudit.VerifiedReport 8 flow64Template shapes64 slots64 checked64 flow64Decls flow64Bodies flow64Entry := by");
         lean_text("  exact ⟨");
         if replay {
             // Avoid a second, expensive elaborator reduction of a failed
@@ -1425,7 +1434,9 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 64-bit entry replay failed\"), ");
         }
         puts("conversionSafe, scalarConversionSafe, failedConversionSafe, depthRule, storesSafe, initializerSafe, prepareSafe, commits, rfl, rfl, rfl, rfl,");
-        puts("    certified32, certified64⟩");
+        puts("    certified32, certified64, Lifetime.image certified32, Lifetime.image certified64,");
+        puts("    ProcedureAudit.verify (make := flow32Template) (ss := shapes32) certified32 (by decide +kernel),");
+        puts("    ProcedureAudit.verify (make := flow64Template) (ss := shapes64) certified64 (by decide +kernel)⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
         puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide) (by decide), paths (by decide) (by decide) (by decide)⟩");

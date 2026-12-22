@@ -18,7 +18,8 @@ fn nested(limit: i32): void {
         var chosen: function(void, i32) = maybe;
         while inner < outer + 1 {
             chosen(inner);
-            inner = inner + 1;
+            // Read and update this iteration's counter through its address.
+            *(&inner) = *(&inner) + 1;
         }
         outer = outer + 1;
     }

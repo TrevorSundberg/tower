@@ -1,13 +1,18 @@
 import tower;
 import utility_checks;
 
-// Emit these definitions only for the declaration-based all-roots proof.
+// Both evaluators recover bindings from the same declaration pass.
 // The typed projection omits both the ownership table and target fields.
-fn lean_binding_rules(): void {
+fn lean_declaration_rules(): void {
     lean_sites();
     lean_origins();
     lean_derive_rows();
     lean_derive_unique();
+    lean_binding_table();
+}
+
+fn lean_binding_rules(): void {
+    lean_declaration_rules();
     lean_bindings_checked();
 }
 
@@ -324,11 +329,6 @@ fn lean_derive_unique(): void {
 }
 
 fn lean_bindings_checked(): void {
-    puts("def code (p : Projected) (rows : List Row) : Image :=");
-    puts("  ⟨rows.map Row.owner,p.functions,p.frameSize,p.entry⟩");
-    puts("");
-    puts("def storage (rows : List Row) : List Slot := rows.map Row.slot");
-    puts("");
     puts("-- A failed derivation has no default certificate, even with no live slots.");
     puts("def checkSource (w : Nat) (p : Projected) (ss : List SlotShape) (hs : List PublicDecl)");
     puts("    (n : Nat) : Option (List Event) := do");
@@ -347,8 +347,6 @@ fn lean_bindings_checked(): void {
     puts("  · rintro ⟨rows,hit,ok⟩");
     puts("    rw [deriveExactly.mpr hit]");
     puts("    exact exactly.mpr ok");
-    puts("");
-    puts("def bindings (p : Projected) (ss : List SlotShape) := (derive p ss).getD []");
     puts("");
     puts("def Verified (w : Nat) (p : Projected) (ss : List SlotShape) (hs : List PublicDecl) :=");
     puts("  let rows := bindings p ss");
@@ -379,13 +377,9 @@ fn lean_bindings_checked(): void {
 fn lean_checked_uses(): void {
     puts("end");
     puts("end Recover");
-    lean_static_links();
-    lean_walk_safety();
-    lean_use_target();
-    lean_visit_cases();
-    puts("end");
-    puts("end StaticWalk");
-    lean_referent();
+    lean_binding_uses(true);
+    lean_static_referent();
+    lean_relating_frames();
     lean_filled_operations();
     lean_memory_history();
     lean_access_bytes();
@@ -395,6 +389,15 @@ fn lean_checked_uses(): void {
     puts("end");
     puts("end OperandTarget");
     lean_access_log();
+}
+
+fn lean_binding_uses(recursive: bool): void {
+    lean_static_links();
+    lean_walk_safety();
+    lean_use_target();
+    if recursive { lean_visit_cases(); }
+    puts("end");
+    puts("end StaticWalk");
 }
 
 fn lean_static_links(): void {
@@ -703,7 +706,7 @@ fn lean_visit_cases(): void {
     puts("");
 }
 
-fn lean_referent(): void {
+fn lean_static_referent(): void {
     puts("open Reentrant Recover StaticWalk");
     puts("namespace OperandTarget");
     puts("section");
@@ -747,6 +750,9 @@ fn lean_referent(): void {
     puts("  rw [allows (And.intro (Eq.refl s.id) (And.intro depth data)),target]");
     puts("  rfl");
     puts("");
+}
+
+fn lean_relating_frames(): void {
     puts("-- Relocation changes the frame base. The identity of the target");
     puts("-- is the one in the relative slot, independent of the new base.");
     puts("theorem pointsBack {r a i j p t}");
@@ -814,6 +820,10 @@ fn lean_filled_operations(): void {
     puts("      p,found _ _ live,t,found _ _ resident,ptr,cell,hit,");
     puts("      (relocationSafe r a i p (slotMoved ptr)).1,(relocationSafe r a j t (slotMoved cell)).1⟩");
     puts("");
+    lean_fill_unique();
+}
+
+fn lean_fill_unique(): void {
     puts("theorem noOtherTarget {ds i j k}");
     puts("    (a : fill ds i = .load i j) (b : fill ds i = .load i k) : j = k :=");
     puts("  Option.some.inj ((fillExactly.mp a).symm.trans (fillExactly.mp b))");
@@ -1077,19 +1087,7 @@ fn lean_running_targets(): void {
 }
 
 fn lean_operand_origin(): void {
-    puts("-- Inspect the declarations with a plain read at each unresolved access.");
-    puts("-- The checked source must have exactly the same layout after filling in");
-    puts("-- the load operands. The initial inspection alone can never admit a program.");
-    puts("abbrev Template := (Nat → Instruction) → Projected");
-    puts("");
-    puts("def expand (make : Template) (ss : List SlotShape) :=");
-    puts("  make (fill (storage (bindings (make Instruction.read) ss)))");
-    puts("");
-    puts("def fits (make : Template) (ss : List SlotShape) :=");
-    puts("  match derive (make Instruction.read) ss with");
-    puts("  | none => false");
-    puts("  | some rows => sameList (storage rows) (storage (bindings (expand make ss) ss))");
-    puts("");
+    lean_template();
     puts("def Recovers (w : Nat) (make : Template) (ss : List SlotShape) (hs : List PublicDecl) :=");
     puts("  let p := expand make ss");
     puts("  let rows := bindings p ss");
@@ -1117,13 +1115,7 @@ fn lean_operand_origin(): void {
     puts("  have layout := valid.2.2.1");
     puts("  have filled : storage (bindings (make Instruction.read) ss) =");
     puts("      storage (bindings (expand make ss) ss) := by");
-    puts("    unfold fits at same");
-    puts("    unfold bindings");
-    puts("    split at same");
-    puts("    · contradiction");
-    puts("    · rename_i rows hit");
-    puts("      rw [hit]");
-    puts("      exact sameListIff.mp same");
+    puts("    exact fitsLayout same");
     puts("  refine ⟨?_,fun _ _ _ path depth => atUse uses path depth,");
     puts("    fun _ _ _ _ _ _ tr ok => readBack tr ok,");
     puts("    fun _ _ _ _ _ _ _ _ ready => storeBack ready,");
@@ -1133,6 +1125,11 @@ fn lean_operand_origin(): void {
 }
 
 fn lean_access_log(): void {
+    lean_access_agreement();
+    lean_recursive_log();
+}
+
+fn lean_access_agreement(): void {
     puts("-- Compare the profile walk with the bindings recovered from code.");
     puts("-- Positions count all visits. Only pointer uses consume a report.");
     puts("namespace AccessLog");
@@ -1288,6 +1285,16 @@ fn lean_access_log(): void {
     puts("    ∀ k i j tag dst, (k,i,j,tag,dst) ∈ rows →");
     puts("      Located w p.owners (initSlots xs) 0 [] xs k i j tag");
     puts("");
+    puts("theorem agreement {w p xs rows} (live : Scoped [] xs) (uses : EveryUse w p.owners xs)");
+    puts("    (matched : accepts p (initSlots xs) xs rows = true) : Agrees w p xs rows := by");
+    puts("  have records := (matchesExactly live uses).mp matched");
+    puts("  refine ⟨records,?_,fun _ _ _ _ _ mem => locate records.1 (project mem)⟩");
+    puts("  intro other ok");
+    puts("  exact sameRows (unique records.1 ok.1) (Option.some.inj (records.2.symm.trans ok.2))");
+    puts("");
+}
+
+fn lean_recursive_log(): void {
     puts("theorem checked {w p ss hs rows}");
     puts("    (valid : Verified w p ss hs ∧ EveryUse w (code p (bindings p ss)).owners");
     puts("      (visits (code p (bindings p ss)) (storage (bindings p ss))))");
@@ -1301,10 +1308,7 @@ fn lean_access_log(): void {
     puts("  have table := valid.1.2.2.1");
     puts("  have rewriteTable := congrArg (accepts (code p (bindings p ss))) table.symm");
     puts("  rw [← rewriteTable] at matched");
-    puts("  have records := (matchesExactly steps valid.2).mp matched");
-    puts("  refine ⟨⟨records,?_,fun _ _ _ _ _ mem => locate records.1 (project mem)⟩,valid⟩");
-    puts("  intro other ok");
-    puts("  exact sameRows (unique records.1 ok.1) (Option.some.inj (records.2.symm.trans ok.2))");
+    puts("  exact ⟨agreement steps valid.2 matched,valid⟩");
     puts("");
     puts("end");
     puts("end AccessLog");
@@ -1450,5 +1454,41 @@ fn lean_access_witness(): void {
     puts("  induction mem with");
     puts("  | head => exact .head _");
     puts("  | tail _ _ ih => exact .tail _ ih");
+    puts("");
+}
+
+fn lean_binding_table(): void {
+    puts("def code (p : Projected) (rows : List Row) : Image :=");
+    puts("  ⟨rows.map Row.owner,p.functions,p.frameSize,p.entry⟩");
+    puts("");
+    puts("def storage (rows : List Row) : List Slot := rows.map Row.slot");
+    puts("");
+    puts("def bindings (p : Projected) (ss : List SlotShape) := (derive p ss).getD []");
+    puts("");
+}
+
+fn lean_template(): void {
+    puts("-- Inspect the declarations with a plain read at each unresolved access.");
+    puts("-- The checked source must have exactly the same layout after filling in");
+    puts("-- the load operands. The initial inspection alone can never admit a program.");
+    puts("abbrev Template := (Nat → Instruction) → Projected");
+    puts("");
+    puts("def expand (make : Template) (ss : List SlotShape) :=");
+    puts("  make (fill (storage (bindings (make Instruction.read) ss)))");
+    puts("");
+    puts("def fits (make : Template) (ss : List SlotShape) :=");
+    puts("  match derive (make Instruction.read) ss with");
+    puts("  | none => false");
+    puts("  | some rows => sameList (storage rows) (storage (bindings (expand make ss) ss))");
+    puts("");
+    puts("theorem fitsLayout {make ss} (same : fits make ss = true) :");
+    puts("    storage (bindings (make Instruction.read) ss) = storage (bindings (expand make ss) ss) := by");
+    puts("  unfold fits at same");
+    puts("  unfold bindings");
+    puts("  split at same");
+    puts("  · contradiction");
+    puts("  · rename_i rows hit");
+    puts("    rw [hit]");
+    puts("    exact sameListIff.mp same");
     puts("");
 }

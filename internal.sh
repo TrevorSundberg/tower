@@ -292,7 +292,6 @@ if (( budget >= 12 )); then
     # Let site preparation use the first free release slot. The browser
     # suite runs longest, and none of these verification lanes feeds it.
     comparison_deps=site
-    release_lanes=6
     comparison_jobs=2
     # Installing Chromium and preparing the native target packs consume the
     # locked packages and native resources. The site itself also needs the
@@ -312,6 +311,9 @@ if (( budget >= 12 )); then
     # The Node compiler matrices and Chromium first-edit tests together
     # exceeded 20 GiB before counting the native lanes and the host.
     memory_bytes=$(node -p 'Math.min(require("node:os").totalmem(), process.constrainedMemory() || Infinity)')
+    # On large hosts, let the independent opcode and bootstrap builds start
+    # while the suites run. With six slots they waited up to 693 s to start.
+    release_lanes=$((host_cpus >= 24 && budget >= 14 && memory_bytes >= 48 * 1024 ** 3 ? 8 : 6))
     if (( memory_bytes < 32 * 1024 ** 3 )); then
       echo "Running browser checks after Node exports ($memory_bytes bytes available to the build host)"
       browser_dep=node-exports

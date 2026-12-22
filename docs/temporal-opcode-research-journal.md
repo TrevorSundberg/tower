@@ -254314,3 +254314,44 @@ Complete runs finished sooner in 15 of 16 pairs. Correction time rose
 slightly for batch edits in both direct and scheduled modes. The earlier
 C# measurement of 1.675 seconds for nine complete batch windows remains
 faster. Recording the history is still the main cost.
+
+### Stronghold · saving and returning a helper result
+
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-21--saving-a-scalar-between-calls-and-returning-it-to-the-host)
+records the preceding qualification, the copy and host-return
+rules and three changes that leave the sample answers unchanged.
+The proof connects each scalar to a live slot at the recovered
+frame address and follows it through the last copy into the
+host result before cleanup. The ordinary safety checks accept
+the older initialized values. The additional call-chain check
+rejects them on both layouts. All three positive caller tests
+and all three rejection theorems replayed in both kernels.
+
+### Stronghold · keeping a return across a conditional
+
+[The journal](research/stronghold-proofs-proposal.md#2026-12-22--preserving-a-result-across-a-conditional-scope)
+records the branch rule. The evaluator retires exactly the
+introduced slots before the next call and preserves all earlier
+live values. Substituting a different initialized copy kept the
+same printed answers but invalidated the call-chain claim on
+both layouts. Lean and Tower replayed the positive proofs and
+the rejection proof. The normal build still uses the existing
+Stronghold policy.
+
+### Stronghold · proving stack lifetimes from execution
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-22--identifying-the-lifetime-behind-a-stack-address)
+records how replay identifies the initialization behind each
+live slot. The target of a live pointer survives from before
+the pointer's initialization, including through suspended calls.
+The counter exercises both valid address reuse and invalid
+accesses to retired slots.
+
+### Stronghold · checking the source of a procedure access
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-22--deriving-procedure-access-reports-from-the-instructions)
+records how a fixed procedure projection determines its ordered
+declarations, visits and pointer report. Replacing both a visit
+and its report with a different alias cannot pass. Six compiler
+examples and their Foundation reloads agreed on both target widths
+even when their physical frame sizes differed.

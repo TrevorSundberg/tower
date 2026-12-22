@@ -4729,3 +4729,371 @@ to the next call. The next step is to handle an intervening
 local copy by deriving which initialized slot still contains the
 delivered value. General concurrency and a proof for every
 program accepted by the profile remain open.
+
+### 2026-12-21 · Saving a scalar between calls and returning it to the host
+
+**Previous qualification.** The ordered-access change landed in
+`2c19a7d8a` on `8efe0cdc9`, tree
+`96912b83630b89872dd73fe659c51fde64c198b9`. The tracked hook ran
+`bash internal.sh` in 778.506 s. Native and sanitizer checks took
+355 s, bootstrap comparison 415 s, Node 470 s and Playwright 614 s.
+All 115 native tests and 14 driver cases passed. Node passed 555
+with two skips and the browser passed 227 with one skip. Local
+verification matched 281 assets. Both hooks checked SHA-256
+`7662f8827697708cfb21230dc0ae7b3618f6f8c7f4264f9f56b913b91aa4ee78`.
+Jenkins 895 selected that revision. Queue item 4259 preceded the
+pipeline by 1 ms. Executor allocation was later.
+
+Cold builds delayed the start of bootstrap comparison. Verified
+inputs cut Windows and Apple handoffs from 543 to 7 s and the
+x86 differential stage from 349 to 30 s. See the local evidence
+in `stronghold-access-order/qualify/RESULTS.md` beside the checkout.
+All 57 optional proof tests passed on the earlier `c155d7bd0` base.
+A diagnostic change on `8efe0cdc9` changed the exporter binary.
+The five affected proof cases passed again in 351.68 s. Their
+five Lean sources, serialized exports and ten checker reports
+were identical. The other 52 were not rerun on this base.
+
+**Question.** What justifies reading a returned value after one
+or more intervening copies? Equality of observed numbers would
+miss a read from an older live slot. Requiring the original
+destination at every call would miss ordinary local variables.
+
+**Decision.** The [Tower exporter](../../scaffolding/tests/proof_lean_caller.tower)
+now follows each scalar copy after the first call. In the
+[example](../../scaffolding/examples/proofs/stronghold_access/saved.tower)
+the compiler introduces ten such copies across three calls,
+including temporaries for the written variables. Each step
+advances to a particular destination. This is an additional
+proof of a specified sequence of operations. The language still
+allows using other live scalars.
+
+* `Relay.copyAt` inverts the reserve, read and fill operations of
+  the executable semantics. The source is live, the destination
+  is fresh, scalar and correctly placed, the stored bytes decode
+  to the source value and every older live value is unchanged.
+* `Caller.delivered` uses the suspended caller's actual result
+  reservation and the restored live list. `HoldsValue` records
+  the slot, scalar type, value, liveness, layout, placement and
+  representable range. Copying preserves this relation for the
+  new slot. `supplyValue` binds the next helper's parameter to
+  that decoded value.
+* `Caller.hostReturn` derives the final read from the selected
+  instruction, identifies the scalar and value in the host slot
+  and observes the transition that clears its initialization
+  bits. The caller's locals are retired and the final state is
+  closed. This says nothing about physically erasing old bytes.
+
+An early proof tried to split the caller chain with the current
+activation fixed. Lean could not eliminate the root case. Keeping
+the nonempty continuation and generalizing only the activation
+let the proof recover the reservation. The kernel also caught a
+reference to an unnamed destination in the copy induction. The
+corrected six axiom queries all reported no dependencies.
+
+**Checks.** Follow [the example commands](../../scaffolding/examples/proofs/README.md#keep-a-result-for-the-next-call).
+With Lean 4.37.0, Clang 19 and the Linux x64 bootstrap,
+`ctest --test-dir build/proofs --no-tests=error --output-on-failure -R '^tower-proof-lean-export-(scoped_calls|mixed|saved)$'`
+passed all three in 156.70 s alongside other checks. Each export
+had 2,679 declarations. The reference kernel and Tower with one
+and four workers accepted all three and rejected nine individual
+proof replacements in the saved example. These are diagnostic
+timings. The native recipe also exercises the exporter without
+requiring Lean.
+
+**Controls.** Emit Foundation and change only `add_four(v5_3)`
+to `add_four(v5_1)`, or only `return v5_8;` to `return v5_6;`.
+Both use older initialized slots. The original source, original
+Foundation and both edits print 42 and 0 in ordinary Tower and
+Stronghold. The two altered projections differ from the original
+Foundation only at the argument (14 to 10) or the return (34 to
+30) on each layout. A third control changes `return answer;` to
+`return result;` in Tower. This changes the source of the final
+temporary from slot 33 to 31. All three pass slot verification.
+For each, a separate `Caller.refusesSkippedCopy` proves the chain
+validator returns false for both widths. Lean and both Tower
+worker counts accepted all three 2,494-declaration negative
+proofs. Reloading the unmodified Foundation changed some relative
+offsets, so it was proved independently. Evidence is in
+`stronghold-live-results/integrated` beside the checkout.
+
+**Boundary.** The result applies to every i32 input for these
+projected programs on both layouts. It assumes faithful typed
+projection and report capture, the executable semantics, term
+serialization and the proof kernels. The arithmetic outputs are
+test observations. The feed check currently follows straight-line
+copies and calls after the first invocation. The next check is
+to preserve the delivered scalar across a conditional scope,
+including retirement of branch-local copies. General coverage
+of the profile and concurrency remains open.
+
+### 2026-12-22 · Preserving a result across a conditional scope
+
+**Decision.** In [branch.tower](../../scaffolding/examples/proofs/stronghold_access/branch.tower)
+a saved result spans a condition and reaches another imported helper.
+In the [caller proof](../../scaffolding/tests/proof_lean_caller.tower),
+the check now distinguishes a copy of that result from a read
+that materializes an independent condition. The latter must
+initialize a distinct slot and the next instruction must test that
+slot. The checker inspects both arms before choosing either. Each
+must fall through into the remaining chain. An arm can be empty or
+contain a list of local copies. An earlier return, a store or a
+read of a retired branch local cannot justify this rule.
+
+**Proof.** `Caller.Kept.walk` relates the actual fresh locals to
+the ordered identifiers in the arm. `afterBranch` matches the
+entire segment with the slots the evaluator retires. It proves
+the old local list is restored, all introduced slots have their
+initialization bits cleared, and the frame, suspended callers and
+all previously live values survive. Empty arms need no extra
+transition. `Caller.Kept.cross` follows the actual decision and
+preserves the delivered scalar at the join. `Caller.callsInOrder`
+includes that execution and the final host return for every i32
+input on each layout. This extends the previous straight-line
+result. The trust boundary is unchanged.
+
+**Checks.** Run [the conditional example](../../scaffolding/examples/proofs/README.md#keep-a-result-across-a-branch).
+The first and second arms introduce four and two projected
+locals respectively. The Stronghold and ordinary Tower interpreters
+printed 42 and −2 for the source, reloaded Foundation and a change
+to the argument copy from slot 14 to 13. The older slot is still
+live and has the same value. The two changed operands, one per
+layout, were the only differences between the Foundation projections.
+A separate 2,502-declaration theorem proves that the chain check
+rejects this changed path at both widths. The original source and
+reloaded Foundation each have a 2,709-declaration proof. The seven
+axiom queries reported no dependencies. Lean and Tower at one and
+four workers replayed all three exports. All twelve individual
+proof substitutions failed at their intended declarations.
+
+On the 075cb454f base the four registered caller tests passed
+in 236.49 s, including 56.87 s for this example. Use the previous
+CTest command with `(scoped_calls|mixed|saved|branch)`. The
+registered branch proof and independent proof source matched
+byte for byte. The exports matched after substituting the module
+name. See `stronghold-branch-results` beside the checkout. These
+concurrent checks give diagnostic timings only.
+
+**Qualification.** The cold saved-result runs on 2c19a7d8a and
+075cb454f expired at 900 s with 227 browser passes and one skip
+each. On the latter, checking the existing input digests on the
+retry reduced the x86 differential stage from 364 to 29 s and
+the platform handoffs from 572 to 7 s. Upstream advanced during
+each retry. No result was carried across a change of base. See
+`stronghold-live-results/qualify` for timings. The slowest
+browser case shares setup for shipped and retained shader reads.
+Desktop comment edits and mobile operation edits cover distinct
+regressions. No coverage was removed. The preceding ordered-access
+commit passed Jenkins 895. The pipeline took 1,202.739 s including
+an observed wait of at least 127 s before executor allocation.
+The archive endpoints returned HTTP 404 and the public receipt
+still named d9eec2ad2, so publication remains unverified.
+
+**December 22 resumption.** The interrupted run on tree 5b53a26db
+produced no passing receipt. The owner resumed the work on Rust-style
+memory safety. I restored the saved-value and branch proofs on
+ecd7df231 for fresh qualification. The separate temporal compiler
+experiment remains saved locally with its measurements in
+`temporal-direction-results` beside the checkout.
+
+### 2026-12-22 · Identifying the lifetime behind a stack address
+
+**Decision.** Use the initialization event in the actual execution
+history to distinguish lifetimes, even for identical addresses,
+declarations and values. The [Tower exporter](../../scaffolding/tests/proof_lean_lifetimes.tower)
+combines layout inference, checking the reconstructed program,
+export coverage and agreement with the profile's typed access
+report in one Boolean decision. `Restart.oneReport` proves two
+successful decisions on the same inputs must agree on the report,
+even with different checker budgets. The budget is structural.
+It does not bound the execution proved safe.
+
+**Proved.** `Restart.fromAudit` covers any successful decision in
+this model. For entry and every successful public launch, any two
+finite execution intervals compose to the same result as running
+their sum. Both endpoints satisfy the existing progress, typed
+memory, checked exit and delivery conditions. Both have a replay
+of the actual history matching the live slots, bytes, inputs and
+initialization bits. Every event in either history has a legal
+transition from its exact earlier history. For every live slot
+there and at the endpoint, `Lifetime.Latest` identifies the unique
+last initialization or parameter binding. For every live data
+pointer, the stored bytes name one live target of the same type.
+`Lifetime.Outlives` places its initialization before the pointer's
+and proves continuous initialized access through the pointer's
+lifetime so far. No intervening retirement or replacement of the
+target is possible. Code references use the existing dispatch proof.
+
+**Checks.** Run the [address reuse checks](../../scaffolding/examples/proofs/README.md#how-long-does-a-pointer-stay-valid).
+The counter and conditional caller produced 2,602 and 2,767 checked
+declarations respectively in the focused runs. Lean reported no
+axioms for the requested roots. The independent Tower checker
+accepted both exports with one and four workers. At each width the
+counter checks fresh reuse with identical bytes, six invalid
+histories, and nine invalid reports, layouts, headers or budgets.
+The general exporter retains the earlier named theorems.
+
+**Qualification.** The first run on ecd7df231 timed out at 900 s
+while target comparisons were still running. All 117 language
+tests and 227 browser tests passed with one browser skip. The
+verified-input rerun reduced x86 differential tests from 355 to
+30 s and package handoffs from 548 to 7 s. I stopped it when main
+advanced to 51158cbcc and reconciled the shared journal before
+combining the proof changes. No tests were removed. Timing logs
+are in `stronghold-live-results/qualify/live{6,7}-checkpoints.log`
+beside the checkout.
+
+**Boundary and next check.** These are sequential stack guarantees
+for the projected program. Trusted inputs include the compiler's
+typed projection and captured report, the choice of semantics and
+the proof kernels. A passing profile build alone does not supply
+this proof. Next connect actual profile admissions to a checked
+projection and measure which accepted programs lack replay.
+The heap model, concurrent access and backends remain separate.
+
+### 2026-12-22 · Checking reads and writes in the live evaluator
+
+The profile admitted 35 of 36 sampled example files, including
+helpers. The raw allocation in `stronghold_heap.tower` received
+the ownership diagnostic. On both source and reloaded Foundation,
+29 projected through `--all-roots`. Six need the procedure evaluator
+because they include calls returning `void`. Keep those outcomes
+visible. The exporter never silently changes evaluators.
+
+**Decision.** Share the [lifetime rules](../../scaffolding/tests/proof_lean_lifetimes.tower)
+between both evaluators. Start with any bytes and input stream,
+an empty live set and cleared initialization marks. For procedure
+calls use the typed state and the replay's agreement on live slots
+and bytes. Dead initialization marks and the replay's remaining
+input stream can differ. The recursive evaluator keeps its
+stronger store agreement and pause and resume result.
+
+**Proved.** `Lifetime.accesses` transfers replay evidence to the
+actual memory in a modeled state. Given a checked dereference, the
+pointer and its unique target are live, initialized, aligned and
+within bounds. The two reads preserve memory. The target's value
+fits the scalar type when its tag is scalar. For any value accepted
+by the target's scalar store check, `Lifetime.writeTarget` proves
+that reading the pointer and writing the target succeeds, stores
+that value, preserves the pointer, leaves other live values alone
+and changes no byte or initialization mark outside the target.
+The procedure theorem follows from `CertifiedImage` on each target
+and covers each `ModuleRun` at any finite depth. These are access
+properties of sequential memory. They allow aliases and give no
+concurrent permission or heap ownership guarantee.
+
+**Evidence.** The [reproduction instructions](../../scaffolding/examples/proofs/README.md#direct-calls-that-return-void)
+use the normal procedure exports. Before integration, the shared
+scalar and procedure checks on the 35 accepted examples, their
+Foundation reloads and both widths passed Lean and Tower replay
+with 3,241 and 2,379 declarations respectively. The initial
+execution library was still being rebuilt during sampling. After
+it finished, a second pass produced identical Foundation, decisions
+and successful proof inputs. Only diagnostic paths differed. Both
+worker counts rejected each of 11 changed scalar proof terms at the
+edited record. With the live access result included, the conditional
+caller and saved branch procedure checked 2,775 and 2,162 declarations
+without axioms for the audited roots. The saved nested loop also
+exercises an actual counter access through its address.
+
+**Qualification and remaining work.** On 51158cbcc the complete
+hook timed out after 900 s with 117 native and 227 browser passes
+and one browser skip. The rerun used verified inputs. It cut x86
+differential work from 372 to 30 s and package handoffs from 575
+to 7 s before main advanced to 40809c7cb. Neither run earned a
+receipt. No cases were removed. See `stronghold-live-results/qualify/live{8,9}-checkpoints.log`
+beside this checkout. The sample checks still trust the compiler's
+projection. Next make correspondence with accepted typed Foundation
+an explicit checked obligation for the procedure path. General heap
+ownership, exclusive borrowing and concurrent access remain open.
+
+**Cost of the proof.** I compared the exporter on 40809c7cb with
+tree 7faf41751 on an idle 16-core Xeon E5-2697A v4, Linux x86-64,
+the checked-in bootstrap, LLVM 19 and Lean 4.37.0. Both tools used
+the same compiler objects, one export worker and the same Tower
+sources, including the updated counter. I compared the projected
+programs byte for byte and checked all four exports with Lean and
+Tower. After one warm-up, three alternating trials gave these
+medians. Each pair shows the earlier result followed by the new one.
+
+| Example and phase | Wall seconds | CPU seconds | Peak KiB |
+| --- | --- | --- | --- |
+| Local address, export | 1.57 / 1.68 | 1.56 / 1.67 | 53,536 / 53,120 |
+| Local address, check with one worker | 2.18 / 2.25 | 2.17 / 2.25 | 177,264 / 181,352 |
+| Local address, check with four | 1.07 / 1.12 | 2.93 / 3.01 | 170,376 / 174,012 |
+| Nested procedure, export | 1.62 / 1.64 | 1.61 / 1.63 | 53,356 / 53,424 |
+| Nested procedure, check with one worker | 1.47 / 1.54 | 1.47 / 1.53 | 150,184 / 151,632 |
+| Nested procedure, check with four | 0.84 / 0.85 | 2.18 / 2.18 | 123,176 / 137,128 |
+
+The additional claims enlarged the exported records from 38,356,450
+to 39,593,672 bytes for the scalar and 20,496,899 to 21,548,331 for
+the procedure. Four workers cost more CPU and cut elapsed time.
+The largest RSS increase was 13,952 KiB for parallel procedure
+checking. These are separate exporter and replay measurements.
+They exclude Lean elaboration and do not measure application runtime
+or allocator call counts. See `stronghold-resume-results/benchmark`
+beside this checkout for the inputs, hashes, page faults and switches.
+
+All 13 selected registered proof tests passed on that tree in
+863.34 s alongside the build. The reference kernel also accepted
+each export. Both worker counts rejected five replaced procedure
+proofs. The complete local build timed out at 900 s after the
+browser suite passed 227 cases with one skip. The identical rerun
+cut package handoffs from 576 to 7 s and x86 differential tests
+from 377 to 31 s. Main advanced to de67aa59f before it finished.
+I stopped the obsolete run and preserved both journal entries.
+Neither attempt counts as qualification. Timings are in
+`stronghold-live-results/qualify/live{10,11}-checkpoints.log`.
+
+### 2026-12-22 · Deriving procedure access reports from the instructions
+
+Use the same derivation of declarations for procedures as for scalar
+calls. Keep the two evaluators separate. In the [layout exporter](../../scaffolding/tests/proof_lean_layout.tower),
+`ProcedureAudit.decideProgram` requires successful declaration recovery,
+comparison of the ordered events and access report, and reconstruction
+of the exact checked image. The report identifies the static visit,
+pointer and target bindings, scalar type and read or write for each
+indirect access. Both target widths now require `VerifiedReport` in
+`program_slots` for the procedure path of `--progress` and `--replay-entry`.
+
+`accepted` connects a positive answer to the image and the lifetime
+theorem for executions of that image. `uniqueEvidence` and
+`rejectConflict` prove that, for fixed instructions with symbolic
+operands, ordered physical slot shapes and target width, a second
+answer with different events or a different report is impossible.
+This includes coordinated edits of both lists. The static visits
+are distinct from the execution trace. The result trusts the typed
+Foundation projection, slot shapes, modeled operations and proof
+kernels. It leaves compiler correspondence, exclusive access, heap
+ownership, concurrency and backend correctness open.
+
+The nested example passed independent replay of 2,466 declarations.
+Both worker counts rejected seven individual proof replacements.
+Six registered tests passed, covering a callback, nested calls, a
+counter, a branch, range failure and output before failure. In the
+alias control, slots 23 and 22 refer to slot 7. Substituting one
+for the other at visits 57 and 62, including in the report, failed
+validation on both widths.
+
+On 41c2eb482 I also checked six procedure programs and their six
+saved Foundation images. Lean and Tower at one and four workers
+replayed the decisions (2,807 declarations, 14 roots without
+axioms) and twelve pairwise comparisons (634 declarations, no
+axioms). Compare the ordered bindings, owners, scalar types, pointer
+depths, referents, widths, sizes, alignments, event kinds and IDs,
+and all five columns of the reports. Check physical layouts
+independently. The nested 32-bit frame shrank from 92 to 76 bytes
+on reload. Equality excludes offsets, addresses and total frame size.
+These examples do not prove that every reload preserves behavior.
+Reproduction and hashes are in `stronghold-resume-results/decision14`
+beside this checkout, with Tower drivers in `stronghold-resume-results/driver`.
+
+The cold builds of b7aad80dc and 792ea7fcc reached the 900 s limit
+despite 227 browser passes and one skip. Their retries lost the
+tested base before completion. On 792ea7fcc the opcode fixture build
+started at 391 s and comparison waited until about 693 s. CPU time
+averaged 10.46 cores on a host with capacity for 30. Allow eight
+independent release jobs instead of six on large hosts with at
+least 24 available CPUs, 48 GiB and a build budget of 14 or more.
+Keep each job's limits, dependencies, tests and deadlines unchanged.
+See `stronghold-live-results/qualify/live{12,13,14,15}-checkpoints.log`.

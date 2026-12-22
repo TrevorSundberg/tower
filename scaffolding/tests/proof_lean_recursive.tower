@@ -478,21 +478,7 @@ fn lean_reentrant_stack(): void {
     puts("        rw [resultReady,freshSlot,(splitBool _ _ layout).1]");
     puts("        rfl");
     puts("");
-    puts("theorem bound {α β : Type} {val : Option α} {k : α → Option β} {out : β}");
-    puts("    (h : (val >>= k) = some out) :");
-    puts("    ∃ x, val = some x ∧ k x = some out := by");
-    puts("  cases val with");
-    puts("  | none => contradiction");
-    puts("  | some x => exact ⟨x,rfl,h⟩");
-    puts("");
-    puts("theorem guarded {β : Type} {p : Prop} [Decidable p] {k : Unit → Option β} {out : β}");
-    puts("    (h : (guard p >>= k) = some out) : p ∧ k () = some out := by");
-    puts("  by_cases ok : p");
-    puts("  · rw [guard,ite_eq_left ok] at h");
-    puts("    exact ⟨ok,h⟩");
-    puts("  · rw [guard,ite_eq_right ok] at h");
-    puts("    contradiction");
-    puts("");
+    lean_option_facts();
     puts("theorem filledTracks {q arg s m} (track : Tracks emptyState.mem q)");
     puts("    (init : startLocal q.mem s arg = some m) :");
     puts("    Tracks emptyState.mem (entered Seen.init q m s) := by");
@@ -830,10 +816,7 @@ fn lean_reentrant_stack(): void {
     puts("  exact ⟨kept,result,live,found _ _ both.2,ne,stored,");
     puts("    (result.2.2.2.2.2 p live ne).trans stored⟩");
     puts("");
-    puts("theorem allows {p : Prop} [Decidable p] (ok : p) : (guard p : Option Unit) = some () := by");
-    puts("  rw [guard,ite_eq_left ok]");
-    puts("  rfl");
-    puts("");
+    lean_guard_allows();
     puts("def RangeExit (q : State) (s : Slot) (k x : Nat) (out : State) :=");
     puts("  Closed out ∧ out.output = q.output ∧ out.mem.bytes = q.mem.bytes ∧");
     puts("  EverySlotCleared q.mem out.mem q.mem.live ∧");
@@ -1207,4 +1190,29 @@ fn lean_reentrant_result(): void {
     puts("    (nestedChecks 4 = true ∧ nestedChecks 8 = true) :=");
     puts("  ⟨provedSum sum32,provedSum sum64,startSum,controls,safeEntries,nestedControls⟩");
     puts("#print axioms program_slots");
+}
+
+fn lean_guard_allows(): void {
+    puts("theorem allows {p : Prop} [Decidable p] (ok : p) : (guard p : Option Unit) = some () := by");
+    puts("  rw [guard,ite_eq_left ok]");
+    puts("  rfl");
+    puts("");
+}
+
+fn lean_option_facts(): void {
+    puts("theorem bound {α β : Type} {val : Option α} {k : α → Option β} {out : β}");
+    puts("    (h : (val >>= k) = some out) :");
+    puts("    ∃ x, val = some x ∧ k x = some out := by");
+    puts("  cases val with");
+    puts("  | none => contradiction");
+    puts("  | some x => exact ⟨x,rfl,h⟩");
+    puts("");
+    puts("theorem guarded {β : Type} {p : Prop} [Decidable p] {k : Unit → Option β} {out : β}");
+    puts("    (h : (guard p >>= k) = some out) : p ∧ k () = some out := by");
+    puts("  by_cases ok : p");
+    puts("  · rw [guard,ite_eq_left ok] at h");
+    puts("    exact ⟨ok,h⟩");
+    puts("  · rw [guard,ite_eq_right ok] at h");
+    puts("    contradiction");
+    puts("");
 }

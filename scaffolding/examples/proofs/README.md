@@ -208,7 +208,7 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --all-roots \
 (
   cd build/proofs &&
   lean -o Museum.olean Museum.lean &&
-  LEAN_PATH=. leanexport Museum -- program_slots program_layout program_bindings program_links program_targets program_accesses Recover.sourceExactly > Museum.ndjson &&
+  LEAN_PATH=. leanexport Museum -- program_slots Restart.bothLayouts Restart.oneReport program_layout program_bindings program_links program_targets program_accesses Recover.sourceExactly > Museum.ndjson &&
   leanchecker --from-export Museum.ndjson &&
   IN=Museum.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
 )
@@ -308,6 +308,51 @@ pointer used by a load, and public signatures. The extra replay checks
 the projected code against the pointer uses the observer reports.
 It still trusts the observer to describe what the compiler checked.
 A profile build alone does not establish this correspondence.
+
+### How long does a pointer stay valid?
+
+The [counter](../stronghold_local_address.tower) takes the address of
+a local integer, adds two through the pointer and returns the result.
+When a later call reuses that storage, even the same address, type and
+value cannot identify which call owns the integer.
+
+Run the proof and the address reuse checks together.
+
+```sh
+ctest --test-dir build/proofs --no-tests=error --output-on-failure -R '^tower-proof-lean-export-stronghold_local_address$'
+```
+
+Open `export_stronghold_local_address.lean` in the proof build directory.
+For each live slot, `Lifetime.Latest` identifies the unique most recent
+initialization or parameter binding in the execution history. The
+slot stays live from that event. `Lifetime.Outlives` shows that the
+target was already live when the pointer was created. It stays live
+and cannot be replaced while the pointer is live. The program needs
+no lifetime annotations.
+
+`Restart.audit` checks the projected instructions, storage layout,
+public declarations and the profile's access report together.
+`Restart.bothLayouts` applies its safety theorem to this program on
+both target widths. At entry and for every accepted exported call,
+the evaluator may pause after any number of steps and continue for
+any further number. Every recorded memory access has a live,
+initialized slot within bounds. The running state or checked exit
+agrees with memory replay. A checked failure still cleans up.
+
+`Lifetime.Accesses` describes what you can do with a checked
+dereference at that point. Reading the pointer and its target
+leaves memory unchanged. A checked scalar write updates the
+target and preserves every byte and initialization mark outside
+it. Other live slots keep their values, including the pointer's
+own address value. This is a sequential rule. Two pointers can
+still refer to the same target.
+
+The same proof runs with the general `--all-roots` command above.
+It relies on the compiler faithfully projecting the program and
+capturing the report. The ordinary profile build alone does not
+establish this theorem. It covers the modeled sequential stack
+operations. Heap ownership and concurrent borrowing need separate
+proofs.
 
 ### From a report to an address
 
@@ -417,7 +462,7 @@ towerc "$source" --profile stronghold --interpret
 (
   cd "$B"
   lean -o Calls.olean Calls.lean
-  LEAN_PATH=. leanexport Calls -- program_slots Caller.callsInOrder Caller.stable Caller.correctLinks > Calls.ndjson
+  LEAN_PATH=. leanexport Calls -- program_slots Relay.copyAt Caller.Kept.cross Caller.hostReturn Caller.callsInOrder Caller.stable Caller.correctLinks > Calls.ndjson
   leanchecker --from-export Calls.ndjson
   IN=Calls.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean
   IN=Calls.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean
@@ -442,7 +487,8 @@ that it runs a chain. Generating a file alone never certifies it.
 
 The extra proof supports scalar copies, binary operations on a
 slot and a literal, tests, branch cleanup, and a tail of direct
-calls. Each call after the first must read the preceding result.
+calls. Each call after the first must read the preceding result
+or the last local in a sequence of copies of that result.
 Each helper must match its own ordered pointer accesses.
 The arithmetic answers and the sign comparison are outside
 this theorem. The regular Stronghold build does not request this
@@ -470,6 +516,62 @@ Try replacing the last argument with the earlier saved value in
 the emitted Foundation. It still has type i32 and its storage is
 live. The slot proof can succeed while the stronger claim that
 the last call receives the most recent result fails.
+
+### Keep a result for the next call
+
+In [saved.tower](stronghold_access/saved.tower), `saved` holds the
+result of the first call. The next helper takes `saved` as its
+argument. The last call leaves its result in `answer` through
+another local. Both calls and copies use ordinary Tower syntax.
+The interpreter prints 42 and 0.
+
+To check this example, use the [caller commands](#check-a-chain-of-calls-by-name)
+with `saved.tower` and `call-chain total`. With Lean and the Tower
+kernel enabled in the proof build, the registered test also runs
+the axiom audit and replays the exported terms with both worker counts.
+
+```sh
+ctest --test-dir build/proofs --no-tests=error --output-on-failure -R '^tower-proof-lean-export-saved$'
+```
+
+`Relay.copyAt` proves that each copy reads a live scalar, writes
+the same value into fresh storage and preserves every previously
+live value. The caller checks the scalar type, range, placement
+and liveness of each result. `Caller.hostReturn` connects the
+final read to the same value in the host's result slot before
+cleanup. The proof covers all i32 inputs on both layouts.
+
+Try changing `return answer;` to `return result;`. The two values
+are equal and both locals are still live. The ordinary safety check
+can accept either read. The extra proof specifically requires the
+last copy to supply the return, so its validation fails on the
+changed example. It does not prove a formula for the printed numbers.
+
+### Keep a result across a branch
+
+In [branch.tower](stronghold_access/branch.tower), the first helper
+returns a number. Each branch makes a different number of local
+copies. When either branch ends, the next helper still receives
+the original saved number. The two test inputs exercise both paths
+and print 42 and −2.
+
+Run the [caller commands](#check-a-chain-of-calls-by-name) with
+`branch.tower` and `call-chain total`, or run the registered test.
+
+```sh
+ctest --test-dir build/proofs --no-tests=error --output-on-failure -R '^tower-proof-lean-export-branch$'
+```
+
+`Caller.Kept.cross` proves that the selected branch restores the
+entering locals, clears the initialization bits of its own slots
+and preserves the values that were live on entry. The validator
+checks both branches. Between calls, each arm may be empty or
+contain only copies into fresh locals and must fall through.
+
+To try a mistake in the proof claim, emit Foundation and change
+the initializer of `v5_8` from `first` to `v5_3`. Both are live
+and contain the same number. The program runs, but the proof
+that the next argument came from `first` fails.
 
 ### Stronghold heap identity replay
 
@@ -1183,8 +1285,19 @@ and the entry still prints 42.
 and the frame that owns it. Its address is the frame base plus the
 original byte offset. The whole slot fits inside that frame and has
 the size and alignment required for its type on this target. The proof
-covers successful lookups in the model. Extraction of the declarations,
-offsets and target from the compiler remains trusted.
+covers successful lookups in the model.
+
+For procedures, try `--progress` or `--replay-entry` with
+`stronghold_void_saved_nested.tower`. The proof now derives declarations
+and pointer targets from the projected instructions and ordered slot
+shapes. It checks the owner, initialization order and physical layout.
+Each indirect access records the visit number, pointer and target IDs,
+scalar type and whether it writes. `ProcedureAudit.rejectConflict`
+proves that changing the visits or the report, even together, cannot
+give another accepted answer for the same template, shapes and width.
+The compiler's projection of operations, symbolic operands and physical
+shapes remains trusted. These visits describe code in declaration order.
+The lifetime proof below describes the memory used during execution.
 
 ### What happens to a caller's locals
 
@@ -1689,10 +1802,14 @@ build/proofs/tower-proof-check --mutations "$PWD/scaffolding" --progress \
 lean build/proofs/Void.lean
 ```
 
-The mutation pass changes recorded proof terms and requires Lean to reject
-each altered derivation. This establishes the checker-to-export connection
-for this example. It does not prove native ABI behavior, arbitrary heap
-ownership, concurrency, or termination beyond the finite execution model.
+The mutation pass checks altered inputs and traces. Lean checks the
+generated theorem. In `program_slots`, `Lifetime.Procedures` covers the
+entry and each public call with matching arguments on both target widths.
+Every finite run either reaches a checked exit with no live slots or
+exhausts its evaluation budget with a safe history and live memory.
+The theorem covers arbitrary initial bytes and input streams. The
+procedure evaluator records the state where it stopped. The separate
+`--all-roots` evaluator proves resumption for scalar calls.
 
 [`stronghold_void_nested.tower`](../stronghold_void_nested.tower) extends the
 same check through an `if` inside two nested loops. A helper that can return
@@ -1706,7 +1823,12 @@ following print. Run it with the same command, replacing the source path with
 uses the same nested-loop continuation through a saved
 `function(void, i32)` value. The indirect call selects the saved function
 from its live slot, allocates no scalar result destination, and resumes the
-two loop scopes after the helper falls through or returns explicitly. Its
+two loop scopes after the helper falls through or returns explicitly.
+The statement `*(&inner) = *(&inner) + 1;` reads and updates that loop's
+counter through its address. The next outer iteration starts a fresh
+lifetime for `inner`. Run
+`ctest --test-dir build/proofs -R '^tower-proof-lean-export-stronghold_void_saved_nested$' --no-tests=error --output-on-failure`
+to check the entry trace and the general lifetime theorem together. Its
 mutation replay changes the saved target and requires the proof export to
 reject the altered dispatch. This remains a finite typed-evaluator check and
 does not establish ABI behavior, extraction faithfulness, heap ownership,
