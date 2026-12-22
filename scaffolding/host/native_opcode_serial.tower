@@ -2590,11 +2590,22 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
             if saved.first >= j || saved.second >= j { return false; }
             if (taint[saved.first] | taint[saved.second]) == 0 {
                 if at == t.uses.length || t.uses.data[at].reader > j { continue; }
-                if t.uses.data[at].reader == j && t.uses.data[at].writer == 0 &&
+                var writer = t.uses.data[at].writer;
+                if t.uses.data[at].reader == j && writer < j && taint[writer] == 0 &&
                     (at+1 == t.uses.length || t.uses.data[at+1].reader > j) {
                     ++at;
                     continue;
                 }
+            }
+        } else if saved.header != ExtendedVisit && (at == t.uses.length || t.uses.data[at].reader > j) {
+            // The condition and the chosen arm are the only live producers.
+            // Still consume the alternate so the next select sees its own.
+            var chosen = saved.second & VisitSiteMask;
+            if saved.first >= j || chosen >= j { return false; }
+            if (taint[saved.first] | taint[chosen]) == 0 {
+                if selection >= p.other.length { return false; }
+                ++selection;
+                continue;
             }
         }
         while at < t.uses.length && t.uses.data[at].reader < j {

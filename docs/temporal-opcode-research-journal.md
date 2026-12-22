@@ -255175,3 +255175,78 @@ reaches the existing node budget on both compilers. The shipped-object
 preflight first exceeded its budget by 68 bytes. Sharing the unit-rule walk
 and named type lookup reduced the final 25 objects to 4,456,023 bytes.
 No tests or platforms were removed.
+
+## 2026-12-22 — Check compact selects and byte writers during serial planning
+
+The serial host still records every instruction, producer and memory use.
+While constructing the correction plan, it can skip decoding a compact
+select if its condition and chosen arm both precede it and neither depends
+on the edited read. It consumes one alternate even when it skips that
+select. Otherwise the next select would use the wrong alternate. The
+planner still decodes extended records, dependent operands and selects
+with pending byte uses.
+
+A compact load or release with unchanged operands can also skip decoding
+if the current visit has exactly one byte source and that source is
+unaffected. Check the reader, writer bound and dependency before advancing.
+All mixed reads keep the full scan. This changes planning time only.
+The normal correction path still resolves the current producers.
+
+In a private 195-frame recording on Linux x64, a separate counting host
+reported 236,697 inactive selects taking the true arm and 236,374 taking
+the false arm. The other 20,280 selects went through the full check.
+Of 2,581,812 byte uses, 2,281,699 already qualified as single incoming
+sources. Another 266,573 qualified through an unchanged store. The output
+and all 390 rows of work counters matched the original host.
+
+The local_resize fixture follows a read through three visits to one select
+site. All values are zero, but only the second and third visits belong in
+the plan. It also checks cycles in each operand, a single stored source
+and both byte orders of a mixed load. A deliberately faulty check that
+split a mixed read after a store passed until the reversed case was added.
+All ten injected faults then failed their respective checks. Nine x64
+and six WebAssembly serial cases passed.
+
+I compared the Linux bootstrap builds with the same instrumented guest
+and private drivers at 8c9b47742. Each process ran nine histories with
+three late inputs, alternating the builds on an otherwise idle i7-12700KF.
+I excluded both members of a pair if either failed the idle check.
+
+| Run | Baseline | Revised | Baseline correction | Revised correction | Pairs excluded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct batch | 2.115 s | 2.085 s | 5.144 ms | 5.138 ms | 1 |
+| Direct separate | 2.160 s | 2.120 s | 11.844 ms | 11.734 ms | 1 |
+| Scheduled batch, four workers | 3.235 s | 3.155 s | 5.599 ms | 5.723 ms | 2 |
+
+Each row uses the median of four accepted pairs. The select-only pilot
+had mixed results, including a slight increase in direct batch time.
+The combined version reduced the median process time for all three
+rows in this run. Correction alone varied, especially with four workers.
+I repeated the scheduled workload with four more accepted pairs and
+one excluded pair. Across all eight accepted pairs, process time went
+from 3.230 to 3.155 s and correction from 5.650 to 5.723 ms.
+
+The detailed replay matched across all twelve combinations of worker
+count, scheduling and submission mode. Four comparisons of per-frame
+work counts also agreed. The 60 recorded cases matched 19,190 saved
+observations over 92,000 frames, including 7,190 corrections. Ten longer
+two- and four-worker runs matched 2,410 observations over 453,120
+frames, including 1,200 corrections. Each process had a 4 GiB address
+space limit. The largest extended run used 2,883,576 KiB of resident
+memory. The full Intgine performance comparison with the private C#
+reference at 5dee413fc remains open.
+
+After integrating the isolated heap changes at bed2c64a2, I rebuilt both
+hosts and repeated the same comparison with four accepted pairs per row.
+
+| Run | Baseline | Revised | Baseline correction | Revised correction | Pairs excluded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct batch | 2.145 s | 2.115 s | 5.284 ms | 5.495 ms | 2 |
+| Direct separate | 2.180 s | 2.155 s | 11.756 ms | 11.760 ms | 1 |
+| Scheduled batch, four workers | 3.305 s | 3.245 s | 5.999 ms | 6.158 ms | 0 |
+
+The revised host finished sooner in three direct batch pairs, four
+separate pairs and two scheduled pairs. The scheduled timings varied
+enough that their median alone gives weak evidence. The direct runs
+suggest a small saving when recording and correcting a history together.
+This change does not improve correction alone.

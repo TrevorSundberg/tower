@@ -307,6 +307,44 @@ fn check_plan_edges(): void {
     }
 }
 
+// All the words are zero. The second read is the alternate of a quiet
+// select, then a condition, then a chosen arm at the same site.
+fn check_plan_select(): void {
+    var steps: CompiledEntryStep[3] = default;
+    steps[1].tag = convert(u32,NativeOpcode.Read)+1;
+    steps[2].tag = convert(u32,NativeOpcode.Select)+1;
+    var links: Binding[3] = default;
+    var s: Serial = {steps:&steps[0],sites:countof(steps),limit:6,..default};
+    s.lane = &s.coordinator;
+    defer dispose(&s.draft);
+    defer clear_plan(&s.plan);
+    s.draft.stats.reads = 2;
+    require(append(&s,default,null) == 1,"No select literal");
+    for (var i:u32=2;i<=3;++i) {
+        require(append(&s,{site:1,inputs:{1,1,1},..default},&links[1]) == i,"No select read");
+    }
+    for (var i:u32=4;i<=6;++i) {
+        var v: Visit = {site:2,control:1,inputs:{i == 5 ? 3 : 1,0,i == 6 ? 3 : 1},..default};
+        record_select(&s,&v,&links[2]);
+    }
+    require(s.problem == null && s.draft.tails.length == 2,"Expected three compact selects");
+    var quiet = &s.draft.visits.data[3];
+    var second = quiet.second;
+    for (var pass:u32=0;pass<3;++pass) {
+        clear_plan(&s.plan);
+        require(vector_push(&s.plan.other,3) && vector_push(&s.plan.other,2) &&
+            vector_push(&s.plan.other,1),"Missing select alternatives");
+        quiet.first = pass == 1 ? 4 : 1;
+        quiet.second = pass == 2 ? (second & ~VisitSiteMask)|4 : second;
+        var ok = build_plan(&s,null);
+        if pass != 0 { require(!ok,"Accepted a cycle in an inactive select"); continue; }
+        var items = &s.plan.items;
+        require(ok && items.length == 3 && items.data[1].id == 5 && items.data[1].sources[1] == 2 &&
+            items.data[1].arguments[0] == 1 && items.data[2].id == 6 && items.data[2].sources[1] == 1 &&
+            items.data[2].arguments[2] == 1,"Lost a select condition, arm or alternate");
+    }
+}
+
 // A loan with no writer still needs its address dependency. The
 // second read supplies the correction.
 fn check_plan_load(): void {
@@ -333,6 +371,11 @@ fn check_plan_load(): void {
     require(build_plan(&s,null) && items.length == 1 && t.uses.length == 1 &&
         t.uses.data[0].writer == 0,"Changed an inactive load or its writer");
     clear_plan(&s.plan);
+    t.uses.data[0].writer = 4;
+    require(build_plan(&s,null) && items.length == 1 && t.uses.length == 1 &&
+        t.uses.data[0].writer == 4,"Lost the inactive store feeding a load");
+    clear_plan(&s.plan);
+    t.uses.data[0].writer = 0;
     load.first = 3;
     require(build_plan(&s,null) && items.length == 2 && items.data[1].arguments[0] == 1,
         "Lost a changing load address");
@@ -365,9 +408,14 @@ fn check_plan_load(): void {
     require(vector_push(&t.uses,init(ByteUse){5,4}) && build_plan(&s,null) &&
         items.length == 1,"Split a mixed load across visits");
     clear_plan(&s.plan);
+    // Either half can come from a store independent of the edited read.
+    // Leave both sources together when that store is the first writer.
+    t.uses.data[0].writer = 4;
+    t.uses.data[1].writer = 0;
+    require(build_plan(&s,null) && items.length == 1,"Split a mixed load after its first store");
+    clear_plan(&s.plan);
     // The original read covers both bytes, but the store replaced the first.
     // Treating the remaining source as a whole load would pass its range check.
-    t.uses.data[0].writer = 4;
     t.uses.data[1].writer = 3;
     require(!build_plan(&s,null),
         "Accepted a mixed load with a changing second byte");
@@ -937,7 +985,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_recycled_storage(); check_sparse_bindings(); check_scalar_visits();
         check_serial_dispatch(false); check_serial_dispatch(true);
         check_serial_groups(false); check_serial_groups(true); check_packed_visits();
-        check_visit_storage(); check_plan_edges(); check_plan_load(); check_recorded_load(); check_recorded_field(); check_incoming_lines();
+        check_visit_storage(); check_plan_edges(); check_plan_select(); check_plan_load();
+        check_recorded_load(); check_recorded_field(); check_incoming_lines();
         check_incoming_word(sizeof(u32)); check_incoming_word(sizeof(u64));
         check_word_load(sizeof(u32)); check_word_load(sizeof(u64));
         check_constant_spans();

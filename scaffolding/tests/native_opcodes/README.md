@@ -212,6 +212,13 @@ pairs for retry. Previews use the prepared plan and ordinary validation
 resolves each loaded byte again. The `serial_preview` fixture checks
 the count against the recorded operands before and after a correction.
 
+The `local_resize` checks exercise how the planner skips decoding an
+operation whose inputs cannot change. They follow a read through three
+selects with equal values. The read supplies an unused alternative,
+then a condition, then a chosen arm. The checks also distinguish a
+single unchanged byte writer from a load whose two bytes come from
+different sources, in both orders.
+
 On Linux three additional serial checks record native workers.
 `worker_parallel` checks independent jobs, `worker_posts` checks two
 signal consumptions and `edited_pool` reuses two workers for three pairs
