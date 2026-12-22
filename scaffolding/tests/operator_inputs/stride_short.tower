@@ -1,0 +1,5 @@
+import tower;
+import library.stride;
+
+print(1);
+var slots: strided(u32[2], 4)[2];

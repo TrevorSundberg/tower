@@ -55,7 +55,7 @@ test('invalid operator operands are rejected before execution', async () => {
   const helper = {path:helperPath, text:fixtureSource(helperPath)};
   // The import hint fixture names a module that another import loads.
   const loaded = ['.tower/tests/operator_inputs/hint_helper.tower', '.tower/library/vector.tower',
-    '.tower/library/range.tower', '.tower/library/assertions.tower']
+    '.tower/library/range.tower', '.tower/library/assertions.tower', '.tower/library/stride.tower']
     .map(path => ({path, text:fixtureSource(path)}));
   const checks = await openTower({imports: {
     operator_execute(context, name) {

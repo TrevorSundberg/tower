@@ -302,6 +302,40 @@ on a run-time parameter gets the usual `comptime` capture diagnostic.
 Successful assertions add no run-time check. For a condition that depends on
 input, use an ordinary branch or the `assert` statement from `library.testing`.
 
+### Explicit array stride
+
+Use `import library.stride;` to space successive elements a fixed number
+of bytes apart in an external buffer. The type `strided(T, bytes)` is a
+record with `.value` of type `T` at offset zero. Its size is exactly
+`bytes`, even when no padding is needed. Use the open import shown here
+so the grammar's helper declarations are visible.
+
+```tower
+import tower;
+import library.stride;
+import library.assertions;
+
+struct RGB { r: f32; g: f32; b: f32; }
+var Pixel: type = strided(RGB, 16);
+struct Table { prefix: u32[4]; pixels: Pixel[2]; guard: u32; }
+static_assert(offsetof(Table, pixels) == 16);
+static_assert(offsetof(Table, guard) == 48);
+var table: Table = default;
+table.pixels[1].value = {1.0, 0.5, 0.25};
+```
+
+The byte count is checked at compile time for the selected target.
+It must be at least `sizeof(T)` and a multiple of `alignof(T)`.
+The slot retains the alignment of `T`. In this example the caller must
+still supply a suitably aligned buffer base. The prefix places the first
+pixel 16 bytes into the table. Ordinary `RGB[2]` still occupies 24 bytes.
+
+Padding uses an array of whole words when the element alignment permits
+it and the remaining byte count is a multiple of four. Otherwise it uses
+bytes. Padding can contain up to 1,048,576 of these units. The usual
+record size limits apply. Treat the padding as reserved space and
+initialize with `default` when it must be zero.
+
 ## Compile-time value goals
 
 The Tower prelude defines `sizeof`, `alignof`, `countof`, `offsetof`,

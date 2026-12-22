@@ -255355,3 +255355,31 @@ temporary memory. Retained bytes rose slightly and ordinary execution
 was faster than repair. See `build/temporal-heap/receipts/control` for
 the guest, proposals, commands and measurements, and
 `build/temporal-ordered/qualification` for the full recipe checkpoints.
+
+## 2026-12-22 — Explicit spacing for elements in target storage
+
+The particle command buffer has 40 words per slot. The old declaration
+subtracted the two commands by hand to get 24 spare words. With an open
+`import library.stride;`, `strided(Command[EmittersPerSlot], 40 * sizeof(u32))`
+describes the slot directly. A target layout check rejects a short,
+misaligned or oversized request before execution. The value begins at
+offset zero. Exact spacing needs no tail. A word tail keeps the existing
+word storage binding valid and a byte tail preserves smaller alignments.
+
+This is a library grammar and record constructor. It preserves the input
+alignment and does not infer a shader layout or realign the buffer base.
+An aliased import hides the replacement helpers, as with the separate
+assertions module. Use the open import in the example.
+
+The statement forms and rejection tests exercise pointer width, a
+three-float payload, padding, guard offsets and errors. Both interpreters
+checked wasm32 and x86-64. Five formatted programs were stable on the
+second format and agreed with native execution. The storage pair package
+check retained all 24 hashes. The word reference, record implementation,
+Vulkan and WebGPU on an RTX 4060 Ti agreed for six inputs spanning
+89,712 bytes including guards.
+
+After warming both sources, six single-job x86-64 object builds per
+source alternated in ABBA order at the same pathname. Median whole
+compile time rose from 313 to 456 ms. All 744-byte objects were identical.
+The additional staged type work is a compile cost for this small source.

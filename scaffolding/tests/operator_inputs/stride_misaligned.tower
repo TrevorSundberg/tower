@@ -1,0 +1,5 @@
+import tower;
+import library.stride;
+
+print(1);
+var Slot: type = strided(u32, 6);
