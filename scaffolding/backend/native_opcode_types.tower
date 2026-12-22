@@ -27,7 +27,7 @@ fn compiled_phi_input(site: usize, predecessor: usize): u32 {
 }
 
 // ABI between the post-optimization LLVM pass and a retained native session.
-enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print, Select, Phi, Allocate, Reallocate, Free, Move, Conditional, JoinPhi, Fill, Abort, DeferredStore, DeferredBranch, IndirectCall, DeferredLoad, DeferredScalar, DeferredWrite, Trap, DeferredPrint, DeferredFill, DeferredCheck, DeferredSelect, IncomingPhi, StackBegin, StackEnd, GateOpen, GateEnter, GateLeave, GateClose, ThreadCapacity, SignalOpen, SignalPost, SignalWait, SignalTry, SignalClose, ThreadJoin, WorkerTarget, WorkerArgument, ThreadStart }
+enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print, Select, Phi, Allocate, Reallocate, Free, Move, Conditional, JoinPhi, Fill, Abort, DeferredStore, DeferredBranch, IndirectCall, DeferredLoad, DeferredScalar, DeferredWrite, Trap, DeferredPrint, DeferredFill, DeferredCheck, DeferredSelect, IncomingPhi, StackBegin, StackEnd, GateOpen, GateEnter, GateLeave, GateClose, ThreadCapacity, SignalOpen, SignalPost, SignalWait, SignalTry, SignalClose, ThreadJoin, WorkerTarget, WorkerArgument, ThreadStart, Call, Resume }
 
 // Scalar widths continue to use bits. Aggregate values use a tagged byte
 // width so the recorder can copy their target representation without trying
@@ -85,6 +85,9 @@ fn native_is_signal(kind: NativeOpcode): bool {
 }
 enum NativeStackEvent: u32 { Address, Begin, End }
 var NativeOpcodeOperands: u32 = 3;
+// The highest non-literal source IDs name the current call's operands.
+// No argument is copied into the history or converted into a literal.
+var NativeArgumentBase: u32 = (convert(u32,1) << 31)-NativeOpcodeOperands;
 // Module constants have no dynamic instruction occurrence.
 var NativeLiteralSite: u64 = convert(u64,1) << 63;
 

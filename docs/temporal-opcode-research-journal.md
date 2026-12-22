@@ -255602,3 +255602,135 @@ measurements each, reversing order, gave median whole-compilation times
 of 294 ms for the manual version, 461 ms for the same code importing the
 module and 463 ms for the call. Keep the grammar opt-in and investigate
 the import cost before extending it to more lane families.
+
+## December 22 · Retaining producers across recursive LLVM calls
+
+The next case after the closed callback experiment was an ordinary
+[recursive function](../scaffolding/tests/native_opcodes/recursive.tower).
+The x64 and Wasm passes on the initial test at `c4c5570fc` both stopped
+at the remaining direct `tail call fastcc zeroext i8`. Inlining cannot
+remove arbitrary recursion. A single last producer per site would also
+let the inner invocation overwrite the outer one's local before its
+post-call write. The old pass could produce no repair time on this input.
+
+The [isolated LLVM pass](../scaffolding/backend/native_opcodes.tower)
+collects reachable residual internal bodies once. It gives each a lane
+parameter, keeps the typed arguments and return, and emits call and
+resume entries in the same directory as the top-level program. A formal
+refers to the corresponding actual producer on this call. The
+[serial host](../scaffolding/host/native_opcode_serial.tower) keeps the
+forward occurrence list separate from the reaching definitions of live
+invocations. Temporary slots contain occurrence IDs. A return identifies
+both its value producer and its matching call. The caller consumes this
+return, even when the new result has the old bits. Popping releases the
+inner slots for reuse and finishing the request disposes their storage.
+No stack images or chronological replay are involved. The optional
+fixed-path preview plan stays off across calls. General ordered repair
+still inspects many more occurrences than it executes.
+
+The first trap experiment produced invalid LLVM on both targets. An
+early exit emitted `ret void` in an `i8` child. Early exits now respect
+the return type. The caller polls for termination before using a return
+register. The trap fixture converts 256 to a byte at the deepest level,
+checks the fresh terminal history with no caller effects and then
+restores all four writes through an edit. A shared cleanup also reduced
+the private intermediate Wasm compiler object from 615,073 to 614,223
+bytes including the trap fix. The release artifact has its own size gate.
+
+### Linked checks and limits
+
+Rebuilt the release driver with `bash playground/scripts/build-native.sh`
+on staged code tree `e4a336fbdcb56b971cd48235ccb56c3f79786266` from
+`dc91f16d3` before this entry. Used the configured project with
+`--isolated-heap`, `opt -passes=verify`, LLVM 19.1.7, the ordinary
+optimized guest and the linked serial receipt on Linux x64 and Wasm32.
+The [check](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+walks the arguments, returns and original calls in order. An inactive
+argument edit at depth zero executes just the read. A child-only edit
+reuses caller work. The normal `recursive` check accepted 50 edits per
+target, with eight discarded candidates and four no-ops. Revisions include
+short reads, deletion, insertion, depth changes, undo and trap recovery.
+
+Five fresh processes per target ran `recursive-sweep` on an idle Xeon
+Gold 6130, CPUs 16–31, one guest lane, Node 22.23.5 for Wasm. In each
+process, 1,202 edits, 200 cancellations and 100 no-ops gave 39,266 guest
+dispatches, 54,391 inspections and 60,491 fresh operations. All 6,010
+edits per target had zero wrong results, zero refusals, zero fallbacks,
+zero occurrence or digest failures and zero history size violations.
+The 201 broad edits per process had zero time or peak budget misses.
+Peak live history was 12,936 bytes native and 11,256 bytes Wasm. No-ops
+executed zero guest operations. Non-trapping results also used the
+independently linked ordinary guest. The trap oracle was a fresh recording.
+
+| Per-process medians | x64 | Wasm |
+| --- | ---: | ---: |
+| First recording of empty input, ms | 0.203 | 1.787 |
+| Total repair, ms | 172.26 | 16.58 |
+| Total fresh recording, ms | 174.74 | 15.97 |
+| Total ordinary execution excluding trap, ms | 0.148 | 2.49 |
+| Whole sweep wall / user / system, s | 0.43 / 0.12 / 0.31 | 0.11 / 0.17 / 0.02 |
+| Maximum process RSS across five runs, KiB | 1,864 | 58,524 |
+
+This small guest saves dispatches and still costs more than ordinary
+execution. A separate five-process run pinned to CPU 17 failed the
+broad-edit time rule on Wasm 15 times at revisions 14, 294 and 714.
+All other checks passed, including native timing. An earlier variant
+without the trap had 20 pinned Wasm time misses. With
+`--trace-wasm-compilation-times`, V8 logged 7 ms compiling function 60
+just before an 8.96 ms repair. Disabling tier-up alone still missed three
+times. Disabling lazy compilation as well missed once. Eager optimizing
+compilation with `--no-liftoff --no-wasm-lazy-compilation` missed zero
+times in one diagnostic run. Keep default runtime timing open. No guest
+check, time limit or release option changed to mask the misses. Commands,
+IR, per-run logs and timings are in `build/temporal-frames/evidence`.
+
+Scope is linked isolated serial internal functions with fixed scalar
+arguments fitting the existing three operand slots. Worker calls, escaped
+function addresses and arbitrary aggregate calling conventions need
+further work. This does not establish Playground or compiler-wide
+acceptance. The shared generic host is still absent on this base. Next
+measure and reduce recorder inspections, exercise more call shapes and
+run compiler edits through the shared engine as it becomes available.
+The retained compiler refusals remain failures.
+
+### Qualification and compiler follow-up
+
+On `bed84ea0bb`, the first full local recipe reached the native
+differential tests and failed with SIGSEGV at 464 seconds. The
+`local_resize` binding test supplies sites and bindings with no
+instruction directory. GDB placed the fault at the directory read in
+`source_id`. Preserve that test. The corrected lookup uses occurrence
+order instead. An ordinary previous definition always precedes the
+latest visit, whereas the result of the corresponding call follows it.
+The call still owns its forward link. The same executable with just
+the corrected serial host relinked passed. The full recipe needs a new
+tree and base. Local checkpoints for this failed run are under
+`build/temporal-ordered/qualification/bed84ea0bb-154809.checkpoints`.
+The Windows and Apple handoffs took 588 s and Node tests 575 s in
+parallel. Reuse validated build inputs on the next run and retain every
+check, including the previously crashing binding test.
+
+A static LLVM 19 `internalize,globaldce,verify,print-callgraph-sccs`
+survey of the archived `published207/compiler.bc` with public entry
+`main` found 2,148 definitions. There are 86 single-function recursive
+components and 24 multi-function components covering another 163
+functions. Of these 249 definitions, 97 have at least four parameters
+before further optimization. This is a size and coverage measurement,
+not evidence of reachability on a particular edit.
+
+A private guest ran the compiler's actual `lr_items_sort` on rule IDs
+from stdin. Another exported caller still uses the sort body, and the
+regular lowering reports an escaped function. Internalization exposed
+an unsupported x64 vector load. With scalarized loads, both targets
+could emit the body, but adding the first item required a stack root
+absent from the initial empty run. An LLVM experiment inlined the sift
+helper and optimized away that temporary. The linked test then matched
+ordinary output, a separate fresh history, sorted order and permutation
+on 296 edits with 26 discarded previews per target. Each target had
+zero wrong results, refusals, fallbacks and history discrepancies in
+that experiment. One Wasm repair exceeded peak by 1,660 bytes
+(16,524 versus 14,864). No timing claim while the recipe was active.
+See `build/temporal-frames/evidence/compiler`. Do not depend on the
+extra optimization for correctness. Preserve ordinary callers, derive
+stack storage per invocation and support wider argument lists in the
+shared host. The complete mixed suite remains open.

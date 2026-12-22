@@ -3,6 +3,7 @@ import bindings;
 import import_bindings;
 import temporal_scalar;
 import native_opcode_types;
+import {BackendAssociation} from context;
 import .library.vector;
 
 extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
@@ -152,6 +153,11 @@ fn native_replay_decisions(ctx:void*, m:void*, entries:vector(void*)*):void {
 }
 
 fn native_emit_entries(ctx:void*,m:void*):bool {
+    var calls: vector(BackendAssociation) = default;
+    return native_emit_call_entries(ctx,m,&calls);
+}
+
+fn native_emit_call_entries(ctx:void*,m:void*,calls:vector(BackendAssociation)*):bool {
     var record = LLVMGetNamedFunction(m,"tower_native_record_v1");
     var step = LLVMGetNamedFunction(m,"tower_native_step_v3");
     var stack = LLVMGetNamedFunction(m,"tower_native_stack_v1");
@@ -166,7 +172,9 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
     var empty: void*[6] = {zero,zero,zero,zero,zero,none};
     var vacant = LLVMConstStructInContext(ctx,&empty[0],6,0);
     var entries: vector(void*) = default; defer vector_dispose(&entries);
-    for (var block = LLVMGetFirstBasicBlock(record); block != null; block = LLVMGetNextBasicBlock(block)) {
+    var next_body: usize = 0;
+    var block = LLVMGetFirstBasicBlock(record);
+    while block != null {
         for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
             if LLVMIsACallInst(i) == null { continue; }
             if stack != null && LLVMGetCalledValue(i) == stack {
@@ -194,7 +202,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
                 && kind != NativeOpcode.SignalPost && kind != NativeOpcode.SignalWait && kind != NativeOpcode.SignalTry
                 && kind != NativeOpcode.Allocate && kind != NativeOpcode.Reallocate && kind != NativeOpcode.Free
                 && kind != NativeOpcode.Move && kind != NativeOpcode.Fill && kind != NativeOpcode.Return
-                && kind != NativeOpcode.Trap { continue; }
+                && kind != NativeOpcode.Trap && kind != NativeOpcode.Call && kind != NativeOpcode.Resume { continue; }
             var args: void*[6] = {LLVMConstInt(i32type,convert(u64,kind)+1,0),zero,zero,zero,zero,none};
             var width = LLVMConstIntGetZExtValue(LLVMGetOperand(i,3));
             if (kind == NativeOpcode.Scalar || kind == NativeOpcode.Select) && native_width_is_aggregate(width) {
@@ -258,6 +266,10 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
             if !supported { continue; }
             while convert(u64,entries.length) <= site { if !vector_push(&entries,vacant) { return false; } }
             entries.data[convert(usize,site)] = LLVMConstStructInContext(ctx,&args[0],6,0);
+        }
+        block = LLVMGetNextBasicBlock(block);
+        if block == null && next_body < calls.length {
+            block = LLVMGetFirstBasicBlock(calls.data[next_body++].value);
         }
     }
     if entries.length == 0 && !vector_push(&entries,vacant) { return false; }

@@ -1,14 +1,91 @@
 import tower;
 import ..host.native_opcode_serial;
-import {native_source_at} from ..backend.native_opcode_types;
+import {NativeOpcode,native_source_at} from ..backend.native_opcode_types;
 import ..library.bytes;
 import ..library.bytes_types;
-import {strlen} from compiler_input;
-import {Totals,record,edit,report} from compiler_splices;
-import {require} from serial_checks;
+import {strlen,now} from compiler_input;
+import {Totals,record,edit,report,verify_history} from compiler_splices;
+import {require,project} from serial_checks;
 
 struct Producers { store: u32; returned: u32; }
 struct Splice { text: u8*; prefix: usize; suffix: usize; }
+
+// A conversion fails inside the innermost, non-void call. No parent
+// reaches its write or return. The next edit has to recover all frames.
+fn recursive_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
+    require(bytes_assign_text(input,"3ab",3),"Cannot form trap input");
+    input.data[2] = 255;
+    var ticket = s.latest+1;
+    var start = now();
+    require(tw_native_splice(s,s.accepted,ticket,0,s.old.input.length,input.data,input.length) &&
+        tw_native_accept(s,ticket),tw_native_problem(s) ?? "Missing recursive trap");
+    var elapsed = now()-start;
+    totals.repair += elapsed;
+    project(s,null,0);
+    var r = tw_native_open();
+    require(r != null,"Cannot open trap oracle");
+    defer tw_native_close(r);
+    start = now();
+    require(tw_native_record_next(null,r,input.data,input.length,null,0),tw_native_problem(r) ?? "Missing fresh trap");
+    var recording = now()-start;
+    totals.recording += recording;
+    project(r,null,0);
+    require(s.recordings == 1 && s.old.effects.length == 0 && tw_native_trap(s) != null &&
+        tw_native_trap(s) == tw_native_trap(r),"Caller continued after a trap");
+    verify_history(s,r,totals,elapsed,recording);
+    ++totals.accepted;
+    input.data[2] = *"b";
+    edit(s,input,totals,2,0,1,false);
+    require(tw_native_trap(s) == null && s.old.effects.length == 4,"Missing caller on trap recovery");
+}
+
+fn check_recursion(s: Serial*, rounds: usize): i32 {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    record(s,&input,&totals);
+    var sequence: Splice[12] = {
+        {"3ab",0,0}, {"3ac",2,0}, {"3bc",1,1}, {"3bc",0,0},
+        {"1bc",0,2}, {"8bc",0,2}, {"0bc",0,2}, {"0ac",1,1},
+        {"4ac",0,2}, {"4a",2,0}, {"4ac",2,0}, {"",0,0}
+    };
+    for (var round: usize = 0; round < rounds; ++round) {
+        for (var i: usize = 0; i < countof(sequence); ++i) {
+            var step = &sequence[i];
+            require(bytes_assign_text(&input,step.text,strlen(step.text)),"Cannot form recursive input");
+            edit(s,&input,&totals,step.prefix,step.suffix,i == 3 ? 0 : 1,i == 4 || i == 9);
+            if input.length < 3 {
+                require(s.old.effects.length == 0,"Returned from an obsolete call");
+                continue;
+            }
+            var depth = convert(usize,input.data[0] & 15);
+            var active: u32[16];
+            var n: usize = 0;
+            var entered: usize = 0;
+            for (var id: u32 = 1; id <= visit_count(&s.old); ++id) {
+                var row = read_visit(&s.old,id);
+                var tag = s.steps[row.site].tag;
+                if tag == convert(u32,NativeOpcode.Call)+1 {
+                    require(n < countof(active) && row.inputs[0] != 0,"Missing depth argument");
+                    require(read_visit(&s.old,row.inputs[0]).value == depth-n,"Wrong argument producer");
+                    active[n++] = id;
+                    ++entered;
+                }
+                if tag == convert(u32,NativeOpcode.Resume)+1 {
+                    require(n != 0 && row.inputs[1] == active[n-1],"Mismatched return");
+                    --n;
+                    require(row.inputs[0] != 0 && read_visit(&s.old,row.inputs[0]).value == row.value,
+                        "Missing return producer");
+                }
+            }
+            require(entered == depth+1 && n == 0 && s.old.effects.length == depth+1,"Wrong recursion depth");
+            if i == 1 { require(s.old.stats.executed < s.old.stats.occurrences,"Replayed all callers"); }
+            if i == 7 { require(s.old.stats.executed == 1,"Replayed inactive recursive argument"); }
+        }
+    }
+    recursive_trap(s,&input,&totals);
+    return report(s,&totals);
+}
 
 // The first stdout byte comes from a store in the selected function.
 // The second comes through the call's return value and a store in the caller.

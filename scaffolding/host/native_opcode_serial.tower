@@ -54,6 +54,8 @@ var ExtendedVisit: u32 = 0xffffffff;
 struct Effect { row: usize; stream: u32; offset: usize; start: usize; size: usize; }
 struct Binding { latest: u32; prior: u32; first: u32; }
 struct SiteBinding { key: u32; value: Binding; }
+struct Invocation { call: u32; entry: u32; base: usize; }
+struct Definition { latest: u32; prior: u32; }
 var BindingCount: usize = 256;
 var SparseVisitGrowth: usize = 1024;
 
@@ -71,6 +73,8 @@ struct Lane {
     pc: usize; pred: usize; phi: usize; control: u32;
     map: Binding**;
     sparse: vector(SiteBinding);
+    calls: vector(Invocation);
+    definitions: vector(Definition);
     returned: bool;
     // Only the owning lane reads this before taking the recording gate.
     // A nonzero count means the coordinator still owns it.
@@ -996,6 +1000,7 @@ fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
     var n = t.visits.length;
     if n >= s.limit { fail(s,"Trace limit"); return 0; }
     var id = convert(u32,n+1);
+    if s.lane.calls.length != 0 && v.site != 0 && !bind_local(s,v.site,id) { return 0; }
     var distance = v.control == 0 ? 0 : id-v.control;
     if extended || v.inputs[2] != 0 || v.site > VisitSiteMask || distance >= 255 {
         return append_saved(s,ExtendedVisit,v,b);
@@ -1034,6 +1039,7 @@ fn compact_selection(n: usize, site: u32, distance: u32): bool {
 fn record_select(s: Serial*, v: Visit*, b: Binding*): void {
     var n = s.draft.visits.length;
     if n >= s.limit { fail(s,"Trace limit"); return; }
+    if s.lane.calls.length != 0 && !bind_local(s,v.site,convert(u32,n+1)) { return; }
     var distance = v.control == 0 ? 0 : convert(u32,n+1)-v.control;
     if !compact_selection(n,v.site,distance) {
         append_saved(s,ExtendedVisit,v,b);
@@ -1062,9 +1068,49 @@ fn literal_id(s: Serial*, site: usize): u32 {
     return table.data[index];
 }
 
+// A site's forward links span every invocation. Only its reaching
+// definitions belong to the current invocation. Keep occurrence IDs
+// here, with the values and argument edges in the trace itself.
+fn bind_local(s: Serial*, site: u32, id: u32): bool {
+    var lane = s.lane;
+    var frame = &lane.calls.data[lane.calls.length-1];
+    if site < frame.entry { fail(s,"Invalid local definition"); return false; }
+    var index = frame.base + convert(usize,site-frame.entry);
+    var slots = &lane.definitions;
+    if index < frame.base || index == maxof(usize) { fail(s,"Invalid local definition"); return false; }
+    if index >= slots.length {
+        if !vector_reserve(slots,index+1) { fail(s,"Cannot bind call result"); return false; }
+        fill(slots.data+slots.length,0,(index+1-slots.length)*sizeof(Definition));
+        slots.length = index+1;
+    }
+    var slot = &slots.data[index];
+    slot.prior = slot.latest;
+    slot.latest = id;
+    return true;
+}
+
+fn local_source(s: Serial*, source: u32, phi: bool): u32 {
+    var lane = s.lane;
+    var frame = &lane.calls.data[lane.calls.length-1];
+    if source >= NativeArgumentBase {
+        var call = read_visit(&s.draft,frame.call);
+        return call.inputs[source-NativeArgumentBase];
+    }
+    if source < frame.entry { return 0; }
+    var index = frame.base + convert(usize,source-frame.entry);
+    if index < frame.base || index >= lane.definitions.length { return 0; }
+    var slot = &lane.definitions.data[index];
+    return phi && slot.latest > lane.phi ? slot.prior : slot.latest;
+}
+
 fn source_id(s: Serial*, source: u32, phi: bool): u32 {
     var site = convert(usize,source);
     if (site&CompiledLiteralSite) != 0 { return literal_id(s,site & ~CompiledLiteralSite); }
+    if s.lane.calls.length != 0 {
+        var local = local_source(s,source,phi);
+        if local == 0 { fail(s,"Missing call operand"); }
+        return local;
+    }
     if site == 0 || site >= s.sites { fail(s,"Invalid producer site"); return 0; }
     // All phis in a block select their operands on the incoming edge.
     // Do not let an earlier phi from this visit shadow the prior visit.
@@ -1077,7 +1123,9 @@ fn source_id(s: Serial*, source: u32, phi: bool): u32 {
         if block == null { fail(s,"Missing reaching definition"); return 0; }
         link = &block[site%BindingCount];
     }
-    var id = phi && link.latest > s.lane.phi ? link.prior : link.latest;
+    // A completed call is the only binding whose result follows its
+    // latest visit. Preserve that visit for the forward call chain.
+    var id = link.prior > link.latest || (phi && link.latest > s.lane.phi) ? link.prior : link.latest;
     if id == 0 { fail(s,"Missing reaching definition"); }
     return id;
 }
@@ -1449,6 +1497,19 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         s.lane.pred = pc;
         s.lane.phi = id;
         s.lane.control = id;
+    } else if kind == NativeOpcode.Call {
+        next = convert(usize,d.width);
+        if next == 0 || next >= s.sites { fail(s,"Invalid call entry"); return 0; }
+        v.value = d.width;
+        s.eligible = false;
+    } else if kind == NativeOpcode.Resume {
+        var calls = &s.lane.calls;
+        if calls.length == 0 { fail(s,"Return outside a call"); return 0; }
+        var call = calls.data[calls.length-1].call;
+        next = convert(usize,read_visit(t,call).site)+1;
+        v.inputs[1] = call;
+        ++t.stats.edges;
+        v.value = args[0];
     } else if kind == NativeOpcode.StackBegin {
         claim(s,convert(usize,args[0]),convert(usize,d.width),Area.Stack,id);
     } else if kind == NativeOpcode.StackEnd {
@@ -1479,6 +1540,24 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         var special = cold && (kind == NativeOpcode.Read || kind == NativeOpcode.Move ||
             kind == NativeOpcode.Write || kind == NativeOpcode.Reallocate);
         record_visit(s,&v,b,special);
+    }
+    if kind == NativeOpcode.Call {
+        var lane = s.lane;
+        if !vector_push(&lane.calls,init(Invocation){id,d.width,lane.definitions.length}) {
+            fail(s,"Cannot enter compiled call"); return 0;
+        }
+        lane.control = id;
+    } else if kind == NativeOpcode.Resume {
+        var lane = s.lane;
+        --lane.calls.length;
+        lane.definitions.length = lane.calls.data[lane.calls.length].base;
+        lane.control = id;
+        if lane.calls.length != 0 { bind_local(s,convert(u32,next-1),id); }
+        else {
+            var caller = site_binding(lane,next-1);
+            if caller == null { return 0; }
+            caller.prior = id;
+        }
     }
     s.lane.pc = next;
     return v.value;
@@ -1541,7 +1620,7 @@ export fn tower_native_global_v1(lane: Lane*, raw: u64, size: u64): void {
 export fn tower_native_failed_v1(lane: Lane*): u32 {
     if lane.owner.lock == null {
         lane.owner.lane = lane;
-        return lane.owner.problem == null ? 0 : 1;
+        return lane.owner.problem == null && !lane.returned ? 0 : 1;
     }
     var s = acquire(lane);
     defer release_visit(s);
@@ -1706,6 +1785,8 @@ fn begin(s: Serial*): bool {
 
 fn release_work(s: Serial*): void {
     for (var lane = &s.coordinator; lane != null; lane = lane.next) {
+        vector_dispose(&lane.calls);
+        vector_dispose(&lane.definitions);
         vector_dispose(&lane.sparse);
         if lane.map == null { continue; }
         for (var i: usize = 0; i < binding_blocks(s); ++i) {
@@ -2539,6 +2620,7 @@ fn workspace_storage(s: Serial*): usize {
     var n = page_storage(&s.locals)+s.temp.capacity+s.literals.capacity*sizeof(u32)
         +s.scratch.capacity*sizeof(u8*)+s.scratch_bytes;
     n += s.coordinator.sparse.capacity*sizeof(SiteBinding);
+    n += s.coordinator.calls.capacity*sizeof(Invocation)+s.coordinator.definitions.capacity*sizeof(Definition);
     var blocks = binding_blocks(s);
     var map = s.coordinator.map;
     if map != null {
