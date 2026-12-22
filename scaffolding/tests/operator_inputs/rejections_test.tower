@@ -4,6 +4,14 @@ test() {
     var statement_only = "Only statement rules support '=> run'. Use '=> replace' for an expression";
     expect_rejection("operator_inputs/run_call", statement_only);
     expect_rejection("operator_inputs/run_group", statement_only);
+    expect_rejection("operator_inputs/match_value_fallback", "A match expression requires a final _ => value");
+    expect_rejection("operator_inputs/match_value_duplicate", "Duplicate match pattern");
+    expect_rejection("operator_inputs/match_value_dynamic", "Match patterns must be literals or enum members");
+    expect_rejection("operator_inputs/match_value_range", "Integer literal out of range for u8");
+    expect_rejection("operator_inputs/match_value_subject", "match requires an integer or bool subject");
+    expect_rejection("operator_inputs/match_value_result", "Expected u32, got bool; use an explicit conversion");
+    expect_rejection("operator_inputs/match_value_aggregate", "Match arms require a scalar result");
+    expect_rejection("operator_inputs/match_value_depth", "Expression lowering exceeds Foundation block nesting limit of 128");
     expect_rejection("operator_inputs/float4_short", "float4 needs exactly four components");
     expect_rejection("operator_inputs/float4_excess", "float4 needs exactly four components");
     expect_rejection("operator_inputs/float4_narrow", "Expected f32, got f64; use an explicit conversion");

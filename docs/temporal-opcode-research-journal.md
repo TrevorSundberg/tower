@@ -255957,3 +255957,101 @@ Foundation at each width. Each projection has its own complete trace
 proof. The [example](../scaffolding/examples/stronghold_increment.tower)
 uses saved addresses and updates two scores. Temporal execution is
 unchanged.
+
+## 2026-12-22 — An imported match expression
+
+The C, GLSL, WGSL and Rust audit found three concrete callers. The
+iteration slot and suffix helpers in `compiler/semantic_iteration.tower`
+return from every arm of a statement. Draw's bloom sampler chooses a
+weight by tap. The temporal neighborhood reference in this repository
+selects one depth expression from a pattern. The reference now uses the
+new form. The compiler still builds in the published language.
+
+**Syntax and decisions.** Import `library.match_value`. The statement
+grammar and the prototype with bare braces both had to reduce a different
+empty arm list before seeing the first pattern. One-or-more arms moved
+that conflict to a shift/reduce on the first identifier. The arrow in
+`match x => { -1 | 1 => 4, _ => 3 }` distinguishes the expression before
+the parser commits to either list. The module reuses the statement
+patterns and accepts an optional last comma. It also recognizes an empty
+or unfinished list for a specific missing-fallback diagnostic. A December
+19 experiment allowed covering every named discriminant. An integer
+conversion can produce an unnamed tag, so the shipped rule requires a
+final wildcard for all subjects, including bool.
+
+**Checking and lowering.** Use the surrounding expected type or the
+first nonliteral answer to type the other arms. Check every key and
+answer even for a known subject. Constant subjects select one checked
+operand, including in array lengths. Bind a dynamic subject once, then
+allocate its storage in the block that evaluates it. This separation
+lets a module-level type query inspect a match without allocating a
+function slot and lets an inferred global initializer execute normally.
+Reuse the existing lazy selection and logical-or lowering. A generated
+128-arm function initially executed but its emitted Foundation exceeded
+the block limit. The completed expansion now shares the depth walk used
+by defer. The 127-arm function survives Foundation replay. One extra
+lexical block or arm reports the overflowing result. A 129th explicit
+arm fails the count check first.
+
+**Evidence.** Built the parent and candidate with the checked-in Linux
+bootstrap via `playground/scripts/build-native.sh`, LLVM 19 and eight
+build jobs. Compared single-worker `--emit foundation` output, status and
+diagnostics across 329 extant inputs with only resource paths normalized.
+All 101 accepted and 228 rejected cases agreed. Of 32 feature probes, 15
+ran and 17 failed as intended on Linux Graph and wasm32-wasi Fast target
+layouts. Recompiled and ran the positive cases from emitted Foundation,
+formatted source and native executables. Formatting twice was stable.
+The editor grammar tests passed. The browser reactor exercised both
+pointer widths and both interpreters, plus the no-output and zero-step
+checks for invalid programs. The fixture includes a user rule forwarding
+an existing enum into a match, an unnamed tag, nesting, selected effects,
+a fallback-only match, a deferred write and compile-time evaluation.
+
+The two isolated compiler helper rewrites preserved slot addresses and
+suffix bytes for all four roles and an unnamed role. The isolated Draw
+weight function produced identical f32 bits for taps -5 through 5. Using
+`towerc --jobs 1 --library --target x86_64-pc-linux-gnu` and Clang 19,
+both depth references matched all 61,560 bytes of the checked-in stream
+(SHA-256 `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3`).
+Both measured 1,959 bytes of object text. These are CPU checks.
+
+**Cost and limits.** On the Language Linux x64 host, six warm samples
+per case with one worker, a common executable path and shared resources
+gave median whole-compile times of 1216.5 to 1244 ms for run_blocks and
+2567 to 2579.5 ms for the interpreter unit. The outputs matched and the
+ranges overlap. With the candidate compiler the reference object took
+389 ms before and 516 ms after. Adding just the import to the old source
+took 526.5 ms. That import cost is a reason to keep the module opt-in and
+profile grammar composition separately. A first-edit preflight against
+the preceding browser package used 4,455,623 bytes for 25 objects.
+Exact packaged sizes, tree and test timings are recorded by the full
+qualification hook.
+
+The expression supports scalar and pointer results. Guards, destructuring,
+aggregate results and eliding the fallback are outside this increment.
+Keep the compiler helper migrations for a published bootstrap containing
+the module. The next audit candidate is inferring the length of a fixed
+array from a complete initializer.
+
+**Qualification correction.** Full packaging of tree `2aca1093d` used
+4,456,519 bytes, exceeding the 4,456,448-byte contract by 71. Stopped
+the remaining work at 228 s and retained partial checkpoints. The
+previous browser project understated size by 896 bytes. The ordinary
+expression, syntax lookup and match paths now share construction of
+a binary node, each keeping its own choice of binding or snapshot.
+Repackaging with the failed build's browser project measured 4,455,652
+bytes. No budget, stage or test changed to obtain that reduction.
+
+Repeated the complete 329-source comparison, 32 probes, depth limits,
+reference stream, highlighting and browser reactor cases. Four further
+syntax programs (snapshot member, recipe DSL, walk and compile-time
+capture values) produced byte-identical Foundation with both compilers.
+The same isolated timing procedure on the revised compiler gave medians
+of 1206 to 1224 ms for run_blocks and 2573.5 to 2573 ms for the interpreter
+unit. The reference took 393.5 ms before, 524 ms after and 516 ms with
+only the new import. Requalify the complete tree through both hooks.
+
+The second run on e37dbb0dc packaged all 290 assets and 25 objects
+(4,455,652 bytes) and passed the five core lanes before main moved
+to c44653aab. Preserved the partial timings, incorporated the Stronghold
+increment and repeated the complete qualification on the new base.

@@ -929,13 +929,8 @@ fn sem_syntax_converted(c: SemanticContext*, block: void*, value: void*, kind: u
 
 // A value read more than once lives in a local; each use reads it afresh.
 fn sem_syntax_local(c: SemanticContext*, block: void*, op: u32, left: void*, right: void*, type: FoundationType*): void* {
-    var node = sem_control_node(c, block, KBinary);
+    var node = sem_control_binary(c, block, KBinary, op, left, right, type);
     if node == null { return null; }
-    var value = sem_get(node);
-    value.op = op;
-    value.left = left;
-    value.right = right;
-    sem_set_type(&value.type, type);
     return sem_control_local(c, block, node);
 }
 

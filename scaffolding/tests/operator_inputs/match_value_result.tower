@@ -1,0 +1,5 @@
+import tower;
+import library.match_value;
+
+print(1);
+var n: u32 = match 0 => { 0 => 1, _ => true };

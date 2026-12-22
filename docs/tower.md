@@ -1266,18 +1266,50 @@ while value < 4 {
 }
 ```
 
-`match` is currently a statement over integers, bool or enums. Evaluate the subject
-exactly once, then execute one arm. Patterns are integer/boolean literals or enum members;
-`|` groups alternatives. Duplicate and out-of-range patterns are errors.
-The final `_` arm is required, including for bool. Commas after braced arms are
-optional. There are no guards, bindings, ranges or match expressions
-yet. Patterns cannot call named-value functions or arbitrary code.
+`match` evaluates an integer, bool or enum subject exactly once. Patterns
+are integer or boolean literals or enum members. Use `|` to group alternatives.
+Duplicate and out-of-range patterns are errors. Both forms require a final
+`_` arm, even for bool or an enum with every named member listed. Converting
+an integer to an enum can produce an unnamed value. Patterns cannot call
+functions. Guards, bindings and ranges are unavailable.
 
-Every body requires braces and introduces a lexical scope. A match is not a loop:
+In a statement each body requires braces and introduces a lexical scope.
+Commas after braced arms are optional. A match is not a loop:
 `break` and `continue` inside an arm apply to an enclosing loop. `while` tests its
 bool condition before each iteration; `continue` retests it. Numeric conditions
 are not implicitly converted to bool. Conditions/subjects use current Foundation
 values with Tower's expression precedence and short-circuit operators.
+
+Import `library.match_value` to use `match` as an expression. Put `=>` between
+the subject and the opening brace. Separate the result expressions with
+commas. The final comma is optional.
+
+```tower
+import tower;
+import library.match_value;
+
+enum State: u8 { Cold, Warm, Hot }
+fn cost(state: State): u8 {
+    return match state => {
+        State.Cold | State.Warm => 3,
+        State.Hot => 9,
+        _ => 1,
+    };
+}
+print(comptime(cost(State.Hot))); // 9
+print(cost(convert(State, 7)));   // 1
+```
+
+The checker validates every result, including arms excluded by a constant
+subject. Only the selected result runs. All arms must produce one common
+scalar type, which can be a pointer. The surrounding expression supplies
+the expected type when available. Otherwise the first nonliteral result
+provides context for the literals. If all results are literals, the first
+sets the type. A constant subject can select a constant array length.
+A match accepts up to 128 explicit arms and up to 128 patterns per arm.
+Run-time branches also count toward Foundation's block nesting limit of 128.
+See [the depth sampler](../scaffolding/examples/shader_compute/temporal_neighborhood/reference.tower)
+for a floating-point example.
 
 Counted traversal uses scoped `for`:
 

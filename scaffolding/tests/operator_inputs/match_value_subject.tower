@@ -1,0 +1,5 @@
+import tower;
+import library.match_value;
+
+print(1);
+fn pick(x: f32): u32 { return match x => { 1 => 1, _ => 2 }; }

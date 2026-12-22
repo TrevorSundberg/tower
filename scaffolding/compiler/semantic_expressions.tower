@@ -35,6 +35,7 @@ var SurfaceStorageFill: u32 = 112;
 var SurfaceStorageFillStore: u32 = 113;
 var SurfaceInitializer: u32 = 114;
 var SurfaceInitializerStore: u32 = 115;
+var SurfaceScoped: u32 = 116;
 var SurfaceShiftLeft: u32 = 14;
 var SurfaceShiftRight: u32 = 15;
 var SurfaceShiftUnsigned: u32 = 16;
@@ -944,6 +945,10 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         sem_set_type(&value.type, &sem_get(value.left).type);
         return sem_surface_expected(c, n, expected_type);
     }
+    if left == null && right == null {
+        var selector = sem_member(n, "match_subject");
+        if selector != null { return sem_match_value(c, n, selector, expected_type); }
+    }
     var op = sem_surface_operator(c, n, left);
     if op == "," {
         var value = sem_node_result(c, n, SurfaceComma);
@@ -1334,4 +1339,107 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         return sem_surface_expected(c, n, expected_type);
     }
     return sem_surface_binary(c, n, left, right, code, expected_type);
+}
+
+// Check all arms, including those excluded by a constant subject. Build
+// ordinary lazy selections only if the subject needs a run-time comparison.
+fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type: FoundationType*): void* {
+    var fallback = sem_member(n, "value_fallback");
+    if fallback == null { sem_fail(c, n, "A match expression requires a final _ => value"); return n; }
+    var arms = sem_collect(c, sem_member(n, "value_arms"), "TowerValueArm");
+    if arms == null { return n; }
+    if arms.length > 128 { sem_fail(c, n, "match supports at most 128 arms"); return n; }
+    if !sem_push_checked(c, arms, fallback) { return n; }
+    var input = sem_operand(c, selector, null);
+    if !sem_ok(c) { return n; }
+    var subject = sem_get(input);
+    var t = &subject.type;
+    if !semantic_integer(t) && !(t.pointers == 0 && t.scalar == SBool) {
+        sem_fail(c, selector, "match requires an integer or bool subject");
+        return n;
+    }
+    var local: void* = null;
+    var result: FoundationNode* = null;
+    var tail: void** = null;
+    if !subject.constant {
+        local = sem_control_binding(c, n, input);
+        if local == null { return n; }
+        result = sem_node_result(c, n, SurfaceScoped);
+        if result == null { return n; }
+        result.left = local;
+        tail = &result.right;
+    }
+    // Like ?:, let a typed operand give leading literals their context.
+    var target = expected_type;
+    var inferred: void* = null;
+    var known: void* = null;
+    if target == null {
+        for (var i = 0 .. arms.length) {
+            var body = sem_member(arms.data[i], "answer");
+            if !sem_literal(c, body) {
+                inferred = body;
+                known = sem_operand(c, body, null);
+                if !sem_ok(c) { return n; }
+                target = &sem_get(known).type;
+                break;
+            }
+        }
+    }
+    var seen = sem_list(c);
+    if seen == null { return n; }
+    var flag = sem_type_value(c, SBool, 0, null);
+    var chosen: void* = null;
+    for (var i = 0 .. arms.length) {
+        var arm = arms.data[i];
+        var test: void* = null;
+        var matched = arm == fallback;
+        var keys = sem_collect(c, sem_member(arm, "patterns"), "TowerMatchLiteral");
+        if keys == null { return n; }
+        if keys.length > 128 { sem_fail(c, arm, "match supports at most 128 patterns per arm"); return n; }
+        for (var j = 0 .. keys.length) {
+            var site = keys.data[j];
+            var first = sem_child(site, 0);
+            var key = sem_operand(c, sem_is(first, "CoreLocation") ? first : site, t);
+            if !sem_ok(c) { return n; }
+            var pattern = sem_get(key);
+            if !pattern.constant { sem_fail(c, site, "Match patterns must be literals or enum members"); return n; }
+            for (var k = 0 .. seen.length) {
+                if sem_get(seen.data[k]).bits == pattern.bits { sem_fail(c, site, "Duplicate match pattern"); return n; }
+            }
+            if !sem_push_checked(c, seen, key) { return n; }
+            if subject.constant {
+                if pattern.bits == subject.bits { matched = true; }
+                continue;
+            }
+            var read = sem_control_read(c, arm, local);
+            var eq = sem_control_binary(c, arm, KBinary, OEq, read, key, &flag);
+            test = test == null ? eq : sem_control_binary(c, arm, SurfaceOr, 0, test, eq, &flag);
+            if test == null { return n; }
+        }
+        if !sem_ok(c) { return n; }
+        var body = sem_member(arm, "answer");
+        var answer = body == inferred ? known : sem_operand(c, body, target);
+        if !sem_ok(c) { return n; }
+        if target == null { target = &sem_get(answer).type; }
+        if semantic_aggregate(target) || target.pointers == 0 && target.scalar == SVoid {
+            sem_fail(c, body, "Match arms require a scalar result");
+            return n;
+        }
+        if subject.constant {
+            if matched && chosen == null { chosen = answer; }
+        } else if arm == fallback {
+            *tail = answer;
+        } else {
+            var branch = sem_node_result(c, arm, SurfaceSelect);
+            if branch == null { return n; }
+            branch.value = test;
+            branch.left = answer;
+            sem_set_type(&branch.type, target);
+            *tail = arm;
+            tail = &branch.right;
+        }
+    }
+    if subject.constant { return chosen; }
+    sem_set_type(&result.type, target);
+    return sem_surface_expected(c, n, expected_type);
 }

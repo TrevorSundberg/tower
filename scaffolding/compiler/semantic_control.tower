@@ -186,6 +186,19 @@ export fn sem_control_node(c: SemanticContext*, parent: void*, kind: u32): void*
     return entity;
 }
 
+// Build the operation before choosing whether to snapshot it, bind it to
+// a reusable local, or leave it inside an unevaluated branch.
+fn sem_control_binary(c: SemanticContext*, parent: void*, kind: u32, op: u32, left: void*, right: void*, type: FoundationType*): void* {
+    var node = sem_control_node(c, parent, kind);
+    if node == null { return null; }
+    var value = sem_get(node);
+    value.op = op;
+    value.left = left;
+    value.right = right;
+    sem_set_type(&value.type, type);
+    return node;
+}
+
 export fn sem_control_read(c: SemanticContext*, parent: void*, local: void*): void* {
     if !sem_ok(c) { return null; }
     var entity = sem_control_node(c, parent, KOperand);
@@ -227,13 +240,27 @@ fn sem_control_local_at(c: SemanticContext*, block: void*, initial: void*, paren
             if !sem_ok(c) { return null; }
         }
     }
+    var entity = sem_control_binding(c, parent, initial);
+    if entity == null { return default; }
+    return sem_control_define(c, block, entity);
+}
+
+// A lazy expression can bind reads while checking, before its enclosing
+// branch (and hence the block that owns its storage) exists.
+fn sem_control_binding(c: SemanticContext*, parent: void*, initial: void*): void* {
     var entity = sem_control_node(c, parent, KDeclare);
     if entity == null { return default; }
     var value = sem_get(entity);
-    if !sem_set_name(c, value, sem_control_name(c)) { return default; }
-    sem_set_type(&value.type, &initializer.type);
+    sem_set_type(&value.type, &sem_get(initial).type);
     value.value = initial;
+    return entity;
+}
+
+fn sem_control_define(c: SemanticContext*, block: void*, entity: void*): void* {
+    var value = sem_get(entity);
+    if !sem_set_name(c, value, sem_control_name(c)) { return default; }
     sem_add_local(c, entity);
+    if !sem_ok(c) { return default; }
     var owner = sem_get(block);
     if block != c.current {
         if !sem_push_checked(c, &owner.locals, entity) { return default; }
@@ -405,4 +432,38 @@ fn sem_control_for(c: SemanticContext*, n: void*, depth: u32): u32 {
     var flow = sem_block(c, sem_member(n, "body"), depth + 2);
     c.loops--;
     return sem_control_for_finish(c, n, &state, flow);
+}
+
+fn sem_expansion_depth(c: SemanticContext*, n: void*, depth: u32): void {
+    if n == null || !sem_ok(c) {
+        return;
+    }
+    var value = sem_get(n);
+    if value == null {
+        return;
+    }
+    if value.kind == KBlock || value.kind == KProgram {
+        var child_depth = depth;
+        if value.kind == KBlock {
+            child_depth++;
+        }
+        if child_depth > ControlBlockNestingLimit && value.items.length != 0 {
+            // Generated stores have no tokens. The owning branch has the
+            // selected expression's span, even for nested matches.
+            if c.lifted_match {
+                sem_fail(c, n, "Expression lowering exceeds Foundation block nesting limit of 128");
+                c.program.error_offset = value.start;
+            } else {
+                sem_fail(c, value.items.data[0], "defer expansion exceeds Foundation block nesting limit of 128");
+            }
+            return;
+        }
+        for (var i: usize = 0; i < value.items.length && sem_ok(c); i++) {
+            sem_expansion_depth(c, value.items.data[i], child_depth);
+        }
+    }
+    if value.kind == KIf || value.kind == KLoop {
+        sem_expansion_depth(c, value.body, depth);
+        sem_expansion_depth(c, value.otherwise, depth);
+    }
 }

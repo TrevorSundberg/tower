@@ -1,5 +1,6 @@
 import tower;
 import library.assertions;
+import library.match_value;
 
 extern fn write(fd: i32, data: u8*, size: usize): i64;
 
@@ -12,9 +13,11 @@ fn clamp_pixel(value: i32, limit: i32): i32 {
 }
 
 fn depth_at(x: i32, y: i32, pattern: i32): f32 {
-    if pattern == 0 { return 0.25; }
-    if pattern == 1 { return convert(f32, (3*x + 5*y) % 7 + 1) * 0.125; }
-    return (x + y) % 3 == 0 ? 0.875 : 0.125;
+    return match pattern => {
+        0 => 0.25,
+        1 => convert(f32, (3*x + 5*y) % 7 + 1) * 0.125,
+        _ => (x + y) % 3 == 0 ? 0.875 : 0.125
+    };
 }
 
 fn sample_at(x: i32, y: i32, pattern: i32): Sample {

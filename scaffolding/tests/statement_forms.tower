@@ -2,6 +2,7 @@ import tower;
 import library.assertions;
 import library.stride as layout;
 import library.float_constructors;
+import library.match_value;
 
 // The same source is checked with four- and eight-byte pointers.
 struct Packet { tag: u8; payload: u8*; }
@@ -43,8 +44,36 @@ print(index == 9 && repeated == float4(1, 1, 1, 1) && packed == float4(2, 3, 4, 
     && triples == float4(6, 7, 8, 9) && opaque(rgb) == float4(2, 3, 4, 1)
     && bits(u32, staged.a) == 0x80000000);
 
-// try returns a call's error code unless it is the zero value.
 enum Outcome: u32 { None, Failed }
+fn cost(state: Outcome, urgent: bool): u8 {
+    return match state => {
+        Outcome.None => 0,
+        Outcome.Failed => match urgent => { true => 9, _ => 3 },
+        _ => 1,
+    };
+}
+
+// Check a user spelling, a forwarded value and an unnamed discriminant.
+parse TowerExpression |= 'fee' '(' $state:TowerExpression ')'
+    => replace { match $state => { Outcome.None | Outcome.Failed => 0, _ => 1 } };
+var unknown = convert(Outcome, 4);
+var charge = match unknown => { Outcome.Failed => 7, _ => cost(unknown, true) };
+print(sizeof(charge) == 1 && charge == fee(unknown) && cost(Outcome.Failed, true) == 9
+    && comptime(cost(Outcome.Failed, false)) == 3 && fee(Outcome.None) == 0);
+
+// A matched subject and its selected arm each advance once. A lone fallback
+// still evaluates its subject, and a constant subject can size an array.
+fn advance(p: i32*): i32 { *p += 1; return *p; }
+fn choose(p: i32*): i32 {
+    defer { *p += 10; }
+    return match advance(p) => { -1 | 1 => advance(p), 2 => advance(p) + 20, _ => advance(p) + 30 };
+}
+var cursor = 0;
+var selected = choose(&cursor);
+var size_probe: u8[match 1 => { 1 => 4, _ => 2 }] = default;
+print(selected == 2 && cursor == 12 && match advance(&cursor) => { _ => countof(size_probe) } == 4 && cursor == 13);
+
+// try returns a call's error code unless it is the zero value.
 fn step(fail: bool): Outcome { return fail ? Outcome.Failed : Outcome.None; }
 fn run(fail: bool): Outcome {
     try step(false);

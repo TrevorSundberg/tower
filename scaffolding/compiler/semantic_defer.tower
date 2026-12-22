@@ -265,30 +265,3 @@ export fn sem_defer_exit(c: SemanticContext*, n: void*, flow: u32): u32 {
     }
     return flow;
 }
-
-fn sem_defer_depth(c: SemanticContext*, n: void*, depth: u32): void {
-    if n == null || !sem_ok(c) {
-        return;
-    }
-    if depth > ControlBlockNestingLimit {
-        sem_fail(c, n, "defer expansion exceeds Foundation block nesting limit of 128");
-        return;
-    }
-    var value = sem_get(n);
-    if value == null {
-        return;
-    }
-    if value.kind == KBlock || value.kind == KProgram {
-        var child_depth = depth;
-        if value.kind == KBlock {
-            child_depth++;
-        }
-        for(var i: usize = 0; i < value.items.length && sem_ok(c); i++) {
-            sem_defer_depth(c, value.items.data[i], child_depth);
-        }
-    }
-    if value.kind == KIf || value.kind == KLoop {
-        sem_defer_depth(c, value.body, depth);
-        sem_defer_depth(c, value.otherwise, depth);
-    }
-}

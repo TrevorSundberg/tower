@@ -216,6 +216,7 @@ struct SemanticContext {
     scan_storage: WorkBuffer;
     token_storage: WorkBuffer;
     surface_expressions: bool;
+    lifted_match: bool;
     deferred: void*;
     deferring: usize;
     defer_bindings: SemanticTable*;

@@ -31,6 +31,7 @@ library/float_bits.tower
 library/float_constructors.tower
 library/float_text.tower
 library/integer_bits.tower
+library/match_value.tower
 library/module_properties.tower
 library/float_vectors.tower
 library/frame_clock.tower

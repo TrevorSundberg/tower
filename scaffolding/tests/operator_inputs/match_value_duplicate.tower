@@ -1,0 +1,6 @@
+import tower;
+import library.match_value;
+
+print(1);
+enum State: u8 { Empty = 3, Full = 9, Pending = 17 }
+fn pick(x: State): u32 { return match x => { State.Full | State.Empty => 2, State.Empty => 1, _ => 5 }; }

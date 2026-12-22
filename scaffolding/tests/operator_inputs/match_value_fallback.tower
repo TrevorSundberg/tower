@@ -1,0 +1,6 @@
+import tower;
+import library.match_value;
+
+print(1);
+enum State: u8 { Cold, Hot }
+fn heat(s: State): u32 { return match s => { State.Cold => 3, State.Hot => 4 }; }

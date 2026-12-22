@@ -12,6 +12,12 @@
 //                ^^^^^ - constant.language.tower
     fn halve(value: i32): i32 { try check(); return value / 2; }
 //                              ^^^ keyword.control.tower
+    var fee = match state => { 0 | 1 => 7, _ => 3 };
+//            ^^^^^ keyword.control.tower
+//                        ^^ keyword.operator.tower
+//                               ^ keyword.operator.tower
+//                                   ^^ keyword.operator.tower
+//                                           ^^ keyword.operator.tower
     var mask: u32 = 0xff00_ff00 | 0b11 | 1_000;
 //                  ^^^^^^^^^^^ constant.numeric.integer.hexadecimal.tower
 //                                ^^^^ constant.numeric.integer.binary.tower

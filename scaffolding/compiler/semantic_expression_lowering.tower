@@ -75,15 +75,9 @@ fn sem_lift_snapshot(c: SemanticContext*, block: void*, n: void*): void* {
 }
 
 fn sem_lift_binary(c: SemanticContext*, block: void*, op: u32, left: void*, right: void*, type: FoundationType*): void* {
-    if !sem_ok(c) { return default; }
-    var entity = sem_control_node(c, block, KBinary);
-    if entity == null { return default; }
-    var value = sem_get(entity);
-    value.op = op;
-    value.left = left;
-    value.right = right;
-    sem_set_type(&value.type, type);
-    return sem_lift_snapshot(c, block, entity);
+    var node = sem_control_binary(c, block, KBinary, op, left, right, type);
+    if node == null { return null; }
+    return sem_lift_snapshot(c, block, node);
 }
 
 fn sem_lift_store(c: SemanticContext*, block: void*, target: void*, value: void*): void {
@@ -654,6 +648,15 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
     }
     if value.kind == SurfaceCoalesce {
         return sem_lift_result(c, n, sem_lift_coalesce_exit(c, block, value.left, value.right, value.third, null));
+    }
+    if value.kind == SurfaceScoped {
+        c.lifted_match = true;
+        var local = sem_get(value.left);
+        local.value = sem_lift_value(c, block, local.value);
+        if !sem_ok(c) { return default; }
+        sem_control_define(c, block, value.left);
+        if !sem_ok(c) { return default; }
+        return sem_lift_result(c, n, sem_lift_value(c, block, value.right));
     }
     if value.kind == SurfaceComma {
         sem_lift_value(c, block, value.left);
