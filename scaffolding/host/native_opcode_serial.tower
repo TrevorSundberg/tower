@@ -372,7 +372,14 @@ fn read_use(s: Serial*, reader: u32, prior: u32*, from: u32): bool {
     return false;
 }
 
-fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
+fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32): void {
+    var buf = bits(u8*,buffer);
+    // Only a complete word within one line has a fixed fragment width.
+    // Split loads keep the prior writer across the boundary in the byte walk.
+    if sizeof(T) > 1 && (n != sizeof(T) || n > LineSize-addr%LineSize) {
+        transfer(s,addr,n,buf,writer);
+        return;
+    }
     if n == 0 || s.problem != null { return; }
     var area = locate(s,addr,n);
     if area == null { return; }
@@ -392,7 +399,7 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
         var line = s.line_indices == null ? get_line(pages,a-index,area.start,area.generation)
             : indexed_line(pages,a-index,area.start,area.generation,s.line_indices);
         if line == null { fail(s,"Cannot retain byte versions"); return; }
-        var width = n-done < LineSize-index ? n-done : LineSize-index;
+        var width = sizeof(T) > 1 ? sizeof(T) : (n-done < LineSize-index ? n-done : LineSize-index);
         // Untouched bytes all have the incoming producer. Allocate a
         // writer array only when this line receives its first store.
         if writer != 0 && line.writers == 0 {
@@ -1129,7 +1136,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             var index = v.inputs[1] == 0 ? convert(u64,0) : t.visits.data[v.inputs[1]-1].value;
             var addr = convert(usize,field_address(s,pc,t.visits.data[v.inputs[0]-1].value,index));
             var captured: u64 = 0;
-            transfer(s,addr,convert(usize,d.width/8),bits(u8*,&captured),0);
+            if d.width == 64 { transfer(s,addr,sizeof(captured),&captured,0); }
+            else if d.width == 32 { transfer(s,addr,sizeof(u32),bits(u32*,&captured),0); }
+            else { transfer(s,addr,convert(usize,d.width/8),bits(u8*,&captured),0); }
             if captured != observed { fail(s,"Load differs from captured bytes"); }
         }
         v.value = observed;

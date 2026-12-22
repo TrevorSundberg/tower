@@ -254584,3 +254584,48 @@ calls. The x86-64 and arm64 macOS images and the x86-64 Windows image
 each moved those arguments by 79 bytes. Their optimized images retained
 the previous digests. The raw image pins were updated after comparing
 both library IR and disassembly on all three targets.
+
+## 22 December 2026. Fixed fragment widths for recorded word loads
+
+A private 195-frame Intgine recording made 1,952,422 eight-byte reads
+and 420,944 four-byte reads. A trial that mixed high page bits into
+the live-span index cut misses from 333,048 to 165,419 in a separate
+diagnostic. It did not improve elapsed time, so the index is unchanged.
+
+During recording, the load passes its destination type to the byte
+transfer. When the entire word fits within a single 64-byte line,
+the transfer knows the fragment width throughout the producer walk.
+A partial buffer or split word uses the byte traversal, which carries
+the preceding writer into the next fragment. Both paths still check
+the live span, allocation generation and captured value. Nothing new
+is retained per visit.
+
+The receipt fixture checks unaligned 32-bit and 64-bit loads, a store
+of equal bytes in the middle of a word, a store spanning two lines,
+the incoming mask and a partial destination. Seven deliberately broken
+variants failed the new assertions. Nine focused x64 and six Wasm
+recorder cases passed.
+
+With the same guest and the reference pinned at
+5dee413fc366e7fd30d2958c08d57198a05d19e8, all 60 cases matched the
+saved observations and effects over 92,000 physical frames, including
+7,190 corrections among 19,190 observations. All 12 detailed cases
+matched. Direct batch retained capacity after repair stayed at
+405,949,072 bytes. Allocation capacity varied with threaded scheduling.
+
+Four alternating pairs per mode compared the recorder at c6afa0d8a
+with the revised recorder on the same i7-12700KF. Each process built
+nine independent histories. Correction times use the middle five
+windows. The table reports medians.
+
+| Mode | Previous elapsed | Revised elapsed | Previous correction | Revised correction |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.250 s | 2.180 s | 5.121 ms | 5.125 ms |
+| Separate inputs | 2.305 s | 2.245 s | 11.925 ms | 11.901 ms |
+| Scheduled batch, four workers | 3.475 s | 3.360 s | 5.836 ms | 5.659 ms |
+
+All 12 qualifying pairs finished sooner. One extra scheduled pair
+exceeded the host activity threshold and was excluded in full. Median
+peak RSS for the scheduled runs rose from 448,900 to 454,332 KiB.
+Direct correction times changed little. The earlier C# batch result
+of 1.670 s still leads on total time.
