@@ -256653,3 +256653,89 @@ Measure the cost of the existing vector module independently before
 wider adoption. Integrated the concurrent Stronghold changes on ccfc2e58f
 for full qualification through both hooks. Evidence is in the Language
 audit folder `roadmap-20261222-lane-type`.
+
+### December 22 · Growing serial histories across long scans
+
+On the x64 and Wasm serial hosts from `9cacbd620`, undo after a short
+scan reserved 16,384 visit slots for 12,032 live rows on x64. The
+corresponding fresh recording had shed the excess before publication.
+A second source of excess was a non-power-of-two load dependency vector
+that doubled from the previous count. The 1,000-byte scan tests exceeded
+the broad repair peak on 12 edits per target. New inputs growing from
+one byte to as many as 1,024 added nine failures each. The worst excess
+was 193,240 bytes on x64 and 194,512 on Wasm. The live histories and
+outputs matched throughout. The comparison charges the candidate and
+workspace before trimming. It uses the existing serial accounting, which
+does not measure transient copies inside the underlying allocator.
+
+#### Attempts and decision
+
+Capping a growth at an earlier maximum count fixed the undo cases but
+increased first-time growth failures to 11 and 12. Limiting slack to 512
+bytes passed peak checks but missed time limits on 34 x64 and 21 Wasm
+edits. The Linux guest allocator copies the entire old payload on each
+resize. The worst x64 repair exceeded 47 ms.
+
+Keep the full prefix. A growing single-lane draft with at least 1,024
+rows now adds blocks indexed by occurrence. Each 256-row block holds the
+low value word, header, two low operand halves and full next link. Wide
+values and wide operands use independent optional columns. The owner
+charges both columns, the blocks and the full directory capacity. It
+releases all three when the draft is discarded or its history retired.
+A load dependency vector outgrowing a previous count resumes growth at
+the next power of two. These changes do not select work or change the
+language, record limit, effects or replacement rules.
+
+The first x64 block trial exposed a checked conversion of a pointer to
+u32. Masking both low fields before conversion fixed it. A 128-row trial
+and one intermediate 256-row trial each missed one x64 time limit. The
+direct block append passed both large sweeps. The separate wide-row
+check exercises high bits in both producer fields, a full-width result,
+later zero high bits and a cross-block link. The first spelling of the
+second test word was diagnosed as a floating literal. The fixture now
+uses 0x89abcd01. The ordinary scan entry also checks short reads through
+the current dispatch and history oracle. No test was removed.
+
+#### Costs and scope
+
+Linux x64 Xeon Gold 6130 on CPUs 16–31, LLVM 19.1.7, Node 22.23.5.
+One serial guest, frozen guest, oracle and runtime objects from tree
+`1138bed4c3c5e019ff6c4a10de7d337c1b9bbbe5`. The same compiler linked
+each driver. One fresh process per row, times summed across edits.
+Wall, CPU and peak RSS include cold start, guest, oracle, verification
+and cancelled previews. The memory column is the maximum accepted
+history across the 30 growing import edits, including no-ops and undo.
+
+| UTF-8 scan | Repair ms | Recording ms | Ordinary ms | History B | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 before | 12.09 | 19.87 | 0.027 | 322,312 | 0.05 | 0.04 | 2,632 |
+| x64 after | 12.83 | 19.64 | 0.027 | 282,920 | 0.05 | 0.04 | 2,656 |
+| Wasm before | 6.69 | 14.11 | 0.053 | 320,568 | 0.09 | 0.16 | 57,568 |
+| Wasm after | 9.03 | 16.99 | 0.068 | 234,464 | 0.09 | 0.17 | 57,596 |
+
+All 300 new edits per target (100 identical, 34 broad, 34 additional
+cancelled previews) passed. Wrong results, refusals, fallback recordings,
+occurrence mismatches, digest mismatches, excess live bytes, excess
+peak and slow broad repairs were each zero. The two import growth
+runs dispatched 75,180 of 151,020 fresh guest operations on x64 and
+75,200 of 151,050 on Wasm. The extra indexing and allocation have a
+cost. The ordinary guest remains much faster. The separate ten-guest
+sweep had one Wasm recursion timing failure at revision 1,288
+(549,403 ns with a 16,298 ns recording). The same unmodified binaries
+passed all ten sweeps on repeat. Keep the first failure in the record.
+
+A separate experiment converted immutable visit vectors after acceptance
+and verified every field and digest before the next repair. Across 12,201
+changed revisions per target, visit allocations fell by 56.2% on x64 and
+59.5% on Wasm. The entire histories fell by only 13.3% and 15.8%. This
+experiment needed both representations during conversion. It remains
+outside the runtime. The overall 50% reduction and compiler self-application
+are open. Page and writer storage are the next measured targets.
+
+Reproduce with the [scan commands](../scaffolding/tests/native_opcodes/README.md).
+See `build/temporal-call-edges/evidence/visit_probe` for the original
+measurements, variants, failed trials, patches, tools and commands.
+The previous tree passed the full hook in 842 s, pushed in 851 s and
+passed Jenkins 949. Its queue wait was 829.500 s before the pipeline plus
+about 535 s before executor allocation. The executor took under 1,075 s.
+The public receipt still named `d9eec2ad2` when checked.

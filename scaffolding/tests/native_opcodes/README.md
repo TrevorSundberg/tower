@@ -91,6 +91,10 @@ resulting executables.
 build/opcode-check/compiler_join.serial compiler-sweep
 build/opcode-check/source_scan source-sweep
 build/opcode-check/import_scan source-sweep
+build/opcode-check/source_scan table-sweep
+build/opcode-check/import_scan table-sweep
+build/opcode-check/source_scan growth-sweep
+build/opcode-check/import_scan growth-sweep
 build/opcode-check/literal_scan literal-sweep
 build/opcode-check/name_scan name-sweep
 build/opcode-check/isolated_heap heap-sweep
@@ -101,6 +105,10 @@ build/opcode-check/recursive_slots slots-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.serial.wasm compiler-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm source-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm source-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm table-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm table-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm growth-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm growth-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/literal_scan.wasm literal-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/name_scan.wasm name-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/isolated_heap.wasm heap-sweep
@@ -114,6 +122,12 @@ The enum sweep changes the length word and name in one splice, using
 the accepted field width on each edit. The source sweeps insert binary
 and multibyte sequences at every byte boundary, repeat the revision and
 delete the inserted bytes. Some candidates are discarded before retry.
+The table sweep replaces one of 1,000 bytes with NUL or invalid UTF-8,
+repeats the edit and undoes it. The growth sweep starts with one byte,
+extends the read to increasing sizes up to 1,024 bytes, repeats each
+revision and deletes the extension. Both use the same clean-run checks,
+including byte producers and the peak of each broad repair. The release
+runs eight table rounds and every growth size in the existing scan jobs.
 The literal sweep checks the magnitude accumulated before an invalid
 digit or overflow. The name sweep moves the second operand without
 dispatching another read of its length or spelling.

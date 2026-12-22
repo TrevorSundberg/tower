@@ -5,6 +5,7 @@ import ..host.native_opcode_serial;
 import {InterpreterRootBase, InterpreterStackBytes} from ..compiler.interpreter_types;
 import ..library.bytes;
 import {check_compiler_splices,check_source_splices,check_shifted_frames} from compiler_splices;
+import {check_large_table,check_table_growth} from compiler_splices;
 import {check_literal_splices,check_name_splices,check_heap_splices} from compiler_splices;
 import {check_terminal_splices} from serial_traps;
 import {check_callbacks,check_recursion} from serial_callbacks;
@@ -448,6 +449,32 @@ fn check_visit_storage(): void {
     require(history_storage(&s,t) == before+added,"Visit capacity missing from history");
     require(append(&s,{site:0xffffff,inputs:{1,2,3},..default},&chain) == 0 &&
         s.problem != null && t.tails.length == 15 && chain.latest == 270,"Extended visit exceeded the trace limit");
+}
+
+// Exercise the layout directly so both upper halves of a producer pair
+// can differ without allocating a trace with millions of instructions.
+fn check_visit_blocks(): void {
+    var t: Trace = default;
+    defer dispose(&t);
+    var chain: Binding = default;
+    for (var i: u32 = 0; i <= VisitBlockRows; ++i) {
+        var v: SavedVisit = {i,7,i,2,0};
+        if i == 3 { v.value = 0x8000000012345678; }
+        if i == 4 { v.first = 0x12345678; v.second = 0x89abcd01; }
+        require(add_block_row(&t,v),"Missing block row");
+        link_visit(&t,&chain,i+1);
+    }
+    require(visit_count(&t) == VisitBlockRows+1 && t.blocks.length == 2 &&
+        t.column_bytes == 2*VisitBlockRows*sizeof(u32),"Wrong visit column accounting");
+    require(trace_storage(&t) == t.blocks.capacity*sizeof(VisitBlock*)+2*sizeof(VisitBlock)+t.column_bytes,
+        "Missing block storage");
+    for (var i: u32 = 0; i <= VisitBlockRows; ++i) {
+        var row = saved_row(&t,i+1);
+        var value: u64 = i == 3 ? 0x8000000012345678 : convert(u64,i);
+        require(row.value == value && saved_word(&t,i+1) == value &&
+            row.first == (i == 4 ? 0x12345678 : i) && row.second == (i == 4 ? 0x89abcd01 : 2) &&
+            row.header == 7 && row.next == (i == VisitBlockRows ? 0 : i+2),"Block changed a visit");
+    }
 }
 
 // Only the second read can change. Its phi feeds both a store address
@@ -1147,8 +1174,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     if frames && check_shifted_frames() != 0 { return 3; }
     if strcmp(argv[1],"compiler_join") == 0 { return check_compiler_splices(s,4); }
     if strcmp(argv[1],"compiler-sweep") == 0 { return check_compiler_splices(s,200); }
-    if strcmp(argv[1],"source_scan") == 0 || strcmp(argv[1],"import_scan") == 0 { return check_source_splices(s,36); }
+    if strcmp(argv[1],"source_scan") == 0 || strcmp(argv[1],"import_scan") == 0 {
+        check_visit_blocks();
+        var long_scan = tw_native_open();
+        var growing = tw_native_open();
+        defer tw_native_close(long_scan);
+        defer tw_native_close(growing);
+        require(long_scan != null && growing != null,"Missing scan sessions");
+        if check_source_splices(s,36) != 0 || check_large_table(long_scan,8) != 0 { return 3; }
+        return check_table_growth(growing);
+    }
     if strcmp(argv[1],"source-sweep") == 0 { return check_source_splices(s,400); }
+    if strcmp(argv[1],"table-sweep") == 0 { return check_large_table(s,40); }
+    if strcmp(argv[1],"growth-sweep") == 0 { return check_table_growth(s); }
     if strcmp(argv[1],"literal_scan") == 0 { return check_literal_splices(s,6); }
     if strcmp(argv[1],"literal-sweep") == 0 { return check_literal_splices(s,100); }
     if strcmp(argv[1],"name_scan") == 0 { return check_name_splices(s,6); }

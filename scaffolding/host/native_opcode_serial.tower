@@ -121,10 +121,21 @@ struct Line {
 struct LineWriters { ids: u32[LineSize]; }
 struct PageMap { lines: vector(Line); slots: vector(u32); sources: vector(LineWriters); }
 
+// An expanding repair can outgrow the entire accepted trace. Keep the
+// contiguous prefix in place and index extra rows by occurrence. Each
+// block pays for high value bits and high producer bits independently.
+// "second" can also be a select descriptor or an extended row index.
+var VisitBlockRows: usize = 256;
+struct ShortVisit { low: u32; header: u32; first: u16; second: u16; next: u32; }
+struct VisitBlock { rows: ShortVisit[VisitBlockRows]; high: u32*; upper: u32*; }
+
 struct Trace {
     first: vector(u32);
     runs: vector(LaneRun);
     visits: vector(SavedVisit);
+    blocks: vector(VisitBlock*);
+    block_rows: usize;
+    column_bytes: usize;
     packed: PackedVisits*;
     tails: vector(VisitTail);
     uses: vector(ByteUse);
@@ -221,6 +232,12 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.first);
     vector_dispose(&t.runs);
     vector_dispose(&t.visits);
+    foreach (var p in &t.blocks) {
+        free(p.high);
+        free(p.upper);
+        free(p);
+    }
+    vector_dispose(&t.blocks);
     free(t.packed);
     vector_dispose(&t.tails);
     vector_dispose(&t.uses);
@@ -431,7 +448,16 @@ fn original(s: Serial*, area: Span*, addr: usize): u8 {
 fn read_use(s: Serial*, reader: u32, prior: u32*, from: u32): bool {
     if *prior == from || s.lane.pc == 0 { return true; }
     *prior = from;
-    if vector_push(&s.draft.uses,init(ByteUse){reader,from}) { return true; }
+    var uses = &s.draft.uses;
+    // A previous use count can seed a non-power-of-two capacity. Resume
+    // ordinary growth at the next power of two instead of doubling it.
+    if uses.length == uses.capacity && uses.capacity >= 8 && (uses.capacity & (uses.capacity-1)) != 0 {
+        var target: usize = 8;
+        while target <= uses.capacity { target *= 2; }
+        var data = realloc(ByteUse,uses.data,target);
+        if data != null { *uses = {data,uses.length,target}; }
+    }
+    if vector_push(uses,init(ByteUse){reader,from}) { return true; }
     fail(s,"Cannot retain load dependency");
     return false;
 }
@@ -475,7 +501,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 // A popped frame or a previous lifetime at this address
                 // can only have writers older than the current birth.
                 if first[i].writer < area.generation { fail(s,"Undefined local byte"); return; }
-                if !read_use(s,convert(u32,s.draft.visits.length+1),&prior,first[i].writer) { return; }
+                if !read_use(s,convert(u32,draft_count(&s.draft)+1),&prior,first[i].writer) { return; }
                 buf[i] = first[i].value;
             }
         }
@@ -484,7 +510,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
     var pages = stack ? &s.locals : &s.draft.pages;
     var private_heap = area.kind == Area.Fresh && s.isolated;
     var temporary = s.accepted != 0 && area.kind == Area.Fresh && !survives(&s.old,area.start,area.generation);
-    var reader = convert(u32,s.draft.visits.length+1);
+    var reader = convert(u32,draft_count(&s.draft)+1);
     var prior = ~convert(u32,0);
     for (var done: usize = 0; done < n;) {
         var a = addr+done;
@@ -988,8 +1014,71 @@ fn site_binding(lane: Lane*, site: usize): Binding* {
     return *group + site%BindingCount;
 }
 
+fn draft_count(t: Trace*): usize { return t.visits.length+t.block_rows; }
+
+fn draft_word(t: Trace*, id: u32): u64 {
+    if id <= t.visits.length { return t.visits.data[id-1].value; }
+    var offset = convert(usize,id-1)-t.visits.length;
+    var p = t.blocks.data[offset/VisitBlockRows];
+    var at = offset%VisitBlockRows;
+    var value = convert(u64,p.rows[at].low);
+    if p.high != null { value |= convert(u64,p.high[at])<<32; }
+    return value;
+}
+
+fn block_row(t: Trace*, id: u32): SavedVisit {
+    var offset = convert(usize,id-1)-t.visits.length;
+    var p = t.blocks.data[offset/VisitBlockRows];
+    var at = offset%VisitBlockRows;
+    var r = &p.rows[at];
+    var high: u32 = p.upper == null ? 0 : p.upper[at];
+    var value = convert(u64,r.low);
+    if p.high != null { value |= convert(u64,p.high[at])<<32; }
+    return {value,r.header,convert(u32,r.first)|(high<<16),
+        convert(u32,r.second)|(high&0xffff0000),r.next};
+}
+
+// Rows before the first wide entry have zero upper bits. Later rows
+// initialize their own entry, including when it goes back to zero.
+fn visit_column(t: Trace*, data: u32**, at: usize, value: u32): bool {
+    if *data == null {
+        if value == 0 { return true; }
+        var column = alloc(u32,VisitBlockRows);
+        if column == null { return false; }
+        t.column_bytes += VisitBlockRows*sizeof(u32);
+        fill(column,0,at*sizeof(u32));
+        *data = column;
+    }
+    (*data)[at] = value;
+    return true;
+}
+
+fn add_block_row(t: Trace*, v: SavedVisit): bool {
+    var at = t.block_rows%VisitBlockRows;
+    var index = t.block_rows/VisitBlockRows;
+    if index == t.blocks.length {
+        var p = alloc(VisitBlock,1);
+        if p == null { return false; }
+        p.high = null;
+        p.upper = null;
+        if !vector_push(&t.blocks,p) { free(p); return false; }
+    }
+    var block = t.blocks.data[index];
+    if (v.value > 0xffffffff || block.high != null) &&
+        !visit_column(t,&block.high,at,convert(u32,v.value>>32)) { return false; }
+    if ((v.first | v.second) > 0xffff || block.upper != null) &&
+        !visit_column(t,&block.upper,at,(v.first>>16)|(v.second&0xffff0000)) { return false; }
+    block.rows[at] = {convert(u32,v.value&0xffffffff),v.header,
+        convert(u16,v.first&0xffff),convert(u16,v.second&0xffff),0};
+    ++t.block_rows;
+    return true;
+}
+
 fn link_visit(t: Trace*, b: Binding*, id: u32): void {
-    if b.latest != 0 { t.visits.data[b.latest-1].next = id; }
+    if b.latest > t.visits.length {
+        var offset = convert(usize,b.latest-1)-t.visits.length;
+        t.blocks.data[offset/VisitBlockRows].rows[offset%VisitBlockRows].next = id;
+    } else if b.latest != 0 { t.visits.data[b.latest-1].next = id; }
     b.prior = b.latest;
     b.latest = id;
 }
@@ -1003,7 +1092,7 @@ struct PackedVisits { length: usize; storage: usize; }
 struct VisitJob { prior: Serial*; handle: void*; result: PackedVisits*; }
 
 fn visit_count(t: Trace*): usize {
-    return t.packed == null ? t.visits.length : t.packed.length;
+    return t.packed == null ? draft_count(t) : t.packed.length;
 }
 
 fn producer_code(src: u32, id: u32): u32 {
@@ -1063,7 +1152,7 @@ fn pack_visits(context: void*): void* {
 fn start_visit_job(job: VisitJob*, prior: Serial*): void {
     if prior == null || prior.incomplete || prior.pending != 0 || prior.plan.ready ||
         prior.projected != prior.accepted || prior.accepted == 0 ||
-        prior.old.effects.length != 0 || prior.coordinator.next == null { return; }
+        prior.old.effects.length != 0 || prior.coordinator.next == null || prior.old.block_rows != 0 { return; }
     var n = prior.old.visits.length;
     if n < 262144 || n > 0xffffff { return; }
     var size = sizeof(PackedVisits)+(n*2+65536)*sizeof(u32)+(n*3/10)*sizeof(VisitPattern);
@@ -1095,7 +1184,7 @@ fn finish_visit_job(job: VisitJob*): void {
 
 fn saved_word(t: Trace*, id: u32): u64 {
     var p = t.packed;
-    if p == null { return t.visits.data[id-1].value; }
+    if p == null { return draft_word(t,id); }
     var values = bits(u32*,p+1);
     var links = values+p.length;
     var patterns = bits(VisitPattern*,links+p.length);
@@ -1104,7 +1193,10 @@ fn saved_word(t: Trace*, id: u32): u64 {
 
 fn saved_row(t: Trace*, id: u32): SavedVisit {
     var p = t.packed;
-    if p == null { return t.visits.data[id-1]; }
+    if p == null {
+        if id > t.visits.length { return block_row(t,id); }
+        return t.visits.data[id-1];
+    }
     var values = bits(u32*,p+1);
     var links = values+p.length;
     var patterns = bits(VisitPattern*,links+p.length);
@@ -1145,7 +1237,9 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
     // Call storage survives return until release_work. Limit slack
     // when the draft needs to grow alongside those definitions.
     var capacity = t.visits.capacity;
-    if t.visits.length == capacity && capacity != 0 {
+    var overflow = t.block_rows != 0 || (s.accepted != 0 && s.coordinator.next == null &&
+        capacity >= SparseVisitGrowth && t.visits.length == capacity);
+    if !overflow && t.visits.length == capacity && capacity != 0 {
         var bounded = (s.coordinator.sparse.capacity != 0 && capacity >= SparseVisitGrowth)
             || (s.accepted != 0 && s.lane.calls.capacity != 0 && capacity >= CallVisitGrowth);
         var target: usize = 8;
@@ -1155,10 +1249,11 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
         var data = realloc(SavedVisit,t.visits.data,target);
         if data != null { t.visits = {data,capacity,target}; }
     }
-    if !vector_push(&t.visits,init(SavedVisit){v.value,header,v.inputs[0],second,0}) {
+    var entry: SavedVisit = {v.value,header,v.inputs[0],second,0};
+    if !(overflow ? add_block_row(t,entry) : vector_push(&t.visits,entry)) {
         fail(s,"Cannot store visits"); return 0;
     }
-    var id = convert(u32,t.visits.length);
+    var id = convert(u32,draft_count(t));
     if v.site != 0 {
         if b == null { fail(s,"Missing binding"); return 0; }
         if b.latest == 0 {
@@ -1177,7 +1272,7 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
 // in extended form.
 fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
     var t = &s.draft;
-    var n = t.visits.length;
+    var n = draft_count(t);
     if n >= s.limit { fail(s,"Trace limit"); return 0; }
     var id = convert(u32,n+1);
     if s.lane.calls.length != 0 && v.site != 0 && !bind_local(s,v.site,id) { return 0; }
@@ -1191,16 +1286,19 @@ fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
 
 fn append_compact(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
     var t = &s.draft;
-    var n = t.visits.length;
+    var n = draft_count(t);
     var id = convert(u32,n+1);
-    if b == null || b.latest == 0 || n >= t.visits.capacity {
+    if b == null || b.latest == 0 || (n >= t.visits.capacity && t.block_rows == 0) {
         return append_saved(s,header,v,b);
     }
-    var entries = t.visits.data;
     var entry: SavedVisit = {v.value,header,v.inputs[0],v.inputs[1],0};
+    if t.block_rows != 0 {
+        if !add_block_row(t,entry) { fail(s,"Cannot store visits"); return 0; }
+    } else {
+        t.visits.data[n] = entry;
+        t.visits.length = n+1;
+    }
     link_visit(t,b,id);
-    entries[n] = entry;
-    t.visits.length = n+1;
     return id;
 }
 
@@ -1217,7 +1315,7 @@ fn compact_selection(n: usize, site: u32, distance: u32): bool {
 }
 
 fn record_select(s: Serial*, v: Visit*, b: Binding*): void {
-    var n = s.draft.visits.length;
+    var n = draft_count(&s.draft);
     if n >= s.limit { fail(s,"Trace limit"); return; }
     if s.lane.calls.length != 0 && !bind_local(s,v.site,convert(u32,n+1)) { return; }
     var distance = v.control == 0 ? 0 : convert(u32,n+1)-v.control;
@@ -1609,12 +1707,12 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             if second == 0 { return 0; }
             v.inputs[1] = second;
             ++t.stats.edges;
-        } else { selector = t.visits.data[first-1].value; }
+        } else { selector = draft_word(t,first); }
         ++t.stats.edges;
         var targets = bits(NativeConditionalTargets*,d.callback);
         if targets == null { fail(s,"Missing branch targets"); return 0; }
         v.value = selector == 0 ? targets.on_false : targets.on_true;
-        var id = convert(u32,t.visits.length+1);
+        var id = convert(u32,draft_count(t)+1);
         s.lane.pred = pc;
         s.lane.phi = id;
         s.lane.control = id;
@@ -1629,7 +1727,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         var from = phi_definition(s,pc);
         if from == 0 { return 0; }
         v.inputs[0] = from;
-        v.value = t.visits.data[from-1].value;
+        v.value = draft_word(t,from);
         ++t.stats.edges;
         var prior = previous_visit(s,b,v.site);
         if prior != 0 {
@@ -1656,8 +1754,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             t.stats.edges++;
         }
         if kind == NativeOpcode.Load {
-            var index = v.inputs[1] == 0 ? convert(u64,0) : t.visits.data[v.inputs[1]-1].value;
-            var addr = convert(usize,field_address(s,pc,t.visits.data[v.inputs[0]-1].value,index));
+            var index = v.inputs[1] == 0 ? convert(u64,0) : draft_word(t,v.inputs[1]);
+            var addr = convert(usize,field_address(s,pc,draft_word(t,v.inputs[0]),index));
             var captured: u64 = 0;
             if d.width == 64 { transfer(s,addr,sizeof(captured),&captured,0); }
             else if d.width == 32 { transfer(s,addr,sizeof(u32),bits(u32*,&captured),0); }
@@ -1705,7 +1803,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         var from = source_id(s,src,false);
         if from == 0 { return 0; }
         v.inputs[i] = from;
-        args[i] = t.visits.data[from-1].value;
+        args[i] = draft_word(t,from);
         t.stats.edges++;
         if reuse && (old.inputs[i] == 0 || saved_word(&s.old,old.inputs[i]) != args[i]) { reuse = false; }
     }
@@ -1726,13 +1824,13 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             ++t.stats.edges;
             if reuse {
                 var previous = call_argument(&s.old,old,NativeOpcodeOperands+convert(u32,i));
-                if previous == 0 || saved_word(&s.old,previous) != t.visits.data[from-1].value { reuse = false; }
+                if previous == 0 || saved_word(&s.old,previous) != draft_word(t,from) { reuse = false; }
             }
         }
     }
     // Only address operands fit in usize on wasm32. A scalar or a
     // stored value can consume all 64 bits of the first operand.
-    var id = convert(u32,t.visits.length+1);
+    var id = convert(u32,draft_count(t)+1);
     var size = convert(usize,d.width/8);
     if kind == NativeOpcode.Scalar {
         reuse = scalar(s,d,observed,&args[0],old,&v,reuse);
@@ -1962,7 +2060,7 @@ export fn tower_native_serial_phis_v1(lane: Lane*, site: u64, count: u64): u64 {
             if from == 0 { return 0; }
             var t = &s.draft;
             var v: Visit = {site:convert(u32,pc),control:lane.control,inputs:{from,0,0},
-                value:t.visits.data[from-1].value,..default};
+                value:draft_word(t,from),..default};
             ++t.stats.executed;
             ++t.stats.occurrences;
             ++t.stats.edges;
@@ -2755,7 +2853,7 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
         var id = source_id(s,step.sources[i],false);
         if id == 0 { return 0; }
         v.inputs[i] = id;
-        var word = s.draft.visits.data[id-1].value;
+        var word = draft_word(&s.draft,id);
         if cold { step.values[i] = word; }
         else if word != step.values[i] { fail(s,"Changed synchronization input"); return 0; }
     }
@@ -2771,7 +2869,7 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
         var from = kind == NativeOpcode.WorkerTarget ? lane.target : lane.argument;
         if from == 0 { fail(s,"Missing worker argument"); return 0; }
         v.inputs[0] = from;
-        v.value = s.draft.visits.data[from-1].value;
+        v.value = draft_word(&s.draft,from);
     } else if kind == NativeOpcode.ThreadJoin {
         if step.child.completion == 0 { fail(s,"Join before worker return"); return 0; }
         v.inputs[1] = step.child.completion;
@@ -2832,7 +2930,7 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
         var from = source_id(s,src,false);
         if from == 0 { return; }
         v.inputs[i] = from;
-        args[i] = t.visits.data[from-1].value;
+        args[i] = draft_word(t,from);
         ++t.stats.edges;
         if old != null {
             var prior = i == 0 ? old.first : old.header == ExtendedVisit ? s.old.tails.data[old.second].second : old.second;
@@ -2946,6 +3044,7 @@ fn workspace_storage(s: Serial*): usize {
 
 fn trace_storage(t: Trace*): usize {
     return t.visits.capacity*sizeof(SavedVisit)
+        + t.blocks.capacity*sizeof(VisitBlock*)+t.blocks.length*sizeof(VisitBlock)+t.column_bytes
         + (t.packed == null ? 0 : t.packed.storage)
         + t.tails.capacity*sizeof(VisitTail)+t.uses.capacity*sizeof(ByteUse)
         + page_storage(&t.pages)

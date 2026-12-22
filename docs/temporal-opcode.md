@@ -148,6 +148,18 @@ including a write's return value. Each write keeps its new coordinates
 and current byte producers. Serial validation still inspects the selected
 path and builds a candidate history.
 
+When a single-lane repair fills a visit buffer of at least 1,024 rows,
+it keeps that prefix in place and appends blocks of 256 visits. Each
+16-byte row contains the low value word, the site and control header,
+the low halves of two operands and the full next-visit ID. A block
+allocates separate columns for high value bits and high operand bits
+when needed. This also preserves select descriptors and extended-row
+indices. The block index and row follow directly from the occurrence ID
+and prefix length. Crossing a block boundary changes no scheduling or
+convergence decision. The owning trace charges the directory, allocated
+blocks and columns until discard or replacement. Cold recording and
+threaded interval packing keep their existing row formats.
+
 The first worker installs a shared recording gate. The coordinator can
 keep it for up to 32 ordinary callbacks while every unjoined worker is
 waiting on a signal and no post is outstanding. At least one worker must

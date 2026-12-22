@@ -529,3 +529,49 @@ fn check_shifted_frames(): i32 {
     }
     return report(s,&stats);
 }
+
+// One bulk read followed by EOF in each of two unmodified compiler routines.
+// NUL and invalid UTF-8 shorten different scans. Undo grows the trace
+// again and the next revision must be able to follow the new links.
+fn check_large_table(s: Serial*, rounds: usize): i32 {
+    var data: u8[1000];
+    fill(&data[0],*"a",sizeof(data));
+    var b: ByteBuffer = default;
+    defer bytes_dispose(&b);
+    require(bytes_append(&b,&data[0],sizeof(data)),"Missing long input");
+    var stats: Totals = default;
+    record(s,&b,&stats);
+    for (var i: usize = 0; i < rounds; ++i) {
+        var k = (i*337)%b.length;
+        var suffix = b.length-k-1;
+        b.data[k] = i%2 == 0 ? convert(u8,0) : convert(u8,255);
+        edit(s,&b,&stats,k,suffix,1,i%7 == 0);
+        edit(s,&b,&stats,k,suffix,0,false);
+        b.data[k] = *"a";
+        edit(s,&b,&stats,k,suffix,1,i%11 == 0);
+        if i == 0 { require(s.old.block_rows != 0,"Missing loop after undo"); }
+    }
+    return report(s,&stats);
+}
+
+// Grow beyond every previous recording, including a full read and EOF.
+fn check_table_growth(s: Serial*): i32 {
+    var data: u8[1024];
+    fill(&data[0],*"a",sizeof(data));
+    var b: ByteBuffer = default;
+    defer bytes_dispose(&b);
+    require(bytes_append(&b,&data[0],sizeof(data)),"Missing long input");
+    var stats: Totals = default;
+    b.length = 1;
+    record(s,&b,&stats);
+    var lengths: usize[10] = {255,257,384,511,513,625,768,923,1000,sizeof(data)};
+    for (var i: usize = 0; i < countof(lengths); ++i) {
+        b.length = lengths[i];
+        edit(s,&b,&stats,1,0,1,i%3 == 0);
+        edit(s,&b,&stats,1,0,0,false);
+        b.length = 1;
+        edit(s,&b,&stats,1,0,1,i%3 == 2);
+        require(s.old.blocks.capacity == 0 && s.old.column_bytes == 0,"Shrink kept retired blocks");
+    }
+    return report(s,&stats);
+}
