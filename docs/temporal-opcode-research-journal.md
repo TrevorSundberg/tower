@@ -256055,3 +256055,91 @@ The second run on e37dbb0dc packaged all 290 assets and 25 objects
 (4,455,652 bytes) and passed the five core lanes before main moved
 to c44653aab. Preserved the partial timings, incorporated the Stronghold
 increment and repeated the complete qualification on the new base.
+
+### 22 December 2026. Dependencies of bulk transfers and isolated heap requests
+
+The serial host unconditionally charged every move, fill and allocator
+request to the guest. With the isolated heap fixture on `f7a6e4d8c`,
+changing byte seven from zero to 254 dispatched 15 operations on x64 and
+Wasm. Two moves read bytes zero through six and all eight heap requests
+had unchanged operands. The arena copy includes byte seven. Its last
+load, the corresponding store, the read and stdout write must still run.
+The baseline and instrumented occurrence listing are under
+`build/temporal-transfers/evidence/{before,probe}`.
+
+Test the copy source before any destination publication. A reused copy
+must acquire the current source writers and become the destination
+writer. Test the allocator's ordered decisions separately from the bytes
+a growing resize copies. Reuse a request only with the same allocator
+inputs. Rebuild the current lifetimes from effects, with no saved heap
+image. Check dispatches separately from recorder inspection, including
+revisions that change a writer without changing its bytes.
+
+#### Implementation and local evidence
+
+The serial host now retains a short move's bytes in the visit's unused
+result slot. Wider moves and the prefixes copied by a moving resize have
+an offset into a trace-owned byte buffer. The complete input is observed
+before the first write. On equality the previous result supplies the
+write, with the new occurrence as producer. A fill stores one byte and
+broadcasts it while publishing versions. The draft owns the new data
+until acceptance or discard. Both paths charge the buffer capacity.
+
+Isolated heap effects name a visit and the sizes it released and
+claimed. A forward cursor retires intervening old requests. The live
+extent differences and the high water marks determine when first fit
+can reuse its prior decision. The address belongs to the visit, and the
+current occurrence starts the new lifetime. Even when the allocation
+decision is reusable, a moving resize checks the copied bytes. The
+native loan path retains its original allocation behavior. These tests
+do not establish minimality of that path.
+
+Two runs of `heap-sweep` on the amended host each passed 3,200 accepted
+edits per target, with 800 cancelled previews, 200 identical edits and
+200 broad repairs per target. Wrong results, refusals, fresh recording
+fallbacks, history discrepancies, excess peaks and slow broad repairs
+were each zero. Both x64 and Wasm dispatched five operations on the
+last-byte edit, six with a moving resize, and five on a byte inside
+both moves with no resize. The test checks the read, both overlapping
+moves' writers, the stdout contributors and exact dispatch counts.
+Further checks change an aligned request without changing its extent,
+insert and remove an allocation in a gap, leave the gap occupied, and
+copy across a line after equal and unequal stores. A new writer of
+equal bytes replaces the old dependency without rerunning either move.
+
+The first compile assigned a struct to a pointer. The test also used
+a reserved identifier. Both are fixed. The first version duplicated
+isolated birth records. One of three Wasm runs exceeded the limit at
+revision 1,258 (599,304 ns versus 26,002 ns for recording).
+On x64, `strace -c -e trace=mmap,munmap,mremap,brk` showed 131,064
+mappings over the original workload, up from 126,263. The isolated
+profile now derives births from the ordered effects. It no longer
+allocates the duplicate vector. No tests or thresholds were removed.
+
+For comparison, the original 1,600-edit sequence used fixed instrumented
+and ordinary objects from `f7a6e4d8c`. The two hosts used the same
+release towerc with `--emit object --jobs 1`, LLVM 19.1.7, Node 22.23.5
+and WASI SDK 34. Each serial process ran alone on Linux x64, CPUs 16–31.
+Three separate process runs include cold setup, then a retained session.
+The table gives medians for repair through acceptance, ordinary execution,
+fresh recording, and whole-process wall, user plus system CPU and peak RSS.
+The original edits include cancellation, undo, EOF, growth and no-ops.
+
+| Host | Guest ops | Inspected | Peak history B | Repair ms | Ordinary ms | Recording ms | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 before | 58,800 | 118,200 | 26,544 | 235.68 | 38.99 | 342.94 | 0.74 | 0.74 | 1,828 |
+| x64 after | 56,400 | 118,200 | 26,776 | 249.07 | 39.13 | 353.32 | 0.77 | 0.76 | 1,860 |
+| Wasm before | 61,000 | 121,800 | 24,036 | 29.92 | 1.23 | 36.03 | 0.15 | 0.26 | 59,124 |
+| Wasm after | 58,600 | 121,800 | 24,248 | 30.75 | 1.26 | 36.04 | 0.15 | 0.27 | 60,248 |
+
+Both targets save guest dispatches and pay more for the recorder.
+The validator still walks unchanged visits. Wide copies retain source
+bytes, and comparing differing allocator extents currently costs a
+linear search in the number of outstanding differences. Measure those
+costs on larger inputs and investigate sharing unchanged byte ranges.
+This is a serial guest test. It provides no worker speedup, full compiler
+acceptance or reduction of the outstanding compiler refusals.
+Reproduce with the [native tests](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host).
+The local logs are in `build/temporal-transfers/evidence`, with the
+unchanged sequence under `before` and `frozen`, and the expanded one
+under `joined`.

@@ -17,6 +17,96 @@ import {check_serial_groups,check_packed_visits,check_phi_group} from serial_gro
 
 extern fn strcmp(left: u8*, right: u8*): i32;
 
+// Insert and remove an allocation inside a free gap. Neither edit
+// changes the high water mark. A live allocation still changes first fit.
+fn check_heap_join(): void {
+    var s: Serial = {isolated:true,limit:32,..default};
+    s.lane = &s.coordinator;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    var base = InterpreterStackBytes;
+    for (var pass: usize = 0; pass < 4; ++pass) {
+        s.heap_end = base;
+        s.previous_end = base;
+        s.previous_heap = 0;
+        s.free_bytes = 0;
+        var requests: usize[5] = {32,0,16,0,16};
+        for (var i: usize = 0; i < countof(requests); ++i) {
+            var extra = i == 2 || i == 3;
+            if extra && (pass%2 == 0 || (pass == 3 && i == 3)) { continue; }
+            var allocating = requests[i] != 0;
+            var args: u64[2] = {convert(u64,allocating ? requests[i] : base),1};
+            var kind = allocating ? NativeOpcode.Allocate : NativeOpcode.Free;
+            var matched = pass != 0 && !extra;
+            var prior: u32 = 0;
+            if matched {
+                var at = i < 2 ? i : s.old.heap.length-1;
+                prior = s.old.heap.data[at].row;
+            }
+            var input = append(&s,{value:args[0],..default},null);
+            var id = input+1;
+            var reuse = matched;
+            var addr = isolated_heap(&s,kind,&args[0],id,prior,&reuse);
+            require(s.problem == null && append(&s,{value:addr,inputs:{input,0,0},..default},null) == id,
+                "Lost allocator occurrence");
+            var occupied = pass == 3 && i == 4;
+            require(reuse == (matched && !occupied),"Wrong allocator rejoin after insertion or deletion");
+            require(addr == (allocating ? convert(u64,base+(occupied ? 16 : 0)) : 0),"Stale first fit");
+        }
+        dispose(&s.old);
+        s.old = s.draft;
+        s.draft = default;
+    }
+}
+
+// An extra writer supplies the same byte on the second pass and a
+// different one on the third. Both moves cross a line and overlap.
+fn check_wide_moves(): void {
+    var s: Serial = {isolated:true,..default};
+    s.lane = &s.coordinator;
+    s.lane.pc = 1;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    var n = LineSize+3;
+    var base = InterpreterStackBytes;
+    var fill_args: u64[3] = {convert(u64,base),255,convert(u64,n+1)};
+    var forward: u64[3] = {convert(u64,base+1),convert(u64,base),convert(u64,n)};
+    var back: u64[3] = {convert(u64,base),convert(u64,base+1),convert(u64,n)};
+    var pattern: Visit = default;
+    var right: Visit = default;
+    var left: Visit = default;
+    for (var pass: usize = 0; pass < 3; ++pass) {
+        var t = &s.draft;
+        claim(&s,base,n+1,Area.Fresh,1);
+        var result: u64;
+        require(bulk_step(&s,NativeOpcode.Fill,&fill_args[0],2,&result,&pattern,pass > 0) == (pass > 0),
+            "Repeated an equal fill");
+        pattern.value = result;
+        var last: u8 = pass == 2 ? 0 : 255;
+        if pass != 0 { transfer(&s,base+n-1,1,&last,3); }
+        require(bulk_step(&s,NativeOpcode.Move,&forward[0],4,&result,&right,pass > 0) == (pass == 1),
+            "Wrong forward move convergence");
+        right.value = result;
+        require(bulk_step(&s,NativeOpcode.Move,&back[0],5,&result,&left,pass > 0) == (pass == 1),
+            "Wrong reverse move convergence");
+        left.value = result;
+        require(t.uses.length == (pass == 0 ? 2 : 3) && t.uses.data[0].writer == 2 &&
+            (pass == 0 || t.uses.data[1].writer == 3) && t.uses.data[t.uses.length-1].writer == 4,
+            "Equal bytes hid a producer or overlap consumed its own write");
+        var bytes: u8[LineSize+4];
+        transfer(&s,base,sizeof(bytes),&bytes[0],0);
+        require(s.problem == null && t.transfers.length == n*2,"Missing wide move inputs");
+        for (var i: usize = 0; i < sizeof(bytes); ++i) {
+            require(bytes[i] == (i < n-1 ? 255 : last),"Wrong overlapping move output");
+        }
+        dispose(&s.old);
+        s.old = s.draft;
+        s.draft = default;
+    }
+}
+
 // Reusing a numeric stack address must never expose a dead writer.
 fn check_stack_reuse(): void {
     var s: Serial = {isolated:true,..default};
@@ -1063,8 +1153,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     if strcmp(argv[1],"literal-sweep") == 0 { return check_literal_splices(s,100); }
     if strcmp(argv[1],"name_scan") == 0 { return check_name_splices(s,6); }
     if strcmp(argv[1],"name-sweep") == 0 { return check_name_splices(s,100); }
-    if strcmp(argv[1],"isolated_heap") == 0 { return check_heap_splices(s,4); }
-    if strcmp(argv[1],"heap-sweep") == 0 { return check_heap_splices(s,200); }
+    var heap = strcmp(argv[1],"isolated_heap") == 0;
+    if heap || strcmp(argv[1],"heap-sweep") == 0 {
+        check_heap_join();
+        check_wide_moves();
+        return check_heap_splices(s,heap ? 4 : 200);
+    }
     if strcmp(argv[1],"serial_trap") == 0 { return check_terminal_splices(s,4); }
     if strcmp(argv[1],"trap-sweep") == 0 { return check_terminal_splices(s,100); }
     if strcmp(argv[1],"callback") == 0 { return check_callbacks(s,4); }

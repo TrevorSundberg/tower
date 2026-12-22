@@ -16,6 +16,10 @@ extern fn tower_native_lookup_literal_v1(site: u64, value: u64*): u32;
 extern fn tower_native_sources_v1(): u32*;
 
 struct Region { start: usize; size: usize; }
+// An isolated allocator request can retire one span and create one.
+// Addresses are already the first operand and the result of the visit.
+struct HeapEffect { row: u32; released: u32; claimed: u32; copied: u64; }
+struct FillByte { value: u8; }
 struct Edit { address: usize; before: u8; after: u8; }
 struct Receipt {
     accepted: u32; pending: u32; occurrences: usize; executed: usize;
@@ -128,10 +132,14 @@ struct Trace {
     read_ids: vector(u32);
     read_dispatches: usize;
     print_dispatches: usize;
+    transfer_dispatches: usize;
+    heap_dispatches: usize;
     output: ByteBuffer;
     aggregates: ByteBuffer;
+    transfers: ByteBuffer;
+    heap: vector(HeapEffect);
     effects: vector(Effect);
-    births: vector(Region);
+    births: vector(Region); // Native loans only. Isolated births are in heap.
     live: vector(Span);
     deltas: vector(Edit);
     stats: Receipt;
@@ -141,6 +149,9 @@ struct Serial {
     plan: Plan;
     isolated: bool;
     heap_end: usize;
+    previous_end: usize;
+    previous_heap: usize;
+    different_spans: vector(Region);
     free_bytes: usize;
     // recent: the revision accepted before the latest, where its edits start. coupled: the
     // predecessor revision these bytes follow. later: the one they follow once it is accepted.
@@ -216,6 +227,8 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.read_ids);
     bytes_dispose(&t.output);
     bytes_dispose(&t.aggregates);
+    bytes_dispose(&t.transfers);
+    vector_dispose(&t.heap);
     vector_dispose(&t.effects);
     vector_dispose(&t.births);
     vector_dispose(&t.live);
@@ -454,7 +467,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
         var prior = ~convert(u32,0);
         for (var i: usize = 0; i < n; ++i) {
             if writer != 0 {
-                first[i] = {writer,buf[i]};
+                first[i] = {writer,buf[T == FillByte ? 0 : i]};
             } else {
                 // A popped frame or a previous lifetime at this address
                 // can only have writers older than the current birth.
@@ -546,7 +559,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
             }
             if writer != 0 {
                 writers.ids[lane] = writer;
-                line.after[lane] = buf[done+j];
+                line.after[lane] = buf[T == FillByte ? 0 : done+j];
             } else {
                 var from = writers == null ? 0 : writers.ids[lane];
                 if from == 0 { line.exposed |= mask; }
@@ -597,6 +610,54 @@ fn temporary_address(s: Serial*, n: usize): usize {
     }
 }
 
+// A void move uses its result slot for a short byte string or an offset
+// into the trace. Finish every read before publishing any destination,
+// including for overlaps. Reading registers the current producers even
+// when we can use the old result.
+fn move_input(s: Serial*, source: usize, n: usize, result: u64*, old: u64*, reuse: bool*): u8* {
+    if n <= sizeof(u64) {
+        *result = 0;
+        transfer(s,source,n,bits(u8*,result),0);
+        *reuse = *reuse && *result == *old;
+        return bits(u8*,*reuse ? old : result);
+    }
+    var pool = &s.draft.transfers;
+    if n > ~convert(usize,0)-pool.length || !bytes_reserve(pool,pool.length+n) {
+        fail(s,"Cannot retain move input"); return null;
+    }
+    var bytes = pool.data+pool.length;
+    *result = convert(u64,pool.length);
+    pool.length += n;
+    transfer(s,source,n,bytes,0);
+    if s.problem != null { return null; }
+    if *reuse {
+        var previous = &s.old.transfers;
+        var offset = convert(usize,*old);
+        if offset > previous.length || n > previous.length-offset {
+            fail(s,"Missing previous move input"); return null;
+        }
+        var prior = previous.data+offset;
+        if bytes_compare(bytes,n,prior,n) == 0 { return prior; }
+        *reuse = false;
+    }
+    return bytes;
+}
+
+fn bulk_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, result: u64*, old: Visit*, reuse: bool): bool {
+    var addr = convert(usize,args[0]);
+    var n = convert(usize,args[2]);
+    if kind == NativeOpcode.Fill {
+        *result = reuse ? old.value : convert(u64,convert(u8,args[1]));
+        var byte: FillByte = {convert(u8,*result)};
+        transfer(s,addr,n,&byte,id);
+    } else {
+        var bytes = move_input(s,convert(usize,args[1]),n,result,reuse ? &old.value : null,&reuse);
+        if bytes == null { return false; }
+        transfer(s,addr,n,bytes,id);
+    }
+    return reuse;
+}
+
 // The gaps between live guest allocations below heap_end are the
 // interpreter's coalesced first-fit ranges. The last gap remains separate
 // from unused address space. Bump allocation needs no scan in a full heap.
@@ -617,10 +678,9 @@ fn isolated_address(s: Serial*, size: usize): usize {
     return address;
 }
 
-// Run the same guest allocator on the first execution and on every
-// repair. A resize allocates before releasing its source. A failed
-// request leaves the source live. An in-place resize keeps its writers.
-fn isolated_heap(s: Serial*, kind: NativeOpcode, args: u64*, id: u32): u64 {
+// Decide before releasing the source. A failed request leaves it live.
+// An in-place resize has neither a new lifetime nor any copied bytes.
+fn heap_request(s: Serial*, kind: NativeOpcode, args: u64*, effect: HeapEffect*): u64 {
     var old = kind == NativeOpcode.Allocate ? 0 : convert(usize,args[0]);
     var previous: usize = 0;
     if old != 0 {
@@ -638,27 +698,109 @@ fn isolated_heap(s: Serial*, kind: NativeOpcode, args: u64*, id: u32): u64 {
         if n == 0 && old == 0 { n = 1; }
     }
     if n == 0 {
-        if old != 0 { drop_span(s,old,false,0); s.free_bytes += previous; }
+        effect.released = convert(u32,previous);
         return 0;
     }
     n = im_align(n);
     if n <= previous { return convert(u64,old); }
     var addr = isolated_address(s,n);
-    if addr == 0 { return 0; }
+    if addr != 0 {
+        effect.claimed = convert(u32,n);
+        effect.released = convert(u32,previous);
+    }
+    return convert(u64,addr);
+}
+
+// Keep just the symmetric difference between the two sets of live
+// extents. A birth or a release toggles membership in one set. When
+// this empties and the high water marks agree, first fit has converged.
+fn toggle_span(s: Serial*, address: usize, size: u32): void {
+    if size == 0 { return; }
+    var spans = &s.different_spans;
+    for (var i: usize = 0; i < spans.length; ++i) {
+        var r = &spans.data[i];
+        if r.start == address && r.size == size {
+            spans.data[i] = spans.data[--spans.length];
+            return;
+        }
+    }
+    if !vector_push(spans,init(Region){address,convert(usize,size)}) { fail(s,"Cannot compare heap extents"); }
+}
+
+// Advance the old allocator only to the matched occurrence. Insertions
+// have no match. Retire a deleted request once, in forward order.
+fn compare_heap(s: Serial*, before: HeapEffect*, old: usize, addr: usize, event: HeapEffect*): void {
+    var released: usize = 0;
+    var claimed: usize = 0;
+    if before.released != 0 {
+        var row = read_visit(&s.old,before.row);
+        released = convert(usize,saved_word(&s.old,row.inputs[0]));
+    }
+    if before.claimed != 0 {
+        claimed = convert(usize,saved_word(&s.old,before.row));
+        if claimed == s.previous_end { s.previous_end += convert(usize,before.claimed); }
+    }
+    if before.released != event.released || released != old {
+        toggle_span(s,released,before.released);
+        toggle_span(s,old,event.released);
+    }
+    if before.claimed != event.claimed || claimed != addr {
+        toggle_span(s,claimed,before.claimed);
+        toggle_span(s,addr,event.claimed);
+    }
+}
+
+fn isolated_heap(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, prior: u32, reuse: bool*): u64 {
+    var previous_heap = &s.old.heap;
+    var empty: HeapEffect = default;
+    while s.previous_heap < previous_heap.length && previous_heap.data[s.previous_heap].row < prior {
+        compare_heap(s,&previous_heap.data[s.previous_heap++],0,0,&empty);
+    }
+    var before: HeapEffect* = null;
+    if s.previous_heap < previous_heap.length && previous_heap.data[s.previous_heap].row == prior {
+        before = &previous_heap.data[s.previous_heap++];
+    }
+    *reuse = *reuse && before != null &&
+        s.heap_end == s.previous_end && s.different_spans.length == 0;
+    var old = convert(usize,args[0]);
+    var event: HeapEffect = {row:id,..default};
+    var addr: usize;
+    if *reuse {
+        event.released = before.released;
+        event.claimed = before.claimed;
+        addr = convert(usize,saved_word(&s.old,prior));
+        if event.claimed != 0 {
+            if addr == s.heap_end { s.heap_end += convert(usize,event.claimed); }
+            else { s.free_bytes -= convert(usize,event.claimed); }
+        }
+        s.previous_end = s.heap_end;
+    } else {
+        addr = convert(usize,heap_request(s,kind,args,&event));
+        if before != null || s.previous_heap < previous_heap.length {
+            compare_heap(s,before ?? &empty,old,addr,&event);
+        }
+    }
+    if s.problem != null { return 0; }
+    var n = convert(usize,event.claimed);
+    var previous = convert(usize,event.released);
+    var bytes: u8* = null;
     if previous != 0 {
-        if !bytes_reserve(&s.temp,previous) { fail(s,"Missing resize buffer"); return 0; }
-        transfer(s,old,previous,s.temp.data,0);
+        if n != 0 {
+            bytes = move_input(s,old,previous,&event.copied,*reuse ? &before.copied : null,reuse);
+            if bytes == null || s.problem != null { return 0; }
+        }
         drop_span(s,old,false,0);
         s.free_bytes += previous;
     }
-    if !vector_push(&s.draft.births,init(Region){addr,n}) { fail(s,"Cannot track lifetime"); return 0; }
-    claim(s,addr,n,Area.Fresh,id);
-    transfer(s,addr,previous,s.temp.data,id);
+    if n != 0 {
+        claim(s,addr,n,Area.Fresh,id);
+        if bytes != null { transfer(s,addr,previous,bytes,id); }
+    }
+    if !vector_push(&s.draft.heap,event) { fail(s,"Cannot retain heap effect"); return 0; }
     return convert(u64,addr);
 }
 
 fn handle_heap(s: Serial*, kind: NativeOpcode, args: u64*, result: u64*, id: u32, reuse: bool): void {
-    if s.isolated { *result = isolated_heap(s,kind,args,id); return; }
     var old = kind == NativeOpcode.Allocate ? 0 : convert(usize,args[0]);
     var n: usize = 0;
     var addr = convert(usize,*result);
@@ -1614,16 +1756,16 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         if kind == NativeOpcode.Read { reuse = reuse && reuse_read(s,old.value,args[2]); }
         v.value = stream_step(s,kind,&args[0],id,&reuse,prior,old);
     } else if kind == NativeOpcode.Move || kind == NativeOpcode.Fill {
-        var n = convert(usize,args[2]);
-        if !bytes_reserve(&s.temp,n) { fail(s,"Missing memory transfer buffer"); return 0; }
-        if kind == NativeOpcode.Fill { fill(s.temp.data,convert(u8,args[1]),n); }
-        else { transfer(s,convert(usize,args[1]),n,s.temp.data,0); }
-        transfer(s,convert(usize,args[0]),n,s.temp.data,id);
-        reuse = false;
+        reuse = bulk_step(s,kind,&args[0],id,&v.value,old,reuse);
+        if !reuse { ++t.transfer_dispatches; }
     } else if kind == NativeOpcode.Allocate || kind == NativeOpcode.Reallocate || kind == NativeOpcode.Free {
-        v.value = cold ? observed : (reuse ? old.value : 0);
-        handle_heap(s,kind,&args[0],&v.value,id,reuse);
-        reuse = false;
+        if s.isolated { v.value = isolated_heap(s,kind,&args[0],id,prior,&reuse); }
+        else {
+            v.value = cold ? observed : (reuse ? old.value : 0);
+            handle_heap(s,kind,&args[0],&v.value,id,reuse);
+            reuse = false;
+        }
+        if !reuse { ++t.heap_dispatches; }
     } else { fail(s,"Unsupported serial operation"); return 0; }
     if !reuse { t.stats.executed++; }
     t.stats.occurrences++;
@@ -1864,6 +2006,8 @@ fn begin(s: Serial*): bool {
     s.lane.pc = 0;
     s.last = 0;
     s.heap_end = InterpreterStackBytes;
+    s.previous_end = InterpreterStackBytes;
+    s.previous_heap = 0;
     s.free_bytes = 0;
     s.cursor = 0;
     s.previous_cursor = 0;
@@ -1894,6 +2038,7 @@ fn release_work(s: Serial*): void {
     }
     clear_map(&s.locals);
     vector_dispose(&s.stack_bytes);
+    vector_dispose(&s.different_spans);
     bytes_dispose(&s.temp);
     vector_dispose(&s.literals);
     foreach (var p in &s.scratch) { free(p); }
@@ -2150,6 +2295,8 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
         s.old.deltas.length = 0;
         s.old.read_dispatches = 0;
         s.old.print_dispatches = 0;
+        s.old.transfer_dispatches = 0;
+        s.old.heap_dispatches = 0;
         s.old.stats = s.draft.stats;
         s.coupled = s.later;
     } else {
@@ -2722,6 +2869,7 @@ fn workspace_storage(s: Serial*): usize {
         +s.scratch.capacity*sizeof(u8*)+s.scratch_bytes;
     n += s.coordinator.sparse.capacity*sizeof(SiteBinding);
     n += s.stack_bytes.capacity*sizeof(StackByte);
+    n += s.different_spans.capacity*sizeof(Region);
     n += s.coordinator.calls.capacity*sizeof(Invocation)+s.coordinator.definitions.capacity*sizeof(DefinitionBlock*);
     n += s.coordinator.definitions.length*sizeof(DefinitionBlock);
     var blocks = binding_blocks(s);
@@ -2741,6 +2889,7 @@ fn trace_storage(t: Trace*): usize {
         + t.tails.capacity*sizeof(VisitTail)+t.uses.capacity*sizeof(ByteUse)
         + page_storage(&t.pages)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
+        + t.transfers.capacity+t.heap.capacity*sizeof(HeapEffect)
         + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)
         + (t.first.capacity+t.read_ids.capacity)*sizeof(u32)+t.births.capacity*sizeof(Region);
 }
@@ -3179,6 +3328,8 @@ fn publish_plan(s:Serial*):void {
     old.input = s.draft.input;
     old.read_dispatches = 0;
     old.print_dispatches = 0;
+    old.transfer_dispatches = 0;
+    old.heap_dispatches = 0;
     old.stats = s.draft.stats;
     old.stats.history = history_storage(s,old);
 }

@@ -68,6 +68,17 @@ adds a digit to the first print. The second print reuses its original
 bytes at the new offset. The test checks both source spans, occurrence
 order and the number of calls to the scalar formatter.
 
+With eight input bytes and capacity 16, editing byte seven dispatches
+the read, the full arena copy, the last-byte load and store, and stdout.
+The two overlapping moves use only the first seven bytes. Editing byte
+one dispatches the read, all three moves and stdout. With capacity 17
+the first resize also copies the edited byte. Changing 17 to 18 tests
+allocator convergence because both sizes round to the same extent.
+The checks follow the source writers of the moves through to stdout,
+compare the new history to a fresh recording, and exercise undo and
+cancellation. The harness also checks an overlapping transfer wider
+than a memory line and insertion and deletion of an allocation in a gap.
+
 The runner also links the same enum guest with the serial host. Other
 guests check source NULs, import UTF-8 validation, integer magnitudes,
 name equality and a checked conversion that can trap. Each session

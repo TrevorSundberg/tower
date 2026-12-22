@@ -1,5 +1,6 @@
 import tower;
 import ..host.native_opcode_serial;
+import {NativeOpcode} from ..backend.native_opcode_types;
 import {InterpreterStackBytes,im_align} from ..compiler.interpreter_types;
 import ..library.bytes;
 import ..library.bytes_types;
@@ -36,9 +37,13 @@ fn digest(s: Serial*): u64 {
     var t = &s.old;
     var h = mix(14695981039346656037,convert(u64,visit_count(t)));
     foreach (var &r in &t.births) {
-        if s.isolated { h = mix(h,convert(u64,r.start)); }
         h = mix(h,convert(u64,r.size));
     }
+    foreach (var &event in &t.heap) {
+        h = mix(mix(h,convert(u64,event.row)),convert(u64,event.claimed));
+        h = mix(mix(h,convert(u64,event.released)),event.copied);
+    }
+    for (var i: usize = 0; i < t.transfers.length; ++i) { h = mix(h,convert(u64,t.transfers.data[i])); }
     foreach (var id in &t.read_ids) { h = mix(h,convert(u64,id)); }
     for (var i: u32 = 1; i <= visit_count(t); ++i) {
         var row = read_visit(t,i);
@@ -96,12 +101,15 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
     var t = &s.old;
     var cold = &r.old;
     require(s.isolated == r.isolated,"Different guest address models");
+    require(bytes_compare(t.transfers.data,t.transfers.length,cold.transfers.data,cold.transfers.length) == 0,
+        "Different move inputs");
     if s.isolated {
-        require(t.births.length == cold.births.length,"Changed guest allocation count");
-        for (var i: usize = 0; i < t.births.length; ++i) {
-            var a = &t.births.data[i];
-            var b = &cold.births.data[i];
-            require(a.start == b.start && a.size == b.size,"Different guest allocation");
+        require(t.heap.length == cold.heap.length,"Changed guest request count");
+        for (var i: usize = 0; i < t.heap.length; ++i) {
+            var a = &t.heap.data[i];
+            var b = &cold.heap.data[i];
+            require(a.row == b.row && a.released == b.released && a.claimed == b.claimed &&
+                a.copied == b.copied && saved_word(t,a.row) == saved_word(cold,b.row),"Different guest allocation");
         }
     }
     require(t.stats.occurrences == cold.stats.occurrences && visit_count(t) == visit_count(cold),
@@ -200,6 +208,7 @@ fn edit(s: Serial*, b: ByteBuffer*, stats: Totals*, offset: usize, suffix: usize
     require(s.old.read_dispatches == expected_reads,"Wrong compiler read dispatches");
     if identical {
         require(s.old.stats.executed == 0 && s.old.stats.inspected == 0,"Identical edit ran guest");
+        require(s.old.transfer_dispatches == 0 && s.old.heap_dispatches == 0,"Stale memory dispatches");
         ++stats.noops;
     }
     verify(s,b,stats,elapsed);
@@ -297,8 +306,14 @@ fn check_heap_layout(s: Serial*, prints: usize): void {
     var base = InterpreterStackBytes;
     var capacity: usize = t.input.length == 0 ? 0 : convert(usize,t.input.data[0]);
     var count: usize = t.input.length == 0 ? 1 : (capacity > 16 ? 4 : 3);
-    var births = t.births.data;
-    require(s.isolated && t.births.length == count,"Wrong isolated heap lifetime count");
+    var births: Region[4];
+    var used: usize = 0;
+    foreach (var &event in &t.heap) {
+        if event.claimed == 0 { continue; }
+        require(used < countof(births),"Unexpected allocation");
+        births[used++] = {convert(usize,saved_word(t,event.row)),convert(usize,event.claimed)};
+    }
+    require(s.isolated && used == count,"Wrong isolated heap lifetime count");
     require(births[0].start == base && births[0].size == 16,"Wrong first guest address");
     if count > 1 {
         require(births[1].start == base+16 && births[1].size == 16,"Wrong arena address");
@@ -327,6 +342,47 @@ fn check_heap_layout(s: Serial*, prints: usize): void {
         (capacity <= 16 || oracle_stderr.data[0] == t.input.data[0]),"Wrong new lifetime output");
 }
 
+// The arena sees the whole read. Each overlapping move sees only the
+// first seven bytes. The final byte takes the separate load/store path.
+fn check_heap_byte(s: Serial*, input: ByteBuffer*, stats: Totals*, at: usize, moving: bool): void {
+    var last = input.length-1;
+    for (var turn: usize = 0; turn < 2; ++turn) {
+        input.data[at] ^= 254;
+        edit(s,input,stats,at,last-at,1,turn == 0);
+        check_heap_layout(s,0);
+        var t = &s.old;
+        require(t.heap.length == 8 && t.heap_dispatches == (moving ? 1 : 0),
+            "Wrong resizing or allocation dispatches");
+        require(t.transfer_dispatches == (at == last ? 1 : 3),"Replayed an unaffected move or missed changed bytes");
+        require(t.stats.executed == (moving ? 6 : 5),"Wrong single-byte repair work");
+
+        var copied: u32[3];
+        var used: usize = 0;
+        var writers: usize = 0;
+        var output = t.effects.data[0].row;
+        foreach (var &edge in &t.uses) {
+            var row = read_visit(t,edge.reader);
+            if row.site == 0 { continue; }
+            if s.steps[row.site].tag == convert(u32,NativeOpcode.Move)+1 {
+                require(used < countof(copied),"Extra move input");
+                var producer = t.read_ids.data[0];
+                if used == 1 && moving { producer = t.heap.data[2].row; }
+                if used == 2 { producer = copied[1]; }
+                require(edge.writer == producer,"Move lost its pre-write producer");
+                copied[used++] = edge.reader;
+            }
+            if edge.reader == output {
+                require(used == countof(copied) && edge.writer != 0,"Missing writes before stdout");
+                var store = read_visit(t,edge.writer);
+                require(writers == 0 ? edge.writer == copied[2] :
+                    s.steps[store.site].tag == convert(u32,NativeOpcode.Store)+1,"Wrong stdout contributor");
+                ++writers;
+            }
+        }
+        require(writers == 2,"Expected a move followed by a separate last-byte store");
+    }
+}
+
 fn check_heap_splices(s: Serial*, rounds: usize): i32 {
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
@@ -336,6 +392,8 @@ fn check_heap_splices(s: Serial*, rounds: usize): i32 {
     record(s,&input,&stats);
     check_heap_layout(s,2);
     for (var round: usize = 0; round < rounds; ++round) {
+        check_heap_byte(s,&input,&stats,sizeof(data)-1,false);
+        check_heap_byte(s,&input,&stats,1,false);
         var requests: u8[8] = {17,255,8,0,0,32,16,16};
         // 17 to 255 moves the second print by one byte. Its input stays odd.
         var prints: usize[8] = {2,1,2,0,2,1,1,0};
@@ -345,6 +403,17 @@ fn check_heap_splices(s: Serial*, rounds: usize): i32 {
             require(bytes_assign_text(&input,&data[0],length),"Cannot resize heap input");
             edit(s,&input,&stats,0,0,i+1 == countof(requests) ? 0 : 1,i == 0);
             check_heap_layout(s,prints[i]);
+            if i == 0 {
+                check_heap_byte(s,&input,&stats,sizeof(data)-1,true);
+                // 17 and 18 request the same aligned extent. The first
+                // resize must run, then the allocator has converged.
+                for (var turn: usize = 0; turn < 2; ++turn) {
+                    input.data[0] = turn == 0 ? 18 : requests[i];
+                    edit(s,&input,&stats,0,sizeof(data)-1,1,false);
+                    check_heap_layout(s,2);
+                    require(s.old.heap_dispatches == 1,"Replayed the allocator after convergence");
+                }
+            }
         }
     }
     return report(s,&stats);
