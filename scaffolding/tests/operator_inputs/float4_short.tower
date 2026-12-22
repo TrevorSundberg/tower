@@ -1,0 +1,6 @@
+import tower;
+import library.float_constructors;
+
+print(1);
+var uv: f32_2 = {1, 2};
+var color = float4(uv, 3);

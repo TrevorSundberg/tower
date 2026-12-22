@@ -84,6 +84,8 @@
 //  ^^^^^^^^^^^^^ support.function.tower
     var words: strided(u32, 8)[2];
 //             ^^^^^^^ support.function.tower
+    var color = float4(1.0);
+//              ^^^^^^ support.function.tower
     var letter = b'a';
 //               ^^^^ constant.character.byte.tower
     var line = b'\n';

@@ -1,5 +1,6 @@
 import tower;
 import library.float_vectors;
+import library.float_constructors;
 import library.fixed_vectors as fixed;
 import library.testing;
 
@@ -24,7 +25,7 @@ test() {
     var v: f32_3 = {x: 0.5, y: -1.0, z: 2.0};
     var next = advance(p, v, 2.0);
     assert(next.x == 2.0 && next.y == 0.0 && next.z == 7.0, "three lanes");
-    var pixel: f32_4 = {r: uv.y, g: uv.x, b: next.z, a: 0.0};
+    var pixel = float4(uv.yx, next.z, 0.0);
     var doubled = vec_add(uv, uv);
     assert(doubled.x == 0.5 && doubled.y == 1.5, "two lanes");
     var rgba: fixed.f32_4* = &pixel;

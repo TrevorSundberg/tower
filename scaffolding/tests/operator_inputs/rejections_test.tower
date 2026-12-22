@@ -1,6 +1,9 @@
 import rejections;
 
 test() {
+    expect_rejection("operator_inputs/float4_short", "float4 needs exactly four components");
+    expect_rejection("operator_inputs/float4_excess", "float4 needs exactly four components");
+    expect_rejection("operator_inputs/float4_narrow", "Expected f32, got f64; use an explicit conversion");
     expect_rejection("operator_inputs/checked_count", "Buffer count exceeds four");
     expect_rejection("operator_inputs/escaped_count",
     "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer\nInstantiated by escaped(u32, 2) at line 9, column 12.");

@@ -1,6 +1,7 @@
 import tower;
 import library.assertions;
 import library.stride as layout;
+import library.float_constructors;
 
 // The same source is checked with four- and eight-byte pointers.
 struct Packet { tag: u8; payload: u8*; }
@@ -21,6 +22,26 @@ table.pixels[0].value = {1.0, 2.0, 3.0};
 table.pixels[1].value = {4.0, 5.0, 6.0};
 var channels = bits(f32*, &table.pixels[0]);
 print(channels[2] == 3.0 && channels[3] == 0.0 && channels[4] == 4.0 && table.guard == 0);
+
+// The type queries in a constructor must not execute its operands.
+fn next_lane(index: i32*): f32 {
+    *index += 1;
+    return convert(f32, *index);
+}
+fn next_pair(index: i32*): f32_2 {
+    var first = next_lane(index);
+    return {first, next_lane(index)};
+}
+parse TowerExpression |= 'opaque' '(' $rgb:TowerExpression ')' => replace { float4($rgb, 1) };
+var index = 0;
+var repeated = float4(next_lane(&index));
+var packed = float4(next_pair(&index), next_pair(&index));
+var triples = float4(next_lane(&index), next_pair(&index), next_lane(&index));
+var rgb = float4(2, 3, 4, 5).rgb;
+var staged = comptime(float4(1.0, 2.0, 3.0, -0.0));
+print(index == 9 && repeated == float4(1, 1, 1, 1) && packed == float4(2, 3, 4, 5)
+    && triples == float4(6, 7, 8, 9) && opaque(rgb) == float4(2, 3, 4, 1)
+    && bits(u32, staged.a) == 0x80000000);
 
 // try returns a call's error code unless it is the zero value.
 enum Outcome: u32 { None, Failed }

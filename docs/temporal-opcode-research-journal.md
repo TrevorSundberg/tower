@@ -255565,3 +255565,40 @@ regressions, and the proof of instruction order for a private reader.
 The two-width score proof passed both checkers. It still trusts the
 projection of the typed graph. No new operation is admitted and
 the execution engines are unchanged.
+
+### 22 December 2026. Constructing fixed four-lane float vectors
+
+Draw's `float4_2(rgb, alpha)` and the pixel in `fixed_float_vectors` need
+the same four ordered lanes. GLSL vector constructors and WGSL vector
+creation expressions both support mixed scalar and vector arguments.
+[Tower's opt-in form](tower.md#constructing-a-four-lane-float-vector)
+uses exact widths. It leaves Draw's truncation and conversion helpers
+alone. The open import supplies four CoreCall alternatives in ordinary
+Tower. Restricting the prototype to TowerExpression lost an immediate
+`.rgb`. An aliased import still leaves the replacement's helper names
+out of scope. Use the open import shown in the example.
+
+Only value arguments execute. A staged check counts canonical packed
+fields before the helper copies them. A scalar splat evaluates once.
+Plain `decltype` inferred i32 for the literal in `float4(rgb, 1)`. Give
+the argument f32 context and let ordinary checking reject typed i32 and
+f64 values until explicitly converted. No new backend operation, shader
+constructor or change in the layout of a triple is involved.
+
+On Linux x64 with dc91f16d3's compiler and the new library, twelve sources
+including the shared statement fixture survived two `--emit source` passes,
+native execution and one versus four job Foundation comparison and replay
+for Linux x64 and wasm32-wasi. Ten invalid inputs failed before printing
+on both interpreters and targets. Test discovery is native only. Invoking
+both fixed vector test bodies directly also passed on wasm32-wasi.
+TextMate and the twenty operator reactor tests passed. On an RTX 4060 Ti
+Vulkan and Chromium WebGPU each matched all 89,712 reference bytes from
+six masks with the host-built lanes and the existing storage-pair shaders.
+
+With the explicit pointer ABI required for exports, `--jobs 1 --library
+--emit object --target x86_64-pc-linux-gnu` produced the same six pack
+instructions for explicit fields and `float4(rgb, alpha)`. Eight warmed
+measurements each, reversing order, gave median whole-compilation times
+of 294 ms for the manual version, 461 ms for the same code importing the
+module and 463 ms for the call. Keep the grammar opt-in and investigate
+the import cost before extending it to more lane families.

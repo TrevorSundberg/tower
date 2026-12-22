@@ -239,6 +239,30 @@ lane must exist ("Lane 'z' is outside Cell, which has two lanes").
 library/float_vectors.tower declares the swizzle functions for f32_2,
 f32_3 and f32_4.
 
+### Constructing a four-lane float vector
+
+Use an open import of `library.float_constructors` to bring the fixed
+float vectors and the `float4` call rules into scope.
+
+```tower
+import tower;
+import library.float_constructors;
+
+var uv: f32_2 = {1, 2};
+var gray = float4(0.5);
+var rgb = float4(uv.yx, 3, 4).rgb;
+var pixel = float4(rgb, 1);
+print(pixel == float4(2, 1, 3, 1));
+```
+
+A single scalar fills all four lanes. Two or three arguments concatenate
+scalars, `f32_2` and `f32_3` values in order and must supply exactly four
+components. Four arguments supply one scalar each. Each argument runs
+once, left to right. The result has type `f32_4` and can be used in
+`comptime`. Numeric literals take the `f32` context. For a typed integer or
+`f64` value, write the conversion explicitly, as in
+`float4(rgb, convert(f32, alpha))`.
+
 ## Type queries and compile-time execution
 
 The published compiler accepts `decltype(expression)` and `comptime(expression)`
