@@ -123,7 +123,7 @@ fn module_body_type_checks(root: u8*, mode: u8*): i32 {
     var recursive = "import tower;fn broken(T:type):type{struct Recursive{value:Recursive;}return Recursive;}fn forwarded(T:type):type{return broken(T);}for(var address:usize=0;address<1;address++){var value:forwarded(decltype(address));}";
     var unknown_failure = init(ModuleBodyTypeFailure) { message: "Unknown type constructor 'unknown'", location: "unknown(decltype(address))" };
     var recursive_failure = init(ModuleBodyTypeFailure) {
-        message: "Recursive by-value layout: broken(usize) -> broken(usize); use a pointer\nInstantiated by broken(T) at line 1, column 122.\nInstantiated by  at line 1, column 1.",
+        message: "Recursive by-value layout: broken(usize) -> broken(usize); use a pointer\nInstantiated by broken(T) at line 1, column 122.\nInstantiated by forwarded(decltype(address)) at line 1, column 188.",
         location: "struct Recursive" };
     for(var width: u32 = 4; width <= 8; width *= 2) {
         var exact: vector(u8) = default; var canonical: vector(u8) = default; var nested: vector(u8) = default;

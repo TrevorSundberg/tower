@@ -1,6 +1,9 @@
 import rejections;
 
 test() {
+    expect_rejection("operator_inputs/checked_count", "Buffer count exceeds four");
+    expect_rejection("operator_inputs/escaped_count",
+    "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer\nInstantiated by escaped(u32, 2) at line 9, column 12.");
     expect_rejection("operator_inputs/stride_short", "Stride is smaller than the element size");
     expect_rejection("operator_inputs/stride_misaligned", "Stride must be a multiple of the element alignment");
     expect_rejection("operator_inputs/stride_large", "Stride padding exceeds 1048576 array elements");

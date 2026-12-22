@@ -237,10 +237,12 @@ fn sem_evaluation_node(c: SemanticContext*, parent: void*): void* {
         sem_require(entity_attach_result(node, null, null) == WorkBudgetError.None);
         return null;
     }
-    // A synthetic result has no expression span. Retain its own source-base
-    // fallback, not the parent's operation span used for admission failures.
+    // Synthetic results normally retain their source-base fallback. A
+    // checked constructor can also fail while evaluating a nested count.
     var value = sem_get(node);
-    value.start = sem_offset(c, node);
+    var use = c.generics == null ? null : generic_origin(c.generics, parent);
+    var prepared = use == null ? null : sem_prepared_call(c, use);
+    value.start = sem_offset(c, prepared != null && prepared.checked_constructor ? use : node);
     value.end = value.start;
     return node;
 }

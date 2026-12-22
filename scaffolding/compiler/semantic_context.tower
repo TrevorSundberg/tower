@@ -66,7 +66,9 @@ extern fn compiler_world_worker_release(world: void*, receipt: WorkReservation*)
 // Frozen lexical lists remain explicit borrows through the source context;
 // allocations made by this snapshot belong to its own private scratch owner.
 export fn sem_context_snapshot(destination: SemanticContext*, source: SemanticContext*): void {
-    *destination = *source;
+    // Use the same bulk copy as the declaration and body workers. A
+    // fieldwise copy of this descriptor expands to hundreds of Wasm loads.
+    copy(destination, source, sizeof(SemanticContext));
     sem_scratch_private(destination, source);
 }
 

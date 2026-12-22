@@ -105,6 +105,10 @@ fn sem_parameters(c: SemanticContext*, n: void*, definition: void*): SemanticSco
     state.scope = sem_scope(c, null);
     if !sem_ok(c) { return default; }
     var function_node = sem_get(n);
+    // A fully bound specialization has no remaining runtime parameters.
+    if definition != null && generic_argument_count(c.generics, n) == generic_parameter_count(c.generics, definition) {
+        return state.scope;
+    }
     var params = sem_collect(c, sem_member(n, "params"), "CoreParameter");
     if !sem_ok(c) { return default; }
     for(var i: usize = 0; i < params.length && sem_ok(c); ++i) {

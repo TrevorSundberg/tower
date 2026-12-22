@@ -900,14 +900,33 @@ fn sem_restore_error(c: SemanticContext*, error: vector(u8)*, offset: usize): bo
     return true;
 }
 
-fn sem_instantiation_use(c: SemanticContext*, n: void*): void* {
+// The parser span preserves the original spelling across grammar replacements.
+fn sem_source_spelling(c: SemanticContext*, node: void*): u8* {
+    var span = sem_match(node);
+    if span == null || span.length == 0 { return null; }
+    var base = sem_source_base(c, node);
+    var piece = sem_source_layout(c, base);
+    var source = piece == null ? c.source : piece.text;
+    var length = piece == null ? sem_length(source) : piece.file_length;
+    if piece != null { base = 0; }
+    if base > length || span.start > length - base || span.length > length - base - span.start { return null; }
+    return sem_text(c, source + base + span.start, span.length);
+}
+
+fn sem_instantiation_use(c: SemanticContext*, n: void*, spelling: u8**): void* {
+    *spelling = null;
     var use = generic_origin(c.generics, n);
     if use == null || c.body_demands == null { return use; }
     var function = n;
     while function != null && !sem_is(function, "CoreFunction") { function = sem_parent(function); }
     if function != null {
         var demand = bits(SemanticBodyDemand*, entity_component_data(entity_component_get(function, c.body_demands)));
-        if demand != null { return demand.source; }
+        // A staged type call can demand the body through an evaluation
+        // clone with no parser span. Retain the original call in its trace.
+        if demand != null {
+            if sem_match(demand.source) != null { return demand.source; }
+            *spelling = sem_source_spelling(c, use);
+        }
     }
     return use;
 }
@@ -930,7 +949,8 @@ export fn sem_fail(c: SemanticContext*, n: void*, text: u8*): void {
             c.program.error_offset = step3;
         }
     }
-    var use: void* = sem_instantiation_use(c, n);
+    var spelling: u8*;
+    var use = sem_instantiation_use(c, n, &spelling);
     var seen: vector(void*)* = null;
     if use != null {
         seen = sem_list(c);
@@ -941,13 +961,12 @@ export fn sem_fail(c: SemanticContext*, n: void*, text: u8*): void {
             break;
         }
         sem_push_checked(c, seen, use);
-        var step18 = sem_tokens(c, use);
-        var step19 = sem_cat(c, "\nInstantiated by ", step18);
+        var step19 = sem_cat(c, "\nInstantiated by ", spelling ?? sem_tokens(c, use));
         text = sem_cat(c, text, step19);
         text = sem_cat(c, text, " at ");
         text = sem_cat(c, text, sem_position_text(c, use));
         text = sem_cat(c, text, ".");
-        use = sem_instantiation_use(c, use);
+        use = sem_instantiation_use(c, use, &spelling);
     }
     if !sem_ok(c) { return; }
     var count: usize = sem_length(text);

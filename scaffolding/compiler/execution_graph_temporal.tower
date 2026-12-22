@@ -500,9 +500,12 @@ fn graph_accept(graph: ExecutionGraphTemporal*): bool {
     var run = graph.candidate;
     var prior = graph.accepted;
     if graph.request.entry != null { graph_opcode_publish(graph, run, prior); }
-    for (var i: usize = 0; graph.request.entry == null && i < run.reused_reads; i++) {
-        run.checkpoints.data[i] = prior.checkpoints.data[i];
-        prior.checkpoints.data[i] = default;
+    // graph_prepare reserved this prefix. Transfer the checkpoints together
+    // and clear the old owners before graph_run_close releases the suffix.
+    if graph.request.entry == null && run.reused_reads != 0 {
+        var bytes = run.reused_reads * sizeof(GraphCheckpoint);
+        copy(run.checkpoints.data, prior.checkpoints.data, bytes);
+        fill(prior.checkpoints.data, 0, bytes);
     }
     graph.accepted = run;
     graph.candidate = null;
@@ -1844,7 +1847,10 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         } else { graph.spare_output.dispose(); }
         if run.borrowed_output { prior.output = default; run.borrowed_output = false; }
         var stable_rows = run.history.rows.length == 0;
-        if run.history.rows.length == 0 { run.history = prior.history; prior.history = default; }
+        if stable_rows {
+            copy(&run.history, &prior.history, sizeof(TemporalOpcodeHistory));
+            prior.history = default;
+        }
         opcode_publish_selections(&run.history, &run.repair);
         // A private repair can reserve operand slots for writes that grow at
         // publication. Their lengths now include every newly linked operand.

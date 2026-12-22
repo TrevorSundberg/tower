@@ -1,6 +1,6 @@
 import tower;
 import library.assertions;
-import library.stride;
+import library.stride as layout;
 
 // The same source is checked with four- and eight-byte pointers.
 struct Packet { tag: u8; payload: u8*; }
@@ -10,12 +10,12 @@ parse Statement |= 'require_layout' '(' $test:TowerExpression ')' ';'
 
 // Each element starts on a 16-byte boundary relative to the table base.
 struct RGB { r: f32; g: f32; b: f32; }
-var Pixel: type = strided(RGB, 16);
+var Pixel: type = layout.strided(RGB, 16);
 struct Table { prefix: u32[4]; pixels: Pixel[2]; guard: u32; }
 require_layout(sizeof(Pixel) == 16 && alignof(Pixel) == alignof(RGB));
 require_layout(offsetof(Table, pixels) == 16 && offsetof(Table, guard) == 48);
-require_layout(sizeof(strided(u8, 3)) == 3 && alignof(strided(u8, 5)) == 1);
-require_layout(sizeof(strided(u8*, 8)) == 8);
+require_layout(sizeof(layout.strided(u8, 3)) == 3 && alignof(layout.strided(u8, 5)) == 1);
+require_layout(sizeof(layout.strided(u8*, 8)) == 8);
 var table: Table = default;
 table.pixels[0].value = {1.0, 2.0, 3.0};
 table.pixels[1].value = {4.0, 5.0, 6.0};

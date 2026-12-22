@@ -6,3 +6,17 @@ a.data[1] = 42; b.data[2] = 7; print(alias.data[1]); print(b.data[2]);
 print(sizeof(buffer(i32, 2))); print(sizeof(buffer(i32, 3)));
 fn fixed(size: i32): type { struct R { data: i32[size]; } return R; }
 var c: fixed(3); c.data[2] = 9; print(c.data[2]);
+
+fn checked_buffer(T: type, bytes: usize): type {
+    if bytes < sizeof(T) { trap("Buffer needs a complete element", 0); }
+    var length = bytes / sizeof(T);
+    {
+        var bytes: usize = 1;
+        if bytes != 1 { trap("Inner binding lost", 0); }
+    }
+    return buffer(T, length);
+}
+var pair: checked_buffer(i32, 8)* = &a;
+var triple: checked_buffer(i32, 3 * sizeof(i32))* = &b;
+var inferred = checked_buffer(i32, 8);
+if pair.data[1] != 42 || triple.data[2] != 7 || sizeof(inferred) != 8 { trap("Checked buffer identity lost", 0); }

@@ -255502,3 +255502,57 @@ uses the borrowed value in a calculation. Both pointer layouts replayed
 with both kernels. The native comparisons are tests, and the proof
 covers the projected Foundation fragment. The full qualification
 records remain separate from the proof replay results.
+
+## 2026-12-22 — Numeric inputs to checked record constructors
+
+Adding an unused local or a guard to a type function used to turn its
+forwarded count into a run-time capture. The static alias path handles a
+single return. The ordinary function path now prepares explicit numeric
+inputs consumed by the final record constructor, including through local
+initializers. It uses the source binding proof to exclude writes and
+address escapes, uses the normal argument queries and instance keys,
+and still executes the body. A count used only to choose a branch can
+remain a run-time parameter. General forwarding through arbitrary calls
+or mutable storage remains outside this change.
+
+The stride library now calls ordinary type functions. This removes two
+grammar rules and permits a qualified import. A nested check points to
+the caller. Existing spacing, alignment and layout limits are unchanged.
+Both a shadowed count and two different lengths are exercised by the
+numeric composition fixture. The rejection cases cover a failing second
+invocation and an address escape.
+
+On an idle Linux x86-64 host, single-job object compilation of the
+particle record example took 460 ms median before and 317.5 ms after.
+The new compiler with the old grammar took 459.5 ms. Six runs each,
+alternating forward and reverse after warming all three at fixed paths,
+produced identical 744-byte objects. The 24 shader and manifest hashes
+matched. The word and record CPU implementations, Vulkan and WebGPU
+on an RTX 4060 Ti agreed on all 89,712 bytes across six frames.
+
+Both interpreters on x86-64 and wasm32 passed 128 checks, including
+42 expected rejections. Six programs had stable formatting, equal native
+and interpreter outputs and identical Foundation at one and four jobs
+per target. The 460-source language audit had no diagnostic or Foundation
+changes. The nine generics tests and both editor grammars passed.
+
+The first site build exceeded the 4,456,448-byte compiler object limit
+by 7,389 bytes. Keep that limit. The checker now copies a frozen context
+the same way as its body and declaration workers. Editor acceptance
+transfers the reserved prefix of checkpoints together and clears the old
+owners before disposal. Stable opcode rows transfer their history in
+one copy as well. With the same local wasm32 compiler, the semantics
+unit went from 1,146,859 bytes to 1,143,024 and the IDE unit from
+417,483 to 408,548. The graph tests cover no reuse, partial and full
+reuse, changed lengths, cancellation and failed publication.
+
+The next full run caught a recursive type diagnostic that had moved
+from the source base to a call. Only prepared checked constructors now
+request that location. The recursion and output controls retain their
+previous offsets. An escaped count also exposed a blank instantiation
+trace when an evaluation clone demanded a generic body. If the demand
+has no parser span, use the generic's original call and the same source
+spelling query as array cycle diagnostics. Both previously empty test
+expectations now require actual call text and coordinates, including
+forwarded(decltype(address)) at column 188. Both browser rejection
+checks pass on the rebuilt reactor.

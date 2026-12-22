@@ -218,7 +218,17 @@ fn semantic_source_binding_kernel(job: SemanticKnownWork*): void {
     if job.owner != null {
         var parameters = sem_collect(&context, sem_member(job.owner, "params"), "CoreParameter");
         if parameters == null { return; }
-        foreach(var parameter in parameters) { sem_source_bind(&context, parameter); }
+        // The constructor query needs the same write and escape proof as
+        // an initializer. Register parameters without granting them a value.
+        var constructor = parameters.length != 0 && sem_is(job.owner, "CoreFunction")
+            && sem_tokens(&context, sem_member(job.owner, "type")) == "type";
+        foreach(var parameter in parameters) {
+            sem_source_bind(&context, parameter);
+            if constructor {
+                var candidate: SemanticKnownCandidate = { subject: parameter, ..default };
+                if !job.candidates.push(candidate) { sem_scratch_error(&context, parameter, WorkBudgetError.Memory); return; }
+            }
+        }
         sem_source_scan(&context, job, sem_member(job.owner, "body"), 0);
     } else {
         var pipeline = bits(SemanticSourceBindingPipeline*, entity_component_data(

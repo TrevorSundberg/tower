@@ -250,6 +250,14 @@ fn sem_check_numeric_argument(c: SemanticContext*, node: void*, actual: Foundati
     return false;
 }
 
+// An inner lexical binding hides an outer value parameter. Type parameters
+// keep their existing type lookup regardless of the value namespace.
+fn sem_bound_argument(c: SemanticContext*, node: void*): void* {
+    var argument = generic_lookup(c.generics, node, node);
+    if argument != null && sem_get(argument).constant && sem_local(c, node, sem_identifier(c, node)) != null { return null; }
+    return argument;
+}
+
 // Resolve the ordinary checked value without mutating the shared argument
 // interner. Primitive and array queries need a value, not an argument identity.
 fn sem_constant_value(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
@@ -262,7 +270,7 @@ fn sem_constant_value(c: SemanticContext*, n: void*, expected_type: FoundationTy
         }
         n = sem_child(n, 0);
     }
-    var value: void* = prepared ?? generic_lookup(c.generics, n, n);
+    var value: void* = prepared ?? sem_bound_argument(c, n);
     if value == null && expected_type != null && semantic_float(expected_type) {
         if !sem_type_value_simple(c, n) {
             sem_fail(c, n, "Expected a compile-time floating-point argument");

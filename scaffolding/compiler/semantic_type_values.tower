@@ -19,6 +19,10 @@ import semantic_defer;
 import semantic_work_ids;
 import semantic_query_pipeline;
 import semantic_known_bindings;
+import semantic_source_bindings;
+import semantic_generic_values;
+import semantic_modules;
+import semantic_values;
 import foundation_types;
 import foundation_tags;
 import .library.vector;
@@ -39,7 +43,7 @@ fn sem_type_value_simple(c: SemanticContext*, node: void*): bool {
     // ready constant. Keep sem_literal's contextual/signed-minimum meaning for
     // expression checking, but demand IntegerArgument for remaining operators.
     // Transparent/group nodes have already been unwrapped above.
-    return generic_lookup(c.generics, node, node) != null
+    return sem_bound_argument(c, node) != null
         || !(sem_is(node, "TowerExpression") || sem_is(node, "TowerComma")) && sem_literal(c, node);
 }
 
@@ -106,6 +110,10 @@ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*): 
         }
         return 0;
     }
+    return sem_numeric_arguments(c, result, definition, arguments);
+}
+
+fn sem_numeric_arguments(c: SemanticContext*, result: SemanticDeclaration*, definition: void*, arguments: vector(void*)*): usize {
     if arguments.length != generic_parameter_count(c.generics, definition) { return 0; }
     var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
     if !sem_ok(c) { return default; }
@@ -115,6 +123,100 @@ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*): 
         if !sem_ok(c) { return 0; }
         var waiting = sem_type_value_request(c, arguments.data[i], result, expected_type);
         if !sem_ok(c) || waiting != 0 { return waiting; }
+    }
+    return 0;
+}
+
+// Only follow values feeding the final constructor, including local
+// initializers. A count used just to choose a branch stays a normal input.
+fn sem_constructor_reads(c: SemanticContext*, reads: SemanticTable*, expression: void*): void {
+    var locations = sem_collect(c, expression, "CoreLocation");
+    if !sem_ok(c) { return; }
+    foreach(var location in locations) {
+        if sem_member(location, "base") != null || sem_is(sem_parent(location), "CoreCall") { continue; }
+        sem_bind_mark(c, reads, sem_identifier(c, location), sem_lexical_mark(location), location);
+    }
+}
+
+fn sem_constructor_inputs(c: SemanticContext*, definition: void*): vector(void*)* {
+    var body = sem_member(definition, "body");
+    var tail: void* = null;
+    for (var i = 0 .. sem_child_count(body)) {
+        var child = sem_child(body, i);
+        if sem_is(child, "Statement") { tail = sem_unwrap(child); }
+    }
+    if !sem_is(tail, "CoreReturn") { return null; }
+    var call = generic_unwrap(sem_member(tail, "value"));
+    if !sem_is(call, "CoreCall") { return null; }
+    var callee = sem_member(call, "name");
+    var spelling = sem_identifier(c, callee);
+    if !sem_ok(c) || sem_resolve(c, c.type_functions, callee, spelling) == null { return null; }
+    var reads = sem_table(c);
+    if !sem_ok(c) { return null; }
+    sem_constructor_reads(c, reads, sem_member(call, "args"));
+    for (var i = sem_child_count(body); i != 0 && sem_ok(c); i--) {
+        var local = sem_unwrap(sem_child(body, i - 1));
+        if !sem_is(local, "CoreDeclare") { continue; }
+        var identifier = sem_member(local, "name");
+        var name = sem_identifier(c, identifier);
+        if sem_equal(name, spelling) { return null; }
+        if sem_owned(reads, sem_lexical_mark(identifier), name) != null {
+            sem_constructor_reads(c, reads, sem_member(local, "value"));
+        }
+    }
+    var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
+    if !sem_ok(c) { return null; }
+    var numeric = false;
+    for (var i = 0 .. parameters.length) {
+        var parameter = parameters.data[i];
+        var identifier = sem_member(parameter, "name");
+        var parameter_name = sem_identifier(c, identifier);
+        if sem_equal(parameter_name, spelling) { return null; }
+        if generic_type_parameter(c.generics, definition, i) { continue; }
+        if sem_owned(reads, sem_lexical_mark(identifier), parameter_name) == null { return null; }
+        var annotation = sem_member(parameter, "type");
+        if sem_resolve(c, c.types, annotation, sem_identifier(c, annotation)) == null { return null; }
+        var type = sem_type(c, annotation);
+        if !sem_ok(c) || type == null || !sem_numeric_parameter(type) { return null; }
+        numeric = true;
+    }
+    return numeric ? parameters : null;
+}
+
+// Unlike a static alias, a checked wrapper executes its entire body. Bind
+// the inputs in the ordinary function instance, retaining the checks and
+// using the normal source proof to exclude mutations and escaped addresses.
+fn sem_prepare_checked_constructor(c: SemanticContext*, result: SemanticDeclaration*, node: void*): usize {
+    if sem_prepared_call(c, node) != null { return 0; }
+    var name = sem_member(node, "name");
+    if name == null || sem_call_uses_value(c, name) { return 0; }
+    var definition = sem_resolve(c, c.templates, name, sem_identifier(c, name));
+    if definition == null || sem_tokens(c, sem_member(definition, "type")) != "type" { return 0; }
+    var parameters = sem_constructor_inputs(c, definition);
+    if parameters == null || !sem_ok(c) { return 0; }
+    var written = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+    if !sem_ok(c) || written.length != parameters.length { return 0; }
+    var proof = sem_source_bindings_begin(c, null);
+    if !sem_ok(c) { return 0; }
+    if sem_declaration_input(c, result, proof) || work_task(&c.queries, proof).state != WorkState.Succeeded { return proof; }
+    for (var i = 0 .. parameters.length) {
+        if generic_type_parameter(c.generics, definition, i) { continue; }
+        var binding = sem_source_binding(c, parameters.data[i]);
+        if binding == null || !binding.immutable { return 0; }
+    }
+    var waiting = sem_numeric_arguments(c, result, definition, written);
+    if waiting != 0 || !sem_ok(c) { return waiting; }
+    var arguments = sem_constructor_arguments(c, node, definition);
+    if !sem_ok(c) || arguments == null { return 0; }
+    var registrations = c.declaration_jobs.length;
+    var instance = sem_prepare_signature(c, definition, node, arguments);
+    if instance == null { return 0; }
+    if c.declaration_jobs.length != registrations { sem_declaration_discover(c); }
+    if !sem_ok(c) { return 0; }
+    var values = sem_list(c);
+    if values != null {
+        var call = sem_prepared_record(c, node, instance, values);
+        if call != null { call.checked_constructor = true; }
     }
     return 0;
 }

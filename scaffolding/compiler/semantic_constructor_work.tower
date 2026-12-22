@@ -484,6 +484,13 @@ fn sem_constructor_step(c: SemanticContext*, result: SemanticDeclaration*): bool
                 if !sem_ok(c) { return false; }
                 var output = sem_evaluation_node(c, result.subject);
                 if output == null { return false; }
+                // When a checked wrapper constructs a nested type, its
+                // invocation owns diagnostics from evaluating that type.
+                var prepared = sem_prepared_call(c, result.subject);
+                if prepared != null && prepared.checked_constructor {
+                    sem_get(output).start = sem_get(value).start;
+                    sem_get(output).end = sem_get(value).end;
+                }
                 var expression = sem_defer_clone(c, output, value, sem_table(c), sem_list(c));
                 if !sem_ok(c) { return default; }
                 sem_evaluation_expression(c, output, expression, null, false);

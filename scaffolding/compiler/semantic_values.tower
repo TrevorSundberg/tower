@@ -548,7 +548,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
         }
         n = sem_child(n, 0);
     }
-    var argument = generic_lookup(c.generics, n, n);
+    var argument = sem_bound_argument(c, n);
     if argument != null && sem_get(argument).constant {
         var value = sem_node_result(c, n, KOperand);
         if value == null { return default; }
@@ -1044,6 +1044,7 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
 struct SemanticPreparedCall {
     instance: void*;
     values: vector(void*)*;
+    checked_constructor: bool;
 }
 
 fn sem_prepared_call(c: SemanticContext*, node: void*): SemanticPreparedCall* {
@@ -1084,7 +1085,9 @@ fn sem_call_arguments(c: SemanticContext*, definition: void*, use: void*, args: 
 
 fn sem_call_instance(c: SemanticContext*, definition: void*, use: void*, arguments: vector(void*)*): void* {
     var resource_error = WorkBudgetError.None;
-    var instance = generic_instantiate_result(c.generics, definition, use, arguments.data, arguments.length, &resource_error);
+    // Both ordinary and fully bound signatures defer their bodies until
+    // demanded. The argument count distinguishes the two instance keys.
+    var instance = generic_instantiate_deferred_result(c.generics, definition, use, arguments.data, arguments.length, &resource_error);
     if resource_error != WorkBudgetError.None {
         sem_resource_record(c.program, resource_error, sem_offset(c, use));
         return null;
@@ -1172,6 +1175,7 @@ export fn sem_prepared_record(c: SemanticContext*, use: void*, instance: void*, 
     if prepared == null { sem_type_resource(c, use, error); return null; }
     prepared.instance = instance;
     prepared.values = values;
+    prepared.checked_constructor = false;
     return prepared;
 }
 

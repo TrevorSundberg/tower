@@ -307,8 +307,9 @@ input, use an ordinary branch or the `assert` statement from `library.testing`.
 Use `import library.stride;` to space successive elements a fixed number
 of bytes apart in an external buffer. The type `strided(T, bytes)` is a
 record with `.value` of type `T` at offset zero. Its size is exactly
-`bytes`, even when no padding is needed. Use the open import shown here
-so the grammar's helper declarations are visible.
+`bytes`, even when no padding is needed. This is an ordinary type function.
+An aliased import such as `import library.stride as layout;` also works
+with `layout.strided(RGB, 16)`.
 
 ```tower
 import tower;
@@ -1389,6 +1390,30 @@ dependency cycle.
 ```tower
 struct Packet { data: u8[false ? sizeof(Packet) : 4]; }
 ```
+
+An imported generic function can check a count before using it to
+construct a record. The pointer below accepts the original buffer type.
+Changing the last count from 2 to 5 reports the guard at the call.
+
+```tower
+fn buffer(T: type, n: usize): type {
+    struct Result { data: T[n]; }
+    return Result;
+}
+fn checked(T: type, n: usize): type {
+    if n > 4 { trap("Buffer count exceeds four", 0); }
+    return buffer(T, n);
+}
+var value: buffer(i32, 2);
+var alias: checked(i32, 2)* = &value;
+```
+
+Tower binds the explicit type and numeric arguments for the call when
+the final return passes the numeric inputs to a record constructor,
+directly or through local initializers. Checks and early returns still
+execute. Writing to a parameter or taking its address prevents using
+that parameter as a known count. A number used only for a branch can
+remain an ordinary function input.
 
 Inside a record returned by a type constructor, `sizeof` and `alignof`
 recognize that instance's own name in its fields. For example,

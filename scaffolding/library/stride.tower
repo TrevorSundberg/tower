@@ -37,12 +37,7 @@ fn stride_padded(T: type, Tail: type): type {
     return Slot;
 }
 
-fn stride_slot(T: type, Tail: type): type {
-    if type_value(Tail) == type_value(NoStridePadding) { return stride_natural(T); }
-    return stride_padded(T, Tail);
+fn strided(T: type, stride: usize): type {
+    if stride == sizeof(T) { return stride_natural(T); }
+    return stride_padded(T, stride_tail(T, stride_padding(T, stride)));
 }
-
-parse CoreType |= 'strided' '(' $element:TowerExpression ',' $stride:TowerExpression ')'
-    => replace { stride_slot($element, stride_tail($element, comptime(stride_padding($element, $stride)))) };
-parse TowerExpression |= 'strided' '(' $element:TowerExpression ',' $stride:TowerExpression ')'
-    => replace { stride_slot($element, stride_tail($element, comptime(stride_padding($element, $stride)))) };
