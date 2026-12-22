@@ -254264,3 +254264,53 @@ as a two-row lookup. The multifile semantic test checks the precise location
 on 32- and 64-bit targets and checks a staged scalar extent at the
 `comptime` expression. Tests, examples and timings are in the Language
 packet `roadmap-20261222-property-diagnostic`.
+
+## 22 December 2026. Single-use comparisons in the serial recorder
+
+The serial compiler can attach a one-bit integer comparison to its
+conditional branch. It checks that the branch is in the same block,
+the two recorder calls are consecutive sites on the same lane, the
+comparison has both producers and its bit has no other live consumer.
+The comparison slot keeps the original callback and the source IDs.
+Only the serial guest drops the separate scalar visit.
+
+The first recording takes a branch destination from its compiled target
+table. A paired branch links directly to both inputs. During a correction
+the host binds the current producers even when their values are equal.
+A changed operand runs the original comparison at the comparison site,
+then decides at the branch site. A preview can continue if that branch
+still reaches the same successor. A different successor requires ordinary
+validation. No step uses a snapshot or chronological replay.
+
+Tested with the Linux x64 bootstrap and LLVM 19. The compiler fixture
+checks nine shapes. The host fixture exercises a new producer with the
+same value, a high-bit change, a changed second input and both outcomes
+of a preview. Initially it missed an unnecessary call on equal operands.
+The call count now catches it. The tests caught eight injected compiler
+faults and seven host faults. Nine x64 and six Wasm recorder checks passed.
+
+The private standalone driver used the same input bitcode and the C#
+reference pinned at 5dee413fc366e7fd30d2958c08d57198a05d19e8. The compiler
+paired 13,190 sites. All 65,604 conditional sites kept their two targets.
+All 60 recorded cases matched the previous receipts and outputs across
+92,000 physical frames and 19,190 observations with 7,190 corrections.
+The 12 detailed configurations agreed on outputs and effects. One direct
+195-frame history fell from 11,129,953 visits to 10,686,133. Retained
+bytes after correction fell from 430,937,216 to 419,992,888.
+
+Four qualifying alternating pairs per mode on the i7-12700KF measured
+nine histories per process. The control was de67aa59f. An earlier version
+used less memory but slowed all 12 pairs. Separating initial conditional
+recording from ordinary validation gave these medians.
+
+| Mode | Previous elapsed | Revised elapsed | Previous correction | Revised correction |
+| --- | ---: | ---: | ---: | ---: |
+| Direct batch | 2.375 s | 2.290 s | 5.148 ms | 5.191 ms |
+| Separate inputs | 2.430 s | 2.355 s | 11.985 ms | 11.974 ms |
+| Scheduled batch, four workers | 3.625 s | 3.600 s | 6.220 ms | 6.481 ms |
+| Scheduled repeat | 3.645 s | 3.585 s | 5.883 ms | 5.977 ms |
+
+Complete runs finished sooner in 15 of 16 pairs. Correction time rose
+slightly for batch edits in both direct and scheduled modes. The earlier
+C# measurement of 1.675 seconds for nine complete batch windows remains
+faster. Recording the history is still the main cost.

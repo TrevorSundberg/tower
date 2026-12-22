@@ -922,6 +922,22 @@ fn field_address(s: Serial*, site: usize, base: u64): u64 {
     return base;
 }
 
+fn has_predicate(s: Serial*, site: usize): bool {
+    return site > 1 && s.steps[site-1].tag == CompiledPredicate;
+}
+
+// Resolve the same comparison under its own site, then take the branch
+// at the original branch site. Only initial recording observes the bit.
+fn checked_target(s: Serial*, site: usize, args: u64*): u64 {
+    var result: u64 = 0;
+    var old = s.lane.pc;
+    s.lane.pc = site-1;
+    execute(s,&s.steps[site-1],args,bits(u8*,&result),sizeof(result));
+    s.lane.pc = old;
+    if s.problem != null { return 0; }
+    return tower_native_replay_v1(convert(u32,site),result,0,0);
+}
+
 // The previous visit is a candidate for reuse, never a source of control
 // or address authority. Rebuild dependencies even on equal-valued inputs.
 // Only the current guard, current phi predecessor and current byte versions
@@ -934,6 +950,33 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var old: Visit* = null;
     var b = site_binding(s.lane,pc);
     if b == null { return 0; }
+    if kind == NativeOpcode.Conditional && s.accepted == 0 {
+        var pair = has_predicate(s,pc);
+        var sources = pair ? &s.steps[pc-1] : d;
+        var first = source_id(s,sources.inputs[0],false);
+        if first == 0 { return 0; }
+        v.inputs[0] = first;
+        var selector = observed;
+        if pair {
+            var second = source_id(s,sources.inputs[1],false);
+            if second == 0 { return 0; }
+            v.inputs[1] = second;
+            ++t.stats.edges;
+        } else { selector = t.visits.data[first-1].value; }
+        ++t.stats.edges;
+        var targets = bits(NativeConditionalTargets*,d.callback);
+        if targets == null { fail(s,"Missing branch targets"); return 0; }
+        v.value = selector == 0 ? targets.on_false : targets.on_true;
+        var id = convert(u32,t.visits.length+1);
+        s.lane.pred = pc;
+        s.lane.phi = id;
+        s.lane.control = id;
+        ++t.stats.occurrences;
+        ++t.stats.executed;
+        record_visit(s,&v,b,false);
+        s.lane.pc = convert(usize,v.value);
+        return v.value;
+    }
     // Each phi reads exactly one definition on the incoming edge.
     // An earlier phi in this block may already have rebound its site.
     var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi;
@@ -988,9 +1031,11 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var next = pc+1;
     var alternate: u32 = 0;
     var args: u64[3] = default;
-    var count: usize = kind == NativeOpcode.Conditional ? 1 : countof(args);
+    var paired = kind == NativeOpcode.Conditional && has_predicate(s,pc);
+    var desc = paired ? &s.steps[pc-1] : d;
+    var count: usize = kind == NativeOpcode.Conditional ? (paired ? 2 : 1) : countof(args);
     for (var i: usize = 0; i < count; ++i) {
-        var src = d.inputs[i];
+        var src = desc.inputs[i];
         if src == 0 { continue; }
         if kind == NativeOpcode.Select && i > 0 && i != (args[0] != 0 ? 1 : 2) {
             if cold && s.eligible {
@@ -1032,7 +1077,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         transfer(s,convert(usize,args[1]),size,bits(u8*,&v.value),id);
     } else if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
         if reuse { v.value = old.value; }
-        else if kind == NativeOpcode.Conditional || d.inputs[0] == 0 {
+        else if paired {
+            v.value = checked_target(s,pc,&args[0]);
+        } else if kind == NativeOpcode.Conditional || d.inputs[0] == 0 {
             v.value = tower_native_replay_v1(convert(u32,pc),args[0],0,0);
         } else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); }
         next = convert(usize,v.value);
@@ -1210,7 +1257,9 @@ fn dispatched_step(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
 fn matches_step(s: Serial*, site: u64, kind: NativeOpcode): bool {
     if site < s.sites && s.steps[site].tag == convert(u32,kind)+1 {
         if site == s.lane.pc { return true; }
-        if kind == NativeOpcode.Load && site > 1 && site-1 == s.lane.pc && s.steps[s.lane.pc].tag == CompiledLoadOffset {
+        if site > 1 && site-1 == s.lane.pc && ((kind == NativeOpcode.Load && s.steps[s.lane.pc].tag == CompiledLoadOffset) ||
+            (kind == NativeOpcode.Conditional && s.steps[s.lane.pc].tag == CompiledPredicate &&
+                convert(u64,s.steps[site].inputs[0]) == site-1)) {
             ++s.lane.pc;
             return true;
         }
@@ -1914,6 +1963,14 @@ fn validate_order(s: Serial*): bool {
         while s.problem == null && lane.pc != step.site {
             if lane.pc == 0 || lane.pc >= s.sites || lane.returned { fail(s,"Invalid continuation"); return false; }
             var d = &s.steps[lane.pc];
+            if d.tag == CompiledPredicate {
+                if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,NativeOpcode.Conditional)+1 ||
+                    s.steps[lane.pc+1].inputs[0] != lane.pc || d.callback == null || d.inputs[2] != 0 {
+                    fail(s,"Missing predicate branch"); return false;
+                }
+                ++lane.pc;
+                continue;
+            }
             if d.tag == CompiledLoadOffset {
                 if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,NativeOpcode.Load)+1 {
                     fail(s,"Missing field load"); return false;
@@ -2242,6 +2299,8 @@ fn evaluate(s: Serial*, input: u8*): bool {
                 item.next = 0;
                 execute(s,&s.steps[s.lane.pc],&args[0],bits(u8*,&item.next),sizeof(item.next));
                 if s.problem != null { return false; }
+            } else if k == NativeOpcode.Conditional && has_predicate(s,convert(usize,item.site)) {
+                if checked_target(s,convert(usize,item.site),&args[0]) != item.value || s.problem != null { return false; }
             } else if k == NativeOpcode.IncomingPhi || k == NativeOpcode.Phi || k == NativeOpcode.JoinPhi {
                 item.next = args[0];
             } else { return false; }

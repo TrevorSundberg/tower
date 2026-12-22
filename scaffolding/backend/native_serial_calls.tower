@@ -150,6 +150,69 @@ fn serial_field(ctx: void*, prior: void*, entries: vector(void*)*): bool {
     return true;
 }
 
+extern fn LLVMIsAICmpInst(value:void*):void*;
+extern fn LLVMIsABranchInst(value:void*):void*;
+
+// Only pair a comparison with the branch consuming its one-bit result.
+// The operand and observed-word conversions can leave unused extensions.
+fn take_comparison(ctx: void*, step: void*, scalar: void*, entries: vector(void*)*): void* {
+    var dest = LLVMGetOperand(step,1);
+    var source = LLVMGetOperand(step,6);
+    if LLVMIsAConstantInt(dest) == null || LLVMIsAConstantInt(source) == null { return null; }
+    var at = LLVMConstIntGetZExtValue(source);
+    if at == 0 || at >= convert(u64,CompiledLiteralSite) || at+1 != LLVMConstIntGetZExtValue(dest) ||
+        at+1 >= convert(u64,entries.length) { return null; }
+    var observed = LLVMGetOperand(step,5);
+    if LLVMIsAZExtInst(observed) == null { return null; }
+    var cmp = LLVMGetOperand(observed,0);
+    if LLVMIsAICmpInst(cmp) == null || LLVMTypeOf(cmp) != LLVMIntTypeInContext(ctx,1) { return null; }
+    var prev = LLVMGetPreviousInstruction(step);
+    while prev != null && LLVMIsAZExtInst(prev) != null && LLVMGetOperand(prev,0) == cmp {
+        if prev != observed && LLVMGetFirstUse(prev) != null { return null; }
+        prev = LLVMGetPreviousInstruction(prev);
+    }
+    if prev == null || LLVMIsACallInst(prev) == null || LLVMGetCalledValue(prev) != scalar ||
+        LLVMGetFirstUse(prev) != null || LLVMGetOperand(prev,0) != LLVMGetOperand(step,0) ||
+        LLVMGetOperand(prev,1) != source { return null; }
+    var word = LLVMGetOperand(prev,2);
+    if LLVMIsAZExtInst(word) == null || LLVMGetOperand(word,0) != cmp ||
+        LLVMGetPreviousInstruction(prev) != word || LLVMGetPreviousInstruction(word) != cmp { return null; }
+    var branches: u32 = 0;
+    for (var use = LLVMGetFirstUse(cmp); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if LLVMIsABranchInst(user) != null {
+            if parts.LLVMGetInstructionParent(user) != parts.LLVMGetInstructionParent(step) ||
+                LLVMGetNumSuccessors(user) != 2 || LLVMGetCondition(user) != cmp { return null; }
+            ++branches;
+            continue;
+        }
+        if LLVMIsAZExtInst(user) == null { return null; }
+        var widening = LLVMGetFirstUse(user);
+        if widening == null { continue; }
+        if LLVMGetNextUse(widening) != null { return null; }
+        if user == word && LLVMGetUser(widening) == prev { continue; }
+        if user == observed && LLVMGetUser(widening) == step { continue; }
+        return null;
+    }
+    if branches != 1 { return null; }
+    var index = convert(usize,at);
+    var before = entries.data[index];
+    var after = entries.data[index+1];
+    if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,0)) != convert(u64,NativeOpcode.Scalar)+1 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,1)) != 1 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,2)) == 0 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,3)) == 0 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,4)) != 0 ||
+        LLVMIsNull(LLVMGetAggregateElement(before,5)) != 0 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(after,0)) != convert(u64,NativeOpcode.Conditional)+1 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(after,2)) != at { return null; }
+    var fields: void*[6];
+    for (var j: u32 = 0; j < 6; ++j) { fields[j] = LLVMGetAggregateElement(before,j); }
+    fields[0] = LLVMConstInt(LLVMTypeOf(fields[0]),convert(u64,CompiledPredicate),0);
+    entries.data[index] = LLVMConstStructInContext(ctx,&fields[0],6,0);
+    return prev;
+}
+
 fn lower_serial_calls(m: void*): bool {
     var record = LLVMGetNamedFunction(m, "tower_native_record_v1");
     var operand = LLVMGetNamedFunction(m, "tower_native_operand_v1");
@@ -216,6 +279,14 @@ fn lower_serial_calls(m: void*): bool {
                     if op == convert(u64, NativeOpcode.Load) { dest = load; }
                 }
                 var call: void* = null;
+                if table != null && LLVMIsAConstantInt(args[2]) != null &&
+                    LLVMConstIntGetZExtValue(args[2]) == convert(u64,NativeOpcode.Conditional) {
+                    var prior = take_comparison(ctx,i,scalar,&entries);
+                    if prior != null {
+                        LLVMInstructionEraseFromParent(prior);
+                        changed = true;
+                    }
+                }
                 if dest == load && table != null {
                     var prior = address_before(i, scalar, args[5]);
                     if prior != null && serial_field(ctx, prior, &entries) {

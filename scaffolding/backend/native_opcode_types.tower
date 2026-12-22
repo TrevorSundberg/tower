@@ -12,9 +12,10 @@ extern fn tower_native_entry_count_v1(): u32;
 // A rejected entry is distinct from EOF and a missing predecessor (both 0).
 extern fn tower_native_replay_v1(site:u32, selector:u64, requested:u64, remaining:u64): u64;
 var NativeReplayInvalid: u64 = ~convert(u64,0);
-// In the serial directory this site supplies the byte offset for the
-// following load. The load consumes the original base address producer.
+// Serial loads consume their base producer and a constant byte offset.
+// Serial branches consume both producers and the comparison callback.
 var CompiledLoadOffset: u32 = 0xffffffff;
+var CompiledPredicate: u32 = ~convert(u32,1);
 var CompiledLiteralSite: usize = convert(usize,1) << 31;
 
 fn compiled_phi_input(site: usize, predecessor: usize): u32 {

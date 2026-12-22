@@ -96,7 +96,11 @@ fn check_serial_sources(): bool {
             LLVMGetOperand(call, 2) != codes[i] || LLVMGetOperand(call, 3) != hook ||
             LLVMGetOperand(call, 4) != dynamic || LLVMGetOperand(call, 5) != literal { return false; }
     }
-    return check_serial_fields();
+    if !check_serial_fields() { return false; }
+    for (var n: usize = 0; n < 9; ++n) {
+        if !check_branch_pair(n) { return false; }
+    }
+    return true;
 }
 
 // Run the directory builder and the compact lowering on the same calls.
@@ -169,4 +173,77 @@ fn check_serial_fields(): bool {
         ++calls;
     }
     return calls == countof(offsets);
+}
+
+// Keep the conditional's original two targets. Only its compare may disappear.
+fn check_branch_pair(n: usize): bool {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null { return false; }
+    defer backend_close(b);
+    var args: void*[3] = {b.pointer_type, b.i64, b.i64};
+    var signature = LLVMFunctionType(b.i64, &args[0], 3, 0);
+    var hook = LLVMAddFunction(b.module, "tower_native_operand_v1", signature);
+    var types: void*[9] = {b.pointer_type, b.i64, b.i64, b.i64, b.pointer_type, b.i64, b.i64, b.i64, b.i64};
+    var full = LLVMFunctionType(b.i64, &types[0], 9, 0);
+    var step = LLVMAddFunction(b.module, "tower_native_step_v3", full);
+    var record = LLVMAddFunction(b.module, "tower_native_record_v1", signature);
+    var first = LLVMAppendBasicBlockInContext(b.context, record, "entry");
+    var yes = LLVMAppendBasicBlockInContext(b.context, record, "yes");
+    var no = LLVMAppendBasicBlockInContext(b.context, record, "no");
+    var arms: void*[3] = {LLVMConstInt(b.i32, 21, 0), LLVMConstInt(b.i32, 22, 0), LLVMConstNull(b.i32)};
+    var table = LLVMConstArray2(b.i32, &arms[0], 3);
+    var target = LLVMAddGlobal(b.module, LLVMTypeOf(table), "targets");
+    LLVMSetInitializer(target, table);
+    LLVMPositionBuilderAtEnd(b.builder, first);
+    var lane = LLVMGetParam(record, 0);
+    var left = LLVMGetParam(record, 1);
+    var right = LLVMGetParam(record, 2);
+    var zero = LLVMConstNull(b.i64);
+    var one = LLVMConstInt(b.i64, 1, 0);
+    var two = LLVMConstInt(b.i64, 2, 0);
+    var site = LLVMConstInt(b.i64, 3, 0);
+    var branch = LLVMConstInt(b.i64, 4, 0);
+    var scalar = LLVMConstInt(b.i64, convert(u64, NativeOpcode.Scalar), 0);
+    var decision = LLVMConstInt(b.i64, convert(u64, NativeOpcode.Conditional), 0);
+    var operand: void*[3] = {lane, one, left};
+    var a = LLVMBuildCall2(b.builder, signature, hook, &operand[0], 3, "");
+    operand[1] = two;
+    operand[2] = right;
+    var c = LLVMBuildCall2(b.builder, signature, hook, &operand[0], 3, "");
+    var test = LLVMBuildICmp(b.builder, 40, left, right, "");
+    var word = LLVMBuildZExt(b.builder, test, b.i64, "");
+    // Different lane, missing second operand and wrong producer.
+    var call: void*[9] = {n == 1 ? target : lane, site, scalar, one, hook, word, a, n == 2 ? zero : c, zero};
+    var result = LLVMBuildCall2(b.builder, full, step, &call[0], 9, "");
+    operand[1] = n == 3 ? two : site;
+    operand[2] = LLVMBuildZExt(b.builder, test, b.i64, "");
+    var source = LLVMBuildCall2(b.builder, signature, hook, &operand[0], 3, "");
+    var observed = LLVMBuildZExt(b.builder, test, b.i64, "");
+    var jump: void*[9] = {lane, branch, decision, zero, target, observed, source, zero, zero};
+    LLVMBuildCall2(b.builder, full, step, &jump[0], 9, "");
+    if n == 8 {
+        var other = LLVMAppendBasicBlockInContext(b.context, record, "elsewhere");
+        LLVMBuildBr(b.builder, other);
+        LLVMPositionBuilderAtEnd(b.builder, other);
+    }
+    LLVMBuildCondBr(b.builder, test, yes, no);
+    LLVMPositionBuilderAtEnd(b.builder, yes);
+    // Escape the scalar word, its return value, the observed word or the bit.
+    var extra = n == 4 ? word : n == 5 ? result : n == 6 ? observed : left;
+    if n == 7 { extra = LLVMBuildZExt(b.builder, test, b.i64, ""); }
+    LLVMBuildRet(b.builder, extra);
+    LLVMPositionBuilderAtEnd(b.builder, no);
+    LLVMBuildRet(b.builder, right);
+    if !entries.native_emit_entries(b.context, b.module) || !serial.lower_serial_calls(b.module) || !backend_verify(b) { return false; }
+    var data = LLVMGetInitializer(serial.serial_entries(b.module));
+    var before = LLVMGetAggregateElement(data, 3);
+    var after = LLVMGetAggregateElement(data, 4);
+    var actual = LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 0));
+    var wanted = n == 0 ? convert(u64, CompiledPredicate) : convert(u64, NativeOpcode.Scalar)+1;
+    var short = LLVMGetNamedFunction(b.module, "tower_native_serial_scalar_v1");
+    return actual == wanted && (LLVMGetFirstUse(short) == null) == (n == 0) &&
+        LLVMGetAggregateElement(before, 5) == hook && LLVMGetAggregateElement(after, 5) == target &&
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 2)) == 1 &&
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 3)) == (n == 2 ? 0 : 2) &&
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(after, 2)) == (n == 3 ? 2 : 3);
 }

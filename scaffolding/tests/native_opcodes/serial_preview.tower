@@ -689,6 +689,95 @@ fn corrected_field(site: u32, slots: void**, context: void*, size: usize, writte
     *written = sizeof(u64);
 }
 
+var predicate_site: u32;
+var predicate_calls: u32;
+fn less_than(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    ++predicate_calls;
+    require(site == predicate_site && size == sizeof(u64),"Wrong comparison entry");
+    *bits(u8*,slots[0]) = *bits(u64*,slots[1]) < *bits(u64*,slots[2]) ? 1 : 0;
+    *written = 1;
+}
+
+// Use a real branch from this guest for its generated replay decision.
+// The two inputs to its comparison come from the synthetic worker lane.
+fn check_branch_operand(): void {
+    var length = tower_native_entry_count_v1();
+    var live = tower_native_entries_v1();
+    var id: u32 = 4;
+    var tag = convert(u32,NativeOpcode.Conditional)+1;
+    while id < length {
+        if live[id].tag == tag && live[id].callback != null {
+            var arms = bits(NativeConditionalTargets*,live[id].callback);
+            if arms.on_true > id && arms.on_true < length && arms.on_false > id && arms.on_false < length &&
+                arms.on_true != arms.on_false { break; }
+        }
+        ++id;
+    }
+    require(id < length,"Missing conditional in preview fixture");
+    var targets = bits(NativeConditionalTargets*,live[id].callback);
+    var slots: vector(CompiledEntryStep) = default;
+    defer vector_dispose(&slots);
+    require(vector_reserve(&slots,convert(usize,length)),"Missing test directory");
+    var steps = slots.data;
+    fill(steps,0,convert(usize,length)*sizeof(CompiledEntryStep));
+    predicate_site = id-1;
+    var test: function(void,u32,void**,void*,usize,usize*) = less_than;
+    var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
+    steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:8,callback:bits(void*,read),..default};
+    steps[id-1] = {tag:CompiledPredicate,width:1,inputs:{1,2,0},callback:bits(void*,test)};
+    steps[id] = {tag:tag,inputs:{id-1,0,0},callback:live[id].callback,..default};
+    for (var which: u32 = 0; which < 3; ++which) {
+        var s: Serial = {sites:convert(usize,length),steps:steps,limit:8,..default};
+        var w: Lane = {owner:&s,..default};
+        s.coordinator.next = &w;
+        s.lane = &w;
+        defer release_work(&s);
+        defer dispose(&s.draft);
+        defer dispose(&s.old);
+        defer vector_dispose(&s.order);
+        defer clear_plan(&s.plan);
+        require(open_lane(&s,&w),"Missing comparison lane");
+        append(&s,{site:1,value:4,..default},site_binding(&w,1));
+        append(&s,{site:2,value:5,..default},site_binding(&w,2));
+        w.pc = convert(usize,id-1);
+        require(tower_native_serial_step_v1(&w,convert(u64,id),NativeOpcode.Conditional,null,1,0) == targets.on_true &&
+            s.problem == null && w.pc == targets.on_true && w.pred == id && w.control == 3 && w.phi == 3 &&
+            s.draft.visits.length == 3 && s.draft.stats.edges == 2,"Missing initial predicate");
+        var first = read_visit(&s.draft,3);
+        require(first.inputs[0] == 1 && first.inputs[1] == 2 && first.site == id,"Untracked comparison");
+        s.old = s.draft;
+        s.draft = default;
+        s.accepted = 1;
+        release_work(&s);
+        require(open_lane(&s,&w),"Missing corrected lane");
+        w.pc = convert(usize,id-1);
+        predicate_calls = 0;
+        var head: u64 = which == 1 ? (convert(u64,1)<<42)+4 : 4;
+        var dest = which == 0 ? targets.on_true : targets.on_false;
+        require(vector_push(&s.order,init(Boundary){lane:&w,site:convert(usize,dest),kind:NativeOpcode.Return,..default}),
+            "Missing return");
+        append(&s,{value:11,..default},null);
+        append(&s,{site:1,value:head,..default},site_binding(&w,1));
+        append(&s,{site:2,value:which == 2 ? 3 : 5,..default},site_binding(&w,2));
+        require(validate_order(&s) && s.problem == null && w.returned && s.draft.visits.length == 5,
+            "Missing corrected predicate");
+        require(predicate_calls == (which == 0 ? 0 : 1),"Unexpected predicate dispatch");
+        var current = read_visit(&s.draft,4);
+        require(current.value == dest && current.site == id && current.inputs[0] == 2 && current.inputs[1] == 3 &&
+            w.control == 4 && w.phi == 4 && w.pred == id && s.draft.stats.executed == (which == 0 ? 0 : 1),
+            "Lost a changed input or retained a stale source");
+        if which == 0 {
+            require(vector_push(&s.plan.items,init(Item){tag:steps[1].tag,site:1,value:5,width:1,..default}) &&
+                vector_push(&s.plan.items,init(Item){tag:tag,site:id,arguments:{0,1,0},values:{4,5,0},
+                    value:targets.on_true,..default}),"Missing comparison plan");
+            var input: u8 = 6;
+            require(evaluate(&s,&input) && s.problem == null,"Same branch changed");
+            input = 3;
+            require(!evaluate(&s,&input) && s.problem == null,"Preview crossed a changed branch");
+        }
+    }
+}
+
 fn check_corrected_words(): void {
     var entry: function(void,u32,void**,void*,usize,usize*) = corrected_sum;
     var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
@@ -841,6 +930,7 @@ fn check_line_indices(): void {
 fn check_serial_preview(): i32 {
     check_line_indices();
     check_corrected_words();
+    check_branch_operand();
     span_lookups();
     scalar_peers();
     line_growth();
