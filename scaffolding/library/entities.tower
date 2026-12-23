@@ -1,5 +1,6 @@
 import tower;
 import entity_types;
+import integer_bits;
 import work_buffer;
 import work_buffer_types;
 import work_budget_types;
@@ -573,6 +574,12 @@ fn entity_nearby_page(first: EntityComponentPage*, owner: Entity*, rows: usize,
     return null;
 }
 
+// The compiler allocator supplies an aligned base. Raw standalone owners
+// keep the receipt there and a null page pointer immediately before the data.
+fn entity_owned_data_offset(alignment: usize): usize {
+    return align_up_power_of_two(sizeof(WorkBuffer) + sizeof(EntityComponentPage*), alignment);
+}
+
 fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: usize,
     size: usize, alignment: usize, rows: usize, page_bytes: usize,
     output: EntityComponent**, owner: Entity*, error: WorkBudgetError*): u8* {
@@ -585,7 +592,7 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
     if size > maximum - prefix_size { return null; }
     var bytes = size + prefix_size;
     if bytes > maximum - mask { return null; }
-    var stride = (bytes + mask) & ~mask;
+    var stride = align_up_power_of_two(bytes, alignment);
     var metadata = output == null ? 0 : sizeof(EntityDetails);
     if stride > maximum - metadata { return null; }
     var slot = stride + metadata;
@@ -644,7 +651,7 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
                 page.stride = stride;
                 if output != null { page.components = bits(EntityDetails*, allocation.data + sizeof(EntityComponentPage)); }
                 var start = bits(usize, allocation.data + sizeof(EntityComponentPage) + capacity * metadata) + prefix_size;
-                page.data = bits(u8*, (start + mask) & ~mask);
+                page.data = bits(u8*, align_up_power_of_two(start, alignment));
                 entity_component_page_own(page, pool);
                 entity_component_page_attach(page, pool);
             }
@@ -663,33 +670,36 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
         }
         page.live++;
         if page.live == page.capacity { entity_component_page_detach(page); }
+    } else if output == null {
+        var offset = entity_owned_data_offset(alignment);
+        if size > maximum - offset { return null; }
+        var allocation: WorkBuffer = default;
+        *error = work_buffer_resize(&allocation, budget, size + offset, 0);
+        if *error != WorkBudgetError.None { return null; }
+        *bits(WorkBuffer*, allocation.data) = allocation;
+        data = allocation.data + offset;
+        *(bits(EntityComponentPage**, data) - 1) = null;
+        return data;
     } else {
         // Large or highly aligned payloads preserve the individually allocated
         // path; never reserve multiple large objects just to fill a page.
         // Place the standalone receipt directly before the handle, even
         // when a very large alignment leaves a gap at the front.
-        var header = sizeof(WorkBuffer);
-        if output != null {
-            var boundary = alignof(EntityComponentAllocation);
-            if alignment < boundary { mask = boundary - 1; }
-            header = sizeof(EntityComponentAllocation) + boundary - prefix_size;
-        }
-        if bytes > maximum - mask || bytes + mask > maximum - header { return null; }
+        var boundary = alignof(EntityComponentAllocation);
+        if alignment < boundary { alignment = boundary; }
+        var header = sizeof(EntityComponentAllocation) + boundary;
+        mask = alignment - 1;
+        if size > maximum - header || size + header > maximum - mask { return null; }
         var allocation: WorkBuffer = default;
         *error = work_buffer_resize(&allocation, budget,
-            bytes + mask + header, 0);
+            size + header + mask, 0);
         if *error != WorkBudgetError.None { return null; }
-        var start = bits(usize, allocation.data + header) + prefix_size;
-        data = bits(u8*, (start + mask) & ~mask);
-        if output == null {
-            *bits(WorkBuffer*, allocation.data) = allocation;
-            *(bits(EntityComponentPage**, data) - 1) = null;
-        } else {
-            var owned = bits(EntityComponentAllocation*, data - prefix_size - header);
-            owned.allocation = allocation;
-            info = &owned.details;
-            info.page = null;
-        }
+        var start = bits(usize, allocation.data + header);
+        data = bits(u8*, align_up_power_of_two(start, alignment));
+        var owned = bits(EntityComponentAllocation*, data - header);
+        owned.allocation = allocation;
+        info = &owned.details;
+        info.page = null;
     }
     if output != null {
         var component = bits(EntityComponent*, data) - 1;
@@ -809,8 +819,7 @@ export fn entity_store_reserve_descriptors(store: EntityStore*, available: usize
     if store == null || !store.buffers.retain_empty || store.budget != null { return WorkBudgetError.Invalid; }
     if store.views != 0 { return WorkBudgetError.Busy; }
     if available == 0 { return WorkBudgetError.None; }
-    var mask = compiler_buffer_alignment() - 1;
-    var stride = (sizeof(Entity) + sizeof(EntityComponentPage*) + mask) & ~mask;
+    var stride = align_up_power_of_two(sizeof(Entity) + sizeof(EntityComponentPage*), compiler_buffer_alignment());
     if available > ~convert(usize, 0) / stride { return WorkBudgetError.Invalid; }
     var bucket = entity_component_pool_bucket(&store.buffers, 0, stride);
     for (var page = store.buffers.available[bucket]; page != null; page = page.next) {
@@ -846,9 +855,7 @@ export fn entity_owned_buffer(data: u8*): WorkBuffer* {
     if data == null { return null; }
     var page = entity_owned_page(data);
     if page != null { return &page.allocation; }
-    var mask = compiler_buffer_alignment() - 1;
-    var header = (sizeof(WorkBuffer) + sizeof(EntityComponentPage*) + mask) & ~mask;
-    return bits(WorkBuffer*, data - header);
+    return bits(WorkBuffer*, data - entity_owned_data_offset(compiler_buffer_alignment()));
 }
 
 fn entity_owned_free(T: type, data: T*): void {

@@ -4,6 +4,7 @@ import .library.entity_types;
 import .library.entity_stage;
 import .library.work_budget;
 import .library.work_budget_types;
+import .library.work_buffer_types;
 import .host.memory;
 
 var ComponentLayoutBudgetBytes: usize = 1048576;
@@ -264,9 +265,50 @@ fn component_record_distance(budget: WorkBudget*): void {
     assert(pool.owned == null && budget.used_bytes == before && budget.live == live);
 }
 
+fn standalone_owned_layout(): void {
+    var length = EntityOwnedPageBytes * 2;
+    var alignment = compiler_buffer_alignment();
+    var prefix = sizeof(WorkBuffer) + sizeof(EntityComponentPage*);
+    var offset = prefix + (alignment - prefix % alignment) % alignment;
+    var grant = compiler_buffer_allocation_size(offset + length);
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, grant, 1));
+    var pool: EntityComponentPool = default;
+    var error: WorkBudgetError;
+    assert(entity_owned_allocate_result(u8, &pool, &budget, length + 1, &error) == null
+        && error == WorkBudgetError.Capacity && budget.used_bytes == 0 && budget.live == 0,
+        "one byte over the standalone grant");
+    var data = entity_owned_allocate_result(u8, &pool, &budget, length, &error);
+    assert(data != null && error == WorkBudgetError.None && entity_owned_page(data) == null,
+        "standalone owner fits the exact grant");
+    var buffer = entity_owned_buffer(data);
+    assert(buffer.data + offset == data && bits(usize, data) % alignment == 0
+        && buffer.capacity == offset + length && buffer.reservation.bytes == grant
+        && budget.used_bytes == grant && budget.live == 1);
+    data[length - 1] = 73;
+    assert(buffer.data[buffer.capacity - 1] == 73);
+    entity_owned_free(u8, data);
+
+    var two_slots = EntityOwnedPageBytes / 2 - sizeof(EntityComponentPage*);
+    var pooled = entity_owned_allocate_result(u8, &pool, &budget, two_slots, &error);
+    var page = entity_owned_page(pooled);
+    assert(page != null && page.capacity == 2);
+    entity_owned_free(u8, pooled);
+    var standalone = entity_owned_allocate_result(u8, &pool, &budget, two_slots + 1, &error);
+    assert(standalone != null && entity_owned_page(standalone) == null);
+    entity_owned_free(u8, standalone);
+    var single = entity_owned_allocate_rows_result(u8, &pool, &budget, 1, 1, &error);
+    assert(single != null && entity_owned_page(single) == null);
+    entity_owned_free(u8, single);
+    assert(entity_owned_allocate_result(u8, &pool, &budget, ~convert(usize, 0), &error) == null
+        && error == WorkBudgetError.Invalid);
+    assert(pool.owned == null && budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget));
+}
+
 // Run unchanged on native and wasm32. All receipts and offsets use this
 // target's actual types; no x64 header size is embedded in the reference.
 fn component_allocation_layout(report_layout: bool): void {
+    standalone_owned_layout();
     var budget: WorkBudget = default;
     assert(work_budget_init(&budget, 1, ComponentLayoutBudgetBytes, 1));
     component_record_distance(&budget);

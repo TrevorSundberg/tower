@@ -257116,3 +257116,32 @@ were 4.55 and 4.51 ms, wall / CPU 0.072 / 0.138 and 0.073 / 0.139 s,
 and maximum RSS 56,844 and 57,000 KiB. This measures the timing harness.
 The three history comparisons above used the same earlier clock on
 both sides. The timer change cannot establish a guest speedup.
+
+## 2026-12-23 — Exact standalone storage for ECS raw owners
+
+Compiler buffers guarantee two-word base alignment. Large ECS raw buffers
+formerly requested space for a receipt, a page pointer and the maximum
+alignment gap. Release already recovered the receipt at a fixed offset.
+Allocation and release now use the same rounded offset. Component payloads
+can request stricter alignment and retain their address-dependent padding.
+Page strides and placement use the shared unsigned alignment function.
+
+The component layout fixture exercises the exact budget, denial one byte
+over budget, the last payload byte, receipt recovery and release. It checks
+both sides of the two-slot page boundary, a one-row limit and size overflow.
+The new exact-grant assertion failed on the previous allocator and passed
+on Linux x64 and wasm32-WASI. The Wasm check linked WASI SDK 34 libc for
+the host allocator's abort import and ran under Node 22.23.5. The full layout
+fixture also produced identical x64 and emulated Linux ARM64 output.
+
+Compared with `8c2362605`, 32 concurrent raw owners of 8,192 to 8,207 bytes
+reduced peak allocator charges from 266,448 to 265,968 bytes on x64 and from
+265,040 to 264,944 on wasm32. Pooled x64 owners of 24 to 39 bytes retained
+the same 3,038-byte peak. Each run allocated and freed 32 buffers per batch
+for 240,000 batches and read back the last byte of each. Both versions and
+sizes produced checksum 979001344. With the x64 bootstrap and Clang 19,
+20 alternating pairs on CPU 8 gave median elapsed times of 260.473 and
+257.410 ms for standalone owners, and 89.066 and 87.800 ms for pooled ones.
+These timings cover the allocation workload. An earlier trial added a
+second page eligibility check and slowed the pooled case. The final version
+uses the existing capacity decision.
