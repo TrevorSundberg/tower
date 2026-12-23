@@ -1089,6 +1089,7 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
         if type && (sem_array_type_prepared(c, node) != null || sem_constructor_prepared(c, node) != null) { continue; }
         if type && sem_type_query_syntax(c, node) { return false; }
         evaluates ||= sem_is(node, "CoreRequiredValue");
+        if !type && sem_operator_pending(c, node) { return false; }
         if !type && sem_is(node, "CoreArrayCount") {
             for (var j = 0 .. sem_child_count(node)) {
                 sem_declaration_scan_push(c, &pending, sem_child(node, j), false);
@@ -1275,11 +1276,7 @@ fn sem_declaration_inference_begin(c: SemanticContext*, result: SemanticDeclarat
     var args = sem_collect(c, sem_member(call, "args"), sem_is(call, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
     if !sem_ok(c) { return default; }
     if args.length == count { return false; }
-    var runtime: usize = 0;
-    for (var i = 0 .. count) {
-        if !generic_type_parameter(c.generics, definition, i) { runtime++; }
-    }
-    if args.length != runtime { return false; }
+    if args.length != generic_value_count(c.generics, definition) { return false; }
     sem_require(result.nodes.length == 0);
     result.inference_definition = definition;
     result.inference_values = args;

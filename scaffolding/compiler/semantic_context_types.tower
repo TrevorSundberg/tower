@@ -158,6 +158,7 @@ struct SemanticContext {
     globals: SemanticTable*;
     global_name_initials: u64;
     templates: SemanticTable*;
+    generic_arithmetic: u32;
     type_functions: SemanticTable*;
     type_results: SemanticTable*;
     source_names: SemanticTable*;

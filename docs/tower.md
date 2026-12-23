@@ -173,8 +173,10 @@ fn total(): i32 {
 `total()` returns 6.
 
 A variable, field or element is passed by address when the function takes a
-pointer. A pointer receiver is passed as it is, and a plain function whose
-first parameter is the type itself receives the value. For a generic type
+pointer. A pointer receiver is passed as it is. A plain function whose
+first parameter is the type itself receives the value. So does a generic
+method with an explicit receiver such as `lanes2(T)`. A bare type parameter
+continues to receive the address of a variable. For a generic type
 such as `vector(i32)`, the methods are the template's generic functions, and
 the receiver's type supplies their type arguments. A field of the same name
 keeps its meaning, so `counter.step(x)` still calls a function stored in
@@ -223,10 +225,32 @@ operand. The function's second parameter gives that operand its type. `==`
 calls `T_equal`, which returns bool, and `!=` negates it. The left operand
 must be the struct; a struct of another type on the right is a mismatch.
 
-The functions are plain, not generic. A type returned by a generic function
-takes that function's name, so `vec(f32, 3)` from library/float_vectors.tower
-uses `lanes3_add`. That library declares lane-wise `+`, `-`, `*` and `/`,
-scaling by an f32, and exact `==` for its 2-, 3- and 4-lane f32 vectors.
+A type returned by a generic function takes that function's name.
+For instance, `vec(f32, 3)` uses `lanes3_add`. The float vector library
+declares lane-wise `+`, `-`, `*` and `/`, scaling by an f32, and exact
+`==` for its 2-, 3- and 4-lane f32 vectors.
+
+For `+`, `-`, `*`, `/` and `%` with a struct on the left, a plain function
+has priority. If none is visible, Tower looks for a generic function
+with the same name and two value parameters. The left operand alone must
+determine every type parameter. The resulting signature gives the right
+operand its expected type. Each operand is evaluated once, left to right.
+
+The library uses this rule for pair addition and right-hand scaling.
+`lanes2_multiply_scalar(T: type, value: lanes2(T), scale: T)` takes its
+scalar type from the pair. Here `8` is a u32. A signed local coordinate
+would need an explicit conversion before addition.
+
+```tower
+import tower;
+import library.float_vectors;
+
+var group: vec(u32, 2) = {16, 8};
+var local: vec(u32, 2) = {2, 3};
+var pixel = group * 8 + local;
+print(pixel.x); // 130
+print(pixel.y); // 67
+```
 
 `<`, `<=`, `>` and `>=` call `T_compare(a, b)`, which returns a signed
 integer, negative, zero or positive, as C's `strcmp` and Rust's `cmp` do:

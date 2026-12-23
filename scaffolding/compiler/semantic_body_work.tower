@@ -376,7 +376,7 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
         // Protocol lookup can instantiate generic functions even when the loop
         // source is typed. Its preparation publishes signatures/state layout
         // before the body worker constructs the loop.
-        if sem_is(node, "TowerForeach") {
+        if sem_is(node, "TowerForeach") || sem_operator_pending(c, node) {
             return false;
         }
         if sem_is(node, "CoreArrayCount") {

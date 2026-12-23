@@ -120,6 +120,11 @@ export fn generic_parameter_count(context: GenericContext*, definition: Entity*)
     return template.count;
 }
 
+export fn generic_value_count(context: GenericContext*, definition: Entity*): usize {
+    var template = bits(GenericTemplate*, compiler_component_get(definition, context.template_type));
+    return template.count - template.type_count;
+}
+
 export fn generic_type_parameter(context: GenericContext*, definition: Entity*, index: usize): bool {
     var data = compiler_component_get(definition, context.template_type);
     var template = bits(GenericTemplate*, data);

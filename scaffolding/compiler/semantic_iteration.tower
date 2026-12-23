@@ -83,22 +83,11 @@ fn sem_iteration_resolve(c: SemanticContext*, module: void*, name: u8*, use: voi
     var function = sem_owned(c.functions, module, name);
     var definition = sem_owned(c.templates, module, name);
     if definition != null {
-        var count = generic_parameter_count(c.generics, definition);
-        var runtime: usize = 0;
-        for (var i = 0 .. count) {
-            if !generic_type_parameter(c.generics, definition, i) {
-                runtime++;
-            }
-        }
-        if runtime != IterationParameterCount {
+        if generic_value_count(c.generics, definition) != IterationParameterCount {
             sem_fail(c, use, "An iteration protocol function requires source and state pointer parameters");
             return null;
         }
-        var values = sem_list(c);
-        if !sem_ok(c) { return default; }
-        if !sem_push_checked(c, values, source) { return default; }
-        if !sem_push_checked(c, values, null) { return default; }
-        var arguments = sem_infer_arguments(c, definition, use, values);
+        var arguments = sem_receiver_arguments(c, definition, use, source);
         if !sem_ok(c) {
             return null;
         }

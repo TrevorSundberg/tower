@@ -63,7 +63,9 @@ fn vec_scale(V: type, value: V, scale: f32): V {
 // compares every lane exactly, as GLSL's == does. The functions are named
 // after the types vec(f32, n) returns, as methods are, and are plain, so each
 // width declares its own.
-fn lanes2_add(left: f32_2, right: f32_2): f32_2 {
+// Coordinates can use integer pairs. Infer T from the left operand and
+// check the other pair or scalar against it before doing any arithmetic.
+fn lanes2_add(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) {
     return {x: left.x + right.x, y: left.y + right.y};
 }
 fn lanes2_subtract(left: f32_2, right: f32_2): f32_2 {
@@ -75,7 +77,7 @@ fn lanes2_multiply(left: f32_2, right: f32_2): f32_2 {
 fn lanes2_divide(left: f32_2, right: f32_2): f32_2 {
     return {x: left.x / right.x, y: left.y / right.y};
 }
-fn lanes2_multiply_scalar(value: f32_2, scale: f32): f32_2 {
+fn lanes2_multiply_scalar(T: type, value: lanes2(T), scale: T): lanes2(T) {
     return {x: value.x * scale, y: value.y * scale};
 }
 fn lanes2_divide_scalar(value: f32_2, scale: f32): f32_2 {

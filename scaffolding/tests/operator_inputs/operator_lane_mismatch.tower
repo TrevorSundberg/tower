@@ -1,0 +1,5 @@
+import tower;
+import library.float_vectors;
+var origin: vec(u32, 2) = {10, 20};
+var delta: vec(i32, 2) = {-1, 2};
+print((origin + delta).x);

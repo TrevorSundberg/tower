@@ -1,0 +1,5 @@
+import tower;
+struct Token { id: u32; }
+fn Token_add(T: type, U: type, lhs: T, rhs: U): T { return lhs; }
+var item: Token = {7};
+print((item + item).id);

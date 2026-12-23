@@ -1067,10 +1067,6 @@ fn sem_prepared_call(c: SemanticContext*, node: void*): SemanticPreparedCall* {
 
 fn sem_call_arguments(c: SemanticContext*, definition: void*, use: void*, args: vector(void*)*, values: vector(void*)*): vector(void*)* {
     var count = generic_parameter_count(c.generics, definition);
-    var runtime: usize = 0;
-    for (var i = 0 .. count) {
-        if !generic_type_parameter(c.generics, definition, i) { runtime++; }
-    }
     var arguments = sem_list(c);
     if !sem_ok(c) { return default; }
     if args.length == count {
@@ -1084,7 +1080,7 @@ fn sem_call_arguments(c: SemanticContext*, definition: void*, use: void*, args: 
             } else { sem_push_checked(c, values, args.data[i]); }
         }
     } else {
-        if args.length == runtime {
+        if args.length == generic_value_count(c.generics, definition) {
             foreach(var argument in args) { sem_push_checked(c, values, argument); }
             arguments = sem_infer_arguments(c, definition, use, values);
         } else {
@@ -1360,7 +1356,7 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
     foreach(var member in &sem_get(type.record).items) {
         if sem_equal(sem_name(sem_get(member)), name) { return false; }
     }
-    var declaration = generic_definition(c.generics, generic_specialization(c.generics, type.record) ?? type.record);
+    var declaration = sem_operator_declaration(c, type);
     var module = sem_owner(c, declaration);
     plan.method = sem_cat(c, sem_identifier(c, sem_member(declaration, "name")), sem_cat(c, "_", name));
     if !sem_ok(c) { return true; }
@@ -1388,11 +1384,25 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
             sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function ", sem_cat(c, wanted, " in the type's module or in scope")))));
         return true;
     }
-    // A by-value receiver passes its address unless a plain function takes
-    // the value itself.
+    // An explicit receiver pattern like Pair(T) takes the value. Keep the
+    // address convention for Pair(T)* and unconstrained receiver parameters.
     var function = plan.function;
     var by_address = type.pointers == 0
         && (function == null || sem_get(function).parameters.length == 0 || sem_get(sem_get(function).parameters.data[0]).type.pointers != 0);
+    if by_address && plan.definition != null {
+        var parameters = sem_collect(c, sem_member(plan.definition, "params"), "CoreParameter");
+        if !sem_ok(c) { return true; }
+        for (var i = 0 .. parameters.length) {
+            if generic_type_parameter(c.generics, plan.definition, i) { continue; }
+            var annotation = sem_member(parameters.data[i], "type");
+            if sem_member(annotation, "args") != null {
+                var constructor = sem_member(annotation, "name");
+                by_address = sem_resolve(c, c.type_functions, constructor, sem_identifier(c, constructor)) != declaration;
+                if !sem_ok(c) { return true; }
+            }
+            break;
+        }
+    }
     plan.first = receiver;
     if by_address {
         if !sem_is(sem_surface_unwrap(base), "CoreLocation") {
@@ -1430,14 +1440,7 @@ fn sem_operator_function(op: u32): u8* {
 // The same names for an operator's spelling, as declaration checking reads
 // it from syntax.
 fn sem_operator_text_function(operation: u8*): u8* {
-    if operation == "+" { return "add"; }
-    if operation == "-" { return "subtract"; }
-    if operation == "*" { return "multiply"; }
-    if operation == "/" { return "divide"; }
-    if operation == "%" { return "remainder"; }
-    if operation == "==" || operation == "!=" { return "equal"; }
-    if operation == "<" || operation == "<=" || operation == ">" || operation == ">=" || operation == "<=>" { return "compare"; }
-    return null;
+    return operation == "<=>" ? "compare" : sem_operator_function(sem_surface_code(operation));
 }
 
 // The declaration that names a struct type's methods and operators: the
@@ -1574,15 +1577,44 @@ fn sem_operator_scalar_right(c: SemanticContext*, right: void*): bool {
     return type.scalar != SStruct || type.pointers != 0;
 }
 
+// A worker can consume finished signatures, but only the coordinator can
+// publish a new one. Skip this check entirely for programs without such
+// templates and only defer expressions with a matching operator.
+fn sem_operator_pending(c: SemanticContext*, node: void*): bool {
+    if c.generic_arithmetic == 0 || !sem_is(node, "TowerExpression") || sem_member(node, "right") == null { return false; }
+    var left = sem_member(node, "left");
+    if left == null { return false; }
+    var text = sem_surface_operator(c, node, left);
+    if !sem_ok(c) { return true; }
+    var op = sem_surface_code(text);
+    return op <= ORem && (c.generic_arithmetic & (1 << op)) != 0;
+}
+
+// Infer from the checked receiver. The signature gives the right operand
+// its context, including a literal's range and a vector's exact lane type.
+fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*): void* {
+    var definition = sem_operator_named(c, c.templates, n, &sem_get(first).type, name);
+    if !sem_ok(c) || definition == null { return null; }
+    if generic_value_count(c.generics, definition) != 2 {
+        sem_fail(c, n, "An arithmetic operator needs two value parameters");
+        return null;
+    }
+    var arguments = sem_receiver_arguments(c, definition, n, first);
+    if !sem_ok(c) { return null; }
+    return sem_call_specialization(c, definition, n, arguments);
+}
+
+fn sem_operator_named(c: SemanticContext*, table: SemanticTable*, n: void*, type: FoundationType*, name: u8*): void* {
+    if !sem_ok(c) || c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, n), c.language_module, true) { return null; }
+    return sem_owned(table, sem_owner(c, sem_operator_declaration(c, type)), name) ?? sem_resolve(c, table, n, name);
+}
+
 // The plain function TYPE_suffix for a struct operand in a Tower module: in
 // the type's module, or failing that visible from the expression. Null when
 // there is none.
 fn sem_operator_lookup(c: SemanticContext*, n: void*, type: FoundationType*, suffix: u8*): void* {
     if type.scalar != SStruct || type.pointers != 0 || suffix == null { return null; }
-    if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, n), c.language_module, true) { return null; }
-    var name = sem_operator_name(c, type, suffix);
-    if !sem_ok(c) { return null; }
-    return sem_owned(c.functions, sem_owner(c, sem_operator_declaration(c, type)), name) ?? sem_resolve(c, c.functions, n, name);
+    return sem_operator_named(c, c.functions, n, type, sem_operator_name(c, type, suffix));
 }
 
 // The function plan.method in the type's module, or failing that visible

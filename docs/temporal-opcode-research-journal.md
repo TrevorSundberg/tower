@@ -257646,3 +257646,31 @@ the subsequent fix.
 Recording and ordinary execution also sped up between samples. Use
 dispatch counts for the convergence comparison. This timing sample
 cannot isolate a general latency improvement.
+
+## 2026-12-23 — Infer arithmetic operators from a checked receiver
+
+Draw's vegetation dispatch (scene_stages.tower at 1d1ab589c, lines
+4598–4599) scales an unsigned pair by eight and adds a local coordinate.
+Tower at 9058a9dd7 found an f32-only function for the addition and could
+not specialize a user-defined generic operator. For struct arithmetic,
+a visible plain function still wins. Otherwise the checker infers the
+generic arguments from the left operand, then checks the right operand
+against the specialized signature. The coordinator owns specialization.
+The vector library uses this for pair addition and right-hand scaling.
+Other widths and comparison operators keep their existing rules.
+
+An initial receiver change silently broke a method that clears a variable
+through a bare type parameter. Only an explicit matching type application
+such as lanes2(T) opts into passing a generic receiver by value. The
+statement_forms test checks mutation, operand order, staging and an f32
+method call together. The first browser package exceeded its object
+budget. Sharing receiver inference with iteration and sharing the signed
+comparison check brought the preflight back to 4,454,115 bytes.
+
+On Linux x64 with LLVM 19, towerc --jobs 4 --emit foundation --timings
+on the original statement_forms took a median 2125.24 ms before and
+2121.98 ms after, across six measured runs in rotated order. Native and
+WASI runs of the extended test matched its expected output with both
+interpreters and one and four workers. The manual example yields 130
+and 67. Replacing the local coordinate with a signed pair identifies
+the right operand. Further vector operations need separate use cases.

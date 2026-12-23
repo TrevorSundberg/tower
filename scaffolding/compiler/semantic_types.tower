@@ -414,6 +414,23 @@ fn sem_register_template(c: SemanticContext*, n: void*): void {
     var registry: SemanticTable* = c.templates;
     if kind == KParameter {
         registry = c.type_functions;
+    } else {
+        // Only operators with a matching template suffix may need a new
+        // signature while checking a body.
+        var end = sem_length(name);
+        var stem = name;
+        if end >= 7 && name + (end - 7) == "_scalar" {
+            end -= 7;
+            stem = sem_text(c, name, end);
+            if !sem_ok(c) { return; }
+        }
+        for (var op: u32 = 0; op <= ORem; ++op) {
+            var suffix = sem_operator_function(op);
+            var size = sem_length(suffix);
+            if end > size && stem[end - size - 1] == b'_' && sem_equal(stem + (end - size), suffix) {
+                c.generic_arithmetic |= 1 << op;
+            }
+        }
     }
     var existing = sem_callable_owned(c, sem_owner(c, n), name);
     if existing != null {

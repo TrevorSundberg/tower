@@ -270,7 +270,10 @@ fn sem_infer_finish(inference: SemanticCallInference*): vector(void*)* {
             if inference.bindings.data[i] == null {
                 var name = sem_identifier(c, sem_member(inference.parameters.data[i], "name"));
                 if !sem_ok(c) { return default; }
-                sem_fail(c, inference.use, sem_cat(c, "Cannot infer type argument '", sem_cat(c, name, "'; pass explicit type arguments")));
+                var hint = sem_is(inference.use, "TowerExpression")
+                    ? "' from the left operand. Call the operator function with explicit type arguments"
+                    : "'; pass explicit type arguments";
+                sem_fail(c, inference.use, sem_cat(c, "Cannot infer type argument '", sem_cat(c, name, hint)));
                 break;
             }
             sem_push_checked(c, result, inference.bindings.data[i]);
@@ -279,20 +282,16 @@ fn sem_infer_finish(inference: SemanticCallInference*): vector(void*)* {
     return result;
 }
 
-// Already checked implicit arguments constrain types directly. In particular,
-// protocol deduction must not revisit source expressions or create entities.
-// Null entries provide no constraint, just like an omitted iterator-state value.
-fn sem_infer_typed(c: SemanticContext*, definition: void*, use: void*, actual: vector(FoundationType*)*, order: vector(void*)*): vector(void*)* {
-    var inference = sem_infer_begin(c, definition, use, false, order);
+// Operators and iteration protocols infer from the checked first argument.
+// The second parameter supplies context and never constrains the receiver.
+fn sem_infer_receiver(c: SemanticContext*, definition: void*, use: void*, first: void*, order: vector(void*)*): vector(void*)* {
+    var inference = sem_infer_begin(c, definition, use, order == null, order);
     if !sem_ok(c) { return null; }
-    var index: usize = 0;
-    for(var i: usize = 0; i < inference.parameters.length && sem_ok(c); i++) {
+    for (var i = 0 .. inference.parameters.length) {
         if generic_type_parameter(c.generics, definition, i) { continue; }
-        sem_require(index < actual.length);
-        var type = actual.data[index++];
-        if type != null { sem_infer_match(&inference, sem_member(inference.parameters.data[i], "type"), type, null, 0); }
+        sem_infer_match(&inference, sem_member(inference.parameters.data[i], "type"), &sem_get(first).type, null, 0);
+        break;
     }
-    if sem_ok(c) { sem_require(index == actual.length); }
     return sem_infer_finish(&inference);
 }
 
@@ -347,15 +346,21 @@ fn sem_infer_types(c: SemanticContext*, definition: void*, use: void*, values: v
 }
 
 fn sem_infer_arguments(c: SemanticContext*, definition: void*, use: void*, values: vector(void*)*): vector(void*)* {
-    var types = sem_infer_types(c, definition, use, values, true, null);
+    return sem_inferred_entities(c, use, sem_infer_types(c, definition, use, values, true, null));
+}
+
+fn sem_receiver_arguments(c: SemanticContext*, definition: void*, use: void*, first: void*): vector(void*)* {
+    return sem_inferred_entities(c, use, sem_infer_receiver(c, definition, use, first, null));
+}
+
+fn sem_inferred_entities(c: SemanticContext*, use: void*, types: vector(void*)*): vector(void*)* {
+    if !sem_ok(c) { return null; }
     var result = sem_list(c);
     if !sem_ok(c) { return default; }
-    if sem_ok(c) {
-        foreach(var type in types) {
-            var entity = sem_type_entity(c, bits(FoundationType*, type), use);
-            if entity == null { break; }
-            if !sem_push_checked(c, result, entity) { return default; }
-        }
+    foreach(var type in types) {
+        var entity = sem_type_entity(c, bits(FoundationType*, type), use);
+        if entity == null { break; }
+        if !sem_push_checked(c, result, entity) { return default; }
     }
     return result;
 }

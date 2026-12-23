@@ -49,23 +49,13 @@ fn sem_iteration_resolution_check(c: SemanticContext*, result: SemanticIteration
     result.definition = sem_owned(c.templates, plan.module, name);
     result.function = sem_owned(c.functions, plan.module, name);
     if result.definition != null {
-        var count = generic_parameter_count(c.generics, result.definition);
-        var runtime: usize = 0;
-        for (var i = 0 .. count) {
-            if !generic_type_parameter(c.generics, result.definition, i) { runtime++; }
-        }
-        if runtime != IterationParameterCount {
+        if generic_value_count(c.generics, result.definition) != IterationParameterCount {
             sem_fail(c, use, "An iteration protocol function requires source and state pointer parameters");
             return;
         }
-        var actual: vector(FoundationType*) = default;
-        defer actual.dispose();
-        if !actual.push(&sem_get(source).type) || !actual.push(null) {
-            sem_scratch_error(c, use, WorkBudgetError.Memory); return;
-        }
         var order = sem_list(c);
         if !sem_ok(c) { return; }
-        var types = sem_infer_typed(c, result.definition, use, &actual, order);
+        var types = sem_infer_receiver(c, result.definition, use, source, order);
         if !sem_ok(c) { return; }
         if !result.types.reserve(types.length) || !result.order.reserve(order.length) {
             sem_scratch_error(c, use, WorkBudgetError.Memory); return;

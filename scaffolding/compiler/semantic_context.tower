@@ -430,6 +430,7 @@ extern fn generic_register_result(context: void*, definition: void*, error: Work
 extern fn generic_register(context: void*, definition: void*): u32;
 
 extern fn generic_parameter_count(context: void*, definition: void*): usize;
+extern fn generic_value_count(context: void*, definition: void*): usize;
 
 extern fn generic_type_parameter(context: void*, definition: void*, index: usize): bool;
 
