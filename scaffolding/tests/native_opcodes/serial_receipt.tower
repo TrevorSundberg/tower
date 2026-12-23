@@ -451,6 +451,32 @@ fn check_visit_storage(): void {
         s.problem != null && t.tails.length == 15 && chain.latest == 270,"Extended visit exceeded the trace limit");
 }
 
+// Exercise both sides of each width limit and link a short row into
+// the next block. The long link must preserve its original producers.
+fn check_repair_links(): void {
+    var t: Trace = default;
+    defer dispose(&t);
+    var chain: Binding = default;
+    var full: u64 = 0xfff8000087654321;
+    for (var id: u32 = 1; id <= 511; ++id) {
+        var header: u32 = id == 511 ? SelectHeader|7 : (254<<24)|65534;
+        var a: u32 = id == 3 ? 0x10000 : 0xffff;
+        var b: u32 = id == 511 ? SelectFalse|4 : 6;
+        if id == 2 { header = 0xffff; }
+        require(add_repair_row(&t,{full,header,a,b,0}),"Missing repair row");
+        if id == 1 || id == 256 { require(link_visit(&t,&chain,id),"Short gap failed"); }
+    }
+    require(t.links.length == 3 && saved_row(&t,1).next == 256 && saved_row(&t,2).header == 65535 &&
+        saved_row(&t,3).first == 65536 && read_visit(&t,511).inputs[2] == 4,"Lost wide operands");
+    require(add_block_row(&t,{full,7,511,2,0}) && link_visit(&t,&chain,512),"Long gap failed");
+    var row = saved_row(&t,256);
+    require(row.header == ((254<<24)|65534) && row.first == 65535 && row.second == 6 && row.next == 512 &&
+        row.value == full && saved_word(&t,512) == full && saved_row(&t,512).first == 511 &&
+        visit_count(&t) == 512 && t.links.length == 4,"Promotion changed visit history");
+    require(trace_storage(&t) == t.repair.capacity*sizeof(RepairVisit)+t.links.capacity*sizeof(VisitLinks)
+        + t.blocks.capacity*sizeof(VisitBlock*)+sizeof(VisitBlock)+t.column_bytes,"Missing repair capacity");
+}
+
 // Exercise the layout directly so both upper halves of a producer pair
 // can differ without allocating a trace with millions of instructions.
 fn check_visit_blocks(): void {
@@ -462,7 +488,7 @@ fn check_visit_blocks(): void {
         if i == 3 { v.value = 0x8000000012345678; }
         if i == 4 { v.first = 0x12345678; v.second = 0x89abcd01; }
         require(add_block_row(&t,v),"Missing block row");
-        link_visit(&t,&chain,i+1);
+        require(link_visit(&t,&chain,i+1),"Missing block link");
     }
     require(visit_count(&t) == VisitBlockRows+1 && t.blocks.length == 2 &&
         t.column_bytes == 2*VisitBlockRows*sizeof(u32),"Wrong visit column accounting");
@@ -1181,6 +1207,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if strcmp(argv[1],"compiler-sweep") == 0 { return check_compiler_splices(s,200); }
     if strcmp(argv[1],"source_scan") == 0 || strcmp(argv[1],"import_scan") == 0 {
         check_visit_blocks();
+        check_repair_links();
         var long_scan = tw_native_open();
         var growing = tw_native_open();
         defer tw_native_close(long_scan);

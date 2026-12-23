@@ -1224,7 +1224,63 @@ fn check_writer_masks(): void {
     }
 }
 
+// Register two owners in reverse address order on the same line. The
+// physical bytes can disappear after the first recording. A discarded
+// draft must leave both initializers and all producer IDs intact.
+fn check_private_inputs(size: usize, dense: bool): void {
+    var data: u8[2048] = default;
+    var base = (bits(usize,&data[0])+LineSize-1)/LineSize*LineSize;
+    require(size+LineSize < sizeof(data),"Global fixture size");
+    var bytes = bits(u8*,base);
+    var s = tw_native_open();
+    require(s != null,"Missing global fixture");
+    defer tw_native_close(s);
+    s.lane = &s.coordinator;
+    s.lane.owner = s;
+    tower_native_isolated_v1(s.lane);
+    fill(bytes,31,size);
+    bytes[0] = 47;
+    bytes[size-1] = 126;
+    tower_native_initialized_v1(s.lane,convert(u64,base+1),convert(u64,size-1));
+    tower_native_initialized_v1(s.lane,convert(u64,base),1);
+    var changed: u8 = 55;
+    transfer(s,base,1,&changed,3);
+    require(s.problem == null,"Missing global registration");
+    s.pending = 1;
+    require(tw_native_accept(s,1) && s.global_size == size && page_storage(&s.old.pages) == 0 &&
+        s.old.stats.history == history_storage(s,&s.old),"Retained private pages");
+    fill(bytes,92,size);
+    for (var ticket: u32 = 2; ticket <= 4; ++ticket) {
+        s.lane.pc = 1;
+        claim_globals(s);
+        require(seed(s,null,0) && (s.global_writers != null) == dense,"Wrong global layout");
+        var a: u8 = 0;
+        var b: u8 = 0;
+        var c: u8 = 0;
+        transfer(s,base,1,&a,0);
+        transfer(s,base+1,1,&b,0);
+        transfer(s,base+size-1,1,&c,0);
+        require(s.problem == null && a == 47 && b == 31 && c == 126,"Loaded physical global storage");
+        transfer(s,base+1,1,&b,7);
+        transfer(s,base+1,1,&b,0);
+        require(s.draft.uses.length == 4 && s.draft.uses.data[3].writer == 7,"Equal store lost its producer");
+        transfer(s,base+size-1,1,&a,8);
+        transfer(s,base+size-1,1,&c,0);
+        require(c == 47 && s.draft.uses.data[4].writer == 8,"Wrong last byte");
+        release_work(s);
+        s.pending = ticket;
+        if ticket == 2 {
+            require(tw_native_discard(s,ticket) && s.accepted == 1,"Cancelled global edit published");
+        } else {
+            require(tw_native_accept(s,ticket) && page_storage(&s.old.pages) == 0 &&
+                s.old.stats.history == history_storage(s,&s.old),"Private pages survived repair");
+        }
+    }
+}
+
 fn check_serial_preview(): i32 {
+    check_private_inputs(16,true);
+    check_private_inputs(1073,false);
     check_writer_masks();
     check_line_indices();
     check_corrected_words();

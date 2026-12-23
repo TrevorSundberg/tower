@@ -5,7 +5,12 @@ import ..library.bytes_types;
 extern fn strlen(text: u8*): usize;
 struct Clock { seconds: i64; nanos: i64; }
 extern fn clock_gettime(id: i32, t: Clock*): i32;
+extern fn monotonic_ns(): u64;
 fn now(): u64 {
+    // This harness links only Linux x64 and Wasm32. The Wasm host
+    // already returns an i64 in nanoseconds. Avoid splitting it into
+    // two BigInts and storing a timespec on every boundary crossing.
+    if sizeof(usize) == sizeof(u32) { return monotonic_ns(); }
     var t: Clock;
     if clock_gettime(1,&t) != 0 { trap("Cannot read monotonic clock",1); }
     return convert(u64,t.seconds)*1000000000 + convert(u64,t.nanos);

@@ -257016,3 +257016,103 @@ records the reproduction, the array permission experiment and the
 trust boundary. The four_parts audit and both checks of the successor
 example passed. Temporal execution and the published acceptance
 criteria are unchanged.
+
+### December 23 · Releasing private pages and shortening visit links
+
+A live loan, surviving external allocation, worker or active preview
+can still observe a final byte version. A private interval can drop its
+page map on publication. Copy only the initialized global inputs from
+the original registration bytes, in registration order. If the conversion
+cannot finish, keep the map. The session owns these inputs until close.
+Load producer pairs, allocation events, control edges, visits and ordered
+writes remain with the trace. A repair builds its own writer map. A small
+set of globals can use one column each for bytes and 32-bit writers.
+Larger objects read the original bytes on demand. This neither stores
+a machine image nor changes which guest operations execute.
+
+Releasing the pages alone made 300 broad edits per target exceed the new
+fresh-history allowance. A 24-byte draft row was still living alongside
+the bindings. Keep the full result directly readable in a 16-byte serial
+repair row and shorten the links. Store a wide row of links when a site,
+operand, descriptor or next-visit distance exceeds its field. Long undos
+still append blocks after the prefix. The first attempt used byte-sized
+operands and slowed Wasm. A second attempt omitted the first run of the
+coordinator and failed the scalar count check. Keep the run in one slot.
+The final version shares the same link operation across append paths.
+
+The serial tests check a forward gap of 255 and promotion at 256, a select,
+two wide operands, a high result word and a block boundary. The global
+test reverses registration order, replaces the physical bytes and checks
+a cancelled and two accepted drafts, including an equal-value store.
+The linked frame, final iteration, typed block and native worker checks
+passed. No test or time limit was removed.
+
+Measured on a Linux x64 Xeon Gold 6130 with LLVM 19.1.7 and Node 22.23.5.
+The frozen guest, oracle, runtime and compiler objects are from
+`476549477`. The control uses the serial sources at `6a5c9913a`. The
+instrumented Tower driver logs accepted capacity after each changed edit.
+Build `serial_receipt.tower` with `--emit object --jobs 1` for both targets,
+link each guest with its ordinary oracle and run the 14 long sweeps in
+the native opcodes README, one process at a time on even CPUs 16–30.
+See `build/temporal-owners/evidence` for exact commands, inputs, timings
+and failed experiments. These serial sweeps use one guest lane.
+
+| Target | Retained B before | Retained B after | Repair ms before / after | Record ms before / after | Ordinary ms before / after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x64 | 214,875,438 | 135,447,972 | 2129 / 2030 | 2824 / 3013 | 133 / 134 |
+| Wasm | 187,451,254 | 110,396,220 | 444 / 468 | 517 / 557 | 9.4 / 10.2 |
+
+Times are median sums across three runs per version. Median wall / CPU
+seconds went from 6.29 / 6.25 to 6.32 / 6.23 on x64 and 2.19 / 3.66 to
+2.22 / 3.76 on Wasm. Maximum process RSS in KiB went from 2724 to 2764
+and 60052 to 60000. Retained bytes sum 12,401 changed revisions. Against the earlier `476549477` totals of 275,711,294 and
+248,302,238 bytes this is a cumulative 50.9% and 55.5% reduction. The
+compiler join alone went from 37,805,406 to 18,118,470 bytes on x64.
+
+Per run and target, 14,458 accepted edits included 2,057 no-ops and
+2,823 additional drafts were cancelled. Wrong results, refusals,
+recording fallbacks, history mismatches and excess peaks were each zero.
+Guest dispatches stayed at 1,231,130 and 1,237,715. Each run included
+1,430 broad edits. The third Wasm repeat missed one time bound on
+`recursive_slots` revision 1290, 599,733 ns versus 21,824 ns fresh.
+The other five candidate repeats had zero time misses. Earlier layouts
+missed long native undos and restricting Node to a single CPU produced
+11 misses. Timing acceptance remains open. Next investigate recursion
+and the cost of cold registration. These figures cover the compiler
+guest fixtures. The retained compiler's mixed edit failures and the
+shared engine work in the December 21 direction remain open.
+
+#### Matching Wasm repair timings to collections
+
+The first local gate on tree `b2df1cf75a` ran for 828 s. Playwright
+reported 227 passed and one skipped, and Node reported 556 passed and
+two skipped. The splice check failed on Wasm literal revision 10.
+Repair took 3,346,589 ns and the fresh recording took 156,727 ns.
+Preflight had seen the same edit take 3,365,741 ns against 152,007 ns.
+Both ran 487 of 534 guest operations. The checked binaries and a traced
+copy each passed 24 isolated reruns on CPUs 16–31. The cause of this
+literal outlier remains open. Reconciled the changes on `8c2362605`
+after main moved during the run.
+
+A separate Tower probe retained the existing start and end timestamps
+of a failed edit. On recursive slots, four of five traced misses on
+CPUs 16,18,…,30 overlapped a V8 scavenge for 509–559 microseconds each.
+The other miss occurred on the first edit. The Wasm test clock split
+the monotonic BigInt into seconds and nanoseconds only to recombine them
+in Tower. Bind the same Node monotonic clock directly to a Wasm i64
+import. Keep native clock_gettime, CPU measurements, publication inside
+the timed interval and all per-edit checks. Compare both wall readings
+across Wasm memory growth.
+
+Twelve alternating traced pairs on Node 22.23.5, one serial guest at a
+time, recorded 12 collections in the previous recursive slots harness and
+zero with the direct clock. Neither clock collected in the short literal
+test. Sixteen untraced pairs on CPUs 16–31 then ran 19,232 recursive
+edits and 1,152 literal edits per clock with no mismatches, timing or
+peak violations. Mean recursion repair time per sweep fell from 20.14
+to 19.47 ms. Mean process wall and CPU seconds fell from 0.110 / 0.213
+to 0.108 / 0.207 and peak RSS from 58,024 to 58,004 KiB. Literal means
+were 4.55 and 4.51 ms, wall / CPU 0.072 / 0.138 and 0.073 / 0.139 s,
+and maximum RSS 56,844 and 57,000 KiB. This measures the timing harness.
+The three history comparisons above used the same earlier clock on
+both sides. The timer change cannot establish a guest speedup.

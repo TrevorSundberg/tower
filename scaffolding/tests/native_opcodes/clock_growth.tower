@@ -1,5 +1,5 @@
 import tower;
-import {Clock,clock_gettime} from compiler_input;
+import {Clock,clock_gettime,now} from compiler_input;
 
 extern fn `llvm.wasm.memory.size.i32`(memory: u32): u32;
 extern fn `llvm.wasm.memory.grow.i32`(memory: u32, pages: u32): u32;
@@ -13,8 +13,9 @@ fn stamp(id: i32, mark: Clock*): i64 {
 export fn main(argc: i32, argv: u8**): i32 {
     var mark: Clock;
     var wall = stamp(1,&mark);
+    var direct = now();
     var cpu = stamp(2,&mark);
-    if wall <= 0 || cpu <= 0 { return 1; }
+    if wall <= 0 || cpu <= 0 || direct < convert(u64,wall) { return 1; }
     var pages = `llvm.wasm.memory.size.i32`(0);
     if `llvm.wasm.memory.grow.i32`(0,1) != pages { return 2; }
     // The second sample has to land beyond the original memory view.
@@ -22,5 +23,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     var next = stamp(1,dst);
     if next <= wall || stamp(2,dst) < cpu { return 3; }
     if stamp(1,&mark) < next || stamp(2,&mark) < cpu { return 4; }
+    if direct > convert(u64,next) || now() < convert(u64,next) { return 5; }
     return 0;
 }

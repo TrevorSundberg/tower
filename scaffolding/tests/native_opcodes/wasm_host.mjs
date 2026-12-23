@@ -12,6 +12,7 @@ function string(address) {
   return decoder.decode(memory.subarray(address, end));
 }
 const env = {
+  monotonic_ns: process.hrtime.bigint,
   abort() { throw Error('Wasm aborted'); },
   platform_write(stream, address, length) { return BigInt(writeSync(stream, bytes().subarray(address, address + length))); },
   puts(address) { console.log(string(address)); return 0; },

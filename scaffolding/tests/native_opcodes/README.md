@@ -271,6 +271,25 @@ all resolve producers from the same representation. The `serial_preview`
 test compares every possible nonempty contiguous range with a dense
 model, including disjoint stores and promotion.
 
+At publication the serial host can release private page maps. It keeps
+the initial bytes of each registered global in registration order and
+the load dependencies in the trace. A later edit can expose an initial
+byte by retiring a store. Small globals share a temporary writer column
+and a byte column. Larger ones populate lines on demand. Native loans,
+surviving external heap regions, active preview plans and worker lanes
+keep their maps. `serial_preview` overwrites physical storage after
+registration and checks both layouts through cancellation and publication.
+
+Single-lane repairs can use a 16-byte visit with a full result word,
+two 16-bit producer references, a site, a control distance and a forward
+gap to the next occurrence at that site. A wide site, producer, select
+descriptor or gap moves the links to a full-width row. A large prefix
+can start with ordinary rows, and either layout can grow into overflow
+blocks. `source_scan` and `import_scan` check promotion across the block
+boundary. Their sweeps also compare decoded links with fresh recordings
+after insertion, deletion and undo. History accounting includes reserved
+capacity in both layouts and the session's global input bytes.
+
 The serial recorder can combine a single-use byte address with its
 load or store. A store keeps the value, base and optional index as
 separate dependencies. The original address site describes the offset
