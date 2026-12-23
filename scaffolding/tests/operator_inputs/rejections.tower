@@ -17,3 +17,9 @@ fn expect_rejection(path: u8*, diagnostic: u8*): void {
     assert(steps == 0 && operator_output_length() == 0, path);
     assert(backend_equal(error, diagnostic), diagnostic);
 }
+
+fn expect_error_offset(offset: u8*): void {
+    var actual = operator_text("errorOffset");
+    defer free(actual);
+    assert(backend_equal(actual, offset), "Expected the diagnostic at the closing brace");
+}

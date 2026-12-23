@@ -1,0 +1,248 @@
+diff --git a/scaffolding/compiler/format_diagnostic_types.tower b/scaffolding/compiler/format_diagnostic_types.tower
+index 93e6e7ec605e0be0f93d5e81b125d866cec70da1..4c5b00a741c8c7025c84545942ac5fa18958b4d3 100644
+--- a/scaffolding/compiler/format_diagnostic_types.tower
++++ b/scaffolding/compiler/format_diagnostic_types.tower
+@@ -7,6 +7,7 @@ import syntax_emission_types;
+ // indexes. Entities remain authoritative; this call does not mutate either.
+ struct SyntaxDiagnosticOption {
+     id: u32;
++    starter: usize;
+     label: u8*;
+     insertion: bool;
+     completes: bool;
+diff --git a/scaffolding/compiler/frontend_diagnostic_types.tower b/scaffolding/compiler/frontend_diagnostic_types.tower
+index 930b4c507ba1b8fed45f36d1b20a0fb02e682b48..4b3c77ff38cbe09fc4a81f8f83df7b5db753618a 100644
+--- a/scaffolding/compiler/frontend_diagnostic_types.tower
++++ b/scaffolding/compiler/frontend_diagnostic_types.tower
+@@ -19,5 +19,7 @@ struct FrontendExpectation {
+     id: u32;
+     insertion: bool;
+     completes: bool;
++    // Unique production that can begin with this token after LR reductions.
++    starter: usize;
+     contexts: work_vector(FrontendRulePosition);
+ }
+diff --git a/scaffolding/compiler/frontend_diagnostics.tower b/scaffolding/compiler/frontend_diagnostics.tower
+index 29a6cf7fa7725eec2d24b18a968f327443dbaab0..d1625f257c4166dd8119c565d1babfae3d9b8d5b 100644
+--- a/scaffolding/compiler/frontend_diagnostics.tower
++++ b/scaffolding/compiler/frontend_diagnostics.tower
+@@ -151,6 +151,7 @@ fn frontend_diagnostic_consume(d: FrontendDiagnostic*, id: u32): u32 {
+ export fn frontend_diagnostic_contexts(d: FrontendDiagnostic*, items: FrontendContextPosition*, count: usize): void {
+     var frames = lr_probe_frames(d.stack);
+     var frame_count = lr_probe_count(d.stack);
++    var matched = false;
+     var i: usize = 0;
+     loop {
+         var done = i == count;
+@@ -158,6 +159,12 @@ export fn frontend_diagnostic_contexts(d: FrontendDiagnostic*, items: FrontendCo
+             break;
+         }
+         var item = &items[i];
++        // An entry is useful for a rule's own hint, but isn't an enclosing
++        // context. Never choose between rules sharing a first terminal.
++        if item.terminal && d.current.id >= item.first && d.current.id <= item.last {
++            d.current.starter = !matched && item.term == 0 ? item.production : lr_none();
++            matched = true;
++        }
+         var active = item.term != 0;
+         var last = frame_count -1;
+         var within = item.term < last;
+@@ -251,6 +258,7 @@ export fn frontend_diagnostic_next(d: FrontendDiagnostic*): u32 {
+                 return 0;
+             }
+             d.current.id = d.candidates[d.index];
++            d.current.starter = lr_none();
+             d.index++;
+             d.state = lr_none();
+             d.accepted = lr_probe_step(d.stack, d.current.id, &d.state);
+diff --git a/scaffolding/compiler/grammar_attributes.tower b/scaffolding/compiler/grammar_attributes.tower
+index 20addf13b2d70a143e8b1f3050af6f5567477e27..8c861938cf849601601cdd127d106c7444e81b2c 100644
+--- a/scaffolding/compiler/grammar_attributes.tower
++++ b/scaffolding/compiler/grammar_attributes.tower
+@@ -9,7 +9,7 @@ var AttributeSingleQuote: u8 = 39;
+ var AttributeDoubleQuote: u8 = 34;
+ var AttributeTerminalRule: usize = ~0;
+
+-enum GrammarAttributeKind: u32 { Unknown, Style, Contextual, Precedence, SourceAppendix }
++enum GrammarAttributeKind: u32 { Unknown, Style, Contextual, Precedence, SourceAppendix, ExpectedBefore }
+ enum GrammarAssociativity: u32 { None, Left, Right, Nonassociative }
+
+ fn grammar_attribute_equal(text: vector(u8)*, spelling: u8*): bool {
+@@ -33,6 +33,7 @@ fn grammar_attribute_kind(name: vector(u8)*): GrammarAttributeKind {
+     if grammar_attribute_equal(name, "contextual") { return GrammarAttributeKind.Contextual; }
+     if grammar_attribute_equal(name, "precedence") { return GrammarAttributeKind.Precedence; }
+     if grammar_attribute_equal(name, "source_appendix") { return GrammarAttributeKind.SourceAppendix; }
++    if grammar_attribute_equal(name, "expected_before") { return GrammarAttributeKind.ExpectedBefore; }
+     return GrammarAttributeKind.Unknown;
+ }
+
+diff --git a/scaffolding/compiler/language_grammar.tower b/scaffolding/compiler/language_grammar.tower
+index 41dc5647ace7fc29baa1bab8d72da7325ffc978d..e998ac741e115154699db6d4553ae3f668fd18b0 100644
+--- a/scaffolding/compiler/language_grammar.tower
++++ b/scaffolding/compiler/language_grammar.tower
+@@ -432,6 +432,9 @@ fn language_grammar_details(q: CompletionQuery*, leaf: void*, node: void*): void
+         if attribute == GrammarAttributeKind.SourceAppendix {
+             description = "Maps grammar after ordinary source text. Use source_appendix(group) to resume at the next statement.";
+         }
++        if attribute == GrammarAttributeKind.ExpectedBefore {
++            description = "Shows a diagnostic when this rule could start at an unexpected token with the given spelling.";
++        }
+         language_string(q, "description", description);
+         return;
+     }
+diff --git a/scaffolding/compiler/parser_state.tower b/scaffolding/compiler/parser_state.tower
+index 23a24e9c9998606b8c3b3f3830415813664a0f25..2955d7833d6d9d19d6e5f9647c66099c2f35132d 100644
+--- a/scaffolding/compiler/parser_state.tower
++++ b/scaffolding/compiler/parser_state.tower
+@@ -588,6 +588,7 @@ export fn parser_recognizer_diagnostic_result(request: ParserRequest*, reader: P
+         var option = &owner.options.data[index];
+         *option = default;
+         option.id = value.id;
++        option.starter = value.starter;
+         var label = &owner.labels.data[owner.labels.length++];
+         *label = default;
+         *error = parser_presentation_buffer_result(request.table, ParserFormatKind.Expected,
+diff --git a/scaffolding/compiler/semantic_expressions.tower b/scaffolding/compiler/semantic_expressions.tower
+index 8854ac70d9e13baa2025f746aa5bccc22485ff48..f4983587fcc6f30debadf4c0bd343e55ea7859da 100644
+--- a/scaffolding/compiler/semantic_expressions.tower
++++ b/scaffolding/compiler/semantic_expressions.tower
+@@ -1324,7 +1324,15 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
+ // ordinary lazy selections only if the subject needs a run-time comparison.
+ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type: FoundationType*): void* {
+     var fallback = sem_member(n, "value_fallback");
+-    if fallback == null { sem_fail(c, n, "A match expression requires a final _ => value"); return n; }
++    if fallback == null {
++        var site = n;
++        for (var i = 0 .. sem_child_count(n)) {
++            var child = sem_child(n, i);
++            if sem_is(child, "}") { site = child; break; }
++        }
++        sem_fail(c, site, "A match expression requires a final _ => value");
++        return n;
++    }
+     var arms = sem_collect(c, sem_member(n, "value_arms"), "TowerValueArm");
+     if arms == null { return n; }
+     if arms.length > 128 { sem_fail(c, n, "match supports at most 128 arms"); return n; }
+diff --git a/scaffolding/compiler/syntax_nodes.tower b/scaffolding/compiler/syntax_nodes.tower
+index 35ac823bfa4119eee9a11374d411cf0951727349..de62c8451c3eda9e0a0aae5faf7885263ba55516 100644
+--- a/scaffolding/compiler/syntax_nodes.tower
++++ b/scaffolding/compiler/syntax_nodes.tower
+@@ -146,6 +146,9 @@ export fn syntax_node_dispose(value: SyntaxNode*): void {
+     value.capture.dispose();
+     value.style.dispose();
+     value.items.dispose();
++    if value.kind == SyntaxKind.Alternative {
++        foreach (var attribute in &value.attributes) { entity_release(attribute); }
++    }
+     value.attributes.dispose();
+     foreach(var & comment in &value.comments) {
+         comment.dispose();
+diff --git a/scaffolding/compiler/syntax_reader.tower b/scaffolding/compiler/syntax_reader.tower
+index bb0c9528f006d6ed424bbdc984ca186775f87ad1..af08d9667eadd152b52a6f0d4ba6ebabafb8fe55 100644
+--- a/scaffolding/compiler/syntax_reader.tower
++++ b/scaffolding/compiler/syntax_reader.tower
+@@ -586,6 +586,7 @@ fn syntax_reader_precedence(reader: SyntaxReader*, owner: SyntaxNode*, number: v
+
+ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, explicit_style: bool): bool {
+     var appendix = false;
++    var has_hint = false;
+     foreach(var entity in &owner.attributes) {
+         var attribute = syntax_reader_attribute_node(reader, entity);
+         var kind = grammar_attribute_kind(&attribute.name);
+@@ -596,6 +597,18 @@ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, exp
+             if !syntax_reader_attribute_precedence(reader, attribute, owner) { return false; }
+             continue;
+         }
++        if kind == GrammarAttributeKind.ExpectedBefore {
++            if owner.kind != SyntaxKind.Rule { return syntax_reader_fail(reader, "expected_before applies only to parse declarations"); }
++            if has_hint { return syntax_reader_fail(reader, "Duplicate expected_before attribute"); }
++            has_hint = true;
++            var usage = "expected_before requires two nonempty strings for the token and message";
++            if attribute.items.length != 2 { return syntax_reader_fail(reader, usage); }
++            foreach (var item in &attribute.items) {
++                var arg = syntax_reader_attribute_node(reader, item);
++                if arg.kind != SyntaxKind.AttributeString || arg.text.length == 0 { return syntax_reader_fail(reader, usage); }
++            }
++            continue;
++        }
+         if kind == GrammarAttributeKind.SourceAppendix {
+             if owner.kind != SyntaxKind.Rule || appendix { return syntax_reader_fail(reader, "source_appendix marks one parse declaration"); }
+             if attribute.items.length != 0 {
+@@ -715,6 +728,20 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
+         alternatives = syntax_reader_member(alternatives, "previous");
+     }
+     syntax_reader_reverse(&rule.items);
++    // A revision can retain a production independently of its declaration.
++    // Keep the original attribute entity with the alternative it describes.
++    foreach (var entity in &rule.attributes) {
++        if grammar_attribute_kind(&syntax_reader_attribute_node(reader, entity).name) != GrammarAttributeKind.ExpectedBefore { continue; }
++        foreach (var item in &rule.items) {
++            var alternative = syntax_reader_attribute_node(reader, item);
++            var first = alternative.items.length == 0 ? null : syntax_reader_attribute_node(reader, alternative.items.data[0]);
++            if first == null || !first.literal || first.repetition != 0 {
++                return syntax_reader_fail(reader, "expected_before requires a leading literal on each alternative");
++            }
++            if !syntax_reader_ok(reader, alternative.attributes.push(entity)) { return false; }
++            entity_retain(entity);
++        }
++    }
+     var body = syntax_reader_member(replacement, "body");
+     var handler_kind = syntax_reader_member(replacement, "kind");
+     var check_tail = syntax_reader_member(replacement, "check");
+diff --git a/scaffolding/compiler/syntax_session_diagnostic.tower b/scaffolding/compiler/syntax_session_diagnostic.tower
+index 33518fc3fdac9d13a66367bcbdbd0308b280d8a5..f917640b261c8f2f7f8e355de05e58de1c972d9c 100644
+--- a/scaffolding/compiler/syntax_session_diagnostic.tower
++++ b/scaffolding/compiler/syntax_session_diagnostic.tower
+@@ -14,6 +14,8 @@ import syntax_emission;
+ import syntax_emission_lexical;
+ import syntax_emission_types;
+ import syntax_revision;
++import syntax_nodes;
++import syntax_types;
+ import syntax_reader;
+ import syntax_session_types;
+ import syntax_version_presentation;
+@@ -55,6 +57,30 @@ export fn syntax_session_diagnostic_result(value: SyntaxSession*, recognizer: Pa
+
+ extern fn compiler_buffer_allocate(bytes: usize): void*;
+
++// The table supplies only production numbers. Resolve the hint against the
++// current revision, so a cached table never lends text from an older edit.
++fn syntax_expected_before(input: SyntaxDiagnosticInput*, emission: SyntaxEmission*, definitions: FrontendRevision*,
++    kind: void*): SyntaxNode* {
++    if !input.repairs || !input.complete || input.cursor <= input.offset || input.cursor > input.size { return null; }
++    var message: SyntaxNode* = null;
++    for (var i = 0 .. input.count) {
++        var option = &input.options[i];
++        if option.insertion || option.starter == ParserNoIndex() { continue; }
++        var row = syntax_emission_find_index(emission, option.starter);
++        if row == null { continue; }
++        var rule = syntax_revision_rule(definitions, row.name, syntax_text_length(row.name));
++        if rule == null || row.alternative >= rule.count { continue; }
++        var alternative = syntax_revision_node(rule.alternatives[row.alternative], kind);
++        if alternative == null || alternative.attributes.length == 0 { continue; }
++        var attribute = syntax_revision_node(alternative.attributes.data[0], kind);
++        var before = syntax_revision_node(attribute.items.data[0], kind);
++        if bytes_compare(before.text.data, before.text.length, input.source + input.offset, input.cursor - input.offset) != 0 { continue; }
++        if message != null { return null; }
++        message = syntax_revision_node(attribute.items.data[1], kind);
++    }
++    return message;
++}
++
+ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recognizer: ParserRequest*, repairs: bool,
+     text: WorkBuffer*): WorkBudgetError {
+     if value == null || recognizer == null || text == null { return WorkBudgetError.Invalid; }
+@@ -100,6 +126,12 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
+     var output: SyntaxDiagnosticText = default;
+     format_storage_begin(&output.result, recognizer.runtime.budget);
+     defer format_dispose(&output.result);
++    var hint = syntax_expected_before(&input, emission, definitions, value.pins.version.kinds.syntax);
++    if hint != null {
++        var writer: FormatEngine = {result: &output.result, ..default};
++        format_bytes(&writer, &hint.text);
++        return format_storage_finish(&output.result, text);
++    }
+     format_syntax_diagnostic(&input, &output);
+     if output.result.failed { return format_storage_error(&output.result); }
+     var description: FormatResult = default;

@@ -19,5 +19,7 @@ struct FrontendExpectation {
     id: u32;
     insertion: bool;
     completes: bool;
+    // Unique production that can begin with this token after LR reductions.
+    starter: usize;
     contexts: work_vector(FrontendRulePosition);
 }

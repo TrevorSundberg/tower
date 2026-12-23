@@ -1,0 +1,35 @@
+import tower;
+import library.float_vectors;
+import library.operand_type;
+
+// Use the nominal vector type. A padded record can have the same size.
+fn matching_lanes(V: type, T: type): usize {
+    if type_value(V) == type_value(T) { return 1; }
+    if type_value(V) == type_value(lanes2(T)) { return 2; }
+    if type_value(V) == type_value(lanes3(T)) { return 3; }
+    if type_value(V) == type_value(lanes4(T)) { return 4; }
+    return 0;
+}
+
+// A scalar supplies one component to a constructor or a broadcast.
+fn vector_lane_count(V: type): usize {
+    var width = matching_lanes(V, f32);
+    if width == 0 { width = matching_lanes(V, i32); }
+    if width == 0 { width = matching_lanes(V, u32); }
+    if width == 0 { width = matching_lanes(V, bool); }
+    if width == 0 { trap("lanesof expects f32, i32, u32, bool or a vec of one of these types", 0); }
+    return width;
+}
+
+parse TowerExpression |= 'lanesof' '(' $input:TowerExpression ')'
+    => replace { comptime(vector_lane_count(inspect_operand($input).resolved_type)) };
+
+// A scalar is its own lane type. Keep the same nominal tests as lanesof.
+fn lane_type(V: type): type {
+    if matching_lanes(V, f32) != 0 { return f32; }
+    if matching_lanes(V, i32) != 0 { return i32; }
+    if matching_lanes(V, u32) != 0 { return u32; }
+    if matching_lanes(V, bool) != 0 { return bool; }
+    trap("lane_type expects f32, i32, u32, bool or a vec of one of these types", 0);
+    return V;
+}

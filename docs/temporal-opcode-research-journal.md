@@ -258064,3 +258064,54 @@ value as an index. The registered test checks both target layouts and
 allocation failure. See the [proof journal](research/stronghold-proofs-proposal.md#2026-12-23--checking-the-caller-of-an-owned-array-function)
 for reproduction, controls, assumptions, prior qualification and open
 coverage. No temporal engine or profile admission rule changed.
+
+## 2026-12-23 — Explain a missing match fallback at the closing brace
+
+A statement ending in `match x { 1 => {} }` used to suggest identifiers,
+numbers and other arm starters. The required last arm is `_ => {}`.
+The statement grammar now explains that requirement at the closing brace.
+For an expression from `library.match_value`, the checker still requires
+`_ => value`. It now points to the direct closing token of the affected
+match, including when matches nest. A value outside the declared enum
+members still takes the explicit fallback in both forms.
+
+A second production for the unfinished statement introduced a reduction
+conflict. Instead, the existing lookahead probe records which production,
+if unique, can begin with each possible terminal after reductions.
+An imported grammar can use the same facility as Tower.
+
+```tower
+[expected_before("]", "Finish the list with stop;")]
+parse Finish = 'stop' ';';
+```
+
+The table supplies a production number. Its alternative retains the
+attribute in the active syntax revision. A change to just the message
+therefore survives table reuse. Competing hints leave the ordinary
+expected tokens intact. A working single-token insertion keeps its
+specific repair. The hint changes neither the accepted input nor the
+cost of successful LR shifts.
+
+The old Linux bootstrap rejected the attribute in the active prelude.
+The successor uses the previous prelude and the compiler changes in
+`bootstrap/source-changes.patch`. Three generations and a relocated
+rebuild from the packaged compiler agreed byte for byte. All seven
+optimized Mach-O checks stayed fixed. Padding the old resource inputs
+to the two new source lengths reproduced all seven new raw hashes.
+
+Two interpreters on Linux x64 and WASI agreed on 24 diagnostic cases.
+The repaired enum example printed 3 twice, and the repaired imported
+list printed 42, including after Foundation replay. Nine scene-plane
+cases matched their CPU references on Vulkan and passed hardware
+WebGPU checks. On twelve alternating local pairs the median time for
+the repaired match was 425.475 ms before and 425.402 ms after.
+
+The first package exceeded the 4,456,448-byte first-edit object limit
+by 1,790 bytes. The hover and checker dispatch paths tested the same
+node with sem_is many times. Each now reads the parser label once and
+uses sem_equal for the comparisons until the node changes. This keeps
+the hover text and avoids introducing a global initializer in a cyclic
+module. The same browser packager then measured 4,454,152 bytes across
+25 objects. Neither the bootstrap inputs nor the budget changed for this
+second step. Ten more alternating pairs gave 423.533 ms before label
+reuse and 419.733 ms after on the repaired program.

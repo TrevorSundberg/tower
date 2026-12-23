@@ -1482,6 +1482,11 @@ Duplicate and out-of-range patterns are errors. Both forms require a final
 an integer to an enum can produce an unnamed value. Patterns cannot call
 functions. Guards, bindings and ranges are unavailable.
 
+If you close a match without the wildcard arm, the diagnostic points to
+the closing brace. Add `_ => {}` before it for a statement with no
+fallback action. For an expression, supply a result such as `_ => 1`
+with the same type as the other results.
+
 In a statement each body requires braces and introduces a lexical scope.
 Commas after braced arms are optional. A match is not a loop:
 `break` and `continue` inside an arm apply to an enclosing loop. `while` tests its

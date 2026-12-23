@@ -151,6 +151,7 @@ fn frontend_diagnostic_consume(d: FrontendDiagnostic*, id: u32): u32 {
 export fn frontend_diagnostic_contexts(d: FrontendDiagnostic*, items: FrontendContextPosition*, count: usize): void {
     var frames = lr_probe_frames(d.stack);
     var frame_count = lr_probe_count(d.stack);
+    var matched = false;
     var i: usize = 0;
     loop {
         var done = i == count;
@@ -158,6 +159,12 @@ export fn frontend_diagnostic_contexts(d: FrontendDiagnostic*, items: FrontendCo
             break;
         }
         var item = &items[i];
+        // An entry is useful for a rule's own hint, but isn't an enclosing
+        // context. Never choose between rules sharing a first terminal.
+        if item.terminal && d.current.id >= item.first && d.current.id <= item.last {
+            d.current.starter = !matched && item.term == 0 ? item.production : lr_none();
+            matched = true;
+        }
         var active = item.term != 0;
         var last = frame_count -1;
         var within = item.term < last;
@@ -251,6 +258,7 @@ export fn frontend_diagnostic_next(d: FrontendDiagnostic*): u32 {
                 return 0;
             }
             d.current.id = d.candidates[d.index];
+            d.current.starter = lr_none();
             d.index++;
             d.state = lr_none();
             d.accepted = lr_probe_step(d.stack, d.current.id, &d.state);

@@ -588,6 +588,7 @@ export fn parser_recognizer_diagnostic_result(request: ParserRequest*, reader: P
         var option = &owner.options.data[index];
         *option = default;
         option.id = value.id;
+        option.starter = value.starter;
         var label = &owner.labels.data[owner.labels.length++];
         *label = default;
         *error = parser_presentation_buffer_result(request.table, ParserFormatKind.Expected,

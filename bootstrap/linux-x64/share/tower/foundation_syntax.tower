@@ -48,7 +48,9 @@ parse CoreReturn = 'return' $value:CoreOperand? ';';
 parse CoreCallStatement = $call:CoreCall ';';
 parse Statement |= CoreFunction | CoreReturn | CoreCallStatement;
 
-parse CoreField = $name:Identifier ':' $type:CoreType ';';
+[contextual][keyword] token FieldAlignment = /align/;
+parse CoreField = $name:Identifier ':' $type:CoreType ';'
+                | $name:Identifier ':' $type:CoreType FieldAlignment '(' $alignment:Number ')' ';';
 parse CoreStruct = 'struct' $name:Identifier '{' $fields:CoreField* '}';
 parse Statement |= CoreStruct;
 

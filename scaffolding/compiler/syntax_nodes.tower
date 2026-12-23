@@ -146,6 +146,9 @@ export fn syntax_node_dispose(value: SyntaxNode*): void {
     value.capture.dispose();
     value.style.dispose();
     value.items.dispose();
+    if value.kind == SyntaxKind.Alternative {
+        foreach (var attribute in &value.attributes) { entity_release(attribute); }
+    }
     value.attributes.dispose();
     foreach(var & comment in &value.comments) {
         comment.dispose();

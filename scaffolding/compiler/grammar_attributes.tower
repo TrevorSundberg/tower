@@ -9,7 +9,7 @@ var AttributeSingleQuote: u8 = 39;
 var AttributeDoubleQuote: u8 = 34;
 var AttributeTerminalRule: usize = ~0;
 
-enum GrammarAttributeKind: u32 { Unknown, Style, Contextual, Precedence, SourceAppendix }
+enum GrammarAttributeKind: u32 { Unknown, Style, Contextual, Precedence, SourceAppendix, ExpectedBefore }
 enum GrammarAssociativity: u32 { None, Left, Right, Nonassociative }
 
 fn grammar_attribute_equal(text: vector(u8)*, spelling: u8*): bool {
@@ -33,6 +33,7 @@ fn grammar_attribute_kind(name: vector(u8)*): GrammarAttributeKind {
     if grammar_attribute_equal(name, "contextual") { return GrammarAttributeKind.Contextual; }
     if grammar_attribute_equal(name, "precedence") { return GrammarAttributeKind.Precedence; }
     if grammar_attribute_equal(name, "source_appendix") { return GrammarAttributeKind.SourceAppendix; }
+    if grammar_attribute_equal(name, "expected_before") { return GrammarAttributeKind.ExpectedBefore; }
     return GrammarAttributeKind.Unknown;
 }
 

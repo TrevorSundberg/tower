@@ -1,4 +1,5 @@
 import tower;
+import integer_bits;
 import work_buffer;
 import work_buffer_types;
 import work_budget_types;
@@ -22,7 +23,7 @@ fn work_arena_chunk_allocate(chunk: WorkArenaChunk*, bytes: usize, alignment: us
     var maximum = ~convert(usize, 0);
     var mask = alignment - 1;
     if chunk.used > maximum - base || base + chunk.used > maximum - mask { return null; }
-    var address = (base + chunk.used + mask) & ~mask;
+    var address = align_up_power_of_two(base + chunk.used, alignment);
     var offset = address - base;
     if offset > chunk.storage.capacity || bytes > chunk.storage.capacity - offset { return null; }
     chunk.used = offset + bytes;

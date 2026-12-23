@@ -89,6 +89,11 @@ The old `as style`, `when expected` and `@ level direction` forms remain accepte
 for compatibility. Duplicate old/new specifications are diagnosed. Attribute
 nodes retain source order, spans and canonical grammar formatting.
 
+On a parse declaration, `[expected_before("}", "Add the final arm")]`
+can explain a missing rule when the parser encounters a closing brace.
+See [grammar-driven diagnostics](parser.md#grammar-driven-diagnostics)
+for the conditions and an example.
+
 ## Staged aggregate results
 
 Explicit `comptime` also supports struct results outside attributes. Construction,

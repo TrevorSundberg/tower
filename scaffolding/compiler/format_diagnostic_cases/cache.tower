@@ -13,4 +13,11 @@ test() {
     assert(backend_contains(moved, "Statement = 'say' Number ';' (input.tower:4:19)"), moved);
     assert(diagnostic_offset() == diagnostic_source_size(), "Insertion at edited EOF");
     assert(diagnostic_cache_hits() > 0, "Reuse the cached grammar after moving its declaration");
+
+    reject("finish", 155, NoErrorLength, "Finish the list with stop;");
+    var edited = require_error("finish_edited", 152, NoErrorLength, true);
+    defer free(edited);
+    assert(backend_equal(edited, "End the list with stop;"), edited);
+    reject("finish_ambiguous", 186, NoErrorLength, "Unexpected ']'. Expected 'stop'.");
+    accept("finish_repaired");
 }

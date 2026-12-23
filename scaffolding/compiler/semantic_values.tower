@@ -440,7 +440,8 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
     }
     n = sem_surface_unwrap(n);
     if !sem_check_expression_rewrite(c, n) { return n; }
-    if sem_is(n, "TowerSourceOffset") {
+    var label = sem_label(n);
+    if sem_equal(label, "TowerSourceOffset") {
         var value = sem_node_result(c, n, KOperand);
         if value == null { return null; }
         if value.start > convert(usize, maxof(u32)) {
@@ -452,8 +453,8 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         value.constant = true;
         return sem_surface_expected(c, n, expected_type);
     }
-    if sem_is(n, "CoreRequiredValue") { return sem_required_operand(c, n, sem_member(n, "value"), expected_type); }
-    if sem_is(n, "CoreExpressionType") || sem_is(n, "CoreExpectedType") || sem_is(n, "CoreEnclosingResultType") || sem_is(n, "CoreStorageType") {
+    if sem_equal(label, "CoreRequiredValue") { return sem_required_operand(c, n, sem_member(n, "value"), expected_type); }
+    if sem_equal(label, "CoreExpressionType") || sem_equal(label, "CoreExpectedType") || sem_equal(label, "CoreEnclosingResultType") || sem_equal(label, "CoreStorageType") {
         var type = sem_type(c, n);
         if !sem_ok(c) || type == null { return n; }
         var value = sem_node_result(c, n, KTypeReference);
@@ -462,20 +463,20 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         value.type = sem_type_value(c, SType, 0, null);
         return sem_surface_expected(c, n, expected_type);
     }
-    if sem_is(n, "TowerTypeProperty") { return sem_type_property(c, n, expected_type); }
-    if sem_is(n, "CoreSyntaxCapture") { return sem_explicit_capture(c, n, expected_type); }
-    if sem_is(n, "CoreSyntaxOperand") {
+    if sem_equal(label, "TowerTypeProperty") { return sem_type_property(c, n, expected_type); }
+    if sem_equal(label, "CoreSyntaxCapture") { return sem_explicit_capture(c, n, expected_type); }
+    if sem_equal(label, "CoreSyntaxOperand") {
         var template = sem_member(n, "template");
         if template != null { return sem_syntax_build(c, n, template, expected_type); }
         var splice = sem_member(n, "splice");
         if splice != null { return sem_syntax_forward(c, n, splice, expected_type); }
         return sem_syntax_operand_capture(c, n, sem_member(n, "tree"), expected_type);
     }
-    if sem_is(n, "CoreSyntaxProperty") { return sem_syntax_property(c, n, expected_type); }
-    if sem_is(n, "CoreMetadataValue") { return sem_metadata_literal(c, n, expected_type); }
-    if sem_is(n, "TowerStorageFill") { return sem_storage_fill(c, n, expected_type); }
-    if sem_is(n, "TowerInitializer") { return sem_aggregate_initialization(c, n, expected_type); }
-    if sem_is(n, "TowerNullAccess") {
+    if sem_equal(label, "CoreSyntaxProperty") { return sem_syntax_property(c, n, expected_type); }
+    if sem_equal(label, "CoreMetadataValue") { return sem_metadata_literal(c, n, expected_type); }
+    if sem_equal(label, "TowerStorageFill") { return sem_storage_fill(c, n, expected_type); }
+    if sem_equal(label, "TowerInitializer") { return sem_aggregate_initialization(c, n, expected_type); }
+    if sem_equal(label, "TowerNullAccess") {
         var result = sem_surface_nullable(c, n, expected_type);
         if sem_ok(c) {
             var value = sem_get(result);
@@ -487,8 +488,8 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         }
         return result;
     }
-    var surface = sem_is(n, "TowerExpression");
-    surface ||= sem_is(n, "TowerComma");
+    var surface = sem_equal(label, "TowerExpression");
+    surface ||= sem_equal(label, "TowerComma");
     if surface {
         var result = sem_surface(c, n, expected_type);
         if sem_ok(c) {

@@ -40,6 +40,7 @@ struct EntityTableAddition {
 // Small fixed availability index; the owned chain includes full pages too.
 var EntityComponentPoolBuckets: usize = 8;
 struct EntityComponentPool {
+    retain_empty: bool;
     available: EntityComponentPage*[EntityComponentPoolBuckets];
     owned: EntityComponentPage*;
 }
@@ -187,6 +188,7 @@ struct EntityTable {
     length: usize;
     capacity: usize;
     pending: usize;
+    early: u8[16];
 }
 struct EntityTableMatch {
     table: EntityTable*;

@@ -14,6 +14,8 @@ import syntax_emission;
 import syntax_emission_lexical;
 import syntax_emission_types;
 import syntax_revision;
+import syntax_nodes;
+import syntax_types;
 import syntax_reader;
 import syntax_session_types;
 import syntax_version_presentation;
@@ -54,6 +56,30 @@ export fn syntax_session_diagnostic_result(value: SyntaxSession*, recognizer: Pa
 }
 
 extern fn compiler_buffer_allocate(bytes: usize): void*;
+
+// The table supplies only production numbers. Resolve the hint against the
+// current revision, so a cached table never lends text from an older edit.
+fn syntax_expected_before(input: SyntaxDiagnosticInput*, emission: SyntaxEmission*, definitions: FrontendRevision*,
+    kind: void*): SyntaxNode* {
+    if !input.repairs || !input.complete || input.cursor <= input.offset || input.cursor > input.size { return null; }
+    var message: SyntaxNode* = null;
+    for (var i = 0 .. input.count) {
+        var option = &input.options[i];
+        if option.insertion || option.starter == ParserNoIndex() { continue; }
+        var row = syntax_emission_find_index(emission, option.starter);
+        if row == null { continue; }
+        var rule = syntax_revision_rule(definitions, row.name, syntax_text_length(row.name));
+        if rule == null || row.alternative >= rule.count { continue; }
+        var alternative = syntax_revision_node(rule.alternatives[row.alternative], kind);
+        if alternative == null || alternative.attributes.length == 0 { continue; }
+        var attribute = syntax_revision_node(alternative.attributes.data[0], kind);
+        var before = syntax_revision_node(attribute.items.data[0], kind);
+        if bytes_compare(before.text.data, before.text.length, input.source + input.offset, input.cursor - input.offset) != 0 { continue; }
+        if message != null { return null; }
+        message = syntax_revision_node(attribute.items.data[1], kind);
+    }
+    return message;
+}
 
 export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recognizer: ParserRequest*, repairs: bool,
     text: WorkBuffer*): WorkBudgetError {
@@ -100,6 +126,12 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
     var output: SyntaxDiagnosticText = default;
     format_storage_begin(&output.result, recognizer.runtime.budget);
     defer format_dispose(&output.result);
+    var hint = syntax_expected_before(&input, emission, definitions, value.pins.version.kinds.syntax);
+    if hint != null {
+        var writer: FormatEngine = {result: &output.result, ..default};
+        format_bytes(&writer, &hint.text);
+        return format_storage_finish(&output.result, text);
+    }
     format_syntax_diagnostic(&input, &output);
     if output.result.failed { return format_storage_error(&output.result); }
     var description: FormatResult = default;

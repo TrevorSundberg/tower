@@ -1,0 +1,2 @@
+import tower;
+[expected_before("]", "")] parse Finish = 'stop' ';';

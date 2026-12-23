@@ -346,8 +346,8 @@ no precedence grammar and no user-written phi nodes. See
 
 # Grammar-driven diagnostics
 
-Syntax errors are generated from the active LR table, without user-authored error
-annotations. The diagnostic path tests expected terminals through reductions on
+Syntax errors come from the active LR table. The diagnostic path tests
+expected terminals through reductions on
 a temporary stack of state pointers (lookahead correction). It never runs semantic
 actions, constructs trees, installs declarations or changes the recognizer stack.
 Successful parsing keeps its existing shift/reduce path.
@@ -369,6 +369,29 @@ per probe, 8,192 actions per diagnostic, a 4,096-state copied-stack limit and 32
 skipped tokens per speculative read. Exhaustion suppresses definite repair hints.
 No deletion, replacement, multi-insertion search or multi-error resynchronization
 is implemented. Parsing still stops at the first error.
+
+A grammar can explain what is missing when the next token would close a
+construct. For example, the last line below ends a list too soon.
+
+```tower
+import foundation;
+[expected_before("]", "Finish the list with stop;")]
+parse Finish = 'stop' ';';
+parse Statement = 'emit' '[' Number Finish ']';
+emit [42]
+```
+
+The diagnostic points to `]`. Writing `emit [42 stop;]` completes the list.
+The attribute takes two nonempty strings, the exact spelling of the
+unexpected token and the explanation. A parse declaration can carry it
+once. Each alternative must start with a required literal.
+
+This message applies only when the parser could start the annotated
+alternative at the error. If more than one production can shift that
+literal, the parser ignores the hint. It also ignores a hint if inserting
+its first literal alone works. Competing messages, incomplete searches
+and replacement templates use the usual diagnostic. The attribute never
+adds an accepted sentence or changes how the parser resolves conflicts.
 
 An error at a fresh statement/declaration boundary reports that category instead
 of listing arbitrary possible next tokens. Rule context is shown only when a

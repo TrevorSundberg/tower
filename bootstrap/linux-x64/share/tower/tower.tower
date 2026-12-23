@@ -98,7 +98,8 @@ parse TowerExpression |= TowerNullAccess;
 parse CoreLocation |= '(' $base:TowerComma ')' '.' $field:Identifier
                      | '(' $base:TowerComma ')' '[' $index:TowerExpression ']'
                      | $base:CoreCall '.' $field:Identifier | $base:CoreCall '[' $index:TowerExpression ']';
-parse CoreLocation |= $base:TowerInvoke '.' $field:Identifier | $base:TowerInvoke '[' $index:TowerExpression ']';
+parse CoreLocation |= $base:TowerInvoke '.' $field:Identifier | $base:TowerInvoke '[' $index:TowerExpression ']'
+                     | $base:CoreSyntaxProperty '[' $index:TowerExpression ']';
 // Disable the Foundation binary alternative before activating nested operands.
 parse CoreValue = CoreOperand;
 parse CoreCallArgument = CoreOperand;
@@ -123,9 +124,12 @@ parse CoreType |= CoreExpressionType;
 parse TowerExpression |= CoreExpressionType;
 parse CoreType |= 'decltype' '(' $value:TowerExpression ')' => replace { inspect_operand($value).static_type };
 parse TowerExpression |= 'decltype' '(' $value:TowerExpression ')' => replace { inspect_operand($value).static_type };
+// Only the captured value runs in the stage. A following field or index
+// belongs to the caller, including when a module adds another spelling.
 parse CoreRequiredValue = 'inspect_operand' '(' $value:TowerExpression ')' '.' StagedValueProperty;
+parse CoreRequiredValue |= 'comptime' '(' $value:TowerExpression ')';
 parse TowerExpression |= CoreRequiredValue;
-parse TowerExpression |= 'comptime' '(' $value:TowerExpression ')' => replace { inspect_operand($value).staged_value };
+parse CoreLocation |= $base:CoreRequiredValue '.' $field:Identifier | $base:CoreRequiredValue '[' $index:TowerExpression ']';
 // Layout projections read the selected target's type. Asking for an array
 // extent needs only its type identity, so the operand has no value effects.
 parse TowerExpression |= TowerTypeProperty;

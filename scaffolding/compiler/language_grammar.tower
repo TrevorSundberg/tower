@@ -432,6 +432,9 @@ fn language_grammar_details(q: CompletionQuery*, leaf: void*, node: void*): void
         if attribute == GrammarAttributeKind.SourceAppendix {
             description = "Maps grammar after ordinary source text. Use source_appendix(group) to resume at the next statement.";
         }
+        if attribute == GrammarAttributeKind.ExpectedBefore {
+            description = "Shows a diagnostic when this rule could start at an unexpected token with the given spelling.";
+        }
         language_string(q, "description", description);
         return;
     }
@@ -640,132 +643,133 @@ fn language_capture_categories(q: CompletionQuery*, declaration: SyntaxNode*, ca
 }
 
 fn language_template_role(node: void*, kind: u8**, description: u8**): bool {
-    if sem_is(node, "CoreAddress") {
+    var name = sem_label(node);
+    if sem_equal(name, "CoreAddress") {
         *kind = "address of";
         *description = "Takes the address of the substituted location. The result is a pointer to that location's resolved type.";
         return true;
     }
-    if sem_is(node, "CoreLoad") {
+    if sem_equal(name, "CoreLoad") {
         *kind = "pointer dereference";
         *description = "Loads the value at this pointer; its pointee type is resolved after capture substitution.";
         return true;
     }
-    if sem_is(node, "CoreCall") {
+    if sem_equal(name, "CoreCall") {
         *kind = "replacement call";
         *description = "Calls this function after captured arguments are substituted. Specialization and parameter types are checked in the expanded code.";
         return true;
     }
-    if sem_is(node, "CoreLocation") {
+    if sem_equal(name, "CoreLocation") {
         *kind = "replacement location";
         *description = "Resolves a variable, field or indexed location in the expanded code's lexical scope.";
         return true;
     }
-    if sem_is(node, "CoreType") {
+    if sem_equal(name, "CoreType") {
         *kind = "replacement type";
         *description = "Resolves this type name in the expanded code's scope after substitution.";
         return true;
     }
-    if sem_is(node, "CoreDeclare") {
+    if sem_equal(name, "CoreDeclare") {
         *kind = "replacement declaration";
         *description = "Declares a variable in the expanded code's scope; its type and initializer are checked after substitution.";
         return true;
     }
-    if sem_is(node, "CoreReturn") {
+    if sem_equal(name, "CoreReturn") {
         *kind = "replacement return";
         *description = "Returns from the containing function after expansion; its value must match that function's return type.";
         return true;
     }
-    if sem_is(node, "CoreIf") {
+    if sem_equal(name, "CoreIf") {
         *kind = "replacement conditional";
         *description = "Branches on a bool value after capture substitution and ordinary type checking.";
         return true;
     }
-    if sem_is(node, "CoreLoop") {
+    if sem_equal(name, "CoreLoop") {
         *kind = "replacement loop";
         *description = "Repeats this expanded block until control leaves it.";
         return true;
     }
-    if sem_is(node, "CoreBlock") {
+    if sem_equal(name, "CoreBlock") {
         *kind = "replacement block";
         *description = "Groups expanded statements in a lexical scope, preserving statement order.";
         return true;
     }
-    if sem_is(node, "CoreAssign") {
+    if sem_equal(name, "CoreAssign") {
         *kind = "replacement assignment";
         *description = "Stores into the resolved location after substitution; source and destination types must be compatible.";
         return true;
     }
-    if sem_is(node, "CoreOperand") {
+    if sem_equal(name, "CoreOperand") {
         *kind = "replacement value";
         *description = "A value in the replacement; its type is checked in the expanded code.";
         return true;
     }
-    if sem_is(node, "CoreBinary") {
+    if sem_equal(name, "CoreBinary") {
         *kind = "replacement binary operation";
         *description = "Applies this operator to the substituted operands, with ordinary type checking and operation semantics.";
         return true;
     }
-    if sem_is(node, "CoreTarget") {
+    if sem_equal(name, "CoreTarget") {
         *kind = "assignment destination";
         *description = "Selects the location to store into after capture substitution.";
         return true;
     }
-    if sem_is(node, "CoreParameter") {
+    if sem_equal(name, "CoreParameter") {
         *kind = "replacement parameter";
         *description = "Declares a typed parameter on the generated function.";
         return true;
     }
-    if sem_is(node, "CoreFunction") {
+    if sem_equal(name, "CoreFunction") {
         *kind = "replacement function";
         *description = "Declares a function; its parameters, result type and body are checked after substitution.";
         return true;
     }
-    if sem_is(node, "CoreExternal") {
+    if sem_equal(name, "CoreExternal") {
         *kind = "replacement external function";
         *description = "Declares an external function with an explicit parameter and result signature.";
         return true;
     }
-    if sem_is(node, "CoreExport") {
+    if sem_equal(name, "CoreExport") {
         *kind = "replacement exported function";
         *description = "Declares an exported function with an explicit parameter and result signature.";
         return true;
     }
-    if sem_is(node, "CoreStruct") {
+    if sem_equal(name, "CoreStruct") {
         *kind = "replacement struct";
         *description = "Declares a nominal struct; field types and target layout are resolved after substitution.";
         return true;
     }
-    if sem_is(node, "CoreField") {
+    if sem_equal(name, "CoreField") {
         *kind = "replacement field";
         *description = "Declares a struct field with a type resolved after substitution.";
         return true;
     }
-    if sem_is(node, "CoreEnum") {
+    if sem_equal(name, "CoreEnum") {
         *kind = "replacement enum";
         *description = "Declares a nominal integer enum; representation and members are checked after substitution.";
         return true;
     }
-    if sem_is(node, "CoreEnumMember") {
+    if sem_equal(name, "CoreEnumMember") {
         *kind = "replacement enum member";
         *description = "Declares a member of the generated enum with a checked discriminant.";
         return true;
     }
-    if sem_is(node, "CoreBreak") {
+    if sem_equal(name, "CoreBreak") {
         *kind = "replacement break";
         *description = "Leaves the enclosing loop in the expanded code.";
         return true;
     }
-    if sem_is(node, "CoreContinue") {
+    if sem_equal(name, "CoreContinue") {
         *kind = "replacement continue";
         *description = "Continues the enclosing loop in the expanded code.";
         return true;
     }
-    if sem_is(node, "CoreCallStatement") {
+    if sem_equal(name, "CoreCallStatement") {
         *kind = "replacement call statement";
         *description = "Evaluates this call in statement order after capture substitution.";
         return true;
     }
-    if sem_is(node, "CorePointerArgument") {
+    if sem_equal(name, "CorePointerArgument") {
         *kind = "replacement type argument";
         *description = "Forms a pointer or array argument; its role is resolved by the called function after substitution.";
         return true;

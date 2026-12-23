@@ -586,6 +586,7 @@ fn syntax_reader_precedence(reader: SyntaxReader*, owner: SyntaxNode*, number: v
 
 fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, explicit_style: bool): bool {
     var appendix = false;
+    var has_hint = false;
     foreach(var entity in &owner.attributes) {
         var attribute = syntax_reader_attribute_node(reader, entity);
         var kind = grammar_attribute_kind(&attribute.name);
@@ -594,6 +595,18 @@ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, exp
         }
         if kind == GrammarAttributeKind.Precedence {
             if !syntax_reader_attribute_precedence(reader, attribute, owner) { return false; }
+            continue;
+        }
+        if kind == GrammarAttributeKind.ExpectedBefore {
+            if owner.kind != SyntaxKind.Rule { return syntax_reader_fail(reader, "expected_before applies only to parse declarations"); }
+            if has_hint { return syntax_reader_fail(reader, "Duplicate expected_before attribute"); }
+            has_hint = true;
+            var usage = "expected_before requires two nonempty strings for the token and message";
+            if attribute.items.length != 2 { return syntax_reader_fail(reader, usage); }
+            foreach (var item in &attribute.items) {
+                var arg = syntax_reader_attribute_node(reader, item);
+                if arg.kind != SyntaxKind.AttributeString || arg.text.length == 0 { return syntax_reader_fail(reader, usage); }
+            }
             continue;
         }
         if kind == GrammarAttributeKind.SourceAppendix {
@@ -715,6 +728,20 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
         alternatives = syntax_reader_member(alternatives, "previous");
     }
     syntax_reader_reverse(&rule.items);
+    // A revision can retain a production independently of its declaration.
+    // Keep the original attribute entity with the alternative it describes.
+    foreach (var entity in &rule.attributes) {
+        if grammar_attribute_kind(&syntax_reader_attribute_node(reader, entity).name) != GrammarAttributeKind.ExpectedBefore { continue; }
+        foreach (var item in &rule.items) {
+            var alternative = syntax_reader_attribute_node(reader, item);
+            var first = alternative.items.length == 0 ? null : syntax_reader_attribute_node(reader, alternative.items.data[0]);
+            if first == null || !first.literal || first.repetition != 0 {
+                return syntax_reader_fail(reader, "expected_before requires a leading literal on each alternative");
+            }
+            if !syntax_reader_ok(reader, alternative.attributes.push(entity)) { return false; }
+            entity_retain(entity);
+        }
+    }
     var body = syntax_reader_member(replacement, "body");
     var handler_kind = syntax_reader_member(replacement, "kind");
     var check_tail = syntax_reader_member(replacement, "check");

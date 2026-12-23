@@ -1,0 +1,2 @@
+import tower;
+[expected_before("]", "End the list")] parse Finish = 'stop' ';' | Identifier;

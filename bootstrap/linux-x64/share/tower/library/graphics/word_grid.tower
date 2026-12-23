@@ -1,4 +1,5 @@
 import tower;
+import .integer_bits;
 
 enum WordShaderStage: u32 { Compute, Fragment, Vertex }
 
@@ -40,6 +41,10 @@ extern fn tower_compute_workgroup_v1(value: WordWorkgroup*): void;
 
 var ScalarWordEdge: u32 = 1;
 var TiledWordEdge: u32 = 8;
+
+fn word_grid_tiles(extent: u32): u32 {
+    return ceil_div_unsigned(extent, TiledWordEdge);
+}
 
 fn two_lane_workgroup(group: WordWorkgroup): bool { return group.x == 2 && group.y == 1 && group.z == 1; }
 

@@ -1,1 +1,1 @@
-Unexpected '}'. Expected Identifier, Number, ',', '(', '-', 'inspect_operand', among other valid continuations.
+A match statement requires a final _ => {}

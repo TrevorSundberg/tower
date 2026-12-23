@@ -1,4 +1,5 @@
 import tower;
+import integer_bits;
 
 // Decimal text for integers. Each writer stores the most significant digit
 // first at `out` and returns the number of bytes written. It writes no
@@ -48,10 +49,10 @@ fn decimal_unsigned_padded(out: u8*, value: u64, minimum: usize): usize {
 
 // A negative value starts with a minus sign. `out` must hold DecimalTextCapacity bytes.
 fn decimal_signed(out: u8*, value: i64): usize {
-    var magnitude = bits(u64, value);
+    var magnitude = unsigned_magnitude_i64(value);
     if value >= 0 { return decimal_unsigned(out, magnitude); }
     out[0] = DecimalMinus;
-    return 1 + decimal_unsigned(out + 1, 0 - magnitude);
+    return 1 + decimal_unsigned(out + 1, magnitude);
 }
 
 // Format the low `width` bits of `raw` as an integer of that width, where

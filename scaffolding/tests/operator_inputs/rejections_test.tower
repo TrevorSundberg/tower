@@ -17,6 +17,7 @@ test() {
     expect_rejection("operator_inputs/run_call", statement_only);
     expect_rejection("operator_inputs/run_group", statement_only);
     expect_rejection("operator_inputs/match_value_fallback", "A match expression requires a final _ => value");
+    expect_error_offset("159");
     expect_rejection("operator_inputs/match_value_duplicate", "Duplicate match pattern");
     expect_rejection("operator_inputs/match_value_dynamic", "Match patterns must be literals or enum members");
     expect_rejection("operator_inputs/match_value_range", "Integer literal out of range for u8");
@@ -25,6 +26,8 @@ test() {
     expect_rejection("operator_inputs/match_value_aggregate", "Match arms require a scalar result");
     expect_rejection("operator_inputs/match_value_depth", "Expression lowering exceeds Foundation block nesting limit of 128");
     expect_rejection("operator_inputs/contextual_argument", "Expected contextual or contextual(Identifier)");
+    expect_rejection("operator_inputs/expected_before_argument", "expected_before requires two nonempty strings for the token and message");
+    expect_rejection("operator_inputs/expected_before_start", "expected_before requires a leading literal on each alternative");
     var three = "f32_3 needs exactly three components from an f32_2 and a scalar";
     expect_rejection("operator_inputs/f32_3_short", three);
     expect_rejection("operator_inputs/f32_3_excess", three);

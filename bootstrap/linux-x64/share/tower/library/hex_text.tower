@@ -1,6 +1,6 @@
 import tower;
 
-// Lowercase hexadecimal text for integers and byte strings. Each writer stores
+// ASCII hexadecimal digits and lowercase text for integers and byte strings. Each writer stores
 // the most significant digit first at `out` and returns the number of bytes
 // written. It writes no terminator and no `0x` prefix.
 var HexBits: u32 = 4;
@@ -12,6 +12,15 @@ var HexDigits: type = u8[HexDigitCapacity];
 fn hex_digit(nibble: u64): u8 {
     var digits = "0123456789abcdef";
     return digits[convert(usize, nibble & HexNibbleMask)];
+}
+
+// Decode one ASCII hex digit in either case. Other bytes return -1.
+fn hex_value(c: u8): i32 {
+    // Unsigned subtraction puts bytes below each range above its upper bound.
+    var digit = convert(u32, c) - 48;
+    if digit < 10 { return convert(i32, digit); }
+    var letter = (convert(u32, c) | 32) - 97;
+    return letter < 6 ? convert(i32, letter) + 10 : -1;
 }
 
 // Exactly `digits` characters for the low `digits * 4` bits of `value`, with

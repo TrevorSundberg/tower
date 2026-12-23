@@ -51,13 +51,14 @@ fn sem_value_call_syntax(node: void*): bool {
 
 fn sem_surface_unwrap(n: void*): void* {
     loop {
-        var wrapper = sem_is(n, "TowerExpression");
-        wrapper ||= sem_is(n, "TowerComma");
-        wrapper ||= sem_is(n, "CoreOperand");
-        wrapper ||= sem_is(n, "CoreCallArgument");
-        wrapper ||= sem_is(n, "CoreTypeArgument");
-        wrapper ||= sem_is(n, "CoreValue");
-        wrapper ||= sem_is(n, "CoreMetadataOperand");
+    var label = sem_label(n);
+        var wrapper = sem_equal(label, "TowerExpression");
+        wrapper ||= sem_equal(label, "TowerComma");
+        wrapper ||= sem_equal(label, "CoreOperand");
+        wrapper ||= sem_equal(label, "CoreCallArgument");
+        wrapper ||= sem_equal(label, "CoreTypeArgument");
+        wrapper ||= sem_equal(label, "CoreValue");
+        wrapper ||= sem_equal(label, "CoreMetadataOperand");
         // A computed rule may also have a single child or a capture named
         // value. Keep the rule until we know whether its result is needed.
         if !wrapper || sem_attached_run(n) != null {
@@ -1324,7 +1325,15 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
 // ordinary lazy selections only if the subject needs a run-time comparison.
 fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type: FoundationType*): void* {
     var fallback = sem_member(n, "value_fallback");
-    if fallback == null { sem_fail(c, n, "A match expression requires a final _ => value"); return n; }
+    if fallback == null {
+        var site = n;
+        for (var i = 0 .. sem_child_count(n)) {
+            var child = sem_child(n, i);
+            if sem_is(child, "}") { site = child; break; }
+        }
+        sem_fail(c, site, "A match expression requires a final _ => value");
+        return n;
+    }
     var arms = sem_collect(c, sem_member(n, "value_arms"), "TowerValueArm");
     if arms == null { return n; }
     if arms.length > 128 { sem_fail(c, n, "match supports at most 128 arms"); return n; }

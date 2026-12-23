@@ -1,0 +1,5 @@
+import foundation;
+[expected_before("]", "End the list with stop;")]
+parse Finish = 'stop' ';';
+parse Statement = 'emit' '[' Number Finish ']';
+emit [42]

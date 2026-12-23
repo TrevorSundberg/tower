@@ -7,6 +7,7 @@ import syntax_emission_types;
 // indexes. Entities remain authoritative; this call does not mutate either.
 struct SyntaxDiagnosticOption {
     id: u32;
+    starter: usize;
     label: u8*;
     insertion: bool;
     completes: bool;

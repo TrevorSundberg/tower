@@ -1,0 +1,11 @@
+import tower;
+
+// The first arrow distinguishes this form from a statement with block arms.
+// Recognize incomplete lists so the checker can explain the missing fallback.
+parse TowerValueArm = $patterns:TowerMatchPatterns '=>' $answer:TowerExpression;
+parse TowerValueArms = TowerValueArm | TowerValueArms ',' TowerValueArm;
+parse TowerValueFallback = '_' '=>' $answer:TowerExpression ','?;
+parse TowerExpression |= 'match' $match_subject:CoreValue '=>' '{' $value_arms:TowerValueArms ',' $value_fallback:TowerValueFallback '}'
+                       | 'match' $match_subject:CoreValue '=>' '{' $value_fallback:TowerValueFallback '}'
+                       | 'match' $match_subject:CoreValue '=>' '{' TowerValueArms ','? '}'
+                       | 'match' $match_subject:CoreValue '=>' '{' '}';

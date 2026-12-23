@@ -18,6 +18,7 @@ parse CoreEnumMember |= $name:Identifier;
 parse TowerMatchLiteral = Number | '-' Number | 'true' | 'false' | CoreLocation;
 parse TowerMatchPatterns = TowerMatchLiteral | TowerMatchPatterns '|' TowerMatchLiteral;
 parse TowerMatchArm = $patterns:TowerMatchPatterns '=>' $body:CoreBlock ','?;
+[expected_before("}", "A match statement requires a final _ => {}")]
 parse TowerMatchDefault = '_' '=>' $body:CoreBlock ','?;
 parse TowerMatch = 'match' $value:CoreValue '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}';
 parse TowerWhile = 'while' $condition:CoreValue $body:CoreBlock;

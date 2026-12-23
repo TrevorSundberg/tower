@@ -6,7 +6,19 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin built from source base `45b2e4c50` lowers fixed
+The Linux x64 development pin built from `e0dabd846` and
+[the accompanying source changes](source-changes.patch) reads
+`expected_before` on grammar declarations. Its own resources still use
+the preceding grammar so the predecessor can build it. The active Tower
+grammar uses the attribute to explain a missing wildcard arm.
+
+Three successive LLVM 19.1.7 builds and a clean build from the relocated
+package produced identical distributions. The compiler SHA-256 is
+`b27b08dcecd637dd886cc0d6079514f59b190c95d9712bd836057f3662e1fc6c`.
+The package checks 165 members. The SHA-256 of its `SHA256SUMS` is
+`7824921290256933c4e55450507e80b575b6e0da4d8fb8335d95ea004ff17aa7`.
+
+The preceding Linux x64 development pin built from source base `45b2e4c50` lowers fixed
 integer shifts before temporal recording and carries the independent Foundation
 replay fixtures plus the current row-access sources. Its SHA-256 is
 `db5674a9c9a0a2fb26e7992f31cf87f5e1615073b592f2aa2292409ee798805d`.

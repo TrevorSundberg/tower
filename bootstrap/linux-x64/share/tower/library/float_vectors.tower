@@ -61,12 +61,18 @@ fn vec_scale(V: type, value: V, scale: f32): V {
 // f32 scales every lane: `a * 2.0` calls lanes3_multiply_scalar, and
 // `2.0 * a` calls lanes3_scalar_multiply. `-a` calls lanes3_negate. `a == b`
 // compares every lane exactly, as GLSL's == does. The functions are named
-// after the types vec(f32, n) returns, as methods are, and are plain, so each
-// width declares its own.
-fn lanes2_add(left: f32_2, right: f32_2): f32_2 {
+// after the types vec(f32, n) returns, as methods are.
+//
+// Pair arithmetic also supports integer coordinates. Keep the original
+// subtraction and division signatures for f32 callbacks and brace arguments.
+// The generic operators infer T from the pair on the left.
+fn lanes2_add(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) {
     return {x: left.x + right.x, y: left.y + right.y};
 }
 fn lanes2_subtract(left: f32_2, right: f32_2): f32_2 {
+    return {x: left.x - right.x, y: left.y - right.y};
+}
+fn generic_lanes2_subtract(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) {
     return {x: left.x - right.x, y: left.y - right.y};
 }
 fn lanes2_multiply(left: f32_2, right: f32_2): f32_2 {
@@ -75,10 +81,13 @@ fn lanes2_multiply(left: f32_2, right: f32_2): f32_2 {
 fn lanes2_divide(left: f32_2, right: f32_2): f32_2 {
     return {x: left.x / right.x, y: left.y / right.y};
 }
-fn lanes2_multiply_scalar(value: f32_2, scale: f32): f32_2 {
+fn lanes2_multiply_scalar(T: type, value: lanes2(T), scale: T): lanes2(T) {
     return {x: value.x * scale, y: value.y * scale};
 }
 fn lanes2_divide_scalar(value: f32_2, scale: f32): f32_2 {
+    return {x: value.x / scale, y: value.y / scale};
+}
+fn generic_lanes2_divide_scalar(T: type, value: lanes2(T), scale: T): lanes2(T) {
     return {x: value.x / scale, y: value.y / scale};
 }
 fn lanes2_equal(left: f32_2, right: f32_2): bool { return left.x == right.x && left.y == right.y; }

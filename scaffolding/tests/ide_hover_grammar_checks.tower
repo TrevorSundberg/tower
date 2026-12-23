@@ -36,7 +36,11 @@ fn q_whole_grammar(f: QueryFixture*, file: u8*, mode: u32, minimum: usize): void
 fn ide_hover_grammar_checks(f: QueryFixture*): void {
     q_case(f, "hover: grammar baselines retain entity metadata");
     for(var mode = SyntaxBedrockBaseline; mode <= SyntaxSeedBaseline; mode++) {
-        f.mode = mode; q_document(f, "import bedrock;\nparse Example = Identifier ';';");
+        f.mode = mode;
+        q_document(f, "import bedrock;\n[expected_before(\"]\", \"End the list\")] parse Finish = 'stop' ';';\nparse Example = Identifier ';';");
+        var hint = q_get(f, "expected_before", 2);
+        q_expect(hint, "kind", "grammar attribute");
+        q_match(hint, "description", "unexpected token");
         var entries = q_entries(f); var at: usize = 1; var count: usize = 0;
         loop {
             var item = q_next(entries, &at); if item.length == 0 { break; }
