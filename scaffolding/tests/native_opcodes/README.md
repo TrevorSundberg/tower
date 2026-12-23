@@ -262,6 +262,15 @@ and output must agree. The repaired history must fit within 9/8 of
 the fresh history plus 4 KiB. The comparison counts reserved space,
 including unused visits, extended operands and memory dependencies.
 
+The serial host keeps one 32-bit occurrence ID and a 64-bit byte mask
+when a line has just one writer. Unset bits denote incoming bytes. A
+second writer that leaves any of the old writer's bytes in place needs
+the dense table. Replacing the entire written range changes the ID even
+when it changes no values. Loads, plan construction and preview edits
+all resolve producers from the same representation. The `serial_preview`
+test compares every possible nonempty contiguous range with a dense
+model, including disjoint stores and promotion.
+
 The serial recorder keeps the byte writers of every load through
 acceptance. Standalone compiler comparisons inspect these pairs after
 heap projection as well. In a chain, a successful projection releases

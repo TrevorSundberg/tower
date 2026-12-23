@@ -113,6 +113,7 @@ struct Line {
     owner: usize;
     generation: u32;
     writers: u32;
+    written: u64;
     known: u64;
     exposed: u64;
     before: u8[LineSize];
@@ -120,6 +121,60 @@ struct Line {
 }
 struct LineWriters { ids: u32[LineSize]; }
 struct PageMap { lines: vector(Line); slots: vector(u32); sources: vector(LineWriters); }
+
+// One partially written object may need just one line and one dense
+// row. Both are large enough to start below vector_growth's minimum.
+// The line count grows through 3, 6, 12, ... to stay between reindexes.
+fn reserve_page_row(T: type, rows: vector(T)*): bool {
+    if rows.length == convert(usize,~convert(u32,0)) { return false; }
+    if rows.length < rows.capacity { return true; }
+    // A reservation for exactly the initialized globals can be just
+    // short of a growth boundary. Resume at the next ordinary size.
+    var n: usize = T == Line ? 3 : 1;
+    while n <= rows.capacity { n *= 2; }
+    if n > maxof(usize)/sizeof(T) { return vector_reserve(rows,rows.length+1); }
+    var data = realloc(T,rows.data,n);
+    if data == null { return false; }
+    rows.data = data;
+    rows.capacity = n;
+    return true;
+}
+
+fn line_mask(at: usize, width: usize): u64 {
+    return (~convert(u64,0) >> convert(u64,LineSize-width)) << convert(u64,at);
+}
+
+// A nonempty mask names the bytes produced by one occurrence. With
+// an empty mask, writers is either zero or a one-based dense row index.
+fn line_producer(p: PageMap*, line: Line*, lane: usize): u32 {
+    if line.written != 0 {
+        return (line.written & (convert(u64,1)<<convert(u64,lane))) != 0 ? line.writers : 0;
+    }
+    return line.writers == 0 ? 0 : p.sources.data[line.writers-1].ids[lane];
+}
+
+fn write_producer(p: PageMap*, line: Line*, index: usize, width: usize, span: u64, id: u32): bool {
+    if line.writers == 0 || line.written != 0 {
+        // Replacing all the previous bytes keeps the representation
+        // compact, even for a different writer that stores equal bytes.
+        if line.writers == id || (line.written & ~span) == 0 {
+            line.written |= span;
+            line.writers = id;
+            return true;
+        }
+        var sources = &p.sources;
+        if !reserve_page_row(sources) { return false; }
+        var dest = &sources.data[sources.length++];
+        for (var i: usize = 0; i < LineSize; ++i) {
+            dest.ids[i] = (line.written & (convert(u64,1)<<convert(u64,i))) != 0 ? line.writers : 0;
+        }
+        line.writers = convert(u32,sources.length);
+        line.written = 0;
+    }
+    var row = &p.sources.data[line.writers-1];
+    for (var i: usize = 0; i < width; ++i) { row.ids[index+i] = id; }
+    return true;
+}
 
 // An expanding repair can outgrow the entire accepted trace. Keep the
 // contiguous prefix in place and index extra rows by occurrence. Each
@@ -288,20 +343,17 @@ fn reindex_lines(p: PageMap*): void {
     }
 }
 
+var FirstLineSlots: usize = 64;
 fn get_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
     if p.lines.length*2 >= p.slots.length {
-        var n = p.slots.length == 0 ? 256 : p.slots.length*2;
+        var n = p.slots.length == 0 ? FirstLineSlots : p.slots.length*2;
         if !vector_reserve(&p.slots,n) { return null; }
         p.slots.length = n;
         reindex_lines(p);
     }
     var slot = &p.slots.data[line_slot(p,base,owner,generation)];
     if *slot == 0 {
-        // The slot count doubles at powers of two. Start the line vector
-        // halfway between two such sizes so the same insertion never has
-        // to move the saved bytes and rebuild the index after setup.
-        var needed = p.lines.length == 0 ? 12 : p.lines.length+1;
-        if p.lines.length == convert(usize,~convert(u32,0)) || !vector_reserve(&p.lines,needed) { return null; }
+        if !reserve_page_row(&p.lines) { return null; }
         p.lines.data[p.lines.length++] = {base:base,owner:owner,generation:generation,..default};
         *slot = convert(u32,p.lines.length);
     }
@@ -519,21 +571,37 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
             : indexed_line(pages,a-index,area.start,area.generation,s.line_indices);
         if line == null { fail(s,"Cannot retain byte versions"); return; }
         var width = sizeof(T) > 1 ? sizeof(T) : (n-done < LineSize-index ? n-done : LineSize-index);
-        // Untouched bytes all have the incoming producer. Allocate a
-        // writer array only when this line receives its first store.
-        if writer != 0 && line.writers == 0 {
-            var sources = &pages.sources;
-            if sources.length == convert(usize,~convert(u32,0)) || !vector_reserve(sources,sources.length+1) {
+        var span = line_mask(index,width);
+        // Registration seeds one private global before any guest access.
+        // Its bytes have no guest destination or load occurrence.
+        if buf == null {
+            if area.kind != Area.Global || s.accepted != 0 || writer != 0 || line.known != 0 {
+                fail(s,"Invalid initializer"); return;
+            }
+            copy(&line.before[index],bits(u8*,a),width);
+            copy(&line.after[index],&line.before[index],width);
+            line.known = span;
+            line.exposed = span;
+            done += width;
+            continue;
+        }
+        if writer != 0 {
+            if !write_producer(pages,line,index,width,span,writer) {
                 fail(s,"Cannot retain byte writers"); return;
             }
-            sources.data[sources.length++] = default;
-            line.writers = convert(u32,sources.length);
+            // Local storage has no incoming bytes to capture. A known
+            // range already has its original values in the line.
+            if stack || temporary || private_heap || (line.known&span) == span {
+                line.known |= span;
+                if T == FillByte { fill(&line.after[index],buf[0],width); }
+                else { copy(&line.after[index],buf+done,width); }
+                done += width;
+                continue;
+            }
         }
-        var writers = line.writers == 0 ? null : &pages.sources.data[line.writers-1];
         // A known fragment can be copied as a unit when every writer
         // agrees. Equal byte values alone never identify the producer.
         if writer == 0 {
-            var span = (~convert(u64,0) >> convert(u64,LineSize-width)) << convert(u64,index);
             // Capture only a wholly new word in a live, non-stack allocation.
             // Stores mark their bytes known, so a writer elsewhere on the
             // line does not prevent capturing this range. Neither pointer
@@ -552,7 +620,12 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
             if (line.known&span) == span {
                 var from: u32 = 0;
                 var uniform = true;
-                if writers != null {
+                if line.written != 0 {
+                    var hit = line.written & span;
+                    if hit == span { from = line.writers; }
+                    else if hit != 0 { uniform = false; }
+                } else if line.writers != 0 {
+                    var writers = &pages.sources.data[line.writers-1];
                     from = writers.ids[index];
                     for (var k: usize = 1; k < width; ++k) {
                         if writers.ids[index+k] != from { uniform = false; break; }
@@ -576,9 +649,8 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                     // from an earlier occupant of this numeric address.
                     line.before[lane] = 0;
                     line.after[lane] = 0;
-                } else if stack || temporary {
-                    if writer == 0 { fail(s,"Undefined local byte"); return; }
-                } else {
+                } else if stack || temporary { fail(s,"Undefined local byte"); return; }
+                else {
                     var value = original(s,area,a+j);
                     if s.problem != null { return; }
                     line.before[lane] = value;
@@ -587,10 +659,9 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 line.known |= mask;
             }
             if writer != 0 {
-                writers.ids[lane] = writer;
                 line.after[lane] = buf[T == FillByte ? 0 : done+j];
             } else {
-                var from = writers == null ? 0 : writers.ids[lane];
+                var from = line_producer(pages,line,lane);
                 if from == 0 { line.exposed |= mask; }
                 if !read_use(s,reader,&prior,from) { return; }
                 buf[done+j] = line.after[lane];
@@ -901,6 +972,11 @@ fn seed(s: Serial*, delta: Edit*, count: usize): bool {
         copy(&line.before[0],&item.before[0],LineSize);
         copy(&line.after[0],&item.before[0],LineSize);
     }
+    return count == 0 || seed_edits(s,delta,count);
+}
+
+fn seed_edits(s: Serial*, delta: Edit*, count: usize): bool {
+    var t = &s.draft;
     for (var i: usize = 0; i < count; i++) {
         var edit = &delta[i];
         var a = edit.address;
@@ -916,9 +992,7 @@ fn seed(s: Serial*, delta: Edit*, count: usize): bool {
         if line.before[lane] != line.after[lane] { fail(s,"Duplicate input edit"); return false; }
         line.after[lane] = edit.after;
     }
-    if count != 0 {
-        foreach (var &item in &t.pages.lines) { copy(&item.before[0],&item.after[0],LineSize); }
-    }
+    foreach (var &item in &t.pages.lines) { copy(&item.before[0],&item.after[0],LineSize); }
     return true;
 }
 
@@ -1980,12 +2054,8 @@ export fn tower_native_initialized_v1(lane: Lane*, raw: u64, size: u64): void {
     var r: Region = {convert(usize,raw),convert(usize,size)};
     if !vector_push(&s.globals,r) { fail(s,"Missing initialized storage"); return; }
     claim(s,r.start,r.size,Area.Global,0);
-    // Initialized globals are private to this invocation of the guest.
-    if !bytes_reserve(&s.temp,r.size) { fail(s,"Global initialization"); return; }
-    var pc = lane.pc;
-    lane.pc = 0;
-    transfer(s,r.start,r.size,s.temp.data,0);
-    lane.pc = pc;
+    var destination: u8* = null;
+    transfer(s,r.start,r.size,destination,0);
 }
 
 export fn tower_native_global_v1(lane: Lane*, raw: u64, size: u64): void {
@@ -2195,7 +2265,7 @@ fn line_reservation(n: usize): usize {
 // Match get_line's half-full limit but cap speculative index storage at
 // 16 KiB. Size from live lines so a past spike doesn't propagate.
 fn slot_reservation(lines: usize): usize {
-    var n: usize = 256;
+    var n = FirstLineSlots;
     while n < 4096 && lines*2 >= n { n *= 2; }
     return n;
 }
@@ -2214,7 +2284,7 @@ fn reserve_dependencies(s: Serial*, old: Trace*): void {
     // Isolated guests seed every initialized global and cannot lend
     // pages to another interval. Their heap lifetimes start anew.
     if s.isolated {
-        if lines >= 32 && old.heap.length != 0 {
+        if lines >= 8 && old.heap.length != 0 {
             // Count the lines by owner, even when two globals share a
             // boundary line. begin has checked each nonempty range.
             lines = 0;
@@ -2222,15 +2292,15 @@ fn reserve_dependencies(s: Serial*, old: Trace*): void {
                 lines += (r.start+r.size-1)/LineSize-r.start/LineSize+1;
             }
         }
-        if lines >= 32 { vector_reserve(&t.pages.lines,lines); }
-        return;
+        if lines >= 8 { vector_reserve(&t.pages.lines,lines); }
+    } else {
+        if lines >= 8 { vector_reserve(&t.pages.lines,line_reservation(lines)); }
+        var writers = old.pages.sources.length;
+        if writers >= 8 { vector_reserve(&t.pages.sources,writers+writers/32); }
     }
-    if lines >= 32 { vector_reserve(&t.pages.lines,line_reservation(lines)); }
-    var writers = old.pages.sources.length;
-    if writers >= 32 { vector_reserve(&t.pages.sources,writers+writers/32); }
     var n = slot_reservation(lines);
     var slots = &t.pages.slots;
-    if n > 256 && slots.length == 0 && t.pages.lines.length == 0 && vector_reserve(slots,n) {
+    if n > FirstLineSlots && slots.length == 0 && t.pages.lines.length == 0 && vector_reserve(slots,n) {
         fill(slots.data,0,n*sizeof(u32));
         slots.length = n;
     }
@@ -3271,9 +3341,8 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
         }
         if line.writers == 0 { continue; }
         var live = survives(t,line.owner,line.generation);
-        var writers = &t.pages.sources.data[line.writers-1];
         for (var b:usize=0;b<LineSize;++b) {
-            var q = taint[writers.ids[b]];
+            var q = taint[line_producer(&t.pages,line,b)];
             if q == 0 { continue; }
             var item = &p.items.data[q-1];
             var ptr = convert(usize,item.values[1]);
@@ -3430,7 +3499,7 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
         }
         var mask = convert(u64,1)<<convert(u64,lane);
         if (saved.exposed&mask) != 0 || ((saved.known&mask) != 0 && saved.before[lane] != e.before) { return false; }
-        var pass = saved.writers == 0 || old.pages.sources.data[saved.writers-1].ids[lane] == 0;
+        var pass = line_producer(&old.pages,saved,lane) == 0;
         p.inbox.data[p.inbox.length++] = {index,convert(u8,lane),e.after,pass};
         if pass { t.deltas.data[t.deltas.length++] = *e; }
     }

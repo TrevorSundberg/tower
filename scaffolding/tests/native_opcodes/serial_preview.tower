@@ -526,6 +526,13 @@ fn smaller_interval(prior: Trace*, count: usize): void {
     for (var i: usize = 0; i < count; ++i) {
         var value = convert(u8,i%251+1);
         transfer(&s,owner+i*LineSize,1,&value,convert(u32,i+1));
+        var line = find_line(pages,owner+i*LineSize,owner,7);
+        require(line != null && line.written == 1 && pages.sources.length == i &&
+            line_producer(pages,line,0) == convert(u32,i+1) && line_producer(pages,line,1) == 0,
+            "Wrong partial writer");
+        transfer(&s,owner+i*LineSize+2,1,&value,convert(u32,count+1));
+        require(line.written == 0 && line_producer(pages,line,1) == 0 &&
+            line_producer(pages,line,2) == convert(u32,count+1),"Wrong promoted writer");
         require(indices[(owner/LineSize+i)&511] == convert(u16,i),"Store did not remember its line");
     }
     s.line_indices = null;
@@ -572,7 +579,13 @@ fn check_isolated_lines(count: usize, heap: bool): void {
     for (var i: usize = 0; i < count; ++i) { bytes[i*LineSize+1] = convert(u8,i); }
     tower_native_initialized_v1(s.lane,convert(u64,base),1);
     tower_native_initialized_v1(s.lane,convert(u64,base+1),convert(u64,count*LineSize-1));
-    require(s.problem == null && s.draft.pages.lines.length == count+1,"Missing global lines");
+    require(s.problem == null && s.draft.pages.lines.length == count+1 &&
+        s.draft.uses.length == 0 && s.temp.capacity == 0,"Unexpected initializer load or scratch");
+    var left = find_line(&s.draft.pages,base,base,0);
+    var right = find_line(&s.draft.pages,base,base+1,0);
+    require(left != null && right != null && left.known == 1 && left.exposed == left.known &&
+        right.known == ~convert(u64,1) && right.exposed == right.known,"Shared initializer boundary");
+    fill(bytes,255,count*LineSize);
     release_work(s);
     s.old = s.draft;
     s.draft = default;
@@ -1093,7 +1106,42 @@ fn check_line_indices(): void {
         s.line_indices == null,"Rejected recording kept temporary indices");
 }
 
+// Compare the compact representation with a byte-by-byte model after
+// replacement, disjoint writes, overlap, promotion and a full overwrite.
+fn compare_writers(p: PageMap*, line: Line*, dense: LineWriters*, at: usize, count: usize, id: u32): void {
+    var mask = (~convert(u64,0) >> convert(u64,LineSize-count)) << convert(u64,at);
+    require(write_producer(p,line,at,count,mask,id),"Missing producer storage");
+    for (var i: usize = at; i < at+count; ++i) { dense.ids[i] = id; }
+    for (var i: usize = 0; i < LineSize; ++i) {
+        require(line_producer(p,line,i) == dense.ids[i],"Wrong byte producer");
+    }
+}
+
+fn check_writer_masks(): void {
+    var p: PageMap = default;
+    defer clear_map(&p);
+    var high = ~convert(u32,0);
+    for (var start: usize = 0; start < LineSize; ++start) {
+        for (var width: usize = 1; width <= LineSize-start; ++width) {
+            var line: Line = default;
+            var dense: LineWriters = default;
+            p.sources.length = 0;
+            compare_writers(&p,&line,&dense,start,width,high);
+            compare_writers(&p,&line,&dense,start,width,1);
+            compare_writers(&p,&line,&dense,LineSize-1,1,1);
+            compare_writers(&p,&line,&dense,0,1,1);
+            require(p.sources.length == 0,"Single writer allocated a dense row");
+            compare_writers(&p,&line,&dense,start,1,high-1);
+            require(p.sources.length == 1,"Missed mixed writer promotion");
+            compare_writers(&p,&line,&dense,start,width,high);
+            compare_writers(&p,&line,&dense,0,LineSize,1);
+            require(p.sources.capacity == 1 && p.sources.length == 1,"Excess writer storage");
+        }
+    }
+}
+
 fn check_serial_preview(): i32 {
+    check_writer_masks();
     check_line_indices();
     check_corrected_words();
     check_indexed_load();

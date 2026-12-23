@@ -17,20 +17,41 @@ fn mix(h: u64, x: u64): u64 { return (h ^ x)*1099511628211; }
 // pointers an allocation ordinal and offset. Output stays byte-exact.
 fn value_digest(s: Serial*, h: u64, x: u64): u64 {
     var ordinal: u64 = 0;
+    var past: u64 = 0;
+    var size: u64 = 0;
+    // An allocation can start exactly one byte past the last byte of
+    // another. Prefer the range containing x over a one-past match.
     foreach (var &r in &s.coordinator.roots) {
         ++ordinal;
         var offset = x-convert(u64,r.address);
-        if offset <= convert(u64,r.size) { return mix(mix(h,ordinal),offset); }
+        if offset < convert(u64,r.size) { return mix(mix(h,ordinal),offset); }
+        if offset == convert(u64,r.size) && past == 0 { past = ordinal; size = offset; }
     }
     // Isolated heap addresses and integers derived from them must
     // agree exactly, even across two independent cold recordings.
-    if s.isolated { return mix(mix(h,0),x); }
-    foreach (var &r in &s.old.births) {
-        ++ordinal;
-        var offset = x-convert(u64,r.start);
-        if offset <= convert(u64,r.size) { return mix(mix(h,ordinal),offset); }
+    if !s.isolated {
+        foreach (var &r in &s.old.births) {
+            ++ordinal;
+            var offset = x-convert(u64,r.start);
+            if offset < convert(u64,r.size) { return mix(mix(h,ordinal),offset); }
+            if offset == convert(u64,r.size) && past == 0 { past = ordinal; size = offset; }
+        }
     }
+    if past != 0 { return mix(mix(h,past),size); }
     return mix(mix(h,0),x);
+}
+
+fn check_adjacent_addresses(): void {
+    var s: Serial = default;
+    var regions: Region[2] = {{128,32},{160,10}};
+    s.old.births = {&regions[0],countof(regions),countof(regions)};
+    var adjacent = value_digest(&s,0,160);
+    regions[1].start = 256;
+    require(adjacent == value_digest(&s,0,256) && adjacent != value_digest(&s,0,257),
+        "Allocation base confused with the prior end");
+    require(value_digest(&s,0,160) == mix(mix(0,1),32),"Lost one-past address");
+    s.isolated = true;
+    require(value_digest(&s,0,256) == mix(mix(0,0),256),"Normalized an isolated address");
 }
 
 fn digest(s: Serial*): u64 {
@@ -231,6 +252,7 @@ fn report(s: Serial*, stats: Totals*): i32 {
 }
 
 fn check_compiler_splices(s: Serial*, rounds: usize): i32 {
+    check_adjacent_addresses();
     var stats: Totals = default;
     var b: ByteBuffer = default;
     defer bytes_dispose(&b);

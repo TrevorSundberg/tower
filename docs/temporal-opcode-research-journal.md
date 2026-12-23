@@ -256752,3 +256752,145 @@ The [caller permission check](research/stronghold-proofs-proposal.md#2026-12-22-
 now compares any group of names and modes at each supported caller
 boundary against the modeled live memory. The journal records the
 timing failure and the corrected axiom audit.
+
+### December 22 · Byte writers in the serial LLVM and Wasm hosts
+
+The previous visit-block change shipped in `476549477` and passed
+Jenkins 952. Its follow-up writer experiment found that the first
+store in any line allocated 64 writer IDs, often for one initialized
+object much smaller than the line. The old first allocation held
+eight such rows. See `build/temporal-visit-blocks/evidence/writer_probe`
+for the prototype, including 21 slow undos in 640 broad x64 repairs
+on the preceding release. That timing criterion remains open.
+
+The line now names a writer and the subset of its bytes that writer
+supplied. If a different writer covers every such byte, replace the
+ID even if all the values match. If both writers remain, expand once
+to a full row, preserving unwritten lanes. The recording, validation
+and preview paths agree on this representation. The trace owns the
+mask and dense rows until discard or retirement. Loads still record
+the actual occurrence pairs. No guest operation or edit is skipped
+based on the shape of the writes.
+
+Small maps start with three lines, 64 slots and no dense rows. Reserve
+from live counts, excluding old isolated heap allocations. Doubling
+an exact global reservation for the first extra line exceeded the peak
+limit on 200 heap edits per target, by up to 244 B and 1,588 B. Growing
+to the next ordinary capacity fixed these failures. Registration copies
+only the declared initializer bytes directly to each owner's lines.
+Known ranges and private stores copy or fill a whole fragment after
+assigning its writer. Unknown incoming bytes still need the old value.
+
+The allocator layout exposed a Wasm oracle defect. An allocation at
+row 329 started exactly at the end of a previous 32-byte allocation.
+The store at row 338 and a later load forwarded its value. One run
+classified the base as one past the earlier allocation. The other
+used the new allocation. The test now prefers containment over a
+one-past match when normalizing private addresses. Tests cover both
+layouts, an offset, a one-past pointer and raw isolated addresses.
+This comparison still infers native private addresses from ranges.
+It cannot infer arbitrary pointer provenance from an integer alone.
+
+#### Frozen guest comparison
+
+Linux x64 Xeon Gold 6130, LLVM 19.1.7 and Node 22.23.5, one serial
+guest on CPUs 16,18,20,22,24,26,28,30. The compiler, runtime, guest
+and oracle objects came from tree `afdf40f1b81063f89d9ddf141f6fa87a1e4b59e7`.
+The Tower driver summed live allocation capacities on 12,401 changed
+revisions per target. Its page total includes slots, lines and dense
+rows. Physical addresses and hence the number of touched lines can
+vary across links. Each time row covers 14 separate processes running
+the [documented sweeps](../scaffolding/tests/native_opcodes/README.md).
+Wall, CPU and RSS include startup, cancelled previews and both oracles.
+The time comparison uses one complete run per version.
+
+| Target | Sum of history B | Sum of page B | Sum of dense writer B | Largest history B |
+| --- | ---: | ---: | ---: | ---: |
+| x64 before | 275,711,294 | 119,506,272 | 50,962,432 | 310,264 |
+| x64 after | 214,283,438 | 58,078,416 | 4,543,232 | 301,672 |
+| Wasm before | 248,302,238 | 116,642,176 | 50,757,632 | 299,128 |
+| Wasm after | 187,182,454 | 55,522,392 | 4,133,632 | 290,528 |
+
+| Target | Repair ms | Recording ms | Ordinary ms | Wall s | CPU s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 before | 2298.21 | 3016.54 | 138.58 | 6.72 | 6.65 | 2768 |
+| x64 after | 2228.53 | 2988.15 | 141.67 | 6.61 | 6.56 | 2640 |
+| Wasm before | 469.39 | 608.09 | 11.07 | 2.33 | 3.79 | 59152 |
+| Wasm after | 459.83 | 531.95 | 11.87 | 2.24 | 3.77 | 59992 |
+
+Each target accepted 14,458 revisions, including 2,057 no-ops, plus
+2,823 cancelled previews. Guest counts were unchanged at 1,231,130
+of 4,425,070 on x64 and 1,237,715 of 4,444,770 on Wasm. Wrong results,
+refusals, fallback recordings, occurrence mismatches, digest mismatches,
+excess live history and excess peak were each zero. Of 1,430 broad
+repairs per target, none exceeded the bound in the final comparison.
+The first candidate missed a Wasm recursive slot edit at revision 2
+(653,839 ns against 100,321 ns fresh). The unchanged binaries passed
+on repeat. Staged binaries also missed first recursive edits, one
+literal scan and an x64 undo. No test was removed.
+
+Node compiled the entire byte transfer routine during the first
+nonempty read. In 12 processes with empty initial input three first
+slot edits were slow. Disabling lazy compilation for diagnosis had
+zero misses and reduced the mean worst broad edit from 656 to 56 µs.
+Registration now uses the same transfer routine as guest reads. A
+null destination marks the initial bytes of a newly claimed global.
+The separate loan edit loop is needed only for incoming heap edits.
+With ordinary Node flags, alternating 12 fresh processes per version
+averaged 635 and 550 µs for the worst broad edit. Both passed all
+12 in that comparison. This does not establish a reliable time bound.
+
+Both targets also passed local resize, live heap and serial preview,
+including 931,840 comparisons of individual writer IDs against a dense
+model and two globals sharing a boundary. See `build/temporal-lines/evidence`
+for commands, logs, failed variants and object hashes. Whole history
+fell by 22.3% on x64 and 24.6% on Wasm. The 50% goal remains open.
+Measure visit storage with these smaller maps next. The scan fixtures
+exercise compiler routines. Full compiler self-application remains open.
+
+The staged tree on `7596a67e4` also missed a literal scan at revision
+10 on Wasm (3,337,187 ns vs 134,319 ns fresh). The same binary
+passed in 24 subsequent processes. The x64 1,000-byte scan missed
+its first undo on one longer sweep and twice more in 24 processes.
+A complete rerun had zero violations on both targets. These misses
+still fail the timing criterion. Next measure the work of growing
+and linking visit blocks on that undo. The individual trials are under
+`build/temporal-lines/evidence/qualification` including `literal_235838`
+and `undo_235913`.
+
+#### December 23 · What remains after compacting writers
+
+In a separate driver counting capacity over 12,401 changed revisions,
+the visit vector accounted for 78,058,680 of 214,952,238 bytes on x64.
+Only 99,953 of 3,252,445 slots were unused. Overflow blocks and their
+columns accounted for 9,756,736 more bytes. Wasm used 78,138,000 for
+the vector and 7,791,648 for overflow out of 187,182,454 bytes.
+The additional global in this driver can change native line alignment.
+Do not substitute these totals for the paired experiment above.
+Both targets matched fresh histories, with zero wrong results, refusals,
+fallbacks and peak violations. Wasm exceeded the timing bound once
+on recursive slots revision 1,290 (590,474 ns vs 19,672 ns fresh).
+Native had zero misses in this sample.
+
+For the first 1,000-byte source scan undo, the x64 draft added 7,008
+rows to its 1,024-row prefix. It needed 28 blocks and 28 extra columns.
+Wasm needed no extra columns. With markers around splice and acceptance,
+`strace -qq -e trace=mmap,munmap,write` counted 89 mappings before
+acceptance, including 28 requests for 4,128 bytes and 29 for 1,040.
+The identical edit used none. A draft releases its blocks on cancellation.
+After acceptance the trace owns the blocks until retirement. Next test
+whether a repeated high value word can share a per-block mask, promoting
+to a full column when necessary. Preserve exact wide producers and test
+both sides of promotion. See `build/temporal-lines/evidence/census` for
+the Tower probes, logs and syscalls. No trace timing is a performance claim.
+
+On base `a8b8609a9` the full local qualification of tree `500d47b99a`
+twice exceeded 900 seconds during deployment verification. Playwright
+took 737 and 786 seconds, overlapping 650 and 739 seconds of Node tests.
+Both passed 227 browser cases with one configured skip. Moving all six
+Node CPUs to one socket slowed both suites. Returned to CPUs 16–31.
+The next attempt was superseded when `d8464a28d` changed compiler
+sources. Partial logs and timings are under
+`build/temporal-lines/qualification/500d47b99a-*.checkpoints`.
+No tests removed. Inspect long compiler rebuild and matrix checkpoints
+before simplifying fixtures, sharing setup or combining assertions.
