@@ -1692,17 +1692,21 @@ fn prior_read(s: Serial*, site: u32, request: u64): u32 {
         var remaining = s.old.input.length-s.previous_cursor;
         var id = s.old.read_ids.data[s.previous_read];
         var n = convert(usize,saved_word(&s.old,id));
+        // Until the first control transfer the read cannot be a later
+        // iteration. Keep that correspondence across an empty input.
+        // A loop with a back edge must be free to hold its EOF.
+        var entry = s.lane.control == 0 && s.previous_read == s.draft.read_ids.length;
         // One bulk read can straddle the splice and the retained tail.
         // Hold an old observation only while this read ends before its
         // first surviving byte. Retire old observations by the same rule.
-        if remaining <= s.shared_tail && remaining < left &&
+        if !entry && remaining <= s.shared_tail && remaining < left &&
             (request <= left-remaining || n == 0) {
             s.align_visits = s.coordinator.next == null;
             return 0;
         }
         ++s.previous_read;
         s.previous_cursor += n;
-        if left > s.shared_tail || remaining == left ||
+        if entry || left > s.shared_tail || remaining == left ||
             (request != 0 && left != 0 && remaining-n < left) {
             if read_visit(&s.old,id).site != site { return 0; }
             if s.align_visits { s.following = id+1; }

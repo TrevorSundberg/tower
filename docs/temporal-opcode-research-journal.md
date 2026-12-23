@@ -257766,3 +257766,90 @@ type_bindings, operator_functions and statement_forms put all three
 median compile times within 0.7% of the baseline on this host. No
 throughput improvement inferred. Other widths and pair divisors are
 outside this change.
+
+### December 23 · Reuse the first reads across empty stdin
+
+On serial LLVM and Wasm an edit from a single zero byte to empty stdin
+reran an independent print in the write extent guest. Its four-byte read
+returned zero instead of one, but the first write still returned zero
+and the last print still wrote `0\n`. Restoring the byte repeated the
+mistake. The old read and the new read had no byte in common. Trying to
+align the later visits by that empty interval lost their old producers
+as candidates. Both results and the live digest were correct.
+
+The implementation now pairs reads in order until the first control
+transfer. At that point the coordinator has entered no back edge, call
+or branch. Each read still validates its site, current operands, returned
+count and delivered bytes. Length, address or data changes can still
+execute the read. The comparison gives the following instructions their
+own chance to converge. After a control transfer the existing suffix
+matcher still handles repeated visits. The new check uses the lane's
+control producer and existing read ranks. It allocates no index and
+performs no suffix search.
+
+I discarded an earlier experiment matching the last two short reads by
+their common EOF. In a loop reading four bytes until an empty read,
+inserting a partial group matched the old EOF too early. With optimization
+disabled the unchanged final read then ran again. An experiment using a
+second lookup after the last read proved unnecessary. The final patch
+keeps the original per-site lookup. With the loop entry peeled into a
+different site by LLVM the first read must run when its count changes.
+An extra iteration then needs a new read. The two sites cannot supply
+each other's count. The print after this loop takes no changed inputs.
+
+The existing isolated heap sweep already changes eight bytes to empty
+and inserts one byte. The linked guest now checks the work at these
+transitions. The count store, comparison, branch and free accompany the
+changed read at deletion. The input pointer load and the phi with the
+same address stay reusable, though the phi changes predecessor. The
+fresh oracle checks the incoming producer and heap lifetime. Restoring
+one byte retains the same number of reusable visits. Both old targets
+failed the new deletion assertion. The original checks remain in place.
+
+The following separate linked probes used the same guest objects on
+both sides, one serial lane, release towerc, LLVM 19, Linux x64 and
+Node 22.23.5 for Wasm. Each cell counts guest dispatches across 1,000
+accepted edits per target with another 1,000 previews discarded. Probes
+checked the pending effects, cancellation, ordinary execution and fresh
+recording after each edit. Only the heap regression is in the release
+suite. See the local evidence under `effects/5d8bb9*/` for the Tower
+probes, guest IR, commands, negative controls and timing logs.
+
+| Repeated edit | x64 before | x64 after | Wasm before | Wasm after |
+| --- | ---: | ---: | ---: | ---: |
+| One zero byte to empty and back | 20,000 | 6,000 | 21,000 | 7,000 |
+| Same edit in loop with peeled entry | 7,500 | 6,500 | 8,000 | 7,000 |
+| Same edit in loop with one read site | 16,000 | 16,000 | 16,500 | 16,500 |
+
+For the first guest, recorder inspections stayed at 22,000 and 23,000,
+and peak history at 4,828 and 3,240 bytes respectively. Every edit
+reran the read and skipped the unchanged print. The two loop builds
+also skipped every unchanged print and dispatched 1,500 and 500 reads
+respectively. A separate 1,000-edit sequence crossed the four-byte
+request, including binary edits beyond its extent. Only 800 reads ran.
+
+On frozen guest objects from the previous read study the 13 linked
+programs and their sweeps again checked 14,593 accepted edits, 2,950
+cancellations, 2,061 identical edits and 1,465 broad repairs per target.
+Wrong results, refusals, fresh recording fallbacks, history failures,
+over-time repairs and excess broad peaks each numbered zero in the
+final run. An earlier discarded candidate recorded a Wasm timing miss
+on recursive slots, 0.933 ms against 0.841 ms allowed, which did not
+recur on its immediate repeat. That result remains in the evidence.
+
+| One serial sweep | x64 | Wasm |
+| --- | ---: | ---: |
+| Before / after guest dispatches | 1,235,786 / 1,234,986 | 1,242,395 / 1,241,595 |
+| Fresh occurrences | 4,466,471 | 4,490,851 |
+| Recorder inspections | 3,428,383 | 3,449,963 |
+| Peak retained bytes | 262,561 | 214,281 |
+| Before / after repair, ms | 2,043.40 / 2,008.99 | 461.52 / 450.95 |
+| After recording / ordinary, ms | 2,964.72 / 130.85 | 551.94 / 6.50 |
+| After wall / CPU, s | 6.31 / 6.22 | 2.40 / 4.10 |
+| After process peak, KiB | 2,636 | 60,200 |
+
+The saving comes from the two transitions in the heap guest. The
+recorder still inspects unchanged work. Ordinary execution remains
+faster overall. Timing samples include host variability and do not
+establish a general speedup. This tests compiled serial execution,
+leaving the sparse Playground host and the full compiler guest open.

@@ -424,12 +424,24 @@ fn check_heap_splices(s: Serial*, rounds: usize): i32 {
         var requests: u8[8] = {17,255,8,0,0,32,16,16};
         // 17 to 255 moves the second print by one byte. Its input stays odd.
         var prints: usize[8] = {2,1,2,0,2,1,1,0};
+        var kept: usize = 0;
         for (var i: usize = 0; i < countof(requests); ++i) {
             data[0] = requests[i];
             var length: usize = i == 3 ? 0 : (i == 4 ? 1 : sizeof(data));
             require(bytes_assign_text(&input,&data[0],length),"Cannot resize heap input");
             edit(s,&input,&stats,0,0,i+1 == countof(requests) ? 0 : 1,i == 0);
             check_heap_layout(s,prints[i]);
+            // The read, count store, comparison, branch and free run on
+            // deletion. The input pointer load and equal-address phi
+            // survive the change of predecessor and the next insertion.
+            var t = &s.old;
+            if length == 0 {
+                require(t.stats.executed == 5 && t.heap_dispatches == 1,"Lost independent work at EOF");
+                kept = t.stats.occurrences-t.stats.executed;
+            } else if length == 1 {
+                require(kept != 0 && t.stats.occurrences-t.stats.executed == kept,
+                    "Insertion after EOF lost the reusable operations");
+            }
             if i == 0 {
                 check_heap_byte(s,&input,&stats,sizeof(data)-1,true);
                 // 17 and 18 request the same aligned extent. The first
