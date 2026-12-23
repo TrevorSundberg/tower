@@ -5,6 +5,9 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Target | Check | Runner | Result |
 | --- | --- | --- | --- |
 | Linux x64 | Relocated development compiler: interpret, object emission, library link, execution, successor rebuild | x86-64, LLVM 19.1.7 installed | Pass |
+| Linux x64 | Build `runtime_bind.tower` on `87fc2c4ae` with the earlier public package `3578f533` | Debian 12, LLVM 19.1.7 | Fail. The compiler rejected `expected_before` at `scaffolding/tower.tower:21`. |
+| Linux x64 | [Install package `6c0d137c` and build successors](#linux-x64-installer-and-successor) on `87fc2c4ae` | Debian 12, LLVM 19.1.7 | Pass. All 165 members verified, 21 development checks passed and three clean builds matched across all 164 output files. |
+| Linux x64 | Relocate the offline package built using `6c0d137c` on `87fc2c4ae` | Debian 12 host, restricted verifier tool path | Pass. All 223 checksums and 24 offline checks passed. The successor build used host development tools. |
 | Linux x64 | Development archive on the package-only tool path | Strict `verify_compiler` on x86-64 | Fail at `link`: `Cannot find tool: clang`. On the minimal offline Debian guest this archive exits 127 at startup because it requires system LLVM. |
 | Linux x64 | `package_bootstrap --offline-debian12`, including direct object linking | Offline Debian 12 x64 QEMU system guest, UID 1001 | Pass. All 205 payload checksums and 24 compiler checks passed after relocation. Removing `crti.o` made the direct link fail. [Reproduction](#offline-linux-x64-compiler-candidate) |
 | Linux x64 | Relocated candidate with packaged LLVM, Clang and host SDK, 21 strict verifier checks | Offline x86-64 QEMU system guest, Debian 12 glibc, unprivileged user | Pass on the candidate described below. Separate development archive tested above. |
@@ -115,6 +118,36 @@ memory.exe > memory.compiled
 Check each exit code and compare the two output files byte for byte with the example's expected lines, including the final LF. Run the 16 companion files with the flags listed in the Wine section. To reproduce the Windows Server column, copy the nine PEs emitted by the Linux package into the guest and check their outputs against the same files.
 
 ## Reproduce the Linux checks
+
+### Linux x64 installer and successor
+
+Follow the [install instructions](install.md#development-compiler-for-grammar-diagnostics).
+From the repository root, compile the first native build input against the
+checkout's grammar, then build the compiler twice in fresh directories.
+The older installer can run the sample program but its compiler fails at the
+first command that reads the checkout's grammar.
+
+```sh
+compiler="$HOME/.local/Tower Dev 6c0d137c/linux-x64/towerc"
+out=$(mktemp -d)
+export PATH="/usr/lib/llvm-19/bin:$PATH"
+export TOWER_BUILD_JOBS=8 TOWER_LLVM_ROOT=/usr/lib/llvm-19 TOWER_SYSROOT=/
+"$compiler" scaffolding/host/runtime_bind.tower \
+  --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
+  --library --target x86_64-pc-linux-gnu -o "$out/runtime-bind.o"
+TOWER_BOOTSTRAP_COMPILER="$compiler" bash playground/scripts/build_linux_x64.sh "$out/first"
+TOWER_BOOTSTRAP_COMPILER="$out/first/towerc" bash playground/scripts/build_linux_x64.sh "$out/second"
+diff -qr "$out/first" "$out/second"
+```
+
+At `87fc2c4ae` the successor executable had SHA-256
+`10e3c8800fd4d6b762fc8a798b14dbb36821b720a169e8bc26f87385b8fbc008`.
+The same files resulted when the first build used the relocated
+`--offline-debian12` package of the native compiler built with the installed
+bootstrap. The offline verifier ran on this host. The separate guest checks
+below cover deployment without a development toolchain.
+
+### Earlier development archive and ARM64
 
 The development archive `build/agent-bootstrap-linux-x64.tar.gz` has SHA-256 `61c961fa66b8fe3c786b8001c4b11c5212109f18e805cf7584c0b5a7a34b138c`. All 143 entries in `linux-x64/SHA256SUMS` verified after installation in `/tmp/Tower Installed x64`. The installed `towerc` and its clean successor both hash to `14439874be8faf81531bee40d35e558cb5e34c04ffe4bd455ef4d505b19d0c46`. This executable needs system `libLLVM.so.19.1`.
 

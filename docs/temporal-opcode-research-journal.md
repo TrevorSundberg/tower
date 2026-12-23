@@ -258698,3 +258698,34 @@ passed 3,200 edits and 800 cancellations per target. Both also passed
 `driver_open` and `commands.txt`. This covers repeated address reuse.
 Distinct allocation bases can still require separate scratch lines.
 Full driver instrumentation remains blocked at `LLVMGetDefaultTargetTriple`.
+## 2026-12-23 — Build the Linux compiler from the public installer
+
+At `87fc2c4ae` the README installer still downloaded package `3578f533`.
+It verified 126 files and interpreted the sample successfully. With that
+compiler as `TOWER_BOOTSTRAP_COMPILER`, configuration succeeded but the
+first native build step stopped at `scaffolding/tower.tower:21` with
+`Unknown grammar attribute 'expected_before'`. The installed compiler
+must also read the checkout's grammar to build a successor.
+
+Pinned the installer to the existing package `6c0d137c` and its checksum
+list. On Debian 12 x86-64 with LLVM 19.1.7, a fresh install under a path
+with spaces and a repeat install verified 165 files. The interpreter and
+the program linked with `--cc clang-19` both printed 42 outside the
+checkout. Reusing the older prefix, modifying a resource and modifying
+the checksum list each failed without changing any installed file.
+
+With an empty build directory and the installed bootstrap, ran
+`bash playground/scripts/build-native.sh --configure-only` and
+`cmake --build "$TOWER_NATIVE_BUILD" --target towerc --parallel 8`.
+The [standalone grammar check](platform-target-matrix.md#linux-x64-installer-and-successor)
+produced the same runtime binding object as the native build.
+`verify_compiler --development-package` passed 21 development checks
+and confirmed the expected missing Clang on the restricted path.
+
+Packaged the native output using `package_bootstrap --offline-debian12`.
+After relocation, all 223 members and all 24 `offline_debian12` checks
+passed locally. The public bootstrap, relocated native package and its
+successor each built the same 164 files using `build_linux_x64.sh` and
+eight jobs. The new compiler passed all 21 development checks. The build
+still used the host SDK. This run did not exercise a minimal guest or
+qualify an offline release.

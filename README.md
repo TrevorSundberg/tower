@@ -54,20 +54,21 @@ covers targets, limitations and how to build the site.
 
 On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
 GNU coreutils, run this installer. It is pinned to package
-`3578f53351c5dd2e63f894f7f47e49bf735b1176` and verifies all 126 files it
-installs. Running it again verifies the installation.
+`6c0d137c7e6c049eac7fb976238f0d7f9306daa8` and verifies all 165 files it
+installs. Running it again verifies the installation. Use a fresh prefix
+to keep an older compiler alongside this one.
 
 ```sh
 installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/daf1498324f2548ef954d5ce950e081c8c66a86d) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 3578f533"
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/907b37945c2172b3e460ac05bbd49c71147b5956) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev 6c0d137c"
 ```
 
 Save the [sample program](scaffolding/tests/distribution_program.tower) as
 `example.tower`. Both commands print `42`.
 
 ```sh
-towerc="$HOME/.local/Tower Dev 3578f533/linux-x64/towerc"
+towerc="$HOME/.local/Tower Dev 6c0d137c/linux-x64/towerc"
 "$towerc" example.tower --interpret
 "$towerc" example.tower --cc clang-19 -o example && ./example
 ```

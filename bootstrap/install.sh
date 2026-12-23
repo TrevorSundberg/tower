@@ -10,9 +10,9 @@ host=$(uname -sm)
 [[ $host == 'Linux x86_64' ]] || die "Unsupported host: $host (requires Linux x86_64)"
 command -v clang-19 >/dev/null || die "Missing clang-19. Install the Linux x64 LLVM/Clang 19 prerequisites."
 
-revision=3578f53351c5dd2e63f894f7f47e49bf735b1176
+revision=6c0d137c7e6c049eac7fb976238f0d7f9306daa8
 url="https://raw.githubusercontent.com/TrevorSundberg/tower/$revision/bootstrap/linux-x64"
-sums=a9a12db63c1f99befe5189379d10f144960cb06c719105dc5338d830570b89c7
+sums=7824921290256933c4e55450507e80b575b6e0da4d8fb8335d95ea004ff17aa7
 check_list() {
     printf '%s  SHA256SUMS\n' "$sums" | sha256sum --strict --check --quiet >&2
 }

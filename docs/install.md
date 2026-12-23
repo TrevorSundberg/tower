@@ -6,6 +6,27 @@ it installs. Running an installer again verifies an existing installation.
 The [README](../README.md#install) shows the newest one. To build a compiler
 from source instead, see the [development bootstrap](../bootstrap/README.md).
 
+## Development compiler for grammar diagnostics
+
+On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
+GNU coreutils, install package `6c0d137c7e6c049eac7fb976238f0d7f9306daa8`.
+This compiler understands the `expected_before` attribute in the checkout's
+grammar. The [bootstrap notes](../bootstrap/README.md) record its source
+base, patch and checksums. The installer verifies all 165 files against
+`SHA256SUMS`, whose SHA-256 is
+`7824921290256933c4e55450507e80b575b6e0da4d8fb8335d95ea004ff17aa7`.
+
+```sh
+installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/907b37945c2172b3e460ac05bbd49c71147b5956) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev 6c0d137c"
+```
+
+Keep older versions in their own prefixes. Reusing a prefix with a different
+checksum list stops the installer before it changes any files. To build the
+current checkout with this compiler, follow the
+[Linux successor check](platform-target-matrix.md#linux-x64-installer-and-successor).
+
 ## Development compiler with source-defined floating arithmetic
 
 On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
