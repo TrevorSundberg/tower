@@ -257853,3 +257853,16 @@ recorder still inspects unchanged work. Ordinary execution remains
 faster overall. Timing samples include host variability and do not
 establish a general speedup. This tests compiled serial execution,
 leaving the sparse Playground host and the full compiler guest open.
+
+### 23 December 2026. Executing guarded array copies in order
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--deriving-the-array-permission-trace-from-instructions)
+records how a single execution now supplies the actions checked by
+the permission schedule. Later copies observe earlier stores. The
+result covers a sequential Foundation projection. It also records
+the preceding local qualification and Jenkins #978.
+
+The [caller permission proof](research/stronghold-proofs-proposal.md#2026-12-23--keeping-caller-borrows-through-an-array-call)
+checks the same execution with shared and exclusive borrows already
+active on other objects. It preserves the result of any subsequent
+permission check, including rejection of a conflicting write or release.

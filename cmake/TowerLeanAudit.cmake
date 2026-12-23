@@ -304,7 +304,49 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
             OwnerInput.Runtime.StableOwner.first OwnerInput.Runtime.StableOwner.decision
             OwnerInput.Runtime.StableOwner.separate OwnerInput.Runtime.StableOwner.protectedSlot
             OwnerInput.Runtime.StableOwner.survives OwnerInput.Runtime.StableOwner.entire
-            OwnerInput.Runtime.StableOwner.bothWidths OwnerInput.Runtime.StableOwner.changed)
+            OwnerInput.Runtime.StableOwner.bothWidths OwnerInput.Runtime.StableOwner.changed
+            OwnerInput.Runtime.Sequence.guards OwnerInput.Runtime.Sequence.space
+            OwnerInput.Runtime.Sequence.save OwnerInput.Runtime.Sequence.keep
+            OwnerInput.Runtime.Sequence.distinctAt OwnerInput.Runtime.Sequence.taken
+            OwnerInput.Runtime.Sequence.guarded OwnerInput.Runtime.Sequence.sequence
+            OwnerInput.Runtime.Sequence.fillPrefix OwnerInput.Runtime.Sequence.bindings
+            OwnerInput.Runtime.Sequence.closes OwnerInput.Runtime.Sequence.bodyRows
+            OwnerInput.Runtime.Sequence.noAllocation OwnerInput.Runtime.Sequence.allocatedRows
+            OwnerInput.Runtime.Sequence.finalSlots
+            OwnerInput.Runtime.Sequence.startsAfter OwnerInput.Runtime.Sequence.separated
+            OwnerInput.Runtime.Sequence.localWrite OwnerInput.Runtime.Sequence.localFill
+            OwnerInput.Runtime.Sequence.localCopies OwnerInput.Runtime.Sequence.callerBytes
+            OwnerInput.Runtime.Sequence.sound
+            OwnerInput.Runtime.Sequence.bothWidths OwnerInput.Runtime.Sequence.edited
+            OwnerInput.Runtime.CallerLoans.pop OwnerInput.Runtime.CallerLoans.appendPairs
+            OwnerInput.Runtime.CallerLoans.appendRetire OwnerInput.Runtime.CallerLoans.splice
+            OwnerInput.Runtime.CallerLoans.borrowed OwnerInput.Runtime.CallerLoans.noConflict
+            OwnerInput.Runtime.CallerLoans.plans OwnerInput.Runtime.CallerLoans.grants
+            OwnerInput.Runtime.CallerLoans.chain OwnerInput.Runtime.CallerLoans.atIndex
+            OwnerInput.Runtime.CallerLoans.fills OwnerInput.Runtime.CallerLoans.copyUses
+            OwnerInput.Runtime.CallerLoans.through OwnerInput.Runtime.CallerLoans.allocates
+            OwnerInput.Runtime.CallerLoans.localCall OwnerInput.Runtime.CallerLoans.composeCall
+            OwnerInput.Runtime.CallerLoans.scopedAtBothWidths OwnerInput.Runtime.CallerLoans.resume
+            OwnerInput.Runtime.CallerLoans.nest OwnerInput.Runtime.CallerLoans.returnAll
+            OwnerInput.Runtime.CallerLoans.closeLoans OwnerInput.Runtime.CallerLoans.conflict
+            OwnerInput.Runtime.CallerLoans.prematureRelease OwnerInput.Runtime.CallerLoans.behaviour
+            OwnerInput.Runtime.Acquire.grantsChecked OwnerInput.Runtime.Acquire.legal
+            OwnerInput.Runtime.Acquire.restore OwnerInput.Runtime.Acquire.whole
+            OwnerInput.Runtime.Acquire.denied OwnerInput.Runtime.Acquire.fitsBlock
+            OwnerInput.Runtime.Acquire.unchanged OwnerInput.Runtime.Acquire.retained
+            OwnerInput.Runtime.Acquire.frameCall OwnerInput.Runtime.Acquire.unchangedHeap
+            OwnerInput.Runtime.Acquire.checked OwnerInput.Runtime.Acquire.both
+            OwnerInput.Runtime.Acquire.examples OwnerInput.Runtime.Slices.wholeFound
+            OwnerInput.Runtime.Slices.found OwnerInput.Runtime.Slices.separate
+            OwnerInput.Runtime.Slices.halves OwnerInput.Runtime.Slices.readyView
+            OwnerInput.Runtime.Slices.grants OwnerInput.Runtime.Slices.second
+            OwnerInput.Runtime.Slices.takeSide OwnerInput.Runtime.Slices.bounds
+            OwnerInput.Runtime.Slices.write OwnerInput.Runtime.Slices.resumes
+            OwnerInput.Runtime.Slices.rejoin OwnerInput.Runtime.Slices.run
+            OwnerInput.Runtime.Slices.restore OwnerInput.Runtime.Slices.sound
+            OwnerInput.Runtime.Slices.untouched OwnerInput.Runtime.Slices.controls
+            OwnerInput.Runtime.SliceCalls.stillReady OwnerInput.Runtime.SliceCalls.resume
+            OwnerInput.Runtime.SliceCalls.sound OwnerInput.Runtime.SliceCalls.both)
         endif()
       endif()
     endif()

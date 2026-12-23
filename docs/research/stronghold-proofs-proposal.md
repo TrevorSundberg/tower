@@ -7814,3 +7814,361 @@ passed with the same counts. Replacing the input with two consecutive
 guarded transfers and omitting the fixture flag `score` gave 236 named
 results and 4,054 declarations. The eight fixture-specific checks were
 absent as expected. Both kernels accepted the new projection.
+
+### 2026-12-23 · Deriving the array permission trace from instructions
+
+A checked function can copy from one caller-selected array element
+to another. What happens if a second copy reads the first copy's
+destination? The earlier proof allowed four independent histories of
+local writes per copy. It took the destinations of those writes as a
+premise. The next check needs one execution that accounts for both
+the values in the frame and the exact heap actions.
+
+**Decision.** Keep the programmer interface in
+[forward.tower](../../scaffolding/examples/proofs/stronghold_access/forward.tower).
+The programmer supplies indices. The guard tests both bounds and
+distinctness. The proof establishes why that test suffices, including
+when the two indices came from different parameters holding the same
+value. No extra representation, lifetime annotations or runtime
+permission log are needed. This is one place where combining inferred
+permissions and a proved library rule gives callers a simple interface.
+
+**Construction.** The [Tower generator](../../scaffolding/tests/proof_lean_array_sequence.tower)
+adds an executable interpretation of the flat projection from
+[the typed tree](../../scaffolding/tests/proof_lean_array_bindings.tower).
+It handles the scalar initializer, allocation and alias test, literal
+stores, guard calls, conditional loads and stores, final read, release
+and return. The tag, address slot, index slot and value slot are read
+separately. A store uses the pointer still in the frame after the load.
+The decoder takes no access history or proposed heap trace.
+
+* `bindings` preserves all parameters and the initial zero through
+  the allocation test. Physical slots can be permuted. Their separation
+  follows from the existing declaration and calling convention checks.
+* `fillPrefix` relates successive stores to initialized prefixes.
+  `taken` identifies both effective addresses and the copied bytes.
+  `guarded` uses the reconstructed guard and shows a skipped arm emits
+  no heap action. `sequence` passes the resulting frame and heap to each
+  following copy and leaves the exact unconsumed rows.
+* `closes` executes the last load, indirect result assignment, release
+  and return. It checks the release event on the current heap with the
+  address read from the release operand.
+* `sound` quantifies over any projection accepted by `connected`, under
+  the earlier guard and readback theorems. `bothWidths` discharges those
+  requirements and the concrete checks for the two compiler projections.
+  For every typed argument list and initial frame, allocation failure
+  returns zero with an empty trace. For every successful allocation
+  satisfying the event and layout contract, the returned element agrees
+  with the prediction. The **executed** trace has a safe, consuming
+  segment, passes the permission check with accounted uses, and prevents
+  later access or a second release of the retired identity.
+* `callerBytes` covers a valid caller heap with no retirement in
+  progress. The sorted allocator layout separates full capacities,
+  including padding. Every previously live block is still found under
+  its original identity after the call. All of its bytes and the result
+  of reading that range are unchanged. The resulting heap is valid and
+  idle, ready for another call. The new identity remains retired even
+  when its former address is used again.
+
+**Scope.** This covers the sequential projected array function with one
+fresh allocation per call. The schedule checks the call with an empty
+list of active borrows. A caller may own other live blocks. Carrying
+its outstanding loans across the call and establishing the theorem
+for all admitted programs remain open. Faithful projection from typed Foundation, the primitive and
+layout contracts and the proof kernels remain trusted. The production
+profile and generated programs are unchanged. Jenkins runs the ordinary
+export. The Lean audit and independent proof replays are separate checks.
+
+**Experiments.** A local two-copy example initialized 42, 2 and 7, copied
+from the first argument through the second to the third and returned
+element 2. In 24 compiler configurations, 125 triples including the
+largest index at each width gave 3,000 expected answers. The direct
+two-copy proof relied on fixed slot numbers. The new proof derives
+slot separation and handles lists of arbitrary length. Initial uses of
+natural number cancellation and list reassociation introduced a
+dependency on propositional extensionality. Direct comparisons of the
+slot offsets and the existing inductive `regroup` lemma removed it.
+The example controls use the guard decision function directly.
+They inspect values, addresses, action kinds and release identity on
+the taken arm and test equal indices and both out-of-bounds cases.
+Each width rejects ten changed operands that alter this trace and a
+substituted store operand that still gives the expected trace on one
+call. A changed source on an untaken arm also remains detectable.
+A two-call control starts with a live byte and 15 padding bytes beside
+a free block. It checks two uses of the same address with successive
+identities, the preserved byte and last padding byte, the retired
+identities and rejection of an attempt to issue the old identity.
+
+**Validation history.** The first combined audit failed because the
+name `fill` was ambiguous between an array operation and a slot
+instruction. The standalone import exposed only one. Qualifying the
+operation as `LifetimeOfArray.fill` fixed the combined proof. For the
+initial empty-heap version all four registered tests passed in 103.61 s.
+Lean and the one- and four-worker Tower kernels accepted 4,166
+declarations for source and reloaded Foundation, and 4,116 for the
+two-copy projection. These counts precede the caller heap proof.
+
+**Previous qualification.** For e156e196a, tree
+`9c8a6058c60b559118406102df6b2371f62bf895` on 9058a9dd7, the
+first local run timed out after 900 s during deployment verification.
+The complete rerun with verified inputs passed in 774.760 s. The site
+archive SHA-256 was
+`205d440c72d98600f3bf4443f36e1e4f8381d358c51ba60320c9e26f90995675`.
+Jenkins #978 passed in 1,037.744 s including executor allocation.
+The job queue waited 2 ms. The executor queue placeholder had an
+inconsistent timestamp. The first timed phase began within 27 s of
+the job start. All 128 native tests passed. Address and thread sanitizer
+checks took 46 and 148 s, bootstrap 538 s, Node 631 s with 556 passes
+and two skips, and browsers 796 s with 227 passes and one skip. All
+297 site assets matched in deployment verification. Two gateway
+attempts returned HTTP 404 for both archived files. Both public
+receipts still named d9eec2ad2. Publication remains unverified.
+
+**Registered caller proof.** On 182846887 plus this change I used a
+separate Linux x64 Ninja build with Clang 19, Lean 4.37.0 and the
+checked-in Linux bootstrap.
+
+```sh
+export PATH="$HOME/.cache/tower/stronghold-step3/lean-4.37.0-linux/bin:/usr/lib/llvm-19/bin:$PATH"
+T="$HOME/.cache/tower/stronghold-evidence/owner-sequence/build"
+CC=clang-19 CXX=clang++-19 cmake -G Ninja -S . -B "$T" \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTOWER_PARSER_ONLY=ON -DTOWER_LEAN_KERNEL=ON \
+  -DTOWER_LEAN_EXECUTABLE="$(command -v lean)" -DTOWER_COMPILER_JOBS=1 \
+  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc"
+cmake --build "$T" --target tower-proof-check tower-check-lean tower-lean-successor \
+  tower-lean-reader tower-lean-mutation -j8
+ctest --test-dir "$T" --no-tests=error -V \
+  -R '^tower-proof-(guarded-transfer|lean-guarded-transfer|round|lean-offset-heap)$'
+leanchecker --from-export "$T/inferred_transfer.ndjson"
+```
+
+The four tests passed in 105.78 s, including 6.62 s for the native
+export and 84.07 s for the registered Lean test. All 268 named
+results reported no axiom dependencies. The export SHA-256 was
+`a3af24701721320ca57a3d0d36deff9e60c5e9342bf6dc33a56a22b6e87a7742`.
+Lean and Tower with one and four workers accepted 4,182 declarations
+on both the source and the reloaded Foundation projection. Repeating
+the export without the single-example `score` controls on the two-copy
+function gave 259 named results and 4,127 accepted declarations.
+The two projections differ in argument count, frame layout, initial
+values, final read and number of guard calls. The result requires no
+function-specific proof changes. Replacing each of the 24 new proof
+terms in turn with Prop (expression 475) yielded a declaration type
+mismatch at the edited record in all 48 runs across one and four
+workers. The independent check required all 268 names on every run.
+
+**Next check.** Allow a caller to retain its active loans. Show that
+the same schedule can be inserted before any checked continuation
+using those loans. Then relate this composition to actual calls.
+
+### 2026-12-23 · Keeping caller borrows through an array call
+
+Suppose a caller holds a shared read or an exclusive write on one
+object. May it call a function which allocates a separate array?
+The key obligation is that the function cannot consume the caller's
+permission, change the protected bytes or authorize a later conflict.
+
+**Decision.** Keep the caller's list intact and put the callee's
+temporary permissions above it. The [instruction proof](../../scaffolding/tests/proof_lean_array_sequence.tower)
+now exposes the exact trace as `actualTrace`. Its equality with execution
+comes from the checked instructions. The caller proof uses that equality.
+The caller does not supply a list of writes, a runtime permission table
+or a lifetime annotation.
+
+The [loan proof](../../scaffolding/tests/proof_lean_array_loans.tower)
+establishes the following results.
+
+* `splice` starts with a checked, fully consumed action sequence.
+  Its accesses, retirements, moves and grants must be compatible with
+  the caller's loans. Checking the combined sequence from the original
+  heap then gives exactly the same Boolean as checking the continuation
+  on the resulting heap with the original loans. Revoking a callee loan
+  removes it even if the caller has an identical shared loan underneath.
+* `localCall` derives compatibility. The old loans lie in live blocks,
+  so they can name neither zero nor the fresh identity. Every access
+  and grant is on that fresh object. The frame theorem preserves the
+  original blocks and their bytes, and the old loans remain live.
+* `composeCall` uses the instruction theorem for any supported
+  projection. `scopedAtBothWidths` instantiates it on the two actual
+  projections for all typed arguments and initial frames. The null
+  branch leaves the machine and caller permissions untouched.
+* `resume` composes the checked segment and any safe continuation
+  accepted from the new heap. It proves permission acceptance, the
+  declarative permission rules and the accounting of actual accesses.
+  `nest` composes the permission equalities across consecutive calls.
+  `closeLoans` covers returning every loan. An overlapping store, a
+  read overlapping an exclusive loan or retirement of a borrowed
+  identity still fails while the conflicting loan remains active.
+
+**Boundary.** This is a sequential rule for a callee with a fresh,
+private array. `ActiveLive` means each initial loan lies in a live block.
+It alone does not establish how the caller acquired the loans, whether
+all shared bytes were initialized or whether the loans were mutually
+compatible. The theorem preserves the supplied permissions. It cannot
+justify a conflicting initial list. General function effects, escaping
+references, arbitrary aliasing, concurrent access and faithful extraction
+from all accepted Foundation remain open. The production checker,
+ordinary Tower and the generated machine code have no changes here.
+
+**Checks and failures.** A first standalone proof repeated the
+instruction argument. Naming the trace let the second version reuse
+the result. Lean and Tower accepted 3,353 and 3,361 declarations
+respectively for the two versions, with 18 and 24 axiom-free roots.
+All 84 individual replacements failed at the changed declaration
+across one and four workers. The second mutation driver initially
+matched multiple namespaces ending in `Continue` and stopped before
+changing a term. Resolving all name components from the root fixed
+the selection.
+
+The first full local hook on 182846887, tree
+`74220a4db5fafd36394b9756ea9f517795745ea2`, timed out during
+deployment verification at 900 s. It had passed the 128 native tests,
+core checks in 565 s, bootstrap in 453 s, Node in 527 s with 556
+passes and two skips, and Playwright in 664 s with 227 passes and one
+skip. All 297 assets matched. The three slowest browser checkpoints
+covered switching projects on mobile (55.8 s), cancellation on mobile
+(50.9 s) and recompiling a fragment on desktop (48.9 s). These exercise
+different failures. I kept all three, kept shared setup for the
+Stronghold controls, and retained the hook's input verification for retries.
+No receipt or commit was issued. Main advanced during the run and I
+integrated 359f7009f before qualifying the combined changes.
+
+Repeating the commands above on 359f7009f plus these changes passed
+all four tests in 105.19 s. The native export took 6.22 s and the
+registered Lean test took 83.94 s. All 292 named results reported
+no axiom dependencies. The exported records had SHA-256
+`fa130a1472ad692248455f79e37239254737848c2a0bb0d781c66c033a5f63b1`.
+The source and the reloaded Foundation both passed Lean and Tower
+replay with one and four workers, 4,223 declarations each. The
+three-argument, two-copy input omitted the ten example-specific
+controls and passed with 282 named results and 4,163 declarations.
+The new controls on both widths use shared and exclusive loans with
+taken and skipped transfers. They compare returning the loan before
+and after a read, write and release and also try leaving it outstanding.
+
+Replacing each of the 48 sequence and loan proofs in turn with Prop
+(expression 475 in this export) produced a declaration type mismatch
+at the changed record on all 96 replays. Both worker counts required
+all 292 names. This tests rejection by the independent checker.
+
+**Next check.** Derive the initial live loans from the caller's checked
+grants, including overlapping ranges and partially initialized blocks.
+Start and end the whole proof with no outstanding loans. Relate those
+grants to the program that calls this function.
+
+**Qualification retry.** On 359f7009f, tree
+`637d7ec80bd37dbdbc0f108f83b3a10238e9e579` also hit the 900 s
+limit during deployment screenshots after matching all 297 assets.
+Playwright took 660 s with 227 passes and one skip. The slowest cases
+covered mobile project switching (53.5 s), cancellation (50 s) and
+desktop VFS edits (48.6 s). All three retain distinct coverage.
+There was no receipt or commit. I integrated c63540b39 and kept
+the complete recipe with the hook's verified input reuse.
+
+### 2026-12-23 · Splitting and restoring exclusive access across a call
+
+**Decision.** The compiler can find simple loans. A library can also
+prove a stronger access rule once and expose a checked operation with
+ordinary numeric arguments. The first example uses a runtime cut.
+A caller temporarily gives up exclusive access to the whole array,
+holds two views across a call, writes through either view by its own
+relative index and recovers the whole array. The cut does not have to
+be a compile-time constant.
+
+The [grant proof](../../scaffolding/tests/proof_lean_array_acquire.tower)
+checks a supplied list of caller loans from an empty permission state.
+It checks oldest first. The object identity and byte interval must
+be live, overlapping requests must both be shared, and shared reads
+must already be initialized. An exclusive request can cover bytes
+yet to be initialized. `grantsChecked` proves exact agreement with
+the permission checker for every continuation, including rejected
+lists. `frameCall` restricts the frame property to each borrowed
+range, proves that every loan can be acquired again after the call,
+and closes the schedule with no outstanding loans.
+
+The [slice proof](../../scaffolding/tests/proof_lean_array_slices.tower)
+uses the existing heap operations and permission checker.
+
+* `Slices.check` checks the cut against the element count, then each
+  relative subscript against the chosen half and each value against
+  the array's scalar representation. A valid cut alone does not imply
+  that a later subscript is in bounds.
+* `Slices.write` derives a correctly aligned, in-bounds typed store
+  to the live object. The opposite reservation stays active. The
+  stored value reads back and every byte on the other side retains its
+  value and initialization status. `untouched` extends the latter
+  guarantee to any number of writes confined to one side.
+* `Slices.run` handles any interleaving in a single sequential thread.
+  Each write consumes one scalar action. Its reservation is returned
+  immediately before that action and restored immediately afterwards.
+  The generated schedule allows no intervening operation. Rejoining
+  returns both views and restores the parent's exclusive right.
+  `restore` proves equality of permission decisions on **every**
+  subsequent continuation with that right held. `Slices.sound`
+  includes a consuming safe history and a complete permission
+  derivation, from no loans to no loans.
+* `SliceCalls.both` instantiates this composition for the compiler's
+  two function projections. For every valid matching-width caller
+  array, typed argument list, initial frame, admissible cut and checked
+  sequence of writes, the projected function preserves both views,
+  then the caller can carry out its writes and recover the parent.
+  Both a null allocation and a successful checked allocation are covered.
+
+**Limits.** These are sequential results about the Foundation model.
+The function is projected from typed Foundation. The caller's split and
+relative writes are inputs of the model. There is no new slice API,
+automatic inference for arbitrary programs, generated runtime checking
+or general concurrency theorem in this change. The projection,
+layout and primitive contracts and the proof kernels remain trusted.
+The compiler, backend and generated executables are unchanged.
+Performance measurements on user programs would measure the previous
+implementation. The cost measured here is proof replay.
+
+**Evidence.** The separate grant, slice and call proofs had 13, 17
+and four axiom-free results. Lean and Tower with one and four workers
+accepted 3,383, 931 and 3,431 declarations respectively. Altering
+each theorem term in its own export produced 26, 34 and eight rejections
+respectively. The first slice audit used propositional extensionality
+in a multiplication identity. Reusing the inductive `elementSum`
+proof removed that dependency. Explicitly naming the checked slice
+operation and dispatch function disambiguated the composition.
+Controls exercise empty sides, a partially initialized array, the same
+numeric index on two sides, a store through the wrong side, an early
+attempt to rejoin and a conflicting subsequent store. These share
+the existing guard export on both target widths.
+
+A separate initializer experiment used the same typed program for
+the array function and each literal call followed by a print. It
+checked argument widths, declaration order, direct binding and the
+printed operand. It proved the expected output sequence and preservation
+of legal caller loans for arbitrary checked allocation choices. Source
+and reloaded Foundation each passed both kernels with 3,443 declarations.
+A two-copy example with 125 calls passed with 3,432. This experiment
+is outside the registered suite. The next step is to reconstruct the
+caller operations from the program in the registered exporter, and
+connect them to a proof about checker admission.
+
+**Prior qualification.** On c63540b39, tree
+`abb180b25035c4af35d69805ec5c26b486f491d3` passed the 128 native
+tests, both sanitizer lanes, bootstrap, packaging, Node (556 passes
+and two skips) and Playwright (227 passes and one skip). The full run
+failed at the Wasm recursive slots timing gate. Revision 2 executed
+83 of 84 operations in 1,054,263 ns against a fresh 299,762 ns, over
+the 949,643 ns limit. That fixture reported zero refusals, wrong results,
+fallbacks, history failures and excess peak memory. All twelve isolated
+repetitions of the same Wasm and host passed with worst repairs from
+779,648 to 812,467 ns. The isolated results do not qualify the tree.
+The hook issued no receipt or commit. I kept the timing check and
+integrated e6a9d42fc before testing the combined proof.
+
+**Combined replay.** On e6a9d42fc with these changes, the four
+[registered checks](#2026-12-23--deriving-the-array-permission-trace-from-instructions)
+passed in 107.38 s. The native transfer export took 6.21 s and
+the registered Lean test took 86.31 s. The 326 audited results
+reported no axiom dependencies. Lean and the independent Tower
+checker with one and four workers accepted 4,316 declarations.
+The exported record SHA-256 was
+`bd6f5153b2f5bb1a2fbe507e9f36c59a18957b5572767d82927ede99371cb64a`.
+An extra comparison initially read unqualified names inside the
+source namespaces. Reading the fully qualified names from Lean's
+audit matched the registered list exactly.

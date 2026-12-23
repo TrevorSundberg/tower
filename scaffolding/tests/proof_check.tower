@@ -38,6 +38,10 @@ import proof_lean_array_arguments;
 import proof_lean_array_effects;
 import proof_lean_array_return;
 import proof_lean_array_owner_slot;
+import proof_lean_array_sequence;
+import proof_lean_array_loans;
+import proof_lean_array_acquire;
+import proof_lean_array_slices;
 import proof_lean_pair;
 import proof_lean_ordered;
 import proof_lean_nested;
@@ -481,6 +485,14 @@ export fn main(argc: i32, argv: u8**): i32 {
                 if score { lean_array_return_controls(); }
                 lean_array_owner_slot();
                 if score { lean_array_owner_slot_controls(); }
+                lean_array_sequence();
+                if score { lean_array_sequence_controls(); }
+                lean_array_loans();
+                if score { lean_array_loans_controls(); }
+                lean_array_acquire();
+                if score { lean_array_acquire_controls(); }
+                lean_array_slices();
+                lean_array_slice_calls();
             }
         }
         return 0;
