@@ -258197,3 +258197,29 @@ See `commands.txt`, `env.txt`, `direct/driver.time`, `two_calls.tower`,
 `arena/<target>/direct`. The full gate uses the tracked hooks and
 `bash internal.sh`. The base, staged tree and checkpoint logs live
 under `build/temporal-multicall/qualification`.
+
+### 23 December 2026. Signed Q32.32 integer conversion
+
+`library.intgine.math.fixed_q32.fixed_q32_floor_to_i32` returns the integer
+word of a signed Q32.32 lane. An arithmetic right shift floors toward
+negative infinity. Fixed64 still returns a signed 64-bit integer. Its floor,
+ceiling and rounding entry points apply their original rounding rule before
+conversion. Navigation cell lookup, mesh fixture serialization, the bot
+index and the integer exponent in fixed-point math use the shared operation.
+The raw high-word API used by the split-word multipliers delegates to it.
+
+The registered layout check builds 30 cases from independent integer and
+fractional words. The scalar corpus also passed its 4,097-pair digest against
+the recorded original at `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+A generated 8,192-word stream matched the input integer words on Linux x64,
+Linux ARM64 under QEMU, Windows x64 under Wine, WASI Preview 1 and Chromium.
+The checked-in Linux x64 bootstrap passed the same stream.
+
+On an i7-12700KF, a first unsigned-shift implementation increased time in a
+mixed multiply workload by 8.3%. The retained signed shift produced identical
+x64 instruction bytes for the raw and compatibility conversion, fast and
+rounded multiply, and visibility cell probes. In 40 alternating benchmark
+pairs on one CPU the before/after median thread times were 12.334/12.330 ms
+for integer conversion, 19.290/19.290 ms for multiplication and
+17.235/17.240 ms for cell lookup. The median peak RSS was 952 KiB for both
+processes. These measurements cover the named callers on this machine.

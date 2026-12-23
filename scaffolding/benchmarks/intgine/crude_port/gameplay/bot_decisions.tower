@@ -16,6 +16,7 @@ import ....library.entity_types;
 import ....library.intgine.components;
 import ....library.intgine.entity_nodes;
 import ....library.intgine.gameplay.entity_flags;
+import {fixed_q32_floor_to_i32} from ....library.intgine.math.fixed_q32;
 import ....library.intgine.navigation_path;
 import ....library.intgine.navigation_projection;
 import ....library.intgine.simulation_entities;
@@ -24,7 +25,7 @@ fn bot_slot_id(sim: Simulation(GameplayWorld)*, slot: i32): CrudeEntityId {
     return crude_entity_id(slot, sim.entities.generations[slot]);
 }
 fn bot_pick_index(actor: Bot*, count: i32): i32 {
-    return convert(i32, fixed_q32_multiply(bot_next_unit(&actor.controller), fixed_q32_from_int(count)).raw >> 32);
+    return fixed_q32_floor_to_i32(fixed_q32_multiply(bot_next_unit(&actor.controller), fixed_q32_from_int(count)));
 }
 fn bot_random_destination(sim: Simulation(GameplayWorld)*, actor: Bot*, kinds: BotTargetKinds, team: i32): CrudeEntityId {
     var world = &sim.world;

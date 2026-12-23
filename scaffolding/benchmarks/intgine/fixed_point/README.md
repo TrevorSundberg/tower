@@ -2,6 +2,8 @@
 
 The importable Tower module contains a signed 64-bit Q32.32 value, conversion from signed 32-bit integers, and fixed-to-fixed add, subtract, negate, multiply and divide. The native adapter calls those same functions. The signed fixed range is −2³¹ through 2³¹ − 2⁻³². The public benchmark uses an independently written Tower implementation. The private comparison builds the original C# math functions from Tachyon revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`. That revision attributes its math library to FixedMathSharp revision `df8d45c2b2e9eb0235c49471bfc0222e3d56b0d5` under MIT. The public spring fixture has a separate numeric contract.
 
+The math library exposes `fixed_q32_floor_to_i32(value: FixedQ32)`. It returns the signed integer word, so raw −1 (−2⁻³²) floors to −1 and raw 4294967295 (1 − 2⁻³²) floors to 0.
+
 Addition, subtraction and negation saturate. Multiplication rounds halfway results toward positive infinity. The original also saturates when its integer-word partial product exceeds the accepted carry range. For example, multiplying raw −9223372034707292159 by −4294967297 returns 9223372036854775807. A purely mathematical rounded product would return 9223372036854775806. Division rounds halfway results away from zero. A zero divisor raises an exception in the original and a diagnostic trap in Tower. The remaining overloads, conversions, transcendental functions, vector API coverage, shader execution and library-wide parity are open.
 
 ## Reproduce the native checks

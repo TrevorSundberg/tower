@@ -3,6 +3,7 @@ import ...benchmarks.intgine.fixed_point.fixed_q32;
 import ...benchmarks.intgine.fixed_point.rounding;
 import ...benchmarks.intgine.fixed_point.square_root;
 import ...benchmarks.intgine.crude_port.fixed_trig;
+import {fixed_q32_floor_to_i32} from fixed_q32;
 
 // Q32.32 raw form of ln(2), rounded to nearest at conversion from double.
 var IntgineLn2Raw: i64 = 2977044472;
@@ -67,7 +68,7 @@ fn fixed_q32_pow2(exponent: FixedQ32): FixedQ32 {
         sum = fixed_q32_add(sum,term);
     }
     // The integer scale is a raw 64-bit shift, including wrapped results.
-    sum.raw = bits(i64,bits(u64,sum.raw) << convert(u32,magnitude.raw >> 32));
+    sum.raw = bits(i64,bits(u64,sum.raw) << convert(u32,fixed_q32_floor_to_i32(magnitude)));
     return negative ? fixed_q32_divide(one,sum) : sum;
 }
 

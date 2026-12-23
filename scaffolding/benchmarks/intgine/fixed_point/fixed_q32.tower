@@ -33,8 +33,7 @@ fn fixed_q32_negate(value: FixedQ32): FixedQ32 {
 }
 
 fn fixed_q32_signed_high_word(value: i64): i64 {
-    var word = convert(u32, bits(u64, value) >> 32);
-    return convert(i64, bits(i32, word));
+    return convert(i64, scalar.fixed_q32_floor_to_i32({raw: value}));
 }
 
 fn fixed_q32_multiply(left: FixedQ32, right: FixedQ32): FixedQ32 {

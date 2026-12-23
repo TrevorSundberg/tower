@@ -2,6 +2,7 @@ import tower;
 import ..benchmarks.intgine.crude_port.navigation_mesh;
 import ..benchmarks.intgine.fixed_point.fixed_q32;
 import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import {fixed_q32_floor_to_i32} from math.fixed_q32;
 
 var NavEdgeToleranceRaw: i64 = FixedQ32Unit / 4096;
 
@@ -37,8 +38,8 @@ fn nav_find_polygon(view: NavigationMeshView*, position: FixedVec2, previous: i3
     var minimum = nav_point(&root.minimum);
     var offset = fixed_vec2_subtract(position, minimum);
     var cell: FixedQ32 = {raw: mesh_fixed(&root.cell_size)};
-    var x = convert(i32, fixed_q32_signed_high_word(fixed_q32_divide(offset.x, cell).raw));
-    var y = convert(i32, fixed_q32_signed_high_word(fixed_q32_divide(offset.y, cell).raw));
+    var x = fixed_q32_floor_to_i32(fixed_q32_divide(offset.x, cell));
+    var y = fixed_q32_floor_to_i32(fixed_q32_divide(offset.y, cell));
     var width = mesh_int(&root.width);
     var height = mesh_int(&root.height);
     // The grid includes its exact outer edges. Values beyond the edge

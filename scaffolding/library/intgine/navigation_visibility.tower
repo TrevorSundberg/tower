@@ -1,7 +1,7 @@
 import tower;
 import navigation_projection;
 import ..benchmarks.intgine.crude_port.navigation_mesh;
-import {fixed_q32_clamp} from math.fixed_q32;
+import {fixed_q32_clamp, fixed_q32_floor_to_i32} from math.fixed_q32;
 import ..benchmarks.intgine.fixed_point.extrema;
 import ..benchmarks.intgine.fixed_point.fixed_q32;
 import ..benchmarks.intgine.fixed_point.fixed_vec2;
@@ -66,8 +66,8 @@ struct NavGridPoint { x: i32; y: i32; }
 
 fn nav_visibility_cell(position: FixedVec2, minimum: FixedVec2, size: FixedQ32): NavGridPoint {
     var offset = fixed_vec2_subtract(position, minimum);
-    return {x: convert(i32, fixed_q32_signed_high_word(fixed_q32_divide(offset.x, size).raw)),
-        y: convert(i32, fixed_q32_signed_high_word(fixed_q32_divide(offset.y, size).raw))};
+    return {x: fixed_q32_floor_to_i32(fixed_q32_divide(offset.x, size)),
+        y: fixed_q32_floor_to_i32(fixed_q32_divide(offset.y, size))};
 }
 
 // The mesh owner validates bucket offsets and indices before granting this read view.

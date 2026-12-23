@@ -3,6 +3,11 @@ import tower;
 // Fixed-point values cross the Intgine native ABI as one signed Q32.32 word.
 struct FixedQ32 { raw: i64; }
 
+// The signed integer word rounds negative fractions toward negative infinity.
+fn fixed_q32_floor_to_i32(value: FixedQ32): i32 {
+    return convert(i32, value.raw >> 32);
+}
+
 fn fixed_q32_clamp(value: FixedQ32, low: FixedQ32, high: FixedQ32): FixedQ32 {
     // The lower-bound test takes precedence when the bounds are inverted.
     if value.raw < low.raw { return low; }

@@ -1,6 +1,8 @@
 import tower;
 import ...library.intgine.layout_compat;
 import ...library.intgine.math.fixed64_compat;
+import {fixed_q32_floor_to_i32} from ...library.intgine.math.fixed_q32;
+import {fixed_q32_signed_high_word} from .fixed_point.fixed_q32;
 import ...library.intgine.math.fixed64_conversions;
 import ...library.intgine.math.fixed64_text;
 import ...library.decimal_text;
@@ -61,6 +63,21 @@ if !intgine_layout_is_contiguous(null, 0, 0) ||
     trap("empty layout contract changed", 1);
 }
 if intgine_layout_validate(Padded, &packed_fields[0], countof(packed_fields)) { trap("mismatched layout accepted", 1); }
+
+// Build the raw lanes from independent integer and fractional words.
+var integers: i32[6] = {-2147483648, -2, -1, 0, 1, 2147483647};
+var fractions: u32[5] = {0, 1, 2147483647, 2147483648, 4294967295};
+for (var i: usize = 0; i < countof(integers); ++i) {
+    for (var f: usize = 0; f < countof(fractions); ++f) {
+        var high = convert(u64, bits(u32, integers[i])) << 32;
+        var raw = bits(i64, high | convert(u64, fractions[f]));
+        var signed_integer = convert(i64, integers[i]);
+        if fixed_q32_floor_to_i32({raw: raw}) != integers[i] ||
+            fixed64_to_int({raw: raw}) != signed_integer || fixed_q32_signed_high_word(raw) != signed_integer {
+            trap("signed Q32.32 integer word", 1);
+        }
+    }
+}
 
 // The same eight-byte member also crosses the authoring and display APIs.
 var text: DecimalText;
