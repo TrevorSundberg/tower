@@ -4,7 +4,7 @@ import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
 import {runtime_format_value} from platform_output;
-import {compiler_host_reallocate,compiler_host_deallocate} from memory;
+import {compiler_host_reallocate,compiler_host_deallocate,compiler_memory_reallocate} from memory;
 import {RuntimePrintText} from runtime_output_tags;
 import {InterpreterRootBase, InterpreterStackBytes, InterpreterHeapBytes, im_align} from .compiler.interpreter_types;
 
@@ -1098,6 +1098,20 @@ fn projected(s: Serial*): bool {
     return true;
 }
 
+// Only the lane sees these addresses. On x64 use the host heap like the
+// visit blocks. The Linux guest allocator maps each block separately.
+// Keep the Wasm32 allocator. Its standalone runtime has no calloc for
+// the combined allocation and zero fill emitted by LLVM.
+fn allocate_bindings(T: type, count: usize): T* {
+    if sizeof(usize) == sizeof(u32) { return alloc(T,count); }
+    return bits(T*,compiler_memory_reallocate(null,null,count,sizeof(T)));
+}
+
+fn free_bindings(data: void*): void {
+    if sizeof(usize) == sizeof(u32) { free(data); }
+    else { compiler_host_deallocate(data); }
+}
+
 // Allocate a block on the first visit to any of its sites. All pointers
 // into that block remain stable through the end of this validation.
 fn binding_count(s: Serial*, index: usize): usize {
@@ -1118,7 +1132,7 @@ fn sparse_slot(rows: SiteBinding*, n: usize, site: u32): SiteBinding* {
 fn grow_bindings(lane: Lane*, n: usize): bool {
     var table = &lane.sparse;
     if n <= table.capacity || n > ~convert(usize,0)/sizeof(SiteBinding) { return false; }
-    var data = alloc(SiteBinding,n);
+    var data = allocate_bindings(SiteBinding,n);
     if data == null { return false; }
     fill(data,0,n*sizeof(SiteBinding));
     if table.capacity != 0 {
@@ -1130,7 +1144,7 @@ fn grow_bindings(lane: Lane*, n: usize): bool {
         // Both tables are live during migration.
         var peak = trace_storage(&s.draft)+workspace_storage(s)+n*sizeof(SiteBinding);
         if peak > s.repair_bytes { s.repair_bytes = peak; }
-        free(table.data);
+        free_bindings(table.data);
     }
     table.data = data;
     table.capacity = n;
@@ -1158,7 +1172,7 @@ fn site_binding(lane: Lane*, site: usize): Binding* {
     var group = &lane.map[site/BindingCount];
     if *group == null {
         var n = binding_count(lane.owner,site/BindingCount);
-        var block = alloc(Binding,n);
+        var block = allocate_bindings(Binding,n);
         if block == null { fail(lane.owner,"Cannot allocate bindings"); return null; }
         fill(block,0,n*sizeof(Binding));
         *group = block;
@@ -1629,7 +1643,7 @@ fn bind_local(s: Serial*, site: u32, id: u32): bool {
                 if peak > s.repair_bytes { s.repair_bytes = peak; }
                 if !vector_reserve(blocks,page+1) { fail(s,"Cannot index call definitions"); return false; }
             }
-            var block = alloc(DefinitionBlock,1);
+            var block = allocate_bindings(DefinitionBlock,1);
             if block == null { fail(s,"Cannot bind call result"); return false; }
             blocks.data[blocks.length++] = block;
         }
@@ -2506,15 +2520,16 @@ fn begin(s: Serial*): bool {
 fn release_work(s: Serial*): void {
     for (var lane = &s.coordinator; lane != null; lane = lane.next) {
         vector_dispose(&lane.calls);
-        foreach (var block in &lane.definitions) { free(block); }
+        foreach (var block in &lane.definitions) { free_bindings(block); }
         vector_dispose(&lane.definitions);
         lane.local_count = 0;
-        vector_dispose(&lane.sparse);
+        free_bindings(lane.sparse.data);
+        lane.sparse = default;
         if lane.map == null { continue; }
         for (var i: usize = 0; i < binding_blocks(s); ++i) {
-            if lane.map[i] != null { free(lane.map[i]); }
+            if lane.map[i] != null { free_bindings(lane.map[i]); }
         }
-        free(lane.map);
+        free_bindings(lane.map);
         lane.map = null;
     }
     clear_map(&s.locals);
@@ -3136,7 +3151,7 @@ fn open_lane(s: Serial*, lane: Lane*): bool {
         if !grow_bindings(lane,initial < 15 ? 15 : initial) { return false; }
     } else {
         var blocks = binding_blocks(s);
-        lane.map = alloc(Binding*,blocks);
+        lane.map = allocate_bindings(Binding*,blocks);
         if lane.map == null { return false; }
         fill(lane.map,0,blocks*sizeof(Binding*));
     }

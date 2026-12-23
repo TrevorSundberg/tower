@@ -992,6 +992,7 @@ fn check_field_store(indexed: bool): void {
     packet[1] = 3;
     require(evaluate(&s,&packet[0]) == !indexed && s.problem == null,"Store preview missed a moved address");
     clear_plan(&s.plan);
+    release_work(&s);
     require(open_lane(&s,lane),"No store validation lane");
     claim(&s,base,sizeof(cells),Area.Loan,0);
     append(&s,{site:4,value:42,..default},site_binding(lane,4));

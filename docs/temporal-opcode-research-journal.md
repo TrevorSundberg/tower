@@ -258729,3 +258729,67 @@ successor each built the same 164 files using `build_linux_x64.sh` and
 eight jobs. The new compiler passed all 21 development checks. The build
 still used the host SDK. This run did not exercise a minimal guest or
 qualify an offline release.
+
+### December 23 · Lane bindings for compiled Temporal repair
+
+The heap lifetime change reached main as `dd163f320`, tree
+`fa301f5f0c970e578baccb1ab3cfee3edac49a95` on `ab047ab8a`.
+Its precommit and push took 872 s. Both local gates passed. In the
+additional 36 sweeps, x64 recursive revision 1770 took 4,474,327 ns
+to repair 161 of 162 operations against 385,000 ns for fresh recording.
+That fails the 1,077,500 ns limit. The unchanged binary passed a complete
+repeat and 12 more recursive sweeps. No specific cause of the spike
+has been established. The first run remains a timing failure.
+
+A separate syscall count on the short x64 recursion fixture found
+5,511 mappings and 5,504 unmaps over 81 accepted edits, including
+previews and the fresh checks. `guest_linux.tower` maps even a small
+allocation. A lane's site bindings and call definitions are private
+addresses. The lane now uses the compiler host allocator for these
+blocks on 64-bit hosts, like the existing visit blocks. Growth keeps
+the live sparse table until migration completes. Release the blocks
+when validation finishes. No bindings survive as a checkpoint. The
+guest allocator and history byte accounting are unchanged.
+
+The first private build used the host allocator on Wasm32 as well.
+LLVM combined allocation and zeroing into an unprovided `calloc`
+import and the preview failed to instantiate. Kept the ordinary
+allocator and its matching release on 32-bit hosts. Extended the
+existing binding growth test to check overflow with a live phi and
+check release. Valgrind exposed two lost tables in the field store
+fixture, one per addressing mode. The test reopened the lane before
+releasing the old table. The missing release accounted for 184 bytes
+including the two blocks. After the fix, Memcheck reported no errors
+and no live allocations at exit for local_resize, serial_preview and
+worker_parallel. Worker posts and the edited pool passed separately.
+
+Used the same guest objects with the production Tower compiler, LLVM
+19.1.7 and Node 22.23.5 on the Xeon Gold 6130. One lane, CPUs
+16,18,20,24,26,28,30. The short x64 test dropped to 4,725 mappings
+and 4,718 unmaps. Four alternating pairs per guest and host without
+tracing gave the medians below. Repair totals are milliseconds.
+Wall and CPU time cover the whole test including fresh oracles.
+RSS is the maximum KiB across four runs.
+
+| Target and guest | Repair before → after | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| x64 recursion | 275.50 → 233.84 | 0.715 → 0.625 | 0.715 → 0.620 | 1,972 → 1,908 |
+| x64 source scan | 100.65 → 92.66 | 0.370 → 0.350 | 0.365 → 0.340 | 1,952 → 1,892 |
+| Wasm recursion | 32.60 → 32.39 | 0.150 → 0.150 | 0.275 → 0.270 | 60,448 → 60,108 |
+| Wasm source scan | 26.05 → 25.95 | 0.150 → 0.150 | 0.270 → 0.265 | 59,664 → 59,380 |
+
+After the test fix, the private 18 sweeps per host matched every
+non-timing counter from the passing baseline. Each host accepted
+16,897 edits with 3,462 cancelled previews, 2,317 no-ops and 1,465
+broad edits. Zero wrong results, refusals, fallbacks, history errors,
+slow broad edits or excess peaks. Maximum history remained 218,197
+bytes on x64 and 214,329 on Wasm. No parallel speedup is claimed.
+The full compiler still stops before recording at the target triple.
+The earlier 31 mixed compiler refusals are still failures.
+
+Evidence in the publication checkout under
+`build/temporal-recycled/evidence/bindings` includes the compiler and
+object hashes, separate syscall and Memcheck logs, paired measurements
+and all 36 checks. The worker manifest initially captured three older
+executables before relinking. Relinked all three independently and
+compared the files byte for byte before rerunning the checks.

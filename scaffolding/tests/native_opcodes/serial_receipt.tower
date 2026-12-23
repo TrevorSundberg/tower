@@ -253,6 +253,13 @@ fn check_binding_growth(): void {
     var last = convert(u32,s.sites-1);
     lane.phi = append(&s,{site:last,..default},site_binding(lane,last));
     require(append(&s,{site:last,..default},site_binding(lane,last)) == 2,"Cannot repeat sparse site");
+    // The first unrepresentable row count must fail before allocation.
+    // The active table still owns both sides of the incoming phi.
+    var limit = maxof(usize)/sizeof(SiteBinding)+1;
+    var rows = lane.sparse.data;
+    require(allocate_bindings(SiteBinding,limit) == null && !grow_bindings(lane,limit) &&
+        lane.sparse.data == rows && lane.sparse.capacity == initial &&
+        source_id(&s,last,false) == 2 && source_id(&s,last,true) == 1,"Overflow replaced live bindings");
     // The old sites are multiples of BindingCount. Insert the sites
     // immediately after them. Both sets together force rehashing.
     for (var i: usize = 0; i < BindingCount; ++i) {
@@ -272,7 +279,8 @@ fn check_binding_growth(): void {
     require(source_id(&s,2,false) == 0 && s.problem != null && lane.sparse.length == 2*BindingCount,
         "Unseen operand inserted a binding");
     release_work(&s);
-    require(workspace_storage(&s) == 0,"Leaked binding table");
+    require(workspace_storage(&s) == 0 && lane.sparse.data == null && lane.sparse.length == 0,
+        "Leaked binding table");
 }
 
 
