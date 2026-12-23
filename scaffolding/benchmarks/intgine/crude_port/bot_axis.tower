@@ -1,5 +1,6 @@
 import tower;
 import .fixed_point.fixed_q32;
+import {fixed_q32_clamp} from ...library.intgine.math.fixed_q32;
 
 struct CrudeBotInputAxis {
     current_value: FixedQ32;
@@ -11,9 +12,7 @@ struct CrudeBotInputAxis {
 }
 
 fn crude_bot_axis_clamp01(value: FixedQ32): FixedQ32 {
-    if value.raw < 0 { return {raw: 0}; }
-    if value.raw > FixedQ32Unit { return {raw: FixedQ32Unit}; }
-    return value;
+    return fixed_q32_clamp(value, {raw: 0}, {raw: FixedQ32Unit});
 }
 
 fn crude_bot_axis_init(initial_value: FixedQ32): CrudeBotInputAxis {

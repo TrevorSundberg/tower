@@ -1,18 +1,16 @@
 import tower;
 import fixed_vec3;
+import ...library.intgine.math.fixed_q32 as scalar;
 
 fn fixed_q32_clamp(value: FixedQ32, low: FixedQ32, high: FixedQ32): FixedQ32 {
-    // The lower-bound test takes precedence when the bounds are inverted.
-    if value.raw < low.raw { return low; }
-    if value.raw > high.raw { return high; }
-    return value;
+    return scalar.fixed_q32_clamp(value, low, high);
 }
 
 fn fixed_vec3_clamp(value: FixedVec3, low: FixedVec3, high: FixedVec3): FixedVec3 {
     return {
-        x: fixed_q32_clamp(value.x, low.x, high.x),
-        y: fixed_q32_clamp(value.y, low.y, high.y),
-        z: fixed_q32_clamp(value.z, low.z, high.z)
+        x: scalar.fixed_q32_clamp(value.x, low.x, high.x),
+        y: scalar.fixed_q32_clamp(value.y, low.y, high.y),
+        z: scalar.fixed_q32_clamp(value.z, low.z, high.z)
     };
 }
 

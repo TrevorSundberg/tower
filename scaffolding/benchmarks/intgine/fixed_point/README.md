@@ -140,10 +140,26 @@ execution of the whole interpolation are separate comparisons.
 
 ### Scalar and three-axis bounds
 
-`clamp.tower` supplies the concrete fixed-point bound check used in navigation
-and the component-wise three-axis operation. When the limits are reversed,
-the lower test takes precedence. The pointer entry reads all three input
-values before storing so the destination can share an input's storage.
+Import `library.intgine.math.fixed_q32` for the signed, eight-byte Q32.32
+value and its scalar clamp. The comparison uses raw words without rescaling.
+It returns the lower bound if the value is strictly below it, then tests the
+upper bound. With limits of 8 and −5 raw units, a value of 3 returns 8 and
+a value of 8 returns −5.
+
+```tower
+import tower;
+import library.intgine.math.fixed_q32 as scalar;
+
+var value: scalar.FixedQ32 = {raw: 3};
+var bounded = scalar.fixed_q32_clamp(value, {raw: 0}, {raw: 2});
+print(bounded.raw);
+```
+
+The benchmark's `fixed_q32.tower` exposes the same type and provides the
+scale constants and arithmetic functions. Its sibling `clamp.tower` retains
+the scalar entry point and applies the library clamp to each vector lane.
+The pointer entry reads all three input values before storing so the
+destination can share an input's storage.
 
 Compile `check_clamp.tower` and link with the same release runtime as the
 other fixtures above. The directed and fixed-seed run produces 6,293 CSV

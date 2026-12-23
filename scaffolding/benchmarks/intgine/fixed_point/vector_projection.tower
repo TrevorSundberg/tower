@@ -2,7 +2,7 @@ import tower;
 import fixed_vec3;
 import fixed_q32;
 import vector_products;
-import clamp;
+import {fixed_q32_clamp} from ...library.intgine.math.fixed_q32;
 
 var ProjectionEpsilonRaw: i64 = FixedQ32Unit >> 20;
 

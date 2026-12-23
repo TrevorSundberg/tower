@@ -1,7 +1,8 @@
 import tower;
+import ...library.intgine.math.fixed_q32 as scalar;
 
 // Signed Q32.32 storage is the same for scalar components and packed columns.
-struct FixedQ32 { raw: i64; }
+var FixedQ32: type = scalar.FixedQ32;
 
 var FixedQ32Min: i64 = -9223372036854775808;
 var FixedQ32Max: i64 = 9223372036854775807;

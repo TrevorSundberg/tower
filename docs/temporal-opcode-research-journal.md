@@ -257674,3 +257674,34 @@ WASI runs of the extended test matched its expected output with both
 interpreters and one and four workers. The manual example yields 130
 and 67. Replacing the local coordinate with a signed pair identifies
 the right operand. Further vector operations need separate use cases.
+
+### 23 December 2026. Importing the Intgine Q32.32 value and clamp
+
+The single signed word and its scalar clamp now live in
+`library.intgine.math.fixed_q32`. Navigation, rectangular contact, interpolation
+and the bot's unit interval call the same lower-bound-first comparison.
+The old arithmetic module aliases the type, and the old scalar clamp forwards
+to the library. A forwarding import alone failed to expose the old functions
+in a compiler probe. The arithmetic entry points and mutable scale constants
+therefore stay in their original module.
+
+The example in the fixed-point README built with just the five Tower language
+sources and the new library file. It printed 2 on Linux x64, on ARM64 under
+QEMU and under WASI Preview 1. The existing scalar arithmetic checksum and
+6,293-row vector transcript passed on x64. The latter matched the existing
+digest verified against the concrete C# clamp at Tachyon revision
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. The bot fixture passes a pointer
+between the two type names and tests the strict lower comparison when the
+limits are reversed. Reordering the comparisons, making the lower comparison
+inclusive and returning the wrong legacy result each failed its intended
+assertion.
+
+With an x64 native compiler, Clang 19 and deterministic numeric semantics,
+a separately compiled harness called each scalar kernel 67,108,864 times on
+1,024 generated rows. Across 21 alternating pairs pinned to core 2, the
+median thread CPU times for the unit clamp were 37.473 ms before and
+37.470 ms after. The general clamp measured 37.326 and 37.328 ms. Both
+returned identical checksums and used a median peak process RSS of 1,524 KiB.
+The general clamp's machine instructions were identical. Both unit kernels
+were 27 bytes with no calls or stack accesses. These are isolated scalar
+measurements. Whole-scene, threaded and C# performance remain separate.

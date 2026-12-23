@@ -2,7 +2,7 @@ import tower;
 import ...benchmarks.intgine.fixed_point.fixed_q32;
 import ...benchmarks.intgine.fixed_point.fixed_vec2;
 import ...benchmarks.intgine.fixed_point.square_root;
-import ...benchmarks.intgine.fixed_point.clamp;
+import {fixed_q32_clamp} from .math.fixed_q32;
 import ...benchmarks.intgine.crude_port.fixed_trig;
 
 struct RectangleAxes { x: FixedVec2; y: FixedVec2; }

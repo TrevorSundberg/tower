@@ -1,8 +1,21 @@
 import tower;
 import .fixed_point.fixed_q32;
+import .fixed_point.clamp as bounds;
+import ...library.intgine.math.fixed_q32 as scalar;
 import bot_axis;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var legacy: FixedQ32 = {raw: 3};
+var shared: scalar.FixedQ32* = &legacy;
+require(sizeof(scalar.FixedQ32) == sizeof(i64), "Q32.32 ABI width");
+require(bounds.fixed_q32_clamp(*shared, {raw: -5}, {raw: 8}).raw == 3, "legacy scalar clamp");
+var bounded = scalar.fixed_q32_clamp(*shared, {raw: 8}, {raw: -5});
+require(fixed_q32_add(bounded, {raw: 1}).raw == 9, "lower bound wins between reversed limits");
+shared.raw = 8;
+require(scalar.fixed_q32_clamp(legacy, {raw: 8}, {raw: -5}).raw == -5, "equal lower bound reaches upper test");
+require(scalar.fixed_q32_clamp({raw: FixedQ32Min}, {raw: 4}, {raw: 4}).raw == 4, "minimum raw input");
+require(scalar.fixed_q32_clamp({raw: FixedQ32Max}, {raw: -2}, {raw: 4}).raw == 4, "maximum raw input");
 
 var low = crude_bot_axis_init({raw: -1});
 var high = crude_bot_axis_init({raw: FixedQ32Unit + 1});
