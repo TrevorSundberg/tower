@@ -258344,3 +258344,12 @@ stack and heap accesses on one byte map and the output for all
 See the [proof journal](research/stronghold-proofs-proposal.md#2026-12-23--checking-assignments-and-all-seven-allocation-results)
 for controls, limits and the preceding Jenkins timing failure.
 Temporal repair and its acceptance limits are unchanged.
+
+### 2026-12-23 · Reading a word from a reused stack frame
+
+A readable byte may come from an earlier invocation. The Stronghold
+[proof for the current caller](research/stronghold-proofs-proposal.md#2026-12-23--initialization-in-reused-stack-space)
+now requires a write by this invocation before any caller load,
+including a read through a saved address. The check covers projected
+sequential array initializers. It adds no runtime write log and
+leaves the temporal interpreter and repair rules unchanged.

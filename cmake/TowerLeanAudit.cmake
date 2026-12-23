@@ -398,7 +398,16 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
             OwnerInput.Runtime.Concrete.storedTogether OwnerInput.Runtime.Concrete.readTogether
             OwnerInput.Runtime.Concrete.tracks
             OwnerInput.Runtime.Concrete.paired OwnerInput.Runtime.Concrete.narrow
-            OwnerInput.Runtime.Concrete.wide OwnerInput.Runtime.Concrete.controls)
+            OwnerInput.Runtime.Concrete.wide OwnerInput.Runtime.Concrete.controls
+            OwnerInput.Runtime.ReadOrigin.write OwnerInput.Runtime.ReadOrigin.kept
+            OwnerInput.Runtime.ReadOrigin.supplied OwnerInput.Runtime.ReadOrigin.grows
+            OwnerInput.Runtime.ReadOrigin.pointer OwnerInput.Runtime.ReadOrigin.shape
+            OwnerInput.Runtime.ReadOrigin.remains OwnerInput.Runtime.ReadOrigin.added
+            OwnerInput.Runtime.ReadOrigin.loadSlot OwnerInput.Runtime.ReadOrigin.argumentsRead
+            OwnerInput.Runtime.ReadOrigin.record OwnerInput.Runtime.ReadOrigin.allReads
+            OwnerInput.Runtime.ReadOrigin.acceptedReads OwnerInput.Runtime.ReadOrigin.bothWidths
+            OwnerInput.Runtime.ReadOrigin.stale OwnerInput.Runtime.ReadOrigin.controls
+            OwnerInput.Runtime.ReadOrigin.measured OwnerInput.Runtime.ReadOrigin.actualEntries)
         endif()
       endif()
     endif()

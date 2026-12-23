@@ -2533,3 +2533,12 @@ allocation choices. The separate theorem about all allocation choices
 does not depend on a successful example run. Use `--array-entry`
 without `score` for other supported initializers. See the
 [proof and assumptions](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--comparing-actual-caller-reads-with-the-shared-memory-proof).
+
+The caller can reuse stack space containing data from an earlier
+call. A word left there can still hold 42. Reading that word as a
+new variable before writing it would be a bug, even if 42 happens
+to be the right answer. The entry proof checks that every caller
+load gets its value from the latest write to that word in the
+current invocation. This includes loads of temporary addresses.
+The [initialization proof](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--initialization-in-reused-stack-space)
+requires no changes to the program or extra bookkeeping at runtime.

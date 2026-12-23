@@ -8669,3 +8669,102 @@ with 128 native passes, both sanitizer lanes, bootstrap comparison,
 packaging and verification. The hook prevented a commit because
 60f727654 reached main. The shared journal was reconciled before
 qualifying the new base.
+
+### 2026-12-23 · Initialization in reused stack space
+
+**Decision.** Track the latest write to each aligned caller word in
+the proof, starting with no writes. A previous call can leave a
+readable integer or pointer in a stack slot. Memory containing a
+value gives no evidence that the current invocation initialized it.
+The code does not have to clear the stack or record writes at runtime.
+
+**Derivation.** The [Tower proof exporter](../../scaffolding/tests/proof_lean_array_origins.tower)
+keeps two facts separate. `Last` says the current bytes agree with
+each value the caller has written most recently. `Initialized` says
+that every live binding has such a write. Both hold on entry with
+arbitrary frame contents. A store supplies all bytes of its word
+and leaves every other aligned word intact. A callee preserves the
+caller’s words after every prefix of its protected heap actions.
+A load must read a full, initialized word at the right address.
+For an indirect assignment the proof first checks the saved pointer
+itself. Copies between saving and using it may not replace its slot.
+
+`ReadOrigin.acceptedReads` applies to every initializer accepted by
+the projected checker under the frame, readback and dispatch laws.
+It uses a valid idle heap with the caller region reserved, any
+admissible existing loans, arbitrary callee seeds and any allocator
+proposal passed through the checked provider. Null and rejected
+proposals take the allocation failure path. `ReadOrigin.bothWidths`
+instantiates the theorem on the emitted programs. The proof covers
+both reads of indices and reads used to print results.
+
+The recorded example also requires `ReadOrigin.actualEntries`.
+Agreement and the universal theorem describe runs from the same
+initial machine with the same proposed allocations and seeds. Since
+execution and access reconstruction are functions, the steps and
+rows coincide. This transfers the initialization guarantee to the
+exact recorded addresses and values. It cannot certify a substitute
+trace just because the numbers printed happen to match.
+
+**Controls.** Place 42 in the first word of the caller frame before
+entry. A raw load succeeds and an access trace can report 42. The
+checker rejects a read of that unbound slot and a write through an
+address that was never saved. Declaring a word with 7 and reading
+it back succeeds. The proof excludes a first load in the absence
+of any writes, on arbitrary initial bytes. The controls run at 32
+and 64 bits.
+
+**Scope.** This extends the optional proof export. It covers caller
+loads of whole words in a sequential fragment, including arguments,
+copies and temporary pointers. The theorem still relies on typed
+translation, the projection, primitive semantics and sound kernels.
+Identifying recorded data with actual Foundation execution also
+relies on the observer. There is no result here for arbitrary callee
+stack accesses, escaping references, concurrency or every program
+accepted by the build profile. The compiler and backends are unchanged.
+
+**Reproduction.** The [caller tests](#2026-12-23--checking-the-caller-of-an-owned-array-function)
+ran on 8fccec0d2 with this change and Lean 4.37.0. A single build
+worker took 192.05 s. The four registered tests passed in 270.65 s
+under concurrent load. The native transfer took 12.18 s and the
+Lean transfer took 230.07 s. These are elapsed verification times.
+The source export has SHA-256
+`8b1a1b93ec45a2830550f9b9f714bff650b5f60fbd4c7ab605653c802d792cb9`.
+Lean reported no axioms for all 445 required names. Lean’s default
+kernel and Tower with one and four workers accepted the export and
+both the reloaded Foundation and direct assignment variants. Tower
+checked 4,792 declarations in each.
+
+A single-call initializer without `score` exercised the general case.
+It has 413 required theorems including 14 new ones. It contains no
+score trace or score-specific controls. An early local replay copied
+unqualified names from the text of `#print axioms`. The exporter
+reported missing constants and still emitted partial output. The
+default kernel accepted those partial records. Tower rejected them
+when asked for the entire list. Discarded those records and regenerated
+the export using the full names in the axiom report. Checked that
+the exporter wrote no diagnostics, compared the list with the 399
+previous names and 14 additions, and required every one at replay.
+All 413 had no axiom dependencies. Both kernels accepted the complete
+export. Tower checked 4,613 declarations at each worker count.
+
+Replaced each of the 18 new proofs in the registered export with
+sort zero, expression 475, one at a time. Both worker counts
+required the same 445 names. All 36 runs rejected the altered term
+at its own declaration with a type mismatch.
+
+**Qualification of the preceding change.** On 60f727654 the first
+run reached 297 asset matches but timed out in final browser checks
+at 900 s. The complete retry with verified build inputs on the same
+tree `79a4f886534d31b0b1d0542d864002c79a413923` passed in 796.345 s.
+Core took 325 s, including 128 native passes and both sanitizer lanes.
+Bootstrap, platform packages and all 297 asset comparisons passed.
+Node had 556 passes and two skips. Playwright had 227 passes and
+one skip. Verified both packaged examples and site SHA-256
+`eade33b543f592b884cef595f5cef608967d4438803e8b942440c3314c1b7fb4`.
+Pushed 8fccec0d2. Jenkins queued that exact revision as item 4535.
+
+**Next check.** Separate the observed-run proof from the score
+example’s expected answers and negative controls. A different safe
+caller should be able to request an observed trace proof without
+reproducing the example’s order, values or number of calls.
