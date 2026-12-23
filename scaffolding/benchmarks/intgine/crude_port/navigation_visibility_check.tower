@@ -17,6 +17,7 @@ import .fixed_point.fixed_vec2;
 import ...library.bytes;
 import ...library.bytes_types;
 import ...library.intgine.navigation_abi;
+import {nav_grid_cell} from ...library.intgine.navigation_grid;
 import ...library.intgine.navigation_visibility;
 import ...library.platform;
 
@@ -103,6 +104,24 @@ defer intgine_navigation_close_v1(handle);
 if intgine_navigation_visible_v1(null, 0, 0, 0, 0, 0) != -1 { trap("missing mesh handle accepted", 1); }
 var points: FixedVec2[21] = default;
 var unit = FixedQ32Unit;
+
+// With four-unit cells, two raw ticks are exactly half a quotient tick.
+// Check both sides of a translated boundary before any mesh clipping.
+var origin: FixedVec2 = {{raw: -unit}, {raw: unit}};
+var size_four: FixedQ32 = {raw: 4 * unit};
+var tie = nav_grid_cell({{raw: 3 * unit - 2}, {raw: unit - 2}}, origin, size_four);
+var near = nav_visibility_cell({{raw: 3 * unit - 3}, {raw: unit - 1}}, origin, size_four);
+if tie.x != 1 || tie.y != -1 || near.x != 0 || near.y != 0 {
+    trap("rounded navigation cell boundary", 1);
+}
+var extremes: FixedVec2 = {{raw: FixedQ32Max}, {raw: FixedQ32Min}};
+var saturated = nav_grid_cell(extremes, origin, size_four);
+var tiny = nav_grid_cell(extremes, default, {raw: 1});
+if saturated.x != 536870912 || saturated.y != -536870912 ||
+    tiny.x != 2147483647 || tiny.y != -2147483648 {
+    trap("navigation cell saturation", 1);
+}
+
 var coordinates: i32[32] = {-4, -3, -3, -2, -2, 0, -1, 1, -1, -1, -1, 0, 0, 0, 0, -2,
     0, 2, 1, 1, 2, 1, 2, 0, 3, 0, 3, 2, 1, -1, 4, 3};
 for (var i: usize = 0; i < countof(coordinates) / 2; ++i) {

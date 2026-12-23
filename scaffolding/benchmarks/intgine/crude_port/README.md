@@ -736,6 +736,14 @@ mesh, polygon, link, occluder, corner, path, view, bundle, and query names over
 the packed immutable mesh representation. Bundle deduplication, wire validation,
 and visibility continue to use the existing deterministic implementations.
 
+Use `library.intgine.navigation_grid.nav_grid_cell(position, minimum, size)`
+for signed cell coordinates. The mesh supplies a positive Q32.32 cell size.
+The function subtracts the origin with saturation, rounds the quotient to
+Q32.32 with ties away from zero, then floors each axis. Coordinates can fall
+outside the grid. Projection includes exact outer edges and first checks a
+previous polygon. Visibility falls back to a linear search for an exterior
+endpoint.
+
 The `library.intgine.mode_compat` module exposes the managed mode/format info,
 match-mode, and game-mode selector methods over the existing protocol IDs and
 level capability filters. It does not duplicate the selection tables.

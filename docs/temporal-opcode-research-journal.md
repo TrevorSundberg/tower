@@ -258306,3 +258306,31 @@ Wasm. Run `TOWER_SPLICE_TESTS=build/native-opcodes` with the configured
 opcode fixture executable after the build drains. The local measurements,
 fault injection and traces are under `jenkins/993/{space,measure}` in
 `build/temporal-multicall/evidence/qualification/30981cf51faed8b113130938d9d4ee43f288103b`.
+
+### 23 December 2026. Shared navigation grid coordinates
+
+Projection and visibility now use `navigation_grid.nav_grid_cell`. Both
+previously subtracted the origin with saturation and floored a rounded
+Q32.32 quotient on each axis. The mesh validator requires a positive cell
+size. For these sizes an integer quotient and its remainder suffice. A
+positive offset within half a quotient tick of the next cell carries into
+it. A negative remainder at exactly half a tick rounds away from zero,
+into the lower cell. Projection still checks the previous polygon first
+and includes exact outer edges. Visibility retains its exterior scan.
+
+The existing navigation visibility check now exercises both tie directions,
+adjacent raw ticks, subtraction overflow and quotient saturation. It rejected
+five controls with broken equality, floor, axis selection or upper clamping.
+The six navigation checks passed, including the original projection and
+visibility digests at `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+Comparing 269,034 generated coordinate pairs with the full fixed-point
+operations gave the same answers on Linux x64, Linux ARM64 under QEMU,
+Windows x64 under Wine, WASI and headless Chromium.
+
+On an i7-12700KF, the checked-in x64 bootstrap and Clang 19 built the same
+seeded inputs with deterministic numeric semantics. Across 32 alternating
+pairs on CPU 2, 1,048,576 calls on a four-by-four grid with empty buckets
+took 17.59/8.03 ms median thread CPU time for polygon lookup and
+44.03/27.99 ms for visibility (before/after). Median peak resident size
+was 952 KiB in both processes. The fixture isolates lookup costs. Shape
+intersection and whole-level gameplay are outside these timings.

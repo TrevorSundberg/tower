@@ -1,0 +1,29 @@
+import tower;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import {fixed_q32_floor_to_i32} from math.fixed_q32;
+
+struct NavGridPoint { x: i32; y: i32; }
+
+fn nav_cell_axis(offset: FixedQ32, size: FixedQ32): i32 {
+    if size.raw == FixedQ32Unit { return fixed_q32_floor_to_i32(offset); }
+    if size.raw <= 0 { return fixed_q32_floor_to_i32(fixed_q32_divide(offset, size)); }
+
+    var whole = offset.raw / size.raw;
+    if whole >= 2147483647 { return 2147483647; }
+    if whole <= -2147483648 { return -2147483648; }
+
+    // Q32.32 division rounds to nearest before floor. A half tick is
+    // size / 2^33 in raw coordinates. Ties round away from zero, so the
+    // positive side carries on equality and the negative side rounds down.
+    var remainder = offset.raw % size.raw;
+    if remainder >= size.raw - (size.raw >> 33) { ++whole; }
+    if remainder < -((size.raw - 1) >> 33) { --whole; }
+    return convert(i32, whole);
+}
+
+// Return signed coordinates before applying a query's mesh boundary rules.
+fn nav_grid_cell(position: FixedVec2, minimum: FixedVec2, size: FixedQ32): NavGridPoint {
+    var offset = fixed_vec2_subtract(position, minimum);
+    return {x: nav_cell_axis(offset.x, size), y: nav_cell_axis(offset.y, size)};
+}
