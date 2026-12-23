@@ -780,6 +780,11 @@ fn check_recorded_field(): void {
     require(vector_push(&s.order,init(Boundary){lane:lane,site:2,kind:NativeOpcode.Return,..default}),"No boundary");
     require(!validate_order(&s) && s.problem != null && strcmp(s.problem,"Missing field load") == 0 &&
         lane.pc == 1 && s.draft.visits.length == 2,"Offset without a following load");
+    s.problem = null;
+    steps[1].tag = CompiledStoreOffset;
+    steps[2].tag = steps[3].tag;
+    require(!validate_order(&s) && s.problem != null && strcmp(s.problem,"Missing field store") == 0 &&
+        lane.pc == 1 && s.draft.visits.length == 2,"Store offset followed by a load");
 }
 
 // One unaligned load stays in a line. Another straddles it with one

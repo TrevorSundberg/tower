@@ -271,6 +271,17 @@ all resolve producers from the same representation. The `serial_preview`
 test compares every possible nonempty contiguous range with a dense
 model, including disjoint stores and promotion.
 
+The serial recorder can combine a single-use byte address with its
+load or store. A store keeps the value, base and optional index as
+separate dependencies. The original address site describes the offset
+and the memory operation retains its original site number. The compiler
+checks both forms in the entry table, including shared addresses and
+atomic or volatile writes that must stay separate. `serial_preview`
+changes the byte at a fixed or indexed destination, checks the receiving
+load and the published byte, then moves the address with the same value.
+A changed address requires ordinary validation. `local_resize` also
+rejects a store offset followed by a load.
+
 The serial recorder keeps the byte writers of every load through
 acceptance. Standalone compiler comparisons inspect these pairs after
 heap projection as well. In a chain, a successful projection releases

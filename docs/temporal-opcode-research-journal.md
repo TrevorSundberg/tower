@@ -256894,3 +256894,72 @@ sources. Partial logs and timings are under
 `build/temporal-lines/qualification/500d47b99a-*.checkpoints`.
 No tests removed. Inspect long compiler rebuild and matrix checkpoints
 before simplifying fixtures, sharing setup or combining assertions.
+
+## 2026-12-22 — Preserve separate store operands when folding a byte address
+
+The standalone Intgine replay on Linux x64 recorded 410,807 stores in a
+195-frame prediction. Looking at the IR before the recorder splits long
+blocks matters. Reloads introduced by the split can obscure the original
+producer. There were 158,931 visits with a single-use fixed byte offset
+and 110,325 with a single-use tracked byte index.
+
+The serial compiler gives these operations a store offset entry at the
+original address site. The store still consumes the value first, then the
+base and optional index. Both sites retain their numbers. The host can
+advance past the descriptor without saving a scalar visit. It computes
+the address again for ordinary validation, loads from the stored bytes
+and publication of the final writers. A changed address still rules out a
+preview. Other users of the pointer, intervening work, a missing producer,
+an occupied input, atomic accesses and volatile accesses retain the
+separate calculation. The ordinary recorder ABI and the guest write
+are unchanged.
+
+The backend test now runs its load and store cases through the directory
+builder, compact lowering and LLVM verifier. The serial tests check the
+producer IDs, move a write after a value-only correction, read the changed
+byte through the receiving load and check the published byte. They also
+reject a descriptor followed by the wrong memory operation. A private
+diagnostic first compared the complete split bitcode with the unmodified
+build. The shared load and store checks reproduced the experimental bitcode.
+Nineteen private faults in the compiler and host each failed a focused
+check. They included dropped producers, stale destinations and a wrong
+published byte. A focused test needed a conversion from the native byte index to the
+32-bit publication field. Adding a longer comment to a shared input also
+shifted diagnostic positions in the host object. The shorter documentation
+keeps those positions stable.
+
+The private comparison used aac8e9ae8, LLVM 19, the Linux x64 bootstrap,
+`instrument_recovery.tower` with `--serial`, `opt-19 -passes=verify` and
+`llc-19 -O1`. All twelve combinations of one, two or four workers,
+direct or scheduled calls and batched or separate corrections matched
+the prior outputs and traces. For the direct batch the trace fell from
+10,127,170 to 9,857,914 visits. Corrections executed 41,495 operations
+in both builds. The 60 recorded schedules matched across 92,000 physical
+frames and 19,190 observations. Ten additional runs with two and four
+workers matched through 453,120 frames, including 1,200 corrections,
+under a 4 GiB address space limit per process. Peak RSS in that set was
+2,805,808 KiB. The managed reference for these comparisons remains
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+On an i7-12700KF, four accepted alternating pairs each measured nine
+complete histories per process, including preparation. Two additional
+pairs per mode were excluded for host activity. Whole-process times
+below use the launcher's microsecond clock. Correction time uses the
+middle five windows of each process. The four-worker result is mixed.
+
+| Submission | Baseline ms | Revised ms | Correction before / after ms | Peak RSS before / after KiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct batch | 2125.886 | 2089.547 | 5.494 / 5.024 | 405286 / 400210 | 4 of 4 |
+| Direct separate | 2158.264 | 2152.831 | 11.848 / 11.667 | 405002 / 398676 | 3 of 4 |
+| Scheduled batch, four workers | 3221.834 | 3221.577 | 5.893 / 5.747 | 424654 / 424768 | 2 of 4 |
+
+The direct batch improvement leaves a substantial gap to the managed
+comparison at 1.665 seconds for nine full histories. Continue measuring
+the cost of the first recording. Timing only the correction misses it.
+
+Subsequent integration with compact visit and byte-writer histories kept the
+same lowering rules. During integration, the x64 `local_resize` test caught
+a missing store-descriptor check, and `serial_preview` caught use of the
+base address in writer-range projection. Restoring descriptor handling in
+both paths made the original fixed and indexed correction tests pass again.
+The paired performance measurements above predate those storage changes.

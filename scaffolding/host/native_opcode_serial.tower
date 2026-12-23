@@ -1690,10 +1690,10 @@ fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, reused: bool
     return value;
 }
 
-// Keep the address descriptor before the load. A nonzero width is
-// a fixed byte offset. Otherwise the second producer supplies it.
-fn field_address(s: Serial*, site: usize, base: u64, index: u64): u64 {
-    if site > 1 && s.steps[site-1].tag == CompiledLoadOffset {
+// Keep the address descriptor before the memory operation. A nonzero width
+// is a fixed byte offset. Otherwise the second producer supplies it.
+fn field_address(s: Serial*, site: usize, base: u64, index: u64, tag: u32): u64 {
+    if site > 1 && s.steps[site-1].tag == tag {
         var fixed = s.steps[site-1].width;
         return base+(fixed == 0 ? index : convert(u64,fixed));
     }
@@ -1829,7 +1829,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         }
         if kind == NativeOpcode.Load {
             var index = v.inputs[1] == 0 ? convert(u64,0) : draft_word(t,v.inputs[1]);
-            var addr = convert(usize,field_address(s,pc,draft_word(t,v.inputs[0]),index));
+            var addr = convert(usize,field_address(s,pc,draft_word(t,v.inputs[0]),index,CompiledLoadOffset));
             var captured: u64 = 0;
             if d.width == 64 { transfer(s,addr,sizeof(captured),&captured,0); }
             else if d.width == 32 { transfer(s,addr,sizeof(u32),bits(u32*,&captured),0); }
@@ -1912,7 +1912,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.value = reuse ? old.value : (args[0] != 0 ? args[1] : args[2]);
     } else if kind == NativeOpcode.Load {
         if size == 0 || size > sizeof(u64) { fail(s,"Load width"); return 0; }
-        var address = field_address(s,pc,args[0],args[1]);
+        var address = field_address(s,pc,args[0],args[1],CompiledLoadOffset);
         args[1] = 0;
         transfer(s,convert(usize,address),size,bits(u8*,&args[1]),0);
         reuse = reuse && args[1] == old.value;
@@ -1924,7 +1924,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     } else if kind == NativeOpcode.Store {
         if size == 0 || size > sizeof(u64) { fail(s,"Store width"); return 0; }
         v.value = reuse ? old.value : args[0];
-        transfer(s,convert(usize,args[1]),size,bits(u8*,&v.value),id);
+        var address = field_address(s,pc,args[1],args[2],CompiledStoreOffset);
+        transfer(s,convert(usize,address),size,bits(u8*,&v.value),id);
     } else if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
         if reuse { v.value = old.value; }
         else if paired {
@@ -2194,7 +2195,8 @@ fn dispatched_step(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
 fn matches_step(s: Serial*, site: u64, kind: NativeOpcode): bool {
     if site < s.sites && s.steps[site].tag == convert(u32,kind)+1 {
         if site == s.lane.pc { return true; }
-        if site > 1 && site-1 == s.lane.pc && ((kind == NativeOpcode.Load && s.steps[s.lane.pc].tag == CompiledLoadOffset) ||
+        if site > 1 && site-1 == s.lane.pc && (((kind == NativeOpcode.Load && s.steps[s.lane.pc].tag == CompiledLoadOffset) ||
+            (kind == NativeOpcode.Store && s.steps[s.lane.pc].tag == CompiledStoreOffset)) ||
             (kind == NativeOpcode.Conditional && s.steps[s.lane.pc].tag == CompiledPredicate &&
                 convert(u64,s.steps[site].inputs[0]) == site-1)) {
             ++s.lane.pc;
@@ -3008,7 +3010,7 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
         }
     }
     if load {
-        var address = field_address(s,pc,args[0],args[1]);
+        var address = field_address(s,pc,args[0],args[1],CompiledLoadOffset);
         args[1] = 0;
         transfer(s,convert(usize,address),convert(usize,d.width/8),bits(u8*,&args[1]),0);
         if old != null && old.value != args[1] { old = null; }
@@ -3054,9 +3056,10 @@ fn validate_order(s: Serial*): bool {
                 ++lane.pc;
                 continue;
             }
-            if d.tag == CompiledLoadOffset {
-                if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,NativeOpcode.Load)+1 {
-                    fail(s,"Missing field load"); return false;
+            if d.tag == CompiledLoadOffset || d.tag == CompiledStoreOffset {
+                var memory = d.tag == CompiledLoadOffset ? NativeOpcode.Load : NativeOpcode.Store;
+                if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,memory)+1 {
+                    fail(s,memory == NativeOpcode.Load ? "Missing field load" : "Missing field store"); return false;
                 }
                 ++lane.pc;
                 continue;
@@ -3313,8 +3316,9 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
             var from = &p.items.data[touched-1];
             var memory = bits(NativeOpcode,convert(u64,from.tag-1));
             if memory != NativeOpcode.Read && memory != NativeOpcode.Store { return false; }
-            var address = field_address(s,convert(usize,v.site),item.values[0],item.values[1]);
-            var ptr = from.values[1];
+            var address = field_address(s,convert(usize,v.site),item.values[0],item.values[1],CompiledLoadOffset);
+            var ptr = memory == NativeOpcode.Store ?
+                field_address(s,convert(usize,from.site),from.values[1],from.values[2],CompiledStoreOffset) : from.values[1];
             var n = memory == NativeOpcode.Read ? from.value : convert(u64,from.width);
             var width = convert(u64,d.width/8);
             if address < ptr || width > n || address-ptr > n-width { return false; }
@@ -3345,7 +3349,9 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
             var q = taint[line_producer(&t.pages,line,b)];
             if q == 0 { continue; }
             var item = &p.items.data[q-1];
-            var ptr = convert(usize,item.values[1]);
+            var ptr = item.tag == convert(u32,NativeOpcode.Store)+1 ?
+                convert(usize,field_address(s,convert(usize,item.site),item.values[1],item.values[2],CompiledStoreOffset)) :
+                convert(usize,item.values[1]);
             var a = line.base+b;
             if item.tag == convert(u32,NativeOpcode.Read)+1 {
                 if live || ptr > a || a-ptr >= item.value { return false; }

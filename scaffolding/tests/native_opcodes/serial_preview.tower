@@ -920,6 +920,90 @@ fn check_indexed_load(): void {
     }
 }
 
+// The first read supplies the prefix. The second supplies both the byte
+// and an optional destination index. A following load and the published
+// byte must refer to the same writer even when the value alone changes.
+fn store_byte(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    require(site == 4 || site == 6,"Unexpected store input");
+    corrected_read(1,slots,context,size,written);
+}
+
+fn check_field_store(indexed: bool): void {
+    var steps: CompiledEntryStep[7] = default;
+    var read: function(void,u32,void**,void*,usize,usize*) = store_byte;
+    steps[1] = {tag:CompiledStoreOffset,width:indexed ? 0 : 2,..default};
+    steps[2] = {tag:convert(u32,NativeOpcode.Store)+1,width:8,inputs:{4,5,indexed ? 6 : 0},..default};
+    steps[3] = {tag:convert(u32,NativeOpcode.Read)+1,..default};
+    steps[4] = {tag:convert(u32,NativeOpcode.Load)+1,width:8,callback:bits(void*,read),..default};
+    steps[6] = steps[4];
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:12,..default};
+    var lane = &s.coordinator;
+    s.lane = lane;
+    lane.owner = &s;
+    defer dispose(&s.draft);
+    defer dispose(&s.old);
+    defer clear_plan(&s.plan);
+    defer vector_dispose(&s.order);
+    defer release_work(&s);
+    var cells: u8[4] = {9,8,7,6};
+    var base = bits(usize,&cells[0]);
+    var packet: u8[2] = {30,2};
+    require(open_lane(&s,lane) && bytes_append(&s.draft.input,&packet[0],sizeof(packet)),"No field store lane");
+    claim(&s,base,sizeof(cells),Area.Loan,0);
+    var data = append(&s,{value:100,..default},null);
+    var offset = append(&s,{value:101,..default},null);
+    var source = site_binding(lane,3);
+    s.draft.stats.reads = 2;
+    var header: Visit = {site:3,inputs:{0,data,0},..default};
+    record_visit(&s,&header,source,true);
+    header.value = sizeof(packet);
+    var writer = record_visit(&s,&header,source,true);
+    var value = append(&s,{site:4,value:30,inputs:{data,0,0},..default},site_binding(lane,4));
+    var pointer = append(&s,{site:5,value:convert(u64,base),..default},site_binding(lane,5));
+    var index = append(&s,{site:6,value:2,inputs:{offset,0,0},..default},site_binding(lane,6));
+    require(vector_push(&s.draft.uses,init(ByteUse){value,writer}) &&
+        vector_push(&s.draft.uses,init(ByteUse){index,writer}),"Missing input byte sources");
+    lane.pc = 1;
+    require(tower_native_serial_step_v1(lane,2,NativeOpcode.Store,null,30,4) == 30 &&
+        lane.pc == 3 && s.problem == null && s.draft.visits.length == 8,"Missing field store");
+    var v = read_visit(&s.draft,8);
+    require(v.inputs[0] == value && v.inputs[1] == pointer && v.inputs[2] == (indexed ? index : 0) &&
+        s.draft.stats.edges == (indexed ? 3 : 2),"Lost store dependency");
+    var address = append(&s,{value:convert(u64,base+2),..default},null);
+    var byte: u8 = 0;
+    transfer(&s,base+2,1,&byte,0);
+    append(&s,{site:4,value:convert(u64,byte),inputs:{address,0,0},..default},site_binding(lane,4));
+    require(byte == 30 && s.draft.uses.length == 3 && s.draft.uses.data[2].writer == 8 &&
+        build_plan(&s,null) && s.plan.items.length == 5 && s.plan.items.data[4].extra == 4 &&
+        s.plan.publishes.length == 1 && s.plan.publishes.data[0].from == 0 &&
+        s.plan.publishes.data[0].byte == convert(u32,(base+2)%LineSize),"Incorrect stored byte range");
+    packet[0] = 42;
+    require(evaluate(&s,&packet[0]) && s.plan.items.data[3].next == 42 &&
+        s.plan.items.data[4].next == 42,"Load missed revised stored byte");
+    s.old = s.draft;
+    s.draft = default;
+    s.accepted = 1;
+    require(bytes_append(&s.draft.input,&packet[0],sizeof(packet)),"Missing revised store input");
+    publish_plan(&s);
+    s.draft = default;
+    var published = s.plan.publishes.data[0];
+    require(s.old.pages.lines.data[published.line].after[published.byte] == 42 &&
+        read_visit(&s.old,8).value == 42,"Store preview lost its published byte");
+    packet[1] = 3;
+    require(evaluate(&s,&packet[0]) == !indexed && s.problem == null,"Store preview missed a moved address");
+    clear_plan(&s.plan);
+    require(open_lane(&s,lane),"No store validation lane");
+    claim(&s,base,sizeof(cells),Area.Loan,0);
+    append(&s,{site:4,value:42,..default},site_binding(lane,4));
+    append(&s,{site:5,value:convert(u64,indexed ? base : base+1),..default},site_binding(lane,5));
+    append(&s,{site:6,value:3,..default},site_binding(lane,6));
+    require(vector_push(&s.order,init(Boundary){lane:lane,site:3,kind:NativeOpcode.Return,..default}) &&
+        validate_order(&s) && lane.returned,"Field store validation failed");
+    transfer(&s,base+3,1,&byte,0);
+    require(s.problem == null && byte == 42 && s.draft.uses.length == 1 &&
+        s.draft.uses.data[0].writer == 4,"Store kept the old address");
+}
+
 // A read supplies the corrected index as well as the bytes it selects.
 // An unchanged index can preview the old range. A move must revalidate.
 fn check_indexed_preview(): void {
@@ -1146,6 +1230,8 @@ fn check_serial_preview(): i32 {
     check_corrected_words();
     check_indexed_load();
     check_indexed_preview();
+    check_field_store(false);
+    check_field_store(true);
     check_branch_operand();
     span_lookups();
     scalar_peers();

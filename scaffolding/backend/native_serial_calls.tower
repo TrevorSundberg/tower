@@ -23,6 +23,7 @@ extern fn LLVMIsAPtrToIntInst(inst: void*): void*;
 extern fn LLVMIsABitCastInst(inst: void*): void*;
 extern fn LLVMIsAZExtInst(inst: void*): void*;
 extern fn LLVMIsALoadInst(inst: void*): void*;
+extern fn LLVMIsAStoreInst(inst: void*): void*;
 extern fn LLVMIsAGetElementPtrInst(inst: void*): void*;
 extern fn LLVMStructTypeInContext(context: void*, elements: void**, count: u32, packed: i32): void*;
 extern fn LLVMIsAGlobalVariable(value: void*): void*;
@@ -77,27 +78,37 @@ fn serial_entries(m: void*): void* {
     return table;
 }
 
-// Match only a load that immediately follows its address computation.
-// The recorder may have widened the address or the result for the ABI.
-fn address_before(step: void*, scalar: void*, source: void*): void* {
+// Recording observes a load after the read and a store before the write.
+// No other hook or effect may separate the address from its consumer.
+fn address_before(step: void*, scalar: void*, store: void*): void* {
     var site = LLVMGetOperand(step, 1);
+    var source = LLVMGetOperand(step, store == null ? 6 : 7);
     if LLVMIsAConstantInt(site) == null || LLVMIsAConstantInt(source) == null ||
         LLVMConstIntGetZExtValue(source) == 0 || LLVMConstIntGetZExtValue(source) >= convert(u64, CompiledLiteralSite) ||
         LLVMConstIntGetZExtValue(site) != LLVMConstIntGetZExtValue(source)+1 { return null; }
-    var read = LLVMGetPreviousInstruction(step);
-    var value = LLVMGetOperand(step, 5);
-    while read != null && read == value &&
-        (LLVMIsAZExtInst(read) != null || LLVMIsAPtrToIntInst(read) != null || LLVMIsABitCastInst(read) != null) {
-        value = LLVMGetOperand(read, 0);
-        read = LLVMGetPreviousInstruction(read);
-    }
-    if read == null || read != value || LLVMIsALoadInst(read) == null ||
-        LLVMGetVolatile(read) != 0 || LLVMGetOrdering(read) != 0 { return null; }
-    var address = LLVMGetOperand(read, 0);
+    var prior = LLVMGetPreviousInstruction(step);
+    var memory = store;
+    if store == null {
+        var value = LLVMGetOperand(step, 5);
+        while prior != null && prior == value &&
+            (LLVMIsAZExtInst(prior) != null || LLVMIsAPtrToIntInst(prior) != null || LLVMIsABitCastInst(prior) != null) {
+            value = LLVMGetOperand(prior, 0);
+            prior = LLVMGetPreviousInstruction(prior);
+        }
+        if prior == null || prior != value || LLVMIsALoadInst(prior) == null { return null; }
+        memory = prior;
+        prior = LLVMGetPreviousInstruction(memory);
+    } else if LLVMIsAStoreInst(store) == null || LLVMGetFirstUse(step) != null { return null; }
+    if LLVMGetVolatile(memory) != 0 || LLVMGetOrdering(memory) != 0 { return null; }
+    var address = LLVMGetOperand(memory, store == null ? 0 : 1);
     if LLVMIsAGetElementPtrInst(address) == null { return null; }
-    var prior = LLVMGetPreviousInstruction(read);
-    if prior != null && LLVMIsAPtrToIntInst(prior) != null && LLVMGetOperand(prior, 0) == address {
-        prior = LLVMGetPreviousInstruction(prior);
+    if store == null {
+        if prior != null && LLVMIsAPtrToIntInst(prior) != null && LLVMGetOperand(prior, 0) == address {
+            prior = LLVMGetPreviousInstruction(prior);
+        }
+    } else {
+        while prior != null && (LLVMIsAPtrToIntInst(prior) != null || LLVMIsAZExtInst(prior) != null ||
+            LLVMIsABitCastInst(prior) != null) { prior = LLVMGetPreviousInstruction(prior); }
     }
     if prior == null || LLVMIsACallInst(prior) == null || LLVMGetCalledValue(prior) != scalar ||
         LLVMGetFirstUse(prior) != null || LLVMGetOperand(prior, 0) != LLVMGetOperand(step, 0) ||
@@ -107,9 +118,9 @@ fn address_before(step: void*, scalar: void*, source: void*): void* {
     return prior;
 }
 
-// The pointer has no consumer other than this load. The two pointer
+// The pointer has no consumer other than this memory operation. Dead
 // conversions used by the recorder may still be present after packing.
-fn serial_field(ctx: void*, prior: void*, entries: vector(void*)*): bool {
+fn serial_field(ctx: void*, prior: void*, entries: vector(void*)*, store: void*): bool {
     var word = LLVMGetOperand(prior, 2);
     var address = LLVMGetOperand(word, 0);
     if LLVMGetGEPSourceElementType(address) != LLVMIntTypeInContext(ctx, 8) || LLVMGetNumOperands(address) != 2 { return false; }
@@ -123,36 +134,42 @@ fn serial_field(ctx: void*, prior: void*, entries: vector(void*)*): bool {
     }
     var use = LLVMGetFirstUse(word);
     if use == null || LLVMGetUser(use) != prior || LLVMGetNextUse(use) != null { return false; }
-    var reads = 0;
+    var uses = 0;
     for (use = LLVMGetFirstUse(address); use != null; use = LLVMGetNextUse(use)) {
         var user = LLVMGetUser(use);
         if user == word { continue; }
-        if user == LLVMGetNextInstruction(prior) && LLVMIsAPtrToIntInst(user) != null && LLVMGetFirstUse(user) == null { continue; }
-        if LLVMIsALoadInst(user) == null { return false; }
-        ++reads;
+        if (store != null || user == LLVMGetNextInstruction(prior)) && LLVMIsAPtrToIntInst(user) != null &&
+            LLVMGetFirstUse(user) == null { continue; }
+        if store == null ? LLVMIsALoadInst(user) == null : user != store { return false; }
+        ++uses;
     }
     var site = convert(usize, LLVMConstIntGetZExtValue(LLVMGetOperand(prior, 1)));
-    if reads != 1 || site+1 >= entries.length { return false; }
+    if uses != 1 || site+1 >= entries.length { return false; }
     var from = entries.data[site];
     var to = entries.data[site+1];
     var base = LLVMGetAggregateElement(from, 2);
     var index = LLVMGetAggregateElement(from, 3);
+    var field: u32 = store == null ? 2 : 3;
+    var kind = store == null ? NativeOpcode.Load : NativeOpcode.Store;
     if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(from, 0)) != convert(u64, NativeOpcode.Scalar)+1 ||
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(from, 1)) != 64 || LLVMConstIntGetZExtValue(base) == 0 ||
         (LLVMConstIntGetZExtValue(index) != 0) != indexed || LLVMConstIntGetZExtValue(LLVMGetAggregateElement(from, 4)) != 0 ||
-        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 0)) != convert(u64, NativeOpcode.Load)+1 ||
-        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 3)) != 0 || LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 4)) != 0 ||
-        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 2)) != convert(u64, site) { return false; }
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 0)) != convert(u64, kind)+1 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 4)) != 0 ||
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, field)) != convert(u64, site) ||
+        (store == null && LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 3)) != 0) ||
+        (store != null && LLVMConstIntGetZExtValue(LLVMGetAggregateElement(to, 2)) == 0) { return false; }
     var i32type = LLVMTypeOf(base);
     var zero = LLVMConstNull(i32type);
     // Keep the existing site numbers for branch targets, phi edges and
-    // repair callbacks. Variable byte offsets use the load's second input.
-    var fields: void*[6] = {LLVMConstInt(i32type, convert(u64, CompiledLoadOffset), 0), LLVMConstInt(i32type, offset, 0),
+    // repair callbacks. In stores the value precedes the address inputs.
+    var tag = store == null ? CompiledLoadOffset : CompiledStoreOffset;
+    var fields: void*[6] = {LLVMConstInt(i32type, convert(u64, tag), 0), LLVMConstInt(i32type, offset, 0),
         zero, zero, zero, LLVMConstNull(LLVMTypeOf(LLVMGetAggregateElement(from, 5)))};
     entries.data[site] = LLVMConstStructInContext(ctx, &fields[0], 6, 0);
     for (var i: u32 = 0; i < 6; ++i) { fields[i] = LLVMGetAggregateElement(to, i); }
-    fields[2] = base;
-    fields[3] = index;
+    fields[field] = base;
+    fields[field+1] = index;
     entries.data[site+1] = LLVMConstStructInContext(ctx, &fields[0], 6, 0);
     return true;
 }
@@ -317,9 +334,12 @@ fn lower_serial_calls(m: void*): bool {
                         changed = true;
                     }
                 }
-                if dest == load && table != null {
-                    var prior = address_before(i, scalar, args[5]);
-                    if prior != null && serial_field(ctx, prior, &entries) {
+                var write = next != null && LLVMIsAConstantInt(args[2]) != null &&
+                    LLVMConstIntGetZExtValue(args[2]) == convert(u64,NativeOpcode.Store);
+                if table != null && (dest == load || write) {
+                    var store = write ? next : null;
+                    var prior = address_before(i, scalar, store);
+                    if prior != null && serial_field(ctx, prior, &entries, store) {
                         LLVMInstructionEraseFromParent(prior);
                         changed = true;
                     }
