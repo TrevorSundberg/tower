@@ -257518,3 +257518,131 @@ records the proof that writes to the decoded destinations preserve the
 allocation address used for readback and release. It also records
 the complete local qualification of 9058a9dd7. The new result
 concerns sequential Foundation and leaves temporal execution unchanged.
+
+### December 23 · Matching a bulk read across a splice
+
+A single two-byte read of `aa` followed by an insertion at zero can
+receive `ba` or `aa`. In the first case a replacement at zero gives the
+same two observed bytes. In the second the entire previous trace is
+still valid. On f824e7672 the serial matcher held the first old read
+for the shifted suffix even when the new read already consumed part of
+that suffix. It lost the old consumers in both cases.
+
+The serial LLVM and Wasm hosts now resolve the request before advancing
+the old read order. An overlapping read is a candidate. Reuse still
+requires the same site, operand values, delivered count and bytes.
+A trace owns its consumed byte count and remembers if any request fell
+short. A sequence of full coordinator reads observes a contiguous prefix.
+When that prefix survives, an edit with no heap delta or active projection
+plan needs no guest work or visit inspection. Only acceptance transfers
+the new input. Discard keeps the old input, observations, effects and
+diagnostic. Short reads, EOF and changes to delivered bytes still enter
+ordinary dependency validation. Building and comparing the input can
+take linear time. This does not solve the cost of visiting unrelated
+rows when a read actually changes.
+
+Run `serial_trap` or `trap-sweep` in the existing native opcode suite.
+Twenty additional revisions compare insertion and deletion against
+replacement, grow and shrink across the input allocation boundary,
+correct a trap, expose an earlier unread byte and change a short read
+and EOF. Each cancels an image and accepts a splice. On both targets
+the 20 repairs inspected 120 rows and dispatched 79 guest operations,
+including nine reads, against 288 fresh operations. Eleven revisions
+changed the input without changing the observed bytes.
+
+The private eight-byte read probe repeated 2,099 edits and 2,099
+cancellations per target, including all nine insertion positions and
+undo on repeated binary bytes. On the original host, 200 of 1,800
+unchanged observations dispatched 19,800 unnecessary x64 operations or
+22,000 Wasm operations. Matching overlapping reads eliminated these
+dispatches but still inspected 101 or 112 rows per unchanged edit.
+Retaining the read observations reduced both counts to zero. The oracle
+initially compared process-specific addresses for interior stack bytes.
+In this probe alone it resolves a deferred stack root's extent from
+the matching StackBegin. Visible output and producer checks stay exact.
+
+| Eight-byte probe | Native before | Native after | Wasm before | Wasm after |
+| --- | ---: | ---: | ---: | ---: |
+| Wall time including checks, s | 0.73 | 0.47 | 0.17 | 0.15 |
+| CPU time, s | 0.73 | 0.47 | 0.29 | 0.27 |
+| Peak RSS, KiB | 1,864 | 1,800 | 56,392 | 57,596 |
+
+The longer sweeps used the same linked guest objects, one serial lane,
+a release towerc, Linux x64 on a Xeon Gold 6130, LLVM 19 and Node
+22.23.5. Build each receipt with `--emit object --jobs 1`, link it with
+the instrumented and ordinary guest, and run with
+`/usr/bin/time -f '%e %U %S %M' taskset -c 16,18,20,22,24,26,28,30`.
+See `build/temporal-terminal/evidence/shifted/1a659d*/` and the local
+`qualification/commands.txt` for per-process timings, hashes, probe
+source and commands. The baseline is f824e7672. The candidate adds the
+20 revisions above. Excluding them it executes 100 fewer guest operations
+and inspects 154 fewer rows on each target. Peak history grew by 24
+bytes on x64 and 12 on Wasm, once per session.
+
+| Serial sweeps | Native before | Native after | Wasm before | Wasm after |
+| --- | ---: | ---: | ---: | ---: |
+| Accepted | 14,569 | 14,589 | 14,569 | 14,589 |
+| Cancelled | 2,926 | 2,946 | 2,926 | 2,946 |
+| Guest dispatches | 1,235,797 | 1,235,776 | 1,242,406 | 1,242,385 |
+| Fresh operations | 4,466,131 | 4,466,419 | 4,490,511 | 4,490,799 |
+| Recorder inspections | 3,428,391 | 3,428,357 | 3,449,971 | 3,449,937 |
+| Peak history in bytes | 262,537 | 262,561 | 214,269 | 214,281 |
+| Repair total, ms | 2,313.50 | 2,365.17 | 490.12 | 541.47 |
+| Fresh recording total, ms | 3,444.64 | 3,487.33 | 602.32 | 670.50 |
+| Ordinary total, ms | 156.35 | 156.52 | 7.13 | 7.86 |
+| Wall / CPU, s | 7.28 / 7.18 | 7.43 / 7.32 | 2.59 / 4.32 | 2.79 / 4.66 |
+| Peak RSS, KiB | 2,616 | 2,732 | 59,928 | 59,032 |
+
+Each run included 2,061 identical inputs and 1,467 broad changes.
+Wrong results, refusals, fallbacks, history failures, excess peak and
+slow edits were individually zero in these runs. The broad totals show
+no end-to-end speedup. In separate twelve-pair runs of the source table,
+growing import and recursive slots, the baseline exceeded the time limit
+three times on x64 source revision 6. The intermediate overlap-only host
+exceeded it once on Wasm import growth. The next experimental host with
+the observation check had zero in that comparison. These outliers remain
+open. This work covers the serial host. Sparse guest traps, compiler
+self-application and selection in the Playground require separate evidence.
+
+### December 23 · Exposing an unread byte
+
+A private dispatch observer found a second case in the one-byte parity
+guest on tree 90926c6664. Appending 4 to 3 correctly preserved every
+operation. Deleting the 3 from 34 gave the right answer, yet both targets
+executed 12 of 13 operations, compared with seven when replacing 3 with 4.
+The suffix began outside the recorded read. The matcher retired the only
+read, so its count consumers had no candidates. The new regression failed
+on x64 and Wasm before the fix.
+
+For full reads the matcher now uses a shifted suffix only when it starts
+inside the observed prefix in both orders. Otherwise it compares reads
+in order. Short reads still observe the end. All candidates still have to
+pass operand, count and byte checks. The regression compares dispatch
+counts on deletion and inverse insertion with ordinary replacements and
+checks zero inspections on the two changes confined to the unread byte.
+
+On the same guest objects, adding those four revisions gave 14,593
+acceptances, 2,950 cancellations, 2,061 identical edits and 1,465 broad
+edits per target. Wrong results, refusals, fallbacks, history failures,
+slow edits and excess peaks were each zero. The eight-byte probe still
+had zero visits and dispatches for 1,800 unchanged observations. Its
+wall and CPU times in seconds and peak KiB were 0.42, 0.41 and 1,744 on
+x64 and 0.12, 0.24 and 58,148 on Wasm. See the local
+`build/temporal-terminal/evidence/shifted/90926c*/` directory for the
+failing control, final patch, commands and per-run logs. The directory
+name identifies the failing tree. The patch in `adoption/` contains
+the subsequent fix.
+
+| Full sweep after the fix | Native | Wasm |
+| --- | ---: | ---: |
+| Guest dispatches | 1,235,786 | 1,242,395 |
+| Fresh operations | 4,466,471 | 4,490,851 |
+| Inspected | 3,428,383 | 3,449,963 |
+| Peak history in bytes | 262,561 | 214,281 |
+| Repair / recording / ordinary, ms | 2,043.40 / 3,022.48 / 133.90 | 461.52 / 565.40 / 6.79 |
+| Wall / CPU, s | 6.42 / 6.35 | 2.44 / 4.15 |
+| Peak RSS, KiB | 2,768 | 59,444 |
+
+Recording and ordinary execution also sped up between samples. Use
+dispatch counts for the convergence comparison. This timing sample
+cannot isolate a general latency improvement.

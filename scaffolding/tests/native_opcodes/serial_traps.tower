@@ -79,6 +79,8 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
         var ticket = s.latest+1;
         var before = digest(s);
         var previous = tw_native_trap(s);
+        var observed = s.old.observed;
+        var short_read = s.old.short_read;
         var old = &s.old.input;
         var same = bytes_compare(old.data,old.length,outcome.input,outcome.length) == 0;
         var removed = old.length-at-suffix;
@@ -97,8 +99,10 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
         totals.recording += recording;
         project(r,null,0);
         check_pending(s,ticket,r);
+        require(s.old.observed == observed && s.old.short_read == short_read,"Preview changed accepted reads");
         require(tw_native_trap(s) == previous && tw_native_discard(s,ticket) &&
             !tw_native_accept(s,ticket) && digest(s) == before,"Preview changed accepted trap");
+        require(s.old.observed == observed && s.old.short_read == short_read,"Discard changed accepted reads");
         check_expired(s,ticket);
         ++totals.cancelled;
         ++ticket;
@@ -127,6 +131,8 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
     if cold { return; }
     check_outcome(r,outcome);
     verify_history(s,r,totals,elapsed,recording);
+    require(s.old.observed == r.old.observed && s.old.short_read == r.old.short_read,
+        "Changed read observations after publication");
     ++totals.accepted;
 }
 
@@ -156,9 +162,9 @@ fn check_literal_traps(s: Serial*, parser: bool): i32 {
     }
     require(bytes_assign_text(&data,text,n) && bytes_append(&data,"!",1),"Cannot append unread byte");
     check_revision(s,&totals,{data.data,data.length,null,false},n,0);
-    require(s.old.stats.executed == 0,"Append outside the read dispatched guest work");
+    require(s.old.stats.executed == 0 && s.old.stats.inspected == 0,"Append outside the read inspected history");
     check_revision(s,&totals,original,n,0);
-    require(s.old.stats.executed == 0,"Undo outside the read dispatched guest work");
+    require(s.old.stats.executed == 0 && s.old.stats.inspected == 0,"Undo outside the read inspected history");
     check_revision(s,&totals,{"",0,short,false},0,0);
     check_revision(s,&totals,{"",0,short,false},0,0);
     check_revision(s,&totals,original,0,0);
@@ -176,7 +182,19 @@ fn check_literal_traps(s: Serial*, parser: bool): i32 {
         check_revision(s,&totals,original,9,1);
     } else {
         check_revision(s,&totals,{"4",n,null,false},0,0);
+        var forward = s.old.stats.executed;
         check_revision(s,&totals,original,0,0);
+        var backward = s.old.stats.executed;
+        // This read consumes exactly one byte. Moving a different byte
+        // into that position must leave its count consumers reusable.
+        check_revision(s,&totals,{"34",n+1,null,false},n,0);
+        require(s.old.stats.inspected == 0,"Append revisited a full read");
+        check_revision(s,&totals,{"4",n,null,false},0,n);
+        require(s.old.stats.executed == forward,"Deleting a full read lost its consumers");
+        check_revision(s,&totals,{"34",n+1,null,false},0,n);
+        require(s.old.stats.executed == backward,"Prepending a full read lost its consumers");
+        check_revision(s,&totals,original,n,0);
+        require(s.old.stats.inspected == 0,"Trimming an unread byte revisited the trace");
     }
     return report(s,&totals);
 }
@@ -191,7 +209,55 @@ fn check_terminal_splices(s: Serial*, rounds: usize): i32 {
     defer tw_native_close(cold);
     var trapped: Sample[4] = {{2,{250,6}}, {2,{250,5}}, {2,{250,6}}, {2,{250,6}}};
     if sequence(cold,&trapped[0],countof(trapped),1) != 0 { return 3; }
+    if check_read_boundaries(cold) != 0 { return 3; }
     return sequence(s,&samples[0],countof(samples),rounds);
+}
+
+// The guest consumes two bytes. Publish changes to the rest even if
+// those bytes stay unread. A later deletion can bring them into view.
+fn check_read_boundaries(s: Serial*): i32 {
+    var totals: Totals = default;
+    var n = strlen("aa");
+    var large = "aaaaa0123456789xxqwertyuiopqwertyuiop";
+    var large_size = strlen(large);
+    var trapped: u8[3] = {250,6,1};
+    var reason = "Numeric conversion out of range; use bits for bit reinterpretation";
+    check_revision(s,&totals,{&trapped[0],countof(trapped),reason,true},n,0);
+    require(s.old.stats.inspected == 0,"Inspected an unchanged trapped path");
+    check_revision(s,&totals,{&trapped[0],n,reason,true},n,0);
+    require(s.old.stats.inspected == 0,"Inspected a trapped undo");
+    check_revision(s,&totals,{"aa",n,null,false},0,0);
+    // Both edits change the first delivered byte. The extra byte is
+    // outside the read, so the same count and second byte stay reusable.
+    check_revision(s,&totals,{"ba",n,null,false},0,n-1);
+    var forward = s.old.stats.executed;
+    check_revision(s,&totals,{"aa",n,null,false},0,n-1);
+    var backward = s.old.stats.executed;
+    check_revision(s,&totals,{"baa",n+1,null,false},0,n);
+    require(s.old.read_dispatches == 1 && s.old.stats.executed == forward,"Insertion lost bulk read consumers");
+    check_revision(s,&totals,{"aa",n,null,false},0,n);
+    require(s.old.read_dispatches == 1 && s.old.stats.executed == backward,"Deletion lost bulk read consumers");
+    for (var i: usize = 0; i <= n; ++i) {
+        check_revision(s,&totals,{"aaa",n+1,null,false},i,n-i);
+        require(s.old.stats.inspected == 0 && s.old.stats.executed == 0,"Replayed identical delivered bytes");
+        check_revision(s,&totals,{"aa",n,null,false},i,n-i);
+        require(s.old.stats.inspected == 0 && s.old.stats.executed == 0,"Replayed identical undo");
+    }
+    check_revision(s,&totals,{large,large_size,null,false},0,0);
+    require(s.old.stats.inspected == 0,"Resized input invalidated identical read");
+    check_revision(s,&totals,{"aaZ",n+1,null,false},n,0);
+    require(s.old.stats.inspected == 0,"Unread suffix shrink reran a read");
+    check_revision(s,&totals,{"aaB",n+1,null,false},0,0);
+    require(s.old.stats.inspected == 0,"Full image reran an identical prefix");
+    check_revision(s,&totals,{"aB",n,null,false},0,n);
+    require(s.old.read_dispatches == 1,"Did not consume the previously hidden byte");
+    check_revision(s,&totals,{"B",1,null,false},0,1);
+    require(s.old.short_read && s.old.read_dispatches == 1,"Missed a short read");
+    check_revision(s,&totals,{"BB",n,null,false},1,0);
+    require(!s.old.short_read && s.old.read_dispatches == 1,"Grew past an observed short read");
+    check_revision(s,&totals,{"",0,null,false},0,0);
+    require(s.old.short_read && s.old.read_dispatches == 1,"Missed EOF");
+    return report(s,&totals);
 }
 
 fn sequence(s: Serial*, samples: Sample*, count: usize, rounds: usize): i32 {

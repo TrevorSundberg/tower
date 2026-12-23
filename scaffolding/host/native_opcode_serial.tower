@@ -210,6 +210,8 @@ struct Trace {
     input: ByteBuffer;
     read_ids: vector(u32);
     read_dispatches: usize;
+    observed: usize;
+    short_read: bool;
     print_dispatches: usize;
     transfer_dispatches: usize;
     heap_dispatches: usize;
@@ -267,7 +269,6 @@ struct Serial {
     recordings: usize;
     scratch_bytes: usize;
     repair_bytes: usize;
-    cursor: usize;
     previous_cursor: usize;
     previous_read: usize;
     previous_write: usize;
@@ -282,6 +283,7 @@ struct Serial {
     problem: u8*;
     incomplete: bool;
     unchanged: bool;
+    replace_input: bool;
     limit: usize;
     span_indices: u16[64];
     unjoined: u32;
@@ -1683,18 +1685,25 @@ fn scalar(s: Serial*, d: CompiledEntryStep*, observed: u64, args: u64*, old: Vis
 // tail. Hold its first old read during an insertion and retire reads that
 // the new cursor has passed on a deletion. Matching a stretch then costs
 // one lookup per read, regardless of how much input follows it.
-fn prior_read(s: Serial*, site: u32): u32 {
-    var left = s.draft.input.length-s.cursor;
+fn prior_read(s: Serial*, site: u32, request: u64): u32 {
+    var left = s.draft.input.length-s.draft.observed;
     s.following = 0;
     while s.previous_read < s.old.read_ids.length {
         var remaining = s.old.input.length-s.previous_cursor;
-        if remaining <= s.shared_tail && remaining < left {
+        var id = s.old.read_ids.data[s.previous_read];
+        var n = convert(usize,saved_word(&s.old,id));
+        // One bulk read can straddle the splice and the retained tail.
+        // Hold an old observation only while this read ends before its
+        // first surviving byte. Retire old observations by the same rule.
+        if remaining <= s.shared_tail && remaining < left &&
+            (request <= left-remaining || n == 0) {
             s.align_visits = s.coordinator.next == null;
             return 0;
         }
-        var id = s.old.read_ids.data[s.previous_read++];
-        s.previous_cursor += convert(usize,saved_word(&s.old,id));
-        if left > s.shared_tail || remaining == left {
+        ++s.previous_read;
+        s.previous_cursor += n;
+        if left > s.shared_tail || remaining == left ||
+            (request != 0 && left != 0 && remaining-n < left) {
             if read_visit(&s.old,id).site != site { return 0; }
             if s.align_visits { s.following = id+1; }
             return id;
@@ -1723,14 +1732,21 @@ fn previous_visit(s: Serial*, b: Binding*, site: u32): u32 {
     return 0;
 }
 
-// Site and operands must already agree. A short read or EOF also depends
-// on the remaining length. The new read still produces its own bytes.
-fn reuse_read(s: Serial*, count: u64, request: u64): bool {
-    var n = convert(usize,count);
+// Resolve the current operands before choosing a candidate. The request
+// controls which bytes the read can reach. Matching the site and interval
+// alone does not establish that any of its outputs are reusable.
+fn reuse_read(s: Serial*, v: Visit*, args: u64*, old: Visit*): bool {
+    var prior = prior_read(s,v.site,args[2]);
+    if prior == 0 { return false; }
+    *old = read_visit(&s.old,prior);
+    for (var i: usize = 0; i < countof(v.inputs); ++i) {
+        if v.inputs[i] != 0 && (old.inputs[i] == 0 || saved_word(&s.old,old.inputs[i]) != args[i]) { return false; }
+    }
+    var n = convert(usize,old.value);
     var start = s.previous_cursor-n;
-    var left = s.draft.input.length-s.cursor;
-    if left < n || (request != count && left != n) { return false; }
-    return n == 0 || bytes_compare(s.old.input.data+start,n,s.draft.input.data+s.cursor,n) == 0;
+    var left = s.draft.input.length-s.draft.observed;
+    if left < n || (args[2] != old.value && left != n) { return false; }
+    return n == 0 || bytes_compare(s.old.input.data+start,n,s.draft.input.data+s.draft.observed,n) == 0;
 }
 
 // Match an ordered write by its old occurrence. A shifted output offset
@@ -1787,17 +1803,18 @@ fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, reused: bool
     var t = &s.draft;
     var ptr = convert(usize,args[1]);
     var value = *reused ? old.value :
-        tower_native_replay_v1(convert(u32,s.lane.pc),args[0],args[2],convert(u64,t.input.length-s.cursor));
+        tower_native_replay_v1(convert(u32,s.lane.pc),args[0],args[2],convert(u64,t.input.length-t.observed));
     if value == NativeReplayInvalid || args[0] > 2 { fail(s,"Invalid stream"); return 0; }
     var n = convert(usize,value);
     if kind == NativeOpcode.Read {
         if !vector_push(&t.read_ids,id) { fail(s,"Cannot retain read order"); return 0; }
         if !*reused { ++t.read_dispatches; }
         if n != 0 {
-            transfer(s,ptr,n,t.input.data+s.cursor,id);
-            if !s.isolated && s.accepted == 0 && s.problem == null { copy(bits(u8*,ptr),t.input.data+s.cursor,n); }
+            transfer(s,ptr,n,t.input.data+t.observed,id);
+            if !s.isolated && s.accepted == 0 && s.problem == null { copy(bits(u8*,ptr),t.input.data+t.observed,n); }
         }
-        s.cursor += n;
+        t.observed += n;
+        if value < args[2] { t.short_read = true; }
         t.stats.reads++;
     } else {
         var offset = args[0] == 1 ? &t.stats.stdout_bytes : &t.stats.stderr_bytes;
@@ -1807,7 +1824,7 @@ fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, reused: bool
         if n != 0 { transfer(s,ptr,n,t.output.data+t.output.length,0); }
         if *reused && s.problem == null && !reuse_write(s,prior,&effect) {
             *reused = false;
-            value = tower_native_replay_v1(convert(u32,s.lane.pc),args[0],args[2],convert(u64,t.input.length-s.cursor));
+            value = tower_native_replay_v1(convert(u32,s.lane.pc),args[0],args[2],convert(u64,t.input.length-t.observed));
             if value != old.value { fail(s,"Inconsistent stream count"); return 0; }
         }
         t.output.length += n;
@@ -2001,11 +2018,11 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
     var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
     var old: Visit* = null;
     var previous: Visit;
-    var prior = kind == NativeOpcode.Read ? prior_read(s,v.site) : previous_visit(s,b,v.site);
+    var prior = kind == NativeOpcode.Read ? 0 : previous_visit(s,b,v.site);
     if prior != 0 {
         previous = read_visit(&s.old,prior);
         if previous.site == v.site { old = &previous; }
-        if kind != NativeOpcode.Read { b.first = previous.next; }
+        b.first = previous.next;
     }
     var reuse = old != null;
     var cold = s.accepted == 0;
@@ -2109,7 +2126,10 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
     } else if kind == NativeOpcode.Print {
         print_step(s,&args[0],id,&reuse,prior);
     } else if kind == NativeOpcode.Read || kind == NativeOpcode.Write {
-        if kind == NativeOpcode.Read { reuse = reuse && reuse_read(s,old.value,args[2]); }
+        if kind == NativeOpcode.Read {
+            old = &previous;
+            reuse = reuse_read(s,&v,&args[0],old);
+        }
         v.value = stream_step(s,kind,&args[0],id,&reuse,prior,old);
     } else if kind == NativeOpcode.Move || kind == NativeOpcode.Fill {
         reuse = bulk_step(s,kind,&args[0],id,&v.value,old,reuse);
@@ -2373,7 +2393,6 @@ fn begin(s: Serial*): bool {
     s.previous_end = InterpreterStackBytes;
     s.previous_heap = 0;
     s.free_bytes = 0;
-    s.cursor = 0;
     s.previous_cursor = 0;
     s.previous_read = 0;
     s.previous_write = 0;
@@ -2751,6 +2770,10 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
             prior.old.stats.history = history_storage(prior,&prior.old);
         }
     } else if s.unchanged {
+        if s.replace_input {
+            bytes_dispose(&s.old.input);
+            s.old.input = s.draft.input;
+        }
         s.old.deltas.length = 0;
         s.old.read_dispatches = 0;
         s.old.print_dispatches = 0;
@@ -2805,6 +2828,18 @@ export fn tw_native_splice(s: Serial*, base: u32, revision: u32, offset: usize, 
     return prepare_edit(s,base,revision,offset,removed,inserted,size,null,0);
 }
 
+// Coordinator reads consume consecutive bytes. A short read or EOF
+// observes the length too, so any non-identical input changes a read.
+// An equal-length edit wholly inside the prefix already failed the
+// identical-input check. Compare only the possibly changed prefix.
+fn same_observations(old: Trace*, input: ByteBuffer*, offset: usize, tail: usize): bool {
+    if old.short_read || input.length < old.observed { return false; }
+    if offset >= old.observed { return true; }
+    if input.length == old.input.length && tail <= old.observed { return false; }
+    var n = old.observed-offset;
+    return bytes_compare(old.input.data+offset,n,input.data+offset,n) == 0;
+}
+
 // A full input image replaces the entire accepted range. A direct edit
 // owns only its replacement until we assemble the candidate input once.
 fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: usize,
@@ -2820,20 +2855,28 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     s.repair_bytes = 0;
     s.problem = null;
     var t = &s.draft;
+    var length = old.length-removed+size;
+    var tail = offset+removed;
+    defer { if s.pending == 0 { dispose(t); } }
+    s.replace_input = false;
     s.unchanged = n == 0 && removed == size && (size == 0 || bytes_compare(old.data+offset,size,inserted,size) == 0);
+    if !s.unchanged {
+        if !bytes_reserve(&t.input,length) || !bytes_append(&t.input,old.data,offset) ||
+            !bytes_append(&t.input,inserted,size) ||
+            (tail < old.length && !bytes_append(&t.input,old.data+tail,old.length-tail)) { return false; }
+        if n == 0 && !s.plan.ready && same_observations(&s.old,&t.input,offset,tail) {
+            s.unchanged = true;
+            s.replace_input = true;
+        }
+    }
     if s.unchanged {
         t.stats = {occurrences:s.old.stats.occurrences,edges:s.old.stats.edges,history:s.old.stats.history,writes:s.old.stats.writes,
             stdout_bytes:s.old.stats.stdout_bytes,stderr_bytes:s.old.stats.stderr_bytes,reads:s.old.stats.reads,..default};
+        if s.replace_input { t.stats.history = t.stats.history-old.capacity+t.input.capacity; }
         s.later = next_coupling(s,false);
         s.pending = revision;
         return true;
     }
-    var length = old.length-removed+size;
-    var tail = offset+removed;
-    defer { if s.pending == 0 { dispose(t); } }
-    if !bytes_reserve(&t.input,length) || !bytes_append(&t.input,old.data,offset) ||
-        !bytes_append(&t.input,inserted,size) ||
-        (tail < old.length && !bytes_append(&t.input,old.data+tail,old.length-tail)) { return false; }
     if s.plan.ready && length == old.length && try_preview(s,t.input.data,delta,n) {
         s.later = next_coupling(s,n != 0);
         s.pending = revision;
@@ -2847,7 +2890,13 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     s.problem = null;
     defer release_work(s);
     if !begin(s) { return false; }
-    s.shared_tail = old.length-tail;
+    // Align by the suffix only if it can anchor an observed read in
+    // both orders. A short read observes EOF too. Otherwise a splice
+    // displacing the whole remaining prefix leaves no such anchor.
+    // Keep the ordinary read order and validate its inputs as usual.
+    if s.old.short_read || (tail < s.old.observed && offset+size < s.old.observed) {
+        s.shared_tail = old.length-tail;
+    }
     // A shorter input can retire an entire call tree before the first
     // return. Grow on demand instead of charging for those old visits.
     var previous = visit_count(&s.old);

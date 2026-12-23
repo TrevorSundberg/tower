@@ -169,6 +169,15 @@ the full history against a fresh recording. Ordinary execution would
 terminate the harness on those inputs, so its timings cover successful
 conversions and short reads only.
 
+The two-byte guest also distinguishes a changed input from a changed
+read. Inserting `b` before `aa` must dispatch exactly the same guest work
+as replacing the first byte with `b`. Both deliver `ba`. Inserting another
+`a` delivers `aa`, so the serial host can publish the new input without
+inspecting any visits. The test cancels each preview, accepts the splice,
+then checks the input, read count, byte producers, writes and trap against
+a fresh recording. Deleting a leading byte brings an unread byte into
+view. A short read or EOF makes the next append observable.
+
 The same serial checks link the ordinary bulk parser and parity guests.
 Replace, delete and insert a byte at each position, undo each change,
 edit past the read, clear stdin, repeat a diagnostic and correct it.
