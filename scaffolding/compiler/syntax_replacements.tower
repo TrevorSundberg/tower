@@ -24,6 +24,7 @@ struct SyntaxReplacementPlan {
     current_source: SyntaxSource*;
     error: vector(u8);
     offset: usize;
+    error_length: usize;
     resource_error: WorkBudgetError;
 }
 
@@ -41,6 +42,7 @@ extern fn syntax_replacement_resource_error(host: void*): WorkBudgetError;
 extern fn syntax_replacement_diagnostic(host: void*): u8*;
 
 extern fn syntax_replacement_offset(host: void*): usize;
+extern fn syntax_replacement_length(host: void*): usize;
 
 extern fn syntax_replacement_select(host: void*): void;
 
@@ -59,7 +61,7 @@ struct ReplacementPlanState {
     rules: vector(ReplacementRuleState);
     pending: vector(usize);
     tried: vector(usize);
-    original: vector(u8);
+    diagnostic: vector(u8);
     epoch: usize;
     allocated: bool;
 }
@@ -306,7 +308,7 @@ fn replacement_invalid(state: ReplacementPlanState*, name: u8*, body: SyntaxNode
         replacement_text(state, " is not valid in any of these categories.");
     }
     replacement_text(state, "\n");
-    replacement_append(state, state.original.data, state.original.length);
+    replacement_append(state, state.diagnostic.data, state.diagnostic.length);
 }
 
 fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternative: usize): bool {
@@ -323,8 +325,9 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
     }
     state.pending.length = 0;
     state.tried.length = 0;
-    state.original.length = 0;
+    state.diagnostic.length = 0;
     state.plan.offset = body.start;
+    state.plan.error_length = 0;
     state.epoch++;
     var grammar_failed = false;
     var ok = replacement_queue(state, index);
@@ -369,16 +372,20 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
                     replacement_text(state, state.plan.rules[category].name);
                     replacement_text(state, " accept the template. Attach the replacement to the intended rule.");
                     state.plan.offset = body.start;
+                    state.plan.error_length = 0;
                     return false;
                 }
                 syntax_replacement_select(state.plan.host);
                 selected = category;
-            } else if state.original.length == 0 {
-                state.allocated = node_text_set(&state.original, syntax_replacement_diagnostic(state.plan.host));
+            } else if state.diagnostic.length == 0 || syntax_replacement_offset(state.plan.host) > state.plan.offset {
+                // A parent can accept a longer prefix and find the actual bad
+                // token. Keep the nearer category on ties, in grammar order.
+                state.allocated = node_text_set(&state.diagnostic, syntax_replacement_diagnostic(state.plan.host));
                 if !state.allocated {
                     return false;
                 }
                 state.plan.offset = syntax_replacement_offset(state.plan.host);
+                state.plan.error_length = syntax_replacement_length(state.plan.host);
             }
             if status == 2 {
                 grammar_failed = true;
@@ -538,7 +545,7 @@ export fn syntax_replacements_prepare(plan: SyntaxReplacementPlan*, shared: Pars
     state.rules.dispose();
     state.pending.dispose();
     state.tried.dispose();
-    state.original.dispose();
+    state.diagnostic.dispose();
     if !state.allocated {
         plan.resource_error = WorkBudgetError.Memory;
         plan.error.dispose();

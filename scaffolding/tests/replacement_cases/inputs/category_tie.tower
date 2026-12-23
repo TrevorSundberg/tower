@@ -1,0 +1,4 @@
+parse Expression = Identifier;
+parse Statement = Expression ';';
+parse Alias = 'keyword' => replace { ; };
+parse Expression |= Alias;

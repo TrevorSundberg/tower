@@ -24,7 +24,7 @@ test() {
 
     grammar_pin("wrong_capture");
     assert(!grammar_finish_pinned(), "Unknown quoted capture must be refused");
-    assert(diagnostic_offset() == 136 && diagnostic_length() == NoErrorLength);
+    assert(diagnostic_offset() == 136 && diagnostic_length() == 13);
     var message = diagnostic_text();
     defer free(message);
     assert(backend_equal(message,

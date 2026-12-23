@@ -255,18 +255,20 @@ export fn format_syntax_diagnostic(input: SyntaxDiagnosticInput*, output: Syntax
         if limited {
             count = SyntaxDiagnosticChoiceLimit;
         }
-        i = 0;
-        for(; i < count; i++) {
-            if i != 0 {
-                var next = i + 1;
-                if next == input.count {
-                    format_text(&f, " or ");
-                }
-                else {
-                    format_text(&f, ", ");
-                }
+        // A mistyped capture can have dozens of ordinary continuations.
+        // Show accepted holes before truncating, without changing LR order
+        // within either group or reordering the borrowed options.
+        var captures = limited && !input.repairs && input.offset < input.size && input.source[input.offset] == b'$';
+        var shown: usize = 0;
+        for (var pass: usize = captures ? 0 : 1; pass < 2 && shown < count; pass++) {
+            for (var index = 0 .. input.count) {
+                var option = &input.options[index];
+                var hole = option.id >= SyntaxTokenId.Hole && option.id < SyntaxTokenId.End;
+                if captures && hole != (pass == 0) { continue; }
+                if shown != 0 { format_text(&f, shown + 1 == input.count ? " or " : ", "); }
+                format_text(&f, option.label);
+                if ++shown == count { break; }
             }
-            format_text(&f, input.options[i].label);
         }
         if limited {
             format_text(&f, ", among other valid continuations");

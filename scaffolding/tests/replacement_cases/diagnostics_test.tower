@@ -2,13 +2,20 @@ import diagnostic;
 import compiler.format_diagnostic_cases.session;
 
 test() {
-    rejected("invalid_statement", 1, 95,
-        "Replacement for Statement must produce a valid Statement. \"$name - $name;\" is not a valid Statement.\nUnexpected end of input. Expected '[', '=', '(' or '.'.");
+    rejected("invalid_statement", 1, 95, 1,
+        "Replacement for Statement must produce a valid Statement. \"$name - $name;\" is not a valid Statement.\nUnexpected '-'. Expected '[', '=', '(' or '.'.");
     accept("repaired_statement");
     reject_expression_semicolon();
-    rejected("empty", 3, 221,
+    rejected("empty", 3, 221, -1,
         "Replacement for Expression must produce a valid Expression. <empty> is not a valid Expression.\nUnexpected end of input. Expected Identifier, Number or 'bad'.");
     reject_unknown_capture();
-    rejected("helper_categories", 4, 215,
-        "Replacement for Alias must produce one of these syntax categories: Alias, Expression. \"1;\" is not valid in any of these categories.\nUnexpected end of input. Expected 'bad'.");
+    // Sum rejects the first hole. Expression accepts the prefix and reaches
+    // the misspelling. Both valid captures must survive the six-item limit.
+    rejected("parent_capture", 4, 199, 6,
+        "Replacement for Sum must produce one of these syntax categories: Sum, Expression. \"$left + $rigth\" is not valid in any of these categories.\nUnknown replacement capture: $rigth. Expected $left, $right, Identifier, 'one', 'two', 'three', among other valid continuations.");
+    rejected("helper_categories", 4, 216, 1,
+        "Replacement for Alias must produce one of these syntax categories: Alias, Expression. \"1;\" is not valid in any of these categories.\nUnexpected ';'. Expected end of input.");
+    // Both categories fail at the same byte. Keep the direct rule's expectation.
+    rejected("category_tie", 3, 102, 1,
+        "Replacement for Alias must produce one of these syntax categories: Alias, Expression. \";\" is not valid in any of these categories.\nUnexpected ';'. Expected 'keyword'.");
 }

@@ -53,6 +53,7 @@ export fn syntax_session_progress(value: SyntaxSession*): void {
     value.cursor = 0;
     value.revision = 0;
     value.error_offset = 0;
+    value.error_length = 0;
     value.error_insertion = false;
     value.cache.index.builds = 0;
     value.cache.index.hits = 0;

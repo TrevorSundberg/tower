@@ -168,6 +168,7 @@ export fn syntax_replacement_attempt_prepared(context: void*, category: u8*, str
     }
     if status != TemplateAttemptReady {
         replacement.error_offset = product.offset;
+        replacement.error_length = product.error_length;
         template_build_resource(owner, product.resource_error, product.diagnostic.data ?? "Unable to allocate replacement diagnostic");
         return status;
     }
@@ -310,6 +311,9 @@ fn template_compile(version: SyntaxVersion*, text: SyntaxTemplateText*, structur
     }
     if root is null {
         product.offset = text.base + session.error_offset;
+        // Use the spelling in the source, including the dollar and any
+        // identifier quotes. Decoding the capture can change its byte count.
+        product.error_length = session.cursor - session.error_offset;
         // Typed holes cannot safely use ordinary token insertion repairs.
         var error: WorkBuffer = default;
         defer work_buffer_dispose(&error);

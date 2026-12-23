@@ -44,6 +44,7 @@ struct SyntaxVersionDiagnostic {
     text_storage: WorkBuffer;
     fallback: u8*;
     offset: usize;
+    error_length: usize;
 }
 
 struct SyntaxVersionCache {

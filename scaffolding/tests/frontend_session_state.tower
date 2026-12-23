@@ -94,6 +94,7 @@ fn frontend_session_state_tests(): void {
     value.revision = 7;
     value.error_offset = 1;
     value.error_insertion = true;
+    value.error_length = 3;
     value.finalized = true;
     value.declarations_only = false;
     value.expansion_stats.replacements = 5;
@@ -102,7 +103,7 @@ fn frontend_session_state_tests(): void {
     tower_test_buffer_fail_after(frontend_world_unlimited());
     frontend_world_check(value.source_length == 3 && value.cursor == 0 && value.revision == 0);
     frontend_format_text(value.source, "abc");
-    frontend_world_check(value.error.length == 0 && value.error.data[0] == 0 && !value.error_insertion);
+    frontend_world_check(value.error.length == 0 && value.error.data[0] == 0 && !value.error_insertion && value.error_length == 0);
     frontend_world_check(value.highlights.items.length == 0 && value.highlights.styles.length == 0);
     frontend_world_check(!value.finalized && value.declarations_only && value.expansion_stats.replacements == 0);
     frontend_world_check(value.pins.grammar == value.pins.baseline);

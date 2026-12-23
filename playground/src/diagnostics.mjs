@@ -158,7 +158,9 @@ export function sourceDiagnostic(doc, offsets, error, highlights = [], file) {
   // UTF-8 offsets may point at a non-ASCII scalar; never split its UTF-16 pair.
   const character = doc.sliceString(from, Math.min(from + 2, doc.length));
   const characterEnd = from + (character.codePointAt(0) > 0xffff ? 2 : 1);
-  const to = error.errorLength === 0 || from === line.to ? from : Math.min(line.to, token ? offsets[token.end] : characterEnd);
+  const end = Number.isInteger(error.errorLength) && error.errorLength >= 0
+    ? offsets[Math.min(byte + error.errorLength, offsets.length - 1)] : token ? offsets[token.end] : characterEnd;
+  const to = Math.min(line.to, end);
   const message = error.error;
   return {from,to,...documentLocation(doc,from,error.errorFile || file),message};
 }

@@ -458,6 +458,12 @@ parse CoreType |= 'caller_type' '(' $operand:TowerExpression ')'
     => replace { inspect_operand($operand).static_type };
 ```
 
+If a replacement fails in every candidate category, Tower reports the token
+where parsing got furthest. A tie keeps the first category tried. For example,
+misspelling `$operand` as `$opernad` in the body above highlights the whole
+capture, including the dollar sign. When the list of expected tokens is too
+long to show in full, valid capture names appear first at a `$` error.
+
 `inspect_operand(e).static_type` checks the expression in its lexical scope.
 `inspect_operand(e).staged_value` requests execution through the staged
 interpreter. Layout queries use the target's pointer width, field offsets and

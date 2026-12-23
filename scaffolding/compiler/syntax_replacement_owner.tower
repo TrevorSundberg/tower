@@ -167,6 +167,7 @@ export fn syntax_replacement_candidate(value: SyntaxReplacementOwner*, category:
         value.diagnostic.data[0] = 0;
     }
     value.current.error_offset = value.current.start;
+    value.current.error_length = 0;
     foreach(var & capture in &value.current.captures) {
         (*capture).uses = 0;
     }
@@ -211,6 +212,10 @@ export fn syntax_replacement_diagnostic(context: void*): u8* {
 export fn syntax_replacement_offset(context: void*): usize {
     var value = bits(SyntaxReplacementOwner*, context);
     return value.current.error_offset;
+}
+
+export fn syntax_replacement_length(context: void*): usize {
+    return bits(SyntaxReplacementOwner*, context).current.error_length;
 }
 
 export fn syntax_replacement_select(context: void*): void {

@@ -1,0 +1,5 @@
+parse Atom = Identifier | 'one' | 'two' | 'three' | 'four' | 'five';
+parse Expression = Atom '+' Atom;
+parse Statement = Expression ';';
+parse Sum = 'sum' $left:Atom $right:Atom => replace { $left + $rigth };
+parse Expression |= Sum;

@@ -53,6 +53,7 @@ fn syntax_session_error_assign(value: SyntaxSession*, text: u8*, length: usize):
 }
 
 fn syntax_session_version_error(value: SyntaxSession*, diagnostic: SyntaxVersionDiagnostic*): void {
+    value.error_length = diagnostic.error_length;
     var text = syntax_version_diagnostic_text(diagnostic);
     syntax_session_resource_fail(value, diagnostic.resource_error);
     // A checked table/session diagnostic already owns the required bytes.

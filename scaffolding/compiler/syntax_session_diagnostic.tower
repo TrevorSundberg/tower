@@ -8,6 +8,7 @@ import format_diagnostic_types;
 import frontend_cache;
 import frontend_revision_types;
 import parser_diagnostic_types;
+import parser_markers;
 import parser_state;
 import syntax_emission;
 import syntax_emission_lexical;
@@ -83,9 +84,12 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
         diagnostic.options.data[diagnostic.options.length - 1] = hidden;
         listed--;
     }
+    // The template stream reports offsets in the enclosing file for the
+    // syntax tree. Its session only owns the text inside the replacement.
+    var offset = recognizer.stream.kind == ParserInputService.Template ? value.error_offset : diagnostic.offset;
     var input: SyntaxDiagnosticInput = {
         source: value.source, size: value.source_length, cursor: value.cursor,
-        offset: diagnostic.offset, insertion_offset: diagnostic.insertion_offset,
+        offset: offset, insertion_offset: diagnostic.insertion_offset,
         original: parser_recognizer_get_error(bits(void*, recognizer)),
         options: diagnostic.options.data, count: listed,
         literals: syntax_emission_literal_ids(emission), literal_count: syntax_emission_literal_count(emission),

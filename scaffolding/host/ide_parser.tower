@@ -88,8 +88,11 @@ fn ide_status(out: ByteBuffer*, syntax: void*, status: u8*): void {
     ide_field(out, "offset", ide_syntax_session(syntax).cursor);
     ide_string(out, "error", syntax_get_error(syntax));
     ide_field(out, "errorOffset", syntax_get_error_offset(syntax));
-    if ide_syntax_session(syntax).error_insertion {
+    var session = ide_syntax_session(syntax);
+    if session.error_insertion {
         ide_field(out, "errorLength", 0);
+    } else if session.error_length != 0 {
+        ide_field(out, "errorLength", session.error_length);
     }
 }
 

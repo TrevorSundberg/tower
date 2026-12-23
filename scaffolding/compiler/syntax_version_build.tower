@@ -127,7 +127,10 @@ fn syntax_version_replacements(value: SyntaxVersion*, diagnostic: SyntaxVersionD
     diagnostic.resource_error = plan.resource_error;
     if ready && syntax_replacement_freeze_result(owner, &diagnostic.resource_error) { return true; }
     value.replacement_error_offset = plan.offset;
-    if plan.offset != lr_none() { diagnostic.offset = plan.offset; }
+    if plan.offset != lr_none() {
+        diagnostic.offset = plan.offset;
+        diagnostic.error_length = plan.error_length;
+    }
     diagnostic.text.move(&plan.error);
     return false;
 }

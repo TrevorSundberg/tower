@@ -82,6 +82,7 @@ struct SyntaxSession {
     error_fallback: u8*; // Static diagnostic only; never a borrowed temporary.
     resource_error: WorkBudgetError;
     error_offset: usize;
+    error_length: usize;
     error_insertion: bool;
     highlights: SyntaxHighlights;
     operands: vector(SyntaxOperandTable);

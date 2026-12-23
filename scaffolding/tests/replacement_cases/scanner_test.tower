@@ -57,8 +57,8 @@ test() {
     expect_code("{\n  \"}\";\n}");
     origin(6, "\"}\"", 368, 375, 348, 351, true);
 
-    rejected("required_optional", 3, 245,
-        "Replacement for Statement must produce a valid Statement. \"$value;\" is not a valid Statement.\nUnexpected end of input. Expected Identifier, Number or 'maybe'.");
+    rejected("required_optional", 3, 245, 6,
+        "Replacement for Statement must produce a valid Statement. \"$value;\" is not a valid Statement.\nUnexpected '$value'. Expected Identifier, Number or 'maybe'.");
 
     accept("optional");
     assert(statement_count() == 2);

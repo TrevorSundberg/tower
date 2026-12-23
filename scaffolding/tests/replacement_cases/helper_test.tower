@@ -1,6 +1,6 @@
 import diagnostic;
 
 test() {
-    rejected("incompatible_helper", 6, 286,
+    rejected("incompatible_helper", 6, 286, -1,
         "Replacement for Alias requires a Expression destination");
 }
