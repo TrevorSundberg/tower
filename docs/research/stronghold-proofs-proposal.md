@@ -7376,3 +7376,354 @@ the backend, all programs admitted by the profile, general pointer
 ownership or concurrent execution. Next check the lowered
 initialization, copy and cleanup bindings independently in the
 kernel, then generalize the rule to values supplied by callers.
+
+### 2026-12-23 · Checking the operands of the array operations
+
+**What changed.** The first owner proof checked allocation, its
+branch, and the values and indices reported by the checker. For
+example, the two successful copies in the score program both
+write 42. The printed value alone cannot identify which temporary
+supplied the final store. The new [projection](../../scaffolding/tests/proof_lean_array_bindings.tower)
+walks the typed initializer separately after admission. It records
+each declaration's actual slot, the allocation count, and the tags
+and operand indices of the fills, calls, branches, addresses, loads,
+stores, print and release. It omits the leading inert block that
+lowering inserts for deferred cleanup. It also records the number
+of children in each guarded arm. It never infers the operations
+from the observed heap history.
+
+**Decision.** My first experiment reconstructed the body using
+consecutive slot numbers. It checked the score and a two-element
+example. A Foundation round trip exchanged the allocator and owner
+slots. Relying on a fixed slot order would also tie later proofs
+to incidental lowering choices. The final checker consumes the
+list of slot numbers in declaration order. It checks their bounds,
+distinctness and total count independently of every use. This check
+is quadratic in the number of declarations in the proof replay.
+The normal profile keeps its linear slot walk and performs no proof
+search or runtime tracking of these declarations.
+
+**Proven.** `OwnerInput.disjointSlots` proves that the lookup from
+declaration position to slot is injective and in range on success.
+`operands` checks the four initial bindings against the branch and
+recovers the exact size and body. With the contract, branch and slot
+assignment fixed, `changedCode` rules out every different list of
+operations or frame size. `checkedProgram` combines these checks
+with the guard's readback law and a width check on the literals to
+derive the null and successful allocation cases. The [registered
+example](../../scaffolding/examples/proofs/stronghold_access/owned.tower)
+uses both target widths. The fixture reverses all sixteen declaration
+slots in a separate small program. At each width it checks that
+permutation and eleven invalid edits. Two edits recompute every
+use after introducing a duplicate or out-of-range declaration.
+Other changes affect a fill, call target, guard, skipped load, store,
+print, missing or extra release, or the release's argument.
+
+**Reproduction.** Use the [owner commands](../../scaffolding/examples/proofs/README.md#own-an-array)
+and the same configuration and four-test selection as above on
+630f64be9 plus this change. The four tests passed in 88.40 s.
+The guarded export took 4.78 s and the optional replay 69.07 s.
+All 200 requested results reported no axiom dependencies. Lean
+4.37.0 and the Tower checker with one and four workers accepted
+3,921 declarations. Independently replacing each of the ten new
+proofs with the expression for Prop at index 475 in this export
+gave twenty declaration type mismatches, each at the changed record.
+The raw Foundation and no-copy owner without the score assertions
+each passed at 198 named results and 3,892 declarations. Regenerating
+all three after updating the usage text produced identical proof
+inputs.
+
+**Limits.** The proof checks the projected instructions against
+the modeled contract. It trusts the typed traversal, type and
+physical frame checks, the guard correspondence, primitive semantics
+and kernels. It does not prove a simulation of every raw instruction
+in the compiler, verify a backend, or extend the profile's accepted
+syntax. Next derive the copy's guard and indexed operands from values
+supplied by a caller, keeping runtime checks for facts unknown until
+the call.
+
+**Prior qualification.** The full local recipe on the first owner tree
+`a6b96aa19a4613f066f333c703a49d0c801a3889` against 111d3cba8
+reached the splice checks at the 900 s timeout. The full rerun with
+verified inputs passed in 774.262 s. Both ran all browser tests
+with 227 passes and one skip. No test was removed. The slower
+graphics tests check different project, rendering and cancellation
+behavior. The retried x86 differential phase took 36 s instead of
+418 s and platform handoffs took 8 s instead of 596 s. The
+packaged examples matched both source files. The commit was
+630f64be9. Jenkins 970 selected the same revision.
+
+### 2026-12-23 · Caller-supplied array indices
+
+**Why this case.** A caller can choose both indices after compilation.
+It should be able to reuse one library check without writing a proof.
+The [example and commands](../../scaffolding/examples/proofs/README.md#choose-array-indices-at-a-call)
+use ordinary Tower syntax. The rule infers the lifetime from one scope,
+keeps the runtime test where the values become available, and checks the
+operands of the actual access against the guard. A caller needs no new
+permission or lifetime syntax. This is one way to combine automatic
+ownership checking with a reusable proof of a library operation.
+
+**Admission.** The [profile](../../scaffolding/stronghold/profile.tower)
+still checks public roots, names, parameter order, slot types and frame
+layout. The [array walk](../../scaffolding/stronghold/array_owner.tower)
+consumes the entire exported function, including every skipped arm.
+It recognizes one local allocation of a positive constant number of
+`usize` elements, the non-null branch, ordered literal initialization,
+zero or more guarded transfers between parameter indices, an in-range
+literal query and release. All parameters and the result must be
+`usize`. The result starts at zero and is returned after the scope.
+The guard is still the checked definition at function index 3. Its
+arguments and the body indices use distinct temporaries. The rule traces
+each to its source parameter, checks the two pairs in order and permits
+no modification of any parameter. The result address must refer to this
+frame's scalar. A missing release points to the branch and suggests
+`defer free(array)`. No new operation is emitted at runtime.
+
+**Proof.** The [second walk](../../scaffolding/tests/proof_lean_array_bindings.tower)
+records the physical slot ids, guard operands, separate indexing
+operands, temporary writes, query, release, result and return. The
+[argument proof](../../scaffolding/tests/proof_lean_array_arguments.tower)
+checks a reconstruction against those records. In the function projection
+the four index fields denote parameter positions. In an initializer
+they denote literals. `OwnerInput.Runtime.specialize` proves that
+substituting any well-typed list of arguments gives checked copy sites,
+including the runtime bounds and distinctness decision for each request.
+The sites need not be in range to be safe. A failed test skips the copy.
+`allCalls` applies the modeled heap and permission theorem for both
+allocation outcomes. The successful case derives fill, guarded reads and
+writes, readback, release and permanent retirement of that identity.
+
+`projected` also derives the separation of parameters from local slots.
+Given a frame initialized with the arguments, `preserved` quantifies over
+any finite sequence of writes to local slots. `sameIndex` shows that
+two reads of a matched argument after different such sequences agree.
+This assumes the writes are confined to the local declarations, as
+required by the typed walk. `forBoth` instantiates the certificate on
+the compiler projections. For the supplied example, `contents` proves
+that on successful allocation the predicted read is 42 exactly when
+the input indices are 1 and 0. It is 7 otherwise. The failure branch
+has no heap effects. The projected initial scalar, result store and
+return are checked structurally.
+
+**Evidence on 30b0b9832 plus this change.** On Linux x64 with LLVM
+19, Lean 4.37.0 and the same configuration as the owner above, the
+four focused tests passed in 93.75 s. Guarded export took 6.24 s and
+its proof replay 72.22 s. All 212 requested roots reported no axiom
+dependencies. Lean's default kernel and the Tower checker with one and
+four workers accepted 3,971 declarations. The fixture checks fourteen
+changes on each width. They include stale parameter numbers, a changed
+length, a non-local operand, changed release and return edges, and a
+permutation of parameter positions with all uses rewritten. Replacing
+each new proof in the combined export with the term for Prop at
+expression 475 caused 24 declaration type mismatches across both worker
+counts. A manual export initially used short names for some existing
+results. The required-name check rejected the incomplete export. With
+the registered names and module name, a separate export reproduced
+SHA-256 `18105d323cc9fd501bd44f818f268b203b819ff67d4659d0ddbdce855c84c00e`.
+
+Both Stronghold driver suites passed in 116.58 s. The added driver
+case exercises source, reloaded Foundation, native linking, a changed
+import, an uncalled body with a parameter write, and a wrong argument
+hidden by equal values on the only observed call. Fifteen edited
+Foundation files at each width produced no output artifact. Fourteen
+reached Stronghold and one failed ordinary name resolution. The new
+example printed 42, 7, 7, 7 on 16 interpreter runs across source and
+Foundation, ordinary and Stronghold, both widths and both interpreters.
+Eight native runs with one and four jobs agreed. The four x86-64
+compiler-produced object text sections were identical at 415 bytes.
+Optimized LLVM matched after normalizing the export prefix, including
+inlined exit labels, and the spacing before predecessor comments.
+These are observations about those builds, with no timing claim.
+
+**Boundary.** The build enforces the structural rule. Kernel replay
+remains a separate check. It trusts the translation from typed
+Foundation, physical layout, identification of the library guard,
+the primitive semantics and the checking kernels. The proof concerns
+the modeled owner. It leaves open a fully mechanized simulation of
+the function's frame and the lowering of all instructions. It gives
+no guarantee for every accepted program, native code, shared threads,
+resizing, nested owners or arbitrary pointer lifetimes. Next connect
+the slot transitions to the argument proof and extend this form to
+ordinary combinations of literal and caller-supplied indices.
+
+**Qualification history.** Jenkins 970 on 630f64be9 failed the Wasm
+literal splice timing for revision 10. It measured 3,278,769 ns against
+711,497 ns after running 487 of 534 operations. That sweep reported
+zero wrong results, refusals, fallbacks, history failures and peak
+violations. The build spent 2 ms queued and 972.397 s in the pipeline.
+No site archive was listed. On tree
+`8f0aa0a244412e313e37e9167958cbefc1b153fc` based on 630f64be9 the
+full local recipe timed out during deployment checks. The complete
+rerun with verified inputs took 762.878 s. The same Wasm sweep
+passed both times, with worst broad repairs of 166,744 and 214,780 ns.
+Neither result overrides the Jenkins failure. The two Playwright runs
+passed 227 with one skip. Shared graphics setup already covers different
+retirement, rendering and cancellation paths. No case or threshold was
+removed. The hook withheld the commit when upstream advanced. I
+reapplied the unchanged slot patch on 30b0b9832 before combining it
+with the function proof and running qualification again.
+
+### 2026-12-23 · Reading arguments at different times
+
+**Decision.** Keep the guard in the library. A proof about its input
+list alone leaves open whether an index has changed by the time the
+body reads it. Give each use its own prior sequence of writes. Even
+two identical requests in one function get separate histories. The
+caller still passes ordinary numbers.
+
+**Result.** In the [argument proof](../../scaffolding/tests/proof_lean_array_arguments.tower)
+`enterUnchanged` derives the parameter binding for arbitrary initial
+contents of the rest of the frame. For any finite list of checked
+sites, `observeAll` proves that reading the guard source, guard
+destination, load index and store index independently from the frame
+gives exactly the sites produced by argument substitution.
+`projectedReads` combines this equality with the two allocation
+outcomes. It requires every prior write in each history to target a
+local declaration. Histories may differ in their lengths, targets
+and written values. This overapproximates local interference. The
+theorem does not yet execute the binding rows to derive confinement.
+`readsBoth` uses both compiler projections. The example's
+`observedValue` has separate 32-bit and 64-bit implications so the
+64-bit case also covers arguments that are too large for 32 bits.
+
+**Earlier runs.** A standalone version imported the 212-result
+module. All five new results reported no axioms. Lean and Tower
+with one and four workers accepted 3,258 declarations. Replacing
+each proof with Prop at expression 87 caused ten type mismatches.
+The standalone value lemma required the pair to fit both widths.
+The registered version removes that restriction.
+
+Jenkins 971 repeated 630f64be9 successfully. The Wasm literal scan
+passed all 72 edits with a worst broad repair of 127,913 ns. The
+initial failure remains unexplained. The pipeline took 1,317.542 s
+including about 418 s waiting for an executor and checking out
+sources. Queue item 4456 expired before its wait could be isolated.
+The artifact gateway returned HTTP 404 twice for each listed file
+and the public receipt still named d9eec2ad2 at 08:13 UTC.
+
+On 30b0b9832, tree `8ab301433fd4103fb6df5b4cfdd647a811d99cea`
+passed 128 native checks, both sanitizer lanes, bootstrap comparison,
+Node (556 passed, two skipped) and Playwright (227 passed, one
+skipped). The hook hit 900 s after matching all 297 deployed assets.
+The mobile project switch and result-pane checks took 57.7 and
+51.1 s. They cover different resource lifetimes. No tests or
+thresholds changed. The hook produced no receipt. I checked the
+staged code byte for byte across the fast-forward to f824e7672,
+retained both journals and integrated the frame proof before a new
+full run.
+
+**Reproduction on f824e7672.** In the same Linux proof build as
+above, rebuild `tower-proof-check` and `tower-check-lean` and run
+`ctest -V -R '^tower-proof-(guarded-transfer|lean-guarded-transfer|round|lean-offset-heap)$'`.
+The first strict audit rejected a deprecation warning from Lean
+4.37.0 despite a successful elaboration. I used `ite_eq_left` and
+kept the exact audit comparison. All four checks passed in 94.35 s
+on the rerun. The ordinary guarded export took 6.40 s and its
+Lean audit and replay took 73.03 s. All 217 named results reported
+no axiom dependencies. `leanchecker --from-export inferred_transfer.ndjson`
+and both Tower worker counts accepted 4,002 declarations. The
+export SHA-256 was
+`2c572a1bb074a7d511741f07040ec0c97cb53d45ef91a359383a9f34881cc61b`.
+The next obligation is to derive local write confinement from the
+instructions and track the assignment to the returned scalar.
+
+### 2026-12-23 · From the last element read to the returned value
+
+**Decision.** Follow the actual slot numbers through the final
+assignment. Returning a stale zero could otherwise appear correct on
+every run where the last read was zero. Keep a failed read distinct
+from a successful read of zero. No extra instructions, annotations or
+runtime bookkeeping are required of a user of `forward`.
+
+**Destinations.** The [destination check](../../scaffolding/tests/proof_lean_array_effects.tower)
+decodes physical writes from the binding rows and the allocation
+branch. It includes every guarded arm and distinguishes an element
+store from the store through the address of the scalar result.
+`Effects.confined` uses declaration bounds and the calling convention
+to show that any declaration targeting one of the decoded physical
+slots belongs to the local part of the frame. `Effects.proven` uses
+that result to construct all four write histories for each copy.
+This theorem requires both the previous instruction check and the
+new destination check on the same projection. The latter alone does
+not validate sources. An early proof by subtraction used propositional
+extensionality. Decomposing a bound into an offset removed that
+dependency. Eleven changes per width fail the destination check.
+
+**Execution.** The [result evaluator](../../scaffolding/tests/proof_lean_array_return.tower)
+first selects the non-null or null branch. It reads the actual
+initializer on failure, skips the entire allocation arm and executes
+the final copy and return. On success it constructs the local address,
+loads through the array pointer, updates the addressed slot and
+computes the operand of release and the returned value. A missing
+read stops the evaluator. `Returned.heapValue` proves the read
+succeeds on the modeled bytes after initialization and transfers.
+`Returned.sameResult` proves that substituting arguments preserves
+the instruction offset of the final assignment. `Returned.both`
+therefore covers both target projections for all well-typed calls
+under the earlier ownership and allocation premises. The fixture
+changes ten operands on each width and observes a different answer
+or release address. It also checks a changed failure initializer
+and a missing successful-path read.
+
+**Limits.** These are partial executable semantics. The bound on
+destinations still assumes each actual local write is to a recorded
+target. Success requires the owner slot to contain the allocation
+address at the final load. The release operand is compared with the
+address of the release in the earlier heap proof. There is no
+simulation yet of every preceding instruction in this physical frame
+or of every program passing the profile. The translation and earlier
+primitive contracts remain trusted. Next derive the owner binding
+through the intervening fills and transfers.
+
+**Separate experiments on f824e7672.** The two standalone modules
+imported the preceding 217-result proof. All five destination results
+and fourteen return results reported no axioms. Both kernels accepted
+3,296 and 3,295 declarations respectively. The independent Tower
+checker rejected all 38 individual proof substitutions across one
+and four workers. The preliminary return experiment supplied zero on
+a failed read and proved that case unreachable. The registered
+evaluator instead propagates a failed load.
+
+**Combined check on d8b0c404f.** With the Linux configuration and
+the four-test command from the previous entry, all four tests passed
+in 97.18 s. The export took 6.07 s and its Lean audit and replay
+took 76.26 s. The exact audit covered 236 named theorems with no axiom
+dependencies. Lean's default kernel and Tower with one and four workers
+accepted 4,079 declarations. The export SHA-256 was
+`a7f421989eb6b0758ed45c32fc30c34ca484a5bad592f9413497177600ed6110`.
+
+**Local qualification.** Tree `bd34408acf2e47a4091d7d074aa890a1cfd80c4c`
+on f824e7672 passed 128 native cases, both sanitizer lanes, Node
+(556 passed and two skipped) and Playwright (227 passed and one
+skipped). The hook reached 900 seconds during deployment verification
+after matching 297 files. Reusing verified inputs on the identical
+tree reduced platform handoffs from 579 to 8 seconds and x86 and
+Wasm differential tests from 404 and 257 to 37 and 43 seconds.
+The two slowest browser cases share the instrumented catalog setup
+and check different transitions. Both remain. I stopped the rerun
+after 87 browser passes when d8b0c404f added the SwiftShader release
+check. No commit or receipt was created. I verified the code patch
+across the fast-forward and included both new proofs in the next run.
+
+**Reloading Foundation.** The source projection used owner slot 3.
+The emitted Foundation file reloaded with the owner in slot 4 and
+allocation in slot 3. The initial control for the final instructions
+seeded a hard-coded slot 3. The general result theorem replayed, but
+the fixture assertion about a successful return of 42 failed on the
+reloaded program. I stopped the run on tree
+`67e5da0709427b0e312f24da9e089df142551c17` after about 170 seconds.
+It produced no receipt. `Returned.bothLayouts` now reads the checked
+owner binding, constructs a second layout with the two slots exchanged
+and requires both the instruction check and the value tests to pass
+there as well. The admission rule is unchanged.
+
+The four-test rerun on d8b0c404f passed in 100.09 s, with 6.65 s for
+the ordinary export and 77.89 s for audit and replay. To repeat the
+reload, emit Foundation for `forward.tower` with the profile and use
+that file for `--array-function` in the same export, keeping `score`
+after the owner argument to include all fixture assertions. Both
+exports passed the 236-result audit and Lean kernel. The Tower
+checker with one and four workers accepted 4,080 declarations for
+each. The registered source export SHA-256 was
+`1c32c8a0eca009a122fa92cd8e73f9fbccb8f47f5d92aec7047bfeb8c6048e06`.

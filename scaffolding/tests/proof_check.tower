@@ -33,6 +33,10 @@ import proof_lean_array_ownership;
 import proof_lean_array_permissions;
 import proof_lean_array_readback;
 import proof_lean_array_contract;
+import proof_lean_array_bindings;
+import proof_lean_array_arguments;
+import proof_lean_array_effects;
+import proof_lean_array_return;
 import proof_lean_pair;
 import proof_lean_ordered;
 import proof_lean_nested;
@@ -444,7 +448,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     if argc == 4 && argv[2] == "--progress" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, true) ? 0 : 1; }
     if argc == 4 && argv[2] == "--heap" { return lean_heap(argv[1], argv[3], mutate, HeapAudit.History, null, null, null, null) ? 0 : 1; }
-    var with_owner = (argc == 8 || argc == 9 && argv[8] == "score") && argv[6] == "--owner";
+    var score = (argc == 9 || argc == 11) && argv[8] == "score";
+    var with_array_function = (argc == 10 && argv[8] == "--array-function")
+        || (argc == 11 && score && argv[9] == "--array-function");
+    var with_owner = (argc == 8 || argc == 9 && score || with_array_function) && argv[6] == "--owner";
     if (argc == 6 || with_owner) && !mutate && argv[2] == "--infer-heap" && argv[4] == "--guard" {
         puts("namespace Cells");
         if !lean_heap(argv[1], argv[3], false, HeapAudit.Inferred, null, null, null, null) { return 1; }
@@ -460,7 +467,18 @@ export fn main(argc: i32, argv: u8**): i32 {
             lean_array_contract();
             if !heap_pair(argv[1], argv[7], false, HeapAudit.Owner, HeapExample.Valid) { return 1; }
             lean_array_results();
-            if argc == 9 { lean_array_controls(); }
+            if score { lean_array_controls(); }
+            lean_owner_rows();
+            if score { lean_owner_binding_controls(); }
+            if with_array_function {
+                if !heap_pair(argv[1], argv[argc-1], false, HeapAudit.ArrayFunction, HeapExample.Valid) { return 1; }
+                lean_array_arguments();
+                if score { lean_array_argument_controls(); }
+                lean_array_effects();
+                if score { lean_array_effects_controls(); }
+                lean_array_return();
+                if score { lean_array_return_controls(); }
+            }
         }
         return 0;
     }
@@ -492,7 +510,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --row-policy");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT (--slots | --progress | --replay-entry) SOURCE");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap SOURCE");
-        puts("       tower-proof-check RESOURCE_ROOT --infer-heap SOURCE [--guard TRANSFER_LIBRARY]");
+        puts("       tower-proof-check RESOURCE_ROOT --infer-heap SOURCE [--guard TRANSFER_LIBRARY [--owner PROGRAM [score] [--array-function SOURCE]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-program SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-permissions SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ [LOAN_CONFLICT]]]]");
         puts("       tower-proof-check RESOURCE_ROOT --borrowed SOURCE");

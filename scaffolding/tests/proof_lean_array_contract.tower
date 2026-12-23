@@ -167,7 +167,10 @@ fn record_array(data: void*, value: u64, site: ArrayCopySite*): bool {
 // Keep slot numbers, never entity addresses from the compiler world.
 fn project_array_branch(d: ArrayProjection*, root: void*): void {
     var entry = sem_get(root);
-    var a = &entry.items.data[entry.items.length - 5];
+    project_array_test(d, &entry.items.data[entry.items.length - 5]);
+}
+
+fn project_array_test(d: ArrayProjection*, a: void**): void {
     var op = sem_get(sem_get(a[3]).value);
     d.branch[0] = sem_get(a[0]).index;
     d.branch[1] = sem_get(sem_get(sem_get(a[1]).value).binding).index;
@@ -201,7 +204,7 @@ fn array_failure(root: void*, width: u32): bool {
         && m.slots.length == 3 && meaning_heap_replay(&m);
 }
 
-fn emit_array_projection(d: ArrayProjection*, name: u8*): void {
+fn emit_array_projection(d: ArrayProjection*, name: u8*, printed: bool): void {
     lean_text("def "); lean_text(name); lean_text(" : Program := ⟨"); lean_decimal(d.count);
     lean_text(",[");
     for (var i: usize = 0 .. d.values.length) {
@@ -217,7 +220,9 @@ fn emit_array_projection(d: ArrayProjection*, name: u8*): void {
         lean_text(","); lean_decimal(s.write); lean_text("⟩");
     }
     lean_text("],"); lean_decimal(d.output); puts("⟩");
-    lean_text("def "); lean_text(name); lean_text("Printed : Nat := "); lean_decimal(d.printed); puts("");
+    if printed {
+        lean_text("def "); lean_text(name); lean_text("Printed : Nat := "); lean_decimal(d.printed); puts("");
+    }
     lean_text("def "); lean_text(name); lean_text("Branch : Branch := ⟨");
     for (var i: usize = 0 .. 10) {
         if i != 0 { lean_text(","); }

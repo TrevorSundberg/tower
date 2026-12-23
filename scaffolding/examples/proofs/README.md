@@ -2434,3 +2434,58 @@ observed result and allocator history for each target. The exporter
 can run out of evaluation fuel on large inputs. A successful profile
 build does not itself run Lean. See the
 [proof boundary](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--a-checked-array-owner).
+
+To see which operations the proof covers, compare `input32Ids` and
+`input32Rows` in the generated file with `input64Ids` and `input64Rows`.
+The first list records the slot assigned to each declaration. The
+second starts with the allocation count and records the instructions
+that fill, copy, read, print and release the array. The proof
+reconstructs their operands from the checked contract. A consistent
+renumbering is allowed. Reusing a live slot or switching a read to
+another element fails the comparison, even in a skipped branch.
+See [the projection and proof](../../tests/proof_lean_array_bindings.tower).
+
+## Choose array indices at a call
+
+Open **Stronghold choose array indices** in the Playground to edit
+[forward.tower](stronghold_access/forward.tower) and
+[can_transfer.tower](stronghold_access/can_transfer.tower) together.
+The Playground runs ordinary Tower. To run the safety check locally,
+use the following from the repository root.
+
+```sh
+proofs=scaffolding/examples/proofs
+"$BUILD/towerc" "$proofs/stronghold_access/forward.tower" --profile stronghold --interpret
+```
+
+Each call starts with 7 and 42. On successful allocation the four
+calls print 42, 7, 7 and 7 on separate lines. The first call copies
+element 1 to element 0. The next three requests leave element 0 alone
+because the two indices coincide, the source is out of range, or the
+destination is out of range. If allocation fails, that call returns 0
+without touching the array. The caller supplies no proof or lifetime.
+
+Try changing `values[into] = values[from]` to
+`values[into] = values[into]`. Ordinary Tower can run that edit.
+Stronghold reports that the operands disagree with the guard. A check
+on the wrong index would give no assurance about the actual read.
+
+The optional guarded-transfer proof checks the function on both target
+widths for every representable pair. To include a different exported
+function of this form, use the following command without the fixture
+assertions. Import the guard first, initialize the result to zero,
+fill each array element in order, use parameters as both indices and
+assign the final element read to the result before leaving the scope.
+The proof exporter selects one exported array function per file.
+
+```sh
+build/proofs/tower-proof-check scaffolding --infer-heap "$proofs/offset_heap.tower" \
+  --guard "$proofs/stronghold_access/can_transfer.tower" \
+  --owner "$proofs/stronghold_access/owned.tower" \
+  --array-function "$proofs/stronghold_access/forward.tower" > Forward.lean
+lean Forward.lean
+```
+
+The [journal](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--caller-supplied-array-indices)
+describes the difference between ordinary profile admission and the
+separate proof replay.

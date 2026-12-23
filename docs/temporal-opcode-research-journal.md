@@ -257487,3 +257487,26 @@ programs, waits for each fence, and compares the mapped bytes with the scalar
 oracle. The focused software check took 3.57 seconds and matched the physical
 readbacks. The physical browser comparison remains part of the default device
 command.
+
+### 23 December 2026. Checking array slots independently
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--checking-the-operands-of-the-array-operations)
+records the second walk of the initializer and the proof of distinct
+declaration slots. The proof checks the source of each guarded store
+even when the observed values coincide. Both worker counts replayed
+3,921 declarations. This proof concerns sequential Foundation. It
+makes no change to temporal execution or its acceptance criteria.
+
+### 23 December 2026. Checking caller-supplied array indices
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--caller-supplied-array-indices)
+records admission, stable parameter reads and the two allocation
+outcomes for guarded array functions. It also records the Wasm
+literal splice timing failure on Jenkins 970 and the local measurements.
+The per-edit timing limit and the repair engines are unchanged.
+The [frame proof](research/stronghold-proofs-proposal.md#2026-12-23--reading-arguments-at-different-times)
+also connects four separate index reads to the same caller arguments
+under local writes. Both worker counts replayed 4,002 declarations.
+The [result proof](research/stronghold-proofs-proposal.md#2026-12-23--from-the-last-element-read-to-the-returned-value)
+checks write destinations and executes the final owner instructions
+on the modeled heap. It leaves general instruction simulation open.

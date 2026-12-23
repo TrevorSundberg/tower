@@ -1,0 +1,24 @@
+import tower;
+import can_transfer as access;
+
+// Each caller chooses the indices. Keep the first value if the
+// request is invalid. Return zero if allocation fails.
+export fn forward(from: usize, into: usize): usize {
+    var result: usize = 0;
+    var values = alloc(usize, 2);
+    if values != null {
+        defer free(values);
+        values[0] = 7;
+        values[1] = 42;
+        if access.can_transfer(2, from, into) {
+            values[into] = values[from];
+        }
+        result = values[0];
+    }
+    return result;
+}
+
+print(forward(1, 0));
+print(forward(0, 0));
+print(forward(2, 0));
+print(forward(1, 2));

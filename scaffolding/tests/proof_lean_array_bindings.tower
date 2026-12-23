@@ -1,0 +1,314 @@
+import tower;
+import utility_checks;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+import proof_lean_nat;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Read the edges from the typed tree after admission. No owner observer,
+// count or copy-site record is used to identify these instructions.
+struct OwnerCode {
+    slots: usize;
+    arguments: usize;
+    ids: vector(u64);
+    rows: vector(u64);
+}
+
+fn slot_of(operand: void*): u64 {
+    return convert(u64, sem_get(sem_get(operand).binding).index);
+}
+
+fn operand_row(code: OwnerCode*, tag: u32, dest: u64, value: u64): bool {
+    return code.rows.push(convert(u64, tag)) && code.rows.push(dest) && code.rows.push(value);
+}
+
+// The flat row contains its actual tag, destination and operands. Use
+// the instruction count on an if to delimit its arm, including skipped
+// calls. The compiler emits a single empty block for a deferred release.
+fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
+    for (var i: usize = first .. block.items.length) {
+        var node = sem_get(block.items.data[i]);
+        if node.kind == KDeclare {
+            var rhs = sem_get(node.value);
+            var dest = convert(u64, node.index);
+            if !code.ids.push(dest) { return false; }
+            if rhs.kind == KOperand {
+                if !operand_row(code, rhs.kind, dest, slot_of(node.value)) { return false; }
+            } else if rhs.kind == KAddress && sem_get(rhs.value).kind == KOperand {
+                if !operand_row(code, rhs.kind, dest, slot_of(rhs.value)) { return false; }
+            } else if rhs.kind == KIndex || rhs.kind == KAddress {
+                var pos = rhs.kind == KIndex ? rhs : sem_get(rhs.value);
+                var index = sem_get(pos.right);
+                if !operand_row(code, rhs.kind, dest, slot_of(pos.left)) { return false; }
+                if !index.constant && !code.rows.push(convert(u64, index.kind)) { return false; }
+                if !code.rows.push(index.constant ? index.bits : slot_of(pos.right)) { return false; }
+            } else if rhs.kind == KCall {
+                if !operand_row(code, rhs.kind, dest, slot_of(node.value)) || rhs.items.length != 3 { return false; }
+                foreach (var arg in &rhs.items) {
+                    if !code.rows.push(sem_get(arg).constant ? sem_get(arg).bits : slot_of(arg)) { return false; }
+                }
+            } else { return false; }
+        } else if node.kind == KAssign {
+            var target = slot_of(sem_get(node.target).value);
+            var source = sem_get(node.value);
+            if !operand_row(code, node.kind, target, source.constant ? 1 : 0)
+                || !code.rows.push(source.constant ? source.bits : slot_of(node.value)) { return false; }
+        } else if node.kind == KIf {
+            var nested = sem_get(node.body);
+            if !operand_row(code, node.kind, slot_of(node.value), convert(u64, nested.items.length))
+                || !owner_rows(code, nested, 0) { return false; }
+        } else if node.kind == KPrint || node.kind == KFree {
+            if !code.rows.push(convert(u64, node.kind))
+                || !code.rows.push(slot_of(node.kind == KPrint ? node.value : node.left)) { return false; }
+        } else if node.kind != KBlock || node.items.length != 0 || i != 0 { return false; }
+    }
+    return true;
+}
+
+fn project_owner_code(code: OwnerCode*, root: void*): bool {
+    var entry = sem_get(root);
+    code.slots = entry.locals.length;
+    return project_array_arm(code, &entry.items.data[entry.items.length-5]);
+}
+
+fn project_array_arm(code: OwnerCode*, a: void**): bool {
+    for (var i: usize = 0 .. 4) {
+        if !code.ids.push(convert(u64, sem_get(a[i]).index)) { return false; }
+    }
+    var count = sem_get(sem_get(sem_get(a[0]).value).right).bits;
+    return code.rows.push(count) && owner_rows(code, sem_get(sem_get(a[4]).body), 0);
+}
+
+// Record the outer scalar separately. The declaration order in the
+// arm still starts with the four slots used for the non-null test.
+fn project_array_call(code: OwnerCode*, f: FoundationNode*): bool {
+    var a = sem_get(f.body).items.data;
+    code.slots = f.locals.length;
+    code.arguments = f.parameters.length;
+    var answer = sem_get(a[0]);
+    var returned = sem_get(a[6]);
+    var exit = sem_get(a[7]);
+    if !operand_row(code, answer.kind, convert(u64, answer.index), sem_get(answer.value).bits)
+        || !project_array_arm(code, &a[1])
+        || !code.ids.push(convert(u64, returned.index)) || !code.ids.push(convert(u64, answer.index))
+        || !operand_row(code, sem_get(returned.value).kind, convert(u64, returned.index), slot_of(returned.value))
+        || !code.rows.push(convert(u64, exit.kind)) || !code.rows.push(slot_of(exit.value)) { return false; }
+    foreach (var param in &f.parameters) {
+        if !code.ids.push(convert(u64, sem_get(param).index)) { return false; }
+    }
+    return true;
+}
+
+fn emit_owner_code(code: OwnerCode*, name: u8*): void {
+    lean_text("def "); lean_text(name); lean_text("Slots : Nat := "); lean_index(code.slots); puts("");
+    lean_text("def "); lean_text(name); lean_text("Ids : List Nat := [");
+    for (var i: usize = 0 .. code.ids.length) {
+        if i != 0 { lean_text(","); }
+        lean_decimal(code.ids.data[i]);
+    }
+    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Rows : List Nat := [");
+    for (var i: usize = 0 .. code.rows.length) {
+        if i != 0 { lean_text(","); }
+        lean_decimal(code.rows.data[i]);
+    }
+    puts("]");
+}
+
+fn lean_owner_rows(): void {
+    puts("namespace OwnerInput");
+    puts("open Cells Cells.ElementCopy LifetimeOfArray GuardExecution ArrayReads Reentrant");
+    puts("set_option maxRecDepth 16384");
+    puts("set_option maxHeartbeats 8000000");
+    puts("");
+    puts("-- A slot has one declaration, including temporaries in skipped arms.");
+    puts("def unused (s : Nat) : List Nat → Bool");
+    puts("  | [] => true");
+    puts("  | i :: ids => decide (s ≠ i) && unused s ids");
+    puts("");
+    puts("def fresh (n : Nat) : List Nat → Bool");
+    puts("  | [] => true");
+    puts("  | i :: ids => decide (i < n) && (unused i ids && fresh n ids)");
+    puts("");
+    puts("theorem missing {s ids} (away : unused s ids = true) (i : Nat) (live : i < ids.length) :");
+    puts("    s ≠ get ids i := by");
+    puts("  induction ids generalizing i with");
+    puts("  | nil => cases live");
+    puts("  | cons x xs ih =>");
+    puts("    obtain ⟨different,rest⟩ := heapSplitBool _ _ away");
+    puts("    cases i with");
+    puts("    | zero => exact of_decide_eq_true different");
+    puts("    | succ i => exact ih rest i (Nat.lt_of_succ_lt_succ live)");
+    puts("");
+    puts("def Separate (n : Nat) (ids : List Nat) : Prop :=");
+    puts("  ∀ i, i < ids.length → get ids i < n ∧");
+    puts("    ∀ j, j < ids.length → get ids i = get ids j → i = j");
+    puts("");
+    puts("theorem disjointSlots {n ids} (ok : fresh n ids = true) : Separate n ids := by");
+    puts("  induction ids with");
+    puts("  | nil => intro i live; cases live");
+    puts("  | cons x xs ih =>");
+    puts("    obtain ⟨inside,rest⟩ := heapSplitBool _ _ ok");
+    puts("    obtain ⟨away,tail⟩ := heapSplitBool _ _ rest");
+    puts("    intro i live");
+    puts("    cases i with");
+    puts("    | zero =>");
+    puts("      refine ⟨of_decide_eq_true inside,?_⟩");
+    puts("      intro j other eq");
+    puts("      cases j with");
+    puts("      | zero => rfl");
+    puts("      | succ j => exact False.elim (missing away j (Nat.lt_of_succ_lt_succ other) eq)");
+    puts("    | succ i =>");
+    puts("      have hi := Nat.lt_of_succ_lt_succ live");
+    puts("      obtain ⟨bound,unique⟩ := ih tail i hi");
+    puts("      refine ⟨bound,?_⟩");
+    puts("      intro j other eq");
+    puts("      cases j with");
+    puts("      | zero => exact False.elim (missing away i hi eq.symm)");
+    puts("      | succ j => exact congrArg Nat.succ (unique j (Nat.lt_of_succ_lt_succ other) eq)");
+    puts("");
+    puts("def header (b : Branch) (ids : List Nat) := decide (get ids 0 = b.allocated ∧ get ids 1 = b.owner ∧");
+    puts("    get ids 2 = b.aliasSlot ∧ get ids 3 = b.condition)");
+    puts("");
+    puts("-- Resolve every use through the declaration at that position. These");
+    puts("-- equations use declaration order, even when slot numbers differ.");
+    puts("def writesFor (s : Nat → Nat) : Nat → Nat → List Nat → List Nat");
+    puts("  | _, _, [] => []");
+    puts("  | d, i, v :: vs => [5,s d,s 1, 7,s (d+1),s d,i, 4,s (d+1),1,v] ++ writesFor s (d+2) (i+1) vs");
+    puts("");
+    puts("def copiesFor (s : Nat → Nat) : Nat → List Site → List Nat");
+    puts("  | _, [] => []");
+    puts("  | d, a :: rest =>");
+    puts("    [11,s d,3,a.length,a.src,a.dst, 13,s d,5, 5,s (d+1),s 1, 7,s (d+2),s (d+1),a.write,");
+    puts("     5,s (d+3),s 1, 22,s (d+4),s (d+3),a.read, 4,s (d+2),0,s (d+4)] ++ copiesFor s (d+5) rest");
+    puts("");
+    puts("def readAndRelease (s : Nat → Nat) (d i : Nat) :=");
+    puts("  [5,s d,s 1, 22,s (d+1),s d,i, 17,s (d+1), 5,s (d+2),s 1, 28,s (d+2)]");
+    puts("");
+    puts("def nextCopy (p : Program) := 4 + 2 * p.values.length");
+    puts("def nextRead (p : Program) := nextCopy p + 5 * p.sites.length");
+    puts("def requiredRows (ids : List Nat) (p : Program) : List Nat :=");
+    puts("  let s := get ids");
+    puts("  p.count :: (writesFor s 4 0 p.values ++ copiesFor s (nextCopy p) p.sites ++");
+    puts("    readAndRelease s (nextRead p) p.query)");
+    puts("");
+    puts("def linked (k : Nat) (b : Branch) (p : Program) (slots : Nat) (ids rows : List Nat) : Bool :=");
+    puts("  checkBranch b && (check k p && (fresh slots ids && (header b ids &&");
+    puts("    decide (slots = ids.length ∧ slots = nextRead p + 3 ∧ rows = requiredRows ids p))))");
+    puts("");
+    puts("theorem operands {k b p slots ids rows} (ok : linked k b p slots ids rows = true) :");
+    puts("    checkBranch b = true ∧ check k p = true ∧ Separate slots ids ∧ header b ids = true ∧");
+    puts("    slots = ids.length ∧ slots = nextRead p + 3 ∧ rows = requiredRows ids p := by");
+    puts("  obtain ⟨branch,rest⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨accepted,more⟩ := heapSplitBool _ _ rest");
+    puts("  obtain ⟨distinct,last⟩ := heapSplitBool _ _ more");
+    puts("  obtain ⟨first,eq⟩ := heapSplitBool _ _ last");
+    puts("  exact ⟨branch,accepted,disjointSlots distinct,first,of_decide_eq_true eq⟩");
+    puts("");
+    puts("theorem uniqueCode {k b p slots ids rows slots' rows'}");
+    puts("    (h : linked k b p slots ids rows = true) (other : linked k b p slots' ids rows' = true) :");
+    puts("    slots = slots' ∧ rows = rows' := by");
+    puts("  obtain ⟨_,_,_,_,_,s,e⟩ := operands h");
+    puts("  obtain ⟨_,_,_,_,_,t,f⟩ := operands other");
+    puts("  exact ⟨s.trans t.symm, e.trans f.symm⟩");
+    puts("");
+    puts("theorem changedCode {k b p slots ids rows slots' rows'}");
+    puts("    (h : linked k b p slots ids rows = true) (changed : slots ≠ slots' ∨ rows ≠ rows') :");
+    puts("    linked k b p slots' ids rows' = false := by");
+    puts("  cases other : linked k b p slots' ids rows' with");
+    puts("  | false => rfl");
+    puts("  | true =>");
+    puts("    obtain ⟨sameSize,sameBody⟩ := uniqueCode h other");
+    puts("    cases changed with");
+    puts("    | inl diff => exact False.elim (diff sameSize)");
+    puts("    | inr diff => exact False.elim (diff sameBody)");
+    puts("");
+    puts("theorem instructions : linked 32 input32Branch input32 input32Slots input32Ids input32Rows = true ∧");
+    puts("    linked 64 input64Branch input64 input64Slots input64Ids input64Rows = true := by decide +kernel");
+    puts("");
+    puts("-- Check each initial value at its target width without referring to a");
+    puts("-- particular successful allocation, base address or object identity.");
+    puts("def literals (w : Nat) : List Nat → Bool");
+    puts("  | [] => true");
+    puts("  | x :: xs => decide (x < 256 ^ scalarSize w 8) && literals w xs");
+    puts("");
+    puts("theorem initialValues {e : HeapEvent} {w n vs} (width : e.elementPointerBytes = w)");
+    puts("    (ty : e.elementScalar = 8) (ok : literals w vs = true) :");
+    puts("    encodes (array e n) vs = true := by");
+    puts("  induction vs with");
+    puts("  | nil => rfl");
+    puts("  | cons x xs ih =>");
+    puts("    obtain ⟨fits,rest⟩ := heapSplitBool _ _ ok");
+    puts("    refine bothChecks (decide_eq_true ⟨?_,.inl ?_⟩) (ih rest)");
+    puts("    · change x < 256 ^ scalarSize e.elementPointerBytes e.elementScalar");
+    puts("      rw [width,ty]");
+    puts("      exact of_decide_eq_true fits");
+    puts("    · change e.elementScalar ≠ 2");
+    puts("      rw [ty]");
+    puts("      decide");
+    puts("");
+    puts("theorem checkedProgram {r hs k b p slots ids rows} (law : ReadBack r hs k)");
+    puts("    (ok : linked k b p slots ids rows = true) (fits : literals r.width p.values = true) :");
+    puts("    Separate slots ids ∧ slots = nextRead p + 3 ∧ rows = requiredRows ids p ∧ bothOutcomes r hs k p b := by");
+    puts("  obtain ⟨branch,accepted,separate,_,_,frame,code⟩ := operands ok");
+    puts("  refine ⟨separate,frame,code,nullReturn (b := b) branch _ _ _ rfl rfl,?_⟩");
+    puts("  intro e t step layout width ty");
+    puts("  exact allocated law branch accepted rfl step layout width (initialValues width ty fits)");
+    puts("");
+    puts("theorem checkedOwner :");
+    puts("    Separate input32Slots input32Ids ∧ input32Rows = requiredRows input32Ids input32 ∧");
+    puts("    Separate input64Slots input64Ids ∧ input64Rows = requiredRows input64Ids input64 ∧");
+    puts("    bothOutcomes narrow flow32Decls 32 input32 input32Branch ∧");
+    puts("    bothOutcomes wide flow64Decls 64 input64 input64Branch := by");
+    puts("  obtain ⟨x,_,a,b⟩ := checkedProgram always.1 instructions.1 (by decide +kernel)");
+    puts("  obtain ⟨y,_,c,d⟩ := checkedProgram always.2 instructions.2 (by decide +kernel)");
+    puts("  exact ⟨x,a,y,c,b,d⟩");
+    puts("end OwnerInput");
+    puts("#print axioms OwnerInput.missing");
+    puts("#print axioms OwnerInput.disjointSlots");
+    puts("#print axioms OwnerInput.operands");
+    puts("#print axioms OwnerInput.uniqueCode");
+    puts("#print axioms OwnerInput.changedCode");
+    puts("#print axioms OwnerInput.instructions");
+    puts("#print axioms OwnerInput.initialValues");
+    puts("#print axioms OwnerInput.checkedProgram");
+    puts("#print axioms OwnerInput.checkedOwner");
+}
+
+// A small permutation test uses the same values and output throughout.
+// Alterations to a skipped guard or to a dead alias must be visible too.
+fn lean_owner_binding_controls(): void {
+    puts("namespace OwnerInput");
+    puts("set_option maxHeartbeats 4000000");
+    puts("set_option maxRecDepth 16384");
+    puts("");
+    puts("-- Two elements, a skipped copy and a query. The slots appear in reverse");
+    puts("-- declaration order. The last read and the cleanup use different aliases.");
+    puts("def permuted : List Nat := [15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0]");
+    puts("def testProgram : Program := ⟨2,[7,42],[⟨2,2,1,2,1⟩],0⟩");
+    puts("def testBranch : Branch := ⟨15,15,14,14,13,13,9,0,12,12⟩");
+    puts("def testRows : List Nat := [2,");
+    puts("  5,11,14, 7,10,11,0, 4,10,1,7,");
+    puts("  5,9,14, 7,8,9,1, 4,8,1,42,");
+    puts("  11,7,3,2,2,1, 13,7,5,");
+    puts("  5,6,14, 7,5,6,1, 5,4,14, 22,3,4,2, 4,5,0,3,");
+    puts("  5,2,14, 22,1,2,0, 17,1, 5,0,14, 28,0]");
+    puts("");
+    puts("def bindingCases (k : Nat) : Bool :=");
+    puts("  let accept := linked k testBranch testProgram 16");
+    puts("  let edit := fun i v => accept permuted (testRows.modify i (fun _ => v))");
+    puts("  let rebuilt := fun ids => accept ids (requiredRows ids testProgram)");
+    puts("  accept permuted testRows &&");
+    puts("    !(rebuilt (permuted.modify 6 (fun _ => 8))) &&");
+    puts("    !(rebuilt (permuted.modify 6 (fun _ => 16))) &&");
+    puts("    !(accept permuted (testRows ++ [28,0])) &&");
+    puts("    !(accept permuted (testRows.take 62)) &&");
+    puts("    !(edit 6 14) && !(edit 25 2) && !(edit 30 12) && !(edit 45 0) &&");
+    puts("    !(edit 49 10) && !(edit 58 3) && !(edit 63 2)");
+    puts("");
+    puts("theorem bindingControls : bindingCases 32 = true ∧ bindingCases 64 = true := by decide +kernel");
+    puts("end OwnerInput");
+    puts("#print axioms OwnerInput.bindingControls");
+}

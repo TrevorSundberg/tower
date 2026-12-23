@@ -277,7 +277,31 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
           OwnerInput.perSite OwnerInput.mapped OwnerInput.checkedArguments OwnerInput.verified
           OwnerInput.fits OwnerInput.fromCompiler OwnerInput.completeSites OwnerInput.denied
           OwnerInput.branchValue OwnerInput.nullReturn OwnerInput.nonzero OwnerInput.allocated
-          OwnerInput.onBoth OwnerInput.rejectedBranches OwnerInput.controls)
+          OwnerInput.onBoth OwnerInput.rejectedBranches OwnerInput.controls
+          OwnerInput.missing OwnerInput.disjointSlots OwnerInput.operands
+          OwnerInput.uniqueCode OwnerInput.changedCode OwnerInput.instructions
+          OwnerInput.initialValues OwnerInput.checkedProgram OwnerInput.checkedOwner
+          OwnerInput.bindingControls)
+        if(ARRAY_FUNCTION)
+          list(APPEND inputs --array-function "${ARRAY_FUNCTION}")
+          list(APPEND THEOREM
+            OwnerInput.Runtime.supplied OwnerInput.Runtime.specialize OwnerInput.Runtime.allCalls
+            OwnerInput.Runtime.position OwnerInput.Runtime.disjoint OwnerInput.Runtime.stillSupplied
+            OwnerInput.Runtime.preserved OwnerInput.Runtime.sameIndex OwnerInput.Runtime.projected
+            OwnerInput.Runtime.forBoth OwnerInput.Runtime.enterUnchanged OwnerInput.Runtime.observeAll
+            OwnerInput.Runtime.projectedReads OwnerInput.Runtime.readsBoth OwnerInput.Runtime.contents
+            OwnerInput.Runtime.observedValue OwnerInput.Runtime.altered
+            OwnerInput.Runtime.Effects.targets OwnerInput.Runtime.Effects.confined
+            OwnerInput.Runtime.Effects.proven OwnerInput.Runtime.Effects.checkedBoth
+            OwnerInput.Runtime.Effects.rejected OwnerInput.Runtime.Returned.here
+            OwnerInput.Runtime.Returned.away OwnerInput.Runtime.Returned.evaluate
+            OwnerInput.Runtime.Returned.skipped OwnerInput.Runtime.Returned.removeBefore
+            OwnerInput.Runtime.Returned.fromCode OwnerInput.Runtime.Returned.fromBoth
+            OwnerInput.Runtime.Returned.heapValue OwnerInput.Runtime.Returned.concatCount
+            OwnerInput.Runtime.Returned.mapCount OwnerInput.Runtime.Returned.sameResult
+            OwnerInput.Runtime.Returned.complete OwnerInput.Runtime.Returned.both
+            OwnerInput.Runtime.Returned.edited)
+        endif()
       endif()
     endif()
   else()

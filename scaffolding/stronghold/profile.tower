@@ -868,6 +868,16 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             if issue != null { return issue; }
             continue;
         }
+        if trace == null && n.kind == KFunction && array_function_candidate(n) {
+            // The specialized walk consumes the whole body. Preserve the
+            // public signature checks, including the symbol restriction.
+            var signature = stronghold_operation(n, width);
+            if signature != null { return signature; }
+            var owner: ArrayOwner = default;
+            var issue = check_array_function(program, n, budget, at, &owner);
+            if issue != null { return issue; }
+            continue;
+        }
         if n.kind == KFunction {
             visit.caller = frame;
             frame = n;

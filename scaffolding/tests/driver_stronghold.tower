@@ -108,9 +108,22 @@ fn profile_array(compiler: u8*): void {
     var mismatch = "to match the guarded copy";
     profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,1); if a!=null {a[0]=42; if can_transfer(1,1,0){a[0]=a[0];} print(a[0]); free(a);}", mismatch);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", mismatch);
+    // Only the first call changes 7 to 21. Exercise both invalid
+    // positions and a request to copy an element onto itself.
+    driver_units_fixture("route.tower", "import tower; import bounds; export fn route(i:usize,j:usize):usize {var r:usize=0; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=7; a[1]=21; if can_transfer(2,i,j){a[j]=a[i];} r=a[0];} return r;} print(route(1,0)+route(0,0)+route(2,0)+route(1,2));");
+    profile_build(compiler, "route.tower", "4", true, "route.foundation", null);
+    profile_interpret(compiler, "route.tower", "--interpret", null);
+    profile_interpret(compiler, "route.foundation", "--interpret-fast", null);
+    profile_link(compiler, "1", "route.foundation", null, null);
+    // The only observed call supplies equal values. The exported
+    // function still needs to read the checked argument on every call.
+    profile_reject(compiler, "import tower; import bounds; export fn misread(i:usize,j:usize):usize {var r:usize=0; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=7; if can_transfer(1,i,j){a[j]=a[j];} r=a[0];} return r;} print(misread(0,0));", mismatch);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", mismatch);
+    profile_reject(compiler, "import tower; import bounds; export fn change(i:usize,j:usize):usize {var r:usize=0; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=7; if can_transfer(1,i,j){i=1; a[j]=a[i];} r=a[0];} return r;}", mismatch);
     // Replace the dependency without touching the entry or clearing caches.
     driver_units_fixture("bounds.tower", "import tower; export fn can_transfer(n:usize,i:usize,j:usize):bool {if i>n{return false;} if j>=n{return false;} return i!=j;}");
     profile_build(compiler, "array.tower", "1", true, "denied.foundation", "check both bounds");
+    profile_build(compiler, "route.tower", "4", true, "denied.foundation", "check both bounds");
     driver_units_fixture("single.tower", "import tower; var a=alloc(usize,1); if a!=null {a[0]=42; print(a[0]); free(a);}");
     profile_execution(compiler, "single.tower", null);
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {a[0]=42; print(a[1]); free(a);}", "every array element initialized");

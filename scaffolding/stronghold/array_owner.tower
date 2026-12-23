@@ -12,6 +12,7 @@ extern fn sem_name(node: FoundationNode*): u8*;
 extern fn sem_equal(a: u8*, b: u8*): bool;
 
 // The argument triple and the memory operations are independent evidence.
+// A function uses parameter numbers for indices. An initializer uses literals.
 // The proof exporter keeps both, including calls whose bodies never run.
 struct ArrayCopySite {
     count: u64;
@@ -30,7 +31,7 @@ struct ArrayOwner {
     record: function(bool, void*, u64, ArrayCopySite*);
 }
 
-// The caller checks the root frame for width, alignment, bounds and
+// The caller checks the containing frame for width, alignment, bounds and
 // separation. Consume every slot by declaration identity exactly once.
 // Emitting and reading Foundation can reorder temporary slots.
 struct ArrayLayout {
@@ -181,6 +182,75 @@ fn array_copy(test: void*, branch: void*, owner: void*, guard: void*, w: u32, la
         && array_store(b[4], b[1], w) && array_refers(sem_get(b[4]).value, b[3], w, SUSize, 0);
 }
 
+// A parameter can be copied to fresh temporaries for the test and
+// again for indexing. Compare the original bindings on both paths.
+// No instruction in this scope can assign to a parameter.
+fn array_argument(item: void*, w: u32, layout: ArrayLayout*, index: u64*): bool {
+    if !array_local(item, w, SUSize, 0, false, layout) { return false; }
+    var operand = sem_get(item).value;
+    if !array_typed(operand, KOperand, w, SUSize, 0) { return false; }
+    var param = sem_get(operand).binding;
+    if !array_refers(operand, param, w, SUSize, 0) || !array_typed(param, KParameter, w, SUSize, 0) { return false; }
+    var i = sem_get(param).index;
+    if i >= layout.frame.parameters.length || layout.frame.parameters.data[i] != param { return false; }
+    *index = convert(u64, i);
+    return true;
+}
+
+fn array_dynamic_index(item: void*, via: void*, index: void*, w: u32): bool {
+    if !array_typed(item, KIndex, w, SUSize, 0) { return false; }
+    var n = sem_get(item);
+    return n.byte_offset == 0 && array_refers(n.left, via, w, SUSize, 1) && array_refers(n.right, index, w, SUSize, 0);
+}
+
+fn array_parameter_copy(a: void**, owner: void*, guard: void*, w: u32, layout: ArrayLayout*, site: ArrayCopySite*): bool {
+    if !array_argument(a[0], w, layout, &site.source) || !array_argument(a[1], w, layout, &site.destination)
+        || !array_local(a[2], w, SBool, 0, false, layout) { return false; }
+    var invoke = sem_get(a[2]).value;
+    if !array_typed(invoke, KCall, w, SBool, 0) { return false; }
+    var call = sem_get(invoke);
+    var args = call.items.data;
+    if call.binding != guard || !array_literal(args[0], w, SUSize)
+        || !array_refers(args[1], a[0], w, SUSize, 0) || !array_refers(args[2], a[1], w, SUSize, 0) { return false; }
+    site.count = sem_get(args[0]).bits;
+    var block = array_arm(a[3], a[2], w);
+    if block == null || block.items.length != 7 { return false; }
+    var b = block.items.data;
+    if !array_alias(b[0], owner, w, layout) || !array_argument(b[1], w, layout, &site.write)
+        || !array_local(b[2], w, SUSize, 1, false, layout) { return false; }
+    var address = sem_get(b[2]).value;
+    return array_typed(address, KAddress, w, SUSize, 1)
+        && array_dynamic_index(sem_get(address).value, b[0], b[1], w)
+        && array_alias(b[3], owner, w, layout) && array_argument(b[4], w, layout, &site.read)
+        && array_local(b[5], w, SUSize, 0, false, layout)
+        && array_dynamic_index(sem_get(b[5]).value, b[3], b[4], w)
+        && array_store(b[6], b[2], w) && array_refers(sem_get(b[6]).value, b[5], w, SUSize, 0);
+}
+
+fn array_function_candidate(f: FoundationNode*): bool {
+    if !f.exported || f.body == null || !array_shape(sem_get(f.body), KBlock) { return false; }
+    var body = sem_get(f.body);
+    if body.items.length != 8 { return false; }
+    var item = body.items.data[1];
+    if item == null || sem_get(item) == null { return false; }
+    var n = sem_get(item);
+    return n.kind == KDeclare && n.value != null && sem_get(n.value) != null
+        && sem_get(n.value).kind == KAllocate && sem_get(n.value).element.scalar == SUSize;
+}
+
+fn check_array_function(program: SemanticProgram*, f: FoundationNode*, budget: WorkBudget*, at: usize*, result: ArrayOwner*): u8* {
+    var w = program.pointer_bytes;
+    if !array_function_candidate(f) || !array_shape(f, KFunction) || !owned_element_type(&f.type, w, SUSize, 0)
+        || f.parameters.length > f.locals.length {
+        return "Stronghold needs usize parameters and a usize result for this array.";
+    }
+    if f.index <= 3 || program.functions.length <= 3 || !array_guard(program.functions.data[3], w) {
+        return "Stronghold needs can_transfer to check both bounds and distinct indices. Import the checked array helper before the function.";
+    }
+    return check_array_body(f, &sem_get(f.body).items.data[1], false, program.functions.data[3], w, budget, at, result);
+}
+
+
 // Other heap operations still go through the ordinary rejection path.
 fn array_candidate(root: FoundationNode*): bool {
     if root == null || root.items.length < 5 { return false; }
@@ -199,7 +269,6 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
     var entry = sem_get(program.root);
     var w = program.pointer_bytes;
     var unsupported = "Stronghold needs one scoped array. Check it against null before use and put defer free(array) inside that branch.";
-    var full = "Stronghold ran out of space while checking this array.";
     if !array_shape(entry, KProgram) || !array_candidate(entry)
         || (program.functions.length != 3 && program.functions.length != 4) { return unsupported; }
     var start = entry.items.length - 5;
@@ -219,14 +288,39 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
     if guard != null && !array_guard(guard, w) {
         return "Stronghold needs can_transfer to check both bounds and distinct indices. Use the checked array helper.";
     }
+    return check_array_body(entry, &entry.items.data[start], true, guard, w, budget, at, result);
+}
+
+// The initializer prints the final read. A function instead writes it to
+// its own initialized scalar and returns that scalar after the release.
+fn check_array_body(entry: FoundationNode*, a: void**, top: bool, guard: void*, w: u32,
+    budget: WorkBudget*, at: usize*, result: ArrayOwner*): u8* {
+    var unsupported = "Stronghold needs one scoped array. Check it against null before use and put defer free(array) inside that branch.";
+    var full = "Stronghold ran out of space while checking this array.";
     var layout: ArrayLayout = {frame:entry, ..default};
     defer layout.seen.dispose();
     if !layout.seen.reserve(budget, entry.locals.length) { return full; }
     layout.seen.length = entry.locals.length;
     fill(layout.seen.data, 0, layout.seen.length);
-    var a = &entry.items.data[start];
+    var answer: void* = null;
+    if !top {
+        for (var i: usize = 0 .. entry.parameters.length) {
+            var param = entry.parameters.data[i];
+            if !array_typed(param, KParameter, w, SUSize, 0) || sem_get(param).global || sem_get(param).index != i
+                || entry.locals.data[i] != param { return "Stronghold needs usize parameters for this array."; }
+            layout.seen.data[i] = 1;
+            layout.used++;
+        }
+        answer = sem_get(entry.body).items.data[0];
+        if !array_local(answer, w, SUSize, 0, false, &layout) || !array_literal(sem_get(answer).value, w, SUSize)
+            || sem_get(sem_get(answer).value).bits != 0 || !array_local(a[5], w, SUSize, 0, false, &layout)
+            || !array_refers(sem_get(a[5]).value, answer, w, SUSize, 0) || a[6] == null
+            || !array_shape(sem_get(a[6]), KReturn) || !array_refers(sem_get(a[6]).value, a[5], w, SUSize, 0) {
+            return "Stronghold needs an initial result of zero. Return the result after the array scope.";
+        }
+    }
     *at = sem_get(a[0]).start;
-    if !array_local(a[0], w, SUSize, 1, true, &layout) { return unsupported; }
+    if !array_local(a[0], w, SUSize, 1, top, &layout) { return unsupported; }
     var value = sem_get(a[0]).value;
     if !array_typed(value, KAllocate, w, SUSize, 1) { return unsupported; }
     var allocation = sem_get(value);
@@ -235,9 +329,9 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
     var limit: u64 = w == 4 ? 2147483647 : maxof(u64)/2;
     if result.count == 0 || result.count > limit/w { return "Stronghold needs a positive array length that fits this target."; }
     var owner = a[1];
-    if !array_local(owner, w, SUSize, 1, true, &layout) || !array_refers(sem_get(owner).value, a[0], w, SUSize, 1)
-        || !array_local(a[2], w, SUSize, 1, true, &layout) || !array_refers(sem_get(a[2]).value, owner, w, SUSize, 1)
-        || !array_local(a[3], w, SBool, 0, true, &layout) { return unsupported; }
+    if !array_local(owner, w, SUSize, 1, top, &layout) || !array_refers(sem_get(owner).value, a[0], w, SUSize, 1)
+        || !array_local(a[2], w, SUSize, 1, top, &layout) || !array_refers(sem_get(a[2]).value, owner, w, SUSize, 1)
+        || !array_local(a[3], w, SBool, 0, top, &layout) { return unsupported; }
     var test = sem_get(a[3]).value;
     if !array_typed(test, KBinary, w, SBool, 0) { return unsupported; }
     var op = sem_get(test);
@@ -264,23 +358,43 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
         if result.record != null && !result.record(result.context, sem_get(rhs).bits, null) { return full; }
         i += 3;
     }
-    while length-i > 5 {
+    var tail: usize = top ? 5 : 6;
+    var size: usize = top ? 2 : 4;
+    if length == 0 || !array_typed(nodes[length-1], KFree, w, SVoid, 0) {
+        *at = sem_get(a[4]).start;
+        return "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.";
+    }
+    while length-i > tail {
         var site: ArrayCopySite = default;
         if nodes[i] != null && sem_get(nodes[i]) != null { *at = sem_get(nodes[i]).start; }
-        if guard == null || length-i < 7 || !array_copy(nodes[i], nodes[i+1], owner, guard, w, &layout, &site)
+        if guard == null || length-i < tail + size
+            || !(top ? array_copy(nodes[i], nodes[i+1], owner, guard, w, &layout, &site)
+                : array_parameter_copy(&nodes[i], owner, guard, w, &layout, &site))
             || site.count != result.count || site.read != site.source || site.write != site.destination {
             return "Stronghold needs the array length, source and destination passed to can_transfer to match the guarded copy.";
         }
         if result.record != null && !result.record(result.context, 0, &site) { return full; }
-        i += 2;
+        i += size;
     }
-    if length-i != 5 { return unsupported; }
-    var end = &nodes[i];
+    if length-i != tail { return unsupported; }
+    var end = &nodes[length-5];
+    if end[2] != null && sem_get(end[2]) != null { *at = sem_get(end[2]).start; }
     if !array_alias(end[0], owner, w, &layout) || !array_local(end[1], w, SUSize, 0, false, &layout)
         || !array_index(sem_get(end[1]).value, end[0], w, &result.output)
-        || !array_typed(end[2], KPrint, w, SVoid, 0) || !array_refers(sem_get(end[2]).value, end[1], w, SUSize, 0)
         || !array_alias(end[3], owner, w, &layout) || !array_typed(end[4], KFree, w, SVoid, 0)
-        || !array_refers(sem_get(end[4]).left, end[3], w, SUSize, 1) || layout.used != entry.locals.length { return unsupported; }
+        || !array_refers(sem_get(end[4]).left, end[3], w, SUSize, 1) { return unsupported; }
+    if top {
+        if !array_typed(end[2], KPrint, w, SVoid, 0) { return unsupported; }
+    } else {
+        var address = nodes[i];
+        if !array_local(address, w, SUSize, 1, false, &layout) { return unsupported; }
+        var rhs = sem_get(address).value;
+        if !array_typed(rhs, KAddress, w, SUSize, 1) || !array_refers(sem_get(rhs).value, answer, w, SUSize, 0)
+            || !array_store(end[2], address, w) {
+            return "Stronghold needs the array read assigned to the local result before the array is released.";
+        }
+    }
+    if !array_refers(sem_get(end[2]).value, end[1], w, SUSize, 0) || layout.used != entry.locals.length { return unsupported; }
     if result.output >= result.count {
         *at = sem_get(end[2]).start;
         return "Stronghold cannot read past the array. Choose an index smaller than the allocated length.";
