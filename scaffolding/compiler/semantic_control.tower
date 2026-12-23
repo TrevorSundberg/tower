@@ -225,6 +225,14 @@ export fn sem_control_local(c: SemanticContext*, block: void*, initial: void*): 
     return sem_control_local_at(c, block, initial, block);
 }
 
+// Reserve a result whose producer writes the value before its first read.
+fn sem_control_storage(c: SemanticContext*, block: void*, type: FoundationType*): void* {
+    var local = sem_control_node(c, block, KDeclare);
+    if local == null { return default; }
+    sem_set_type(&sem_get(local).type, type);
+    return sem_control_define(c, block, local);
+}
+
 fn sem_control_local_at(c: SemanticContext*, block: void*, initial: void*, parent: void*): void* {
     if !sem_ok(c) { return null; }
     var initializer = sem_get(initial);

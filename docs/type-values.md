@@ -1,15 +1,13 @@
 # Type values
 
-Tower can carry a type as an ordinary opaque value, select it in a function,
-return it, and evaluate that function when a static type is required:
+Tower can carry a type as an ordinary opaque value. A function can select and
+return a type, and Tower can evaluate the function when a static type is required.
 
 ```tower
 import tower;
 
 fn choose_type(small: bool): type {
-    var result: type = i32;
-    if small { result = u8; }
-    return result;
+    return small ? u8 : i32;
 }
 
 var Small: type = choose_type(true);
@@ -22,8 +20,9 @@ fn example(): usize {
 print(example()); // 4
 ```
 
-The function uses the ordinary interpreter and dependency graph. Its local
-`result` is mutable. The caller's `selected` must be proved immutable and
+The conditional evaluates only the selected arm. Emitting Foundation and
+reading it back preserves the chosen type's identity, even for two different
+records with the same fields. The caller's `selected` must be proved immutable and
 compile-time available before it can determine `value`'s static layout. A later
 write or address escape prevents that use. This is the same capture contract as
 [computed integer type arguments](computed-type-arguments.md), including ordered

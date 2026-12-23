@@ -42,8 +42,7 @@ fn f32_3_split(A: type, B: type): usize {
 // Validate the width while selecting the first parameter's type. Only the
 // value arguments cross the call, with the usual left-to-right evaluation.
 fn f32_3_head(A: type, B: type): type {
-    f32_3_split(A, B);
-    return f32_3_input(A);
+    return f32_3_split(A, B) == 2 ? f32_2 : f32;
 }
 
 fn f32_3_join(A: type, B: type, a: A, b: B): f32_3 {

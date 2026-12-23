@@ -334,6 +334,7 @@ fn type_object_tests(modules: void*, root: u8*, bedrock: u8*, foundation: u8*): 
         }
     }
     struct_value_reject(modules, "import tower;fn f():void{var value:type=default;}", "explicit type");
+    struct_value_reject(modules, "import tower;fn f():void{var value:type_type()=0;}", "An integer literal needs an integer type");
     struct_value_reject(modules, "import tower;print(type_value(i32));", "opaque identity");
     struct_value_reject(modules, "import tower;var value=bits(u32,type_value(i32));", "numeric representations");
     struct_value_reject(modules, "import tower;extern fn f():type_type();", "foreign or exported ABI");

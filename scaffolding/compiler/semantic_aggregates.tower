@@ -132,17 +132,8 @@ fn sem_aggregate_function(c: SemanticContext*, subject: void*): void {
 }
 
 fn sem_aggregate_local(c: SemanticContext*, block: void*, type: FoundationType*): void* {
-    if !sem_ok(c) { return default; }
-    var local = sem_control_node(c, block, KDeclare);
+    var local = sem_control_storage(c, block, type);
     if local == null { return default; }
-    var value = sem_get(local);
-    if !sem_set_name(c, value, sem_control_name(c)) { return default; }
-    sem_set_type(&value.type, type);
-    sem_add_local(c, local);
-    if block != c.current { sem_push_checked(c, &sem_get(block).locals, local); }
-    value.global = block == c.program.root;
-    sem_lift_append(c, block, local);
-    if !sem_ok(c) { return default; }
     return sem_control_read(c, block, local);
 }
 

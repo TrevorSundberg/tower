@@ -16,6 +16,9 @@ fn select_type(flag: bool): type {
 
 fn same_type(left: type_type(), right: type_type()): bool { return left == right; }
 
+// The two records have the same layout but distinct identities.
+fn select_record(flag: bool): type { return flag ? First : Second; }
+
 fn loop_type(T: type, count: usize): type {
     var result: type = T;
     while count != 0 { result = u16; count--; }
@@ -39,6 +42,8 @@ fn verify(): i32 {
     if first != second { failures++; }
     if !same_type(type_value(First), type_value(Alias)) { failures++; }
     if same_type(type_value(First), type_value(Second)) { failures++; }
+    if select_record(true) != Alias || select_record(false) != Second { failures++; }
+    if comptime(select_record(false)) != Second { failures++; }
     if !same_type(type_value(i32[3]), type_value(array_type(i32, 3))) { failures++; }
     if same_type(type_value(i32[2]), type_value(i32[3])) { failures++; }
     if select_type(true) != type_value(u8) || select_type(false) != first { failures++; }
