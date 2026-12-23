@@ -99,6 +99,10 @@
         { "name": "keyword.control.import.tower", "match": "\\b(import|as)\\b" },
         { "name": "keyword.declaration.grammar.tower", "match": "\\b(parse|token|skip|replace|when|expected|left|right|nonassoc)\\b|L>R|R<L" },
         { "name": "storage.modifier.tower", "match": "\\b(extern|export)\\b" },
+        {
+          "match": "(?<!\\breturn)(?<=[A-Za-z0-9_`\\]\\)*])\\s+(align)(?=\\s*\\(\\s*[0-9]+\\s*\\)\\s*;)",
+          "captures": { "1": { "name": "storage.modifier.tower" } }
+        },
         { "name": "storage.type.tower", "match": "\\b(var|fn|struct|enum)\\b" },
         { "name": "support.function.tower", "match": "\\bsizeof\\b" },
         { "name": "support.function.tower", "match": "\\b(print|alloc|realloc|free|copy|fill|alignof|countof|lanesof|lane_type|bytesof|offsetof|static_assert|strided|float4|maxof|minof|type_layout|operand_layout|inspect_operand|init_bytes|syntax|syntax_info|statement_tree|context_of|convert|bits|default|init|decltype|comptime)\\b(?=\\s*\\()" },

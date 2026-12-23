@@ -144,6 +144,12 @@ fn format_dependent(f: FormatEngine*, entity: void*, depth: usize): void {
             format_text(f, ": ");
             format_dependent(f, annotation, next);
         }
+        var alignment = format_dependent_member(entity, "alignment");
+        if alignment != null {
+            format_text(f, " align(");
+            format_dependent(f, alignment, next);
+            format_text(f, ")");
+        }
         return;
     }
     if format_dependent_is(f, entity, "CoreType") {

@@ -44,6 +44,10 @@ fn type_binding_tests(modules: void*, root: u8*): void {
             body_runs_trial(source.data, workers, width, bedrock.data, foundation.data, root, &canonical);
         }
     }
+    var alignment_error = "Field alignment must be 1, 2, 4, 8 or 16 bytes";
+    struct_value_reject(modules, "import tower;struct S{x:u8 align(0);}", alignment_error);
+    struct_value_reject(modules, "import tower;struct S{x:u8 align(3);}", alignment_error);
+    struct_value_reject(modules, "import tower;struct S{x:u8 align(32);}", alignment_error);
     struct_value_reject(modules, "import tower;var A:type=B;var B:type=A;var n:A;", "dependency cycle");
     struct_value_reject(modules, "import tower;var A:type=integer_type(24,1);", "Unsupported primitive numeric width");
     struct_value_reject(modules, "import tower;var A:type=integer_type(32,2);", "Integer signedness");

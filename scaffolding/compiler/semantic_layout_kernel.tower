@@ -3,6 +3,7 @@ import compiler_kernel;
 import foundation_types;
 import foundation_tags;
 import .library.vector;
+import .library.integer_bits;
 import .library.work_graph;
 
 extern fn sem_get(node: void*): FoundationNode*;
@@ -12,7 +13,7 @@ extern fn semantic_enum(type: FoundationType*): bool;
 
 var ArrayStorageLimit: usize = 4194304;
 // Signed 32-bit byte offsets work on both supported target widths. The
-// largest field alignment is eight, so rounding cannot wrap usize.
+// largest field alignment is sixteen, so rounding cannot wrap usize.
 var RecordLayoutLimit: usize = 2147483647;
 
 // A derived pending result component on the same type entity. FoundationNode
@@ -28,11 +29,6 @@ struct SemanticLayoutWork {
     offsets: vector(usize);
     error: u8*;
     error_node: void*;
-}
-
-fn layout_round(size: usize, alignment: usize): usize {
-    var extra = size % alignment;
-    return extra == 0 ? size : size + alignment - extra;
 }
 
 fn semantic_layout_kernel(result: SemanticLayoutWork*): void {
@@ -64,8 +60,9 @@ fn semantic_layout_kernel(result: SemanticLayoutWork*): void {
     while index < type.items.length {
         var field = sem_get(type.items.data[index]);
         var alignment = semantic_alignment(&field.type);
+        if field.alignment > alignment { alignment = field.alignment; }
         if alignment > result.alignment { result.alignment = alignment; }
-        var offset = layout_round(result.size, alignment);
+        var offset = align_up_power_of_two(result.size, alignment);
         var size = semantic_size(&field.type);
         if offset > RecordLayoutLimit || size > RecordLayoutLimit - offset {
             result.error = "Record layout exceeds the signed 32-bit offset range";
@@ -76,7 +73,7 @@ fn semantic_layout_kernel(result: SemanticLayoutWork*): void {
         result.size = offset + size;
         index++;
     }
-    result.size = layout_round(result.size, result.alignment);
+    result.size = align_up_power_of_two(result.size, result.alignment);
     if result.size > RecordLayoutLimit {
         result.error = "Record layout exceeds the signed 32-bit offset range";
         return;

@@ -90,6 +90,14 @@
 //  ^^^^^^^^^^^^^ support.function.tower
     var words: strided(u32, 8)[2];
 //             ^^^^^^^ support.function.tower
+    struct Table {
+        align: u32;
+//      ^^^^^ - storage.modifier.tower
+        slots: u32[2] align(16);
+//                    ^^^^^ storage.modifier.tower
+    }
+    align(16);
+//  ^^^^^ - storage.modifier.tower
     var color = float4(1.0);
 //              ^^^^^^ support.function.tower
     var uv = f32_2(1, 2);

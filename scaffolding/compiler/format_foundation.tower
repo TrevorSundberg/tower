@@ -682,6 +682,15 @@ fn format_function_header(f: FormatEngine*, entity: void*, n: FoundationNode*): 
     format_type(f, &n.type);
 }
 
+fn format_field_type(f: FormatEngine*, field: FoundationNode*): void {
+    format_type(f, &field.type);
+    if field.alignment > 1 {
+        format_text(f, " align(");
+        format_unsigned(f, convert(u64, field.alignment));
+        format_text(f, ")");
+    }
+}
+
 // A display fragment, not an alternative program serializer. All identifiers,
 // types and function signatures use the canonical formatter's own rules.
 export fn format_summary(result: FormatResult*, entity: void*, syntax: void*, foundation: void*, `match`: void*): void {
@@ -732,7 +741,8 @@ export fn format_summary(result: FormatResult*, entity: void*, syntax: void*, fo
     if named {
         format_semantic_name(&f, entity, &n.name);
         format_text(&f, ": ");
-        format_type(&f, &n.type);
+        if n.kind == KFieldDeclaration { format_field_type(&f, n); }
+        else { format_type(&f, &n.type); }
         return;
     }
     format_expression(&f, entity);
@@ -975,7 +985,7 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
             format_indent(f);
             format_identifier(f, &field.name);
             format_text(f, ": ");
-            format_type(f, &field.type);
+            format_field_type(f, field);
             format_text(f, ";\n");
             i++;
         }

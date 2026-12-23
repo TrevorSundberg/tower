@@ -376,7 +376,10 @@ fn bi_module(c: BackendImport*, program: FoundationNode*): void {
             break;
         }
         var type = LLVMGlobalGetValueType(global);
-        var storage = bi_storage(c, LLVMABISizeOfType(b.layout, type), LLVMABIAlignmentOfType(b.layout, type), true);
+        var alignment = LLVMABIAlignmentOfType(b.layout, type);
+        var requested = LLVMGetAlignment(global);
+        if requested > alignment { alignment = requested; }
+        var storage = bi_storage(c, LLVMABISizeOfType(b.layout, type), alignment, true);
         var node = bi_get(c, storage);
         if node == null { return; }
         node.global = true;

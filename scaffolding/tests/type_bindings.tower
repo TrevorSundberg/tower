@@ -17,6 +17,15 @@ var Rows: type = array_type(Cells, 2);
 
 fn same_type(T: type): type { return T; }
 fn fixed_array(T: type, N: usize): type { return array_type(T, N); }
+fn slot(T: type): type {
+    struct Slot { align: u8; value: T align(16); }
+    return Slot;
+}
+struct Widths { a: u8; b: u8 align(2); c: u8 align(4); d: u8 align(8); e: u64 align(1); }
+var Block: type = slot(Word);
+struct Container { prefix: u8; items: Block[2]; }
+var block: Block = comptime(make_block());
+fn make_block(): Block { return {7, 42}; }
 // Enum headers resolve before declaration queries. Intern the representation,
 // never an unrelated alias whose producer has not published its type yet.
 enum EarlyType: same_type(integer_type(32, 1)) { First }
@@ -36,6 +45,13 @@ fn make_pair(): Pair { return { first: 19, second: 23 }; }
 
 fn verify(): i32 {
     var failures = 0;
+    var align: Container = default;
+    align.items[1] = block;
+    if align.items[1].align != 7 || align.items[1].value != 42 || sizeof(Block) != 32
+        || alignof(Container) != 16 || offsetof(Container, items) != 16 || sizeof(Container) != 80
+        || bits(usize, &align.items[1].value) % 16 != 0 || bits(usize, &block.value) % 16 != 0 { failures++; }
+    if offsetof(Widths, b) != 2 || offsetof(Widths, c) != 4 || offsetof(Widths, d) != 8
+        || offsetof(Widths, e) != 16 || alignof(Widths) != 8 { failures++; }
     var step: Step = 40;
     step += 3;
     step -= 1;

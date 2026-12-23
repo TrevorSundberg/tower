@@ -63,7 +63,7 @@ test() {
     expect_rejection("operator_inputs/void_conditional",
     "A void call cannot be used as a value");
     expect_rejection("syntax_invalid/operator_arrow",
-    "Unexpected '>'. Expected Identifier, Number, '&', '{', '(', '-', among other valid continuations.");
+    "Unexpected '>'. Expected Identifier, Number, IntegerLiteral, '&', '{', '(', among other valid continuations.");
     expect_rejection("operator_inputs/i32_overflow",
     "Integer literal out of range for i32");
     expect_rejection("operator_inputs/i32_underflow",

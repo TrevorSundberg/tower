@@ -13,19 +13,21 @@ static_assert(offsetof(Packet, payload) == sizeof(u8*), "aligned packet payload"
 parse Statement |= 'require_layout' '(' $test:TowerExpression ')' ';'
     => replace { static_assert($test); };
 
-// Each element starts on a 16-byte boundary relative to the table base.
+// Align the array once, then space consecutive pixels with the slot type.
 struct RGB { r: f32; g: f32; b: f32; }
 var Pixel: type = layout.strided(RGB, 16);
-struct Table { prefix: u32[4]; pixels: Pixel[2]; guard: u32; }
+struct Table { count: u32; pixels: Pixel[2] align(16); guard: u32; }
 require_layout(sizeof(Pixel) == 16 && alignof(Pixel) == alignof(RGB));
 require_layout(offsetof(Table, pixels) == 16 && offsetof(Table, guard) == 48);
+require_layout(alignof(Table) == 16 && sizeof(Table) == 64 && sizeof(RGB[2]) == 24);
 require_layout(sizeof(layout.strided(u8, 3)) == 3 && alignof(layout.strided(u8, 5)) == 1);
 require_layout(sizeof(layout.strided(u8*, 8)) == 8);
 var table: Table = default;
 table.pixels[0].value = {1.0, 2.0, 3.0};
 table.pixels[1].value = {4.0, 5.0, 6.0};
 var channels = bits(f32*, &table.pixels[0]);
-print(channels[2] == 3.0 && channels[3] == 0.0 && channels[4] == 4.0 && table.guard == 0);
+print(channels[2] == 3.0 && channels[3] == 0.0 && channels[4] == 4.0 && table.guard == 0
+    && bits(usize, &table.pixels[1]) % 16 == 0);
 
 // The type queries in a constructor must not execute its operands.
 fn next_lane(index: i32*): f32 {

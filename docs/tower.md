@@ -443,7 +443,15 @@ Write a nonempty positional list directly after `=`. A missing initializer,
 positional initializer`. Use an explicit bound for these other expressions.
 The placeholder applies only to the last dimension in a `var` declaration.
 
-### Explicit array stride
+### Field alignment and array stride
+
+Use `align(N)` after a field type to request a minimum alignment in bytes.
+The argument is a decimal literal of 1, 2, 4, 8 or 16. A smaller request
+keeps the type's natural alignment. The field starts at the next offset
+that satisfies both requirements. The record takes its strongest field
+alignment and rounds its size up to a multiple of that alignment, so
+nested records and successive array elements also satisfy it. The name
+`align` remains available for ordinary fields, variables and functions.
 
 Use `import library.stride;` to space successive elements a fixed number
 of bytes apart in an external buffer. The type `strided(T, bytes)` is a
@@ -459,18 +467,20 @@ import library.assertions;
 
 struct RGB { r: f32; g: f32; b: f32; }
 var Pixel: type = strided(RGB, 16);
-struct Table { prefix: u32[4]; pixels: Pixel[2]; guard: u32; }
+struct Table { count: u32; pixels: Pixel[2] align(16); guard: u32; }
 static_assert(offsetof(Table, pixels) == 16);
 static_assert(offsetof(Table, guard) == 48);
+static_assert(alignof(Table) == 16 && sizeof(Table) == 64);
 var table: Table = default;
 table.pixels[1].value = {1.0, 0.5, 0.25};
 ```
 
-The byte count is checked at compile time for the selected target.
+The stride is checked at compile time for the selected target.
 It must be at least `sizeof(T)` and a multiple of `alignof(T)`.
-The slot retains the alignment of `T`. In this example the caller must
-still supply a suitably aligned buffer base. The prefix places the first
-pixel 16 bytes into the table. Ordinary `RGB[2]` still occupies 24 bytes.
+The slot retains the alignment of `T`. Here `align(16)` places the first
+pixel at byte 16 and `strided` places the second at byte 32. Ordinary
+`RGB[2]` still occupies 24 bytes. When viewing an external buffer through
+a `Table*`, the caller must supply a 16-byte-aligned base address.
 
 Padding uses an array of whole words when the element alignment permits
 it and the remaining byte count is a multiple of four. Otherwise it uses

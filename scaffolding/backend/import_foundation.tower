@@ -425,8 +425,9 @@ fn bi_storage(c: BackendImport*, bytes: u64, alignment: u32, global: bool): void
             unit = 4;
         }
     }
-    if alignment > 8 {
+    if alignment > 16 {
         backend_fail(c.backend, "LLVM allocation alignment exceeds foundation layout");
+        return null;
     }
     var array = bi_node(c, 19, 9);
     var a = bi_get(c, array);
@@ -441,10 +442,29 @@ fn bi_storage(c: BackendImport*, bytes: u64, alignment: u32, global: bool): void
     }
     a.length = convert(usize, count);
     a.type.record = array;
-    var entity = bi_node(c, 3, 9);
+    // An array of words alone only promises word alignment. Keep its address
+    // at offset zero in a record when LLVM requires a stronger guarantee.
+    var storage = &a.type;
+    if alignment == 16 {
+        var record = bi_node(c, KType, SStruct);
+        var type = bi_get(c, record);
+        if type == null { return null; }
+        type.type.record = record;
+        bi_name(c, record, "AlignedStorage");
+        var field = bi_node(c, KFieldDeclaration, SArray);
+        var member = bi_get(c, field);
+        if member == null { return null; }
+        member.type = a.type;
+        member.alignment = 16;
+        bi_name(c, field, "words");
+        bi_append(c, record, field);
+        bi_append(c, c.root, record);
+        storage = &type.type;
+    }
+    var entity = bi_node(c, KDeclare, storage.scalar);
     var n = bi_get(c, entity);
     if n == null { return null; }
-    n.type.record = array;
+    n.type.record = storage.record;
     bi_name(c, entity, "storage");
     if global {
         bi_append(c, c.root, entity);

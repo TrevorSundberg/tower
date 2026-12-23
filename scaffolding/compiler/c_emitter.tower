@@ -21,6 +21,7 @@ struct CEmitter {
     depth: usize;
     pointer_bytes: u32;
     comments: bool;
+    alignment_defined: bool;
 }
 
 fn ce_dispose(c: CEmitter*): void {
@@ -1049,6 +1050,16 @@ fn ce_declaration(c: CEmitter*, entity: void*, variable: bool): void {
     var n = sem_get(entity);
     ce_indent(c);
     if semantic_aggregate(&n.type) {
+        if semantic_alignment(&n.type) > 8 {
+            if !c.alignment_defined {
+                ce_text(c, "#if defined(_MSC_VER)\n#define TC_ALIGN16 __declspec(align(16))\n");
+                ce_text(c, "#elif defined(__GNUC__) || defined(__clang__)\n#define TC_ALIGN16 __attribute__((aligned(16)))\n");
+                ce_text(c, "#else\n#define TC_ALIGN16 _Alignas(16)\n#endif\n");
+                c.alignment_defined = true;
+                ce_indent(c);
+            }
+            ce_text(c, "TC_ALIGN16 ");
+        }
         ce_text(c, "union { uint64_t alignment; unsigned char bytes[");
         var size = semantic_size(&n.type);
         if size == 0 {

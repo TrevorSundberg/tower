@@ -976,6 +976,18 @@ fn sem_type_fields(c: SemanticContext*, n: void*): void {
         var step19 = sem_type(c, sem_member(field, "type"));
         if !sem_ok(c) { return; }
         sem_set_type(&f.type, step19);
+        var request = sem_member(field, "alignment");
+        if request != null {
+            var text = sem_tokens(c, request);
+            if !sem_ok(c) { return; }
+            var bytes = sem_literal_magnitude(c, request, text);
+            if !sem_ok(c) { return; }
+            if bytes == 0 || bytes > 16 || (bytes & (bytes - 1)) != 0 {
+                sem_fail(c, request, "Field alignment must be 1, 2, 4, 8 or 16 bytes");
+                return;
+            }
+            f.alignment = convert(usize, bytes);
+        }
         if name[0] == 0 || !sem_put(c, names, name, field) {
             var step25 = sem_cat(c, "Missing or duplicate field '", name);
             if !sem_ok(c) { return; }
