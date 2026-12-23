@@ -68,7 +68,23 @@ var tile = tile_pixel();
 var baked = comptime(tile_pixel());
 var offset: vec(i32, 2) = {-2, 5};
 var delta = offset * -2 + offset;
+// The same pair operations work for integer coordinates and f32 callbacks.
+// A signed quotient truncates toward zero. The high bit of a u32 stays unsigned.
+fn cell_of(pixel: vec(u32, 2), width: u32): vec(u32, 2) {
+    var local: vec(u32, 2) = {0, 3};
+    return (pixel - local) / width;
+}
+var cell = cell_of(tile, 8);
+var large = comptime(cell_of({4294967295, 67}, 8));
+var start_pixel: vec(i32, 2) = {12, -7};
+var end_pixel: vec(i32, 2) = {-7, 12};
+var step = (end_pixel - start_pixel) / 4;
+var subtract = lanes2_subtract;
+var half = lanes2_divide_scalar({4.0, 3.0}, 2);
 print(index == 16 && repeated == float4(1, 1, 1, 1) && packed == float4(2, 3, 4, 5)
+    && cell.x == 1 && cell.y == 2 && large.x == 536870911 && large.y == 8
+    && step.x == -4 && step.y == 4 && half == f32_2(2, 1.5)
+    && subtract(uv, half) == (uv - half) && (uv / 2.0) == f32_2(5)
     && tile.x == 10 && tile.y == 19 && baked.x == tile.x && baked.y == tile.y
     && delta.x == 2 && delta.y == -5 && uv.add(uv) == uv.multiply_scalar(2.0)
     && triples == float4(6, 7, 8, 9) && opaque(rgb) == float4(2, 3, 4, 1)
@@ -213,6 +229,9 @@ fn looped(): i32 {
 }
 
 struct Pair { a: i32; b: i32; }
+// The matching plain function wins over the fallback.
+fn Pair_add(left: Pair, right: Pair): Pair { return {left.a + right.a, left.b + right.b}; }
+fn generic_Pair_add(T: type, left: T, right: T): T { return left; }
 fn Pair_clear(T: type, target: T): void { target.a = 0; target.b = 0; }
 fn pick(value: i32*): Pair {
     var label = 40;
@@ -238,6 +257,7 @@ print(convert(u32, guarded(false)));
 print(looped());
 var kept = pick(&data[1]);
 print(kept.a + kept.b);
+if (kept + kept).a != 10 { trap("Expected the plain operator", 0); }
 // A bare receiver parameter still borrows the variable.
 kept.clear();
 if kept.a != 0 || kept.b != 0 { trap("Expected a receiver address", 0); }

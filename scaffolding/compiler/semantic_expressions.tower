@@ -501,14 +501,19 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
     if !sem_ok(c) { return false; }
     *wanted = sem_operator_name(c, type, suffix);
     var function = sem_operator_named(c, c.functions, n, type, *wanted);
-    if function == null && sem_ok(c) && op <= ORem && (c.generic_arithmetic & (1 << op)) != 0 {
-        function = sem_operator_instance(c, n, first, *wanted);
+    if function != null { sem_query_input(c, function, SemanticQuery.Declaration); }
+    if sem_ok(c) && op <= ORem && (c.generic_arithmetic & (1 << op)) != 0
+    && (function == null || !sem_operator_receiver(function, type)) {
+        var instance = sem_operator_instance(c, n, first, *wanted, function);
+        if instance != null {
+            function = instance;
+            sem_query_input(c, function, SemanticQuery.Declaration);
+        }
     }
     if !sem_ok(c) || function == null { return false; }
     var name = sem_name(sem_get(function));
     var signature = sem_get(function);
-    sem_query_input(c, function, SemanticQuery.Declaration);
-    if signature.parameters.length != 2 || !semantic_type_equal(type, &sem_get(signature.parameters.data[0]).type) {
+    if !sem_operator_receiver(function, type) {
         sem_fail(c, n, sem_cat(c, "An operator function takes the left operand's type and one more parameter; '", sem_cat(c, name, "' does not")));
         return true;
     }

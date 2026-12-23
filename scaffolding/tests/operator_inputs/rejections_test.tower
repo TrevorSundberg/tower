@@ -109,6 +109,8 @@ test() {
     expect_rejection("operator_inputs/operator_missing", "Binary operators require scalar or pointer operands; to define this one for Pair, declare a function 'Pair_add'");
     expect_rejection("operator_inputs/operator_signature", "An operator function takes the left operand's type and one more parameter; 'Pair_add' does not");
     expect_rejection("operator_inputs/operator_lane_mismatch", "Expected lanes2(u32), got lanes2(i32); use an explicit conversion");
+    expect_rejection("operator_inputs/operator_divisor_range", "Integer literal out of range for u8");
+    expect_rejection("operator_inputs/operator_divisor_zero", "Division by zero");
     expect_rejection("operator_inputs/operator_unbound",
         "Cannot infer type argument 'U' from the left operand. Call the operator function with explicit type arguments");
     // Lane selectors write each lane once and stay inside the vector, and

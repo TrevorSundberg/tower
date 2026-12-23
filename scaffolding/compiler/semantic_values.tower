@@ -1592,8 +1592,18 @@ fn sem_operator_pending(c: SemanticContext*, node: void*): bool {
 
 // Infer from the checked receiver. The signature gives the right operand
 // its context, including a literal's range and a vector's exact lane type.
-fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*): void* {
-    var definition = sem_operator_named(c, c.templates, n, &sem_get(first).type, name);
+fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*, plain: void*): void* {
+    var definition: void* = null;
+    if plain == null {
+        definition = sem_operator_named(c, c.templates, n, &sem_get(first).type, name);
+    } else {
+        // Only the module defining the plain function may supply its fallback.
+        // Ordinary calls and function values still name the original function.
+        if sem_get(plain).parameters.length != 2 { return null; }
+        var fallback = sem_cat(c, "generic_", name);
+        if !sem_ok(c) { return null; }
+        definition = sem_owned(c.templates, sem_owner(c, plain), fallback);
+    }
     if !sem_ok(c) || definition == null { return null; }
     if generic_value_count(c.generics, definition) != 2 {
         sem_fail(c, n, "An arithmetic operator needs two value parameters");
@@ -1602,6 +1612,11 @@ fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*)
     var arguments = sem_receiver_arguments(c, definition, n, first);
     if !sem_ok(c) { return null; }
     return sem_call_specialization(c, definition, n, arguments);
+}
+
+fn sem_operator_receiver(function: void*, type: FoundationType*): bool {
+    var parameters = &sem_get(function).parameters;
+    return parameters.length == 2 && semantic_type_equal(type, &sem_get(parameters.data[0]).type);
 }
 
 fn sem_operator_named(c: SemanticContext*, table: SemanticTable*, n: void*, type: FoundationType*, name: u8*): void* {

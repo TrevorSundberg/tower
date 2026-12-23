@@ -1,0 +1,7 @@
+import tower;
+import library.float_vectors;
+fn cell(width: u32): vec(u32, 2) {
+    var pixel: vec(u32, 2) = {130, 67};
+    return pixel / width;
+}
+var result = comptime(cell(0));

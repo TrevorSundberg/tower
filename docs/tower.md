@@ -231,15 +231,23 @@ declares lane-wise `+`, `-`, `*` and `/`, scaling by an f32, and exact
 `==` for its 2-, 3- and 4-lane f32 vectors.
 
 For `+`, `-`, `*`, `/` and `%` with a struct on the left, a plain function
-has priority. If none is visible, Tower looks for a generic function
-with the same name and two value parameters. The left operand alone must
-determine every type parameter. The resulting signature gives the right
-operand its expected type. Each operand is evaluated once, left to right.
+with the matching first parameter has priority. If no plain function is
+visible, Tower looks for a generic function of the same name. If a plain
+two-parameter function takes a different left operand, its own module can
+supply a generic fallback by prefixing the name with `generic_`. A mismatch
+on the right never selects a fallback. Ordinary calls and function values
+still use the function named in the source.
 
-The library uses this rule for pair addition and right-hand scaling.
-`lanes2_multiply_scalar(T: type, value: lanes2(T), scale: T)` takes its
-scalar type from the pair. Here `8` is a u32. A signed local coordinate
-would need an explicit conversion before addition.
+A generic operator takes two value parameters. The left operand alone
+must determine every type parameter. The resulting signature gives the
+right operand its expected type. Each operand runs once, left to right.
+
+The vector library supports addition and subtraction of integer pairs
+and multiplication and division by a scalar on the right. For example,
+`lanes2_divide_scalar` takes an f32 pair. For a u32 pair, `/` selects
+`generic_lanes2_divide_scalar`, so the divisor `8` below is a u32.
+Integer division on each lane truncates toward zero. Division by zero
+traps as it would for the scalar type.
 
 ```tower
 import tower;
@@ -248,8 +256,11 @@ import library.float_vectors;
 var group: vec(u32, 2) = {16, 8};
 var local: vec(u32, 2) = {2, 3};
 var pixel = group * 8 + local;
+var cell = (pixel - local) / 8;
 print(pixel.x); // 130
 print(pixel.y); // 67
+print(cell.x);  // 16
+print(cell.y);  // 8
 ```
 
 `<`, `<=`, `>` and `>=` call `T_compare(a, b)`, which returns a signed

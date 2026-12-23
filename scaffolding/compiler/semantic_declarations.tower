@@ -402,7 +402,9 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
                 *waiting = query;
                 return null;
             }
-            result = result ?? &sem_get(function).type;
+            // A different receiver may use a generic result. Wait for the
+            // actual call instead of publishing an unrelated plain type.
+            if equality || sem_operator_receiver(function, left) { result = result ?? &sem_get(function).type; }
         }
         if result == null { return null; }
         if equality && operation != "<=>" { return sem_type_new(c, SBool, 0, null); }

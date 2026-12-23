@@ -257739,3 +257739,30 @@ produced the same 151,032 output bytes. Chromium limited each host read
 to seven bytes. Its 25,172 reads and 6,293 writes matched the same oracle.
 The concrete C# reference remains pinned at
 `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+## 2026-12-23 — Keep f32 function values when extending pair arithmetic
+
+Draw uses a signed coordinate difference and an unsigned coordinate
+divided by a scalar in `tower/shaders/scene_stages.tower`. In Tower, try
+`(pixel - local) / 8` on u32 pairs. Making both existing f32 functions
+generic accepted that expression but broke subtraction of two brace
+arguments, a brace argument divided by integer 2 in a direct call, and
+taking the subtraction function as a value.
+
+Keep both signatures. Only a two-parameter arithmetic operator with a
+different left argument can select a `generic_` fallback from the same
+module. A matching first parameter fixes the right argument's context.
+The checker waits for the actual result type when receivers differ.
+This leaves ordinary calls, comparisons and methods alone.
+
+Run `scaffolding/tests/statement_forms.tower` with `--interpret` and
+`--interpret-fast` for Linux x64 and wasm32-wasi. The signed quotient
+truncates toward zero, a staged u32 maximum divides to 536870911, and
+the plain operator wins when both definitions could work. The operator
+rejection suite covers a u8 divisor of 256 and staged division by zero.
+Nine scene-plane render checks matched the CPU reference. With four
+jobs and Foundation output, six rotated samples after warm-up on
+type_bindings, operator_functions and statement_forms put all three
+median compile times within 0.7% of the baseline on this host. No
+throughput improvement inferred. Other widths and pair divisors are
+outside this change.

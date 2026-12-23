@@ -1,0 +1,4 @@
+import tower;
+import library.float_vectors;
+var tile: vec(u8, 2) = {24, 51};
+print((tile / 256).x);
