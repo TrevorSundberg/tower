@@ -1,0 +1,10 @@
+import library.module_properties;
+import ..tools.guest_object_linux as guest;
+import ..backend.codegen_types as backend;
+
+fn compile(tool: u8*, source: u8*, object: u8*, ir: u8*): bool {
+    var frame = comptime(property_value(bool, init(module_property(bool)) { value: UseFrame }));
+    var profile = frame ? backend.BackendExecutionProfile.TemporalFrameV1 : backend.BackendExecutionProfile.Ordinary;
+    var options: u8*[5] = {"--library", "--no-optimize", "--raw-ir", ir, null};
+    return guest.build(tool, source, "x86_64-pc-linux-gnu", object, &options[0], -1, profile) == 0;
+}

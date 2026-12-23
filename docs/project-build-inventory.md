@@ -1,6 +1,6 @@
 # Project choices outside Tower source
 
-This inventory covers build recipes, manifests and project selections in the Tower checkout at `be4a656fb`, with the WebIDL project entries described here. The tables identify which file owns each choice and where a caller can override it.
+This inventory starts at `be4a656fb` and includes a second pass over the build recipes and manifests at `577b176da` and the live edit migration below. The tables identify which file owns each choice and where a caller can override it.
 
 The built-in library list and the editable compiler project's test source list still live in text manifests. Scalar and frame fixtures retain their sidecar execution profiles for direct compiler tests. The native-opcode check now selects its ordinary and retained profiles through Tower imports and module properties. The retained Linux driver configures its platform object and frame ABI bindings through CMake. [Built-in modules](../scaffolding/builtin_modules.txt) · [Compiler test sources](../scaffolding/compiler_project_test_sources.txt) · [Opcode](../scaffolding/tests/native_opcodes/configured/project.tower) · [Scalar](../scaffolding/tests/temporal_scalar/execution.profile) · [Frame](../scaffolding/tests/temporal_frame/execution.profile) · [Driver](../cmake/TowerDriver.cmake)
 
@@ -409,7 +409,8 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [scaffolding/tests/temporal_backend/build.sh](../scaffolding/tests/temporal_backend/build.sh) | Arguments `--jobs`, `--library` |
 | [scaffolding/tests/temporal_lexer/build.sh](../scaffolding/tests/temporal_lexer/build.sh) | Arguments `--emit`, `--foundation`, `--jobs`, `--library` |
 | [scaffolding/tests/temporal_lexer/run.sh](../scaffolding/tests/temporal_lexer/run.sh) | Arguments `--emit`, `--jobs`, `--library` |
-| [scaffolding/tests/temporal_live_edits/lower_programs.sh](../scaffolding/tests/temporal_live_edits/lower_programs.sh) | Arguments `--execution-profile`, `--jobs`, `--library`, `--no-optimize` |
+| [scaffolding/tests/temporal_live_edits/lower_programs.sh](../scaffolding/tests/temporal_live_edits/lower_programs.sh) | CTest supplies the compiler, linker driver and fixture runner. The [Tower entry](../scaffolding/tests/temporal_live_edits/project.tower) selects the guests, outputs and link options. Two importers configure the [object build](../scaffolding/tests/temporal_live_edits/variant.tower) with independent `UseFrame` values. |
+| [scaffolding/tests/native_opcodes/execution.profile](../scaffolding/tests/native_opcodes/execution.profile) | Selects the retained opcode profile in manual compiler examples. The release job uses the configured Tower entry. |
 | [scaffolding/tests/watched_lexer/build.sh](../scaffolding/tests/watched_lexer/build.sh) | Settings `TOWER_LLVM_ROOT`, `TOWER_SYSROOT`. Arguments `--emit`, `--foundation`, `--jobs`, `--link`, `--sysroot` |
 | [scaffolding/tests/watched_lexer/run.sh](../scaffolding/tests/watched_lexer/run.sh) | Settings `CHECK_LOAN`, `TIME_HITS`, `TOWER_SYSROOT`, `TRACE_TOKENS`. Arguments `--emit`, `--jobs`, `--library`, `--link`, `--sysroot` |
 | [scaffolding/tests/webgpu/Makefile](../scaffolding/tests/webgpu/Makefile) | Settings `ATOMIC_LIBRARY`, `JOBS`, `LOCATION`, `SDK`, `SYSROOT`, `VULKAN_LOADER`, `common`, `here`, `package`, `pair_dir`, `pair_local_inputs`, `pair_modules`, `pair_outputs`, `providers`, `rules`, `shader_dir`, `spv_flags`, `spv_tools`, `src`, `vk`, `vk_objects`, `web`, `web_objects`, `wgsl_flags`. Targets `$(foreach input,$(pair_local_inputs),$(eval $(abspath $(input))`, `$(foreach out,$(pair_outputs),$(eval $(out)`, `$(vk_objects)`, `$(web_objects)`, `all`, `caller.wasm`, `caller_indexed.tower`, `check-pair`, `check_pair_image`, `embed`, `indexed_vertex.tower indexed_fragment.tower`, `native_pair`, `pair`, `pair.sources.config`, `pair.vk.config`, `pair.wasm`, `pair.web.config`, `pair.web.config pair.vk.config pair.sources.config`, `vertex.spv vertex.spv.manifest fragment.spv fragment.spv.manifest`, `vertex.wgsl vertex.wgsl.manifest fragment.wgsl fragment.wgsl.manifest`, `vertex_input.tower fragment_input.tower`, `vertex_native.tower fragment_native.tower`. Arguments `--api`, `--emit`, `--foundation`, `--jobs`, `--link`, `--providers`, `--shader-asset`, `--shader-stage`, `--symbol`, `--sysroot`, `--target` |
@@ -433,3 +434,51 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [Entity-iteration lock](../scaffolding/benchmarks/intgine/entity_iteration/unity/Packages/packages-lock.json) and [packet-codec lock](../scaffolding/benchmarks/intgine/packet_codec/unity-6000.3.10f1/packages-lock.json) | Resolved Unity package versions, dependency sources and transitive edges. |
 | [Count](../scaffolding/tests/d3d12/count_package/count.dxil.manifest), [perspective vertex](../scaffolding/tests/d3d12/perspective_dxil/vertex.dxil.manifest) and [perspective fragment](../scaffolding/tests/d3d12/perspective_dxil/fragment.dxil.manifest) | Recorded target/provider, shader profile and stage, entry point, resource interface and specialization for the fixture. |
 | [Compute WebGPU](../scaffolding/examples/shader_compute/webgpu/SHA256SUMS), [fragment WebGPU](../scaffolding/examples/shader_fragment/webgpu/SHA256SUMS) and [D3D12 perspective](../scaffolding/tests/d3d12/perspective_dxil/SHA256SUMS) | Pin the source and packaged shader artifacts used to reproduce these fixtures. |
+
+## Proof and row checks
+
+The root CMake project includes the proof and row checks. Some proof checks depend on local Lean tooling.
+
+| File | Choices outside Tower |
+| --- | --- |
+| [TowerProofTests.cmake](../cmake/TowerProofTests.cmake) | Compiles the proof checker and exporters using the compiler target, selects example, ownership and invalid inputs, links runtime and proof dependencies, registers native tests and gates optional Lean checks. Passes the guarded-transfer array entry through native and Lean paths. |
+| [TowerProofReject.cmake](../cmake/TowerProofReject.cmake) | Substitutes the invalid input and checks the tool’s rejection status, location and diagnostic. |
+| [TowerRowTests.cmake](../cmake/TowerRowTests.cmake) | Selects the row pool test and checked and raw benchmarks, POSIX guest runtime, Linux work unit, threads and dynamic loading libraries, work entry export, optional sanitizer map and default build membership. |
+| [TowerLeanReplay.cmake](../cmake/TowerLeanReplay.cmake) | Selects checker inputs, replay limits and worker count, validates the math library and arena files and chooses the extraction directory. |
+| [TowerLeanSuccessor.cmake](../cmake/TowerLeanSuccessor.cmake) | Chooses the successor theorem inputs, generated Lean file, exporter and checker runs, mutations, missing theorem check and oracle. |
+| [TowerLeanAudit.cmake](../cmake/TowerLeanAudit.cmake) | Selects theorem-specific input and export paths, proof and mutation checks, heap and ownership cases including the array entry and caller initialization in reused storage, compilation arguments and axiom checks. |
+
+## Temporal slice experiments
+
+The following scripts define local experiment builds and comparison runs. Their presence here does not imply CI coverage.
+
+| File | Choices outside Tower |
+| --- | --- |
+| [build.sh](../scaffolding/tests/temporal_slice/build.sh) | Private x64 compiler unit list and pin, foundation and bedrock, linked LLVM IR, O1 and scalarization, native lowering, tracing, runtime selection, optional inline hooks, linked compiler objects, archives, LLVM 19, dynamic loading and exports. |
+| [compiler-unit.sh](../scaffolding/tests/temporal_slice/compiler-unit.sh) | Private compiler rebuild using UTF-8 variants and replay mutations, object and executable linking and control products. |
+| [ordinary.sh](../scaffolding/tests/temporal_slice/ordinary.sh) | Uninstrumented compiler and dynamic guest from the same pre-instrumentation units, runtime symbol selection and host exports. |
+| [record_guest.sh](../scaffolding/tests/temporal_slice/record_guest.sh) | Guest and corpus supplied by the caller, ordinary and instrumented builds, transform settings, runtime, fresh native oracle and output paths. |
+| [aggregates.sh](../scaffolding/tests/temporal_slice/aggregates.sh) | Aggregate guest, words corpus and comparison cases through the shared builder. |
+| [arrays.sh](../scaffolding/tests/temporal_slice/arrays.sh) | Array guest and words corpus through the same builder. |
+| [schedules.sh](../scaffolding/tests/temporal_slice/schedules.sh) | Window guest and schedules corpus. |
+| [searches.sh](../scaffolding/tests/temporal_slice/searches.sh) | Search guest, words corpus, refusal and search controls. |
+| [window.sh](../scaffolding/tests/temporal_slice/window.sh) | Window guest and window corpus, baseline and replay outputs. |
+| [words.sh](../scaffolding/tests/temporal_slice/words.sh) | Binary word guest, tracing pass, ordinary control and oracle comparison. |
+| [probes.sh](../scaffolding/tests/temporal_slice/probes.sh) | Wraparound probe, uninstrumented control and transformation pipeline. |
+| [run.sh](../scaffolding/tests/temporal_slice/run.sh) | Named source families, batching, ordinary compiler jobs, output directory and timing. |
+| [composition.sh](../scaffolding/tests/temporal_slice/composition.sh) | Exhaustive combinations, compiler optimization mode and refusal checks. |
+| [diagnostics.sh](../scaffolding/tests/temporal_slice/diagnostics.sh) | String edits, accepted and changed inputs, cold controls and optional paired worker. |
+| [held-out.sh](../scaffolding/tests/temporal_slice/held-out.sh) | Training and test split, fixed and refusal-driven histories and rejection controls. |
+| [imports.sh](../scaffolding/tests/temporal_slice/imports.sh) | Imported dependency edits, project roots, raw products and per-project ordinary controls. |
+| [mixed.sh](../scaffolding/tests/temporal_slice/mixed.sh) | Alternating source shapes in one serial session. |
+| [native.sh](../scaffolding/tests/temporal_slice/native.sh) | Repaired Foundation output compiled by the ordinary optimized backend. |
+| [objects.sh](../scaffolding/tests/temporal_slice/objects.sh) | Instrumented native object production, cold controls, incorrect oracle and output publication check. |
+| [online.sh](../scaffolding/tests/temporal_slice/online.sh) | Recording on committed misses and independent oracle selection. |
+| [operands.sh](../scaffolding/tests/temporal_slice/operands.sh) | Memory audit, source families, independent compiler invocations and timing. |
+| [page-filter.sh](../scaffolding/tests/temporal_slice/page-filter.sh) | Recording filter comparison with fixed guest, sources and repair options. |
+| [paired.sh](../scaffolding/tests/temporal_slice/paired.sh) | x64 ordinary source and repaired Foundation comparison under the same compiler. |
+| [paths.sh](../scaffolding/tests/temporal_slice/paths.sh) | Held-out initial sources and proposal path selection for decimal inputs. |
+| [prefixes.sh](../scaffolding/tests/temporal_slice/prefixes.sh) | Separate and combined byte-loop edits, ordinary controls and optimization choice. |
+| [resize.sh](../scaffolding/tests/temporal_slice/resize.sh) | Complete generated stream, independent ordinary results and parallelism. |
+| [splices.sh](../scaffolding/tests/temporal_slice/splices.sh) | Full-image and byte-edit modes on one composition corpus. |
+| [sweep.sh](../scaffolding/tests/temporal_slice/sweep.sh) | Proposal count and size, refusal handling and separate ordinary compiler runs. |

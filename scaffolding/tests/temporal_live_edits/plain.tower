@@ -1,0 +1,8 @@
+import library.module_properties;
+import variant(UseFrame) as guest;
+
+var UseFrame: bool = false;
+
+fn plain_object(tool: u8*, source: u8*, object: u8*, ir: u8*): bool {
+    return guest.compile(tool, source, object, ir);
+}

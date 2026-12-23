@@ -1,0 +1,37 @@
+import tower;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+
+extern fn strlen(text: u8*): usize;
+
+// Each triplet names the event kind, byte offset and width, in execution order.
+struct ProgramEdit { name: u8*; helper: u8*; body: u8*; shape: u8*; result: usize; }
+var ProgramEdits: type = array_type(ProgramEdit, 13);
+
+// Keep source generation identical for the interpreter, native build and source dump.
+fn append_program_source(edit: ProgramEdit*, text: ByteBuffer*): bool {
+    var parts: u8*[5] = {"import tower; ", edit.helper, " export fn calc(p:u8*):usize { ", edit.body, " }"};
+    foreach (var part in &parts) {
+        if !bytes_append(text, part, strlen(part)) { return false; }
+    }
+    return true;
+}
+
+fn program_revisions(edits: ProgramEdits*): void {
+    var sum = init(ProgramEdit) { "sum", "", "var v=p[0]+p[1]; p[4]=v; return convert(usize,v);", "r01r11w41", 5 };
+    var branch = "var v=p[0]; p[4]=v; if v==2 {v+=p[1];} else {v+=p[3];} p[5]=v; return convert(usize,v);";
+    var invoke = "var v=f(p); p[4]=v; return convert(usize,v);";
+    *edits = {sum,
+        {"product", "", "var v=p[0]*p[1]; p[4]=v; return convert(usize,v);", "r01r11w41", 6},
+        {"address", "", "var v=p[0]*p[2]; p[4]=v; return convert(usize,v);", "r01r21w41", 10},
+        {"width", "", "var v=*bits(u16*,p+2); *bits(u16*,p+4)=v; return convert(usize,v);", "r22w42", 1797},
+        {"store", "", "var v=*bits(u16*,p+2); *bits(u16*,p+6)=v; return convert(usize,v);", "r22w62", 1797},
+        {"insert", "", "var v=p[2]; p[6]=p[1]; p[6]=v; return convert(usize,v);", "r21r11w61w61", 5},
+        {"remove", "", "return convert(usize,p[2]);", "r21", 5},
+        {"move", "", "copy(p+1,p,3); return convert(usize,p[3]);", "s03d13r31", 5},
+        {"branch", "", branch, "r01w41r11w51", 5},
+        {"loop", "", "var n=p[0]; var v:u8=0; for(var i:u8=0;i<n;i++){v+=p[1+i];} p[4]=v; return convert(usize,v);", "r01r11r21w41", 8},
+        {"short_loop", "", "var n=p[0]-1; var v:u8=0; for(var i:u8=0;i<n;i++){v+=p[1+i];} p[4]=v; return convert(usize,v);", "r01r11w41", 3},
+        {"callee", "fn f(p:u8*):u8{return p[0]+p[2];}", invoke, "r01r21w41", 7},
+        {"callee_edit", "fn f(p:u8*):u8{return p[0]-p[2];}", invoke, "r01r21w41", 253}};
+}

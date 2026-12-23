@@ -1,4 +1,5 @@
 import tower;
+import program_inputs;
 import .execution_support;
 import ..compiler.execution_session;
 import ..compiler.foundation_tags;
@@ -22,8 +23,6 @@ var ProgramFuel: usize = 2048;
 var FramedGuest: type = function(usize, u8*, TemporalFrame*);
 var PlainGuest: type = function(usize, u8*);
 
-// Each triplet names the event kind, byte offset and width, in execution order.
-struct ProgramEdit { name: u8*; helper: u8*; body: u8*; shape: u8*; result: usize; }
 struct GuestCode {
     engine: ProgramEngine;
     program: ExecutionSession;
@@ -45,12 +44,6 @@ fn item_index(root: FoundationNode*, kind: u32, name: u8*): usize {
     return 0;
 }
 
-fn program_source(edit: ProgramEdit*, text: ByteBuffer*): void {
-    execution_check(execution_append_text(text, "import tower; ") && execution_append_text(text, edit.helper)
-        && execution_append_text(text, " export fn calc(p:u8*):usize { ") && execution_append_text(text, edit.body)
-        && execution_append_text(text, " }"), "assemble guest source");
-}
-
 fn open_code(code: GuestCode*, engine: ProgramEngine, edit: ProgramEdit*, modules: void*): void {
     code.engine = engine;
     var text: ByteBuffer = default;
@@ -65,7 +58,7 @@ fn open_code(code: GuestCode*, engine: ProgramEngine, edit: ProgramEdit*, module
         code.framed = bits(FramedGuest, dlsym(code.module, "tower_history_v1_calc"));
         execution_check(code.plain != null && code.framed != null, "both native guest ABIs");
     } else {
-        program_source(edit, &text);
+        execution_check(append_program_source(edit, &text), "assemble guest source");
         execution_check(execution_append_text(&text, " var region:u8[8]; var answer=calc(&region[0]);")
             && host_text_terminate(&text), "plain entry");
         execution_compile(&code.program, text.data, 8, modules);
@@ -277,22 +270,8 @@ fn check_program_repairs(record: ProgramRecord*, code: GuestCode*, revision: Pro
 }
 
 fn program_edits(mode: u8*, modules: void*, owners: bool): void {
-    var sum = init(ProgramEdit) { "sum", "", "var v=p[0]+p[1]; p[4]=v; return convert(usize,v);", "r01r11w41", 5 };
-    var branch = "var v=p[0]; p[4]=v; if v==2 {v+=p[1];} else {v+=p[3];} p[5]=v; return convert(usize,v);";
-    var invoke = "var v=f(p); p[4]=v; return convert(usize,v);";
-    var edits: ProgramEdit[13] = {sum,
-        {"product", "", "var v=p[0]*p[1]; p[4]=v; return convert(usize,v);", "r01r11w41", 6},
-        {"address", "", "var v=p[0]*p[2]; p[4]=v; return convert(usize,v);", "r01r21w41", 10},
-        {"width", "", "var v=*bits(u16*,p+2); *bits(u16*,p+4)=v; return convert(usize,v);", "r22w42", 1797},
-        {"store", "", "var v=*bits(u16*,p+2); *bits(u16*,p+6)=v; return convert(usize,v);", "r22w62", 1797},
-        {"insert", "", "var v=p[2]; p[6]=p[1]; p[6]=v; return convert(usize,v);", "r21r11w61w61", 5},
-        {"remove", "", "return convert(usize,p[2]);", "r21", 5},
-        {"move", "", "copy(p+1,p,3); return convert(usize,p[3]);", "s03d13r31", 5},
-        {"branch", "", branch, "r01w41r11w51", 5},
-        {"loop", "", "var n=p[0]; var v:u8=0; for(var i:u8=0;i<n;i++){v+=p[1+i];} p[4]=v; return convert(usize,v);", "r01r11r21w41", 8},
-        {"short_loop", "", "var n=p[0]-1; var v:u8=0; for(var i:u8=0;i<n;i++){v+=p[1+i];} p[4]=v; return convert(usize,v);", "r01r11w41", 3},
-        {"callee", "fn f(p:u8*):u8{return p[0]+p[2];}", invoke, "r01r21w41", 7},
-        {"callee_edit", "fn f(p:u8*):u8{return p[0]-p[2];}", invoke, "r01r21w41", 253}};
+    var edits: ProgramEdits;
+    program_revisions(&edits);
     var engine = ProgramEngine.Graph;
     if strcmp(mode, "fast") == 0 { engine = ProgramEngine.Fast; }
     if strcmp(mode, "native") == 0 { engine = ProgramEngine.Native; }
@@ -310,7 +289,7 @@ fn program_edits(mode: u8*, modules: void*, owners: bool): void {
         if sources {
             var text: ByteBuffer = default;
             defer bytes_dispose(&text);
-            program_source(revision, &text);
+            execution_check(append_program_source(revision, &text), "assemble guest source");
             execution_check(host_text_terminate(&text), "terminate source");
             printf("%s\t%s\n", bits(usize, revision.name), bits(usize, text.data), 0, 0, 0);
         } else {

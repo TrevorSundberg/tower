@@ -258554,3 +258554,30 @@ reproduce the race. Before and after, wall time was 25.82 and 28.65 s,
 CPU 58.58 and 65.31 s, maximum RSS 449,140 and 282,724 KiB. These
 are whole-run figures. The change is limited to DOM synchronization
 in the browser test. Repeat the full recipe before publication.
+
+## 2026-12-23 — Configure the live edit guests from Tower
+
+The Linux [project entry](../scaffolding/tests/temporal_live_edits/project.tower)
+uses two imports of the same guest compiler. Only the framed importer sets
+`UseFrame` to true. The compiler receives its existing profile file through a
+Linux memory file descriptor. The opcode project shares this launcher. The
+[entry commands](../scaffolding/tests/temporal_live_edits/README.md#retained-bindings-across-guest-edits)
+build all 13 revisions directly. The graph, fast and native tests use the
+same source definitions. The tests still check the external profile format
+where required. Each build regenerates every guest. This experiment measures
+output equivalence and leaves temporal reuse unchanged.
+
+Against the shell build at `577b176da`, all 78 sources, objects, IR files
+and shared libraries matched byte for byte. The native program transcript
+matched across 25 steps. The 50 owner records matched after excluding the
+two elapsed time fields. Reversing the imports preserved all products.
+Changing addition to multiplication in the sum guest changed exactly its
+six products, and a fresh directory produced the same 78 files as the
+edited build. Undoing the edit recovered every original file.
+
+With both imports configured for ordinary execution, the two objects
+matched and linking rejected the duplicate `calc` symbol. A failing compiler
+or linker driver stopped the project on the first guest. The shared
+launcher reproduced the previous opcode project's 20 outputs for
+`bulk_expression` and `isolated_heap` on Linux x64 and Wasm. All 11 focused
+temporal entry and code edit checks passed.

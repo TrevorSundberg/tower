@@ -96,6 +96,25 @@ if (cd wrong && ../native_reload); then exit 1; fi
 
 ## Retained bindings across guest edits
 
+On Linux x86-64, build the guests directly from [project.tower](project.tower).
+Run these commands from the repository root. The project writes into its
+working directory and replaces files with the same names.
+
+```bash
+export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+out=$(mktemp -d)
+"$TOWERC" scaffolding/tests/temporal_live_edits/project.tower -o "$out/live-edit-project"
+(cd "$out" && CC=clang-19 ./live-edit-project)
+```
+
+[plain.tower](plain.tower) and [framed.tower](framed.tower) import the same
+[variant](variant.tower) with `UseFrame` set to `false` and `true` respectively.
+For each revision in [program_inputs.tower](program_inputs.tower), the project
+writes the guest source, both raw IR files, both objects and a shared library
+containing both entry points. Each invocation rebuilds all 13 revisions.
+The project uses `TOWERC` and `CC` for the compiler and linker driver, with
+`towerc` and `clang` as defaults.
+
 On Linux x86-64, configure the native build with `-DTOWER_EXECUTION_TESTS=ON`.
 Build the driver and the temporal entry fixture, then run the three program checks.
 

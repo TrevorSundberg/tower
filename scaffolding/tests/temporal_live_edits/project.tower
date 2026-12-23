@@ -1,0 +1,52 @@
+import tower;
+import plain;
+import framed;
+import program_inputs;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..host.driver_files;
+import ..tools.linux_build_commands as commands;
+
+extern fn getenv(key: u8*): u8*;
+extern fn exit(status: i32): void;
+extern fn strlen(text: u8*): usize;
+
+fn product(name: u8*, suffix: u8*): ByteBuffer {
+    var path: ByteBuffer = default;
+    if !bytes_append(&path, name, strlen(name)) || !bytes_append(&path, suffix, strlen(suffix))
+        || !bytes_push(&path, 0) { trap("live edit output path", 1); }
+    return path;
+}
+
+fn build_revision(edit: ProgramEdit*, tool: u8*, cc: u8*): bool {
+    var source = product(edit.name, ".tower"); defer bytes_dispose(&source);
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    if !append_program_source(edit, &text) || !bytes_push(&text, 10)
+        || !driver_write_file(source.data, text.data, text.length) { return false; }
+
+    var plain_ir = product(edit.name, "-plain.ll"); defer bytes_dispose(&plain_ir);
+    var plain_path = product(edit.name, "-plain.o"); defer bytes_dispose(&plain_path);
+    var framed_ir = product(edit.name, "-framed.ll"); defer bytes_dispose(&framed_ir);
+    var framed_path = product(edit.name, "-framed.o"); defer bytes_dispose(&framed_path);
+    if !plain_object(tool, source.data, plain_path.data, plain_ir.data)
+        || !framed_object(tool, source.data, framed_path.data, framed_ir.data) { return false; }
+
+    var module = product(edit.name, ".so"); defer bytes_dispose(&module);
+    var args: u8*[9] = {"/usr/bin/env", cc, "-shared", "-nostdlib", plain_path.data, framed_path.data, "-o", module.data, null};
+    var end: u8*[1] = {null};
+    return commands.run(&args[0], &end[0]);
+}
+
+var tool = getenv("TOWERC") ?? "towerc";
+var cc = getenv("CC") ?? "clang";
+var edits: ProgramEdits;
+program_revisions(&edits);
+for (var i: usize = 0; i < countof(edits); ++i) {
+    if !build_revision(&edits[i], tool, cc) {
+        commands.message("Cannot build live edit ");
+        commands.message(edits[i].name);
+        commands.message("\n");
+        exit(1);
+    }
+}
