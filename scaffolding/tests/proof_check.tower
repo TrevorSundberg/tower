@@ -15,6 +15,8 @@ import proof_lean_tally;
 import proof_lean_borrowed_pair;
 import proof_lean_shared_calls;
 import proof_lean_caller_access;
+import proof_lean_pair_admission;
+import proof_lean_live_vectors;
 import proof_lean_binding_positions;
 import proof_lean_loan_targets;
 import proof_lean_instruction_loans;
@@ -333,6 +335,8 @@ export fn main(argc: i32, argv: u8**): i32 {
             if mutate && shared {
                 lean_shared_controls();
                 lean_caller_access_controls();
+                lean_pair_controls();
+                lean_vector_controls();
             } else if mutate {
                 lean_binding_controls();
                 lean_loan_target_controls();

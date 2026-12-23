@@ -708,6 +708,10 @@ carry over to the replacement.
 
 ### Follow a pointer into an array
 
+In the Playground, choose **Array elements through a copied pointer**.
+Run it as ordinary Tower. To check the proof separately, use the
+`--infer-heap` command above with `offset_heap.tower`.
+
 In [offset_heap.tower](offset_heap.tower), `first` points at the second
 element and `second` at the third. The copy named `handle` points at that
 same third element. Reading `handle[1]` therefore reads `cells[3]`.
@@ -721,6 +725,21 @@ Try these changes one at a time with the same `--infer-heap` command.
 | `cells[1] = 3` | `cells[3] = 3` | The write overlaps the pending read through the copy. |
 | `print(handle[1])` | `print(handle[3])` | The read starts at the end of the allocation. |
 | `print(handle[1])` | `print(handle[0])` | The third element has no initial value. |
+
+For a change that passes, try `cells[2] = 3` or `cells[4] = 3`. Each
+write touches a neighbor of the element that `handle[1]` will read.
+Even `cells[3] = 55` fails here. Storing the same value still writes
+to the element reserved by the copy.
+
+**What the proof uses.** Start counting at the same pointer for both
+accesses. The two copies move the starting point by two elements, so
+`handle[1]` uses index `2 + 1` in `cells`. For elements of the same
+positive size, the two requests are compatible exactly when their
+indices differ or both requests read. `Indexed.throughCopy` proves
+this for arbitrary indices and displacements. `Indexed.stores` proves
+that a checked store leaves every other element's bytes and access
+decision unchanged. Separate checks still establish bounds, alignment,
+initialization and the lifetime of the allocation.
 
 The generated theorem `verifiedHeap` covers every reachable instruction
 in the successful replay. A load or store must use the source slot's
@@ -1883,6 +1902,14 @@ report includes the output and memory accesses for the input in
 the program. These results cover the straight-line caller and helper
 forms described here. The compiler checks the profile automatically.
 The proofs run separately.
+
+For two arguments, the exporter evaluates the compiler's rule for all
+four combinations of read or write and same or different target. It
+recovers the argument names and access mode from each supported call.
+`PairAdmission.everyInput` proves that each such call has two live,
+compatible requests for every input that fits. The check follows the
+variables the pointers reach, so renaming a pointer cannot make a
+conflicting write safe.
 
 #### Replay the single-reader, setter and copy examples
 

@@ -8,6 +8,7 @@ import proof_lean_heap_extension;
 import proof_lean_heap_permissions;
 import proof_lean_heap_accesses;
 import proof_lean_heap_loans;
+import proof_lean_heap_elements;
 import proof_lean_heap_results;
 import .stronghold.profile;
 import .stronghold.heap_loans;
@@ -1156,6 +1157,11 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
 
 fn lean_heap(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, denied: u8*, reused: u8*, outside: u8*, conflict: u8*): bool {
     var project = audit != HeapAudit.History;
+    if mutate && audit == HeapAudit.Permissions {
+        if !check_indexed_loans(1) || !check_indexed_loans(2) || !check_indexed_loans(4) || !check_indexed_loans(8) {
+            return heap_problem("Heap loan search disagrees with the indexed access rule.");
+        }
+    }
     if !heap_pair(root, path, mutate, audit, HeapExample.Valid) { return false; }
     if audit == HeapAudit.Inferred { inferred_entry(); return true; }
     if denied != null {

@@ -256963,3 +256963,16 @@ a missing store-descriptor check, and `serial_preview` caught use of the
 base address in writer-range projection. Restoring descriptor handling in
 both paths made the original fixed and indexed correction tests pass again.
 The paired performance measurements above predate those storage changes.
+
+### 23 December 2026. Sharing storage in Stronghold
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--proving-when-two-accesses-can-share-storage)
+records the two-argument build decision and the proof for indexed heap
+access through a pointer copy. Storing the old value is still a write
+for permission checking. These changes leave temporal execution alone.
+The editable array example uses ordinary Tower with a separate proof
+command. The profile still rejects its raw allocation.
+
+The follow-up [live array check](research/stronghold-proofs-proposal.md#2026-12-23--following-the-two-live-arrays-used-for-a-borrow)
+also checks the length, access mode and four original indices against
+the compiler's observations at each paired call.

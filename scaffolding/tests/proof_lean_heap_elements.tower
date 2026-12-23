@@ -1,0 +1,330 @@
+import tower;
+import utility_checks;
+import .stronghold.heap_loans;
+import .library.vector;
+
+// Compare the actual backwards search with the index rule proved in
+// Indexed.throughCopy. The later access uses a copy displaced by shift
+// elements. Both accesses fit in the same five-element allocation.
+fn check_indexed_loans(size: usize): bool {
+    var search: HeapLoanSearch = default;
+    defer search.uses.dispose();
+    var source: u8 = 0;
+    var copy: u8 = 0;
+    var src = bits(void*, &source);
+    var dst = bits(void*, &copy);
+    for (var shift: usize = 0 .. 5) {
+        var start: u64 = 4194304;
+        var moved = start + convert(u64, shift * size);
+        for (var j: usize = 0 .. 5 - shift) {
+            for (var i: usize = 0 .. 5) {
+                for (var mode: usize = 0 .. 4) {
+                    var first: HeapUse = {via: src, claim: {identity: 1, address: start + convert(u64, i * size),
+                        length: size, exclusive: (mode & 1) != 0}};
+                    var last: HeapUse = {via: dst, claim: {identity: 1, address: moved + convert(u64, j * size),
+                        length: size, exclusive: (mode & 2) != 0}};
+                    search.uses.length = 0;
+                    search.earlier = 0;
+                    search.later = 0;
+                    if !search.uses.push(last) || !search.uses.push(first) { return false; }
+                    var result = loan_before_copy(&search, dst, src);
+                    if i == shift + j && mode != 0 {
+                        if result != HeapLoans.Conflict || search.earlier != 1 || search.later != 2 { return false; }
+                    } else if result != HeapLoans.Ready || search.uses.data[0].via != src
+                        || search.uses.data[0].claim.address != last.claim.address { return false; }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+fn heap_claim_size(): void {
+    puts("namespace Indexed");
+    puts("-- Each outstanding claim is an actual future load or store. Its size");
+    puts("-- is positive even before we know which pointer the program will copy.");
+    puts("theorem positive {w m xs rs} (life : LifetimeSafe w m xs rs) :");
+    puts("    ∀ r ∈ rs, 0 < r.length := by");
+    puts("  induction life with");
+    puts("  | done => intro r mem; cases mem");
+    puts("  | event _ _ _ _ ih => exact ih");
+    puts("  | scalar _ safe _ ih =>");
+    puts("    intro r mem");
+    puts("    cases mem with");
+    puts("    | head =>");
+    puts("      obtain ⟨_,_,_,_,_,_,_,_,typed,_⟩ := safe");
+    puts("      exact (of_decide_eq_true typed).2.2.2.2.2.2.1");
+    puts("    | tail _ used => exact ih _ used");
+    puts("");
+    puts("end Indexed");
+    puts("#print axioms Indexed.positive");
+}
+
+fn heap_element_rules(): void {
+    puts("namespace Indexed");
+    puts("def element (id base size i : Nat) (writing : Bool) : Borrow :=");
+    puts("  ⟨id, base + i * size, size, writing⟩");
+    puts("");
+    puts("-- Adjacent elements meet at an endpoint. Their byte ranges are half open.");
+    puts("theorem ordered (base size : Nat) {i j : Nat} (before : i < j) :");
+    puts("    base + i * size + size ≤ base + j * size := by");
+    puts("  rw [Nat.add_assoc, ← Nat.succ_mul]");
+    puts("  exact Nat.add_le_add_left (Nat.mul_le_mul_right size before) base");
+    puts("");
+    puts("theorem distinct (base size : Nat) {i j : Nat} (ne : i ≠ j) :");
+    puts("    base + i * size + size ≤ base + j * size ∨");
+    puts("    base + j * size + size ≤ base + i * size := by");
+    puts("  cases Nat.lt_or_gt_of_ne ne with");
+    puts("  | inl first => exact .inl (ordered base size first)");
+    puts("  | inr second => exact .inr (ordered base size second)");
+    puts("");
+    puts("-- For two element claims on the same allocation and from the same");
+    puts("-- origin, the existing byte check is exactly this index condition.");
+    puts("theorem permission (id base size i j : Nat) (left right : Bool) (positive : 0 < size) :");
+    puts("    borrowPairs (element id base size i left) [element id base size j right] = true ↔");
+    puts("      i ≠ j ∨ (left = false ∧ right = false) := by");
+    puts("  constructor");
+    puts("  · intro ok");
+    puts("    by_cases same : i = j");
+    puts("    · subst j");
+    puts("      have overlap := Nat.lt_add_of_pos_right (n := base + i * size) positive");
+    puts("      exact .inr (pairsSeparate ok _ (.head _) rfl overlap overlap)");
+    puts("    · exact .inl same");
+    puts("  · intro ok");
+    puts("    apply pairsComplete");
+    puts("    intro r mem");
+    puts("    cases mem with");
+    puts("    | head =>");
+    puts("      intro _ second first");
+    puts("      cases ok with");
+    puts("      | inr shared => exact shared");
+    puts("      | inl ne =>");
+    puts("        cases distinct base size ne with");
+    puts("        | inl before => exact False.elim (Nat.not_lt_of_ge before second)");
+    puts("        | inr after => exact False.elim (Nat.not_lt_of_ge after first)");
+    puts("    | tail _ rest => cases rest");
+    puts("");
+    puts("-- An access through the source precedes one pending access through a");
+    puts("-- copy. The copy's subscript must include its displacement.");
+    puts("theorem throughCopy (id base size i shift j src dst : Nat) (first later : Bool)");
+    puts("    (positive : 0 < size) (different : src ≠ dst) :");
+    puts("    checkLifetime dst [⟨some src, element id base size i first⟩,");
+    puts("      ⟨some dst, element id (base + shift * size) size j later⟩] = true ↔");
+    puts("        i ≠ shift + j ∨ (first = false ∧ later = false) := by");
+    puts("  have combine : element id (base + shift * size) size j later =");
+    puts("      element id base size (shift + j) later := by");
+    puts("    unfold element");
+    puts("    rw [elementSum,Nat.add_assoc]");
+    puts("  have other : some src ≠ some dst := fun eq => different (Option.some.inj eq)");
+    puts("  rw [combine,checkLifetime]");
+    puts("  dsimp only");
+    puts("  rw [ite_eq_right other,reserved,checkLifetime]");
+    puts("  dsimp only");
+    puts("  rw [ite_eq_left rfl,ite_eq_left rfl]");
+    puts("  change (borrowPairs (element id base size i first) [element id base size (shift + j) later] &&");
+    puts("    true) = true ↔ _");
+    puts("  rw [Bool.and_true]");
+    puts("  exact permission id base size i (shift + j) first later positive");
+    puts("");
+    puts("def Kept (m n : HeapBytes) (p size : Nat) : Prop :=");
+    puts("  (∀ k, p ≤ k → k < p + size → n k = m k) ∧ readHeap n p size = readHeap m p size");
+    puts("");
+    puts("theorem sameRead {m n : HeapBytes} {p size : Nat}");
+    puts("    (same : ∀ k, p ≤ k → k < p + size → n k = m k) :");
+    puts("    readHeap n p size = readHeap m p size := by");
+    puts("  induction size generalizing p with");
+    puts("  | zero => rfl");
+    puts("  | succ size ih =>");
+    puts("    have head := same p (Nat.le_refl p) (Nat.lt_add_of_pos_right (Nat.succ_pos size))");
+    puts("    have tail : readHeap n (p+1) size = readHeap m (p+1) size := by");
+    puts("      apply ih");
+    puts("      intro k lo hi");
+    puts("      rw [Nat.add_right_comm] at hi");
+    puts("      exact same k (Nat.le_trans (Nat.le_succ p) lo) hi");
+    puts("    rw [readHeap,readHeap,head,tail]");
+    puts("");
+    puts("theorem untouched (m : HeapBytes) (a : HeapScalar) {p size : Nat}");
+    puts("    (apart : a.address + a.size ≤ p ∨ p + size ≤ a.address) :");
+    puts("    Kept m (storeHeap m a) p size := by");
+    puts("  have same : ∀ k, p ≤ k → k < p + size → storeHeap m a k = m k := by");
+    puts("    intro k lo hi");
+    puts("    apply ite_eq_right");
+    puts("    intro inside");
+    puts("    cases apart with");
+    puts("    | inl before => exact Nat.not_lt_of_ge (Nat.le_trans before lo) inside.2");
+    puts("    | inr after => exact Nat.not_lt_of_ge (Nat.le_trans after inside.1) hi");
+    puts("  exact ⟨same,sameRead same⟩");
+    puts("");
+    puts("-- Preserve both the read result (including a missing byte) and the");
+    puts("-- full decision about identity, type, alignment, bounds and value.");
+    puts("theorem readDecision (m : Machine) (a q : HeapScalar)");
+    puts("    (apart : a.address + a.size ≤ q.address ∨ q.address + q.size ≤ a.address) :");
+    puts("    accessAllowed w (afterScalar m a) q = accessAllowed w m q := by");
+    puts("  unfold afterScalar");
+    puts("  split");
+    puts("  · have result := (untouched m.bytes a apart).2");
+    puts("    unfold accessAllowed");
+    puts("    dsimp only");
+    puts("    rw [result]");
+    puts("  · rfl");
+    puts("end Indexed");
+    puts("#print axioms Indexed.ordered");
+    puts("#print axioms Indexed.distinct");
+    puts("#print axioms Indexed.permission");
+    puts("#print axioms Indexed.throughCopy");
+    puts("#print axioms Indexed.sameRead");
+    puts("#print axioms Indexed.untouched");
+    puts("#print axioms Indexed.readDecision");
+}
+
+fn heap_store_frame(): void {
+    puts("namespace Indexed");
+    puts("-- Recover the exact machine effect. A store consumes just its scalar row.");
+    puts("theorem effect {w limit m s ty src index v ops n t rest a xs}");
+    puts("    (pending : s.pending = .scalar a :: xs)");
+    puts("    (step : HeapStep w limit m s (.store ty src index v :: ops) n t rest) :");
+    puts("    n = afterScalar m a := by");
+    puts("  cases step with");
+    puts("  | next exec moved =>");
+    puts("    rw [executeHeapOp] at exec");
+    puts("    obtain ⟨_,_,exec⟩ := bindResult exec");
+    puts("    obtain ⟨⟨val,r⟩,scalar,exec⟩ := bindResult exec");
+    puts("    obtain ⟨_,_,done⟩ := bindResult exec");
+    puts("    injection done with eq");
+    puts("    subst t");
+    puts("    rw [nextScalar,pending] at scalar");
+    puts("    dsimp only at scalar");
+    puts("    split at scalar");
+    puts("    · injection scalar with eq");
+    puts("      cases eq");
+    puts("      rw [pending] at moved");
+    puts("      exact consumedUnique moved (.scalar .same)");
+    puts("    · cases scalar");
+    puts("");
+    puts("-- The origin may precede a copied pointer. Express both indices relative");
+    puts("-- to one origin and element size, never to two unrelated pointers.");
+    puts("def PreservesOthers (w : Nat) (m n : Machine) (a : HeapScalar) : Prop :=");
+    puts("  ∀ base i j, a.address = base + i * a.size → i ≠ j →");
+    puts("    let p := base + j * a.size");
+    puts("    Kept m.bytes n.bytes p a.size ∧");
+    puts("    (∀ writing, borrowPairs (scalarClaim a) [element a.identity base a.size j writing] = true) ∧");
+    puts("    ∀ q : HeapScalar, q.address = p → q.size = a.size →");
+    puts("      accessAllowed w n q = accessAllowed w m q");
+    puts("");
+    puts("theorem preserves {w m a} (safe : AccessSafe w m a) (write : a.kind = 1) :");
+    puts("    PreservesOthers w m (afterScalar m a) a := by");
+    puts("  obtain ⟨_,_,_,_,_,_,_,_,typed,_⟩ := safe");
+    puts("  have positive := (of_decide_eq_true typed).2.2.2.2.2.2.1");
+    puts("  intro base i j addr ne");
+    puts("  have apart := distinct base a.size ne");
+    puts("  rw [← addr] at apart");
+    puts("  refine ⟨?_,?_,?_⟩");
+    puts("  · rw [afterScalar,ite_eq_left write]");
+    puts("    exact untouched m.bytes a apart");
+    puts("  · intro writing");
+    puts("    unfold scalarClaim");
+    puts("    rw [addr]");
+    puts("    exact (permission a.identity base a.size i j _ writing positive).mpr (.inl ne)");
+    puts("  · intro q qaddr qsize");
+    puts("    apply readDecision");
+    puts("    rw [qaddr,qsize]");
+    puts("    exact apart");
+    puts("");
+    puts("def StoreFrames (c : Certificate) (limit : Nat) (code : List HeapCode) : Prop :=");
+    puts("  ∀ m s ty src i v ops n t rest,");
+    puts("    ReachesHeap c.width limit (startFrame c) code m s (.store ty src i v :: ops) →");
+    puts("    HeapStep c.width limit m s (.store ty src i v :: ops) n t rest →");
+    puts("    ∃ b ∈ s.bindings, b.offset = src ∧ b.scalar = ty ∧ b.identity ≠ 0 ∧");
+    puts("    ∃ a xs, s.pending = .scalar a :: xs ∧ AccessSafe c.width m a ∧");
+    puts("      a.kind = 1 ∧ a.value = v ∧ a.identity = b.identity ∧ a.size = scalarSize c.width ty ∧");
+    puts("      a.address = b.value + i * a.size ∧ n = afterScalar m a ∧ PreservesOthers c.width m n a");
+    puts("");
+    puts("theorem stores {c limit code out} (ok : SafePrefixes c limit code out) :");
+    puts("    StoreFrames c limit code := by");
+    puts("  intro m s ty src i v ops n t rest reached step");
+    puts("  have site := (ok _ _ _ reached).2.2.1");
+    puts("  rw [CurrentSite] at site");
+    puts("  obtain ⟨b,mem,off,scalar,nz,a,xs,pending,safe,kind,id,_,addr,_,size,_,value⟩ := site");
+    puts("  have next := effect pending step");
+    puts("  rw [← size] at addr");
+    puts("  refine ⟨b,mem,off,scalar,nz,a,xs,pending,safe,kind,value _ rfl,id,size,addr,next,?_⟩");
+    puts("  rw [next]");
+    puts("  exact preserves safe kind");
+    puts("end Indexed");
+    puts("#print axioms Indexed.effect");
+    puts("#print axioms Indexed.preserves");
+    puts("#print axioms Indexed.stores");
+}
+
+fn heap_element_checks(): void {
+    puts("namespace Indexed");
+    puts("def FromSlot (w : Nat) (m : Machine) (b : Binding) (r : Borrow) (i : Nat) : Prop :=");
+    puts("  InLiveBlock m.heap.blocks r ∧ 0 < r.length ∧");
+    puts("  r = element b.identity b.value (scalarSize w b.scalar) i r.exclusive");
+    puts("");
+    puts("theorem locate {w m s ds d k} (bound : BoundClaims w m s ds)");
+    puts("    (mem : d ∈ ds) (via : d.via = some k) :");
+    puts("    ∃ b ∈ s.bindings, b.offset = k ∧ b.identity ≠ 0 ∧ ∃ i, FromSlot w m b d.claim i := by");
+    puts("  obtain ⟨b,slot,off,nz,id,⟨size,i,addr⟩,live,pos⟩ := bound d mem k via");
+    puts("  refine ⟨b,slot,off,nz,i,live,pos,?_⟩");
+    puts("  generalize d.claim = r at *");
+    puts("  cases r");
+    puts("  unfold element");
+    puts("  rw [id,← size,← addr]");
+    puts("");
+    puts("theorem unique {w m b r i j}");
+    puts("    (left : FromSlot w m b r i) (right : FromSlot w m b r j) : i = j := by");
+    puts("  have size : r.length = scalarSize w b.scalar := congrArg Borrow.length left.2.2");
+    puts("  have pos : 0 < scalarSize w b.scalar := size ▸ left.2.1");
+    puts("  have same : b.value + i * scalarSize w b.scalar = b.value + j * scalarSize w b.scalar :=");
+    puts("    congrArg Borrow.start (left.2.2.symm.trans right.2.2)");
+    puts("  by_cases eq : i = j");
+    puts("  · exact eq");
+    puts("  · have lt := Nat.lt_add_of_pos_right (n := b.value + i * scalarSize w b.scalar) pos");
+    puts("    cases distinct b.value (scalarSize w b.scalar) eq with");
+    puts("    | inl before =>");
+    puts("      rw [← same] at before");
+    puts("      exact False.elim (Nat.not_lt_of_ge before lt)");
+    puts("    | inr after =>");
+    puts("      rw [← same] at after");
+    puts("      exact False.elim (Nat.not_lt_of_ge after lt)");
+    puts("");
+    puts("-- These indices are relative to the common live binding.");
+    puts("-- A copy at a nonzero offset can change the source-level subscript.");
+    puts("def Pairs (w : Nat) (m : Machine) (s : Frame) (ds : List Demand) : Prop :=");
+    puts("  ∀ a ∈ ds, ∀ b ∈ ds, ∀ k, a.via = some k → b.via = some k →");
+    puts("    ∃ p ∈ s.bindings, p.offset = k ∧ p.identity ≠ 0 ∧");
+    puts("    ∃ i j, FromSlot w m p a.claim i ∧ FromSlot w m p b.claim j ∧");
+    puts("      (borrowPairs a.claim [b.claim] = true ↔");
+    puts("        i ≠ j ∨ (a.claim.exclusive = false ∧ b.claim.exclusive = false))");
+    puts("");
+    puts("theorem pairs {w limit m s ds} (layout : FrameLayout w limit s.bindings)");
+    puts("    (bound : BoundClaims w m s ds) : Pairs w m s ds := by");
+    puts("  intro a left b right k av bv");
+    puts("  obtain ⟨p,pm,off,nz,i,first⟩ := locate bound left av");
+    puts("  obtain ⟨q,qm,other,_,j,second⟩ := locate bound right bv");
+    puts("  have same := uniqueOffset layout pm qm (off.trans other.symm)");
+    puts("  subst q");
+    puts("  refine ⟨p,pm,off,nz,i,j,first,second,?_⟩");
+    puts("  have pos := first.2.1");
+    puts("  rw [first.2.2] at pos");
+    puts("  have exactRule := permission p.identity p.value (scalarSize w p.scalar) i j");
+    puts("    a.claim.exclusive b.claim.exclusive pos");
+    puts("  rw [first.2.2,second.2.2]");
+    puts("  exact exactRule");
+    puts("");
+    puts("def ElementPairs (c : Certificate) (limit : Nat) (code : List HeapCode) : Prop :=");
+    puts("  ∀ m s rest, ReachesHeap c.width limit (startFrame c) code m s rest →");
+    puts("    ∃ ds, Tracked c.width limit m s rest ds ∧ Pairs c.width m s ds");
+    puts("");
+    puts("theorem atBoundary {c limit code out} (ok : SafePrefixes c limit code out) :");
+    puts("    ElementPairs c limit code := by");
+    puts("  intro m s rest path");
+    puts("  obtain ⟨ready,_,_,_,ds,run,bound⟩ := ok _ _ _ path");
+    puts("  exact ⟨ds,run,pairs ready.1 bound⟩");
+    puts("end Indexed");
+    puts("#print axioms Indexed.locate");
+    puts("#print axioms Indexed.unique");
+    puts("#print axioms Indexed.pairs");
+    puts("#print axioms Indexed.atBoundary");
+}

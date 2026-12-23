@@ -6846,3 +6846,128 @@ including the order of declarations, argument visits and cleanup.
 General heap ownership, references that outlive a call, collections
 and concurrency remain open. Reproduction files in the workspace
 are under `stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers/exclusive/pairs/groups/boundaries`.
+
+### 2026-12-23 · Proving when two accesses can share storage
+
+The prior caller-boundary change `a8b8609a9` passed the full local
+recipe in 771.254 s and Jenkins #954 in 1,056.851 s after 1 ms in the
+queue. The job listed both files, but the gateway returned 404 for
+each and the public receipt still named `d9eec2ad2`. Publication
+remains unverified.
+
+**Decision.** Infer permissions for ordinary calls. Let reusable proofs
+establish finer facts, such as which element a copied pointer names.
+A proof of separation only addresses overlap. The other obligations
+still include a live allocation, a valid type, bounds, alignment and
+initialization. Keep a runtime check when a static fact is missing.
+Neither example below asks the programmer to write a proof.
+
+**Caller.** The build and exporter use the same
+`stronghold_pair_allowed` operation. The exporter evaluates all four
+Boolean inputs. The kernel checks the table against the specification.
+[PairAdmission](../../scaffolding/tests/proof_lean_pair_admission.tower)
+recovers names and modes from the typed two-argument call or result
+declaration. It follows the instruction scan through successful caller
+selection. For every representable argument, each such call is reached
+before return with two live, compatible requests. At a reachable caller
+boundary the decision on two names is exact, including missing names
+and aliases. Two readers may share a local. A writer and a reader must
+resolve to different storage.
+
+**Heap.** [Indexed](../../scaffolding/tests/proof_lean_heap_elements.tower)
+proves the permission test for arbitrary natural indices and positive
+element size. From one origin a write at index i can coexist with a
+read through a copy shifted by k at index j exactly when i differs from
+k + j. Two reads may coincide. The copy lemma covers two demands on
+distinct binding slots. At each reachable boundary of a verified heap
+program, outstanding demands through the same binding have a live
+origin and unique element indices. Every modeled store uses its named
+binding and checked scalar event. It preserves the bytes, initialization
+and access decision at every other equal-sized element from that base.
+Preserving the decision also preserves failure for an invalid access.
+These properties are now part of `VerifiedHeap`.
+
+**Checks.** Run the registered proof driver and Lean audit tests for
+`copy`, `shared`, `round`, `heap`, `inferred-heap` and `offset-heap`.
+See the [editable example and commands](../../scaffolding/examples/proofs/README.md#follow-a-pointer-into-an-array).
+The ten focused tests passed in 348.36 s. The final seven driver and
+heap tests passed in 67.08 s with 1,200 comparisons against the actual
+copy search across four widths and four access combinations. The final
+exporter reproduced the earlier caller proofs, including raw Foundation
+reload, and both builds produced identical registered heap proofs.
+The two native driver tests passed in 148.95 s. Across worker counts
+one and four, the interpreters and native builds matched on 36 caller
+runs. All 42 negative checks failed before output. The 30 ordinary
+array runs matched expectations. Four changed array programs passed
+proof replay and five failed inference, including a store of the
+existing value to the reserved element.
+
+**Replay and corrections.** The shared, mixed and reloaded callers
+each yielded 177 axiom-free results and 2,312 checked declarations.
+The copied-pointer heap yielded 48 and 1,221 respectively. Lean and
+Tower replayed the exports. With one and four workers Tower rejected
+all 56 individual replacements of the 13 caller and 15 heap proofs.
+Lean rejected all four altered Boolean decisions. A separate import
+experiment introduced axioms, so the whole proof stays in one module.
+A cancellation lemma brought in propositional extensionality. Direct
+ordered byte ranges removed that dependency. The isolated native build
+needed the repository's TowerBackend CMake include. No gate was relaxed.
+
+**Scope.** This trusts the mapping from typed Foundation to the
+modeled instructions, the identification of modes and target equality
+in the build walk, the modeled operations and the kernels. The caller
+theorem requires selection of the supported straight-line fragment.
+The heap tool accepts closed constant-index examples separately from
+the build profile. Raw allocation in these examples still fails the
+profile. These checks give no general guarantee about concurrent
+execution, backend code or every admitted build. Next connect the
+binding lookup to the typed build walk and carry indexed permissions
+into automatic checking with checked bounds and lifetime evidence.
+Workspace evidence is under
+`stronghold-resume-results/named/scan/permissions/scoped/borrow/sites/driver/readers/exclusive/pairs/groups/admission`.
+
+### 2026-12-23 · Following the two live arrays used for a borrow
+
+**Decision.** The build searches an array of live bindings backwards,
+then reads the matching position in a second array of targets. The
+proof observer now records the original length, the four absolute
+positions and the write mode. It also emits the resolved target names.
+[LiveVectors](../../scaffolding/tests/proof_lean_live_vectors.tower)
+independently constructs both arrays from declarations and copies in
+the projected caller. Neither an observed row nor an input value tells
+that search where to look.
+
+**Result.** The newest matching name wins. Search ignores positions
+above the current length and returns that length on a miss. A missing
+source and a scalar with no target remain distinct. At any reachable
+caller boundary, the reconstructed array decision agrees with the
+live permission rule for either mode and any two names. Every paired
+call in a successfully selected caller, on every representable input,
+has two valid requests. Both reconstructed indices of each request
+identify the live pointer and its storage. In the mixed example, the
+first pair reads through slots 6 and 7, both pointing to slot 0. The
+next pair uses slots 10 and 11 to copy from slot 0 into slot 1.
+
+**Verification.** The six registered caller tests passed in 511.11 s
+alongside a full build. Run the three native proof drivers and the
+`tower-proof-lean-export-stronghold_` tests for `copy`, `shared` and
+`round`. The copy-only records and checker reports were unchanged.
+The shared, mixed and reloaded Foundation projections passed with
+195 axiom-free results and 2,380 checked declarations each. The
+compiler observations agreed on both pointer widths. Tower rejected
+all 18 substituted proofs at the edited records with both one and
+four workers. In a smaller comparison using the same images, Lean
+rejected six individual changes to the length, mode, indices or
+targets. The first audit needed an explicit Tower import and a
+direct proof of record equality. Reusing direct arithmetic inductions
+avoided propositional extensionality. The replay commands, intermediate
+failures and results are in the workspace beside the preceding
+evidence under `groups/lookup`.
+
+**Trust.** The induction covers the modeled lookup. The observer
+comparison checks the real walk on the exported examples. This
+still assumes faithful projection of node identity, successful
+bounded vector operations and the modeled semantics. The observer
+is only enabled for the proof tool. Next establish that every
+successful build walk over this fragment supplies a complete
+projection, including helper selection and scope exits.

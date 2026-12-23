@@ -1,5 +1,6 @@
 import tower;
 import utility_checks;
+import proof_lean_heap_elements;
 
 // Each function emits one part of the frame invariant. Starting from the
 // checked instructions, first follow uses backwards through copies, then
@@ -371,11 +372,12 @@ fn heap_issued_slots(): void {
     puts("def Issued (m : Machine) (s : Frame) : Prop :=");
     puts("  ∀ b ∈ s.bindings, b.identity ≤ m.heap.last");
     puts("");
+    heap_claim_size();
     puts("def BoundClaims (w : Nat) (m : Machine) (s : Frame) (ds : List Demand) : Prop :=");
     puts("  ∀ d ∈ ds, ∀ k, d.via = some k →");
     puts("    ∃ b ∈ s.bindings, b.offset = k ∧ b.identity ≠ 0 ∧");
     puts("      b.identity = d.claim.identity ∧ AtElement w b d.claim ∧");
-    puts("      InLiveBlock m.heap.blocks d.claim");
+    puts("      InLiveBlock m.heap.blocks d.claim ∧ 0 < d.claim.length");
     puts("");
     puts("theorem tracedClaim {d : Demand} {ds : List Demand} (used : d ∈ ds) :");
     puts("    d.claim ∈ ds.map Demand.claim := by");
@@ -393,7 +395,8 @@ fn heap_issued_slots(): void {
     puts("  obtain ⟨b,mem,off,nz,id,element⟩ := traceRun width run d used k via");
     puts("  have prior := issued b mem");
     puts("  rw [id] at prior");
-    puts("  exact ⟨b,mem,off,nz,id,element,(currentClaims live _ (tracedClaim used)).2.2 prior⟩");
+    puts("  have member := tracedClaim used");
+    puts("  exact ⟨b,mem,off,nz,id,element,(currentClaims live _ member).2.2 prior,Indexed.positive live _ member⟩");
     puts("");
     puts("theorem identityBound {s e next} (step : eventStep s e = some next) : e.identity ≤ next.last := by");
     puts("  cases valid : stateValid s with");
@@ -621,7 +624,7 @@ fn heap_tracked_runs(): void {
     puts("    intro dst ty src index alias");
     puts("    refine ⟨protect dst ty src index alias,?_⟩");
     puts("    intro d member via");
-    puts("    obtain ⟨b,mem,_,_,_,_,live⟩ := boundClaims width opened.1 opened.2 tail d member dst via");
+    puts("    obtain ⟨_,_,_,_,_,_,live,_⟩ := boundClaims width opened.1 opened.2 tail d member dst via");
     puts("    subst op");
     puts("    exact ⟨copiedFrom (d := d) width step (traceRun width tail d member) via,live⟩");
     puts("");
@@ -840,14 +843,20 @@ fn heap_checked_prefixes(): void {
     puts("  | done => intro d mem; cases mem");
     puts("  | step bound _ _ _ _ _ => exact bound");
     puts("");
+    heap_element_rules();
+    heap_store_frame();
+    heap_element_checks();
+    puts("");
     puts("def VerifiedHeap (c : Certificate) (limit : Nat) (ops : List HeapCode) (out : List Nat)");
     puts("    (claims : List Borrow) : Prop :=");
     puts("  VerifiedLoans c limit ops out claims ∧ SafePrefixes c limit ops out ∧");
+    puts("  Indexed.StoreFrames c limit ops ∧ Indexed.ElementPairs c limit ops ∧");
     puts("  ∃ ds, Tracked c.width limit initialMachine (startFrame c) ops ds ∧ ds.map Demand.claim = claims");
     puts("");
     puts("theorem verifiedHeap {c limit ops out claims} (ok : checkInferred c limit ops out claims = true) :");
     puts("    VerifiedHeap c limit ops out claims :=");
-    puts("  ⟨checkedLoans ok,checkedPrefixes ok,(trackedProgram ok).2⟩");
+    puts("  let prefixes := checkedPrefixes ok");
+    puts("  ⟨checkedLoans ok,prefixes,Indexed.stores prefixes,Indexed.atBoundary prefixes,(trackedProgram ok).2⟩");
 }
 
 fn heap_frame_rules(): void {

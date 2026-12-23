@@ -426,8 +426,13 @@ struct StrongholdObserver {
     borrowed: function(bool, void*, WorkBudget*, StrongholdBorrow*);
 }
 
-// A borrow is local to this call. The optional second argument reads
-// from a different object. Record both the address slot and its target.
+// The second argument always reads. Sharing its target is legal only
+// for another reader. The proof exporter evaluates all four cases.
+fn stronghold_pair_allowed(writing: bool, same_target: bool): bool {
+    return !writing || !same_target;
+}
+
+// A borrow is local to this call. Record the address slot and its target.
 struct StrongholdBorrow {
     frame: FoundationNode*;
     call: FoundationNode*;
@@ -442,6 +447,10 @@ struct StrongholdBorrow {
     target_depth: usize;
     read_source_depth: usize;
     read_target_depth: usize;
+    // Record the absolute lookup results before converting them to depths.
+    live_count: usize;
+    positions: usize[4];
+    writing: bool;
 }
 
 fn stronghold_local(frame: FoundationNode*, node: void*): bool {
@@ -978,7 +987,7 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
                 read_target_index = stronghold_live(&live, read_target);
                 if read_target_index == live.length
                     || !stronghold_plain(sem_get(read_target), 0, width) { return denied; }
-                if setter && cell == read_target {
+                if !stronghold_pair_allowed(setter, cell == read_target) {
                     return "Stronghold cannot write through the first argument while the second reads the same local. Use two different variables or save the value before the call.";
                 }
             }
@@ -996,7 +1005,8 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
                     result:visit.initializer, read_source:read_source, read_target:read_target,
                     source_depth:live.length - 1 - index, target_depth:live.length - 1 - target_index,
                     read_source_depth:paired ? live.length - 1 - read_index : 0,
-                    read_target_depth:paired ? live.length - 1 - read_target_index : 0};
+                    read_target_depth:paired ? live.length - 1 - read_target_index : 0,
+                    live_count:live.length, positions:{index,target_index,read_index,read_target_index}, writing:setter};
                 if trace.borrowed == null { return "Stronghold needs a proof projection that includes borrowed arguments."; }
                 if !trace.borrowed(trace.context, budget, &site) { return full; }
             }

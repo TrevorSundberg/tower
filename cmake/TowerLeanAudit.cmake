@@ -96,8 +96,15 @@ if(EXPORT_SOURCE)
         CallerAccess.push CallerAccess.foundPointer CallerAccess.resolve CallerAccess.ordinaryNames
         CallerAccess.nextNames CallerAccess.present CallerAccess.sameDecision CallerAccess.groups
         CallerAccess.location CallerAccess.checkAt CallerAccess.stateAt
-        CallerAccess.deterministic
-        CallerAccess.permission SharedRead.controls CallerAccess.examples)
+        CallerAccess.deterministic CallerAccess.permission
+        PairAdmission.truth PairAdmission.sameDecision PairAdmission.agrees PairAdmission.exact
+        PairAdmission.selectedPair PairAdmission.current PairAdmission.scanned PairAdmission.accepted PairAdmission.protectedPair
+        PairAdmission.inside PairAdmission.beforeReturn PairAdmission.everyInput
+        LiveVectors.samePrefix LiveVectors.newest LiveVectors.older LiveVectors.search LiveVectors.lookup
+        LiveVectors.source LiveVectors.initializer LiveVectors.declaration LiveVectors.sequence LiveVectors.constructed
+        LiveVectors.same LiveVectors.offsets LiveVectors.checked LiveVectors.exact LiveVectors.found
+        LiveVectors.everyPair LiveVectors.observed
+        SharedRead.controls CallerAccess.examples PairAdmission.examples LiveVectors.examples)
     endif()
     set(expected "")
     foreach(name IN LISTS THEOREM)
@@ -194,6 +201,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
     reservedUse lifetimeProtected inferSound allDemands inferenceSafe
     pairsComplete onlyReserved lifetimeComplete inferComplete noOtherLoans
     allOriginated checkedLoans
+    Indexed.positive Indexed.ordered Indexed.distinct Indexed.permission Indexed.throughCopy
+    Indexed.sameRead Indexed.untouched Indexed.readDecision Indexed.effect Indexed.preserves
+    Indexed.stores Indexed.locate Indexed.unique Indexed.pairs Indexed.atBoundary
     uniqueOffset elementChain copiedFrom boundClaims trackedProgram
     heapPreservation heapProgress readySite checkedPrefixes verifiedHeap)
   if(INFER_SOURCE)

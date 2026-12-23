@@ -330,6 +330,31 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
     puts("]⟩");
     if !borrow_rows(&log, width, false) || !borrow_rows(&log, width, true) { return false; }
     borrow_positions(&log, width);
+    return !*shared || borrow_indices(&log, width);
+}
+
+// Preserve both actual indices, including the target name returned by
+// the parallel array. Reconstruct these independently from the image.
+fn borrow_indices(log: BorrowLog*, width: u32): bool {
+    lean_text("def indices");
+    lean_index(convert(usize, width));
+    puts(" : List (Nat × Bool × (Nat × Nat × Nat) × (Nat × Nat × Nat)) := [");
+    var first = true;
+    foreach (var &site in &log.calls) {
+        if site.read_source == null { continue; }
+        if !first { puts(","); }
+        first = false;
+        lean_text("  (");
+        lean_index(site.live_count);
+        lean_text(site.writing ? ",true,(" : ",false,(");
+        lean_index(site.positions[0]); lean_text(","); lean_index(site.positions[1]); lean_text(",");
+        if !image_id(&log.image, site.target) { return false; }
+        lean_text("),(");
+        lean_index(site.positions[2]); lean_text(","); lean_index(site.positions[3]); lean_text(",");
+        if !image_id(&log.image, site.read_target) { return false; }
+        lean_text("))");
+    }
+    puts("]");
     return true;
 }
 

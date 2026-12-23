@@ -1,5 +1,8 @@
 import tower;
 
+// This ordinary Tower example prints 55, then 81.
+// The separate Stronghold heap proof checks the addresses after each copy.
+// Try writing to cells[3] instead of cells[1] before reading handle[1].
 var cells = alloc(usize, 5);
 cells[3] = 55;
 var first = &cells[1];
