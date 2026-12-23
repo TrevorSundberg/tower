@@ -1,4 +1,5 @@
 import tower;
+import .library.integer_bits;
 import foundation_types;
 import foundation_tags;
 import .library.vector;
@@ -719,7 +720,7 @@ fn meaning_heap_replay(m: Meaning*): bool {
     return true;
 }
 
-fn meaning_align(size: usize): usize { return (size + 15) & ~convert(usize, 15); }
+fn meaning_align(size: usize): usize { return align_up_power_of_two(size, convert(usize, 16)); }
 
 fn meaning_extend(m: Meaning*, end: usize): bool {
     if !m.memory.reserve(end) || !m.initialized.reserve(end) { meaning_resource(m); return false; }

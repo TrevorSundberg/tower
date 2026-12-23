@@ -1,5 +1,12 @@
 import tower;
 
+// Round an unsigned byte count or address up to a nonzero power of two.
+// An unrepresentable next multiple wraps to zero in the input width.
+fn align_up_power_of_two(T: type, value: T, alignment: T): T {
+    var mask = alignment - 1;
+    return (value + mask) & ~mask;
+}
+
 // Set the lowest width bits of a u64. Zero selects no bits, and any width
 // of 64 or greater selects the entire word.
 fn low_bits_mask(width: u32): u64 {

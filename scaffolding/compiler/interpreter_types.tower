@@ -1,4 +1,5 @@
 import tower;
+import .library.integer_bits;
 import .library.vector;
 import .library.work_vector_types;
 import .library.work_vector;
@@ -69,7 +70,7 @@ struct IMGraphObserver {
 
 var InterpreterAlignment: usize = 16;
 fn im_align(n: usize): usize {
-    return (n + InterpreterAlignment - 1) & ~(InterpreterAlignment - 1);
+    return align_up_power_of_two(n, InterpreterAlignment);
 }
 
 var InterpreterCallDepth: usize = 128;

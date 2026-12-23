@@ -1,4 +1,5 @@
 import tower;
+import .library.integer_bits;
 import wasm_bytes;
 import wasm_names;
 import wasm_archive;
@@ -123,7 +124,7 @@ fn elf_put(bytes: u8*, at: u64, width: u64, value: u64): void {
     for (var i: u64 = 0; i < width; i++) { bytes[convert(usize, at + i)] = convert(u8, (value >> (i * ElfByteBits)) & mask); }
 }
 fn elf_power(value: u64): bool { return value != 0 && (value & (value - 1)) == 0; }
-fn elf_align(value: u64, alignment: u64): u64 { return (value + alignment - 1) & ~(alignment - 1); }
+fn elf_align(value: u64, alignment: u64): u64 { return align_up_power_of_two(value, alignment); }
 fn elf_text(bytes: WasmBytes, at: u64, result: WasmBytes*): bool {
     if at >= convert(u64, bytes.length) { return false; }
     var end = convert(usize, at);

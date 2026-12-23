@@ -1,4 +1,5 @@
 import bytes;
+import integer_bits;
 import tower;
 
 // Concrete arena and map helpers; byte buffers live in bytes.tower.
@@ -22,12 +23,10 @@ export fn arena_take(arena: ByteArena*, count: usize): u8* {
     if arena.data == null {
         return null;
     }
-    var rounded: usize = count + 15;
-    if rounded < count {
+    if count > ~convert(usize, 15) {
         return null;
     }
-    rounded = rounded / 16;
-    rounded = rounded * 16;
+    var rounded = align_up_power_of_two(count, convert(usize, 16));
     var left: usize = arena.capacity -arena.used;
     if rounded > left {
         return null;

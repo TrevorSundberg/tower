@@ -1,4 +1,5 @@
 import tower;
+import .library.integer_bits;
 import wasm_bytes;
 import wasm_names;
 import wasm_object_types;
@@ -11,7 +12,7 @@ fn wasm_link_align(link: WasmLink*, address: u64, alignment: u64): u64 {
     if alignment == 0 || alignment > WasmMemory32Limit || address > WasmMemory32Limit - (alignment - 1) {
         wasm_link_fail(link, WasmLinkError.Layout, wasm_text_bytes("linear memory alignment")); return 0;
     }
-    return (address + alignment - 1) & ~(alignment - 1);
+    return align_up_power_of_two(address, alignment);
 }
 
 fn wasm_link_stack(link: WasmLink*, address: u64): u64 {

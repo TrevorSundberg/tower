@@ -256976,3 +256976,32 @@ command. The profile still rejects its raw allocation.
 The follow-up [live array check](research/stronghold-proofs-proposal.md#2026-12-23--following-the-two-live-arrays-used-for-a-borrow)
 also checks the length, access mode and four original indices against
 the compiler's observations at each paired call.
+
+## 2026-12-23 — Shared power-of-two alignment for unsigned layouts
+
+The interpreter, Foundation model, ELF and Wasm linkers, and two arenas
+rounded byte addresses or sizes separately. Draw's shared delivery buffer
+uses the same operation on u32. Tower callers now use
+`align_up_power_of_two(value, alignment)` from `library.integer_bits`.
+Both operands have the same unsigned type. The caller supplies a nonzero
+power of two. The first aligned value beyond the type's maximum wraps to
+zero. Arena capacity checks and Wasm layout diagnostics remain with the
+owners of those limits. In particular the byte arena rejects an overflowing
+request before updating its used length.
+
+The integer-bits companion checks every power of two in u8, u16, u32,
+u64 and usize, including aligned values, the last representable multiple
+and wraparound. Both one-job and four-job selections passed with
+`bootstrap/linux-x64/towerc --test scaffolding/library/integer_bits.tower
+--test-suffix _width_test.tower`.
+
+Compared with `6a5c9913a`, the Linux x64 and wasm32 optimized instruction
+listings agreed for six probes: both arenas, both compiler operations,
+and both linker operations. Each probe called the existing entry with
+runtime operands. The two native benchmark executables were byte-identical.
+Six alternating pairs on CPU 8 each completed 60 million iterations of the
+ELF, interpreter and Foundation calls in 0.13 s at the timer's 0.01 s
+resolution. Every run returned 390558988706006266. The shared arithmetic
+allocates no storage. LLVM 19, Tower's Linux x64 bootstrap, the same
+`--library --emit object --target` options and the same external-call
+benchmark were used for both variants.

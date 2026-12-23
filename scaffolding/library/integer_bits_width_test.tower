@@ -1,7 +1,30 @@
 import library.testing;
 import integer_bits;
 
+fn check_alignment(T: type): void {
+    var maximum = ~convert(T, 0);
+    for (var alignment: T = 1; alignment != 0; alignment += alignment) {
+        var last = maximum - (alignment - 1);
+        assert(align_up_power_of_two(convert(T, 0), alignment) == 0);
+        assert(align_up_power_of_two(convert(T, 1), alignment) == alignment);
+        assert(align_up_power_of_two(alignment, alignment) == alignment);
+        assert(align_up_power_of_two(last, alignment) == last);
+        if alignment > 1 {
+            assert(align_up_power_of_two(alignment + 1, alignment) == alignment + alignment);
+            assert(align_up_power_of_two(last - 1, alignment) == last);
+            assert(align_up_power_of_two(last + 1, alignment) == 0);
+            assert(align_up_power_of_two(maximum, alignment) == 0);
+        }
+    }
+}
+
 test() {
+    check_alignment(u8);
+    check_alignment(u16);
+    check_alignment(u32);
+    check_alignment(u64);
+    check_alignment(usize);
+
     var wanted: u64 = 0;
     for (var width: u32 = 0; width <= 64; width++) {
         assert(low_bits_mask(width) == wanted, "exact low bits for every u64 width");
