@@ -258448,3 +258448,109 @@ reconstruction device checks matched previous RTX 4060 Ti readbacks.
 An isolated Draw scene-math copy passed native assertions with the new
 functions. Draw SDK adoption and GPU lowering of new mask calls remain
 separate work.
+
+### December 23 2026 · Ordered clock observations on the isolated LLVM host
+
+The frozen 2,195-function driver from `db63a2c10` reached its first
+`clock_gettime` import in 29.92 s and stopped before recording (29.90 CPU s,
+673,972 KiB RSS). The private stdin transport would have mixed clock
+observations with source input. The single-lane isolated profile now
+lowers a declared C `i32 (i32, ptr)` clock import to an ordered occurrence
+with selector and destination producers. The platform writes a host
+temporary. A successful reply establishes the current guest writer for
+both signed 64-bit fields, including bytes equal to an earlier value.
+Failure preserves the old bytes and writers. The i32 status travels
+separately. This models the Tower Linux x64 and Wasm32 imports. It does
+not model errno, worker clocks or arbitrary foreign code.
+
+The serial host reuses a sample by ordinal and selector. A new one
+comes from the linked platform. A caller supplying clock inputs can
+replace them independently of stdin in a candidate. The synchronous
+callback never receives a guest address. Its values belong to the draft
+until publication. The [clock regression](../scaffolding/tests/native_opcodes/serial_clocks.tower)
+checks live platform reads, an unobserved append, one changed selector,
+then a deterministic two-call guest with failure, recovery and call
+removal. A failure of the second call exposes the equal first stamp.
+Both loads acquire the first writer and both prints stay reusable.
+Changing just its nanoseconds then dispatches one print. The independent
+ordinary guest and fresh recording receive the same samples. The history
+digest includes each observed row, selector, status and both words.
+
+Local probe before qualification on Xeon Gold 6130, CPU 17, LLVM 19.1.7,
+one worker, Node 22.23.5. Extracted the original driver_clock from the
+same bitcode, linked it with a Tower entry reading stdin, optimized with
+default<O2>, ran native_opcode_lower, verified and linked both guests.
+The two paths exercised single and paired observations, changing
+success to failure and back. 2,048 revisions, 227 cancellations, 533
+zero-dispatch edits. Wrong results, refusals, fallbacks and history
+errors each zero. Executed 22,015 operations, inspected 66,816, retained
+at most 5,849 bytes. Repair total 216.81 ms, fresh recording 230.92 ms,
+ordinary execution 0.17 ms. Whole harness 0.56 s wall and CPU, 1,676 KiB
+RSS. With the same pass the unchanged full driver now stops on
+`LLVMGetDefaultTargetTriple` after 31.10 s (31.08 CPU s, 673,928 KiB).
+The retained compiler still has open edit failures.
+
+Ran clock_samples with clock-sweep on optimized x64 and Wasm32 objects.
+Each accepted 2,304 revisions, discarded 512 and ran zero guest operations
+on 256 equal edits. Each had zero wrong results, refusals, fallbacks or
+history mismatches. No edit reached the broad repair threshold. Both
+executed 14,592 of 59,904 operations but inspected all 59,904. Retained
+peaks 5,594 and 4,038 bytes. Repair totals 251.97 and 54.42 ms, fresh
+recordings 268.72 and 35.67 ms. Whole harness wall/CPU/RSS was
+0.68 s / 0.67 s / 1,772 KiB and 0.18 s / 0.18 s / 58,092 KiB respectively.
+These runs show no advantage over an ordinary run.
+
+With identical source_scan objects and three alternating source-sweep
+pairs (1,200 edits each, CPU set 16,18,20,24,26,28,30), guest and
+inspection counts were unchanged. Median total repair increased from
+109.80 to 112.45 ms on x64 and 26.65 to 27.81 ms on Wasm. Median
+wall/CPU went from 0.41/0.41 to 0.41/0.41 s and 0.15/0.27 to 0.16/0.28 s.
+Maximum RSS went from 1,940 to 1,812 KiB and 57,648 to 58,728 KiB.
+The two empty observation vectors, counters and source borrow increased
+retained session storage by 72 and 36 bytes. This serial path still
+needs cheaper validation. No parallel speedup is claimed.
+
+The first pass build required converting countof to LLVM's u32 arity.
+The private probe initially had a late import. A reporting command
+returned nonzero after a successful probe. Checked the time log and
+reran the same binary with a direct exit check. Commands, hashes, logs
+and the pending exact-tree qualification records are under
+`build/temporal-clocks/evidence` in the publication checkout.
+
+The first-edit package on base 94db0b469 failed at 4,456,728
+bytes across 25 objects, 280 over the limit. Stopped the failed
+hook at 212 s and drained the remaining native test lane. Partial
+timings are in qualification/60dc10717f-185535.checkpoints. Repacked
+the failed browser project with the original four production files
+from that base, then with the corrected sources. Both runs used
+the same Chromium, four build workers and the package-first-edit
+script. Sharing the terminal call emission, reading the LLVM call
+signature once and sharing the stream and worker replacement code
+reduced the package to 4,455,843 bytes. Only backend-wasi-common.o
+changed against the original base, from 616,618 to 616,159 bytes.
+The package process took 50.25 and 49.49 s wall, 2.92 and 2.88 s CPU,
+145,700 and 144,892 KiB peak RSS. These process measurements exclude
+detached browser work. No limit, platform or test changed. The extracted
+driver_clock object stayed byte-identical. Whole compiler lowering
+still stopped at LLVMGetDefaultTargetTriple in 28.49 s wall, 28.48 s
+CPU and 675,644 KiB peak RSS.
+
+The next qualification on base 6eab95234 reached 226 browser passes,
+one skip and one failure in 829 s. See the checkpoints under
+`build/temporal-clocks/qualification/e269253ce7-193814.checkpoints`.
+On mobile the Stronghold range-error test saw Ready for ten seconds
+after clicking Execute. Playwright recorded y=583 CSS pixels at click
+time. The button in the final screenshot started near y=584 at 2.625
+device pixels per CSS pixel. The filename appears before analysis
+renders the tree. A layout shift is consistent with the trace. Wait for
+the selected project's Complete status before clicking. Both success
+and conversion failure still check all three panes. Kept the original
+timeouts, projects and assertions.
+
+Ran the two Stronghold workflows three times each on desktop and
+mobile with six workers, using the same packaged site and browser
+seed. Both focused sets passed 12/12, so these runs alone did not
+reproduce the race. Before and after, wall time was 25.82 and 28.65 s,
+CPU 58.58 and 65.31 s, maximum RSS 449,140 and 282,724 KiB. These
+are whole-run figures. The change is limited to DOM synchronization
+in the browser test. Repeat the full recipe before publication.

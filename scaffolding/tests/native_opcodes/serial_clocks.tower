@@ -1,0 +1,204 @@
+import tower;
+import ..host.native_opcode_serial;
+import {NativeOpcode} from ..backend.native_opcode_types;
+import {now} from compiler_input;
+import {Totals,digest,verify_history,report} from compiler_splices;
+import {require,project,compare} from serial_checks;
+import oracle;
+
+struct Reply { stamp: NativeTimespec; status: i32; }
+struct Samples { replies: Reply[2]; selectors: u8[2]; count: usize; }
+var ordinary: Samples;
+var cursor: usize;
+
+// The ordinary object calls this import with its own real destination.
+export fn fresh_clock_gettime(selector: i32, dst: NativeTimespec*): i32 {
+    require(cursor < ordinary.count && selector == convert(i32,ordinary.selectors[ordinary.count-1-cursor]),
+        "Unexpected ordinary clock order");
+    var reply = &ordinary.replies[cursor++];
+    if reply.status == 0 { *dst = reply.stamp; }
+    return reply.status;
+}
+
+fn observe(context: void*, index: usize, selector: i32, dst: NativeTimespec*): i32 {
+    var samples = bits(Samples*,context);
+    require(index < samples.count && selector == convert(i32,samples.selectors[samples.count-1-index]),
+        "Unexpected recorded clock order");
+    var reply = &samples.replies[index];
+    // Deliberately return dirty scratch on error. No byte may reach the guest.
+    *dst = reply.stamp;
+    return reply.status;
+}
+
+fn check_revision(s: Serial*, samples: Samples*, totals: Totals*, dispatches: usize, prints: usize, cancel: bool): void {
+    var source: ClockSource = {samples,observe};
+    var data = &samples.selectors[0];
+    var n = samples.count;
+    var old = &s.old.input;
+    var prefix: usize = 0;
+    while prefix < old.length && prefix < n && old.data[prefix] == data[prefix] { ++prefix; }
+    var same_stdin = old.length == n && prefix == n;
+    var ticket = s.latest+1;
+    var elapsed: u64 = 0;
+    if s.accepted == 0 {
+        var start = now();
+        require(tw_native_record_clocks(s,data,n,&source),tw_native_problem(s) ?? "Missing clock recording");
+        totals.initial = now()-start;
+    } else {
+        if cancel {
+            var parent = digest(s);
+            require(tw_native_splice_clocks(s,s.accepted,ticket,prefix,old.length-prefix,data+prefix,n-prefix,&source)
+                && tw_native_discard(s,ticket) && !tw_native_accept(s,ticket) && parent == digest(s),
+                "Cancelled sample changed the accepted history");
+            ++ticket;
+            ++totals.cancelled;
+        }
+        var start = now();
+        require(tw_native_splice_clocks(s,s.accepted,ticket,prefix,old.length-prefix,data+prefix,n-prefix,&source)
+            && tw_native_accept(s,ticket),tw_native_problem(s) ?? "Clock repair failed");
+        elapsed = now()-start;
+        totals.repair += elapsed;
+        ++totals.accepted;
+        require(s.old.read_dispatches == (same_stdin ? 0 : 1),"Clock sample invalidated stdin");
+        if dispatches == 0 && same_stdin {
+            require(s.old.stats.executed == 0,"Equal observations reran guest operations");
+            ++totals.noops;
+        }
+    }
+    project(s,null,0);
+    var t = &s.old;
+    require(s.recordings == 1 && s.clock_source == null && s.accepted == ticket &&
+        t.clocks.length == n && t.clock_dispatches == dispatches,"Unexpected clock dispatches");
+    require(t.print_dispatches == prints,"Independent print was invalidated");
+    var writer: u32 = 0;
+    for (var i: usize = 0; i < n; ++i) {
+        var clock = &t.clocks.data[i];
+        var row = read_visit(t,clock.row);
+        var reply = &samples.replies[i];
+        require(s.steps[row.site].tag == convert(u32,NativeOpcode.Clock)+1 &&
+            row.inputs[0] != 0 && row.inputs[1] != 0 && row.value == convert(u64,bits(u32,reply.status)) &&
+            clock.selector == convert(i32,data[n-1-i]) && clock.status == reply.status,"Wrong clock operands or status");
+        if clock.status == 0 { writer = clock.row; }
+    }
+    var consumers: usize = 0;
+    foreach (var &edge in &t.uses) {
+        if edge.writer != 0 && s.steps[read_visit(t,edge.writer).site].tag == convert(u32,NativeOpcode.Clock)+1 {
+            require(edge.writer == writer,"Timestamp read from a failed or superseded call");
+            ++consumers;
+        }
+    }
+    require(consumers == (writer == 0 ? 0 : 2),"Missing timestamp consumers");
+    ordinary = *samples;
+    cursor = 0;
+    var start = now();
+    fresh(data,n);
+    totals.ordinary += now()-start;
+    require(cursor == n,"Incomplete ordinary observations");
+    compare(s);
+    var cold = tw_native_open();
+    require(cold != null,"Missing clock oracle");
+    defer tw_native_close(cold);
+    start = now();
+    require(tw_native_record_clocks(cold,data,n,&source),"Missing fresh sample");
+    var recording = now()-start;
+    totals.recording += recording;
+    project(cold,null,0);
+    compare(cold);
+    require(tw_native_trap(s) == null && tw_native_trap(cold) == null,"Unexpected clock trap");
+    if ticket == 1 { require(digest(s) == digest(cold),"Initial clock history differs"); }
+    else { verify_history(s,cold,totals,elapsed,recording); }
+}
+
+// Freeze real samples for both oracles. No second wall-clock reading
+// could tell us whether we used the right time in the original guest.
+fn compare_live(s: Serial*, data: u8*, n: usize, elapsed: u64): void {
+    var observed = countof(ordinary.selectors);
+    require(s.old.clocks.length == observed,"Missing live clock");
+    ordinary.count = observed;
+    for (var i: usize = 0; i < observed; ++i) {
+        var clock = &s.old.clocks.data[i];
+        require(clock.status == 0 && clock.stamp.seconds >= 0 && clock.stamp.nanos >= 0 &&
+            clock.stamp.nanos < 1000000000,"Invalid live sample");
+        ordinary.replies[i] = {clock.stamp,clock.status};
+        ordinary.selectors[i] = data[i];
+    }
+    cursor = 0;
+    fresh(data,n);
+    compare(s);
+    if s.accepted == 1 { return; }
+    var cold = tw_native_open();
+    require(cold != null,"Missing live clock oracle");
+    defer tw_native_close(cold);
+    var source: ClockSource = {&ordinary,observe};
+    var start = now();
+    require(tw_native_record_clocks(cold,data,n,&source),"Live clock oracle failed");
+    var totals: Totals = default;
+    var recording = now()-start;
+    project(cold,null,0);
+    compare(cold);
+    verify_history(s,cold,&totals,elapsed,recording);
+    require(totals.slow == 0 && totals.excess == 0,"Live sample exceeded repair budget");
+}
+
+fn check_live_clock(): void {
+    var s = tw_native_open();
+    require(s != null,"Missing live clock session");
+    defer tw_native_close(s);
+    var data: u8[3] = {1,2,0};
+    var observed = countof(ordinary.selectors);
+    require(tw_native_record_next(null,s,&data[0],observed,null,0),"Live clock recording failed");
+    project(s,null,0);
+    compare_live(s,&data[0],observed,0);
+    var start = now();
+    require(tw_native_splice(s,1,2,observed,0,&data[observed],1) && tw_native_accept(s,2),"Live append failed");
+    var elapsed = now()-start;
+    project(s,null,0);
+    require(s.old.stats.executed == 0 && s.old.clock_dispatches == 0 && s.recordings == 1,"Resampled live clock");
+    compare_live(s,&data[0],countof(data),elapsed);
+    var kept = s.old.clocks.data[1].stamp;
+    data[1] = 1;
+    start = now();
+    require(tw_native_splice(s,2,3,1,1,&data[1],1) && tw_native_accept(s,3),"Live selector failed");
+    elapsed = now()-start;
+    project(s,null,0);
+    require(s.old.clocks.length == observed && s.old.clocks.data[0].selector == 1 &&
+        s.old.clock_dispatches == 1 && s.old.clocks.data[1].stamp.seconds == kept.seconds &&
+        s.old.clocks.data[1].stamp.nanos == kept.nanos && s.old.print_dispatches == 0 && s.recordings == 1,
+        "Changed selector invalidated an independent clock");
+    compare_live(s,&data[0],countof(data),elapsed);
+}
+
+fn check_clock_samples(s: Serial*, rounds: usize): i32 {
+    check_live_clock();
+    var totals: Totals = default;
+    var samples: Samples = {selectors:{1,2},count:2,..default};
+    var first = &samples.replies[0];
+    var last = &samples.replies[1];
+    first.stamp = {31,99};
+    *last = *first;
+    check_revision(s,&samples,&totals,2,2,false);
+    for (var i: usize = 0; i < rounds; ++i) {
+        // Change the last writer, then update just one of the two words.
+        last.status = -1;
+        check_revision(s,&samples,&totals,1,0,true);
+        ++first.stamp.nanos;
+        check_revision(s,&samples,&totals,1,1,false);
+        ++last.stamp.seconds;
+        check_revision(s,&samples,&totals,0,0,false);
+        *last = *first;
+        check_revision(s,&samples,&totals,1,0,false);
+        ++first.stamp.seconds;
+        check_revision(s,&samples,&totals,1,0,false);
+        samples.count = 1;
+        check_revision(s,&samples,&totals,1,1,true);
+        samples.selectors[0] = 2;
+        check_revision(s,&samples,&totals,1,0,false);
+        samples.count = 0;
+        check_revision(s,&samples,&totals,0,2,false);
+        samples.count = 2;
+        samples.selectors[0] = 1;
+        *last = *first;
+        check_revision(s,&samples,&totals,2,2,false);
+    }
+    return report(s,&totals);
+}

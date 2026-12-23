@@ -20,6 +20,13 @@ struct Region { start: usize; size: usize; }
 // An isolated allocator request can retire one span and create one.
 // Addresses are already the first operand and the result of the visit.
 struct HeapEffect { row: u32; released: u32; claimed: u32; copied: u64; }
+// The Linux x64 and Tower Wasm clock imports both write two i64s.
+struct NativeTimespec { seconds: i64; nanos: i64; }
+struct ClockObservation { row: u32; selector: i32; status: i32; stamp: NativeTimespec; }
+struct ClockSource {
+    context: void*;
+    sample: function(i32,void*,usize,i32,NativeTimespec*);
+}
 struct FillByte { value: u8; }
 struct Edit { address: usize; before: u8; after: u8; }
 struct Receipt {
@@ -213,6 +220,8 @@ struct Trace {
     input: ByteBuffer;
     read_ids: vector(u32);
     read_dispatches: usize;
+    clocks: vector(ClockObservation);
+    clock_dispatches: usize;
     observed: usize;
     short_read: bool;
     print_dispatches: usize;
@@ -232,6 +241,7 @@ struct Trace {
 }
 struct Serial {
     plan: Plan;
+    clock_source: ClockSource*;
     isolated: bool;
     heap_end: usize;
     previous_end: usize;
@@ -321,6 +331,7 @@ fn dispose(t: Trace*): void {
     clear_map(&t.pages);
     bytes_dispose(&t.input);
     vector_dispose(&t.read_ids);
+    vector_dispose(&t.clocks);
     bytes_dispose(&t.output);
     bytes_dispose(&t.aggregates);
     bytes_dispose(&t.transfers);
@@ -1832,6 +1843,37 @@ fn print_step(s: Serial*, args: u64*, id: u32, reused: bool*, prior: u32): void 
     t.stats.stdout_bytes += size;
 }
 
+// Clock samples are external inputs in call order, independently of stdin.
+// An ordinary edit retains the observation at the same ordinal and selector.
+// A supplied source defines the clock input for this candidate, including
+// calls on newly reached paths. Never hand a guest address to the platform.
+fn clock_step(s: Serial*, d: CompiledEntryStep*, args: u64*, id: u32, prior: u32, reused: bool*): u64 {
+    var t = &s.draft;
+    var ordinal = t.clocks.length;
+    var sample: ClockObservation = {row:id,selector:bits(i32,convert(u32,args[0])),..default};
+    var old = ordinal < s.old.clocks.length ? &s.old.clocks.data[ordinal] : null;
+    var retained = old != null && old.selector == sample.selector;
+    var source = s.clock_source;
+    if source != null {
+        sample.status = source.sample(source.context,ordinal,sample.selector,&sample.stamp);
+    } else if retained {
+        sample.status = old.status;
+        sample.stamp = old.stamp;
+    } else {
+        var read = bits(function(i32,i32,NativeTimespec*),d.callback);
+        sample.status = read(sample.selector,&sample.stamp);
+    }
+    // Failure produces only a status. The preceding byte producers survive.
+    if sample.status == 0 {
+        transfer(s,convert(usize,args[1]),sizeof(sample.stamp),bits(u8*,&sample.stamp),id);
+    } else { sample.stamp = default; }
+    *reused = *reused && retained && prior == old.row && sample.status == old.status &&
+        sample.stamp.seconds == old.stamp.seconds && sample.stamp.nanos == old.stamp.nanos;
+    if !*reused { ++t.clock_dispatches; }
+    if !vector_push(&t.clocks,sample) { fail(s,"Cannot retain clock observation"); }
+    return convert(u64,bits(u32,sample.status));
+}
+
 fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, reused: bool*, prior: u32, old: Visit*): u64 {
     // The order of independent worker writes cannot be reconstructed
     // from a synchronization history. Keep streams on the coordinator.
@@ -2161,6 +2203,9 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
         drop_span(s,convert(usize,args[0]),true,convert(usize,d.width));
     } else if kind == NativeOpcode.Print {
         print_step(s,&args[0],id,&reuse,prior);
+    } else if kind == NativeOpcode.Clock {
+        s.eligible = false;
+        v.value = clock_step(s,d,&args[0],id,prior,&reuse);
     } else if kind == NativeOpcode.Read || kind == NativeOpcode.Write {
         if kind == NativeOpcode.Read {
             old = &previous;
@@ -2812,6 +2857,7 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
         }
         s.old.deltas.length = 0;
         s.old.read_dispatches = 0;
+        s.old.clock_dispatches = 0;
         s.old.print_dispatches = 0;
         s.old.transfer_dispatches = 0;
         s.old.heap_dispatches = 0;
@@ -2864,6 +2910,23 @@ export fn tw_native_splice(s: Serial*, base: u32, revision: u32, offset: usize, 
     return prepare_edit(s,base,revision,offset,removed,inserted,size,null,0);
 }
 
+// The source is a synchronous borrow. Publication only owns the returned
+// observations, so discarding a candidate cannot change the accepted clock.
+export fn tw_native_record_clocks(s: Serial*, input: u8*, length: usize, source: ClockSource*): bool {
+    if s == null || s.clock_source != null || source == null || source.sample == null { return false; }
+    s.clock_source = source;
+    defer { s.clock_source = null; }
+    return tw_native_record_next(null,s,input,length,null,0);
+}
+
+export fn tw_native_splice_clocks(s: Serial*, base: u32, revision: u32, offset: usize, removed: usize,
+    inserted: u8*, size: usize, source: ClockSource*): bool {
+    if s == null || s.clock_source != null || source == null || source.sample == null { return false; }
+    s.clock_source = source;
+    defer { s.clock_source = null; }
+    return tw_native_splice(s,base,revision,offset,removed,inserted,size);
+}
+
 // Coordinator reads consume consecutive bytes. A short read or EOF
 // observes the length too, so any non-identical input changes a read.
 // An equal-length edit wholly inside the prefix already failed the
@@ -2895,12 +2958,13 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     var tail = offset+removed;
     defer { if s.pending == 0 { dispose(t); } }
     s.replace_input = false;
-    s.unchanged = n == 0 && removed == size && (size == 0 || bytes_compare(old.data+offset,size,inserted,size) == 0);
+    var same_inputs = n == 0 && (s.clock_source == null || s.old.clocks.length == 0);
+    s.unchanged = same_inputs && removed == size && (size == 0 || bytes_compare(old.data+offset,size,inserted,size) == 0);
     if !s.unchanged {
         if !bytes_reserve(&t.input,length) || !bytes_append(&t.input,old.data,offset) ||
             !bytes_append(&t.input,inserted,size) ||
             (tail < old.length && !bytes_append(&t.input,old.data+tail,old.length-tail)) { return false; }
-        if n == 0 && !s.plan.ready && same_observations(&s.old,&t.input,offset,tail) {
+        if same_inputs && !s.plan.ready && same_observations(&s.old,&t.input,offset,tail) {
             s.unchanged = true;
             s.replace_input = true;
         }
@@ -3451,7 +3515,7 @@ fn trace_storage(t: Trace*): usize {
         + t.tails.capacity*sizeof(VisitTail)+t.uses.capacity*sizeof(ByteUse)
         + page_storage(&t.pages)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
-        + t.transfers.capacity+t.heap.capacity*sizeof(HeapEffect)
+        + t.transfers.capacity+t.heap.capacity*sizeof(HeapEffect)+t.clocks.capacity*sizeof(ClockObservation)
         + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)
         + (t.first.capacity+t.read_ids.capacity+t.arguments.capacity)*sizeof(u32)+t.births.capacity*sizeof(Region);
 }

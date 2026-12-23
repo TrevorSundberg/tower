@@ -66,6 +66,12 @@ fn digest(s: Serial*): u64 {
     }
     for (var i: usize = 0; i < t.transfers.length; ++i) { h = mix(h,convert(u64,t.transfers.data[i])); }
     foreach (var id in &t.read_ids) { h = mix(h,convert(u64,id)); }
+    foreach (var &clock in &t.clocks) {
+        h = mix(h,convert(u64,clock.row));
+        h = mix(h,convert(u64,bits(u32,clock.selector)));
+        h = mix(h,convert(u64,bits(u32,clock.status)));
+        h = mix(mix(h,bits(u64,clock.stamp.seconds)),bits(u64,clock.stamp.nanos));
+    }
     foreach (var id in &t.arguments) { h = mix(h,convert(u64,id)); }
     for (var i: u32 = 1; i <= visit_count(t); ++i) {
         var row = read_visit(t,i);

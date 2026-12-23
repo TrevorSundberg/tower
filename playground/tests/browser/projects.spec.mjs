@@ -50,6 +50,8 @@ async function executeProject(page, output) {
 async function selectStronghold(page, example) {
   await page.locator('#project-kind').selectOption('example:stronghold_' + example);
   await expect(page.locator('#filename')).toHaveText('stronghold_' + example + '.tower');
+  // Rendering the new project's tree can move Execute on a phone.
+  await expect(page.locator('#status')).toContainText('Complete');
 }
 async function editAndExecute(page, before, after, output) {
   const source = await outputText(page, 'editor');

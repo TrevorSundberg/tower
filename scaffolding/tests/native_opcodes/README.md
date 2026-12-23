@@ -55,6 +55,24 @@ They cannot be lent to a native interval. Use `tower.temporal.opcodes.v1`
 for a guest that borrows native memory. Neither profile changes the
 ordinary object used as the output oracle.
 
+The single-lane isolated profile records the Linux x64 and Tower Wasm32
+`clock_gettime(i32, ptr)` import. Each call consumes its selector and
+destination and an ordered observation independent of stdin. On success
+it produces the status and two signed 64-bit fields in guest memory. On
+failure the previous memory producers survive. This boundary covers the
+status and timestamp only. It does not expose libc's thread-local errno.
+
+With `tw_native_record_next` and `tw_native_splice`, the platform supplies a
+sample for a newly observed ordinal or a changed selector. An unchanged
+ordinal and selector keep their accepted sample. To provide explicit clock
+inputs, use `tw_native_record_clocks` and `tw_native_splice_clocks` with a
+`ClockSource`. The serial host calls the source synchronously in the new
+execution order, starting at ordinal zero. The callback fills host storage.
+Neither its context nor that storage survives the call. The accepted trace
+retains only the observed data. Use this interface even with a zero-length
+stdin edit when just the clock changes. Discarding the candidate leaves the
+previous observations intact.
+
 The isolated heap fixture reads into an allocation and calls the
 compiler's arena allocator on a second one. Each edit checks the
 allocation addresses and sizes, the output on both streams and the
@@ -98,6 +116,7 @@ build/opcode-check/import_scan growth-sweep
 build/opcode-check/literal_scan literal-sweep
 build/opcode-check/name_scan name-sweep
 build/opcode-check/isolated_heap heap-sweep
+build/opcode-check/clock_samples clock-sweep
 build/opcode-check/serial_trap trap-sweep
 build/opcode-check/callback callback-sweep
 build/opcode-check/recursive recursive-sweep
@@ -112,6 +131,7 @@ node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_sca
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/literal_scan.wasm literal-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/name_scan.wasm name-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/isolated_heap.wasm heap-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/clock_samples.wasm clock-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/serial_trap.wasm trap-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/callback.wasm callback-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/recursive.wasm recursive-sweep
@@ -131,6 +151,14 @@ runs eight table rounds and every growth size in the existing scan jobs.
 The literal sweep checks the magnitude accumulated before an invalid
 digit or overflow. The name sweep moves the second operand without
 dispatching another read of its length or spelling.
+
+The [clock sweep](serial_clocks.tower) checks a platform sample and a
+change of selector, then varies the observations in a two-call guest.
+The second call fails, exposing an equal stamp from the first call. Both
+loads must change producers and neither print may run. Changing the first
+stamp's nanoseconds must then rerun exactly one print. The sweep also
+removes and restores calls, cancels proposed revisions and compares with
+an ordinary guest and a fresh recording given the same observations.
 
 The [callback sweep](serial_callbacks.tower) changes the selected function
 inside a loop. Switching `Laa` to `Raa` leaves stdout equal to `aa`. Both

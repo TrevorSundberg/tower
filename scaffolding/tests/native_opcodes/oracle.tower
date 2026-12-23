@@ -4,7 +4,7 @@ import ..library.bytes_types;
 import ..host.platform_output;
 
 // The independent optimized module keeps every original guest instruction.
-// Link only its three platform imports to this serial test transcript.
+// Link its platform imports to the serial test transcript.
 extern fn fresh_root(): void;
 var oracle_input: u8*;
 var oracle_size: usize;

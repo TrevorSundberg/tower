@@ -1,0 +1,21 @@
+import tower;
+import library.platform;
+
+struct Stamp { seconds: i64; nanos: i64; }
+extern fn clock_gettime(id: i32, value: Stamp*): i32;
+
+// A failed sample must leave the last successful writer in place. A
+// successful sample can change the writer without changing either word.
+var input: u8[2];
+var count = platform_read(0,&input[0],sizeof(input));
+var stamp: Stamp = {17,23};
+if count == 2 {
+    var first = clock_gettime(convert(i32,input[1]),&stamp);
+    platform_write(2,bits(u8*,&first),sizeof(first));
+}
+if count > 0 {
+    var last = clock_gettime(convert(i32,input[0]),&stamp);
+    platform_write(1,bits(u8*,&last),sizeof(last));
+}
+print(stamp.seconds);
+print(stamp.nanos);
