@@ -485,20 +485,37 @@ fn check_visit_blocks(): void {
     var chain: Binding = default;
     for (var i: u32 = 0; i <= VisitBlockRows; ++i) {
         var v: SavedVisit = {i,7,i,2,0};
-        if i == 3 { v.value = 0x8000000012345678; }
+        if i == 3 || i == 31 || i == 32 || i == 223 { v.value = 0x8000000012345678; }
         if i == 4 { v.first = 0x12345678; v.second = 0x89abcd01; }
+        if i == 224 { v.value = 0x7ff8000000000017; }
+        if i == 255 { v.first = 0x12345678; v.second = 0xcdf1abcd; }
+        if i == VisitBlockRows { v.value = 0xffffffff00000000; }
         require(add_block_row(&t,v),"Missing block row");
         require(link_visit(&t,&chain,i+1),"Missing block link");
+        if i == 223 {
+            require(t.column_bytes == 2*VisitMaskBytes &&
+                saved_word(&t,32) == v.value && saved_word(&t,33) == v.value &&
+                saved_word(&t,34) == 33 && saved_row(&t,5).second == 0x89abcd01,
+                "Repeated upper words lost their row masks");
+        }
+        if i == 224 {
+            require(t.column_bytes == VisitDenseBytes+VisitMaskBytes,
+                "Promoting the value column changed the operand column");
+        }
     }
     require(visit_count(&t) == VisitBlockRows+1 && t.blocks.length == 2 &&
-        t.column_bytes == 2*VisitBlockRows*sizeof(u32),"Wrong visit column accounting");
+        t.column_bytes == 2*VisitDenseBytes+VisitMaskBytes,"Wrong visit column accounting");
     require(trace_storage(&t) == t.blocks.capacity*sizeof(VisitBlock*)+2*sizeof(VisitBlock)+t.column_bytes,
         "Missing block storage");
     for (var i: u32 = 0; i <= VisitBlockRows; ++i) {
         var row = saved_row(&t,i+1);
-        var value: u64 = i == 3 ? 0x8000000012345678 : convert(u64,i);
+        var value = convert(u64,i);
+        if i == 3 || i == 31 || i == 32 || i == 223 { value = 0x8000000012345678; }
+        if i == 224 { value = 0x7ff8000000000017; }
+        if i == VisitBlockRows { value = 0xffffffff00000000; }
         require(row.value == value && saved_word(&t,i+1) == value &&
-            row.first == (i == 4 ? 0x12345678 : i) && row.second == (i == 4 ? 0x89abcd01 : 2) &&
+            row.first == (i == 4 || i == 255 ? 0x12345678 : i) &&
+            row.second == (i == 4 ? 0x89abcd01 : (i == 255 ? 0xcdf1abcd : 2)) &&
             row.header == 7 && row.next == (i == VisitBlockRows ? 0 : i+2),"Block changed a visit");
     }
 }

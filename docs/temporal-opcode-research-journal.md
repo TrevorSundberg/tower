@@ -257866,3 +257866,94 @@ The [caller permission proof](research/stronghold-proofs-proposal.md#2026-12-23-
 checks the same execution with shared and exclusive borrows already
 active on other objects. It preserves the result of any subsequent
 permission check, including rejection of a conflicting write or release.
+
+### December 23 · Compressing high words in growing repair histories
+
+Restoring the first byte after a NUL shortened a 1,000-byte source
+scan exposed a timing failure on Linux x64 at `4f4ca85fb`. The edit
+executed 8,002 of 8,022 operations, used 2,608,793 ns and had a fresh
+recording of 1,154,443 ns. The limit was 2,231,664 ns. One of 30
+additional runs failed at that same revision. An instrumented Tower
+copy measured CPU time, faults and scheduling for the repair and fresh
+recording separately. In two slow runs, publication took under 117 µs,
+CPU time tracked wall time, and both repairs had 129 minor faults and
+zero involuntary context switches. The raw guest Linux allocator uses
+a separate mapping for each block and optional column.
+
+The [serial recorder](../scaffolding/host/native_opcode_serial.tower)
+now obtains these private buffers from the existing host allocator.
+Their lifetime ends with the owning trace on discard, retirement or
+close. No guest allocation changes. The block index still owns pointers
+to stable blocks. In each block the upper 32 bits of a value and the
+two upper producer halves can each use a separate column. A missing
+column denotes zero. The first nonzero word now takes 36 bytes for a
+shared word and 256 bits of presence. A second distinct nonzero word
+expands the column to 1,028 bytes, including a zero header. Expansion
+reads the mask in reverse index order so a write cannot clobber a bit
+still needed for decoding. A failed growth retains the original pointer.
+The allocator may transiently copy during reallocation. The byte totals
+below count owned capacity and exclude allocator internals.
+
+With just the allocator change the first undo had 45 minor faults.
+A separate strace count over all 120 edits plus the initial and oracle
+runs fell from 7,882 mappings to 7,065. Traced runs distort elapsed
+times and are excluded from the comparison. A first compression trial
+added common fields to every block. That charged an extra 360 bytes
+for a Wasm import scan which never used a high column. Storing the
+word with the optional mask removed this cost. Zeroing the entire mask
+after a host allocation also let LLVM emit an unavailable calloc import
+on Wasm. The final code initializes the words through the first wide
+row and initializes subsequent words on entry.
+
+The [column test](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+reads the repeated word across rows 31 and 32, promotes the value and
+producer columns at different rows and checks each reconstructed value,
+both producers and the link into the next block. It includes an exact
+NaN payload and zero high words after promotion. The existing source
+and UTF-8 guests exercise this test on x64 and Wasm.
+
+On the same Linux Xeon Gold 6130 and release Tower compiler with LLVM
+19.1.7, compare the original and revised serial hosts linked to the same
+guest and fresh objects. Run the source scan with `table-sweep` ten
+times per physical CPU on CPUs 16, 18, 20, 24, 26, 28 and 30. Each
+process uses one CPU. Alternate launch order by round. Both versions
+checked 8,400 accepted edits, 700 cancelled previews and 350 broad
+repairs, with zero wrong results, refusals, fallbacks, live history
+mismatches, live byte overruns or peak violations. The original missed
+the time limit four times and the revision missed it zero times.
+Median per-process maximum broad repair fell from 1.446 to 1.296 ms.
+Total wall time was 11.20 and 11.01 s, CPU 10.84 and 10.63 s, process
+peak RSS 2,528 and 2,180 KiB. Each process executed 95,820 guest
+operations and inspected 546,340 occurrences.
+
+| Sweep | x64 peak history before | x64 after | Wasm before and after |
+| --- | ---: | ---: | ---: |
+| 1,000-byte source scan | 175,033 | 148,361 | 145,745 |
+| Growing source scan | 180,113 | 151,461 | 148,473 |
+| 1,000-byte UTF-8 scan | 256,245 | 213,761 | 210,013 |
+| Growing UTF-8 scan | 262,561 | 218,101 | 214,281 |
+
+Across 13 linked programs per target, 14,593 accepted edits included
+2,061 identical and 1,465 broad repairs. Another 2,950 previews were
+discarded. On both targets the revised run had zero wrong results,
+refusals, fallbacks, live history mismatches, live byte overruns,
+time misses or peak violations. The guest and inspection counts were
+identical before and after. Aggregate x64 repair was 2,140.64 and
+2,027.66 ms. Wasm under Node 22.23.5 took 487.52 and 475.70 ms.
+Ordinary execution still wins on both targets. These single-lane tests
+show a 16.9% reduction in maximum retained bytes on x64. They leave
+the 50% goal open. Wasm had no high words to compress in these scans.
+
+The separate local compiler corpus replayed the two 321-file sequences
+through source NUL scanning, UTF-8 validation and source location on
+both compiled targets. Each routine and sequence accepted 395 edits
+including 46 returns to the first edited file, plus 29 previews checked
+against fresh recording and cancelled. The length-changing sequence
+included 110 inserts, 55 deletions, 183 replacements of different
+widths, 18 equal-width replacements and 29 identical parents. All
+matched ordinary output and fresh history, with no refusals, fallbacks
+or live byte overruns. No edit reached 90% dispatch. These tests used
+the host at `4f4ca85fb` and did not run the compiler pipeline. The 18
+mixed and 255 splice refusals in the earlier pipeline runs remain
+failures. Even the mixed x64 NUL scan inspected 1,053,348 occurrences
+to dispatch 4,322. Reducing that inspection work remains necessary.

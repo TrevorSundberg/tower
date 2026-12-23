@@ -4,6 +4,7 @@ import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
 import {runtime_format_value} from platform_output;
+import {compiler_host_reallocate,compiler_host_deallocate} from memory;
 import {RuntimePrintText} from runtime_output_tags;
 import {InterpreterRootBase, InterpreterStackBytes, InterpreterHeapBytes, im_align} from .compiler.interpreter_types;
 
@@ -191,6 +192,8 @@ fn write_producer(p: PageMap*, line: Line*, index: usize, width: usize, span: u6
 // block pays for high value bits and high producer bits independently.
 // "second" can also be a select descriptor or an extended row index.
 var VisitBlockRows: usize = 256;
+var VisitMaskBytes: usize = (1+(VisitBlockRows+31)/32)*sizeof(u32);
+var VisitDenseBytes: usize = (1+VisitBlockRows)*sizeof(u32);
 struct ShortVisit { low: u32; header: u32; first: u16; second: u16; next: u32; }
 struct VisitBlock { rows: ShortVisit[VisitBlockRows]; high: u32*; upper: u32*; }
 
@@ -307,9 +310,9 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.repair);
     vector_dispose(&t.links);
     foreach (var p in &t.blocks) {
-        free(p.high);
-        free(p.upper);
-        free(p);
+        compiler_host_deallocate(p.high);
+        compiler_host_deallocate(p.upper);
+        compiler_host_deallocate(p);
     }
     vector_dispose(&t.blocks);
     free(t.packed);
@@ -1146,7 +1149,7 @@ fn draft_word(t: Trace*, id: u32): u64 {
     var p = t.blocks.data[offset/VisitBlockRows];
     var at = offset%VisitBlockRows;
     var value = convert(u64,p.rows[at].low);
-    if p.high != null { value |= convert(u64,p.high[at])<<32; }
+    if p.high != null { value |= convert(u64,column_word(p.high,at))<<32; }
     return value;
 }
 
@@ -1155,25 +1158,51 @@ fn block_row(t: Trace*, id: u32): SavedVisit {
     var p = t.blocks.data[offset/VisitBlockRows];
     var at = offset%VisitBlockRows;
     var r = &p.rows[at];
-    var high: u32 = p.upper == null ? 0 : p.upper[at];
+    var high: u32 = p.upper == null ? 0 : column_word(p.upper,at);
     var value = convert(u64,r.low);
-    if p.high != null { value |= convert(u64,p.high[at])<<32; }
+    if p.high != null { value |= convert(u64,column_word(p.high,at))<<32; }
     return {value,r.header,convert(u32,r.first)|(high<<16),
         convert(u32,r.second)|(high&0xffff0000),r.next};
 }
 
-// Rows before the first wide entry have zero upper bits. Later rows
-// initialize their own entry, including when it goes back to zero.
+// An absent column is all zero. The first word is the shared nonzero
+// value followed by a bit per row, or zero followed by one word per row.
+fn column_word(column: u32*, at: usize): u32 {
+    if column[0] == 0 { return column[1+at]; }
+    var bit = convert(u32,1)<<convert(u32,at%32);
+    return (column[1+at/32]&bit) != 0 ? column[0] : 0;
+}
+
 fn visit_column(t: Trace*, data: u32**, at: usize, value: u32): bool {
-    if *data == null {
+    var column = *data;
+    if column == null {
         if value == 0 { return true; }
-        var column = alloc(u32,VisitBlockRows);
+        column = bits(u32*,compiler_host_reallocate(null,VisitMaskBytes));
         if column == null { return false; }
-        t.column_bytes += VisitBlockRows*sizeof(u32);
-        fill(column,0,at*sizeof(u32));
+        column[0] = value;
+        fill(column+1,0,(at/32)*sizeof(u32));
+        column[1+at/32] = convert(u32,1)<<convert(u32,at%32);
+        t.column_bytes += VisitMaskBytes;
         *data = column;
+        return true;
     }
-    (*data)[at] = value;
+    if column[0] != 0 {
+        if at%32 == 0 { column[1+at/32] = 0; }
+        if value == 0 { return true; }
+        if column[0] == value {
+            column[1+at/32] |= convert(u32,1)<<convert(u32,at%32);
+            return true;
+        }
+        // A second nonzero word needs a dense column. Expand backward
+        // so each mask word survives through its last read.
+        column = bits(u32*,compiler_host_reallocate(column,VisitDenseBytes));
+        if column == null { return false; }
+        *data = column;
+        for (var i = at; i != 0; --i) { column[i] = column_word(column,i-1); }
+        column[0] = 0;
+        t.column_bytes += VisitDenseBytes-VisitMaskBytes;
+    }
+    column[1+at] = value;
     return true;
 }
 
@@ -1181,11 +1210,14 @@ fn add_block_row(t: Trace*, v: SavedVisit): bool {
     var at = t.block_rows%VisitBlockRows;
     var index = t.block_rows/VisitBlockRows;
     if index == t.blocks.length {
-        var p = alloc(VisitBlock,1);
+        // These private rows and their columns live until this trace
+        // retires. Use the host allocator so growth on Linux does not
+        // map and unmap each block and column separately.
+        var p = bits(VisitBlock*,compiler_host_reallocate(null,sizeof(VisitBlock)));
         if p == null { return false; }
         p.high = null;
         p.upper = null;
-        if !vector_push(&t.blocks,p) { free(p); return false; }
+        if !vector_push(&t.blocks,p) { compiler_host_deallocate(p); return false; }
     }
     var block = t.blocks.data[index];
     if (v.value > 0xffffffff || block.high != null) &&
