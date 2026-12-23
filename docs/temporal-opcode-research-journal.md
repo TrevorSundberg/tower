@@ -258873,3 +258873,41 @@ after, were 339.47 to 343.34 (staged loop), 392.68 to 391.15 (fixture),
 and 795.06 to 795.78 (packing). These samples cannot isolate the cost of
 a single check. Generated operations without their own span still use
 the enclosing offset.
+## 2026-12-23 — Build the Linux compiler's browser and WASI runtimes from source
+
+On `a04502f00`, the previous Linux builder copied `runtime-wasm32.ll`
+from the verified bootstrap. Verification authenticated the old runtime
+but could not propagate edits to `host.guest_wasm_runtime`. The WASI build
+imported `guest_wasi` before the allocator and byte routines, changing
+source offsets and the linked module relative to the CMake build.
+
+The [guest resource builder](../scaffolding/tools/linux_guest_resources.tower)
+now builds both wasm32 targets with the same byte and heap imports.
+The browser calls `tower_main` and supplies print and trap. Only the WASI
+command imports the guest output and entry modules and binds `_start`.
+The launcher still verifies the full bootstrap before running the builder.
+
+On Debian 12 x64 with LLVM 19.1.7, ran
+`TOWER_BUILD_JOBS=8 bash playground/scripts/build_linux_x64.sh OUTPUT`
+with the checked-in bootstrap, then with the first successor. The previous
+builder took 34.93 s. The two new builds took 35.94 and 35.01 s. These
+are individual runs. Both new distributions matched across 164 files.
+Only the two Wasm resources changed against the old builder. All ten
+runtime IR files matched a fresh CMake build after excluding the first
+line containing the LLVM module path.
+
+The [regression check](../bootstrap/README.md#check-the-wasm-runtimes)
+rejected both of the old builder's linked outputs for `number_literals`
+and passed both new generations. Linking the test object alone failed
+on the allocator symbols. The documented command links the guest host
+library as well. The nine [matrix examples](platform-target-matrix.md#example-execution-by-target)
+and `number_literals` linked byte for byte against the CMake outputs for
+both targets. Ran them with Chromium 159 through `executeWasm` and Node
+22.23.5 through `scaffolding/tests/host-wasi.mjs`.
+
+In a private source copy, changed the Wasm allocator's heap layout
+check from 12 to 16. Only the two Wasm resources changed. The memory
+example reached the allocation failure branch on both targets. An
+initial assertion expected the string contents, but `print` on the
+pointer printed its address. Both runs reported length zero and 42
+instead of the successful run's length five, first byte 84 and 42.

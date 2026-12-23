@@ -1,0 +1,39 @@
+import tower;
+import .library.bytes;
+import .library.bytes_types;
+import .tools.bootstrap_comparison;
+import .tools.tool_files_posix;
+import .tools.tool_process_linux;
+
+extern fn rmdir(path: u8*): i32;
+
+// The floating output keeps the guest formatter live. Compare linked modules
+// so LLVM's path-dependent ModuleID comment cannot mask a runtime difference.
+fn compile_example(compiler: u8*, target: u8*, output: u8*): bool {
+    var args: u8*[9] = {compiler, "scaffolding/tests/number_literals.tower", "--target", target,
+        "--numeric-semantics", "deterministic", "-o", output, null};
+    return tool_process_status(tool_process(compiler, &args[0])) == 0;
+}
+
+fn compare_target(reference: u8*, successor: u8*, directory: u8*, target: u8*): bool {
+    var left: ByteBuffer = default; var right: ByteBuffer = default;
+    defer bytes_dispose(&left); defer bytes_dispose(&right);
+    if !tool_join(&left, directory, "reference.wasm") || !tool_join(&right, directory, "successor.wasm") { return false; }
+    defer remove(left.data); defer remove(right.data);
+    return compile_example(reference, target, left.data) && compile_example(successor, target, right.data)
+        && bootstrap_comparison_equal(directory, "reference", "successor", ".wasm");
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("Supply the CMake compiler and Linux self-built compiler from the same checkout"); return 2; }
+    var directory: ByteBuffer = default; defer bytes_dispose(&directory);
+    if !tool_join(&directory, "/tmp", "tower-wasm-XXXXXX") || mkdtemp(directory.data) == null { return 1; }
+    defer rmdir(directory.data);
+    var targets: u8*[2] = {"wasm32-unknown-unknown", "wasm32-wasi"};
+    var ok = true;
+    foreach (var target in &targets) {
+        puts(target);
+        if !compare_target(argv[1], argv[2], directory.data, target) { ok = false; }
+    }
+    return ok ? 0 : 1;
+}

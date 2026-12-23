@@ -107,9 +107,7 @@ fn install(b: Build*): bool {
             start = at + 1;
         }
     }
-    var pin: ByteBuffer = default; defer bytes_dispose(&pin);
-    if !tool_join(&pin, getenv("PIN"), "share/tower") { return false; }
-    return copy_member(pin.data, output, "runtime-wasm32.ll") && build_native_resources(b, output);
+    return build_guest_resources(b, output);
 }
 
 fn build(edit_status: i32*): bool {

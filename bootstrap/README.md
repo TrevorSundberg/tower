@@ -657,15 +657,40 @@ processes. Each compiler runs with one worker. Use `TOWER_BUILD_JOBS=1` for a
 serial build.
 
 The package contains the compiler, the checkout's `scaffolding/builtin_modules.txt`
-members, eight native guest runtime IR files built from the checkout and the pinned
-Wasm runtime. CMake's
-`playground/scripts/build-native.sh` remains the reference that regenerates guest
-IR from source. Compiler ELF comparisons require the same source path, predecessor,
+members and ten guest runtimes built from the checkout. The
+[Tower builder](../scaffolding/tools/linux_guest_resources.tower) compiles
+the browser and WASI runtimes from the same memory and byte operations.
+The browser supplies print and trap and calls `tower_main`. The WASI
+command supplies its own output and `_start` entry.
+Compiler ELF comparisons require the same source path, predecessor,
 target registry, LLVM runpath and SDK. Each invocation builds in a private
 directory next to the destination. The builder waits for admitted work, checks
 the packaged executable and publishes the complete directory in one rename.
 A failed invocation can be retried with the same destination. For a new build
 alongside a successful one, choose a new directory.
+
+### Check the Wasm runtimes
+
+After the self-build above, compare both linked Wasm modules with the
+independent CMake build from the same checkout. From the repository root
+with CMake and Ninja installed, run
+
+```sh
+export TOWER_NATIVE_BUILD="$PWD/build/wasm-reference"
+bash playground/scripts/build-native.sh --configure-only
+cmake --build "$TOWER_NATIVE_BUILD" --target towerc --parallel 4
+tc="$PWD/build/linux_x64/towerc"
+"$tc" scaffolding/tests/linux_wasm_resources.tower --library --target x86_64-pc-linux-gnu -o build/check-resources.o
+"$tc" --link-executable build/check-resources.o "$TOWER_NATIVE_BUILD/guest-host-library.o" -o build/check-resources
+build/check-resources "$TOWER_NATIVE_BUILD/towerc" "$tc"
+```
+
+The [check](../scaffolding/tests/linux_wasm_resources.tower) builds
+`number_literals.tower` with deterministic numeric semantics to exercise
+the floating-point formatter. It compares the linked bytes independently
+for `wasm32-unknown-unknown` and `wasm32-wasi` and exits nonzero on
+either mismatch. The two builders use different paths in their LLVM IR
+comments, which do not appear in the linked modules.
 
 ## Tower build tools
 

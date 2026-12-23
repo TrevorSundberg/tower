@@ -16,7 +16,7 @@ if [[ -e $output || -L $output ]]; then echo "Output already exists: $output" >&
 pin=$root/bootstrap/linux-x64
 (cd "$pin" && sha256sum --check --quiet SHA256SUMS)
 TC=$(realpath -e -- "${TOWER_BOOTSTRAP_COMPILER:-$pin/towerc}")
-export SRC=$root/scaffolding PIN=$pin
+export SRC=$root/scaffolding
 llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
 SDK=$(realpath -e -- "${TOWER_SYSROOT:-/}")
 export TC SDK
