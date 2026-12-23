@@ -1016,7 +1016,20 @@ export fn main(argc:i32,argv:u8**): i32 {
     var invalid=parser ? "(2+!)*(7-4)" : "!";
     var rejected:NativeCandidate=default;
     defer native_candidate_close(&rejected);
+    // The sparse proposal still stops at the guard. Check the target it
+    // reports against cold execution. The serial host tests publication
+    // and recovery on this input.
+    var stopped: NativeOpcodeSession = default;
+    defer native_close(&stopped);
+    require(!native_record(&stopped,tower_native_record_v1,invalid,strlen(invalid)) &&
+        stopped.problem != null && strcmp(stopped.problem,"Expected a decimal digit")==0 &&
+        stopped.problem_offset == 0,"Missing cold parser diagnostic");
     require(!native_prepare(&s,&rejected,invalid,strlen(invalid)) && rejected.problem!=null && strcmp(rejected.problem,"Changed native branch requires a new path")==0,"Expected a changed guard");
+    require(rejected.refused_to != 0 && rejected.refused_to < convert(usize,tower_native_entry_count_v1()),"Missing sparse guard target");
+    var step = &tower_native_entries_v1()[rejected.refused_to];
+    var diagnostic = bits(NativeEntryTrap*,step.callback);
+    require(step.tag == convert(u32,NativeOpcode.Trap)+1 && diagnostic != null &&
+        diagnostic.message == stopped.problem && diagnostic.offset == convert(u64,stopped.problem_offset),"Wrong sparse terminal entry");
     require(!native_accept(&s,&rejected) && !native_accept(&s,&late),"Rejected or stale candidate replaced accepted history");
     check_output(&s,answer);
     edit(&s,initial,answer,0,right,true,false,8);
@@ -1026,6 +1039,6 @@ export fn main(argc:i32,argv:u8**): i32 {
         && invalid_record.problem != null && strcmp(invalid_record.problem,"Native SSA operand does not match its dispatched producer") == 0,
         "Recorder accepted false SSA provenance");
     require(invalid_record.sites.capacity == 0, "Failed recording retained its SSA lookup table");
-    puts("rejected branch, stale publication and false producer controls passed");
+    puts("sparse host refused terminal edit, checked diagnostic, stale publication and false producer");
     return 0;
 }

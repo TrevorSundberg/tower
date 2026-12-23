@@ -93,19 +93,23 @@ fi
 if [[ $suffix = linux-x64 ]]; then
     "$tc" scaffolding/host/work_linux.tower --library "${flags[@]}" -o "$work/frame-worker.o"
 fi
+timing=${5:-}
 run_interval() {
     local out=$1 name=$2 host=$3 object
+    local -a command
     shift 3
     if [[ $suffix = linux-x64 ]]; then
         local objects=()
         for object in "$@"; do objects+=(--link "$object"); done
         "$tc" --sysroot "$sdk" --link-executable "$host" "${objects[@]}" --link "$work/runtime.o" -o "$out"
-        "$out" "$name"
+        command=("$out")
     else
         wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \
             "$host" "$@" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$out.wasm"
-        node "$f/wasm_host.mjs" "$out.wasm" "$name"
+        command=(node "$f/wasm_host.mjs" "$out.wasm")
     fi
+    if [[ $timing == --time-after-join && $name == *.serial ]]; then return; fi
+    "${command[@]}" "$name"
 }
 if [[ $suffix = wasm32 ]]; then
     "$tc" "$f/clock_growth.tower" "${flags[@]}" -o "$work/clock_growth.o"
@@ -281,6 +285,9 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
         run_interval "$work/interval" "$fixture" "$work/interval.o" "$work/span.o" "$base.o"
     fi
     case "$fixture" in
+        bulk_expression|parity)
+            run_interval "$base.serial" "$fixture.serial" "$work/serial.o" "$base.o" "$base.fresh.o"
+            ;;
         live_heap|compiler_join|final_iteration|serial_frames|local_resize|typed_blocks)
             run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
             ;;

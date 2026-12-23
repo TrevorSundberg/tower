@@ -4204,6 +4204,15 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
         var d=&steps[pc];
         if !(d.tag!=0) { c.problem="Undescribed entry operation"; return false; }
         var kind=bits(NativeOpcode,convert(u64,d.tag-1));
+        // A terminal entry carries a diagnostic record in the callback
+        // slot. It cannot be invoked as a scalar repair function.
+        if kind == NativeOpcode.Trap {
+            var failure = bits(NativeEntryTrap*,d.callback);
+            if failure == null { c.problem = "Missing terminal diagnostic"; return false; }
+            c.problem = failure.message;
+            c.problem_offset = convert(usize,failure.offset);
+            return false;
+        }
         if run.first_phi!=0 && pc>=phi_entry && pc< native_landing_site(&h.rows.data[run.interior_landing-1]) {
             // A loop exit block can compute a value and jump to the phi.
             // Its unconditional edge keeps the original fork as control.

@@ -257206,3 +257206,259 @@ The editable owner and its guard are in the Playground catalog.
 The audit of the two target widths passed at 3,877 declarations
 with one and four workers. These are sequential Foundation results.
 The temporal re-execution policy and engines are unchanged.
+
+### December 23 · Reaching an explicit trap and repairing out of it
+
+The [bulk parser](../scaffolding/tests/whole_program_bulk_expression_fixture.tower)
+and [parity guest](../scaffolding/tests/whole_program_parity_fixture.tower)
+both use ordinary `trap(message,0)`. The optimized LLVM kept the quoted
+messages as private writable globals. The existing literal guard required
+a constant global, so a changed decision could reach a site without a
+compiled terminal operation. The preceding conversion tests used
+immutable messages and missed this case.
+
+The [LLVM pass](../scaffolding/backend/native_opcodes.tower) examines
+each private string before adding host references. It can mark a
+terminated literal constant when every use is argument zero of a direct
+call to the runtime trap. An escaping, stored or otherwise used pointer
+fails that test. The existing trap instruction still requires a constant
+offset of the target size and an unreachable successor. The module owns
+the message for the lifetime of the session. LLVM 19 verified the two
+instrumented modules for x64 and Wasm. In a separate control, writing the
+first byte through the pointer kept the global writable on both targets.
+Mutable diagnostics still need their bytes recorded at the trap.
+
+The [serial tests](../scaffolding/tests/native_opcodes/serial_traps.tower)
+share the cancellation, publication, terminal-order and fresh-history
+checks with the existing conversion fixture. They link the same objects
+as the sparse tests. Each new trial discards a preview and tries its
+stale ticket before publishing. Every offset receives a replacement,
+deletion and insertion, each followed by undo. The test also appends
+past the requested read size, clears stdin, repeats a trap and corrects
+it. Both the unread append and its removal dispatch zero guest operations.
+A trap must end the live trace, name the expected diagnostic and offset
+and exclude any later effect. The conversion fixture still checks the
+stderr byte written before its trap. Successful revisions use ordinary
+output as a second oracle. I also linked the ordinary guests to a separate
+process and checked exit code 1 and the message for all 47 trapping
+revisions on each target.
+
+| Serial guest per target | Accepted | Cancelled | No-ops | Traps | Guest dispatches | Inspected | Fresh operations | Broad edits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bulk parser | 79 | 79 | 2 | 40 | 1,974 | 3,310 | 3,332 | 31 |
+| Parity | 16 | 16 | 2 | 7 | 103 | 149 | 161 | 6 |
+
+Each target had zero wrong results, zero refusals, zero recording
+fallbacks, zero mismatches of occurrences or semantic digest and zero
+violations of the live byte, broad time or peak storage limits in the
+paired run. The check compares control, operand and memory producers
+and visit order after every edit. It counts buffer capacity and temporary
+draft storage separately from process RSS. The serial validator still
+inspects the selected path. These results leave whole-compiler coverage
+and skipping validation of large unaffected stretches open.
+
+**Open acceptance failure.** The older sparse session used by the
+Playground refused the invalid digit once per guest on each target. The
+guard test checks the refusal and looks up its new target site. It compares
+the message pointer and offset there with the cold sparse diagnostic,
+retains stale-ticket and false-producer checks, and reports the refusal.
+The serial tests require acceptance and recovery of those same inputs.
+No output diff, restart or second recording was added to repair.
+The next step is to carry the terminal occurrence through the shared
+publication path, including effects, then exercise correction in the
+Playground and in the retained compiler.
+
+The first preflight on `214f16b1a` promoted the strings before computing
+control joins. That let an explicit terminal path become part of a checked
+guard. The x64 path length test refused a changed branch and the Wasm
+inserted visit test produced wrong bytes. I kept both tests intact and
+moved the use check to global registration after join planning. This
+keeps explicit traps separate from compiler generated checked guards.
+
+The second preflight passed those serial edits but the x64 inactive
+stack test refused a change and Wasm failed to rejoin an inserted visit.
+The sparse host inferred a continuing loop exit from the existence of
+an entry. A trap now has an entry and still ends execution. Checking
+its opcode in `native_continuing_increment` restored that distinction.
+With this fix the sparse driver passed the 12 inactive stack, 36 path
+length and 19 inserted visit edits on both targets. The invalid parser
+digit still fails sparse acceptance.
+The release links the two new serial checks alongside the sparse checks
+and runs them in the existing timed stage when parallel builds have
+drained. Standalone runs execute them immediately after linking.
+
+The third preflight exposed a dispatch error in the sparse continuation.
+The x64 stack phi test jumped into `tower.native.trap` and Wasm reported
+a function table index out of bounds during the heap entry check. The
+trap descriptor holds the message and offset in the slot where scalar
+entries keep a function pointer. The continuation now reads the descriptor
+on reaching a trap. The stack phi test ran through its 12 revisions and
+the heap test checked the exact truncated payload message and offset
+before continuing on both targets. The sparse session still keeps the
+old revision on those errors.
+
+I also exercised the Playground guest API directly. For each parser on
+each target I tried the invalid digit once with `tw_native_image` and
+once with `tw_native_splice`. All eight edits were refused. The old
+revision and its writes survived and a subsequent correct digit matched
+ordinary execution. These are separate from the lower-level guard tests.
+
+#### Reservation and measurements
+
+A short read cut the parser from 64 operations to four. Reserving the
+entire old trace exceeded the Wasm fresh storage allowance by 888 bytes.
+An insertion at the front could end after seven operations too. Waiting
+for eight rows before reserving the old length still missed by 628 bytes
+because literal rows also take space. Growing every short history on
+demand passed the storage checks but cost 15.1% in x64 repair time. The
+Linux runtime maps and unmaps each allocation. A later experiment with
+a delayed hint still cost 12.9%. During that comparison the unchanged
+x64 source table control also failed one time check at revision 6, taking
+2.626 ms against a 1.031 ms recording. That comparison failed.
+
+The [serial host](../scaffolding/host/native_opcode_serial.tower) now
+grows its compact visits on demand when the old row count fits within
+the static site count, all bindings fit one dense block and one binding
+and visit per site would exceed a session's fixed storage. The decision
+only sizes an allocation. All guest operations and dependencies follow
+the existing validation rules. Longer repeated traces keep their hint.
+
+I compared the two hosts with identical guest objects, ordinary oracles
+and runtime from the preceding qualified build. Use the release compiler,
+`--emit object --jobs 1` for `serial_receipt.tower`, the two link commands
+in the [fixture runner](../scaffolding/tests/native_opcodes/run.sh) and
+the 14 long sweeps in the [test guide](../scaffolding/tests/native_opcodes/README.md).
+Linux x64 Xeon Gold 6130, LLVM 19.1.7, Node 22.23.5, one process at a time
+on even CPUs 16 through 30. One paired run per target, fresh process per
+sweep, single guest lane. Times sum all revisions. Wall and CPU include
+the harness and oracles. Wasm RSS and CPU include Node.
+
+| Host | Wall / CPU s | Peak RSS KiB | Initial ms | Repair ms | Fresh recording ms | Ordinary ms | Largest history B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 prior | 6.38 / 6.28 | 2,648 | 12.05 | 2,044.35 | 3,044.27 | 133.49 | 262,571 |
+| x64 revised | 6.28 / 6.21 | 2,688 | 12.59 | 2,014.37 | 2,989.14 | 130.99 | 262,571 |
+| Wasm prior | 2.25 / 3.75 | 59,044 | 34.77 | 462.43 | 553.32 | 7.19 | 214,303 |
+| Wasm revised | 2.26 / 3.76 | 58,560 | 34.28 | 469.29 | 562.42 | 6.42 | 214,303 |
+
+The final comparison passed all 14,458 edits per version and target,
+including 2,057 identical edits and 1,430 broad edits, with 2,823
+additional cancelled drafts. Guest dispatches remained at 1,231,130
+on x64 and 1,237,715 on Wasm. Both runs had zero wrong results,
+refusals, fallbacks, history mismatches, byte, peak and time violations.
+The ordinary guests are faster than serial repair in these sweeps.
+The paired runs do not establish a speedup. The supplemental evidence
+under `build/temporal-terminal/evidence` retains the individual results,
+failed alternatives and the separate qualification log.
+
+**Qualification and package size.** The first full run on tree
+`a6a351a2ef` failed at 97 s. Chromium measured 4,456,551 bytes for
+25 first-edit objects, 103 over the limit. The Node tests took 275 s
+and the remaining work drained by 382 s. The failure was size related.
+No test or limit changed. The preflight also had a timing failure on
+Wasm literal scan revision 10. Its 487 of 534 operations took 3,352,557 ns
+against 164,105 ns for fresh recording. The repeated sweep passed.
+The outlier remains in the evidence and counts as a failure of that run.
+
+I compiled the expanded Wasm backend with the Linux bootstrap,
+`--library --target wasm32-unknown-unknown --jobs 1`. The 615,585-byte
+control object matched the build byte for byte. Sharing a predecessor
+check added 92 bytes, so I dropped that experiment. Reusing LLVM
+function types for identical session, global and edge signatures, and
+the existing argument prefix for the operand byte count, reduced the
+object to 615,444 bytes. These changes preserve the hook ABI and call
+sites. Single control and revised builds took 14.61 and 12.72 s wall,
+14.59 and 12.71 s CPU, and 812,348 and 815,376 KiB peak RSS. These are
+size experiments. Build load varied. Repeating `package-first-edit.mjs`
+in a private copy with just the backend source replaced produced 25
+objects totaling 4,456,410 bytes and a valid asset manifest. See
+`build/temporal-terminal/evidence/size` and `qualification/failed`.
+
+**Reading pending diagnostics and writes.** The full recipe passed on
+`551b170a7c` in 867 s with 227 Playwright passes and one skip. Main had
+moved to `40c4b28ee`. The hook stopped before commit. The two journal
+appends were the only overlapping change. I kept both.
+
+In a separate copy, I observed each increment to the serial dispatch count
+during validation. Both targets ran 14 operations when changing the left
+3 to 8. That includes read 1, add 41 and product 85. The product consumed
+the result of subtraction 83 without executing it. After undo, changing
+4 to 2 ran 12 including subtraction and product, skipping the addition.
+The host still inspected 64 operations on each edit. LLVM optimized
+parity and formatting to one mask at site 12. Changing 3 to 5 reran the
+mask but skipped store 13 and write 14. Changing 5 to 4 ran both. See
+`evidence/occurrences` for the IR, driver, counter patch and results.
+The counter observer was experimental and adds no work to the release.
+
+The serial host now lends the pending diagnostic and write records to the
+matching ticket. Each check compares a provisional complete image against
+a fresh recording, discards it, publishes the equivalent byte splice and
+compares the live history against that same independent recording. The
+checks cover stale tickets, unchanged input, writes before a trap and
+recovery. A separate observer experiment checked both preview forms on
+both targets. It compared 864 previews, including 440 trapped previews
+and 496 individual write comparisons. A reserved local name prevented
+the first build. The corrected harness passed all 12 combinations.
+
+With the release compiler and frozen linked guests from the previous
+qualification, the revised serial tests passed 1,098 edits and 1,098
+discarded previews per target. In the same single-lane setup as above,
+the three processes together used 0.38 s wall and 0.35 s CPU on x64,
+0.19 s wall and 0.32 s CPU on Wasm. Peak RSS was 2,036 and 56,256 KiB.
+Both targets had zero wrong, refused, fallback, history or budget failures
+in this run. Timing acceptance remains open. The earlier tree also
+missed the broad time limit at x64 import table revision 6, twice across
+ten trials. The evidence is in `qualification/outliers/551b-1`.
+The new ticket readers do not switch the Playground to the serial host.
+It still needs dispatch and effect receipts, including removal coordinates.
+
+### Branch recording and repair on the serial host
+
+The full local recipe on tree `bbf009b9bb` failed after 836 seconds.
+The post-join Wasm literal check ran 487 of 534 guest operations at
+revision 10. Repair took 3.326 ms and recording 0.184 ms. All tests still
+apply the per-edit limit. The failure and the checkpoint log are under
+`build/temporal-terminal/evidence/qualification/rebased-bbf009b9bb*`.
+
+Restricting V8 optimization to the original 8,308-byte visit function
+reproduced the delay three times in sixteen fresh Node processes. The
+same diagnostic with seven other individual functions had no misses.
+Separating just cold visits still left slow edits in other guests.
+Giving conditional branches their own path left two misses at recursive
+revision 30. Restricting optimization to the general visitor reproduced
+both the revision and the delay. This associates the misses with tiering
+but does not explain the entire latency. Release checks use default Node
+options. No edit or time sample was removed.
+
+Keep branch visits together. Rebuild their operand links from the
+incoming definitions, check an affected folded comparison at its own
+site and use the same two successors as the first recording. An
+unconditional edge has no input. A switch still runs its typed selector
+when needed. Keep the general visitor for calls, stack lifetimes, memory
+and effects. The separation preserves the occurrence limit and keeps
+the argument and effect handling out of the common branch path.
+
+On Linux x64, using the same release towerc and guest objects from the
+failed run, alternate the two serial hosts in separate processes for
+16 rounds on CPUs 16–21 and 23–31. Use one lane, Node 24.22.3, the
+ordinary and fresh recording oracles and the unmodified splice checks.
+The raw commands and results live under `evidence/variant/branch-matrix`
+and `evidence/qualification/commands.txt` in the same work area.
+
+| Measure | x64 before | x64 after | Wasm before | Wasm after |
+| --- | ---: | ---: | ---: | ---: |
+| Processes | 80 | 80 | 176 | 176 |
+| Accepted edits | 5,952 | 5,952 | 13,392 | 13,392 |
+| Broad edits over time limit | 0 | 0 | 5 | 2 |
+| Repair total (ms) | 1,148 | 1,127 | 1,062 | 1,014 |
+| Recording total (ms) | 1,656 | 1,661 | 1,296 | 1,303 |
+| Process wall / CPU (s) | 3.77 / 3.43 | 3.76 / 3.38 | 14.27 / 22.06 | 14.48 / 22.47 |
+| Peak RSS (KiB) | 3,728 | 3,732 | 58,684 | 59,228 |
+| Peak history (bytes) | 262,537 | 262,537 | 214,269 | 214,269 |
+
+The five native and eleven Wasm guests had identical paired counts for
+executed, inspected and fresh operations and peak history. Wrong results,
+refusals, fallbacks, history failures and peak overruns were each zero.
+Wasm callback revision 2 still failed twice at 0.981 and 0.909 ms.
+The broader performance requirement remains open. The serial process
+totals include startup, oracle checks and compilation inside Node.
+They do not establish an end-to-end speedup or retained compiler coverage.

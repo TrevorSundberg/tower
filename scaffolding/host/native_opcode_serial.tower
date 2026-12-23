@@ -1839,7 +1839,13 @@ fn checked_target(s: Serial*, site: usize, args: u64*): u64 {
     execute(s,&s.steps[site-1],args,bits(u8*,&result),sizeof(result));
     s.lane.pc = old;
     if s.problem != null { return 0; }
-    return tower_native_replay_v1(convert(u32,site),result,0,0);
+    return conditional_target(s,&s.steps[site],result);
+}
+
+fn conditional_target(s: Serial*, d: CompiledEntryStep*, selector: u64): u64 {
+    var targets = bits(NativeConditionalTargets*,d.callback);
+    if targets == null { fail(s,"Missing branch targets"); return 0; }
+    return selector == 0 ? targets.on_false : targets.on_true;
 }
 
 // Earlier phis may already have rebound their sites. All operands
@@ -1892,32 +1898,45 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var pc = s.lane.pc;
     var d = &s.steps[pc];
     var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
-    var old: Visit* = null;
     var b = site_binding(s.lane,pc);
     if b == null { return 0; }
-    if kind == NativeOpcode.Conditional && s.accepted == 0 {
-        var pair = has_predicate(s,pc);
+    if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
+        // Keep the selected edge and its current inputs together. A
+        // folded comparison consumes two operands, a plain branch none.
+        var prior = s.accepted == 0 ? 0 : previous_visit(s,b,v.site);
+        var pair = kind == NativeOpcode.Conditional && has_predicate(s,pc);
         var sources = pair ? &s.steps[pc-1] : d;
-        var first = source_id(s,sources.inputs[0],false);
-        if first == 0 { return 0; }
-        v.inputs[0] = first;
-        var selector = observed;
-        if pair {
-            var second = source_id(s,sources.inputs[1],false);
-            if second == 0 { return 0; }
-            v.inputs[1] = second;
+        var count: usize = pair ? 2 : (kind == NativeOpcode.Conditional || d.inputs[0] != 0 ? 1 : 0);
+        var saved: Visit;
+        var reuse = prior != 0;
+        if prior != 0 {
+            saved = read_visit(&s.old,prior);
+            b.first = saved.next;
+            reuse = saved.site == v.site;
+        }
+        var args: u64[3] = default;
+        for (var i: usize = 0; i < count; ++i) {
+            var from = source_id(s,sources.inputs[i],false);
+            if from == 0 { return 0; }
+            v.inputs[i] = from;
+            args[i] = draft_word(t,from);
             ++t.stats.edges;
-        } else { selector = draft_word(t,first); }
-        ++t.stats.edges;
-        var targets = bits(NativeConditionalTargets*,d.callback);
-        if targets == null { fail(s,"Missing branch targets"); return 0; }
-        v.value = selector == 0 ? targets.on_false : targets.on_true;
+            if reuse && (saved.inputs[i] == 0 || saved_word(&s.old,saved.inputs[i]) != args[i]) { reuse = false; }
+        }
+        if reuse { v.value = saved.value; }
+        else {
+            if pair && s.accepted != 0 { v.value = checked_target(s,pc,&args[0]); }
+            else if kind == NativeOpcode.Conditional { v.value = conditional_target(s,d,pair ? observed : args[0]); }
+            else if count == 0 { v.value = tower_native_replay_v1(convert(u32,pc),0,0,0); }
+            else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); }
+            if s.problem != null { return 0; }
+            ++t.stats.executed;
+        }
         var id = convert(u32,draft_count(t)+1);
         s.lane.pred = pc;
         s.lane.phi = id;
         s.lane.control = id;
         ++t.stats.occurrences;
-        ++t.stats.executed;
         record_visit(s,&v,b,false);
         s.lane.pc = convert(usize,v.value);
         return v.value;
@@ -1970,6 +1989,17 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         s.lane.pc = pc+1;
         return observed;
     }
+    return visit_general(s,kind,observed,b);
+}
+
+// Keep the argument, memory and call-frame scratch off the stack for
+// recorded words, predicates and phi transfers.
+fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u64 {
+    var t = &s.draft;
+    var pc = s.lane.pc;
+    var d = &s.steps[pc];
+    var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
+    var old: Visit* = null;
     var previous: Visit;
     var prior = kind == NativeOpcode.Read ? prior_read(s,v.site) : previous_visit(s,b,v.site);
     if prior != 0 {
@@ -1982,11 +2012,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var next = pc+1;
     var alternate: u32 = 0;
     var args: u64[3] = default;
-    var paired = kind == NativeOpcode.Conditional && has_predicate(s,pc);
-    var desc = paired ? &s.steps[pc-1] : d;
-    var count: usize = kind == NativeOpcode.Conditional ? (paired ? 2 : 1) : countof(args);
-    for (var i: usize = 0; i < count; ++i) {
-        var src = desc.inputs[i];
+    for (var i: usize = 0; i < countof(args); ++i) {
+        var src = d.inputs[i];
         if src == 0 { continue; }
         if kind == NativeOpcode.Select && i > 0 && i != (args[0] != 0 ? 1 : 2) {
             // Literal rows occupy visit IDs even when only the optional
@@ -2052,17 +2079,6 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         v.value = reuse ? old.value : args[0];
         var address = field_address(s,pc,args[1],args[2],CompiledStoreOffset);
         transfer(s,convert(usize,address),size,bits(u8*,&v.value),id);
-    } else if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
-        if reuse { v.value = old.value; }
-        else if paired {
-            v.value = checked_target(s,pc,&args[0]);
-        } else if kind == NativeOpcode.Conditional || d.inputs[0] == 0 {
-            v.value = tower_native_replay_v1(convert(u32,pc),args[0],0,0);
-        } else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); }
-        next = convert(usize,v.value);
-        s.lane.pred = pc;
-        s.lane.phi = id;
-        s.lane.control = id;
     } else if kind == NativeOpcode.Call {
         next = convert(usize,d.width);
         if next == 0 || next >= s.sites { fail(s,"Invalid call entry"); return 0; }
@@ -2219,7 +2235,8 @@ export fn tower_native_stack_v1(lane: Lane*, site: u64, event: NativeStackEvent,
     if s.problem != null { return; }
     if event == NativeStackEvent.Address { record_root(s,site,raw,size); return; }
     if s.lane.pc != site || site >= s.sites { fail(s,"Wrong stack site"); return; }
-    visit(s,event == NativeStackEvent.Begin ? NativeOpcode.StackBegin : NativeOpcode.StackEnd,0);
+    var b = site_binding(lane,lane.pc);
+    if b != null { visit_general(s,event == NativeStackEvent.Begin ? NativeOpcode.StackBegin : NativeOpcode.StackEnd,0,b); }
 }
 
 export fn tower_native_step_v3(lane: Lane*, site: u64, kind: NativeOpcode, width: u64, callback: void*,
@@ -2604,9 +2621,25 @@ export fn tw_native_problem(s: Serial*): u8* { return s == null ? null : s.probl
 // a preview is pending. A guest trap is the last occurrence in that trace.
 export fn tw_native_trap(s: Serial*): NativeEntryTrap* {
     if s == null || s.accepted == 0 { return null; }
-    var n = visit_count(&s.old);
+    return trace_trap(s,&s.old);
+}
+
+// A no-op ticket borrows the accepted rows. A projected plan only
+// edits values in a trace without guest writes or a trapped exit.
+fn preview_trace(s: Serial*, ticket: u32): Trace* {
+    if s == null || s.incomplete || ticket == 0 || ticket != s.pending { return null; }
+    return s.unchanged || s.staged ? &s.old : &s.draft;
+}
+
+export fn tw_native_preview_trap(s: Serial*, ticket: u32): NativeEntryTrap* {
+    var t = preview_trace(s,ticket);
+    return t == null ? null : trace_trap(s,t);
+}
+
+fn trace_trap(s: Serial*, t: Trace*): NativeEntryTrap* {
+    var n = visit_count(t);
     if n == 0 { return null; }
-    var site = read_visit(&s.old,convert(u32,n)).site;
+    var site = read_visit(t,convert(u32,n)).site;
     if site >= s.sites || s.steps[site].tag != convert(u32,NativeOpcode.Trap)+1 { return null; }
     return bits(NativeEntryTrap*,s.steps[site].callback);
 }
@@ -2624,8 +2657,17 @@ export fn tw_native_next_write(s: Serial*, previous: usize): usize {
 }
 
 export fn tw_native_write(s: Serial*, i: usize, r: Write*): bool {
-    if s == null || r == null || i >= s.old.effects.length { return false; }
-    var t = &s.old;
+    return s != null && trace_write(&s.old,i,r);
+}
+
+// Borrowed bytes remain valid only while this ticket is pending.
+export fn tw_native_preview_write(s: Serial*, ticket: u32, i: usize, r: Write*): bool {
+    var t = preview_trace(s,ticket);
+    return t != null && trace_write(t,i,r);
+}
+
+fn trace_write(t: Trace*, i: usize, r: Write*): bool {
+    if r == null || i >= t.effects.length { return false; }
     var x = &t.effects.data[i];
     var site = read_visit(t,convert(u32,x.row)).site;
     *r = {x.row,x.stream,x.offset,t.output.data+x.start,x.size,native_stream_source(tower_native_sources_v1(),site,x.stream)};
@@ -2819,9 +2861,15 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     // Large prefixes and threaded recordings keep full links. Overflow
     // blocks can follow either representation, including on a long undo.
     if s.coordinator.next == null && previous <= maxof(u16) && s.sites <= WideVisit {
+        // A branch can terminate a single pass through the module at
+        // its first test, even on insertion. If the dense site bindings
+        // and one visit per site would already cost more than a fresh
+        // session, grow the short prefix only as operations reach it.
         var count = previous == 0 ? 1 : previous+extra;
+        if previous <= s.sites && s.sites <= BindingCount &&
+            s.sites*(sizeof(Binding)+sizeof(RepairVisit)) > sizeof(Serial) { count = 1; }
         if !vector_reserve(&t.repair,count) &&
-            (extra == 0 || !vector_reserve(&t.repair,previous)) { return false; }
+            (count <= previous || !vector_reserve(&t.repair,previous)) { return false; }
     } else if !vector_reserve(&t.visits,previous+extra) &&
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
     reserve_dependencies(s,&s.old);

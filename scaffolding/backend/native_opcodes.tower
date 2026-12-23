@@ -716,6 +716,31 @@ fn native_link_repair_cases(t: NativeLowering*): void {
     }
 }
 
+// Ordinary string literals can have writable storage. A private literal
+// whose address is used only as the runtime's diagnostic cannot change.
+// Inspect the original uses before adding host references to the module.
+fn native_diagnostic_only(t: NativeLowering*, message: void*): bool {
+    if t.trap_fn == null || LLVMIsDeclaration(t.trap_fn) == 0 || LLVMIsGlobalConstant(message) != 0 ||
+        LLVMGetLinkage(message) != NativePrivateLinkage { return false; }
+    var use = LLVMGetFirstUse(message);
+    if use == null { return false; }
+    while use != null {
+        var user = LLVMGetUser(use);
+        if LLVMIsACallInst(user) == null || LLVMGetCalledValue(user) != t.trap_fn ||
+            LLVMGetNumArgOperands(user) != 2 || LLVMGetOperandUse(user,0) != use { return false; }
+        use = LLVMGetNextUse(use);
+    }
+    return native_terminated_message(message);
+}
+
+fn native_terminated_message(message: void*): bool {
+    var data = LLVMGetInitializer(message);
+    if data == null || LLVMIsConstantString(data) == 0 { return false; }
+    var size: usize = 0;
+    var bytes = LLVMGetAsString(data,&size);
+    return size != 0 && bytes[size-1] == 0;
+}
+
 // The host may retain a diagnostic pointer for the lifetime of this module.
 // Only a defined, terminated string and a target-sized constant offset qualify.
 fn native_literal_trap(t: NativeLowering*, inst: void*): bool {
@@ -727,11 +752,7 @@ fn native_literal_trap(t: NativeLowering*, inst: void*): bool {
     var offset = LLVMGetOperand(inst,1);
     if LLVMIsAGlobalVariable(message) == null || LLVMIsGlobalConstant(message) == 0
         || LLVMTypeOf(message) != t.b.pointer_type || LLVMIsAConstantInt(offset) == null || LLVMTypeOf(offset) != t.b.size_type { return false; }
-    var data = LLVMGetInitializer(message);
-    if data == null || LLVMIsConstantString(data) == 0 { return false; }
-    var size: usize = 0;
-    var bytes = LLVMGetAsString(data,&size);
-    return size != 0 && bytes[size-1] == 0;
+    return native_terminated_message(message);
 }
 
 fn native_host_imports(b: Backend*, names: u8**, types: void**, count: usize, functions: void**, required: bool): bool {
@@ -2411,7 +2432,8 @@ fn native_opcode_lower(b: Backend*): bool {
     }
     var params: void*[9] = {b.pointer_type,b.i64,b.i64,b.i64,b.pointer_type,b.i64,b.i64,b.i64,b.i64};
     var unit = LLVMVoidTypeInContext(b.context);
-    var func = LLVMAddFunction(b.module,hooks[0],LLVMFunctionType(unit,&params[0],1,0));
+    var session_type = LLVMFunctionType(unit,&params[0],1,0);
+    var func = LLVMAddFunction(b.module,hooks[0],session_type);
     // Optimization may erase an unused runtime declaration and reuse its
     // LLVM address for an intrinsic. Resolve identities in the live module.
     var t: NativeLowering = { b: b, root:func, session: LLVMGetParam(func,0),
@@ -2424,17 +2446,18 @@ fn native_opcode_lower(b: Backend*): bool {
         write_fn:LLVMGetNamedFunction(b.module,"platform_write"),
         operand: LLVMAddFunction(b.module,hooks[1],LLVMFunctionType(b.i64,&params[0],3,0)),
         step: LLVMAddFunction(b.module,hooks[2],LLVMFunctionType(b.i64,&params[0],9,0)), ..default };
-    var operand_bytes_params: void*[4] = {b.pointer_type,b.i64,b.i64,b.i64};
-    t.operand_bytes = LLVMAddFunction(b.module,hooks[15],LLVMFunctionType(b.i64,&operand_bytes_params[0],4,0));
+    t.operand_bytes = LLVMAddFunction(b.module,hooks[15],LLVMFunctionType(b.i64,&params[0],4,0));
     var instructions: vector(void*) = default;
     var blocks: vector(NativeControlBlock) = default;
     defer native_dispose_lowering(&t,&blocks,&instructions);
-    var global = LLVMAddFunction(b.module,hooks[3],LLVMFunctionType(unit,&params[0],3,0));
-    var immutable = LLVMAddFunction(b.module,hooks[4],LLVMFunctionType(unit,&params[0],3,0));
-    var initialized = LLVMAddFunction(b.module,hooks[6],LLVMFunctionType(unit,&params[0],3,0));
+    var global_type = LLVMFunctionType(unit,&params[0],3,0);
+    var global = LLVMAddFunction(b.module,hooks[3],global_type);
+    var immutable = LLVMAddFunction(b.module,hooks[4],global_type);
+    var initialized = LLVMAddFunction(b.module,hooks[6],global_type);
     var stack_params: void*[6] = {b.pointer_type,b.i64,b.i32,b.i64,b.i64,b.i64};
     t.stack = LLVMAddFunction(b.module,hooks[5],LLVMFunctionType(unit,&stack_params[0],6,0));
-    var join = LLVMAddFunction(b.module,hooks[8],LLVMFunctionType(unit,&params[0],2,0));
+    var edge_type = LLVMFunctionType(unit,&params[0],2,0);
+    var join = LLVMAddFunction(b.module,hooks[8],edge_type);
     t.incoming = LLVMAddFunction(b.module,hooks[10],LLVMFunctionType(unit,&params[0],4,0));
     t.lifetime_start = LLVMGetNamedFunction(b.module,"llvm.lifetime.start.p0");
     t.lifetime_end = LLVMGetNamedFunction(b.module,"llvm.lifetime.end.p0");
@@ -2444,9 +2467,8 @@ fn native_opcode_lower(b: Backend*): bool {
     if !native_sync_imports(&t,workers.length != 0) { backend_fail(b,"Cannot bind native worker recording gates"); return false; }
     t.thread_join = LLVMGetNamedFunction(b.module,"work_thread_close");
     if workers.length != 0 {
-        var join_type = LLVMFunctionType(unit,&b.pointer_type,1,0);
-        if t.thread_join == null { t.thread_join = LLVMAddFunction(b.module,"work_thread_close",join_type); }
-        if LLVMIsDeclaration(t.thread_join) == 0 || LLVMGlobalGetValueType(t.thread_join) != join_type
+        if t.thread_join == null { t.thread_join = LLVMAddFunction(b.module,"work_thread_close",session_type); }
+        if LLVMIsDeclaration(t.thread_join) == 0 || LLVMGlobalGetValueType(t.thread_join) != session_type
             || LLVMGetFunctionCallConv(t.thread_join) != 0 || LLVMGetNamedFunction(b.module,"tower_native_thread_step_v1") != null {
             backend_fail(b,"Cannot bind native worker lifecycle"); return false;
         }
@@ -2546,7 +2568,7 @@ fn native_opcode_lower(b: Backend*): bool {
         backend_resource_fail(b,WorkBudgetError.Memory); return false;
     }
     if t.switch_targets.entries.length != 0 {
-        var successor = LLVMAddFunction(b.module,hooks[9],LLVMFunctionType(unit,&params[0],2,0));
+        var successor = LLVMAddFunction(b.module,hooks[9],edge_type);
         foreach (var &target in &t.switch_targets.entries) {
             var first = LLVMGetFirstInstruction(target.entity);
             while LLVMGetInstructionOpcode(first) == TemporalPhi { first = LLVMGetNextInstruction(first); }
@@ -2559,12 +2581,16 @@ fn native_opcode_lower(b: Backend*): bool {
     if isolated {
         var hook = "tower_native_isolated_v1";
         if LLVMGetNamedFunction(b.module,hook) != null { backend_fail(b,"Reserved native opcode symbol"); return false; }
-        var enter = LLVMAddFunction(b.module,hook,LLVMFunctionType(unit,&params[0],1,0));
+        var enter = LLVMAddFunction(b.module,hook,session_type);
         native_call(b.builder,enter,&t.session,1);
     }
     for (var g = LLVMGetFirstGlobal(b.module); g != null; g = LLVMGetNextGlobal(g)) {
         var initial = LLVMGetInitializer(g);
         if initial != null && (t.worker_step != null || t.calls.entries.length != 0 || native_recorded_global(g,func)) {
+            // Keep explicit traps as independent terminal sites. Plan the
+            // original control joins before marking their messages immutable,
+            // and check the uses before adding a reference for registration.
+            if native_diagnostic_only(&t,g) { LLVMSetGlobalConstant(g,1); }
             var args: void*[3] = {t.session,native_word(b,g),
                 LLVMConstInt(b.i64,LLVMABISizeOfType(b.layout, LLVMGlobalGetValueType(g)),0)};
             var registration = global;

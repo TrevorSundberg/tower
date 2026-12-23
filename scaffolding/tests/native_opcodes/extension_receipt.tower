@@ -1028,6 +1028,9 @@ fn check_heap_entry(owner: NativeGuestSession*): void {
     input[5]=121;
     check_framed_edit(owner,2,&input[0],8,5,1,1);
     check(!tw_native_splice(owner,3,4,8,0,&input[8],7) && !tw_native_accept(owner,4),"Accepted truncated payload");
+    var failure = tw_native_problem(owner);
+    check(failure != null && strcmp(failure,"Incomplete input record") == 0 &&
+        owner.preview.problem_offset == 0,"Wrong truncated payload diagnostic");
     compare_bytes(owner,&input[0],8);
     check_message_lifetimes(owner,1);
     check(!tw_native_splice(owner,3,4,8,0,&input[8],10),"Reused a rejected ticket");

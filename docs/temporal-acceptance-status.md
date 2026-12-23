@@ -25,6 +25,27 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 23 · Explicit diagnostics on serial LLVM and Wasm
+
+The [parser and parity checks](../scaffolding/tests/native_opcodes/serial_traps.tower)
+exercise the same compiled objects on two hosts. Counts apply separately
+to Linux x64 and Wasm. Each serial edit also discarded one preview.
+
+| Serial guest | Accepted | Trapped | Wrong | Refused | Fallbacks | History mismatches | Over live byte limit | ≥90% repairs | Over time | Over peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bulk expression | 79 | 40 | 0 | 0 | 0 | 0 | 0 | 31 | 0 | 0 |
+| Parity | 16 | 7 | 0 | 0 | 0 | 0 | 0 | 6 | 0 | 0 |
+
+The older sparse host used by the Playground **failed acceptance** on
+both targets. It refused the invalid digit in each fixture, two refusals
+per target. Its transactional checks verify the diagnostic and keep the
+old output intact. A separate probe at the Playground guest API refused
+all four invalid digit edits per target across image and splice requests.
+The next valid edit succeeded from the previous revision in each case.
+Publication of a trapped revision and repair from it remain open there.
+The serial results cover private, nonescaping diagnostic strings and
+constant offsets. Mutable messages still need temporal byte dependencies.
+
 ### December 22 · Compiler routines on the serial LLVM host
 
 The [splice sweeps](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host)

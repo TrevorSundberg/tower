@@ -5477,8 +5477,10 @@ fn native_increment_exit(pc: usize): usize {
 // A latch that can continue at another recorded block can belong to
 // an outer loop. A trap-only exit has no live block to rejoin.
 fn native_continuing_increment(pc: usize): bool {
-    var exit=native_increment_exit(pc);
-    return exit!=0 && exit<convert(usize,tower_native_entry_count_v1()) && tower_native_entries_v1()[exit].tag!=0;
+    var exit = native_increment_exit(pc);
+    if exit == 0 || exit >= convert(usize,tower_native_entry_count_v1()) { return false; }
+    var tag = tower_native_entries_v1()[exit].tag;
+    return tag != 0 && tag != convert(u32,NativeOpcode.Trap)+1;
 }
 
 fn native_latch_exit(pc: usize): usize {

@@ -169,6 +169,32 @@ the full history against a fresh recording. Ordinary execution would
 terminate the harness on those inputs, so its timings cover successful
 conversions and short reads only.
 
+The same serial checks link the ordinary bulk parser and parity guests.
+Replace, delete and insert a byte at each position, undo each change,
+edit past the read, clear stdin, repeat a diagnostic and correct it.
+The checks compare each accepted result with a fresh recording, including
+the terminal operation and message. Each edit previews the complete
+input, discards it, then commits the corresponding byte splice. While
+that preview is pending, `tw_native_preview_trap` and
+`tw_native_preview_write` expose the candidate diagnostic and ordered
+effects for that ticket. The old result stays readable. The test checks
+the occurrence, stream, position, source and bytes against the same
+fresh recording used to check the splice. Discard and acceptance both
+expire the ticket. Release any borrowed preview bytes before either.
+After building the two targets above, run the linked guests directly.
+
+```sh
+build/opcode-check/bulk_expression.serial bulk_expression.serial
+build/opcode-check/parity.serial parity.serial
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/bulk_expression.serial.wasm bulk_expression.serial
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/parity.serial.wasm parity.serial
+```
+
+The sparse host linked into the Playground still refuses an edit that
+reaches a trap. Its guard test checks the diagnostic and that neither
+the failed proposal nor an older ticket can replace accepted output.
+That refusal is an open acceptance failure.
+
 The [Tower checks](compiler_splices.tower) compare output, occurrence order,
 control, producers, a semantic digest and retained bytes at every revision.
 The digest identifies private pointers by allocation order and offset.
