@@ -208,10 +208,10 @@ fn sem_evaluation_work_all(c: SemanticContext*, cloning: bool): void {
                     result.error = default;
                 }
             } else if result.error.length != 0 && sem_ok(c) {
-                sem_evaluation_fail(c, result.evaluation, result.error.data, result.error_offset);
+                sem_evaluation_fail(result.evaluation, result.error.data, result.error.length, result.error_offset);
             }
             if c.count > c.node_limit && result.resource.error == WorkBudgetError.None {
-                sem_evaluation_fail(c, result.evaluation, "Foundation component memory budget exceeded", sem_get(result.evaluation.subject).start);
+                sem_evaluation_fail(result.evaluation, "Foundation component memory budget exceeded", 0, sem_get(result.evaluation.subject).start);
             }
             sem_require(work_finish(&c.queries, &result.ticket, result.resource.error == WorkBudgetError.None
                 && result.error.length == 0 && c.count <= c.node_limit));

@@ -258409,3 +258409,42 @@ another word with the same value failed both target proofs. See the
 [reproduction and scope](research/stronghold-proofs-proposal.md#2026-12-23--proving-one-array-program-from-its-own-guard).
 This is a proof of sequential execution. It makes no change to
 temporal repair or its acceptance criteria.
+### 2026-12-23 · Boolean reductions and generic signature diagnostics
+
+Draw's `tower/shaders/scene_math.tower` (7a284d069) counts Boolean values
+by storage size. The [mask example](tower.md#reducing-boolean-masks) uses
+ordinary `library.vector_lanes` functions with the existing nominal shape
+check. As in [WGSL](https://www.w3.org/TR/WGSL/#logical-builtin-functions),
+a scalar Boolean reduces to itself. A vector is passed once by value.
+Numeric vectors and layout-compatible records fail in the return type.
+No new grammar, built-in or implicit import is involved.
+
+An imported prototype exposed a location bug. A good instantiation followed
+by a bad one reported the generic definition at 23:28 instead of the second
+call at 7:7. For explicit type-function traps, follow the generic origin
+only in the signature, stopping at a body block. A nested call identifies
+the immediate instantiation. Explicit stages, body checks and interpreter
+errors retain their own positions. The first change exceeded the first-edit
+limit by 397 bytes. Sharing one failure path and passing counted diagnostics
+directly reduced the local package estimate from 4,456,302 to 4,456,094 bytes
+against the unchanged 4,456,448 limit.
+
+On Linux x64 with LLVM 19, enable execution, backend, work and module tests.
+Run `tower-lr-work-tests scaffolding type-errors` for qualified and direct
+calls, parameter and return checks, stage boundaries, both pointer widths
+and one and four workers. Run `tests/statement_forms.tower` under both
+interpreters and replay its Foundation on Linux and wasm32-wasi. All passed,
+as did IDE completion and formatting. The query selection expected 20 tests
+but both the base and candidate ran 22 including two temporal region tests.
+Correcting the count kept all checks. With identical library inputs, 875
+existing programs had identical diagnostics and Foundation on both compilers.
+
+On a Ryzen 5 9600X, seven alternating `--jobs 1 --timings --emit foundation`
+runs after warmup at the same path gave whole-compile medians in ms of
+392.0 to 396.2 (array mip), 794.1 to 798.8 (mixed constructors), 403.0
+to 404.6 (lane conversions) and 417.6 to 417.6 (reconstruction). Outputs
+matched byte for byte with each compiler's own library. Scene planes and
+reconstruction device checks matched previous RTX 4060 Ti readbacks.
+An isolated Draw scene-math copy passed native assertions with the new
+functions. Draw SDK adoption and GPU lowering of new mask calls remain
+separate work.

@@ -1,0 +1,9 @@
+import tower;
+import library.float_vectors;
+import library.vector_lanes as masks;
+
+struct Flags { x: bool; y: bool; z: bool; }
+var good: vec(bool, 3) = {false, false, true};
+var bad: Flags = {false, false, true};
+print(masks.any(good));
+print(masks.any(bad));

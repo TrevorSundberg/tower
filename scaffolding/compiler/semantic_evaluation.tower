@@ -100,24 +100,18 @@ export fn sem_evaluation_get(c: SemanticContext*, subject: void*): SemanticEvalu
 
 // Retain an early stage failure on its producer, so independent body checking
 // can select diagnostics in source order after joining all continuations.
-fn sem_evaluation_fail_counted(c: SemanticContext*, result: SemanticEvaluation*, message: u8*, length: usize, offset: usize): void {
-    if result.error.length == 0 {
-        result.error_offset = offset;
-        if length == maxof(usize) || !result.error.reserve(length + 1) {
-            if result.resource_error == WorkBudgetError.None { result.resource_error = WorkBudgetError.Memory; }
-            return;
-        }
-        copy(result.error.data, message, length);
-        result.error.data[length] = 0;
-        result.error.length = length;
-        result.error_offset = offset;
+// Pass the byte count for captured diagnostics and zero for string literals.
+fn sem_evaluation_fail(result: SemanticEvaluation*, message: u8*, length: usize, offset: usize): void {
+    if result.error.length != 0 { return; }
+    result.error_offset = offset;
+    if length == 0 { length = sem_length(message); }
+    if length == maxof(usize) || !result.error.reserve(length + 1) {
+        if result.resource_error == WorkBudgetError.None { result.resource_error = WorkBudgetError.Memory; }
+        return;
     }
-}
-
-fn sem_evaluation_fail(c: SemanticContext*, result: SemanticEvaluation*, message: u8*, offset: usize): void {
-    var length: usize = 0;
-    while message[length] != 0 { length++; }
-    sem_evaluation_fail_counted(c, result, message, length, offset);
+    copy(result.error.data, message, length);
+    result.error.data[length] = 0;
+    result.error.length = length;
 }
 
 fn sem_evaluation_failure(c: SemanticContext*, result: SemanticEvaluation*): bool {
@@ -153,31 +147,38 @@ fn sem_evaluation_failed(c: SemanticContext*, result: SemanticEvaluation*): bool
         result.resource_error = invocation.state.storage_error;
     }
     if result.inferred && result.resource_error == WorkBudgetError.None { return true; }
-    if invocation.context.error.length != 0 {
+    var offset = sem_get(result.subject).start;
+    var message = invocation.context.error.data;
+    var length = invocation.context.error.length;
+    if length != 0 {
         // An ordinary type function can deliberately reject its arguments.
         // Only its explicit trap belongs to the call. Keep the stage location
         // for interpreter failures and for explicit comptime expressions.
-        var site = result.trap_at_call && invocation.context.trapped ? result.expression : result.subject;
-        sem_evaluation_fail_counted(c, result, invocation.context.error.data, invocation.context.error.length, sem_get(site).start);
-        return false;
-    }
-    var message: u8* = null;
-    if result.resource_error != WorkBudgetError.None {
-        message = "Compile-time evaluation storage reservation failed";
-        match result.resource_error {
-            WorkBudgetError.Capacity => {
-                message = "Compile-time evaluation memory budget exceeded";
+        if result.trap_at_call && invocation.context.trapped {
+            offset = sem_get(result.expression).start;
+            // A type in a generic signature checks the arguments at the
+            // instantiation site. Body-local checks keep their own location.
+            var node = sem_parent(result.subject);
+            var use = c.generics == null ? null : generic_origin(c.generics, node);
+            if use != null && sem_match(use) != null {
+                while node != null {
+                    var label = sem_label(node);
+                    if sem_equal(label, "CoreBlock") { break; }
+                    if sem_equal(label, "CoreFunction") { offset = sem_offset(c, use); break; }
+                    node = sem_parent(node);
+                }
             }
-            WorkBudgetError.Memory => {
-                message = "Cannot allocate compile-time evaluation storage";
-            }
-            WorkBudgetError.Invalid => {
-                message = "Invalid compile-time evaluation storage request";
-            }
-            _ => {}
         }
-    } else if message == null || message[0] == 0 { message = "Compile-time evaluation failed"; }
-    sem_evaluation_fail(c, result, message, sem_get(result.subject).start);
+    } else {
+        match result.resource_error {
+            WorkBudgetError.None => { message = "Compile-time evaluation failed"; }
+            WorkBudgetError.Capacity => { message = "Compile-time evaluation memory budget exceeded"; }
+            WorkBudgetError.Memory => { message = "Cannot allocate compile-time evaluation storage"; }
+            WorkBudgetError.Invalid => { message = "Invalid compile-time evaluation storage request"; }
+            _ => { message = "Compile-time evaluation storage reservation failed"; }
+        }
+    }
+    sem_evaluation_fail(result, message, length, offset);
     return false;
 }
 
@@ -635,8 +636,8 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
             }
             if result.run_site != null && invocation.context.check_reported && invocation.state.storage_error == WorkBudgetError.None {
                 var text = &invocation.context.check_report_text;
-                if text.length == 0 { sem_evaluation_fail(c, result, "Run block reported a failure", invocation.context.check_report_offset); }
-                else { sem_evaluation_fail_counted(c, result, text.data, text.length, invocation.context.check_report_offset); }
+                sem_evaluation_fail(result, text.length == 0 ? "Run block reported a failure" : text.data,
+                    text.length, invocation.context.check_report_offset);
                 result.ready.failed = true;
                 result.ready.ready = true;
                 sem_require(work_finish(&c.queries, &result.ticket, false));
@@ -651,7 +652,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
                 if result.run_site != null {
                     var work = bits(RunQuoteWork*, result.run_work);
                     if !interpreter_syntax_locate(invocation, c.program.modules.capture_kind, invocation.context.result, &work.returned) {
-                        sem_evaluation_fail(c, result, "Run function returned an unknown syntax handle", sem_get(result.subject).start);
+                        sem_evaluation_fail(result, "Run function returned an unknown syntax handle", 0, sem_get(result.subject).start);
                         result.ready.ready = true;
                         result.ready.failed = true;
                         sem_require(work_finish(&c.queries, &result.ticket, false));

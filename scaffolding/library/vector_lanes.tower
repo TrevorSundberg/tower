@@ -92,3 +92,24 @@ fn converted_lanes(To: type, From: type, value: From): lane_destination(To, From
 // Resolve the destination here so a shape error points at the call.
 parse CoreCall |= 'convert_lanes' '(' $target:TowerExpression ',' $value:TowerExpression ')'
     => replace { converted_lanes(lane_destination($target, decltype($value)), decltype($value), $value) };
+
+fn mask_result(V: type): type {
+    if matching_lanes(V, bool) == 0 {
+        trap("any and all expect a bool or a vector of bool", 0);
+    }
+    return bool;
+}
+
+fn any(V: type, value: V): mask_result(V) {
+    comptime if matching_lanes(V, bool) == 1 { return value; }
+    else if matching_lanes(V, bool) == 2 { return value.x || value.y; }
+    else if matching_lanes(V, bool) == 3 { return value.x || value.y || value.z; }
+    else { return value.r || value.g || value.b || value.a; }
+}
+
+fn all(V: type, value: V): mask_result(V) {
+    comptime if matching_lanes(V, bool) == 1 { return value; }
+    else if matching_lanes(V, bool) == 2 { return value.x && value.y; }
+    else if matching_lanes(V, bool) == 3 { return value.x && value.y && value.z; }
+    else { return value.r && value.g && value.b && value.a; }
+}

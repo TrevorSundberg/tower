@@ -353,8 +353,31 @@ print(i);          // 0
 ```
 
 When a type function calls `trap` to reject an argument, the diagnostic
-identifies the call that requested the type. A record with three `f32`
-fields still needs its own component type policy.
+identifies the call that requested the type. For a generic function's
+parameter or return type, this is the call that instantiated the function.
+A type check inside the function body keeps its own source location.
+
+### Reducing Boolean masks
+
+`library.vector_lanes` provides two ordinary functions. `any(mask)` returns
+true if at least one lane is true. `all(mask)` returns true if every lane
+is true. Both evaluate the argument once and accept a `bool` or a vector
+of two, three or four Boolean lanes. For a scalar, both return its value.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes as masks;
+
+var visible: vec(bool, 3) = {false, true, false};
+print(masks.any(visible));  // true
+print(masks.all(visible));  // false
+print(masks.all(true));     // true
+```
+
+The functions check the declared type. A numeric vector or a record with
+three Boolean fields triggers an error at the call, even when the record
+has the same layout as `vec(bool, 3)`.
 
 ### Converting and broadcasting lanes
 

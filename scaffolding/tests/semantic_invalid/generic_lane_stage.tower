@@ -1,0 +1,9 @@
+import tower;
+import library.vector_lanes;
+
+fn width(T: type, value: T): usize {
+    var Lane: type = comptime(lane_type(T));
+    return sizeof(Lane);
+}
+var value: u16 = 1;
+print(width(value));

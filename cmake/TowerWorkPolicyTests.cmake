@@ -430,7 +430,7 @@ function(tower_lr_work_policy_test)
     endforeach()
 
     if(TARGET tower-lr-row-services)
-      tower_semantic_test_selections(semantic-query-failure semantic_query_failure_checks 20 3)
+      tower_semantic_test_selections(semantic-query-failure semantic_query_failure_checks 22 3)
     endif()
 
     # This entry owns wrapper initialization and the real compiler providers.

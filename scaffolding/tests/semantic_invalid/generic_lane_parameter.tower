@@ -1,0 +1,7 @@
+import tower;
+import library.vector_lanes;
+
+struct Pixel { x: f32; y: f32; }
+fn put(V: type, value: V, item: lane_type(V)): void {}
+var pixel: Pixel = {2, 3};
+put(pixel, 2);

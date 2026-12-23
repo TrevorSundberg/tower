@@ -153,6 +153,16 @@ var signs: vec(i32, 3) = {-1, 0, 1};
 var position = 0;
 var resolved_type: inspect_operand(signs).resolved_type = signs;
 var positive = mask(signs);
+fn next_mask(calls: i32*): vec(bool, 4) {
+    *calls += 1;
+    return {false, false, false, true};
+}
+var mask_calls = 0;
+var off: vec(bool, 2) = {false, false};
+var on: vec(bool, 4) = {true, true, true, true};
+if !any(positive) || all(positive) || any(off) || !all(on)
+    || !any(next_mask(&mask_calls)) || all(next_mask(&mask_calls)) || mask_calls != 2
+    || any(false) || !all(true) { trap("Boolean mask reduction", 0); }
 var channel: lane_type(decltype(next_pair(&position))) = 3.5;
 // One implementation accepts a scalar weight or a per-channel mask.
 fn blend(V: type, Weight: type, a: V, b: V, factor: Weight): V {
