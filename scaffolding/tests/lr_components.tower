@@ -66,6 +66,19 @@ fn lr_component_owner_tests(): void {
             && lr_propagation_seed(graph, 3, 20, 20)
             && lr_propagation_solve_components_result(graph, &budget) == WorkBudgetError.None, "Late edges merge SCCs and seed incrementally");
         for(var node: usize = 0; node < connected; node++) { assert(lr_propagation_count(graph, node) == 4, "Merged component result"); }
+        // Equal-sized rows can differ in just one endpoint. First vary the
+        // upper bound, then give the source a different lower bound.
+        assert(lr_propagation_seed(graph, empty, 10, 11) && lr_propagation_seed(graph, empty, 11, 13)
+            && lr_propagation_seed(graph, empty, 20, 20) && lr_propagation_seed(graph, empty, LRTokenEnd, LRTokenEnd)
+            && lr_propagation_edge(graph, 0, empty)
+            && lr_propagation_solve_components_result(graph, &budget) == WorkBudgetError.None
+            && lr_propagation_count(graph, empty) == 5, "Equal starts with distinct ends");
+        assert(lr_propagation_seed(graph, 0, 9, 11)
+            && lr_propagation_solve_components_result(graph, &budget) == WorkBudgetError.None
+            && lr_propagation_count(graph, 0) == 5 && lr_propagation_count(graph, empty) == 6, "Equal ends with distinct starts");
+        var merged = lr_propagation_data(graph, empty);
+        assert(merged[0].first == 9 && merged[0].last == 11 && merged[1].first == 10 && merged[1].last == 11
+            && merged[2].first == 10 && merged[2].last == 12, "Exact intervals remain sorted");
     }
     {
         var nodes: GraphAdjacency[3] = default;

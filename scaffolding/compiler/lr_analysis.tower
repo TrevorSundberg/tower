@@ -246,8 +246,17 @@ fn lr_range_merge_arena_result(destination: work_vector(SymbolRange)*, source: w
     if source.length == 1 {
         return lr_range_insert_arena_result(destination, source.data[0].first, source.data[0].last, changed, budget, initial, arena, owned);
     }
-    // FIRST, suffix and propagation callers supply distinct owned vectors (or
-    // the identical descriptor handled above). Both sets are already sorted.
+    // Equal lookahead sets recur across independent paths. Compare all pairs
+    // without the data-dependent advance of the general merge.
+    if destination.length == source.length {
+        var difference: u32 = 0;
+        for (var i = 0 .. source.length) {
+            difference |= destination.data[i].first ^ source.data[i].first;
+            difference |= destination.data[i].last ^ source.data[i].last;
+        }
+        if difference == 0 { return WorkBudgetError.None; }
+    }
+    // Both sets are sorted. The source can be an immutable suffix view.
     // Count only new exact ranges: overlapping intervals must stay distinct.
     var left: usize = 0;
     var right: usize = 0;
@@ -1185,13 +1194,19 @@ export fn lr_propagation_seed(value: LRPropagation*, index: usize, first: u32, l
 }
 
 export fn lr_propagation_seed_result(value: LRPropagation*, index: usize, first: u32, last: u32): WorkBudgetError {
+    var range: SymbolRange = {first: first, last: last};
+    return lr_propagation_seed_ranges(value, index, &range, 1);
+}
+
+// Borrow sorted, distinct ranges for the duration of the merge. Only the destination
+// can grow, and a changed row only needs to enter the work list once.
+fn lr_propagation_seed_ranges(value: LRPropagation*, index: usize, data: SymbolRange*, count: usize): WorkBudgetError {
     if value == null || index >= value.count { return WorkBudgetError.Invalid; }
-    var changed: bool = false;
+    var ranges = init(work_vector(SymbolRange)) {data: data, length: count, capacity: count, ..default};
     var node = &value.nodes[index];
-    var error = lr_range_insert_arena_result(&node.ranges, first, last, &changed, value.budget, &node.initial_ranges[0], &value.scratch, &node.range_owned);
-    if changed {
-        lr_propagation_queue(value, index);
-    }
+    var changed = false;
+    var error = lr_range_merge_arena_result(&node.ranges, &ranges, &changed, value.budget, &node.initial_ranges[0], &value.scratch, &node.range_owned);
+    if changed { lr_propagation_queue(value, index); }
     return error;
 }
 

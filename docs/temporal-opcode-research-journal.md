@@ -258353,3 +258353,49 @@ now requires a write by this invocation before any caller load,
 including a read through a saved address. The check covers projected
 sequential array initializers. It adds no runtime write log and
 leaves the temporal interpreter and repair rules unchanged.
+
+### 2026-12-23 · Building lookahead sets for imported Tower rules
+
+Compiling a function that returns `f32_3(uv, z)` and then packs an alpha
+channel with `f32_4(rgb, alpha)` spent 12.7% of Callgrind instructions in
+the range merge and another 5.0% in single-range insertion. Of 2,965,742
+merges with multiple input intervals, 1,992,908 added nothing. Skipping
+copies of shared prefixes and filtering repeated component edges each had
+little effect. Splitting the vector library would change existing imports.
+
+The parser already stores sorted, distinct FIRST and suffix ranges. Borrow
+them during the synchronous merge into the destination's own storage.
+Queue that destination once if its set changed. A suffix that could contain
+a propagation marker still takes the per-label path because a marker adds
+an edge. Keep nullable edges independent. For equal lengths, compare both
+endpoints before doing the general merge. Overlapping intervals keep their
+individual identities. The grammar, worker scheduling and parser actions
+are unchanged.
+
+On Linux x64 with a Ryzen 5 9600X, LLVM 19 and the checked-in bootstrap,
+`bash playground/scripts/build-native.sh` built both compilers with the
+execution, backend, work and module tests enabled. Alternate binaries at
+one pathname with the same resources. After one warmup per case, median
+`towerc INPUT --jobs 1 --emit foundation --timings` over nine pairs went
+from 857 to 799 ms for the mixed constructor, 412 to 393 ms for array_mip,
+428 to 404 ms for the lane conversion example and 434 to 420 ms for the
+reconstruction neighborhood shader. These are whole source compiles.
+Seven four-worker pairs improved from 953 to 878 ms, 449 to 424 ms,
+462 to 434 ms and 471 to 446 ms respectively. Every timed output matched
+byte for byte. The same 875-source comparison accepted 576 and rejected
+299 with each compiler, with no changes in Foundation or the compared
+diagnostics.
+
+Run `tower-frontend-tests scaffolding` with `lr-order`, `lr-components`,
+`lexicon` and `structure-reuse`. All passed along with the LR worker and
+module cache CTests. Dropping either endpoint in scratch builds triggered
+the corresponding component assertion. Seeding just the first suffix
+range failed the independent action count check. Keep the existing
+150 randomized grammar and propagation comparisons. No test was removed.
+
+On an RTX 4060 Ti, `scene_planes/check.sh` and `scene_planes/device.sh`
+passed all nine cases. The reconstruction `check_device.sh` produced the
+same WGSL and SPIR-V as the previous compiler. All 22 Vulkan and WebGPU
+readback hashes matched their earlier outputs. The next import cost
+question is how much work remains in building shift indexes for rules
+that the input never uses.

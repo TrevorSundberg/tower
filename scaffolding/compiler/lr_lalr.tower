@@ -389,10 +389,7 @@ fn lr_lalr_seed_result(value: LRStates*, graph: LRPropagation*, constructs: bool
     if constructs {
         var owner = value.analysis.rules[0].owner;
         var first = &value.analysis.nonterminals[owner].first;
-        foreach(var & range in first) {
-            error = lr_propagation_seed_result(graph, start, range.first, range.last);
-            if error != WorkBudgetError.None { return error; }
-        }
+        return lr_propagation_seed_ranges(graph, start, first.data, first.length);
     }
     return WorkBudgetError.None;
 }
@@ -627,11 +624,20 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
                     *error = lr_propagation_edge_result(graph, source, destination);
                     if *error != WorkBudgetError.None { return null; }
                 }
-                for (var i = 0 .. suffix.count) {
-                    var range = &value.analysis.suffix.ranges.data[suffix.begin + i];
-                    *error = range.first == LRTokenPropagation ? lr_propagation_edge_result(graph, source, destination)
-                        : lr_propagation_seed_result(graph, destination, range.first, range.last);
-                    if *error != WorkBudgetError.None { return null; }
+                if suffix.count != 0 {
+                    var ranges = value.analysis.suffix.ranges.data + suffix.begin;
+                    // A propagation marker denotes an edge. Only ordinary sorted
+                    // suffixes can be merged as a single set of terminal ranges.
+                    if ranges[suffix.count - 1].first < LRTokenPropagation {
+                        *error = lr_propagation_seed_ranges(graph, destination, ranges, suffix.count);
+                        if *error != WorkBudgetError.None { return null; }
+                    } else {
+                        for (var i = 0 .. suffix.count) {
+                            *error = ranges[i].first == LRTokenPropagation ? lr_propagation_edge_result(graph, source, destination)
+                                : lr_propagation_seed_result(graph, destination, ranges[i].first, ranges[i].last);
+                            if *error != WorkBudgetError.None { return null; }
+                        }
+                    }
                 }
                 if active[local] == 0 { active[local] = 1; pending[queued++] = local; }
             }
