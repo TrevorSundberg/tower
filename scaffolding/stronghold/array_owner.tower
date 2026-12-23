@@ -1,4 +1,5 @@
 import tower;
+import call_arguments;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
@@ -27,14 +28,18 @@ struct ArrayCopySite {
     destination: u64;
     read: u64;
     write: u64;
+    // A direct call and an inline copy both have four statements.
+    // Their argument slots, effects and temporary counts differ.
+    via_call: bool;
+    // Caller parameter numbers in argument order, before substitution.
+    first: u64;
+    second: u64;
 }
 
 struct ArrayOwner {
     // Only a checked direct call can suspend the owner.
     invocation: FoundationNode*;
     loan: ArrayCopySite;
-    first: u64;
-    second: u64;
     count: u64;
     output: u64;
     // Only the proof exporter retains the checked values. The driver
@@ -249,6 +254,10 @@ fn array_parameter_copy(a: void**, owner: void*, guard: void*, w: u32, layout: A
 fn array_helper(program: SemanticProgram*, call: FoundationNode*, budget: WorkBudget*, owner: ArrayOwner*): bool {
     var w = program.pointer_bytes;
     if !owned_element_type(&call.type, w, SVoid, 0) || call.binding == null { return false; }
+    // The definition is fixed for the whole traversal. Reuse its checked
+    // effects only for an identical direct target. Every call must still
+    // supply its own arguments in fresh slots, checked by borrowed_copy.
+    if owner.invocation != null { return call.binding == owner.invocation.binding; }
     var f = sem_get(call.binding);
     if !array_node(f, KFunction, false) || f.index != ArrayHelperIndex
         || program.functions.length != ArrayBorrowerIndex + 1 || program.functions.data[f.index] != call.binding
@@ -275,7 +284,7 @@ fn array_helper(program: SemanticProgram*, call: FoundationNode*, budget: WorkBu
 }
 
 fn borrowed_copy(a: void**, owner: void*, w: u32, layout: ArrayLayout*, result: ArrayOwner*, site: ArrayCopySite*): bool {
-    var call = result.invocation;
+    var call = sem_get(a[3]);
     if !array_refers(call.items.data[0], a[0], w, SUSize, 1)
         || !array_refers(call.items.data[1], a[1], w, SUSize, 0)
         || !array_refers(call.items.data[2], a[2], w, SUSize, 0) { return false; }
@@ -291,8 +300,9 @@ fn borrowed_copy(a: void**, owner: void*, w: u32, layout: ArrayLayout*, result: 
     site.destination = h.destination == 1 ? first : second;
     site.read = h.read == 1 ? first : second;
     site.write = h.write == 1 ? first : second;
-    result.first = first;
-    result.second = second;
+    site.via_call = true;
+    site.first = first;
+    site.second = second;
     return true;
 }
 
@@ -358,6 +368,20 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
         return "Stronghold needs can_transfer to check both bounds and distinct indices. Use the checked array helper.";
     }
     return check_array_body(program, entry, &entry.items.data[start], true, guard, w, budget, at, result);
+}
+
+// A misplaced release shifts all later rows. Look for it only on the
+// failure path so a correct program needs no extra walk of the body.
+fn array_copy_issue(nodes: void**, start: usize, length: usize, at: usize*): u8* {
+    for (var i = start .. length - 1) {
+        if nodes[i] == null { continue; }
+        var n = sem_get(nodes[i]);
+        if n != null && n.kind == KFree {
+            *at = n.start;
+            return "Stronghold needs one scoped array. Remove this early free and keep one defer free(array) in the owner after the null check.";
+        }
+    }
+    return "Stronghold needs the array length, source and destination passed to can_transfer to match the guarded copy.";
 }
 
 // The initializer prints the final read. A function instead writes it to
@@ -427,10 +451,8 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         if result.record != null && !result.record(result.context, sem_get(rhs).bits, null) { return full; }
         i += 3;
     }
-    var first_copy = i;
     var tail: usize = top ? 5 : 6;
     var size: usize = top ? 2 : 4;
-    var mismatch = "Stronghold needs the array length, source and destination passed to can_transfer to match the guarded copy.";
     if length == 0 || !array_typed(nodes[length-1], KFree, w, SVoid, 0) {
         *at = sem_get(a[4]).start;
         return "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.";
@@ -438,16 +460,18 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
     while length-i > tail {
         var site: ArrayCopySite = default;
         if nodes[i] != null && sem_get(nodes[i]) != null { *at = sem_get(nodes[i]).start; }
-        if guard == null || length-i < tail + size { return mismatch; }
+        if guard == null || length-i < tail + size { return array_copy_issue(nodes, i, length, at); }
         // Only inspect the call after allocation, the null test and every
         // initialization have succeeded. Either form consumes four rows.
         if top {
-            if !array_copy(nodes[i], nodes[i+1], owner, guard, w, &layout, &site) { return mismatch; }
+            if !array_copy(nodes[i], nodes[i+1], owner, guard, w, &layout, &site) {
+                return array_copy_issue(nodes, i, length, at);
+            }
         } else if nodes[i+3] != null && array_shape(sem_get(nodes[i+3]), KCall) {
             var call = sem_get(nodes[i+3]);
             *at = call.start;
-            if i != first_copy || length-i != tail + size || entry.index != ArrayBorrowerIndex {
-                return "Stronghold can lend this array for one private call. Initialize it first and read the result after the call.";
+            if entry.index != ArrayBorrowerIndex {
+                return "Stronghold needs one private array helper. Put one guarded copy in that helper and call it after initialization.";
             }
             if !array_helper(program, call, budget, result) {
                 return "Stronghold needs a private helper that only copies one guarded element. Pass the live array and two indices. Keep defer free in the owner.";
@@ -455,8 +479,19 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
             if !borrowed_copy(&nodes[i], owner, w, &layout, result, &site) {
                 return "Stronghold needs the live array and two parameters. Use the same source and destination in the guard and the copy.";
             }
-        } else if !array_parameter_copy(&nodes[i], owner, guard, w, &layout, &site) { return mismatch; }
-        if site.count != result.count || site.read != site.source || site.write != site.destination { return mismatch; }
+            var signature = sem_get(call.binding);
+            var issue = stronghold_call(call, signature, &signature.type);
+            if issue != null { return issue; }
+        } else {
+            if !array_parameter_copy(&nodes[i], owner, guard, w, &layout, &site) {
+                return array_copy_issue(nodes, i, length, at);
+            }
+            site.first = site.source;
+            site.second = site.destination;
+        }
+        if site.count != result.count || site.read != site.source || site.write != site.destination {
+            return array_copy_issue(nodes, i, length, at);
+        }
         if result.record != null && !result.record(result.context, 0, &site) { return full; }
         i += size;
     }
@@ -464,9 +499,12 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
     var end = &nodes[length-5];
     if end[2] != null && sem_get(end[2]) != null { *at = sem_get(end[2]).start; }
     if !array_alias(end[0], owner, w, &layout) || !array_local(end[1], w, SUSize, 0, false, &layout)
-        || !array_index(sem_get(end[1]).value, end[0], w, &result.output)
-        || !array_alias(end[3], owner, w, &layout) || !array_typed(end[4], KFree, w, SVoid, 0)
-        || !array_refers(sem_get(end[4]).left, end[3], w, SUSize, 1) { return unsupported; }
+        || !array_index(sem_get(end[1]).value, end[0], w, &result.output) { return unsupported; }
+    if !array_alias(end[3], owner, w, &layout) || !array_typed(end[4], KFree, w, SVoid, 0)
+        || !array_refers(sem_get(end[4]).left, end[3], w, SUSize, 1) {
+        *at = sem_get(end[4]).start;
+        return "Stronghold needs one scoped array. Release the original array in the owner, using defer free(array) after the null check.";
+    }
     if top {
         if !array_typed(end[2], KPrint, w, SVoid, 0) { return unsupported; }
     } else {

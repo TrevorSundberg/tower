@@ -1,0 +1,39 @@
+import tower;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+
+extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Check each call site even when the body has already been visited.
+// Function-valued arguments can have distinct but equivalent signatures.
+fn stronghold_call(call: FoundationNode*, callee: FoundationNode*, result: FoundationType*): u8* {
+    if call.items.length != callee.parameters.length {
+        return "Stronghold found the wrong number of arguments. Supply one value for each parameter.";
+    }
+    if !semantic_type_equal(&call.type, result) {
+        return "Stronghold found a call result that differs from the function's return type. Rebuild from source.";
+    }
+    for (var i = 0 .. call.items.length) {
+        var arg = call.items.data[i];
+        var param = callee.parameters.data[i];
+        if arg == null || param == null || sem_get(arg) == null || sem_get(param) == null
+            || sem_get(param).kind != KParameter || !stronghold_typed_value(sem_get(arg), &sem_get(param).type) {
+            return "Stronghold found an argument with a different type from its parameter. Convert the value before calling.";
+        }
+    }
+    return null;
+}
+
+// Statements and type metadata can carry a scalar type without
+// producing a value. Check the expression form at every value boundary.
+fn stronghold_value(value: FoundationNode*): bool {
+    if value == null || value.type.scalar == SVoid { return false; }
+    var kind = value.kind;
+    return kind == KOperand || kind == KBinary || kind == KConvert || kind == KCall
+        || kind == KAddress || kind == KLoad || kind == KFunctionReference;
+}
+
+fn stronghold_typed_value(value: FoundationNode*, destination: FoundationType*): bool {
+    return stronghold_value(value) && semantic_type_equal(destination, &value.type);
+}

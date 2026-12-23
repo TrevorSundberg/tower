@@ -365,6 +365,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
             OwnerInput.Runtime.Lent.called OwnerInput.Runtime.Lent.agreed
             OwnerInput.Runtime.Lent.empty OwnerInput.Runtime.Lent.entered
             OwnerInput.Runtime.Lent.trimmed OwnerInput.Runtime.Lent.one
+            OwnerInput.Runtime.Lent.performed OwnerInput.Runtime.Lent.repeated
             OwnerInput.Runtime.Lent.connected OwnerInput.Runtime.Lent.safeCall
             OwnerInput.Runtime.Initializer.separate OwnerInput.Runtime.Initializer.extend
             OwnerInput.Runtime.Initializer.agree OwnerInput.Runtime.Initializer.arguments
@@ -452,6 +453,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
               # The direct owner's checks still run in the other two exports.
               # Require the actual private call and its caller here.
               set(module "recorded_copy")
+              if(RECORD_ENTRY MATCHES "/relay[.]tower$")
+                set(module "recorded_relay")
+              elseif(RECORD_ENTRY MATCHES "/restock[.]tower$")
+                set(module "recorded_restock")
+              endif()
               list(REMOVE_ITEM THEOREM
                 OwnerInput.Runtime.forBoth OwnerInput.Runtime.readsBoth
                 OwnerInput.Runtime.Effects.checkedBoth OwnerInput.Runtime.Returned.both

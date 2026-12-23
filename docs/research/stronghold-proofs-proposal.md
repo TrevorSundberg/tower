@@ -9192,3 +9192,296 @@ borrows with different arguments. The caller must regain exclusive
 access at each return, reuse the correct updated values and release
 the allocation exactly once. Keep rejected escapes and alternate
 calling paths covered while expanding admission.
+
+### 2026-12-23 · Lending an array again after a private call
+
+**Question.** Can a caller use the result of its first loan in a
+second call to the same helper? The [shelf example](../../scaffolding/examples/proofs/stronghold_access/relay.tower)
+copies from the first index to the middle, then from the middle to
+the last. It reads shelf 2 after both calls. At ab047ab8a ordinary
+Tower printed 16, 24, 32 and 32. Stronghold rejected line 19 with
+the one-call restriction. All four calls use the same helper body
+and need no source annotations.
+
+**Decision.** Reuse a checked private definition for the duration
+of one owner walk. Bind every call separately. The [array checker](../../scaffolding/stronghold/array_owner.tower)
+requires the same declaration identity at every direct target. Each
+call takes a copy of the original owner and two arguments from the
+enclosing function's parameters. Its three operand slots are fresh
+and disjoint from earlier calls. Only the proof export keeps a list
+of argument pairs. There is no new runtime bookkeeping.
+
+Moved the [ordinary call argument checks](../../scaffolding/stronghold/call_arguments.tower)
+into one shared module so the specialized walk can invoke them at
+each site. Initially declaring the existing private function as
+external left an undefined symbol when linking the proof exporter.
+The module retains its type and expression checks, and the profile
+still checks the helper's signature and frame. The first diagnostic
+for an early or duplicate release blamed the guard. The failure
+path now points to the premature release and suggests keeping one
+`defer free(array)` after the null check. Releasing through an
+old temporary points to the final release instead.
+
+**Proved.** [The generated semantics and proof](../../scaffolding/tests/proof_lean_array_private.tower)
+retain caller operands in their original order separately from the
+guard and memory requests. The proof checks the complete instruction
+rows, including the direct target, fresh argument slots and each
+index. `Lent.agreed` checks the substitution into the same helper
+body at each call. `Lent.repeated` proves by induction over a finite
+list of argument pairs that executing the projected calls from an
+initialized live array yields the same memory and ordered accesses
+as the requested transfers. The next call receives the actual
+returned heap. The proof allows arbitrary initial temporary values
+independently for every invocation. Previously live parameters
+and the owner slot survive.
+
+`Lent.connected` uses that result from allocation to the final
+read and single release. The existing permission proof suspends and
+restores the owner's access around each call including skipped
+copies. The allocation failure path performs no heap accesses.
+`Lent.callerAndBorrow` checks the projected programs on both
+layouts. The initializer checks connect them to the observed
+top-level calls. These results concern the sequential Foundation
+model with the existing assumptions about projection, translation,
+primitive contracts and the checking kernels. The concrete trace
+also depends on the observer and its budget. The helper may perform
+one guarded transfer and cannot return, retain or release a pointer.
+Multiple distinct helpers, mixing inline copies with calls, loops
+in the caller and passing a borrowed view onward remain open. This
+does not establish safety of every profile acceptance or correctness
+of the backends.
+
+**Development evidence.** The first induction attempt let Lean
+choose the original binding instead of the current pair. A second
+attempt could not rewrite the recursive invocation with its inferred
+memory. Specifying the current substitution and the previous return
+heap resolved both failures. Neither failed run counted as evidence.
+
+Both 32-bit and 64-bit checks rejected ten alterations of the original
+call or callee and five alterations specific to the later call. The
+five replace its target, reuse each of the three earlier temporaries
+in turn or derive its array pointer from the prior loan. The restored
+program had to pass again and emitted identical proof text with and
+without mutations. The two-call proof had 439 axiom audits and
+4,693 declarations in its export. Lean's kernel and the Tower checker
+at one and four workers accepted it. Replacing the bodies of
+`called`, `agreed`, `repeated`, `connected`, `safeCall` and
+`callerAndBorrow` separately with the sort at level zero produced
+twelve declaration type mismatches. Keeping the proofs and changing
+the second destination from parameter 2 to 1 or dropping the second
+pair produced four argument type mismatches in the first supporting
+proof of `callerAndBorrow`. This occurred before the enclosing
+theorem, at line 1,189,691 of the captured export.
+
+**Tested behavior.** The final compiler and proof exporter agreed on
+12 raw Foundation changes. Both rejected nine before output. These
+reused each prior operand, borrowed from a prior alias, copied a stale
+index, released through an earlier slot, freed twice, freed before
+the second call or omitted initialization. Both accepted a different
+source for the second call, equal second indices and an additional
+third call. The [driver test](../../scaffolding/tests/driver_stronghold.tower)
+uses unequal prices so reading the old middle value would print 48
+instead of the required 42. It also checks that a release between
+calls is diagnosed at the offending operation.
+
+Graph and Fast on x86-64 and wasm32 and x86-64 Linux native builds
+agreed on all 50 executions across ordinary Tower and Stronghold.
+Source and reloaded Foundation printed 16, 24, 32 and 32. Changing
+the second source to the first index gave 16, 32, 32 and 16. With
+equal second indices all four results were 32. A third transfer
+from first to last gave 16, 24, 32 and 16. Optimized LLVM matched
+after removing the export prefix and aligning predecessor comments.
+The program sections starting at `tower_main` matched byte for byte
+across profiles at 468 bytes for source, reload and the changed
+source index, 445 for equal indices and 493 for three calls.
+
+**Reproduce.** Use the LLVM 19 native and Lean 4.37 proof builds
+described in the preceding entry. The [editable example](../../scaffolding/examples/proofs/README.md#copy-between-shelves)
+includes the four guard outcomes and the third-call edit.
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(guarded-transfer|array-entry|array-copy|array-relay)$'
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+build/proofs/tower-proof-check --mutations scaffolding --record-array-entry \
+  scaffolding/examples/proofs/stronghold_access/relay.tower > Relay.lean &&
+  lean Relay.lean
+```
+
+**Local evidence.** All eight focused tests passed in 422.40 s.
+The new pair took 1.84 s for the native export and 89.00 s for
+Lean, axiom checks and Tower replay. All four generated sources,
+four exports and eight one- and four-worker reports were unchanged
+from the 416.68 s run before the diagnostic fix. Both driver tests
+passed in 191.05 s. Replaying the three valid edits also checked the
+changed results. In particular the extra call changes the last
+answer from 32 to 16.
+
+With LLVM 19 Release compilers on an otherwise idle Xeon E5-2697A v4,
+time each example with `--target x86_64-pc-linux-gnu --jobs N
+--emit foundation -o answer.foundation`. Use one warm-up and four
+measured runs per configuration, alternate order and compare all
+60 outputs to the reference for their own input. Under Stronghold
+the median wall seconds for one and four workers respectively
+changed from 0.775/0.885 at ab047ab8a to 0.800/0.890 for `prices`,
+and from 0.785/0.900 to 0.795/0.900 for `lent`. On the new compiler,
+`relay` measured 0.780/0.865 in ordinary Tower and 0.785/0.885
+under Stronghold. Median peak RSS for the latter pair was
+104240/107744 KiB and 104550/107510 KiB respectively. Every
+comparison matched byte for byte. These small samples measure
+compiler invocations, including startup. They cannot establish a
+general overhead bound.
+
+**Qualification of the preceding change.** The first full hook
+for ab047ab8a timed out at deployment verification. On the same
+tree (`353e3648260469b73445809abf4bad61b5514bde`) with verified
+build inputs the complete hook passed in 789.446 s. This included
+130 native language cases, sanitizers, bootstrap comparison, 227
+browser passes with one skip, packaging and all 297 deployment
+asset checks. Jenkins selected ab047ab8a in build 1008.
+The [Jenkins run](https://kinmenkill.com/agents/jenkins/job/tower/1008/)
+passed in 1,030.294 s including the Linux executor wait. Pipeline
+queue time was 1 ms. The executor request was queued at 21:33:12
+UTC. Its placeholder timestamp precedes queue entry, so the first
+timed stage at 21:33:40 after 8 s of fetch and 2 s of checkout
+bounds the wait conservatively at 20 s. All 130 language tests
+passed. Core took 378 s, bootstrap 530 s, platform handoffs
+753 s, Playwright 783 s with 227 passes and one skip. Deployment
+verification matched 297 assets. Jenkins listed both site artifacts.
+The gateway returned HTTP 404 for the site and checksum twice
+and the public receipt named d9eec2ad2. Publication remains
+unverified.
+
+The first local run for the new example on tree
+`213846051c1ed5443007434d4e0172a1b15d0d90` reached the 900 s limit
+during deployment verification after 297 asset matches. The 131
+native language tests, both sanitizers and 227 browser cases
+passed, with one browser skip. No receipt was produced. The slowest
+browser checks exercise fresh shader objects and separate compiler
+edit paths. Keep both and reuse verified compiler inputs. The next
+run must include dd163f320, which advanced main during the build.
+
+### 2026-12-23 · Writing to an array after a helper returns
+
+**Question.** Can a caller copy one element, lend its array, then
+update the array again without spelling out a lifetime? In
+[restock.tower](../../scaffolding/examples/proofs/stronghold_access/restock.tower)
+the caller writes the middle shelf, the helper reads it and writes
+the last shelf, then the caller reads the last shelf and writes the
+first one. All three operations need the current array contents.
+The previous build accepted a series of direct calls and another
+form for inline operations. It rejected this program at the call
+on line 22 because a copy had preceded it.
+
+**Design.** Keep one rule for the lifetime of this allocation. The
+[owner walk](../../scaffolding/stronghold/array_owner.tower) checks
+all the initializers before any copy. For each next operation,
+consume four top-level statements. A private call needs three
+fresh temporaries for the pointer and its two arguments. An inline
+copy uses nine temporaries including the nested guarded block.
+Each operation must get its array from the original live owner.
+A temporary from an earlier copy is invalid here even if it
+contains the same address. Check the guard, length, source,
+destination and the indexed operations together. Keep one final
+read and one release on the non-null path. The generated program
+uses its existing guards. There is no new runtime permission table.
+
+**Proof.** The [Tower exporter](../../scaffolding/tests/proof_lean_array_private.tower)
+projects the instructions, slot layout and a list of proposed
+bindings. The evaluator reads the third declaration's opcode at
+offset six to choose between a direct call and an inline copy.
+It does not use the proposed choice to make that decision. The
+checker reconstructs both operations, including the exact operands
+and the slots consumed. When a copy precedes the first call the
+helper must use the first real call's arguments. The first prototype
+picked the first pair even when it belonged to an inline operation.
+The check now requires the first call in the list to agree with
+the helper's argument evidence.
+
+`OwnerInput.Runtime.Lent.performed` proves that one accepted
+operation consumes its own instructions, leaves the remaining
+instructions intact, preserves the live caller and has the specified
+guarded effect. `Lent.repeated` applies that result by induction
+on any finite sequence admitted by this rule. Every next operation
+gets the previous heap, including the bytes written and the ordered
+effects. A helper starts with arbitrary temporary contents.
+`Lent.connected` composes that proof with allocation, initialization,
+reading the result and release. `Lent.callerAndBorrow` checks the
+two layouts for this export. The helper is still a single private
+function performing one guarded transfer. Loops, arbitrary callees,
+escaped views and concurrency need further reasoning. The proofs
+use the sequential Foundation projection, memory and primitive
+contracts and checking kernels. The concrete initializer also
+uses the observer and its recording budget.
+
+**Checks.** A fresh build of the previous candidate on fa0cbe283
+emitted ordinary Foundation and rejected the new source under
+Stronghold. Applied the mixed rule to a separate copy of that tree.
+In the proof build, all ten focused tests passed in 774.27 s
+while sharing the machine with qualification. The new pair took
+1.94 s and 106.27 s. Lean reported no axiom dependencies for 440
+named declarations and Tower checked 4,711 declarations with one
+and four workers. The Lean source matched the prototype after
+extending the rejection checks. All 1,297,250 export records
+matched after normalizing only 586 generated name components from
+`recorded_restock` to `Restock`. Both worker counts checked the
+original records without normalization. Both rejected all seven
+proof replacements. The earlier two-worker-count experiment also
+rejected changes to the first call argument, either operation form
+and the final destination. Each failed at the proof using the
+altered evidence. The expected diagnostic was corrected from a
+declaration mismatch to an argument mismatch after inspecting the
+first rejection.
+
+The proof test changes the pointer source at every switch between
+the two forms. It restores each operand before the next change
+and requires the restored program to pass. The profile and the
+exporter agreed on 15 raw Foundation edits. Both rejected the 11
+changes using earlier temporaries, changing a loaded or stored
+index without its guard, changing the guard or length, omitting
+initialization or releasing storage too early or through the wrong
+slot. Neither emitted an output for those edits. Both accepted
+the remaining four. Source, reload and those four edits produced
+the following results when storage was available.
+
+| Program | Values returned in order | Bytes starting at `tower_main` |
+| --- | --- | ---: |
+| Source or reload | 16, 32, 16, 16 | 501 |
+| Final copy reads the middle shelf with a matching guard | 16, 16, 16, 16 | 501 |
+| Helper gets equal indices | 32, 32, 16, 16 | 476 |
+| Read shelf 2 at the end | 16, 32, 32, 24 | 502 |
+| Another helper call after the last inline copy | 16, 32, 16, 16 | 530 |
+
+All 60 executions matched across ordinary Tower and Stronghold,
+using Graph and Fast on wasm32 and x86-64 and native Linux x86-64.
+The program sections matched byte for byte between profiles.
+Optimized LLVM matched after removing the export prefix and
+aligning predecessor comments. The last edit adds instructions
+without changing these four answers. Checking the operation order
+independently of the observed answers matters.
+
+**Reproduce.** In the LLVM 19 and Lean 4.37 builds above run
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(guarded-transfer|array-entry|array-copy|array-relay|array-restock)$'
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+build/proofs/tower-proof-check --mutations scaffolding --record-array-entry \
+  scaffolding/examples/proofs/stronghold_access/restock.tower > Restock.lean &&
+  lean Restock.lean
+```
+
+**Qualification history.** The two Stronghold driver suites passed
+in 164.24 s and 105.73 s. The preceding relay build had one native
+temporal timing failure on revision fa0cbe283. The wide edit in
+`serial_trap` took 1,420,711 ns against 715,766 ns allowed. The
+later b50bd19e7 build passed that test. Thirty isolated native runs
+of that build gave a median of 166,813 ns for the same edit and a
+maximum of 197,516 ns. The earlier outlier remains unexplained.
+The full b50bd19e7 build timed out during deployment verification
+after 297 asset matches. A second run finished core in 328 s but
+main advanced to c619402e2 during browser tests. Stopped that
+superseded run and combined the two access changes for a fresh
+full qualification. No earlier run qualifies this combined tree.

@@ -258911,3 +258911,27 @@ example reached the allocation failure branch on both targets. An
 initial assertion expected the string contents, but `print` on the
 pointer printed its address. Both runs reported length zero and 42
 instead of the successful run's length five, first byte 84 and 42.
+
+### 2026-12-23 · Reusing a borrowed array after each return
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--lending-an-array-again-after-a-private-call)
+records why the original argument pair could not describe later
+calls. The [shelf example](../scaffolding/examples/proofs/stronghold_access/relay.tower)
+now lends the same initialized array twice. The profile rechecks
+each call's bindings. The proof follows each return heap into the
+next call and checks the final read and release. The three-call
+edit also passed both replay kernels. Earlier temporaries cannot
+stand in for fresh arguments. Early release now points to the free
+instead of the guard. Graph, Fast and Linux native builds agreed
+on the 50 comparisons. Temporal repair is unchanged.
+
+### 2026-12-23 · Reclaiming write access after a helper
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--writing-to-an-array-after-a-helper-returns)
+records how a caller can interleave direct updates with private
+calls. [Restock](../scaffolding/examples/proofs/stronghold_access/restock.tower)
+reads a value the helper has just written. The checker verifies
+fresh arguments at each transition and the proof composes the
+memory effects in order. Both worker counts rejected all seven
+altered proofs. The compiler and proof exporter agreed on all
+15 edited Foundation programs. Temporal repair is unchanged.

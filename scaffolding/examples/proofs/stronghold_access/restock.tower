@@ -1,0 +1,35 @@
+import tower;
+import can_transfer as access;
+
+fn copy_price(prices: usize*, source: usize, destination: usize): void {
+    if access.can_transfer(3, source, destination) {
+        prices[destination] = prices[source];
+    }
+}
+
+// Update a shelf directly, lend the array and use it again after return.
+export fn last_price(first: usize, middle: usize, last: usize): usize {
+    var result: usize = 0;
+    var prices = alloc(usize, 3);
+    if prices != null {
+        defer free(prices);
+        prices[0] = 16;
+        prices[1] = 24;
+        prices[2] = 32;
+        if access.can_transfer(3, first, middle) {
+            prices[middle] = prices[first];
+        }
+        copy_price(prices, middle, last);
+        if access.can_transfer(3, last, first) {
+            prices[first] = prices[last];
+        }
+        result = prices[0];
+    }
+    return result;
+}
+
+var first: usize = 0;
+print(last_price(first, 1, 2));
+print(last_price(0, 3, 2));
+print(last_price(0, 1, 3));
+print(last_price(1, 1, 2));

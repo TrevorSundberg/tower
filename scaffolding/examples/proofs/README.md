@@ -2530,13 +2530,72 @@ build/proofs/tower-proof-check scaffolding --record-array-entry \
   lean Lent.lean
 ```
 
-This rule covers one direct call to a private helper with one
-guarded copy inside the initialized array's non-null branch.
+This rule covers a sequence of direct calls to the same private
+helper inside the initialized array's non-null branch. The helper
+performs one guarded copy per call.
 The length in the guard must match the allocation. Both indices
 come from the caller's parameters. The proof follows their bindings
 into the helper even though the caller takes destination first and
 the helper takes source first. Returning a reference, retaining the
 pointer or passing it on to another function is outside this rule.
+
+### Copy between shelves
+
+Open **Stronghold copy between shelves** or edit
+[relay.tower](stronghold_access/relay.tower). The shelves start
+at 16, 24 and 32. Each successful call to `last_price` allocates a
+new array. It copies from the first index to the middle one and
+then from the middle index to the last one. The result is the price
+on shelf 2. Allocation failure returns zero.
+
+| Arguments | First copy | Second copy | Result on allocation success |
+| --- | --- | --- | ---: |
+| `0, 1, 2` | Writes 16 to shelf 1 | Reads the new 16 from shelf 1 | 16 |
+| `3, 1, 2` | Skipped | Reads the original 24 from shelf 1 | 24 |
+| `0, 1, 3` | Writes 16 to shelf 1 | Skipped | 32 |
+| `0, 3, 2` | Skipped | Skipped | 32 |
+
+Try a third call, `copy_price(prices, first, last);`, just before
+the final read. The fourth result changes to 16. Each call returns
+access to the owner, even when the guard skips the copy. To check
+the proof after editing the file, run
+
+```sh
+build/proofs/tower-proof-check scaffolding --record-array-entry \
+  scaffolding/examples/proofs/stronghold_access/relay.tower > Relay.lean &&
+  lean Relay.lean
+```
+
+### Use an array after a loan
+
+Open **Stronghold use an array after a loan** or edit
+[restock.tower](stronghold_access/restock.tower). Start with prices
+16, 24 and 32. The owner copies the first price to the middle shelf,
+asks `copy_price` to copy the middle price to the last shelf, then
+copies the last price back to the first shelf. Each step checks its
+own indices and skips the copy if they are equal or out of bounds.
+The function returns the price on shelf 0, or zero if allocation fails.
+
+With indices `0, 1, 2`, the three steps make every price 16. Change the
+middle index to 3. Only the final copy runs, so shelf 0 now holds 32.
+The checked build lets the owner write again after the call without
+a lifetime annotation. Adding `free(prices);` before that write makes
+the check fail. Keep the original `defer free(prices);` inside the
+non-null branch.
+
+Run the profile and the separate proof check from the repository root.
+
+```sh
+build/native/towerc scaffolding/examples/proofs/stronghold_access/restock.tower \
+  --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-array-entry \
+  scaffolding/examples/proofs/stronghold_access/restock.tower > Restock.lean &&
+  lean Restock.lean
+```
+
+This rule covers a sequence of guarded copies and a private helper
+with the checked body. Keeping a pointer in the helper for a later
+call is outside this rule.
 
 ### Which references can stay live during a copy?
 

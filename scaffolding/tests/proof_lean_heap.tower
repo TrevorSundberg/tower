@@ -1017,8 +1017,6 @@ struct HeapProof {
     code: OwnerCode;
     helper: OwnerCode;
     instruction: ArrayCopySite;
-    first: u64;
-    second: u64;
     owner: ArrayProjection;
     projection: HeapProjection;
     meaning: Meaning;
@@ -1085,7 +1083,7 @@ fn heap_namespace(example: HeapExample, width: u32): void {
 // the production profile on the entire program. Restore the exact edge
 // before the next change, including an operand whose value can coincide
 // with the right one at runtime.
-fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, budget: WorkBudget*): bool {
+fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, projection: ArrayProjection*, budget: WorkBudget*): bool {
     var at: usize = 0;
     var call = observed.invocation;
     if call == null || program.functions.length != ArrayBorrowerIndex + 1 { return false; }
@@ -1139,6 +1137,63 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, budge
     tested.otherwise = tested.body;
     var extra = stronghold_check(program, budget, &at) != null;
     tested.otherwise = null;
+    // The last six statements read the result, assign it and release
+    // the allocation. Every preceding copy has four top-level statements.
+    // A slot used by a previous operation can contain the very same address
+    // and still be out of scope. Try it at each change of access form.
+    if live.items.length < 6 || projection.sites.length > (live.items.length-6)/4 { return false; }
+    var cursor = live.items.length-6 - projection.sites.length*4;
+    var after: usize = 0;
+    var previous: void* = null;
+    var borrowed = false;
+    foreach (var &site in &projection.sites) {
+        var row = &live.items.data[cursor];
+        var end = sem_get(row[3]);
+        var pointer: void* = null;
+        if site.via_call {
+            if end.kind != KCall || end.binding != target { return false; }
+            pointer = row[0];
+            after = cursor+4;
+        } else {
+            if end.kind != KIf { return false; }
+            pointer = sem_get(end.body).items.data[3];
+        }
+        if previous != null && borrowed != site.via_call {
+            var operand = sem_get(sem_get(pointer).value);
+            var saved = operand.binding;
+            operand.binding = previous;
+            var retained = stronghold_check(program, budget, &at) != null;
+            operand.binding = saved;
+            if !retained { return false; }
+        }
+        previous = pointer;
+        borrowed = site.via_call;
+        cursor += 4;
+    }
+    if after < 4 { return false; }
+    var last = sem_get(live.items.data[after-1]);
+    if last.kind != KCall || last.binding != target { return false; }
+    if last != call {
+        last.binding = program.functions.data[ArrayGuardIndex];
+        var changed_later = stronghold_check(program, budget, &at) != null;
+        last.binding = target;
+        if !changed_later { return false; }
+        for (var i: usize = 0 .. last.items.length) {
+            var item = sem_get(last.items.data[i]);
+            var correct = item.binding;
+            item.binding = sem_get(call.items.data[i]).binding;
+            var reused = stronghold_check(program, budget, &at) != null;
+            item.binding = correct;
+            if !reused { return false; }
+        }
+        var alias = sem_get(live.items.data[after-4]);
+        var from = sem_get(alias.value);
+        var owner_slot = from.binding;
+        from.binding = argument.binding;
+        var prior = stronghold_check(program, budget, &at) != null;
+        from.binding = owner_slot;
+        if !prior { return false; }
+    }
     return excess && wrong_read && wrong_write && foreign && changed && escaped
         && imported && overlap && stale && extra && stronghold_check(program, budget, &at) == null;
 }
@@ -1205,7 +1260,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         owner.output = observed.output;
         project_array_test(owner, &sem_get(selected.body).items.data[1]);
         var target = observed.invocation == null ? null : observed.invocation.binding;
-        if mutate && !private_copy_controls(program, &observed, budget) {
+        if mutate && !private_copy_controls(program, &observed, owner, budget) {
             return heap_problem("Expected a checked private array copy and rejection of every altered call.");
         }
         if target != null {
@@ -1214,8 +1269,17 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
             }
             var helper = sem_get(target);
             proof.instruction = observed.loan;
-            proof.first = observed.first;
-            proof.second = observed.second;
+            // The first guarded copy can be inline. The helper theorem
+            // must refer to an actual call in the checked sequence.
+            var found = false;
+            foreach (var &site in &owner.sites) {
+                if !site.via_call { continue; }
+                proof.instruction.first = site.first;
+                proof.instruction.second = site.second;
+                found = true;
+                break;
+            }
+            if !found { return heap_problem("Missing arguments to the private helper."); }
             proof.helper.arguments = helper.parameters.length;
             proof.helper.slots = helper.locals.length;
             if !owner_rows(&proof.helper, sem_get(helper.body), 0) { return heap_problem("Cannot recover the private copy."); }
