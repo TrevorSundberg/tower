@@ -8768,3 +8768,127 @@ Pushed 8fccec0d2. Jenkins queued that exact revision as item 4535.
 example’s expected answers and negative controls. A different safe
 caller should be able to request an observed trace proof without
 reproducing the example’s order, values or number of calls.
+
+### 2026-12-23 · Proving one array program from its own guard
+
+**Decision.** A caller should be able to request a proof by naming
+one program. The [price example](../../scaffolding/examples/proofs/stronghold_access/prices.tower)
+takes the destination first, copies the last price to the first shelf,
+then tries to read one past the end of a fresh array. The guard stops
+that second copy. The successful allocations give 32 and 16. Either
+allocation can fail and give zero. There are no proof terms, lifetime
+parameters or permission declarations in this program.
+
+**Reproduction.** With the proof build and Lean 4.37.0 on the path,
+run the following from the repository root. The command also accepts
+the emitted Foundation file. Discard the output if export fails.
+
+```sh
+build/proofs/tower-proof-check scaffolding --record-array-entry \
+  scaffolding/examples/proofs/stronghold_access/prices.tower > Prices.lean &&
+  lean Prices.lean
+ctest --test-dir build/proofs --no-tests=error --output-on-failure \
+  -R '^tower-proof-(lean-)?(guarded-transfer|array-entry|heap|offset-heap|inferred-heap)$'
+```
+
+**What the proof uses.** The [exporter](../../scaffolding/tests/proof_check.tower)
+reads the entry source once and checks both typed programs under
+Stronghold. For this mode it keeps each frontend alive until it has
+projected the imported guard from that very compilation. A small
+[view of the declarations](../../scaffolding/tests/proof_lean_slots.tower)
+gives the scalar checker an empty top-level block, the two reserved
+type helpers and the original guard at index 3. It preserves the guard's
+declaration identity. The array and initializer proofs use the actual
+body and top-level block. This avoids opening a separate file to
+justify the guard or requiring an unrelated heap example. Keep the
+source tree stable during export. Each target still resolves imports
+separately.
+
+The general results cover the function for arbitrary typed indices,
+and these caller instructions for every allocator proposal, prior
+stack contents and admissible loans on a valid idle heap with the
+reserved stack space. The current invocation supplies the last write
+for every projected caller read, including temporary pointers.
+`Concrete.Agrees` also compares the observed heap history, final heap,
+printed values and caller accesses with the execution on one byte map.
+`ReadOrigin.actualEntries` connects those observed caller reads to
+their writes on both widths. The observed run has the Foundation
+evaluator's 12,000-step budget. Its allocation choices are specific
+to this run. The general theorem does not use those choices.
+
+**Scope and trust.** The exporter accepts one supported guarded
+array function with one imported guard and a straight-line caller.
+It checks the profile before extraction. It does not extend the
+profile or change either backend. The proof still relies on typed
+translation, projection, primitive semantics and the checking kernels.
+Interpreting observations as a record of the actual run additionally
+trusts the observer. The Playground packages both editable files.
+Running the example or compiling with the profile alone does not
+invoke proof replay. This leaves arbitrary borrows across function
+returns, growth, nested storage and concurrent access open.
+
+**Controls.** On 577b176da with the change, the Graph and Fast
+interpreters agreed on 32 and 16 in 16 runs over source and emitted
+Foundation, ordinary Tower and Stronghold, x86-64 and wasm32. The
+source also exported identically with no examples in the resource
+directory. The emitted Foundation and three other callers, including
+a caller with no calls, passed independent replay. The new test
+requires 410 named results with no axiom dependencies. The existing
+score test keeps all 445 names, all expected answers and its altered
+records. It alone requests those particular controls.
+
+An altered observation sent a read to a different word holding the
+same value 42. Lean initially tried to display the entire failed
+decision. Stopped that trial after 272 s at over 20 GiB peak RSS and
+counted no rejection. Giving the two kernel decisions per target
+separate failure messages let the same edit report both caller
+mismatches in 73.98 s at 2,236,836 KiB peak RSS. The successful score
+export retained byte-identical checked terms. These were diagnostic
+trials under load.
+
+On 94db0b469 the nine negative cases rejected a weaker imported
+bound, reversed distinctness test, wrong source argument, duplicate
+element initialization, missing release, over-wide literal, missing
+local initializer, repeated temporary write and out-of-range read.
+Each exited 1 with a diagnostic and empty proof output. Ten positive
+exports matched the previous parser run byte for byte, including
+direct and temporary writes and the two earlier proof modes.
+
+The eight registered tests above passed in 286.80 s under load on
+94db0b469 with this change. The price export took 1.94 s and its
+proof test took 85.35 s. The default Lean kernel and Tower with one
+and four workers accepted both proof exports. They contained 4,571
+and 4,792 declarations for prices and scores respectively. Lean
+reported no axiom dependencies for all 410 and 445 required names.
+Both exports matched their earlier checked terms byte for byte.
+The price source proof has SHA-256
+`5994780f49c76a7b58101c79868afa9f9ff8f191b8c346bbe29c65c8d67f4e95`.
+The exported records have SHA-256
+`0e8477f3dd114a3d3aad3d598bfcc3fd7b085eeb2573024904ff553242630e53`.
+
+**Previous qualification.** On 8fccec0d2 the first run hit the
+900 s limit after 297 asset comparisons. Reusing verified build
+inputs for the same tree `99e266795d050e6a9211ba33a1746988fee5665c`
+passed the complete local recipe in 784.076 s. Core took 325 s
+including 128 native tests and ASan and TSan. Bootstrap took 435 s.
+There were 556 Node passes and two skips, 227 browser passes and
+one skip. Verified both packaged examples and archive SHA-256
+`3054da7d4a4ddcfc84f5419615dfdcbf53627e938c92289ad7c8c6da44ebdb37`.
+Pushed 577b176da.
+
+Jenkins #1000 passed on 8fccec0d2 in 1,076.918 s including executor
+wait after 1,181.193 s in the pipeline queue. Jenkins #1001 passed
+on 577b176da. It waited 42.401 s for the pipeline, then between
+521 and 551 s for Linux. The executor took at most 1,051 s through
+archiving. Both runs passed all 128 native cases, sanitizer lanes,
+bootstrap, packages and 297 local asset checks, with the same Node
+and browser counts as above. Both listed the two site artifacts.
+Two download attempts per build returned HTTP 404 from the Jenkins
+gateway. The public receipt still named d9eec2ad2 at 19:00 UTC.
+Publication and remote archive contents remain unverified.
+
+**Next check.** Let the same guarded copy operate on storage borrowed
+from its caller. Prove that returning from the copy ends the exclusive
+access and restores the caller's permission to use and release that
+array. A second read or write through an overlapping live loan must
+still require the appropriate permission.

@@ -5,7 +5,7 @@ import utility_checks;
 // that every actual read observes this invocation's latest write, even
 // for a temporarily saved address. Keep all trace construction in the
 // proof language. No write history is needed in the generated program.
-fn lean_array_origins(score: bool): void {
+fn lean_array_origins(recorded: bool, score: bool): void {
     puts("namespace OwnerInput.Runtime.ReadOrigin");
     puts("open Cells Cells.StackBoundary ArrayReads _root_.OwnerInput.Runtime.Initializer _root_.OwnerInput.Runtime.Sequence _root_.OwnerInput.Runtime.Unified _root_.OwnerInput.Runtime.Concrete");
     puts("set_option maxRecDepth 65536");
@@ -356,6 +356,8 @@ fn lean_array_origins(score: bool): void {
         puts("theorem controls : probes t32 = true ∧ probes t64 = true :=");
         puts("  ⟨by decide +kernel,by decide +kernel⟩");
         puts("");
+    }
+    if recorded {
         // The recorded checker has an actual sequence of operations. Instantiate
         // the general theorem at the same allocator. Use determinism of run and
         // accesses to identify the exact rows for which the proof holds.
@@ -401,6 +403,8 @@ fn lean_array_origins(score: bool): void {
     if score {
         puts("#print axioms OwnerInput.Runtime.ReadOrigin.stale");
         puts("#print axioms OwnerInput.Runtime.ReadOrigin.controls");
+    }
+    if recorded {
         puts("#print axioms OwnerInput.Runtime.ReadOrigin.measured");
         puts("#print axioms OwnerInput.Runtime.ReadOrigin.actualEntries");
     }

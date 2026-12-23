@@ -809,10 +809,14 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry }
+
+fn recorded_array_audit(audit: HeapAudit): bool {
+    return audit == HeapAudit.RecordedEntry || audit == HeapAudit.ScoreEntry;
+}
 
 fn array_entry_audit(audit: HeapAudit): bool {
-    return audit == HeapAudit.ArrayEntry || audit == HeapAudit.RecordedEntry;
+    return audit == HeapAudit.ArrayEntry || recorded_array_audit(audit);
 }
 
 struct HeapOutput {
@@ -982,8 +986,10 @@ fn rejects_changed_address(root: void*, width: u32): bool {
         && test.undefined != null && sem_equal(test.undefined, "Changed local write address");
 }
 
-fn concrete_entry(proof: HeapProof*, root: void*, width: u32): bool {
-    if !rejects_changed_address(root, width) { return heap_problem("Expected a changed local address to fail."); }
+fn concrete_entry(proof: HeapProof*, root: void*, width: u32, controls: bool): bool {
+    // The score regression expects an executed callee address. An arbitrary
+    // initializer may print a variable without calling the function at all.
+    if controls && !rejects_changed_address(root, width) { return heap_problem("Expected a changed local address to fail."); }
     var test = &proof.meaning;
     test.checked_heap = true;
     test.checked_assignments = true;
@@ -1004,6 +1010,8 @@ fn concrete_entry(proof: HeapProof*, root: void*, width: u32): bool {
 }
 
 struct HeapProof {
+    // Keep the checked Foundation nodes alive for the guard projection.
+    batch: void*;
     concrete: ConcreteEntry;
     entry: ArrayEntry;
     code: OwnerCode;
@@ -1028,6 +1036,7 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.borrows.steps.dispose();
     proof.observed.values.dispose();
     proof.search.uses.dispose();
+    if proof.batch != null { frontend_units_close(proof.batch); }
 }
 
 fn check_heap_demands(search: HeapLoanSearch*, root: void*, m: Meaning*, conflict: bool): bool {
@@ -1074,7 +1083,9 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     var inferred = audit == HeapAudit.Inferred;
     var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
     if batch == null { return false; }
-    defer frontend_units_close(batch);
+    // Only the standalone command needs the guard after this walk.
+    // All other modes can drop this frontend before opening the next.
+    defer { if proof.batch == null { frontend_units_close(batch); } }
     if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
     while !frontend_units_step(batch, true) {}
     var program = frontend_units_program(batch, 1);
@@ -1128,8 +1139,10 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if array_entry_audit(audit) && !project_array_entry(&proof.entry, program, selected, width) {
             return heap_problem("Use usize declarations, copies, direct calls, assignments and prints. Write through a temporary address once before the next call or print. Use --array-function for the function alone.");
         }
-        if audit == HeapAudit.RecordedEntry && !concrete_entry(proof, program.root, width) { return false; }
-        return project_array_call(&proof.code, selected);
+        if recorded_array_audit(audit) && !concrete_entry(proof, program.root, width, audit == HeapAudit.ScoreEntry) { return false; }
+        if !project_array_call(&proof.code, selected) { return heap_problem("Cannot recover the array function instructions."); }
+        if audit == HeapAudit.RecordedEntry { proof.batch = batch; }
+        return true;
     }
     if audit == HeapAudit.Owner {
         if profile != null { return heap_problem(profile); }
@@ -1218,16 +1231,20 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     return true;
 }
 
+fn lean_heap_rules(project: bool, loans: bool): void {
+    puts("set_option maxRecDepth 4096");
+    heap_lean_rules(KBits, KCopy, KFill);
+    if project { heap_code_rules(); }
+    if loans { permission_rules(); access_theorems(); loan_rules(); }
+}
+
 fn emit_heap_proof(proof: HeapProof*, width: u32, audit: HeapAudit, example: HeapExample): bool {
     var project = audit != HeapAudit.History && audit != HeapAudit.Owner;
     var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
     var inferred = audit == HeapAudit.Inferred;
     var meaning = &proof.meaning;
     if example == HeapExample.Valid && width == 4 && audit != HeapAudit.Owner {
-        puts("set_option maxRecDepth 4096");
-        heap_lean_rules(KBits, KCopy, KFill);
-        if project { heap_code_rules(); }
-        if permissions || inferred { permission_rules(); access_theorems(); loan_rules(); }
+        lean_heap_rules(project, permissions || inferred);
         puts("def transitionReplay (c : Certificate) : Bool :=");
         puts("  match replayHeap initialHeap c.events with");
         puts("  | some s => stateSame s c.final");
@@ -1302,6 +1319,16 @@ fn emit_heap_proof(proof: HeapProof*, width: u32, audit: HeapAudit, example: Hea
 }
 
 fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
+    var narrow: HeapProof = default;
+    var wide: HeapProof = default;
+    defer close_heap_proof(&narrow);
+    defer close_heap_proof(&wide);
+    return check_heap_pair(root, path, mutate, audit, example, &narrow, &wide)
+        && emit_heap_pair(audit, example, &narrow, &wide);
+}
+
+fn check_heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: HeapExample,
+                   narrow: HeapProof*, wide: HeapProof*): bool {
     // Read one snapshot and validate both projections before writing a module.
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
@@ -1311,13 +1338,12 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
     defer bytes_dispose(&source);
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
-    if !driver_read_file(path, &source) { return heap_problem("Cannot read the heap example."); }
-    var narrow: HeapProof = default;
-    var wide: HeapProof = default;
-    defer close_heap_proof(&narrow);
-    defer close_heap_proof(&wide);
-    if !heap_source_check(&narrow, root, path, &source, bedrock.data, foundation.data, 4, mutate, audit, example)
-        || !heap_source_check(&wide, root, path, &source, bedrock.data, foundation.data, 8, mutate, audit, example) { return false; }
+    if !driver_read_file(path, &source) { return heap_problem("Cannot read the program to prove."); }
+    return heap_source_check(narrow, root, path, &source, bedrock.data, foundation.data, 4, mutate, audit, example)
+        && heap_source_check(wide, root, path, &source, bedrock.data, foundation.data, 8, mutate, audit, example);
+}
+
+fn emit_heap_pair(audit: HeapAudit, example: HeapExample, narrow: HeapProof*, wide: HeapProof*): bool {
     if audit == HeapAudit.ArrayFunction || array_entry_audit(audit) {
         puts("namespace OwnerInput.Runtime");
         emit_array_projection(&narrow.owner, "params32", false);
@@ -1331,9 +1357,9 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
             emit_array_entry(&narrow.entry, narrow.code.arguments, "body32", "entry32");
             emit_array_entry(&wide.entry, wide.code.arguments, "body64", "entry64");
             puts("end Initializer");
-            if audit == HeapAudit.RecordedEntry {
-                emit_concrete_entry(&narrow, "Run32");
-                emit_concrete_entry(&wide, "Run64");
+            if recorded_array_audit(audit) {
+                emit_concrete_entry(narrow, "Run32");
+                emit_concrete_entry(wide, "Run64");
             }
         }
         puts("end OwnerInput.Runtime");
@@ -1349,7 +1375,7 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
         puts("namespace Guest");
         puts("open Cells");
     }
-    if !emit_heap_proof(&narrow, 4, audit, example) || !emit_heap_proof(&wide, 8, audit, example) { return false; }
+    if !emit_heap_proof(narrow, 4, audit, example) || !emit_heap_proof(wide, 8, audit, example) { return false; }
     if audit == HeapAudit.Owner { puts("end Guest"); }
     return true;
 }

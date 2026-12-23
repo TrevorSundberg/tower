@@ -213,7 +213,7 @@ if(EXPORT_SOURCE)
 elseif(SLOT_SOURCE)
   set(module "control_slots")
   set(inputs --slots "${SLOT_SOURCE}" control)
-elseif(HEAP_SOURCE OR INFER_SOURCE)
+elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
   set(THEOREM scalarAccounts silentRelease stepAccounts allAccesses claimsExactly
     scheduleAccounts uniqueUses projectedUses claimsEqual verifiedUses
     reservedUse lifetimeProtected inferSound allDemands inferenceSafe
@@ -224,12 +224,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
     Indexed.stores Indexed.locate Indexed.unique Indexed.pairs Indexed.atBoundary
     uniqueOffset elementChain copiedFrom boundClaims trackedProgram
     heapPreservation heapProgress readySite checkedPrefixes verifiedHeap)
-  if(INFER_SOURCE)
+  if(INFER_SOURCE OR RECORD_ENTRY)
     set(module "inferred${INFER_SUFFIX}")
     set(mutations)
     set(inputs --infer-heap "${INFER_SOURCE}")
     list(APPEND THEOREM inferred_heap)
-    if(TRANSFER_SOURCE)
+    if(TRANSFER_SOURCE OR RECORD_ENTRY)
       list(APPEND inputs --guard "${TRANSFER_SOURCE}")
       list(APPEND THEOREM
         ElementCopy.modBridge ElementCopy.divBridge ElementCopy.modFuel ElementCopy.cancelOffset
@@ -251,7 +251,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
         GuardExecution.runGuard GuardExecution.entered GuardExecution.small GuardExecution.large
         GuardExecution.applyRule GuardExecution.guardedTransfer
         GuardExecution.repeated GuardExecution.anyRequests)
-      if(OWNER_SOURCE)
+      if(OWNER_SOURCE OR RECORD_ENTRY)
         list(APPEND inputs --owner "${OWNER_SOURCE}" score)
         list(APPEND THEOREM
           LifetimeOfArray.removed LifetimeOfArray.neverAgain LifetimeOfArray.noAccess
@@ -282,7 +282,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
           OwnerInput.uniqueCode OwnerInput.changedCode OwnerInput.instructions
           OwnerInput.initialValues OwnerInput.checkedProgram OwnerInput.checkedOwner
           OwnerInput.bindingControls)
-        if(ARRAY_FUNCTION)
+        if(ARRAY_FUNCTION OR RECORD_ENTRY)
           list(APPEND inputs --array-entry "${ARRAY_FUNCTION}")
           list(APPEND THEOREM
             OwnerInput.Runtime.supplied OwnerInput.Runtime.specialize OwnerInput.Runtime.allCalls
@@ -408,6 +408,28 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
             OwnerInput.Runtime.ReadOrigin.acceptedReads OwnerInput.Runtime.ReadOrigin.bothWidths
             OwnerInput.Runtime.ReadOrigin.stale OwnerInput.Runtime.ReadOrigin.controls
             OwnerInput.Runtime.ReadOrigin.measured OwnerInput.Runtime.ReadOrigin.actualEntries)
+          if(RECORD_ENTRY)
+            # Require all the same general theorems and the observed run.
+            # Only the guarded-transfer test supplies these other examples.
+            set(module "recorded_entry")
+            set(inputs --record-array-entry "${RECORD_ENTRY}")
+            list(REMOVE_ITEM THEOREM
+              Cells.inferred_heap Cells.ElementCopy.widths LifetimeOfArray.exampleOf
+              LifetimeOfArray.compilerEvents LifetimeOfArray.controls LifetimeOfArray.checkBoth
+              OwnerInput.fromCompiler OwnerInput.onBoth OwnerInput.rejectedBranches
+              OwnerInput.controls OwnerInput.instructions OwnerInput.checkedOwner OwnerInput.bindingControls
+              OwnerInput.Runtime.contents OwnerInput.Runtime.observedValue OwnerInput.Runtime.altered
+              OwnerInput.Runtime.Effects.rejected OwnerInput.Runtime.Returned.edited
+              OwnerInput.Runtime.StableOwner.changed OwnerInput.Runtime.Sequence.edited
+              OwnerInput.Runtime.CallerLoans.behaviour OwnerInput.Runtime.Acquire.examples
+              OwnerInput.Runtime.Initializer.Scores.every OwnerInput.Runtime.Initializer.Scores.answers
+              OwnerInput.Runtime.Initializer.Scores.result OwnerInput.Runtime.Initializer.outcomes
+              OwnerInput.Runtime.Initializer.rejected OwnerInput.Runtime.Initializer.controls
+              OwnerInput.Runtime.Initializer.padded OwnerInput.Runtime.Unified.outcome
+              OwnerInput.Runtime.Unified.answers OwnerInput.Runtime.Unified.controls
+              OwnerInput.Runtime.Concrete.controls OwnerInput.Runtime.ReadOrigin.stale
+              OwnerInput.Runtime.ReadOrigin.controls)
+          endif()
         endif()
       endif()
     endif()

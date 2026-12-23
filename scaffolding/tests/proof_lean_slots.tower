@@ -31,6 +31,9 @@ import .library.bytes_types;
 extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
 extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn entity_create_related_result(node: void*, error: WorkBudgetError*): void*;
+extern fn entity_release(node: void*): usize;
+extern fn sem_attach_result(node: void*, kind: u32, error: WorkBudgetError*): FoundationNode*;
 
 fn lean_scope_rules(): void {
     puts("structure Region where");
@@ -981,6 +984,35 @@ fn lean_select_caller(roots: work_vector(void*)*, layout: u8*, symbol: u8*): boo
 }
 
 fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool, symbol: u8*): bool {
+    return lean_slot_projection(root, path, mutate, fixture, progress, symbol, null);
+}
+
+// The caller proof has already checked both complete programs. Walk
+// their own guard definitions again for the scalar execution proof.
+// Keep the original declaration identities and indices. Only the
+// top-level block is new and empty. The owner and initializer have
+// separate heap and entry proofs over the very same compilation.
+fn lean_guard_slots(narrow: void*, wide: void*): bool {
+    var guards: void*[2] = {narrow, wide};
+    return lean_slot_projection(null, null, false, WriteFixture.AllRoots, true, null, &guards[0]);
+}
+
+fn guard_view(view: SemanticProgram*, program: SemanticProgram*, entry: void*): bool {
+    if program.functions.length != 5 { return false; }
+    var error: WorkBudgetError;
+    var block = sem_attach_result(entry, KProgram, &error);
+    if block == null || !block.items.push(program.functions.data[3]) { return false; }
+    view.root = entry;
+    view.pointer_bytes = program.pointer_bytes;
+    if !view.functions.push(entry) { return false; }
+    for (var i: usize = 1 .. 4) {
+        if !view.functions.push(program.functions.data[i]) { return false; }
+    }
+    return true;
+}
+
+fn lean_slot_projection(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool,
+                        symbol: u8*, guards: void**): bool {
     var loop_test = fixture == WriteFixture.LoopCounter;
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
     var seats = fixture == WriteFixture.Seats;
@@ -999,9 +1031,11 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
     defer bedrock.dispose();
     defer foundation.dispose();
     defer bytes_dispose(&source);
-    units_read(root, "/bedrock.tower", &bedrock);
-    units_read(root, "/foundation.tower", &foundation);
-    if !driver_read_file(path, &source) { return false; }
+    if guards == null {
+        units_read(root, "/bedrock.tower", &bedrock);
+        units_read(root, "/foundation.tower", &foundation);
+        if !driver_read_file(path, &source) { return false; }
+    }
     lean_scope_rules();
     lean_flow_rules();
     if progress {
@@ -1277,13 +1311,27 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
     }
     for (var width: u32 = 4; width <= 8; width += 4) {
         if mutate && fixture == WriteFixture.Control && !lean_reject_callback(root, bedrock.data, foundation.data, width) { return false; }
-        var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root);
+        var batch: void* = null;
+        if guards != null { batch = guards[width == 4 ? 0 : 1]; }
+        else { batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root); }
         if batch == null { return false; }
-        defer frontend_units_close(batch);
-        if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
-        while !frontend_units_step(batch, true) {}
+        defer { if guards == null { frontend_units_close(batch); } }
+        if guards == null {
+            if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
+            while !frontend_units_step(batch, true) {}
+        }
         var program = frontend_units_program(batch, 1);
         if program == null || program.pointer_bytes != width { puts(frontend_units_error(batch)); return false; }
+        var view: SemanticProgram = default;
+        var entry: void* = null;
+        defer view.functions.dispose();
+        defer { if entry != null { entity_release(entry); } }
+        if guards != null {
+            var error: WorkBudgetError;
+            entry = entity_create_related_result(program.root, &error);
+            if entry == null || !guard_view(&view, program, entry) { return false; }
+            program = &view;
+        }
         var events: work_vector(StrongholdEvent) = default;
         defer events.dispose();
         var at: usize = 0;

@@ -1,10 +1,10 @@
 import tower;
 import utility_checks;
 
-// Compare the checked Foundation execution with the byte machine in the
-// score fixture. The universal entry theorem remains independent of the
+// Compare the checked Foundation execution with the byte machine.
+// The universal entry theorem remains independent of the
 // concrete allocator, fuel limit, print trace and mutation controls.
-fn lean_array_concrete(score: bool): void {
+fn lean_array_concrete(recorded: bool, score: bool): void {
     puts("namespace OwnerInput.Runtime.Concrete");
     puts("open Cells Cells.StackBoundary _root_.OwnerInput.Runtime.Initializer _root_.OwnerInput.Runtime.Unified");
     puts("set_option maxRecDepth 65536");
@@ -112,7 +112,7 @@ fn lean_array_concrete(score: bool): void {
     puts("    return rs ++ [1,a,v,ev,sc,seen] :: rest");
     puts("  | _, _ => none");
     puts("");
-    if !score {
+    if !recorded {
         puts("end OwnerInput.Runtime.Concrete");
         return;
     }
@@ -162,53 +162,61 @@ fn lean_array_concrete(score: bool): void {
     puts("  exact ⟨w,a,(auditSafe a).1,n,steps,bits,by rw [← result]; exact exec,");
     puts("    count,result.symm,final,safe,tracks safe (fun _ _ => rfl),endState,heap,writes⟩");
     puts("");
+    // If kernel reduction fails, do not reduce the entire history again
+    // just to pretty-print the mismatch. Both decisions must succeed.
     puts("theorem narrow : Agrees t32 entry32 Run32.certificate Run32.accesses Run32.prints :=");
-    puts("  paired Unified.entries.1 rfl (by decide +kernel) (by decide +kernel)");
+    puts("  paired Unified.entries.1 rfl");
+    puts("    (by first | decide +kernel | fail \"Stronghold 32-bit heap audit failed\")");
+    puts("    (by first | decide +kernel | fail \"Stronghold 32-bit caller replay failed\")");
     puts("theorem wide : Agrees t64 entry64 Run64.certificate Run64.accesses Run64.prints :=");
-    puts("  paired Unified.entries.2 rfl (by decide +kernel) (by decide +kernel)");
+    puts("  paired Unified.entries.2 rfl");
+    puts("    (by first | decide +kernel | fail \"Stronghold 64-bit heap audit failed\")");
+    puts("    (by first | decide +kernel | fail \"Stronghold 64-bit caller replay failed\")");
     puts("");
-    puts("-- Preserve every print. Mutate one aspect of the caller record at a time.");
-    puts("def changeValue : List (List Nat) → List (List Nat)");
-    puts("  | (tag :: a :: v :: rest) :: xs => (tag :: a :: (v+1) :: rest) :: xs");
-    puts("  | xs => xs");
-    puts("");
-    puts("def reorder : List (List Nat) → List (List Nat)");
-    puts("  | a :: b :: d :: xs => d :: b :: a :: xs");
-    puts("  | xs => xs");
-    puts("");
-    puts("def late : List (List Nat) → List (List Nat)");
-    puts("  | (tag :: a :: v :: e :: rest) :: xs => (tag :: a :: v :: (e+1) :: rest) :: xs");
-    puts("  | xs => xs");
-    puts("");
-    puts("def stale (c : Cells.Certificate) : Cells.Certificate :=");
-    puts("  match c.scalars with");
-    puts("  | a :: xs => { c with scalars := { a with identity := a.identity + 1 } :: xs }");
-    puts("  | [] => c");
-    puts("");
-    puts("-- The third row writes a copy of the first result to a second");
-    puts("-- location. Change only the next read address to the original.");
-    puts("def previousCopy : List (List Nat) → Option (List (List Nat))");
-    puts("  | (1 :: a :: x :: r) :: b :: (1 :: c :: y :: s) :: (0 :: d :: z :: u) :: xs => do");
-    puts("    guard (a ≠ c ∧ c = d ∧ x = y ∧ y = z)");
-    puts("    return (1 :: a :: x :: r) :: b :: (1 :: c :: y :: s) :: (0 :: a :: z :: u) :: xs");
-    puts("  | _ => none");
-    puts("");
-    puts("def redirects (t : Target) (cs : List Initializer.Action) (c : Cells.Certificate)");
-    puts("    (ws : List (List Nat)) (vs : List Nat) : Bool :=");
-    puts("  match previousCopy ws with");
-    puts("  | none => false");
-    puts("  | some bad => !(compareRun t cs c bad vs)");
-    puts("");
-    puts("def rejects (t : Target) (cs : List Initializer.Action) (c : Cells.Certificate)");
-    puts("    (ws : List (List Nat)) (vs : List Nat) :=");
-    puts("  !(compareRun t cs c (changeValue ws) vs) && !(compareRun t cs c (reorder ws) vs) &&");
-    puts("  !(compareRun t cs c (late ws) vs) && !(compareRun t cs (stale c) ws vs) &&");
-    puts("  redirects t cs c ws vs");
-    puts("");
-    puts("theorem controls :");
-    puts("    rejects t32 entry32 Run32.certificate Run32.accesses Run32.prints = true ∧");
-    puts("    rejects t64 entry64 Run64.certificate Run64.accesses Run64.prints = true :=");
-    puts("  ⟨by decide +kernel, by decide +kernel⟩");
+    if score {
+        puts("-- Preserve every print. Mutate one aspect of the caller record at a time.");
+        puts("def changeValue : List (List Nat) → List (List Nat)");
+        puts("  | (tag :: a :: v :: rest) :: xs => (tag :: a :: (v+1) :: rest) :: xs");
+        puts("  | xs => xs");
+        puts("");
+        puts("def reorder : List (List Nat) → List (List Nat)");
+        puts("  | a :: b :: d :: xs => d :: b :: a :: xs");
+        puts("  | xs => xs");
+        puts("");
+        puts("def late : List (List Nat) → List (List Nat)");
+        puts("  | (tag :: a :: v :: e :: rest) :: xs => (tag :: a :: v :: (e+1) :: rest) :: xs");
+        puts("  | xs => xs");
+        puts("");
+        puts("def stale (c : Cells.Certificate) : Cells.Certificate :=");
+        puts("  match c.scalars with");
+        puts("  | a :: xs => { c with scalars := { a with identity := a.identity + 1 } :: xs }");
+        puts("  | [] => c");
+        puts("");
+        puts("-- The third row writes a copy of the first result to a second");
+        puts("-- location. Change only the next read address to the original.");
+        puts("def previousCopy : List (List Nat) → Option (List (List Nat))");
+        puts("  | (1 :: a :: x :: r) :: b :: (1 :: c :: y :: s) :: (0 :: d :: z :: u) :: xs => do");
+        puts("    guard (a ≠ c ∧ c = d ∧ x = y ∧ y = z)");
+        puts("    return (1 :: a :: x :: r) :: b :: (1 :: c :: y :: s) :: (0 :: a :: z :: u) :: xs");
+        puts("  | _ => none");
+        puts("");
+        puts("def redirects (t : Target) (cs : List Initializer.Action) (c : Cells.Certificate)");
+        puts("    (ws : List (List Nat)) (vs : List Nat) : Bool :=");
+        puts("  match previousCopy ws with");
+        puts("  | none => false");
+        puts("  | some bad => !(compareRun t cs c bad vs)");
+        puts("");
+        puts("def rejects (t : Target) (cs : List Initializer.Action) (c : Cells.Certificate)");
+        puts("    (ws : List (List Nat)) (vs : List Nat) :=");
+        puts("  !(compareRun t cs c (changeValue ws) vs) && !(compareRun t cs c (reorder ws) vs) &&");
+        puts("  !(compareRun t cs c (late ws) vs) && !(compareRun t cs (stale c) ws vs) &&");
+        puts("  redirects t cs c ws vs");
+        puts("");
+        puts("theorem controls :");
+        puts("    rejects t32 entry32 Run32.certificate Run32.accesses Run32.prints = true ∧");
+        puts("    rejects t64 entry64 Run64.certificate Run64.accesses Run64.prints = true :=");
+        puts("  ⟨by decide +kernel, by decide +kernel⟩");
+    }
     puts("end OwnerInput.Runtime.Concrete");
     puts("#print axioms OwnerInput.Runtime.Concrete.storedTogether");
     puts("#print axioms OwnerInput.Runtime.Concrete.readTogether");
@@ -216,5 +224,5 @@ fn lean_array_concrete(score: bool): void {
     puts("#print axioms OwnerInput.Runtime.Concrete.paired");
     puts("#print axioms OwnerInput.Runtime.Concrete.narrow");
     puts("#print axioms OwnerInput.Runtime.Concrete.wide");
-    puts("#print axioms OwnerInput.Runtime.Concrete.controls");
+    if score { puts("#print axioms OwnerInput.Runtime.Concrete.controls"); }
 }

@@ -1,0 +1,26 @@
+import tower;
+import can_transfer as access;
+
+// Copy a price to another shelf and report the first shelf's new price.
+// An invalid request leaves the prices alone. Zero means allocation failed.
+export fn first_price(destination: usize, source: usize): usize {
+    var result: usize = 0;
+    var prices = alloc(usize, 3);
+    if prices != null {
+        defer free(prices);
+        prices[0] = 16;
+        prices[1] = 24;
+        prices[2] = 32;
+        if access.can_transfer(3, source, destination) {
+            prices[destination] = prices[source];
+        }
+        result = prices[0];
+    }
+    return result;
+}
+
+var shelf: usize = 2;
+var price = first_price(0, shelf);
+print(price);
+shelf = 3;
+print(first_price(0, shelf));

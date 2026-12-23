@@ -3,7 +3,7 @@ import utility_checks;
 
 // Extend the inferred heap proof while its slot names are in scope.
 // The owner supplies the live extent. Only the guard takes indices.
-fn lean_element_copy(): void {
+fn lean_element_copy(examples: bool): void {
     puts("namespace ElementCopy");
     puts("open Indexed");
     puts("");
@@ -370,37 +370,39 @@ fn lean_element_copy(): void {
     puts("    rw [same]");
     puts("    exact ⟨rfl,safe.1,init,safe.2.2.1,safe.2.2.2.1,(fun _ => safe),by intro e;cases e⟩");
     puts("");
-    puts("-- Replay a prefix of the real offset_heap observations. Only element 3");
-    puts("-- was initialized. Exercise a new copy operation at that boundary.");
-    puts("set_option backward.match.sparseCases false");
-    puts("def fromPrefix (w : Nat) (es : List HeapEvent) (ss : List HeapScalar) : Bool :=");
-    puts("  (do");
-    puts("    let e ← es.head?");
-    puts("    let release ← es.tail.head?");
-    puts("    let s ← ss.head?");
-    puts("    let h ← eventStep initialHeap e");
-    puts("    let b ← liveBlock h e.identity");
-    puts("    let fresh := afterEvent initialMachine e h");
-    puts("    guard (accessAllowed w fresh s = true)");
-    puts("    let m := afterScalar fresh s");
-    puts("    let a : ArrayRef := ⟨b,5,w,w⟩");
-    puts("    let (ok,n,_) := moveValue m a 3 1");
-    puts("    let (wrong,_,_) := moveValue m a 1 3");
-    puts("    let (reverse,v,_) := moveValue n a 1 4");
-    puts("    let h' ← eventStep h release");
-    puts("    let retired := afterEvent v release h'");
-    puts("    return (ok && !wrong && reverse && allowed a 3 1 && !allowed a 1 1 &&");
-    puts("      !allowed a 5 1 && !allowed a 1 5 && !allowed {a with count := 0} 0 1 &&");
-    puts("      decide (readHeap m.bytes (place a 1) w = none) && decide (readHeap n.bytes (place a 1) w = some 55) &&");
-    puts("      decide (readHeap v.bytes (place a 4) w = some 55) && decide (readHeap v.bytes (place a 3) w = some 55) &&");
-    puts("      accessAllowed w v (op v a 1 55 false) && !accessAllowed w retired (op retired a 1 55 false))");
-    puts("  ).getD false");
-    puts("");
-    puts("theorem widths :");
-    puts("    fromPrefix 4 Heap32.actualEvents Heap32.actualScalars = true ∧");
-    puts("    fromPrefix 8 Heap64.actualEvents Heap64.actualScalars = true :=");
-    puts("  ⟨by decide +kernel,by decide +kernel⟩");
-    puts("");
+    if examples {
+        puts("-- Replay a prefix of the real offset_heap observations. Only element 3");
+        puts("-- was initialized. Exercise a new copy operation at that boundary.");
+        puts("set_option backward.match.sparseCases false");
+        puts("def fromPrefix (w : Nat) (es : List HeapEvent) (ss : List HeapScalar) : Bool :=");
+        puts("  (do");
+        puts("    let e ← es.head?");
+        puts("    let release ← es.tail.head?");
+        puts("    let s ← ss.head?");
+        puts("    let h ← eventStep initialHeap e");
+        puts("    let b ← liveBlock h e.identity");
+        puts("    let fresh := afterEvent initialMachine e h");
+        puts("    guard (accessAllowed w fresh s = true)");
+        puts("    let m := afterScalar fresh s");
+        puts("    let a : ArrayRef := ⟨b,5,w,w⟩");
+        puts("    let (ok,n,_) := moveValue m a 3 1");
+        puts("    let (wrong,_,_) := moveValue m a 1 3");
+        puts("    let (reverse,v,_) := moveValue n a 1 4");
+        puts("    let h' ← eventStep h release");
+        puts("    let retired := afterEvent v release h'");
+        puts("    return (ok && !wrong && reverse && allowed a 3 1 && !allowed a 1 1 &&");
+        puts("      !allowed a 5 1 && !allowed a 1 5 && !allowed {a with count := 0} 0 1 &&");
+        puts("      decide (readHeap m.bytes (place a 1) w = none) && decide (readHeap n.bytes (place a 1) w = some 55) &&");
+        puts("      decide (readHeap v.bytes (place a 4) w = some 55) && decide (readHeap v.bytes (place a 3) w = some 55) &&");
+        puts("      accessAllowed w v (op v a 1 55 false) && !accessAllowed w retired (op retired a 1 55 false))");
+        puts("  ).getD false");
+        puts("");
+        puts("theorem widths :");
+        puts("    fromPrefix 4 Heap32.actualEvents Heap32.actualScalars = true ∧");
+        puts("    fromPrefix 8 Heap64.actualEvents Heap64.actualScalars = true :=");
+        puts("  ⟨by decide +kernel,by decide +kernel⟩");
+        puts("");
+    }
     puts("end ElementCopy");
     puts("#print axioms ElementCopy.modBridge");
     puts("#print axioms ElementCopy.divBridge");
@@ -431,7 +433,7 @@ fn lean_element_copy(): void {
     puts("#print axioms ElementCopy.copyOne");
     puts("#print axioms ElementCopy.success");
     puts("#print axioms ElementCopy.total");
-    puts("#print axioms ElementCopy.widths");
+    if examples { puts("#print axioms ElementCopy.widths"); }
     puts("#print axioms ElementCopy.subtract");
     puts("#print axioms ElementCopy.remainder");
     puts("#print axioms ElementCopy.fits");

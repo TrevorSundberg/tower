@@ -258399,3 +258399,13 @@ same WGSL and SPIR-V as the previous compiler. All 22 Vulkan and WebGPU
 readback hashes matched their earlier outputs. The next import cost
 question is how much work remains in building shift indexes for rules
 that the input never uses.
+
+### 2026-12-23 · Proving a caller against its imported guard
+
+Stronghold can now record a supported array initializer from one
+program. Its proof uses the guard in the same compilation as the
+caller and the scoped allocation. Redirecting an observed read to
+another word with the same value failed both target proofs. See the
+[reproduction and scope](research/stronghold-proofs-proposal.md#2026-12-23--proving-one-array-program-from-its-own-guard).
+This is a proof of sequential execution. It makes no change to
+temporal repair or its acceptance criteria.

@@ -117,7 +117,7 @@ fn emit_owner_code(code: OwnerCode*, name: u8*): void {
     puts("]");
 }
 
-fn lean_owner_rows(): void {
+fn lean_owner_rows(examples: bool): void {
     puts("namespace OwnerInput");
     puts("open Cells Cells.ElementCopy LifetimeOfArray GuardExecution ArrayReads Reentrant");
     puts("set_option maxRecDepth 16384");
@@ -225,8 +225,10 @@ fn lean_owner_rows(): void {
     puts("    | inl diff => exact False.elim (diff sameSize)");
     puts("    | inr diff => exact False.elim (diff sameBody)");
     puts("");
-    puts("theorem instructions : linked 32 input32Branch input32 input32Slots input32Ids input32Rows = true ∧");
-    puts("    linked 64 input64Branch input64 input64Slots input64Ids input64Rows = true := by decide +kernel");
+    if examples {
+        puts("theorem instructions : linked 32 input32Branch input32 input32Slots input32Ids input32Rows = true ∧");
+        puts("    linked 64 input64Branch input64 input64Slots input64Ids input64Rows = true := by decide +kernel");
+    }
     puts("");
     puts("-- Check each initial value at its target width without referring to a");
     puts("-- particular successful allocation, base address or object identity.");
@@ -257,24 +259,26 @@ fn lean_owner_rows(): void {
     puts("  intro e t step layout width ty");
     puts("  exact allocated law branch accepted rfl step layout width (initialValues width ty fits)");
     puts("");
-    puts("theorem checkedOwner :");
-    puts("    Separate input32Slots input32Ids ∧ input32Rows = requiredRows input32Ids input32 ∧");
-    puts("    Separate input64Slots input64Ids ∧ input64Rows = requiredRows input64Ids input64 ∧");
-    puts("    bothOutcomes narrow flow32Decls 32 input32 input32Branch ∧");
-    puts("    bothOutcomes wide flow64Decls 64 input64 input64Branch := by");
-    puts("  obtain ⟨x,_,a,b⟩ := checkedProgram always.1 instructions.1 (by decide +kernel)");
-    puts("  obtain ⟨y,_,c,d⟩ := checkedProgram always.2 instructions.2 (by decide +kernel)");
-    puts("  exact ⟨x,a,y,c,b,d⟩");
+    if examples {
+        puts("theorem checkedOwner :");
+        puts("    Separate input32Slots input32Ids ∧ input32Rows = requiredRows input32Ids input32 ∧");
+        puts("    Separate input64Slots input64Ids ∧ input64Rows = requiredRows input64Ids input64 ∧");
+        puts("    bothOutcomes narrow flow32Decls 32 input32 input32Branch ∧");
+        puts("    bothOutcomes wide flow64Decls 64 input64 input64Branch := by");
+        puts("  obtain ⟨x,_,a,b⟩ := checkedProgram always.1 instructions.1 (by decide +kernel)");
+        puts("  obtain ⟨y,_,c,d⟩ := checkedProgram always.2 instructions.2 (by decide +kernel)");
+        puts("  exact ⟨x,a,y,c,b,d⟩");
+    }
     puts("end OwnerInput");
     puts("#print axioms OwnerInput.missing");
     puts("#print axioms OwnerInput.disjointSlots");
     puts("#print axioms OwnerInput.operands");
     puts("#print axioms OwnerInput.uniqueCode");
     puts("#print axioms OwnerInput.changedCode");
-    puts("#print axioms OwnerInput.instructions");
+    if examples { puts("#print axioms OwnerInput.instructions"); }
     puts("#print axioms OwnerInput.initialValues");
     puts("#print axioms OwnerInput.checkedProgram");
-    puts("#print axioms OwnerInput.checkedOwner");
+    if examples { puts("#print axioms OwnerInput.checkedOwner"); }
 }
 
 // A small permutation test uses the same values and output throughout.

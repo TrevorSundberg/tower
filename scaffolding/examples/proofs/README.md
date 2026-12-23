@@ -2476,6 +2476,39 @@ Try changing `values[into] = values[from]` to
 Stronghold reports that the operands disagree with the guard. A check
 on the wrong index would give no assurance about the actual read.
 
+### Prove a price copy
+
+Open **Stronghold copy a shelf price** in the Playground or edit
+[prices.tower](stronghold_access/prices.tower). The three shelves start
+at 16, 24 and 32. The first call copies shelf 2 to shelf 0. The next
+call starts with fresh prices and tries to copy shelf 3. There is no
+shelf 3, so the guard leaves the first price alone. With successful
+allocations the program prints 32 and 16. Change `shelf = 3` to
+`shelf = 1` and the second price becomes 24.
+
+The Playground runs the example. To check the proof separately, use a
+proof build and Lean from the repository root.
+
+```sh
+build/proofs/tower-proof-check scaffolding --record-array-entry \
+  scaffolding/examples/proofs/stronghold_access/prices.tower > Prices.lean &&
+  lean Prices.lean
+```
+
+Use your own file or its emitted Foundation in place of `prices.tower`.
+The exporter takes the guard from the compiled program. It checks a
+single exported array function and its straight-line caller on both
+word widths. The general proof covers arbitrary typed indices and
+allocation outcomes under the model's contracts. The recorded run
+additionally checks the observed reads, writes and output for that
+execution. Ordinary `--profile stronghold` builds skip proof replay.
+
+Try changing the imported guard from `source >= length` to
+`source > length`. The edited guard would allow a read one element
+past the end. Stronghold rejects it before producing proof text.
+
+### Select separate inputs for the array proof
+
 The optional guarded-transfer proof checks the function on both target
 widths for every representable pair. To include a different exported
 function of this form, use the following command without the fixture
@@ -2528,10 +2561,10 @@ One control redirects a read to a different slot holding the same
 number and requires rejection. Another changes a local result
 pointer to a different aligned address before its store.
 
-This recorded execution is specific to the example and its observed
-allocation choices. The separate theorem about all allocation choices
-does not depend on a successful example run. Use `--array-entry`
-without `score` for other supported initializers. See the
+Only the score test requires those particular answers and negative
+controls. Use `--record-array-entry` for an observed run of your own
+supported program, or `--array-entry` without `score` for the separate
+proof over all allocation choices without recording a run. See the
 [proof and assumptions](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--comparing-actual-caller-reads-with-the-shared-memory-proof).
 
 The caller can reuse stack space containing data from an earlier

@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Derive borrow and release steps from the requests, then check their order against the ordinary heap permission predicate.
-fn lean_array_permissions(): void {
+fn lean_array_permissions(examples: bool): void {
     puts("namespace LifetimeOfArray");
     puts("open Cells Cells.ElementCopy GuardExecution Reentrant");
     puts("set_option maxHeartbeats 4000000");
@@ -316,37 +316,39 @@ fn lean_array_permissions(): void {
     puts("    have bad := (apart _ mem rfl overlap overlap).2");
     puts("    cases bad");
     puts("");
-    puts("def checkEdits (es : List HeapEvent) : Bool :=");
-    puts("  (do");
-    puts("    let e ← es.head?");
-    puts("    let t ← eventStep initialHeap e");
-    puts("    let a := array e 5");
-    puts("    let (u,writes) := fill (afterEvent initialMachine e t) a initialValues 5");
-    puts("    let pairs := [(5,0),(0,5),(3,3),(3,1),(1,4)]");
-    puts("    let (_,xs) := requests u a pairs");
-    puts("    let release := releaseFor t a.block (writes.length + xs.length)");
-    puts("    let steps := plan a [.advance] pairs");
-    puts("    let actions := HeapAction.event e :: (writes ++ xs ++ [HeapAction.event release])");
-    puts("    let src := request a 3 false");
-    puts("    let dst := request a 1 true");
-    puts("    let tail := pairSteps a 1 4 [.advance]");
-    puts("    let rest := xs ++ [HeapAction.event release]");
-    puts("    let late := [PermissionStep.beginBorrow src,.beginBorrow dst,.advance,.advance,.endBorrow dst,.endBorrow src] ++ tail");
-    puts("    let past := [PermissionStep.beginBorrow src,.beginBorrow dst,.advance,.endBorrow dst,.advance] ++");
-    puts("      pairSteps a 1 4 [.advance,.endBorrow src]");
-    puts("    return (permissionCheck initialMachine [] actions (.advance :: writesBefore steps 5) &&");
-    puts("      !permissionCheck u [] rest late && !permissionCheck u [] rest past &&");
-    puts("      !permissionCheck u [] rest (pairSteps a 3 3 tail) &&");
-    puts("      !permissionCheck u [] rest (pairSteps a 3 1 [.advance]) &&");
-    puts("      !permissionCheck u [] rest (steps ++ [PermissionStep.advance]))).getD false");
-    puts("");
-    puts("theorem checkBoth : checkEdits Heap32.actualEvents = true ∧ checkEdits Heap64.actualEvents = true :=");
-    puts("  ⟨by decide +kernel,by decide +kernel⟩");
-    puts("");
+    if examples {
+        puts("def checkEdits (es : List HeapEvent) : Bool :=");
+        puts("  (do");
+        puts("    let e ← es.head?");
+        puts("    let t ← eventStep initialHeap e");
+        puts("    let a := array e 5");
+        puts("    let (u,writes) := fill (afterEvent initialMachine e t) a initialValues 5");
+        puts("    let pairs := [(5,0),(0,5),(3,3),(3,1),(1,4)]");
+        puts("    let (_,xs) := requests u a pairs");
+        puts("    let release := releaseFor t a.block (writes.length + xs.length)");
+        puts("    let steps := plan a [.advance] pairs");
+        puts("    let actions := HeapAction.event e :: (writes ++ xs ++ [HeapAction.event release])");
+        puts("    let src := request a 3 false");
+        puts("    let dst := request a 1 true");
+        puts("    let tail := pairSteps a 1 4 [.advance]");
+        puts("    let rest := xs ++ [HeapAction.event release]");
+        puts("    let late := [PermissionStep.beginBorrow src,.beginBorrow dst,.advance,.advance,.endBorrow dst,.endBorrow src] ++ tail");
+        puts("    let past := [PermissionStep.beginBorrow src,.beginBorrow dst,.advance,.endBorrow dst,.advance] ++");
+        puts("      pairSteps a 1 4 [.advance,.endBorrow src]");
+        puts("    return (permissionCheck initialMachine [] actions (.advance :: writesBefore steps 5) &&");
+        puts("      !permissionCheck u [] rest late && !permissionCheck u [] rest past &&");
+        puts("      !permissionCheck u [] rest (pairSteps a 3 3 tail) &&");
+        puts("      !permissionCheck u [] rest (pairSteps a 3 1 [.advance]) &&");
+        puts("      !permissionCheck u [] rest (steps ++ [PermissionStep.advance]))).getD false");
+        puts("");
+        puts("theorem checkBoth : checkEdits Heap32.actualEvents = true ∧ checkEdits Heap64.actualEvents = true :=");
+        puts("  ⟨by decide +kernel,by decide +kernel⟩");
+        puts("");
+    }
     puts("end LifetimeOfArray");
     puts("#print axioms LifetimeOfArray.certified");
     puts("#print axioms LifetimeOfArray.forBoth");
     puts("#print axioms LifetimeOfArray.noEarlyRelease");
     puts("#print axioms LifetimeOfArray.noEarlyWrite");
-    puts("#print axioms LifetimeOfArray.checkBoth");
+    if examples { puts("#print axioms LifetimeOfArray.checkBoth"); }
 }

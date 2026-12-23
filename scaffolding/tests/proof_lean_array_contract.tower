@@ -231,7 +231,7 @@ fn emit_array_projection(d: ArrayProjection*, name: u8*, printed: bool): void {
     puts("⟩");
 }
 
-fn lean_array_results(): void {
+fn lean_array_results(examples: bool): void {
     puts("namespace OwnerInput");
     puts("open Cells Cells.ElementCopy LifetimeOfArray GuardExecution Reentrant ArrayReads Guest");
     puts("set_option maxHeartbeats 8000000");
@@ -254,23 +254,25 @@ fn lean_array_results(): void {
     puts("      exact first");
     puts("    | succ i => exact ih (heapSplitBool _ _ fit).2 i (Nat.lt_of_succ_lt_succ inside)");
     puts("");
-    puts("theorem fromCompiler :");
-    puts("    implements Guest.Heap32.actual narrow flow32Decls 32 input32 ∧");
-    puts("    implements Guest.Heap64.actual wide flow64Decls 64 input64 ∧");
-    puts("    predicted input32 = input32Printed ∧ predicted input64 = input64Printed := by");
-    puts("  refine ⟨?_,?_,rfl,rfl⟩");
-    puts("  · refine verified (e := Guest.Heap32.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩)");
-    puts("      always.1 rfl (by decide +kernel) rfl ?_ rfl (by decide +kernel) ?_ rfl");
-    puts("    · exact ⟨rfl,rfl,.inl rfl,by decide,by decide,rfl⟩");
-    puts("    · exact fits (a := array (Guest.Heap32.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩) input32.count) (xs := input32.values) (by decide +kernel)");
-    puts("  · refine verified (e := Guest.Heap64.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩)");
-    puts("      always.2 rfl (by decide +kernel) rfl ?_ rfl (by decide +kernel) ?_ rfl");
-    puts("    · exact ⟨rfl,rfl,.inr rfl,by decide,by decide,rfl⟩");
-    puts("    · exact fits (a := array (Guest.Heap64.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩) input64.count) (xs := input64.values) (by decide +kernel)");
-    puts("");
+    if examples {
+        puts("theorem fromCompiler :");
+        puts("    implements Guest.Heap32.actual narrow flow32Decls 32 input32 ∧");
+        puts("    implements Guest.Heap64.actual wide flow64Decls 64 input64 ∧");
+        puts("    predicted input32 = input32Printed ∧ predicted input64 = input64Printed := by");
+        puts("  refine ⟨?_,?_,rfl,rfl⟩");
+        puts("  · refine verified (e := Guest.Heap32.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩)");
+        puts("      always.1 rfl (by decide +kernel) rfl ?_ rfl (by decide +kernel) ?_ rfl");
+        puts("    · exact ⟨rfl,rfl,.inl rfl,by decide,by decide,rfl⟩");
+        puts("    · exact fits (a := array (Guest.Heap32.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩) input32.count) (xs := input32.values) (by decide +kernel)");
+        puts("  · refine verified (e := Guest.Heap64.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩)");
+        puts("      always.2 rfl (by decide +kernel) rfl ?_ rfl (by decide +kernel) ?_ rfl");
+        puts("    · exact ⟨rfl,rfl,.inr rfl,by decide,by decide,rfl⟩");
+        puts("    · exact fits (a := array (Guest.Heap64.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩) input64.count) (xs := input64.values) (by decide +kernel)");
+        puts("");
+    }
     puts("end OwnerInput");
     puts("#print axioms OwnerInput.fits");
-    puts("#print axioms OwnerInput.fromCompiler");
+    if examples { puts("#print axioms OwnerInput.fromCompiler"); }
     puts("namespace OwnerInput");
     puts("open Cells Reentrant");
     puts("set_option maxHeartbeats 4000000");
@@ -303,7 +305,7 @@ fn lean_array_results(): void {
     puts("end OwnerInput");
     puts("#print axioms OwnerInput.completeSites");
     puts("#print axioms OwnerInput.denied");
-    lean_array_branch();
+    lean_array_branch(examples);
 }
 
 // Fixture assertions are separate from the proof of the supplied program.
@@ -328,7 +330,7 @@ fn lean_array_controls(): void {
     puts("#print axioms OwnerInput.controls");
 }
 
-fn lean_array_branch(): void {
+fn lean_array_branch(examples: bool): void {
     puts("namespace OwnerInput");
     puts("open Cells Cells.ElementCopy LifetimeOfArray ArrayReads GuardExecution Reentrant");
     puts("set_option backward.match.sparseCases false");
@@ -417,28 +419,32 @@ fn lean_array_branch(): void {
     puts("    WithPermissions initialMachine actions (.advance :: writesBefore (plan a [.advance,.advance] (requests p)) p.count) ∧");
     puts("    ClosedForever last a.block.identity");
     puts("");
-    puts("theorem onBoth : bothOutcomes narrow flow32Decls 32 input32 input32Branch ∧");
-    puts("    bothOutcomes wide flow64Decls 64 input64 input64Branch := by");
-    puts("  constructor");
-    puts("  · refine ⟨nullReturn (b := input32Branch) (by decide +kernel) _ _ _ rfl rfl,?_⟩");
-    puts("    intro e t step layout width ty");
-    puts("    apply allocated (b := input32Branch) (p := input32) always.1 (by decide +kernel) (by decide +kernel) rfl step layout width");
-    puts("    unfold array");
-    puts("    rw [ty,width]");
-    puts("    rfl");
-    puts("  · refine ⟨nullReturn (b := input64Branch) (by decide +kernel) _ _ _ rfl rfl,?_⟩");
-    puts("    intro e t step layout width ty");
-    puts("    apply allocated (b := input64Branch) (p := input64) always.2 (by decide +kernel) (by decide +kernel) rfl step layout width");
-    puts("    unfold array");
-    puts("    rw [ty,width]");
-    puts("    rfl");
-    puts("");
-    puts("def badBranches (b : Branch) := checkBranch {b with tested := b.owner} = false ∧");
-    puts("  checkBranch {b with compared := b.allocated} = false ∧");
-    puts("  checkBranch {b with literal := 1} = false ∧ checkBranch {b with opcode := 8} = false");
-    puts("theorem rejectedBranches : badBranches input32Branch ∧ badBranches input64Branch :=");
-    puts("  ⟨⟨rfl,rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩⟩");
+    if examples {
+        puts("theorem onBoth : bothOutcomes narrow flow32Decls 32 input32 input32Branch ∧");
+        puts("    bothOutcomes wide flow64Decls 64 input64 input64Branch := by");
+        puts("  constructor");
+        puts("  · refine ⟨nullReturn (b := input32Branch) (by decide +kernel) _ _ _ rfl rfl,?_⟩");
+        puts("    intro e t step layout width ty");
+        puts("    apply allocated (b := input32Branch) (p := input32) always.1 (by decide +kernel) (by decide +kernel) rfl step layout width");
+        puts("    unfold array");
+        puts("    rw [ty,width]");
+        puts("    rfl");
+        puts("  · refine ⟨nullReturn (b := input64Branch) (by decide +kernel) _ _ _ rfl rfl,?_⟩");
+        puts("    intro e t step layout width ty");
+        puts("    apply allocated (b := input64Branch) (p := input64) always.2 (by decide +kernel) (by decide +kernel) rfl step layout width");
+        puts("    unfold array");
+        puts("    rw [ty,width]");
+        puts("    rfl");
+        puts("");
+        puts("def badBranches (b : Branch) := checkBranch {b with tested := b.owner} = false ∧");
+        puts("  checkBranch {b with compared := b.allocated} = false ∧");
+        puts("  checkBranch {b with literal := 1} = false ∧ checkBranch {b with opcode := 8} = false");
+        puts("theorem rejectedBranches : badBranches input32Branch ∧ badBranches input64Branch :=");
+        puts("  ⟨⟨rfl,rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩⟩");
+    }
     puts("end OwnerInput");
-    puts("#print axioms OwnerInput.onBoth");
-    puts("#print axioms OwnerInput.rejectedBranches");
+    if examples {
+        puts("#print axioms OwnerInput.onBoth");
+        puts("#print axioms OwnerInput.rejectedBranches");
+    }
 }
