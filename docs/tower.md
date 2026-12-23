@@ -388,9 +388,7 @@ including when another argument modifies the original variable.
 
 ## Type queries and compile-time execution
 
-The published compiler accepts `decltype(expression)` and `comptime(expression)`
-above Foundation. This is the scalar staging implementation described below;
-general compile-time values and compiler-wide threading remain incomplete.
+Tower defines `decltype(expression)` and `comptime(expression)` above Foundation.
 
 ```tower
 import tower;
@@ -404,6 +402,26 @@ and function signatures resolve through dependency queries, including forward
 references. Signature parameter names shadow module names; return annotations can
 inspect parameter types and fields. Cycles are reported as dependency paths.
 Block locals retain their ordinary lexical scope.
+
+You can select a field or index directly after `comptime(e)`. Only `e`
+runs in the requested stage. The caller evaluates the rest of the
+expression, including the index, exactly once.
+
+```tower
+import tower;
+
+struct Color { name: u8*; }
+fn red(): Color { return {"red"}; }
+
+var i = 1;
+print(comptime(red()).name[0]); // 114, the byte for r
+print(comptime("red")[i++]);    // 101, the byte for e
+print(i);                       // 2
+```
+
+As with `(comptime(e)).field`, the field of a temporary record cannot
+be assigned to. If the stage returns a pointer, ordinary access through
+that pointer still refers to the relocated storage.
 
 `comptime` runs the Foundation interpreter with explicit target data. Results can
 include numbers, booleans, typed null pointers, noncapturing function references
@@ -548,6 +566,18 @@ interpreter. Layout queries use the target's pointer width, field offsets and
 padding. The language module supplies the operator precedence, operand
 grammar and choice of query. The checker provides the shared queries and
 records their dependencies.
+
+An imported grammar can extend `CoreRequiredValue` with an expression
+captured as `value`. For example, the [recipe module](../scaffolding/tests/syntax_recipe_dsl.tower)
+defines this spelling.
+
+```tower
+parse CoreRequiredValue |= 'prepare' '(' $value:TowerExpression ')';
+```
+
+Given a captured recipe `r`, `prepare(r).name` selects the same named
+parser child as `comptime(r).name`. An index also works after
+`inspect_operand(e).staged_value`.
 
 Import `library.operand_type` for `inspect_operand(e).resolved_type`.
 It uses the same lexical lookup as `sizeof`. For a type name it returns

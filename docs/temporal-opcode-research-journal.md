@@ -257957,3 +257957,55 @@ the host at `4f4ca85fb` and did not run the compiler pipeline. The 18
 mixed and 255 splice refusals in the earlier pipeline runs remain
 failures. Even the mixed x64 NUL scan inspected 1,053,348 occurrences
 to dispatch 4,322. Reducing that inspection work remains necessary.
+
+## 2026-12-23 — Fields and indexes after a staged expression
+
+The grouped form `(comptime(point())).x` worked but removing the outer
+parentheses failed at the dot. The prelude replaced a complete expression.
+The location grammar could continue a call or a group, but had no production
+for the result of a stage. A separate replacement on the receiver failed
+because the destination was a location. Replacing a single suffix stopped
+at the next field.
+
+Give `comptime` and `inspect_operand(e).staged_value` the same
+`CoreRequiredValue` rule. Start a field or index from that rule and leave
+the rest of the chain to the ordinary location grammar. The recipe DSL
+adds another spelling with the same value capture. The checker, formatter,
+highlighter and editor already consume the shared grammar. The caller
+evaluates the index once, and a temporary record still has no address.
+This does not expand which object graphs can cross a stage.
+
+Run `playground/scripts/build-wasm.sh --ide-test-only` and the Playground
+`test:ide` suite for completion after the dot. Run the staged storage and
+statement fixtures with `--interpret` and `--interpret-fast` for Linux x64
+and wasm32-wasi. The imported recipe compared the staged child with the
+original parser handle on both targets. A missing field points at its name,
+and a failing stage points at `comptime`. In an incomplete match, the sixth
+token suggestion changed from `syntax_info` to `inspect_operand`. The
+location stayed at the closing brace. A specific missing-arm error remains
+a separate improvement.
+
+With the same LLVM 19 native compiler, four jobs and Foundation output,
+twelve paired samples after warm-up on this host put median compile time
+for the unchanged comptime fixture at 294 and 296 ms, staged storage at
+285 and 289 ms, and statement forms at 2208 and 2274 ms. Reversing order
+preserved the increase on statement forms. All nine scene-plane GPU cases
+matched the CPU reference and prior Vulkan hashes. The only instruction
+change in the arm64 Metal test object was a trap source offset. Padding
+the old prelude to the same length made the two objects byte-identical.
+
+Replaying the imported recipe exposed a second failure. The staged handle
+reached a lookup as a constant in `bits(u64, 272730423287)`, whose input
+defaulted to i32. Use the formatter's full-width integer spelling for
+opaque handles. The initial attempt kept the pointer to the grammar rule
+on the numeric scratch copy. That crashed in format_type when it treated
+the rule as a record. Clear that field on the temporary only. The replay
+test now checks execution and idempotent Foundation text in the same DSL
+session. The timing figures above isolate the grammar change.
+
+The first full recipe stopped on the expected token list and three raw
+CLI digests. The same compiler reproduced the old x64 and arm64 macOS
+and x64 Windows binaries with the old grammar. Appending 222 spaces
+to the old grammar produced byte-identical binaries to those built
+with the new grammar. Updated those three digests and the sixth token
+of the invalid match expectation. All optimized digests stayed fixed.

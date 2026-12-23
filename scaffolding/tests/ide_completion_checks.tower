@@ -87,6 +87,7 @@ fn ide_completion_checks(): void {
     { var text = q_join(prefix, "fn f(va|"); defer bytes_dispose(&text); q_labels(&f, text.data, ""); }
 
     q_case(&f, "completion: inferred and nested field receivers");
+    q_labels(&f, "import tower; struct Point { x: i32; y: bool; } fn point(): Point { return {1, true}; } var p = comptime(point()).|", "x|y");
     q_labels(&f, "import foundation;\nstruct Point { x: i32; y: bool; } var point: Point; var inferred = &point; inferred.|", "x|y");
     q_labels(&f, "import foundation;\nstruct Inner { inside: i32; } struct Outer { nested: Inner; } var object: Outer; object.nested.|", "inside");
     q_labels(&f, "import foundation;\nstruct Point { x: i32; y: bool; } var points: Point[2]; points[0].|", "x|y");

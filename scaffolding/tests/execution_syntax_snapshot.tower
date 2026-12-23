@@ -3,6 +3,7 @@ import .compiler.syntax_reflection;
 import .compiler.interpreter_context_types;
 import .compiler.execution_session;
 import .compiler.parser_types;
+import execution_core;
 import execution_support;
 import .compiler.foundation_tags;
 
@@ -142,7 +143,7 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
         "Graph and Fast walk and narrow a staged copy of a capture whose stored handles, names and rules keep their entities");
     // An importing module captures the imported DSL's rules: explicitly,
     // with a declared type, and for a rule whose production is two tokens.
-    var dsl_source = "import tower; import tests.syntax_recipe_dsl; import tests.syntax_staged_children; var explicit = syntax(Recipe, recipe bread { 500 g 300 ml 2 tsp }); var contextual: syntax(Recipe) = recipe soup { 1 l }; var eggs: syntax(Quantity) = 12 eggs; var unit = quantity_unit(eggs); var rule = syntax_info(explicit.name).rule; print(recipe_items(explicit) * 10 + recipe_items(contextual)); print(comptime(recipe_items(explicit))); print(unit[0]); print(rule[0]); print(staged_children());";
+    var dsl_source = "import tower; import tests.syntax_recipe_dsl; import tests.syntax_staged_children; var explicit = syntax(Recipe, recipe bread { 500 g 300 ml 2 tsp }); var contextual: syntax(Recipe) = recipe soup { 1 l }; var eggs: syntax(Quantity) = 12 eggs; var unit = quantity_unit(eggs); var rule = syntax_info(explicit.name).rule; print(recipe_items(explicit) * 10 + recipe_items(contextual)); print(comptime(recipe_items(explicit))); print(unit[0]); print(rule[0]); print(staged_children()); print(prepare(explicit).name == explicit.name);";
     var dsl_graph: ExecutionSession = default;
     var dsl_fast: ExecutionSession = default;
     defer execution_session_close(&dsl_graph);
@@ -152,7 +153,9 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     execution_check(execution_session_fast(&dsl_fast), "Prepare the Fast imported DSL captures");
     execution_run(&dsl_graph, 1000, 100000);
     execution_run(&dsl_fast, 1000, 100000);
-    var captured = "31\n3\n101\n73\n722\n";
+    var captured = "31\n3\n101\n73\n722\ntrue\n";
     execution_check(execution_text(&dsl_graph.output, captured) && execution_text(&dsl_fast.output, captured),
-        "Graph and Fast read explicit and declared captures of an imported DSL's rules");
+        "Graph and Fast keep the named child through an imported stage and read both forms of DSL capture");
+    // The staged identity is a full-width constant inside the lookup call.
+    execution_roundtrip(&dsl_graph, modules, false);
 }

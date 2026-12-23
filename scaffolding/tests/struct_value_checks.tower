@@ -70,6 +70,8 @@ fn struct_value_tests(modules: void*, root: u8*): void {
     struct_value_reject(modules, "import tower;struct P{x:i32;}export fn f(p:P):void{}", "explicit pointer ABI");
     struct_value_reject(modules, "import tower;struct P{x:i32;}fn make():P{return {x:1};}var p=&make().x;", "addressable location");
     struct_value_reject(modules, "import tower;struct P{x:i32;}fn make():P{return {x:1};}make().x=2;", "addressable location");
+    struct_value_reject(modules, "import tower;struct P{x:i32;}fn make():P{return {x:1};}comptime(make()).x=2;", "addressable location");
+    struct_value_reject(modules, "import tower;struct P{x:i32;}fn make():P{return {x:1};}print(comptime(make()).missing);", "Unknown field 'missing'");
     struct_value_reject(modules, "import tower;struct P{x:i32;}fn flag():bool{return false;}fn missing():P{if comptime(flag()){return {x:1};}}", "can finish without returning");
     struct_value_reject(modules, "import tower;struct P{x:i32;}fn read(p:P):i32{return p.x;}var runtime=7;runtime++;print(comptime(read({x:runtime})));", "cannot capture runtime storage");
     named_initialization_diagnostic("import tower;struct P{x:i32;}fn first():P{return {unknown:1};}fn later():i32{return missing;}", "Unknown initializer field", bedrock.data, foundation.data, root);

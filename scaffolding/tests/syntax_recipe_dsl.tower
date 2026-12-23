@@ -5,6 +5,7 @@ import library.reflection;
 // a name and a list of quantities.
 parse Quantity = $amount:Number $unit:Identifier;
 parse Recipe = 'recipe' $name:Identifier '{' $items:Quantity* '}';
+parse CoreRequiredValue |= 'prepare' '(' $value:TowerExpression ')';
 
 fn recipe_items(r: syntax(Recipe)): usize { return syntax_info(r.items).child_count; }
 

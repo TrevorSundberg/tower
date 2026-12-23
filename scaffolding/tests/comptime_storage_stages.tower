@@ -75,6 +75,10 @@ if again != root || inner != root.left { failures++; }
 if wrapped.left != root || wrapped.right != root.left || wrapped.value != 1 { failures++; }
 if cloned == root.left || cloned.left != root || cloned.right != root.left.right || cloned.value != 31 { failures++; }
 if early_sum() != 14 || early_pointer() != late_table + 1 || *early_pointer() != 1 { failures++; }
+// Only the pointer is staged. Both the index and the read happen here.
+var index: usize = 1;
+if comptime(late_table)[index++] != 1 || index != 2 { failures++; }
+if comptime(names()).next.name[0] != 116 || inspect_operand(root).staged_value.left != inner { failures++; }
 // Run-time writes follow every stage and are not folded away. A stage reads
 // only bindings that no statement writes through, so these use copies.
 var writable = table;
