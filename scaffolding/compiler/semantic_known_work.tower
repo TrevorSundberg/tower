@@ -111,12 +111,9 @@ fn semantic_known_kernel(result: SemanticKnownWork*): void {
     if result.action == SemanticKnownAction.Bind { semantic_source_binding_kernel(result); return; }
     if result.action == SemanticKnownAction.Publish { semantic_known_publish_kernel(result); return; }
     var context: SemanticContext;
-    sem_context_snapshot(&context, result.context);
-    var program = *context.program;
-    context.program = &program;
+    var program: SemanticProgram;
+    sem_worker_snapshot(&context, result.context, &program);
     context.current = result.subject;
-    program.error = default;
-    sem_scratch_private(&context, result.context);
     context.query_reads = &result.query_reads;
     defer {
         if result.resource_error == WorkBudgetError.None && program.resource.error != WorkBudgetError.None {

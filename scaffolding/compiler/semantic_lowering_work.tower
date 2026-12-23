@@ -38,9 +38,8 @@ fn sem_lower_resource(c: SemanticContext*, subject: void*, error: WorkBudgetErro
 
 export fn semantic_lowering_kernel(result: SemanticLowering*): void {
     var context: SemanticContext;
-    sem_context_snapshot(&context, result.context);
-    var program = *context.program;
-    context.program = &program;
+    var program: SemanticProgram;
+    sem_worker_snapshot(&context, result.context, &program);
     context.editor = null;
     context.current = result.subject;
     context.entity_stage = result.stage;
@@ -50,10 +49,6 @@ export fn semantic_lowering_kernel(result: SemanticLowering*): void {
     context.control_names = null;
     context.count = 0;
     context.node_limit -= result.context.count;
-    sem_scratch_private(&context, result.context);
-    vector_init(u8, &context.token_text);
-    fill(&context.scan, 0, sizeof(stack(void*)));
-    vector_init(u8, &program.error);
     context.control_prefix = sem_cat(&context, result.signature ? "va" : "v",
         sem_cat(&context, sem_decimal(&context, convert(u64, sem_visible_ordinal(&context, result.ordinal))), "_"));
     if result.signature { sem_aggregate_function(&context, result.subject); }

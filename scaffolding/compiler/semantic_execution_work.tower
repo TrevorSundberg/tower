@@ -127,9 +127,8 @@ fn sem_executable_request(c: SemanticContext*, subject: void*): usize {
 
 fn semantic_executable_kernel(result: SemanticExecutable*): void {
     var context: SemanticContext;
-    sem_context_snapshot(&context, result.context);
-    var program = *context.program;
-    context.program = &program;
+    var program: SemanticProgram;
+    sem_worker_snapshot(&context, result.context, &program);
     context.current = result.subject;
     context.editor = null;
     context.entity_stage = result.stage;
@@ -141,10 +140,6 @@ fn semantic_executable_kernel(result: SemanticExecutable*): void {
     context.control_prefix = "vf_";
     context.count = 0;
     context.node_limit -= result.context.count;
-    sem_scratch_private(&context, result.context);
-    context.token_text = default;
-    context.scan = default;
-    program.error = default;
     var clones = sem_table(&context);
     var nodes = sem_list(&context);
     result.function = sem_defer_clone(&context, result.root, result.subject, clones, nodes);

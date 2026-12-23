@@ -39,12 +39,52 @@ fn f32_3_split(A: type, B: type): usize {
     return pair_first ? 2 : 1;
 }
 
+// Validate the width while selecting the first parameter's type. Only the
+// value arguments cross the call, with the usual left-to-right evaluation.
+fn f32_3_head(A: type, B: type): type {
+    f32_3_split(A, B);
+    return f32_3_input(A);
+}
+
+fn f32_3_join(A: type, B: type, a: A, b: B): f32_3 {
+    comptime if type_value(A) == type_value(f32_2) {
+        return {a.x, a.y, b};
+    } else {
+        return {a, b.x, b.y};
+    }
+}
+
 fn float4_split(A: type, B: type, tail: usize): usize {
     var first = float4_width(float4_input(A));
     if first + float4_width(float4_input(B)) + tail != 4 {
         trap("f32_4 needs exactly four components", 0);
     }
     return first;
+}
+
+fn f32_4_head(A: type, B: type, tail: usize): type {
+    float4_split(A, B, tail);
+    return float4_input(A);
+}
+
+fn f32_4_join(A: type, B: type, a: A, b: B): f32_4 {
+    comptime if type_value(A) == type_value(f32_3) {
+        return {a.x, a.y, a.z, b};
+    } else if type_value(A) == type_value(f32_2) {
+        return {a.x, a.y, b.x, b.y};
+    } else {
+        return {a, b.x, b.y, b.z};
+    }
+}
+
+fn f32_4_join_three(A: type, B: type, C: type, a: A, b: B, c: C): f32_4 {
+    comptime if type_value(A) == type_value(f32_2) {
+        return {a.x, a.y, b, c};
+    } else if type_value(B) == type_value(f32_2) {
+        return {a, b.x, b.y, c};
+    } else {
+        return {a, b, c.x, c.y};
+    }
 }
 
 fn f32_2_splat(value: f32): f32_2 { return {value, value}; }
@@ -54,7 +94,8 @@ fn f32_3_components(x: f32, y: f32, z: f32): f32_3 { return {x, y, z}; }
 fn float4_splat(value: f32): f32_4 { return {value, value, value, value}; }
 fn float4_components(r: f32, g: f32, b: f32, a: f32): f32_4 { return {r, g, b, a}; }
 
-// Keep the copies bounded even when a caller invokes a helper directly.
+// Preserve the earlier helpers for direct callers. Constructor rules below
+// select fields in the typed joins without passing a run-time split.
 fn f32_pair(V: type, A: type, B: type, a: A, b: B, first: usize): V {
     var width = comptime(f32_lane_count(V));
     if first != comptime(float4_width(A)) || first + comptime(float4_width(B)) != width {
@@ -92,17 +133,15 @@ parse CoreCall |= F32Pair '(' $x:TowerExpression ',' $y:TowerExpression ')'
 parse CoreCall |= F32Triple '(' $value:TowerExpression ')'
     => replace { f32_3_splat($value) };
 parse CoreCall |= F32Triple '(' $a:TowerExpression ',' $b:TowerExpression ')'
-    => replace { f32_pair(f32_3, f32_3_input(decltype($a)), f32_3_input(decltype($b)), $a, $b,
-        comptime(f32_3_split(decltype($a), decltype($b)))) };
+    => replace { f32_3_join(f32_3_head(decltype($a), decltype($b)), f32_3_input(decltype($b)), $a, $b) };
 parse CoreCall |= F32Triple '(' $x:TowerExpression ',' $y:TowerExpression ',' $z:TowerExpression ')'
     => replace { f32_3_components($x, $y, $z) };
 parse CoreCall |= F32QuadCall '(' $value:TowerExpression ')'
     => replace { float4_splat($value) };
 parse CoreCall |= F32QuadCall '(' $a:TowerExpression ',' $b:TowerExpression ')'
-    => replace { float4_pair(float4_input(decltype($a)), float4_input(decltype($b)), $a, $b,
-        comptime(float4_split(decltype($a), decltype($b), 0))) };
+    => replace { f32_4_join(f32_4_head(decltype($a), decltype($b), 0), float4_input(decltype($b)), $a, $b) };
 parse CoreCall |= F32QuadCall '(' $a:TowerExpression ',' $b:TowerExpression ',' $c:TowerExpression ')'
-    => replace { float4_triple(float4_input(decltype($a)), float4_input(decltype($b)), float4_input(decltype($c)),
-        $a, $b, $c, comptime(float4_split(decltype($a), decltype($b), float4_width(float4_input(decltype($c)))))) };
+    => replace { f32_4_join_three(f32_4_head(decltype($a), decltype($b), float4_width(float4_input(decltype($c)))),
+        float4_input(decltype($b)), float4_input(decltype($c)), $a, $b, $c) };
 parse CoreCall |= F32QuadCall '(' $r:TowerExpression ',' $g:TowerExpression ',' $b:TowerExpression ',' $a:TowerExpression ')'
     => replace { float4_components($r, $g, $b, $a) };

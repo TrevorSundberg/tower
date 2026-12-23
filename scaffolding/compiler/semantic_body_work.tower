@@ -458,10 +458,10 @@ fn sem_body_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: vo
 // Structural statements suspend their containing lexical/control frame, not
 // its whole enclosing function. Expression-only defer remains a single leaf.
 fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
-    sem_body_sources_from(c, result, null);
+    sem_body_sources_from(c, result, null, true);
 }
 
-fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume: void*): void {
+fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume: void*, new_tree: bool): void {
     var scope = c.scope;
     c.scope = null;
     defer {
@@ -496,7 +496,7 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
         var source = pending.data[--pending.length];
         var node = sem_is(source, "Statement") ? sem_unwrap(source): source;
         node = sem_run_actual(c, node);
-        if sem_run_handler(c, node) != null {
+        if sem_is(node, "TowerConditionalDeclaration") || sem_run_handler(c, node) != null {
             sem_body_boundary(c, result, source, false);
             continue;
         }
@@ -563,7 +563,8 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
             }
         }
     }
-    if !sem_ok(c) { return; }
+    // A selected block already belongs to the enclosing tree's node lease.
+    if !sem_ok(c) || !new_tree { return; }
     if resume == null && !sem_push_checked(c, &result.nodes, result.subject) { return; }
     if !sem_push_checked(c, &result.nodes, resume == null ? body : sem_run_actual(c, sem_unwrap(resume))) { return; }
     for (var i: usize = (resume == null ? 1 : 0) .. result.nodes.length) {
@@ -578,16 +579,11 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
 // indexes belong to the existing body component; no semantic nodes are created.
 fn semantic_body_sources_kernel(result: SemanticBodyWork*): void {
     var context: SemanticContext;
-    sem_context_snapshot(&context, result.context);
-    var program = *context.program;
-    context.program = &program;
+    var program: SemanticProgram;
+    sem_worker_snapshot(&context, result.context, &program);
     context.current = result.subject;
     context.editor = null;
-    sem_scratch_private(&context, result.context);
-    context.token_text = default;
-    context.scan = default;
     context.query_reads = &result.query_reads;
-    program.error = default;
     sem_body_sources(&context, result);
     result.error = program.error;
     result.error_offset = program.error_offset;
@@ -946,37 +942,50 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
     var ticket: WorkTicket;
     if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
     var saved_reads = c.query_reads;
-        defer { c.query_reads = saved_reads; }
+    defer { c.query_reads = saved_reads; }
     c.query_reads = &result.query_reads;
     var saved: SemanticBodyScope;
     sem_body_save(c, &saved);
-        defer sem_body_restore(c, &saved);
+    defer sem_body_restore(c, &saved);
     sem_body_restore(c, &result.lexical);
     var cursor = sem_body_cursor(result);
     var source = sem_child(cursor.subject, cursor.next);
     var node = sem_run_actual(c, sem_unwrap(source));
     var action = sem_run_handler(c, node);
-    if action != null {
-        if result.run_stage == null {
+    if action != null || sem_is(node, "TowerConditionalDeclaration") {
+        // A conditional and a computed replacement both pause at the
+        // statement's lexical cursor until its staged result is ready.
+        var stage = result.run_stage;
+        result.run_stage = null;
+        var output: void* = null;
+        if action == null && stage == null {
+            result.run_stage = sem_condition_stage(c, sem_member(node, "selection"));
+        } else if action == null {
+            var group = sem_member(stage, sem_get(stage).bits != 0 ? "body" : "otherwise");
+            if group == null {
+                cursor.next++;
+                result.boundary++;
+            } else if sem_is(group, "TowerElseIf") {
+                result.run_stage = sem_condition_stage(c, sem_member(group, "statement"));
+            } else {
+                output = sem_run_publish(c, node, group);
+            }
+        } else if stage == null {
             if ++result.run_count > 4096 { sem_fail(c, node, "Run expansion limit exceeded (4096 per function)"); }
             else { result.run_stage = sem_run_start(c, node, action, cursor.depth + 1); }
-            if sem_ok(c) && result.run_stage != null {
-                // Seal the evaluation's preparation before suspension demands
-                // its dependency chain; registration does not run the stage.
-                sem_evaluation_work_register(c, false);
-                if !sem_ok(c) { return; }
-                var query = work_find(&c.queries, result.run_stage, EvaluationQuery, 0);
-                sem_body_save(c, &result.lexical);
-                if !sem_work_query(c, node, sem_query_observe_checked(c, &ticket, &result.query_reads)
-                    && query != 0 && work_suspend(&c.queries, &ticket, query)) { return; }
-                return;
-            }
         } else {
-            var output = sem_run_statement_output(c, node, action, result.run_stage);
-            if output != null && sem_ok(c) { sem_body_run_frontier(c, result, source); }
-            result.run_stage = null;
+            output = sem_run_statement_output(c, node, action, stage);
         }
+        if output != null && sem_ok(c) { sem_body_run_frontier(c, result, source, action != null); }
         sem_body_save(c, &result.lexical);
+        if sem_ok(c) && result.run_stage != null {
+            sem_evaluation_work_register(c, false);
+            if !sem_ok(c) { return; }
+            var query = work_find(&c.queries, result.run_stage, EvaluationQuery, 0);
+            sem_work_query(c, node, sem_query_observe_checked(c, &ticket, &result.query_reads)
+                && query != 0 && work_suspend(&c.queries, &ticket, query));
+            return;
+        }
         var ok = sem_ok(c);
         if !sem_work_query(c, node, sem_query_observe_checked(c, &ticket, &result.query_reads)
             && sem_work_finish(c, node, &ticket, ok)) { return; }
@@ -1021,10 +1030,10 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
 // Insert the admission boundaries for freshly produced syntax at the exact
 // lexical cursor. A worker gets leases on the new parser entities before it
 // can resume; already accepted statements or executed stages never replay.
-fn sem_body_run_frontier(c: SemanticContext*, result: SemanticBodyWork*, source: void*): void {
+fn sem_body_run_frontier(c: SemanticContext*, result: SemanticBodyWork*, source: void*, new_tree: bool): void {
     var extra: SemanticBodyWork = {subject: result.subject, ..default};
     defer { extra.boundaries.dispose(); extra.nodes.dispose(); }
-    sem_body_sources_from(c, &extra, source);
+    sem_body_sources_from(c, &extra, source, new_tree);
     if !sem_ok(c) { return; }
     var bounds = &result.boundaries;
     var index = result.boundary;
@@ -1037,7 +1046,10 @@ fn sem_body_run_frontier(c: SemanticContext*, result: SemanticBodyWork*, source:
     if suffix != 0 { copy(bounds.data + index + size, bounds.data + index + 1, suffix * sizeof(SemanticBodyBoundary)); }
     if size != 0 { copy(bounds.data + index, extra.boundaries.data, size * sizeof(SemanticBodyBoundary)); }
     bounds.length = bounds.length - 1 + size;
-    foreach (var n in &extra.nodes) { result.nodes.data[result.nodes.length++] = n; }
+    if extra.nodes.length != 0 {
+        copy(result.nodes.data + result.nodes.length, extra.nodes.data, extra.nodes.length * sizeof(void*));
+        result.nodes.length += extra.nodes.length;
+    }
 }
 
 // A for header owns its loop scope until all three parts have checked. The

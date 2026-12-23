@@ -119,7 +119,10 @@ The `public_widths` variant runs the same packet through the public by-value
 the pair addition increments the first pair and returns another pair. The scale
 factor reads the incremented lane, so a second evaluation changes the output. Native,
 Vulkan and WebGPU all read the saved first argument and reproduce the `widths`
-packet. [By-value width fixture](value_widths.tower)
+packet. The [by-value width fixture](value_widths.tower) also constructs a
+triple from a pair and a scalar, then combines a triple with the saved
+depth. The same Tower constructors select the component order for the CPU,
+Vulkan and WebGPU paths.
 
 The compute emitter uses the checked parameter, field and local declaration
 identities of a direct Tower call. It can pack a straight-line function that

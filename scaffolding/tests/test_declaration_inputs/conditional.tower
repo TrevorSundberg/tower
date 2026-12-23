@@ -17,4 +17,15 @@ comptime if false {
     test() { print(missing_test_dependency()); }
 }
 
-fn doubled(): i32 { return selected() * 2; }
+fn doubled(): i32 {
+    var width = selected();
+    comptime if width == 4 {
+        var units = width + 1;
+        comptime if units == 5 { return width * 2; }
+    } else if width == 8 {
+        return width + width;
+    } else {
+        width = missing_dependency();
+    }
+    return -1;
+}

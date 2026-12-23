@@ -96,8 +96,39 @@ such as literal arithmetic, comparisons and target layout queries over
 unavailable in the condition. The ordinary staged interpreter enforces its
 effect policy. Selected members can be ordinary variable, function, struct,
 enum or test declarations, including existing attribute and linkage forms.
-Imports, grammar activation, nested conditionals and function-local conditional
-declarations are outside this form.
+Module selection cannot introduce imports, activate grammar or nest another
+declaration group.
+
+## Selecting statements inside a function
+
+Inside a function, `comptime if` chooses a scoped block of statements. The
+condition can use the function's type arguments, known local values and
+calls that the staged interpreter can evaluate. It must produce a known
+`bool`. A run-time parameter can supply a type through `decltype`, but
+reading its value in the condition is an error.
+
+```tower
+import tower;
+struct Pair { x: i32; y: i32; }
+
+fn first(T: type, value: T): i32 {
+    comptime if type_value(T) == type_value(Pair) {
+        return value.x;
+    } else {
+        return value;
+    }
+}
+
+var pair: Pair = {7, 8};
+print(first(Pair, pair));  // 7
+print(first(i32, 9));      // 9
+```
+
+Both blocks must parse. Tower checks only the chosen block, so the scalar
+case never needs an `x` field. Conditions in an `else if` chain stop at the
+first true result. A false condition without an `else` contributes no
+statements. Selections can nest. Locals stay inside their block, and
+`return`, `break`, `continue` and `defer` behave as in an ordinary block.
 
 ## Function values
 
@@ -315,8 +346,10 @@ and work in `comptime`. Numeric literals take the `f32` context. For a typed
 `u32` or `f64` value, write `convert(f32, alpha)` explicitly. The earlier
 `float4` spelling still works.
 
-The image shader exporter accepts scalar lists. For a mixed call such as
-`f32_3(uv, z)` in an image helper, pass `f32_3(uv.x, uv.y, z)` instead.
+The [scene-plane image helper](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/value_widths.tower)
+uses `f32_3(xy, pixel.b)` and `f32_4(offset, pixel.a)`. The constructor
+chooses fields by type at compile time. Each input value is evaluated once,
+including when another argument modifies the original variable.
 
 ## Type queries and compile-time execution
 

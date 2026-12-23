@@ -99,10 +99,21 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
     if depth > SourceBindingDepthLimit { job.binding_incomplete = true; return; }
     var statement = sem_is(node, "Statement");
     if statement { node = sem_unwrap(node); }
-    if c.run_definitions != null {
+    if c.run_outputs != null {
         // The run result is keyed by the selected alternative, including
         // alternatives reached through a one-child Statement wrapper.
         node = sem_run_actual(c, node);
+    }
+    // An early capture can request this proof before branch selection. Keep
+    // declarations in both blocks available for nested stages. The joined
+    // scan checks writes and escapes against the selected block alone.
+    if sem_is(node, "TowerConditionalDeclaration") {
+        var mutations = job.mutations.length;
+        var incomplete = job.binding_incomplete;
+        sem_source_scan(c, job, sem_member(node, "selection"), depth + 1);
+        job.mutations.length = mutations;
+        job.binding_incomplete = incomplete;
+        return;
     }
     if statement {
         if sem_function_syntax(node) { return; }
@@ -194,14 +205,9 @@ var SourceBindingDepthLimit: usize = 1024;
 
 fn semantic_source_binding_kernel(job: SemanticKnownWork*): void {
     var context: SemanticContext;
-    sem_context_snapshot(&context, job.context);
-    var program = *context.program;
-    context.program = &program;
+    var program: SemanticProgram;
+    sem_worker_snapshot(&context, job.context, &program);
     context.current = job.subject;
-    program.error = default;
-    sem_scratch_private(&context, job.context);
-    context.token_text = default;
-    context.scan = default;
     context.query_reads = &job.query_reads;
     defer {
         job.binding_incomplete ||= !sem_ok(&context);

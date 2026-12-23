@@ -214,6 +214,12 @@ fn execution_test_declarations(modules: void*): void {
     test_declaration_rejected(&session, "import tower;\ncomptime if false { fn hidden(): i32 { return 8; } }\nfn reader(): i32 { return hidden(); }",
         modules, "Unknown function 'hidden'", 3);
     test_declaration_rejected(&session, "import tower;\ncomptime if true { print(1); }", modules, "Expected a declaration", 2);
+    test_declaration_rejected(&session, "import tower;\nfn f(): void { comptime if false {} else if 7 {} }", modules, "known bool", 2);
+    test_declaration_rejected(&session, "import tower;\nfn f(): void { comptime if (print(1), true) {} }", modules, "effect capability", 2);
+    test_declaration_rejected(&session, "import tower;\nfn f(n: bool): void { comptime if n {} }", modules, "runtime storage", 2);
+    test_declaration_rejected(&session, "import tower;\nfn f(): void { var n = 1; comptime if n == 1 { n++; } }", modules, "runtime storage", 2);
+    test_declaration_rejected(&session, "import tower;\nfn f(): i32 { comptime if true { var n = 1; }\nreturn n; }", modules, "Unknown local 'n'", 3);
+    test_declaration_rejected(&session, "import tower;\nfn f(): i32 { comptime if false { return 1; } }", modules, "without returning", 2);
     test_declaration_rejected(&session, invalid, modules, "missing_test_dependency", 3);
     test_declaration_rejected(&session, "import tower;\nfn bad(): void { test() {} }", modules, "module scope", 2);
     test_declaration_rejected(&session, "import tower;\nother() {}", modules, "Expected test()", 2);

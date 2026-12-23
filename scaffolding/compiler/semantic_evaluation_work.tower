@@ -42,9 +42,8 @@ struct SemanticEvaluationWork {
 // to the consuming expression and lower around those same pending literals.
 fn semantic_evaluation_prepare_kernel(result: SemanticEvaluationWork*): void {
     var context: SemanticContext;
-    sem_context_snapshot(&context, result.context);
-    var program = *context.program;
-    context.program = &program;
+    var program: SemanticProgram;
+    sem_worker_snapshot(&context, result.context, &program);
     context.current = result.evaluation.subject;
     context.editor = null;
     context.entity_stage = result.stage;
@@ -54,10 +53,6 @@ fn semantic_evaluation_prepare_kernel(result: SemanticEvaluationWork*): void {
     context.control_names = null;
     context.count = 0;
     context.node_limit -= result.context.count;
-    sem_scratch_private(&context, result.context);
-    vector_init(&context.token_text);
-    fill(&context.scan, 0, sizeof(stack(void*)));
-    vector_init(&program.error);
     context.control_prefix = sem_cat(&context, result.cloning ? "vk" : "vs",
         sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "_"));
     if sem_ok(&context) {

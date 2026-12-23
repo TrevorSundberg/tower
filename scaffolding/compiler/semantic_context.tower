@@ -72,6 +72,15 @@ export fn sem_context_snapshot(destination: SemanticContext*, source: SemanticCo
     sem_scratch_private(destination, source);
 }
 
+// A worker that can diagnose a private input needs its own program header
+// and error buffer. Graph and pool storage stay borrowed from the snapshot.
+fn sem_worker_snapshot(destination: SemanticContext*, source: SemanticContext*, program: SemanticProgram*): void {
+    sem_context_snapshot(destination, source);
+    copy(program, source.program, sizeof(SemanticProgram));
+    program.error = default;
+    destination.program = program;
+}
+
 // Each dispatched work component owns this read log. Only the coordinator
 // updates the dependency graph, after joining readers of its immutable indexes.
 fn sem_query_read(c: SemanticContext*, query: usize): void {

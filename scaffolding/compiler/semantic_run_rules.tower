@@ -120,7 +120,14 @@ fn sem_run_statement_output(c: SemanticContext*, site: void*, entry: SyntaxCheck
     defer entity_release(output);
     var error = entity_attach_result(output, site, "__run_expanded");
     if error != WorkBudgetError.None { sem_type_resource(c, site, error); return null; }
-    var checked_input = sem_unwrap(output);
+    return sem_run_publish(c, site, sem_unwrap(output));
+}
+
+// Preserve the original parser entity when the chosen block is already in
+// the calling function. Only generated replacements need a new syntax tree.
+fn sem_run_publish(c: SemanticContext*, site: void*, checked_input: void*): void* {
+    c.run_outputs ??= sem_table(c);
+    if !sem_ok(c) { return null; }
     var published = sem_state(c, c.run_outputs, site);
     if published == null { return null; }
     published.value = checked_input;

@@ -564,7 +564,7 @@ fn sem_statement_in(c: SemanticContext*, n: void*, depth: u32, block: void*): u3
         }
     }
     if sem_is(n, "TowerConditionalDeclaration") {
-        sem_fail(c, n, "Conditional declarations require module scope");
+        sem_fail(c, n, "Use comptime if at module scope or inside a function body");
         return FlowNext;
     }
     if sem_is(n, "TowerTest") {
@@ -978,6 +978,21 @@ export fn semantic_is_test_declaration(function_node: void*): bool {
     return sem_is(function_node, "TowerTest");
 }
 
+// Use the same staged bool in a declaration group and a function. The
+// enclosing coordinator decides when to wait for the evaluation.
+fn sem_condition_stage(c: SemanticContext*, branch: void*): void* {
+    if !sem_shape(c, branch, "condition") || !sem_shape(c, branch, "body") { return null; }
+    var condition = sem_member(branch, "condition");
+    sem_required_operand(c, branch, condition, null);
+    if !sem_ok(c) { return null; }
+    var t = &sem_get(branch).type;
+    if t.scalar != SBool || t.pointers != 0 || t.record != null {
+        sem_fail(c, condition, "comptime if condition must produce a known bool");
+        return null;
+    }
+    return branch;
+}
+
 // Module declarations retain their original parse parents for source offsets
 // and module ownership. Only the selected identities enter the ordered index.
 fn sem_select_module_items(c: SemanticContext*): void {
@@ -1003,19 +1018,10 @@ fn sem_select_module_items(c: SemanticContext*): void {
         var group: void* = null;
         // An `else if` selects again from the next conditional of the chain.
         loop {
-            if !sem_shape(c, branch, "condition") || !sem_shape(c, branch, "body") { return; }
-            var condition = sem_member(branch, "condition");
-            sem_required_operand(c, branch, condition, null);
-            if !sem_ok(c) { return; }
-            var value = sem_get(branch);
-            var boolean = sem_type_value(c, SBool, 0, null);
-            if !semantic_type_equal(&value.type, &boolean) {
-                sem_fail(c, condition, "Declaration condition must produce a known bool");
-                return;
-            }
+            if sem_condition_stage(c, branch) == null { return; }
             sem_evaluations(c);
             if !sem_ok(c) { return; }
-            group = sem_member(branch, value.bits != 0 ? "body" : "otherwise");
+            group = sem_member(branch, sem_get(branch).bits != 0 ? "body" : "otherwise");
             if group == null || !sem_is(group, "TowerElseIf") { break; }
             branch = sem_member(group, "statement");
         }
