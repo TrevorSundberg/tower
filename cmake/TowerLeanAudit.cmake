@@ -307,7 +307,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
             OwnerInput.Runtime.StableOwner.bothWidths OwnerInput.Runtime.StableOwner.changed
             OwnerInput.Runtime.Sequence.guards OwnerInput.Runtime.Sequence.space
             OwnerInput.Runtime.Sequence.save OwnerInput.Runtime.Sequence.keep
-            OwnerInput.Runtime.Sequence.distinctAt OwnerInput.Runtime.Sequence.taken
+            OwnerInput.Runtime.Sequence.distinctAt OwnerInput.Runtime.Sequence.localBase
+            OwnerInput.Runtime.Sequence.preserved OwnerInput.Runtime.Sequence.taken
             OwnerInput.Runtime.Sequence.guarded OwnerInput.Runtime.Sequence.sequence
             OwnerInput.Runtime.Sequence.fillPrefix OwnerInput.Runtime.Sequence.bindings
             OwnerInput.Runtime.Sequence.closes OwnerInput.Runtime.Sequence.bodyRows
@@ -347,6 +348,24 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
             OwnerInput.Runtime.Slices.untouched OwnerInput.Runtime.Slices.controls
             OwnerInput.Runtime.SliceCalls.stillReady OwnerInput.Runtime.SliceCalls.resume
             OwnerInput.Runtime.SliceCalls.sound OwnerInput.Runtime.SliceCalls.both
+            OwnerInput.Runtime.Reborrow.skip OwnerInput.Runtime.Reborrow.one
+            OwnerInput.Runtime.Reborrow.check OwnerInput.Runtime.Reborrow.stack
+            OwnerInput.Runtime.Reborrow.alone OwnerInput.Runtime.Reborrow.resume
+            OwnerInput.Runtime.Reborrow.release OwnerInput.Runtime.Reborrow.borrowed
+            OwnerInput.Runtime.Reborrow.targets OwnerInput.Runtime.Reborrow.stableWord
+            OwnerInput.Runtime.Reborrow.stable OwnerInput.Runtime.Reborrow.regrant
+            OwnerInput.Runtime.Reborrow.retaining OwnerInput.Runtime.Reborrow.both
+            OwnerInput.Runtime.Reborrow.controls OwnerInput.Runtime.ReturnedLoan.single
+            OwnerInput.Runtime.ReturnedLoan.again OwnerInput.Runtime.ReturnedLoan.overlap
+            OwnerInput.Runtime.ReturnedLoan.early OwnerInput.Runtime.ReturnedLoan.checked
+            OwnerInput.Runtime.ReturnedLoan.connectedCalls OwnerInput.Runtime.ReturnedLoan.targets
+            OwnerInput.Runtime.ReturnedLoan.controls
+            OwnerInput.Runtime.Lent.index OwnerInput.Runtime.Lent.paramBase
+            OwnerInput.Runtime.Lent.suppliedAt OwnerInput.Runtime.Lent.checked
+            OwnerInput.Runtime.Lent.called OwnerInput.Runtime.Lent.agreed
+            OwnerInput.Runtime.Lent.empty OwnerInput.Runtime.Lent.entered
+            OwnerInput.Runtime.Lent.trimmed OwnerInput.Runtime.Lent.one
+            OwnerInput.Runtime.Lent.connected OwnerInput.Runtime.Lent.safeCall
             OwnerInput.Runtime.Initializer.separate OwnerInput.Runtime.Initializer.extend
             OwnerInput.Runtime.Initializer.agree OwnerInput.Runtime.Initializer.arguments
             OwnerInput.Runtime.Initializer.frames OwnerInput.Runtime.Initializer.emptyScope
@@ -429,6 +448,21 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
               OwnerInput.Runtime.Unified.answers OwnerInput.Runtime.Unified.controls
               OwnerInput.Runtime.Concrete.controls OwnerInput.Runtime.ReadOrigin.stale
               OwnerInput.Runtime.ReadOrigin.controls)
+            if(PRIVATE_COPY)
+              # The direct owner's checks still run in the other two exports.
+              # Require the actual private call and its caller here.
+              set(module "recorded_copy")
+              list(REMOVE_ITEM THEOREM
+                OwnerInput.Runtime.forBoth OwnerInput.Runtime.readsBoth
+                OwnerInput.Runtime.Effects.checkedBoth OwnerInput.Runtime.Returned.both
+                OwnerInput.Runtime.Returned.fromBoth OwnerInput.Runtime.StableOwner.bothWidths
+                OwnerInput.Runtime.Sequence.bothWidths OwnerInput.Runtime.CallerLoans.scopedAtBothWidths
+                OwnerInput.Runtime.Acquire.both OwnerInput.Runtime.SliceCalls.both
+                OwnerInput.Runtime.ReturnedLoan.targets)
+              list(FIND THEOREM OwnerInput.Runtime.Initializer.separate initializer)
+              list(INSERT THEOREM ${initializer}
+                OwnerInput.Runtime.Lent.targets OwnerInput.Runtime.Lent.callerAndBorrow)
+            endif()
           endif()
         endif()
       endif()

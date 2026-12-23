@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Derive the checked permission trace from the actual projected instructions.
-fn lean_array_sequence(): void {
+fn lean_array_sequence(direct: bool): void {
     puts("namespace OwnerInput.Runtime.Sequence");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Returned StableOwner");
     puts("set_option maxRecDepth 32768");
@@ -88,8 +88,30 @@ fn lean_array_sequence(): void {
     puts("    if h flag = 1 then arm a h m body else some (h,m,[])");
     puts("  | _ => none");
     puts("");
-    puts("theorem taken {s arity bound d args a f m i j}");
-    puts("    (space : Space s arity bound) (start : 1 < d) (room : d+9 ≤ bound)");
+    puts("-- Only the nine destinations of this copy must be fresh. The base");
+    puts("-- can be a parameter or a separate local in the enclosing frame.");
+    puts("structure Window (s : Local) (arity d : Nat) : Prop where");
+    puts("  params : ∀ i, i < 9 → ∀ j, j < arity → s (d+i) ≠ j");
+    puts("  owner : ∀ i, i < 9 → s (d+i) ≠ s 1");
+    puts("  temps : ∀ i j, i < 9 → j < i → s (d+i) ≠ s (d+j)");
+    puts("");
+    puts("theorem localBase {s arity d bound} (space : Space s arity bound)");
+    puts("    (start : 1 < d) (room : d+9 ≤ bound) : Window s arity d := by");
+    puts("  have below : ∀ i, i < 9 → d+i < bound :=");
+    puts("    fun i h => Nat.lt_of_lt_of_le (Nat.add_lt_add_left h d) room");
+    puts("  refine ⟨fun i h => space.apart (d+i) (below i h),?_,distinctAt space room⟩");
+    puts("  intro i hi");
+    puts("  have before := Nat.lt_of_lt_of_le start (Nat.le_add_right _ i)");
+    puts("  exact space.distinct _ (below i hi) 1 (Nat.lt_trans before (below i hi)) (Nat.ne_of_gt before)");
+    puts("");
+    puts("theorem preserved {s arity args a d} (w : Window s arity d) (i) (hi : i < 9) {f}");
+    puts("    (live : Live s arity args a f) (x) : Live s arity args a (Returned.put f (s (d+i)) x) := by");
+    puts("  refine ⟨?_,(away (w.owner i hi) f x).trans live.2⟩");
+    puts("  intro j hj");
+    puts("  rw [away (w.params i hi j hj),live.1 j hj]");
+    puts("");
+    puts("theorem taken {s arity d args a f m i j}");
+    puts("    (witness : Window s arity d)");
     puts("    (live : Live s arity args a f) (hi : i < arity) (hj : j < arity)");
     puts("    (init : Initialized m a) (go : allowed a (get args i) (get args j) = true) (tail : List Nat) :");
     puts("    ∃ z, arm a f m ([5,s (d+3),s 1, 5,s (d+4),j, 7,s (d+5),s (d+3),5,s (d+4),");
@@ -103,24 +125,24 @@ fn lean_array_sequence(): void {
     puts("  let v := Returned.put u (s (d+6)) (u (s 1))");
     puts("  let w := Returned.put v (s (d+7)) (v i)");
     puts("  let z := Returned.put w (s (d+8)) x");
-    puts("  have lg : Live s arity args a g := keep space start room 3 (by decide) live _");
-    puts("  have lh : Live s arity args a h := keep space start room 4 (by decide) lg _");
-    puts("  have lu : Live s arity args a u := keep space start room 5 (by decide) lh _");
-    puts("  have lv : Live s arity args a v := keep space start room 6 (by decide) lu _");
-    puts("  have lw : Live s arity args a w := keep space start room 7 (by decide) lv _");
-    puts("  refine ⟨z,?_,keep space start room 8 (by decide) lw x⟩");
+    puts("  have lg : Live s arity args a g := preserved witness 3 (by decide) live _");
+    puts("  have lh : Live s arity args a h := preserved witness 4 (by decide) lg _");
+    puts("  have lu : Live s arity args a u := preserved witness 5 (by decide) lh _");
+    puts("  have lv : Live s arity args a v := preserved witness 6 (by decide) lu _");
+    puts("  have lw : Live s arity args a w := preserved witness 7 (by decide) lv _");
+    puts("  refine ⟨z,?_,preserved witness 8 (by decide) lw x⟩");
     puts("  have dest : h (s (d+4)) = get args j := (here g _ _).trans (lg.1 j hj)");
     puts("  have source : w (s (d+7)) = get args i := (here v _ _).trans (lv.1 i hi)");
     puts("  have base : w (s (d+6)) = a.block.start := by");
     puts("    unfold w v");
-    puts("    rw [away (distinctAt space room 7 6 (by decide) (by decide)),here,lu.2]");
+    puts("    rw [away (witness.temps 7 6 (by decide) (by decide)),here,lu.2]");
     puts("  have ptr : z (s (d+5)) = place a (get args j) := by");
     puts("    unfold z w v u");
-    puts("    rw [away (distinctAt space room 8 5 (by decide) (by decide)),");
-    puts("      away (distinctAt space room 7 5 (by decide) (by decide)),");
-    puts("      away (distinctAt space room 6 5 (by decide) (by decide)),here,dest]");
+    puts("    rw [away (witness.temps 8 5 (by decide) (by decide)),");
+    puts("      away (witness.temps 7 5 (by decide) (by decide)),");
+    puts("      away (witness.temps 6 5 (by decide) (by decide)),here,dest]");
     puts("    unfold h g");
-    puts("    rw [away (distinctAt space room 4 3 (by decide) (by decide)),here,live.2]");
+    puts("    rw [away (witness.temps 4 3 (by decide) (by decide)),here,live.2]");
     puts("    rfl");
     puts("  have atSource : w (s (d+6)) + w (s (d+7)) * a.stride = place a (get args i) := by");
     puts("    rw [source,base]; rfl");
@@ -139,8 +161,8 @@ fn lean_array_sequence(): void {
     puts("");
     puts("-- Dispatch sees the two guard operands before either indexed operation.");
     puts("-- On the skipped arm no array byte is touched.");
-    puts("theorem guarded {s arity bound d args a f m i j k call}");
-    puts("    (space : Space s arity bound) (start : 1 < d) (room : d+9 ≤ bound)");
+    puts("theorem guarded {s arity d args a f m i j k call}");
+    puts("    (witness : Window s arity d)");
     puts("    (live : Live s arity args a f) (hi : i < arity) (hj : j < arity)");
     puts("    (init : Initialized m a) (run : Calls call k)");
     puts("    (fit : GuardExecution.Fits k a.count (get args i) (get args j)) (tail : List Nat) :");
@@ -148,11 +170,11 @@ fn lean_array_sequence(): void {
     puts("      some (z,(moveValue m a (get args i) (get args j)).2) ∧ Live s arity args a z := by");
     puts("  let u := Returned.put f (s d) (f i)");
     puts("  let v := Returned.put u (s (d+1)) (u j)");
-    puts("  have lu : Live s arity args a u := keep space start room 0 (by decide) live _");
-    puts("  have lv : Live s arity args a v := keep space start room 1 (by decide) lu _");
+    puts("  have lu : Live s arity args a u := preserved witness 0 (by decide) live _");
+    puts("  have lv : Live s arity args a v := preserved witness 1 (by decide) lu _");
     puts("  have decision : call a.count (v (s d)) (v (s (d+1))) = some (truth (allowed a (get args i) (get args j))) := by");
     puts("    have src : v (s d) = get args i :=");
-    puts("      (away (distinctAt space room 1 0 (by decide) (by decide)) u _).trans ((here f _ _).trans (live.1 i hi))");
+    puts("      (away (witness.temps 1 0 (by decide) (by decide)) u _).trans ((here f _ _).trans (live.1 i hi))");
     puts("    have dst : v (s (d+1)) = get args j := (here u _ _).trans (lu.1 j hj)");
     puts("    rw [src,dst,run _ _ _ fit,TransferGuard.agrees]");
     puts("  let body := [5,s (d+3),s 1, 5,s (d+4),j, 7,s (d+5),s (d+3),5,s (d+4),");
@@ -167,8 +189,8 @@ fn lean_array_sequence(): void {
     puts("  cases go : allowed a (get args i) (get args j) with");
     puts("  | false =>");
     puts("    rw [failure m a _ _ go]");
-    puts("    exact ⟨_,rfl,keep space start room 2 (by decide) lv _⟩");
-    puts("  | true => exact taken space start room (keep space start room 2 (by decide) lv 1) hi hj init go tail");
+    puts("    exact ⟨_,rfl,preserved witness 2 (by decide) lv _⟩");
+    puts("  | true => exact taken witness (preserved witness 2 (by decide) lv 1) hi hj init go tail");
     puts("");
     puts("-- Return the unconsumed rows together with the current frame, heap and");
     puts("-- actions. Each following operation uses the preceding operation's output.");
@@ -208,7 +230,7 @@ fn lean_array_sequence(): void {
     puts("    rw [List.length_cons,Nat.mul_succ,← Nat.add_assoc,Nat.add_right_comm] at room");
     puts("    have now := Nat.le_trans (Nat.le_add_right _ _) room");
     puts("    let more := copies s (d+9) cs ++ tail");
-    puts("    obtain ⟨g,one,lg⟩ := guarded space start now live hi hj init run fit more");
+    puts("    obtain ⟨g,one,lg⟩ := guarded (localBase space start now) live hi hj init run fit more");
     puts("    have safe := Cells.ElementCopy.total ready init (get args i) (get args j)");
     puts("    let out := (moveValue m a (get args i) (get args j)).2");
     puts("    obtain ⟨z,next,lz⟩ := ih (m := out.1) checked (Nat.lt_of_lt_of_le start (Nat.le_add_right _ 9))");
@@ -665,11 +687,13 @@ fn lean_array_sequence(): void {
     puts("  rw [copy]");
     puts("  exact closes link endState.2.2.1 same result z lz.2 e init.2 transfers.2");
     puts("");
-    puts("theorem bothWidths :");
-    puts("    Sound narrow flow32Decls 32 arity32 params32 params32Branch params32Ids params32Rows ∧");
-    puts("    Sound wide flow64Decls 64 arity64 params64 params64Branch params64Ids params64Rows :=");
-    puts("  ⟨sound (slots := params32Slots) always.1 guards.1 (by decide +kernel),");
-    puts("   sound (slots := params64Slots) always.2 guards.2 (by decide +kernel)⟩");
+    if direct {
+        puts("theorem bothWidths :");
+        puts("    Sound narrow flow32Decls 32 arity32 params32 params32Branch params32Ids params32Rows ∧");
+        puts("    Sound wide flow64Decls 64 arity64 params64 params64Branch params64Ids params64Rows :=");
+        puts("  ⟨sound (slots := params32Slots) always.1 guards.1 (by decide +kernel),");
+        puts("   sound (slots := params64Slots) always.2 guards.2 (by decide +kernel)⟩");
+    }
     puts("");
     puts("end OwnerInput.Runtime.Sequence");
     puts("#print axioms OwnerInput.Runtime.Sequence.guards");
@@ -677,6 +701,8 @@ fn lean_array_sequence(): void {
     puts("#print axioms OwnerInput.Runtime.Sequence.save");
     puts("#print axioms OwnerInput.Runtime.Sequence.keep");
     puts("#print axioms OwnerInput.Runtime.Sequence.distinctAt");
+    puts("#print axioms OwnerInput.Runtime.Sequence.localBase");
+    puts("#print axioms OwnerInput.Runtime.Sequence.preserved");
     puts("#print axioms OwnerInput.Runtime.Sequence.taken");
     puts("#print axioms OwnerInput.Runtime.Sequence.guarded");
     puts("#print axioms OwnerInput.Runtime.Sequence.sequence");
@@ -694,7 +720,7 @@ fn lean_array_sequence(): void {
     puts("#print axioms OwnerInput.Runtime.Sequence.localCopies");
     puts("#print axioms OwnerInput.Runtime.Sequence.callerBytes");
     puts("#print axioms OwnerInput.Runtime.Sequence.sound");
-    puts("#print axioms OwnerInput.Runtime.Sequence.bothWidths");
+    if direct { puts("#print axioms OwnerInput.Runtime.Sequence.bothWidths"); }
 }
 
 fn lean_array_sequence_controls(): void {

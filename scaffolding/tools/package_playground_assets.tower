@@ -156,6 +156,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var owner_files: u8*[2] = {"owned.tower", "can_transfer.tower"};
     var forward_files: u8*[2] = {"forward.tower", "can_transfer.tower"};
     var price_files: u8*[2] = {"prices.tower", "can_transfer.tower"};
+    var loan_files: u8*[2] = {"lent.tower", "can_transfer.tower"};
     // Preserve the source paths used by relative imports. Each contract
     // project carries its own editable checker and offline inputs.
     var sum_files: u8*[8] = {"examples/sum_contract.tower", "stronghold/contracts.tower",
@@ -242,6 +243,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
             &forward_files[0], countof(forward_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_prices", "Stronghold copy a shelf price", "program", "",
             &price_files[0], countof(price_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_lent", "Stronghold lend an array", "program", "",
+            &loan_files[0], countof(loan_files), false, null)
         && playground_project(&json, source, "proofs", "offset_heap", "Array elements through a copied pointer", "program", "",
             &offset_file[0], countof(offset_file), false, null)
         && playground_project(&json, source, "..", "sum_contract", "Sum contract", "program", "",

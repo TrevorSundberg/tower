@@ -17,6 +17,7 @@ import proof_lean_inference;
 import proof_lean_permissions;
 import proof_lean_layout;
 import .stronghold.profile;
+import .stronghold.array_owner;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.foundation_memory;
@@ -998,14 +999,15 @@ fn lean_guard_slots(narrow: void*, wide: void*): bool {
 }
 
 fn guard_view(view: SemanticProgram*, program: SemanticProgram*, entry: void*): bool {
-    if program.functions.length != 5 { return false; }
+    // An optional private helper follows the guard in the function table.
+    if program.functions.length != ArrayGuardIndex + 2 && program.functions.length != ArrayBorrowerIndex + 1 { return false; }
     var error: WorkBudgetError;
     var block = sem_attach_result(entry, KProgram, &error);
-    if block == null || !block.items.push(program.functions.data[3]) { return false; }
+    if block == null || !block.items.push(program.functions.data[ArrayGuardIndex]) { return false; }
     view.root = entry;
     view.pointer_bytes = program.pointer_bytes;
     if !view.functions.push(entry) { return false; }
-    for (var i: usize = 1 .. 4) {
+    for (var i: usize = 1 .. ArrayGuardIndex + 1) {
         if !view.functions.push(program.functions.data[i]) { return false; }
     }
     return true;

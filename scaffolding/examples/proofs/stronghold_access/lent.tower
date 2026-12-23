@@ -1,0 +1,29 @@
+import tower;
+import can_transfer as access;
+
+// The caller keeps ownership of all three prices.
+fn copy_price(prices: usize*, source: usize, destination: usize): void {
+    if access.can_transfer(3, source, destination) {
+        prices[destination] = prices[source];
+    }
+}
+
+export fn first_price(destination: usize, source: usize): usize {
+    var result: usize = 0;
+    var prices = alloc(usize, 3);
+    if prices != null {
+        defer free(prices);
+        prices[0] = 16;
+        prices[1] = 24;
+        prices[2] = 32;
+        copy_price(prices, source, destination);
+        result = prices[0];
+    }
+    return result;
+}
+
+var shelf: usize = 2;
+var price = first_price(0, shelf);
+print(price);
+shelf = 3;
+print(first_price(0, shelf));

@@ -59,6 +59,11 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
             var nested = sem_get(node.body);
             if !operand_row(code, node.kind, slot_of(node.value), convert(u64, nested.items.length))
                 || !owner_rows(code, nested, 0) { return false; }
+        } else if node.kind == KCall && node.items.length == 3 && node.binding != null {
+            if !code.rows.push(convert(u64, node.kind)) || !code.rows.push(convert(u64, sem_get(node.binding).index)) { return false; }
+            foreach (var arg in &node.items) {
+                if !code.rows.push(slot_of(arg)) { return false; }
+            }
         } else if node.kind == KPrint || node.kind == KFree {
             if !code.rows.push(convert(u64, node.kind))
                 || !code.rows.push(slot_of(node.kind == KPrint ? node.value : node.left)) { return false; }

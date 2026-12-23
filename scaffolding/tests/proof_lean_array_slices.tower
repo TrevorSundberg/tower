@@ -342,7 +342,7 @@ fn lean_array_slices(): void {
     puts("#print axioms OwnerInput.Runtime.Slices.controls");
 }
 
-fn lean_array_slice_calls(): void {
+fn lean_array_slice_calls(direct: bool): void {
     puts("namespace OwnerInput.Runtime.SliceCalls");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads CallerLoans Acquire Slices");
     puts("set_option maxRecDepth 32768");
@@ -421,10 +421,12 @@ fn lean_array_slice_calls(): void {
     puts("  rw [← width] at trace");
     puts("  exact ⟨called,result,resume live ok trace frame valid idle around⟩");
     puts("");
-    puts("theorem both :");
-    puts("    UseAfter narrow flow32Decls 32 arity32 params32 params32Branch params32Ids params32Rows ∧");
-    puts("    UseAfter wide flow64Decls 64 arity64 params64 params64Branch params64Ids params64Rows :=");
-    puts("  ⟨sound Acquire.both.1,sound Acquire.both.2⟩");
+    if direct {
+        puts("theorem both :");
+        puts("    UseAfter narrow flow32Decls 32 arity32 params32 params32Branch params32Ids params32Rows ∧");
+        puts("    UseAfter wide flow64Decls 64 arity64 params64 params64Branch params64Ids params64Rows :=");
+        puts("  ⟨sound Acquire.both.1,sound Acquire.both.2⟩");
+    }
     puts("");
     puts("");
     puts("");
@@ -432,5 +434,5 @@ fn lean_array_slice_calls(): void {
     puts("#print axioms OwnerInput.Runtime.SliceCalls.stillReady");
     puts("#print axioms OwnerInput.Runtime.SliceCalls.resume");
     puts("#print axioms OwnerInput.Runtime.SliceCalls.sound");
-    puts("#print axioms OwnerInput.Runtime.SliceCalls.both");
+    if direct { puts("#print axioms OwnerInput.Runtime.SliceCalls.both"); }
 }

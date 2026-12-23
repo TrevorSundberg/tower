@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Establish the caller's original rights from an empty schedule.
-fn lean_array_acquire(): void {
+fn lean_array_acquire(direct: bool): void {
     puts("namespace OwnerInput.Runtime.Acquire");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Sequence CallerLoans");
     puts("set_option maxRecDepth 32768");
@@ -155,10 +155,12 @@ fn lean_array_acquire(): void {
     puts("  obtain ⟨_,_,_,_,_,frame,_,done⟩ := safe");
     puts("  exact frameCall valid idle pass kept frame done");
     puts("");
-    puts("theorem both :");
-    puts("    CheckedCall narrow flow32Decls 32 arity32 params32 params32Branch params32Ids params32Rows ∧");
-    puts("    CheckedCall wide flow64Decls 64 arity64 params64 params64Branch params64Ids params64Rows :=");
-    puts("  ⟨checked scopedAtBothWidths.1,checked scopedAtBothWidths.2⟩");
+    if direct {
+        puts("theorem both :");
+        puts("    CheckedCall narrow flow32Decls 32 arity32 params32 params32Branch params32Ids params32Rows ∧");
+        puts("    CheckedCall wide flow64Decls 64 arity64 params64 params64Branch params64Ids params64Rows :=");
+        puts("  ⟨checked scopedAtBothWidths.1,checked scopedAtBothWidths.2⟩");
+    }
     puts("");
     puts("end OwnerInput.Runtime.Acquire");
     puts("#print axioms OwnerInput.Runtime.Acquire.grantsChecked");
@@ -172,7 +174,7 @@ fn lean_array_acquire(): void {
     puts("#print axioms OwnerInput.Runtime.Acquire.frameCall");
     puts("#print axioms OwnerInput.Runtime.Acquire.unchangedHeap");
     puts("#print axioms OwnerInput.Runtime.Acquire.checked");
-    puts("#print axioms OwnerInput.Runtime.Acquire.both");
+    if direct { puts("#print axioms OwnerInput.Runtime.Acquire.both"); }
 }
 
 fn lean_array_acquire_controls(): void {

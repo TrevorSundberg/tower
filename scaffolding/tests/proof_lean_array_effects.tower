@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Decode the destinations of the checked frame, including skipped arms.
-fn lean_array_effects(): void {
+fn lean_array_effects(direct: bool): void {
     puts("namespace OwnerInput.Runtime.Effects");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads");
     puts("set_option maxRecDepth 16384");
@@ -108,16 +108,18 @@ fn lean_array_effects(): void {
     puts("    let path := fun i => Observations.mk (use (tr i 0)) (use (tr i 1)) (use (tr i 2)) (use (tr i 3))");
     puts("    exact ⟨path,fun _ => ⟨rfl,rfl,rfl,rfl⟩,projectedReads law ok args supplied seed path⟩");
     puts("");
-    puts("theorem checkedBoth :");
-    puts("    SafeAtUses narrow flow32Decls 32 arity32 params32 params32Branch params32Slots params32Ids params32Rows ∧");
-    puts("    SafeAtUses wide flow64Decls 64 arity64 params64 params64Branch params64Slots params64Ids params64Rows :=");
-    puts("  ⟨proven always.1 (by decide +kernel) (by decide +kernel),");
-    puts("   proven always.2 (by decide +kernel) (by decide +kernel)⟩");
+    if direct {
+        puts("theorem checkedBoth :");
+        puts("    SafeAtUses narrow flow32Decls 32 arity32 params32 params32Branch params32Slots params32Ids params32Rows ∧");
+        puts("    SafeAtUses wide flow64Decls 64 arity64 params64 params64Branch params64Slots params64Ids params64Rows :=");
+        puts("  ⟨proven always.1 (by decide +kernel) (by decide +kernel),");
+        puts("   proven always.2 (by decide +kernel) (by decide +kernel)⟩");
+    }
     puts("end OwnerInput.Runtime.Effects");
     puts("#print axioms OwnerInput.Runtime.Effects.targets");
     puts("#print axioms OwnerInput.Runtime.Effects.confined");
     puts("#print axioms OwnerInput.Runtime.Effects.proven");
-    puts("#print axioms OwnerInput.Runtime.Effects.checkedBoth");
+    if direct { puts("#print axioms OwnerInput.Runtime.Effects.checkedBoth"); }
 }
 
 // Only this fixture has the exact physical positions used by these edits.

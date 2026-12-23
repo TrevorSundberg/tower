@@ -47,6 +47,8 @@ import proof_lean_array_boundary;
 import proof_lean_array_unified;
 import proof_lean_array_concrete;
 import proof_lean_array_origins;
+import proof_lean_array_reborrow;
+import proof_lean_array_private;
 import proof_lean_pair;
 import proof_lean_ordered;
 import proof_lean_nested;
@@ -362,24 +364,28 @@ fn lean_owner_proofs(examples: bool, score: bool): void {
     if score { lean_owner_binding_controls(); }
 }
 
-fn lean_function_proofs(audit: HeapAudit, score: bool): void {
-    lean_array_arguments();
+fn lean_function_proofs(audit: HeapAudit, score: bool, narrow: HeapProof*, wide: HeapProof*): void {
+    var direct = narrow == null || narrow.helper.slots == 0;
+    lean_array_arguments(direct);
     if score { lean_array_argument_controls(); }
-    lean_array_effects();
+    lean_array_effects(direct);
     if score { lean_array_effects_controls(); }
-    lean_array_return();
+    lean_array_return(direct);
     if score { lean_array_return_controls(); }
-    lean_array_owner_slot();
+    lean_array_owner_slot(direct);
     if score { lean_array_owner_slot_controls(); }
-    lean_array_sequence();
+    lean_array_sequence(direct);
     if score { lean_array_sequence_controls(); }
-    lean_array_loans();
+    lean_array_loans(direct);
     if score { lean_array_loans_controls(); }
-    lean_array_acquire();
+    lean_array_acquire(direct);
     if score { lean_array_acquire_controls(); }
     lean_array_slices();
-    lean_array_slice_calls();
+    lean_array_slice_calls(direct);
     if array_entry_audit(audit) {
+        lean_array_reborrow();
+        lean_array_restored(direct);
+        lean_private_copy(narrow, wide);
         lean_array_entry();
         lean_array_boundary();
         if score { lean_array_entry_controls(); }
@@ -392,13 +398,16 @@ fn lean_function_proofs(audit: HeapAudit, score: bool): void {
 
 // Check both targets before emitting a theorem. Project the guard used
 // in each checked program, without opening a second copy from disk.
-fn record_array_entry(root: u8*, path: u8*): bool {
+fn record_array_entry(root: u8*, path: u8*, mutate: bool): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
     defer close_heap_proof(&narrow);
     defer close_heap_proof(&wide);
     var audit = HeapAudit.RecordedEntry;
-    if !check_heap_pair(root, path, false, audit, HeapExample.Valid, &narrow, &wide) { return false; }
+    if !check_heap_pair(root, path, mutate, audit, HeapExample.Valid, &narrow, &wide) { return false; }
+    if (narrow.helper.slots == 0) != (wide.helper.slots == 0) {
+        return heap_problem("The two layouts must agree on whether the copy calls a helper.");
+    }
     puts("namespace Cells");
     lean_heap_rules(true, true);
     lean_element_copy(false);
@@ -408,7 +417,7 @@ fn record_array_entry(root: u8*, path: u8*): bool {
     lean_owner_rules(false);
     lean_owner_proofs(false, false);
     if !emit_heap_pair(audit, HeapExample.Valid, &narrow, &wide) { return false; }
-    lean_function_proofs(audit, false);
+    lean_function_proofs(audit, false, &narrow, &wide);
     return true;
 }
 
@@ -523,8 +532,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     if argc == 4 && argv[2] == "--progress" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, true) ? 0 : 1; }
     if argc == 4 && argv[2] == "--heap" { return lean_heap(argv[1], argv[3], mutate, HeapAudit.History, null, null, null, null) ? 0 : 1; }
-    if argc == 4 && !mutate && argv[2] == "--record-array-entry" {
-        return record_array_entry(argv[1], argv[3]) ? 0 : 1;
+    if argc == 4 && argv[2] == "--record-array-entry" {
+        return record_array_entry(argv[1], argv[3], mutate) ? 0 : 1;
     }
     var score = (argc == 9 || argc == 11) && argv[8] == "score";
     var with_array_entry = (argc == 10 && argv[8] == "--array-entry")
@@ -547,7 +556,7 @@ export fn main(argc: i32, argv: u8**): i32 {
                 var audit = with_array_entry ? HeapAudit.ArrayEntry : HeapAudit.ArrayFunction;
                 if with_array_entry && score { audit = HeapAudit.ScoreEntry; }
                 if !heap_pair(argv[1], argv[argc-1], false, audit, HeapExample.Valid) { return 1; }
-                lean_function_proofs(audit, score);
+                lean_function_proofs(audit, score, null, null);
             }
         }
         return 0;

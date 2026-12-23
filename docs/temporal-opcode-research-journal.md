@@ -258618,3 +258618,28 @@ path. Whole-compile medians in ms were 392.7 to 392.5 for array mip, 798.0
 to 797.9 for mixed constructors, 410.8 to 406.7 for lane conversion and
 418.2 to 419.2 for reconstruction. Foundation bytes matched on all runs.
 Next check the shipped editor's diagnostics and repair on all three engines.
+
+### 2026-12-23 · Restoring the array owner's permission
+
+The Stronghold array proof now constructs a permission schedule
+from the projected guard, allocation, initialization and copies.
+It checks that the owner regains access after every copy, including
+a skipped one, before the final read and release. See the
+[proof scope and reproduction](research/stronghold-proofs-proposal.md#2026-12-23--returning-exclusive-access-after-every-guarded-array-copy).
+This proof concerns sequential Foundation access. Temporal repair
+and its acceptance checks are unchanged.
+
+### 2026-12-23 · Calling a private function with a live array
+
+[The Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--lending-a-live-array-to-one-private-helper)
+records the decision, replay commands, assumptions and experiments.
+[The example](../scaffolding/examples/proofs/stronghold_access/lent.tower)
+lends a live array to a private guarded copy, reads the result
+after return and releases the original array. The public signature
+takes the destination before the source. The helper takes them in
+the opposite order. Typed bindings must justify the read and the
+write even if both runtime arguments coincide. Ten altered programs
+per width fail the registered checks. A separate set of 16 bad
+Foundation inputs failed both admission and proof generation.
+The new Playground project packages the helper and the imported
+guard. Ordinary Tower and the temporal engines are unchanged.

@@ -11,6 +11,13 @@ extern fn sem_get(node: void*): FoundationNode*;
 extern fn sem_name(node: FoundationNode*): u8*;
 extern fn sem_equal(a: u8*, b: u8*): bool;
 
+// Function table for a checked word array. The two integer type
+// constructors precede the guard. The owner can call one private
+// function between that guard and its own declaration.
+var ArrayGuardIndex: usize = 3;
+var ArrayHelperIndex: usize = ArrayGuardIndex + 1;
+var ArrayBorrowerIndex: usize = ArrayHelperIndex + 1;
+
 // The argument triple and the memory operations are independent evidence.
 // A function uses parameter numbers for indices. An initializer uses literals.
 // The proof exporter keeps both, including calls whose bodies never run.
@@ -23,6 +30,11 @@ struct ArrayCopySite {
 }
 
 struct ArrayOwner {
+    // Only a checked direct call can suspend the owner.
+    invocation: FoundationNode*;
+    loan: ArrayCopySite;
+    first: u64;
+    second: u64;
     count: u64;
     output: u64;
     // Only the proof exporter retains the checked values. The driver
@@ -47,10 +59,10 @@ fn owned_element_type(t: FoundationType*, w: u32, scalar: u32, pointers: u32): b
 
 // Check every executable edge. Each permitted child is consumed by
 // the corresponding rule below, even on an unreachable branch.
-fn array_shape(n: FoundationNode*, kind: u32): bool {
+fn array_node(n: FoundationNode*, kind: u32, public_function: bool): bool {
     if n == null || n.kind != kind || n.third != null || n.otherwise != null
         || n.external || n.script_call || n.indirect != (kind == KIndex)
-        || n.exported != (kind == KFunction) { return false; }
+        || n.exported != public_function { return false; }
     var binary = kind == KBinary || kind == KIndex;
     var value = kind == KDeclare || kind == KAddress || kind == KLoad || kind == KIf
         || kind == KAssign || kind == KPrint || kind == KReturn;
@@ -62,6 +74,10 @@ fn array_shape(n: FoundationNode*, kind: u32): bool {
         && (kind == KProgram || kind == KBlock || n.items.length == (kind == KCall ? 3 : 0))
         && (kind == KFunction || n.parameters.length == 0)
         && (kind == KOperand || kind == KCall || n.binding == null);
+}
+
+fn array_shape(n: FoundationNode*, kind: u32): bool {
+    return array_node(n, kind, kind == KFunction);
 }
 
 fn array_typed(item: void*, kind: u32, w: u32, scalar: u32, pointers: u32): bool {
@@ -99,7 +115,7 @@ fn array_guard_slot(item: void*, w: u32, scalar: u32, offset: usize): bool {
 fn array_guard(item: void*, w: u32): bool {
     if !array_typed(item, KFunction, w, SBool, 0) { return false; }
     var f = sem_get(item);
-    if f.parameters.length != 3 || f.index != 3 || !sem_equal(sem_name(f), "can_transfer")
+    if f.parameters.length != 3 || f.index != ArrayGuardIndex || !sem_equal(sem_name(f), "can_transfer")
         || f.frame_size != 11*w + 1 || f.locals.length != 12 { return false; }
     var body = sem_get(f.body);
     if !array_shape(body, KBlock) || body.items.length != 12 { return false; }
@@ -227,6 +243,59 @@ fn array_parameter_copy(a: void**, owner: void*, guard: void*, w: u32, layout: A
         && array_store(b[6], b[2], w) && array_refers(sem_get(b[6]).value, b[5], w, SUSize, 0);
 }
 
+// This is a call rule, never an independent entry for a pointer parameter.
+// The caller has established a three-argument direct call at this point.
+// Its body may use only its own frame and the guarded element copy.
+fn array_helper(program: SemanticProgram*, call: FoundationNode*, budget: WorkBudget*, owner: ArrayOwner*): bool {
+    var w = program.pointer_bytes;
+    if !owned_element_type(&call.type, w, SVoid, 0) || call.binding == null { return false; }
+    var f = sem_get(call.binding);
+    if !array_node(f, KFunction, false) || f.index != ArrayHelperIndex
+        || program.functions.length != ArrayBorrowerIndex + 1 || program.functions.data[f.index] != call.binding
+        || f.parameters.length != call.items.length || f.locals.length != 12
+        || !owned_element_type(&f.type, w, SVoid, 0) { return false; }
+    var layout: ArrayLayout = {frame:f, ..default};
+    defer layout.seen.dispose();
+    if !layout.seen.reserve(budget, f.locals.length) { return false; }
+    layout.seen.length = f.locals.length;
+    fill(layout.seen.data, 0, layout.seen.length);
+    for (var i: usize = 0 .. f.parameters.length) {
+        var param = f.parameters.data[i];
+        if !array_typed(param, KParameter, w, SUSize, i == 0 ? 1 : 0) || sem_get(param).global
+            || sem_get(param).index != i || f.locals.data[i] != param { return false; }
+        layout.seen.data[i] = 1;
+        layout.used++;
+    }
+    var body = sem_get(f.body);
+    if !array_shape(body, KBlock) || body.items.length != 4
+        || !array_parameter_copy(body.items.data, f.parameters.data[0], program.functions.data[ArrayGuardIndex], w, &layout, &owner.loan)
+        || layout.used != f.locals.length { return false; }
+    owner.invocation = call;
+    return true;
+}
+
+fn borrowed_copy(a: void**, owner: void*, w: u32, layout: ArrayLayout*, result: ArrayOwner*, site: ArrayCopySite*): bool {
+    var call = result.invocation;
+    if !array_refers(call.items.data[0], a[0], w, SUSize, 1)
+        || !array_refers(call.items.data[1], a[1], w, SUSize, 0)
+        || !array_refers(call.items.data[2], a[2], w, SUSize, 0) { return false; }
+    var first: u64 = 0;
+    var second: u64 = 0;
+    if !array_alias(a[0], owner, w, layout) || !array_argument(a[1], w, layout, &first)
+        || !array_argument(a[2], w, layout, &second) { return false; }
+    var h = &result.loan;
+    if h.source != h.read || h.destination != h.write || h.source < 1 || h.source > 2
+        || h.destination < 1 || h.destination > 2 { return false; }
+    site.count = h.count;
+    site.source = h.source == 1 ? first : second;
+    site.destination = h.destination == 1 ? first : second;
+    site.read = h.read == 1 ? first : second;
+    site.write = h.write == 1 ? first : second;
+    result.first = first;
+    result.second = second;
+    return true;
+}
+
 fn array_function_candidate(f: FoundationNode*): bool {
     if !f.exported || f.body == null || !array_shape(sem_get(f.body), KBlock) { return false; }
     var body = sem_get(f.body);
@@ -244,10 +313,10 @@ fn check_array_function(program: SemanticProgram*, f: FoundationNode*, budget: W
         || f.parameters.length > f.locals.length {
         return "Stronghold needs usize parameters and a usize result for this array.";
     }
-    if f.index <= 3 || program.functions.length <= 3 || !array_guard(program.functions.data[3], w) {
+    if f.index <= ArrayGuardIndex || program.functions.length <= ArrayGuardIndex || !array_guard(program.functions.data[ArrayGuardIndex], w) {
         return "Stronghold needs can_transfer to check both bounds and distinct indices. Import the checked array helper before the function.";
     }
-    return check_array_body(f, &sem_get(f.body).items.data[1], false, program.functions.data[3], w, budget, at, result);
+    return check_array_body(program, f, &sem_get(f.body).items.data[1], false, program.functions.data[ArrayGuardIndex], w, budget, at, result);
 }
 
 
@@ -284,16 +353,16 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
         } else if n.kind != KType || n.exported || n.external { return unsupported; }
     }
     if next != program.functions.length { return unsupported; }
-    var guard = next == 4 ? program.functions.data[3] : null;
+    var guard = next == ArrayGuardIndex + 1 ? program.functions.data[ArrayGuardIndex] : null;
     if guard != null && !array_guard(guard, w) {
         return "Stronghold needs can_transfer to check both bounds and distinct indices. Use the checked array helper.";
     }
-    return check_array_body(entry, &entry.items.data[start], true, guard, w, budget, at, result);
+    return check_array_body(program, entry, &entry.items.data[start], true, guard, w, budget, at, result);
 }
 
 // The initializer prints the final read. A function instead writes it to
 // its own initialized scalar and returns that scalar after the release.
-fn check_array_body(entry: FoundationNode*, a: void**, top: bool, guard: void*, w: u32,
+fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**, top: bool, guard: void*, w: u32,
     budget: WorkBudget*, at: usize*, result: ArrayOwner*): u8* {
     var unsupported = "Stronghold needs one scoped array. Check it against null before use and put defer free(array) inside that branch.";
     var full = "Stronghold ran out of space while checking this array.";
@@ -358,8 +427,10 @@ fn check_array_body(entry: FoundationNode*, a: void**, top: bool, guard: void*, 
         if result.record != null && !result.record(result.context, sem_get(rhs).bits, null) { return full; }
         i += 3;
     }
+    var first_copy = i;
     var tail: usize = top ? 5 : 6;
     var size: usize = top ? 2 : 4;
+    var mismatch = "Stronghold needs the array length, source and destination passed to can_transfer to match the guarded copy.";
     if length == 0 || !array_typed(nodes[length-1], KFree, w, SVoid, 0) {
         *at = sem_get(a[4]).start;
         return "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.";
@@ -367,12 +438,25 @@ fn check_array_body(entry: FoundationNode*, a: void**, top: bool, guard: void*, 
     while length-i > tail {
         var site: ArrayCopySite = default;
         if nodes[i] != null && sem_get(nodes[i]) != null { *at = sem_get(nodes[i]).start; }
-        if guard == null || length-i < tail + size
-            || !(top ? array_copy(nodes[i], nodes[i+1], owner, guard, w, &layout, &site)
-                : array_parameter_copy(&nodes[i], owner, guard, w, &layout, &site))
-            || site.count != result.count || site.read != site.source || site.write != site.destination {
-            return "Stronghold needs the array length, source and destination passed to can_transfer to match the guarded copy.";
-        }
+        if guard == null || length-i < tail + size { return mismatch; }
+        // Only inspect the call after allocation, the null test and every
+        // initialization have succeeded. Either form consumes four rows.
+        if top {
+            if !array_copy(nodes[i], nodes[i+1], owner, guard, w, &layout, &site) { return mismatch; }
+        } else if nodes[i+3] != null && array_shape(sem_get(nodes[i+3]), KCall) {
+            var call = sem_get(nodes[i+3]);
+            *at = call.start;
+            if i != first_copy || length-i != tail + size || entry.index != ArrayBorrowerIndex {
+                return "Stronghold can lend this array for one private call. Initialize it first and read the result after the call.";
+            }
+            if !array_helper(program, call, budget, result) {
+                return "Stronghold needs a private helper that only copies one guarded element. Pass the live array and two indices. Keep defer free in the owner.";
+            }
+            if !borrowed_copy(&nodes[i], owner, w, &layout, result, &site) {
+                return "Stronghold needs the live array and two parameters. Use the same source and destination in the guard and the copy.";
+            }
+        } else if !array_parameter_copy(&nodes[i], owner, guard, w, &layout, &site) { return mismatch; }
+        if site.count != result.count || site.read != site.source || site.write != site.destination { return mismatch; }
         if result.record != null && !result.record(result.context, 0, &site) { return full; }
         i += size;
     }

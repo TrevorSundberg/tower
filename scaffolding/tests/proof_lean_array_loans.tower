@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Carry active caller loans through the complete checked array trace.
-fn lean_array_loans(): void {
+fn lean_array_loans(direct: bool): void {
     puts("namespace OwnerInput.Runtime.CallerLoans");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Sequence");
     puts("set_option maxRecDepth 32768");
@@ -253,11 +253,11 @@ fn lean_array_loans(): void {
     puts("    exact ⟨old,moved,chain (chain stores transfers) ending⟩");
     puts("  · exact grants (plans (a := a) free (OwnerInput.requests p) [.advance,.advance] True.intro) p.count");
     puts("");
-    puts("def SafeCall (r : Reconstruction) (hs : List PublicDecl) (k arity : Nat)");
-    puts("    (f : Program) (b : Branch) (ids rows : List Nat) : Prop :=");
+    puts("def SafeRun (r : Reconstruction) (k arity : Nat) (f : Program)");
+    puts("    (invoke : Machine → Option HeapEvent → Local → Option Outcome) : Prop :=");
     puts("  ∀ caller : Machine, stateValid caller.heap = true → caller.retiring = 0 →");
     puts("  ∀ loans, ActiveLive caller loans → ∀ args, typed k arity args → ∀ seed,");
-    puts("    let run := fun alloc => execute caller (dispatch r hs k) k b f ids rows alloc (enterFrame args seed)");
+    puts("    let run := fun alloc => invoke caller alloc (enterFrame args seed)");
     puts("    (run none = some (none,0,caller,[]) ∧ Segment r.width caller [] caller ∧");
     puts("      WithPermissions caller [] [] ∧ Preserves caller loans (none,0,caller,[]) []) ∧");
     puts("    ∀ e t, eventStep caller.heap e = some t → Layout e f.count →");
@@ -266,6 +266,10 @@ fn lean_array_loans(): void {
     puts("      let out := actualTrace caller e t p");
     puts("      run (some e) = some out ∧ Successful caller r.width (array e f.count) p out ∧");
     puts("        Preserves caller loans out (schedule (array e f.count) p)");
+    puts("");
+    puts("def SafeCall (r : Reconstruction) (hs : List PublicDecl) (k arity : Nat)");
+    puts("    (f : Program) (b : Branch) (ids rows : List Nat) :=");
+    puts("  SafeRun r k arity f (fun m => execute m (dispatch r hs k) k b f ids rows)");
     puts("");
     puts("theorem composeCall {r hs k arity f b ids rows} (ok : Sequence.Sound r hs k arity f b ids rows) :");
     puts("    SafeCall r hs k arity f b ids rows := by");
@@ -276,10 +280,12 @@ fn lean_array_loans(): void {
     puts("  obtain ⟨ran,safe⟩ := allocated e t step layout width ty");
     puts("  exact ⟨ran,safe,localCall (p := instantiate f args) valid live step layout safe⟩");
     puts("");
-    puts("theorem scopedAtBothWidths :");
-    puts("    SafeCall narrow flow32Decls 32 arity32 params32 params32Branch params32Ids params32Rows ∧");
-    puts("    SafeCall wide flow64Decls 64 arity64 params64 params64Branch params64Ids params64Rows :=");
-    puts("  ⟨composeCall Sequence.bothWidths.1,composeCall Sequence.bothWidths.2⟩");
+    if direct {
+        puts("theorem scopedAtBothWidths :");
+        puts("    SafeCall narrow flow32Decls 32 arity32 params32 params32Branch params32Ids params32Rows ∧");
+        puts("    SafeCall wide flow64Decls 64 arity64 params64 params64Branch params64Ids params64Rows :=");
+        puts("  ⟨composeCall Sequence.bothWidths.1,composeCall Sequence.bothWidths.2⟩");
+    }
     puts("");
     puts("-- Using the unchanged active list, reconstruct the declarative rules for");
     puts("-- the complete checked prefix and suffix. No new check is assumed for");
@@ -371,7 +377,7 @@ fn lean_array_loans(): void {
     puts("#print axioms OwnerInput.Runtime.CallerLoans.allocates");
     puts("#print axioms OwnerInput.Runtime.CallerLoans.localCall");
     puts("#print axioms OwnerInput.Runtime.CallerLoans.composeCall");
-    puts("#print axioms OwnerInput.Runtime.CallerLoans.scopedAtBothWidths");
+    if direct { puts("#print axioms OwnerInput.Runtime.CallerLoans.scopedAtBothWidths"); }
     puts("#print axioms OwnerInput.Runtime.CallerLoans.resume");
     puts("#print axioms OwnerInput.Runtime.CallerLoans.nest");
     puts("#print axioms OwnerInput.Runtime.CallerLoans.returnAll");

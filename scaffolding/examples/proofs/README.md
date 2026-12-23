@@ -2507,6 +2507,55 @@ Try changing the imported guard from `source >= length` to
 `source > length`. The edited guard would allow a read one element
 past the end. Stronghold rejects it before producing proof text.
 
+### Lend an array to a helper
+
+Open **Stronghold lend an array** or edit
+[lent.tower](stronghold_access/lent.tower). The caller initializes
+three prices, lends the array to `copy_price`, then reads the first
+price. The caller keeps its `defer free(prices)`. The helper takes a
+normal `usize*` and two indices. You do not have to write a lifetime
+or a proof.
+
+Try changing `prices[source]` to `prices[destination]` in the helper.
+Stronghold checks that the guard protects the actual read and write
+even when a particular call skips the copy. Try moving the release
+into the helper. It only borrows the array, so that also fails.
+
+To replay the proof from the repository root, use the same proof build
+and Lean as for the direct copy.
+
+```sh
+build/proofs/tower-proof-check scaffolding --record-array-entry \
+  scaffolding/examples/proofs/stronghold_access/lent.tower > Lent.lean &&
+  lean Lent.lean
+```
+
+This rule covers one direct call to a private helper with one
+guarded copy inside the initialized array's non-null branch.
+The length in the guard must match the allocation. Both indices
+come from the caller's parameters. The proof follows their bindings
+into the helper even though the caller takes destination first and
+the helper takes source first. Returning a reference, retaining the
+pointer or passing it on to another function is outside this rule.
+
+### Which references can stay live during a copy?
+
+Suppose you are copying the last price into the first shelf. A
+reader of the last price can keep reading it. A reader of the first
+price would conflict with the write. A reference to the middle price
+is unaffected. If the guard skips the copy, neither element is used.
+
+The proof above also checks two ways to lend access in the sequential
+memory model. `Reborrow.both` checks which existing references can
+stay live. `ReturnedLoan.targets` lets the owner give up exclusive
+access temporarily and regain it after **each** guarded copy. It uses
+the same actions that produced the answer. The owner ends its loan
+before the final direct read and release.
+
+The proof exporter constructs these permission checks automatically.
+The example keeps its array local. A general function taking an array
+pointer still needs a checked connection to its caller.
+
 ### Select separate inputs for the array proof
 
 The optional guarded-transfer proof checks the function on both target

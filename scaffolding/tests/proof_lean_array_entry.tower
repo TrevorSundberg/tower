@@ -32,11 +32,13 @@ fn project_entry_operand(view: ArrayEntry*, entry: FoundationNode*, item: void*,
         && view.rows.push(convert(u64, sem_get(source).byte_offset));
 }
 
-fn project_array_entry(view: ArrayEntry*, program: SemanticProgram*, f: FoundationNode*, w: u32): bool {
+fn project_array_entry(view: ArrayEntry*, program: SemanticProgram*, f: FoundationNode*, w: u32, helper: void*): bool {
     var entry = sem_get(program.root);
-    if program.functions.length != 5 || program.functions.data[0] != program.root
+    var index: usize = helper == null ? ArrayGuardIndex + 1 : ArrayBorrowerIndex;
+    if program.functions.length != index + 1 || program.functions.data[0] != program.root
         || !array_shape(entry, KProgram) || entry.index != 0 { return false; }
-    var target = program.functions.data[4];
+    var target = program.functions.data[index];
+    if helper != null && program.functions.data[ArrayHelperIndex] != helper { return false; }
     if sem_get(target) != f { return false; }
     var declared: usize = 0;
     var at: usize = 0;
@@ -47,13 +49,13 @@ fn project_array_entry(view: ArrayEntry*, program: SemanticProgram*, f: Foundati
         if n == null { return false; }
         if n.kind != KType && n.kind != KFunction { break; }
         if n.kind == KFunction {
-            if next > 4 || n.index != next || item != program.functions.data[next]
-                || n.external || n.exported != (next >= 3) { return false; }
+            if next > index || n.index != next || item != program.functions.data[next]
+                || n.external || n.exported != (next == ArrayGuardIndex || next == index) { return false; }
             next++;
         } else if n.external || n.exported { return false; }
         at++;
     }
-    if next != 5 || at == entry.items.length { return false; }
+    if next != index + 1 || at == entry.items.length { return false; }
     view.frame = entry.frame_size;
     // Keep each address live through scalar copies until its matching
     // store. Emit the producer and actual consumer as separate records.
@@ -209,6 +211,7 @@ fn lean_array_entry(): void {
     puts("  slots : Nat");
     puts("  ids : List Nat");
     puts("  rows : List Nat");
+    puts("  helper : Option Lent.Call");
     puts("");
     puts("-- Layout order need not follow declaration order. Both identities and");
     puts("-- addresses must agree with a live binding. An empty frame admits no reads.");
@@ -246,7 +249,7 @@ fn lean_array_entry(): void {
     puts("");
     puts("def checked (t : Target) (xs : LayoutMap) : Expression → Bool");
     puts("  | .copy x => validInput t xs x");
-    puts("  | .call id args => decide (id = 4 ∧ args.length = t.arity) && operands t xs args");
+    puts("  | .call id args => decide (id = Lent.ownerIndex t.helper ∧ args.length = t.arity) && operands t xs args");
     puts("");
     puts("def widthOK (t : Target) := wordTag t.k ∧ wordSize t.k = t.image.width ∧");
     puts("  (t.image.width = 4 ∨ t.image.width = 8)");
@@ -330,7 +333,7 @@ fn lean_array_entry(): void {
     puts("  ∃ ss, CallerLoans.Preserves m loans out ss");
     puts("");
     puts("def Contract (t : Target) :=");
-    puts("  SafeCall t.image t.decls t.k t.arity t.program t.branch t.ids t.rows");
+    puts("  SafeRun t.image t.k t.arity t.program (Lent.body t.helper t.image t.decls t.k t.program t.branch t.ids t.rows)");
     puts("");
     puts("theorem frames {m n p : Machine} (a : Framed m n) (b : Framed n p) : Framed m p := by");
     puts("  intro x mem alive");
@@ -375,8 +378,8 @@ fn lean_array_entry(): void {
     puts("    (e : Option HeapEvent) : Expression → Option Outcome");
     puts("  | .copy x => some (none,load t g x,m,[])");
     puts("  | .call id args =>");
-    puts("    if id = 4 then");
-    puts("      execute m (dispatch t.image t.decls t.k) t.k t.branch t.program t.ids t.rows e");
+    puts("    if id = Lent.ownerIndex t.helper then");
+    puts("      Lent.body t.helper t.image t.decls t.k t.program t.branch t.ids t.rows m e");
     puts("        (enterFrame (args.map (load t g)) seed)");
     puts("    else none");
     puts("");
@@ -976,7 +979,7 @@ fn lean_array_entry(): void {
     puts("  infer_instance");
     puts("");
     puts("def accepted (t : Target) (cs : List Action) :=");
-    puts("  connected t.k t.image.width t.arity t.program t.branch t.slots t.ids t.rows &&");
+    puts("  Lent.accepts t.helper t.k t.image.width t.arity t.program t.branch t.slots t.ids t.rows &&");
     puts("    (decide (widthOK t) && (decide (room t t.image.width) && acceptsAll t start cs))");
     puts("");
     puts("def ResultsAt (t : Target) (cs : List Action) (ask : Provider) (m : Machine)");
@@ -996,15 +999,15 @@ fn lean_array_entry(): void {
     puts("theorem sound {t : Target} {cs : List Action}");
     puts("    (law : ReadBack t.image t.decls t.k)");
     puts("    (calls : Calls (dispatch t.image t.decls t.k) t.k)");
+    puts("    (series : Series t.image t.decls t.k)");
     puts("    (ok : accepted t cs = true) : Covers t cs := by");
     puts("  intro ask provider m valid idle rs allowed");
     puts("  obtain ⟨connected,more⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨width,remaining⟩ := heapSplitBool _ _ more");
     puts("  obtain ⟨space,legalCode⟩ := heapSplitBool _ _ remaining");
-    puts("  have contract : Contract t := composeCall (Sequence.sound law calls connected)");
-    puts("  have checks := (heapSplitBool _ _ connected).1");
-    puts("  have literalsAndSites := (heapSplitBool _ _ (heapSplitBool _ _ checks).2).2");
-    puts("  have sizes := (heapSplitBool _ _ literalsAndSites).1");
+    puts("  have pair := Lent.safeCall law calls series connected");
+    puts("  have contract : Contract t := pair.1");
+    puts("  have sizes := pair.2");
     puts("  have initial (address g) (span : room t address) :");
     puts("      represents t start address g (fun _ => 0) (fun _ => 0) :=");
     puts("    by");
@@ -1033,11 +1036,11 @@ fn lean_array_entry(): void {
     puts("  rw [← width] at segment");
     puts("  exact ⟨out,choices,ss,results,SliceCalls.resume live ok segment frame valid idle around⟩");
     puts("");
-    puts("def t32 : Target := ⟨narrow,flow32Decls,32,arity32,body32Frame,params32,params32Branch,params32Slots,params32Ids,params32Rows⟩");
-    puts("def t64 : Target := ⟨wide,flow64Decls,64,arity64,body64Frame,params64,params64Branch,params64Slots,params64Ids,params64Rows⟩");
+    puts("def t32 : Target := ⟨narrow,flow32Decls,32,arity32,body32Frame,params32,params32Branch,params32Slots,params32Ids,params32Rows,Lent.use32⟩");
+    puts("def t64 : Target := ⟨wide,flow64Decls,64,arity64,body64Frame,params64,params64Branch,params64Slots,params64Ids,params64Rows,Lent.use64⟩");
     puts("");
     puts("theorem bothEntries : Covers t32 entry32 ∧ Covers t64 entry64 :=");
-    puts("  ⟨sound always.1 guards.1 (by decide +kernel),sound always.2 guards.2 (by decide +kernel)⟩");
+    puts("  ⟨sound always.1 guards.1 anyRequests.1 (by decide +kernel),sound always.2 guards.2 anyRequests.2 (by decide +kernel)⟩");
     puts("");
     puts("theorem restored : WithViews t32 entry32 ∧ WithViews t64 entry64 :=");
     puts("  ⟨across bothEntries.1,across bothEntries.2⟩");

@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Prove that the pointer used for readback and release comes from the allocation.
-fn lean_array_owner_slot(): void {
+fn lean_array_owner_slot(direct: bool): void {
     puts("namespace OwnerInput.Runtime.StableOwner");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Returned");
     puts("set_option maxRecDepth 16384");
@@ -126,11 +126,13 @@ fn lean_array_owner_slot(): void {
     puts("  have alive := keep k e.start args seed slots tr");
     puts("  exact ⟨alive,hasBlock e t step layout width ty _ alive⟩");
     puts("");
-    puts("theorem bothWidths :");
-    puts("    FromAllocation narrow flow32Decls 32 arity32 params32 params32Branch params32Slots params32Ids params32Rows ∧");
-    puts("    FromAllocation wide flow64Decls 64 arity64 params64 params64Branch params64Slots params64Ids params64Rows :=");
-    puts("  ⟨entire (by decide +kernel) Effects.checkedBoth.1 Returned.both.1,");
-    puts("   entire (by decide +kernel) Effects.checkedBoth.2 Returned.both.2⟩");
+    if direct {
+        puts("theorem bothWidths :");
+        puts("    FromAllocation narrow flow32Decls 32 arity32 params32 params32Branch params32Slots params32Ids params32Rows ∧");
+        puts("    FromAllocation wide flow64Decls 64 arity64 params64 params64Branch params64Slots params64Ids params64Rows :=");
+        puts("  ⟨entire (by decide +kernel) Effects.checkedBoth.1 Returned.both.1,");
+        puts("   entire (by decide +kernel) Effects.checkedBoth.2 Returned.both.2⟩");
+    }
     puts("");
     puts("end OwnerInput.Runtime.StableOwner");
     puts("#print axioms OwnerInput.Runtime.StableOwner.first");
@@ -139,7 +141,7 @@ fn lean_array_owner_slot(): void {
     puts("#print axioms OwnerInput.Runtime.StableOwner.protectedSlot");
     puts("#print axioms OwnerInput.Runtime.StableOwner.survives");
     puts("#print axioms OwnerInput.Runtime.StableOwner.entire");
-    puts("#print axioms OwnerInput.Runtime.StableOwner.bothWidths");
+    if direct { puts("#print axioms OwnerInput.Runtime.StableOwner.bothWidths"); }
 }
 
 fn lean_array_owner_slot_controls(): void {

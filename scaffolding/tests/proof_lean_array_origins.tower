@@ -321,9 +321,10 @@ fn lean_array_origins(recorded: bool, score: bool): void {
     puts("");
     puts("theorem acceptedReads {t cs} (law : ReadBack t.image t.decls t.k)");
     puts("    (invokeOK : Calls (dispatch t.image t.decls t.k) t.k)");
+    puts("    (series : GuardExecution.Series t.image t.decls t.k)");
     puts("    (accept : Initializer.accepted t cs = true) (span : room t frameBase)");
     puts("    (space : frameBase + t.frame ≤ stackEnd) : AllReads t cs :=");
-    puts("  allReads accept span space (Unified.sound law invokeOK accept span space)");
+    puts("  allReads accept span space (Unified.sound law invokeOK series accept span space)");
     puts("");
     puts("theorem bothWidths : AllReads t32 entry32 ∧ AllReads t64 entry64 :=");
     puts("  ⟨allReads (by decide +kernel) StackBoundary.both.1.1 StackBoundary.both.1.2.1 Unified.entries.1,");

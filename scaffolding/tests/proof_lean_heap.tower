@@ -1015,6 +1015,10 @@ struct HeapProof {
     concrete: ConcreteEntry;
     entry: ArrayEntry;
     code: OwnerCode;
+    helper: OwnerCode;
+    instruction: ArrayCopySite;
+    first: u64;
+    second: u64;
     owner: ArrayProjection;
     projection: HeapProjection;
     meaning: Meaning;
@@ -1024,6 +1028,8 @@ struct HeapProof {
 }
 
 fn close_heap_proof(proof: HeapProof*): void {
+    proof.helper.ids.dispose();
+    proof.helper.rows.dispose();
     proof.entry.rows.dispose();
     proof.concrete.accesses.dispose();
     proof.concrete.printed.dispose();
@@ -1073,6 +1079,68 @@ fn heap_namespace(example: HeapExample, width: u32): void {
     else if example == HeapExample.Conflict { lean_text("Conflict"); }
     else { lean_text("Heap"); }
     puts(width == 4 ? "32" : "64");
+}
+
+// Each change starts from the same admitted, typed program. Re-run
+// the production profile on the entire program. Restore the exact edge
+// before the next change, including an operand whose value can coincide
+// with the right one at runtime.
+fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, budget: WorkBudget*): bool {
+    var at: usize = 0;
+    var call = observed.invocation;
+    if call == null || program.functions.length != ArrayBorrowerIndex + 1 { return false; }
+    var helper = sem_get(call.binding);
+    var statements = sem_get(helper.body).items.data;
+    var guard = sem_get(sem_get(statements[2]).value);
+    var bound = sem_get(guard.items.data[0]);
+    var arm = sem_get(sem_get(statements[3]).body);
+    var load = sem_get(sem_get(arm.items.data[4]).value);
+    var store = sem_get(sem_get(arm.items.data[1]).value);
+    var argument = sem_get(call.items.data[0]);
+    var owner = sem_get(program.functions.data[ArrayBorrowerIndex]);
+    var live = sem_get(sem_get(sem_get(owner.body).items.data[5]).body);
+    var release = sem_get(live.items.data[live.items.length-1]);
+    var length = bound.bits;
+    bound.bits = length+1;
+    var excess = stronghold_check(program, budget, &at) != null;
+    bound.bits = length;
+    var read = load.binding;
+    load.binding = helper.parameters.data[observed.loan.read == 1 ? 2 : 1];
+    var wrong_read = stronghold_check(program, budget, &at) != null;
+    load.binding = read;
+    var write = store.binding;
+    store.binding = helper.parameters.data[observed.loan.write == 1 ? 2 : 1];
+    var wrong_write = stronghold_check(program, budget, &at) != null;
+    store.binding = write;
+    var value = argument.binding;
+    argument.binding = helper.parameters.data[0];
+    var foreign = stronghold_check(program, budget, &at) != null;
+    argument.binding = value;
+    var target = call.binding;
+    call.binding = program.functions.data[ArrayGuardIndex];
+    var changed = stronghold_check(program, budget, &at) != null;
+    call.binding = target;
+    helper.exported = true;
+    var escaped = stronghold_check(program, budget, &at) != null;
+    helper.exported = false;
+    helper.external = true;
+    var imported = stronghold_check(program, budget, &at) != null;
+    helper.external = false;
+    var slot = sem_get(helper.locals.data[helper.parameters.length]);
+    var offset = slot.byte_offset;
+    slot.byte_offset = sem_get(helper.parameters.data[2]).byte_offset;
+    var overlap = stronghold_check(program, budget, &at) != null;
+    slot.byte_offset = offset;
+    var original = release.left;
+    release.left = call.items.data[0];
+    var stale = stronghold_check(program, budget, &at) != null;
+    release.left = original;
+    var tested = sem_get(statements[3]);
+    tested.otherwise = tested.body;
+    var extra = stronghold_check(program, budget, &at) != null;
+    tested.otherwise = null;
+    return excess && wrong_read && wrong_write && foreign && changed && escaped
+        && imported && overlap && stale && extra && stronghold_check(program, budget, &at) == null;
 }
 
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
@@ -1131,12 +1199,31 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if selected == null { return heap_problem("This proof needs an exported function with a scoped array."); }
         var owner = &proof.owner;
         var observed: ArrayOwner = {context:bits(void*, owner), record:record_array, ..default};
-        var issue = check_array_function(program, selected, budget, &at, &observed);
+        var issue = stronghold_array_function(program, selected, budget, &at, &observed);
         if issue != null { return heap_problem(issue); }
         owner.count = observed.count;
         owner.output = observed.output;
         project_array_test(owner, &sem_get(selected.body).items.data[1]);
-        if array_entry_audit(audit) && !project_array_entry(&proof.entry, program, selected, width) {
+        var target = observed.invocation == null ? null : observed.invocation.binding;
+        if mutate && !private_copy_controls(program, &observed, budget) {
+            return heap_problem("Expected a checked private array copy and rejection of every altered call.");
+        }
+        if target != null {
+            if audit != HeapAudit.RecordedEntry {
+                return heap_problem("Use --record-array-entry to check the private call and its guard together.");
+            }
+            var helper = sem_get(target);
+            proof.instruction = observed.loan;
+            proof.first = observed.first;
+            proof.second = observed.second;
+            proof.helper.arguments = helper.parameters.length;
+            proof.helper.slots = helper.locals.length;
+            if !owner_rows(&proof.helper, sem_get(helper.body), 0) { return heap_problem("Cannot recover the private copy."); }
+            foreach (var parameter in &helper.parameters) {
+                if !proof.helper.ids.push(convert(u64, sem_get(parameter).index)) { return false; }
+            }
+        }
+        if array_entry_audit(audit) && !project_array_entry(&proof.entry, program, selected, width, target) {
             return heap_problem("Use usize declarations, copies, direct calls, assignments and prints. Write through a temporary address once before the next call or print. Use --array-function for the function alone.");
         }
         if recorded_array_audit(audit) && !concrete_entry(proof, program.root, width, audit == HeapAudit.ScoreEntry) { return false; }

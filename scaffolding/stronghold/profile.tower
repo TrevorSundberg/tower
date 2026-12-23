@@ -736,6 +736,22 @@ fn stronghold_roots(program: SemanticProgram*, visited: work_vector(u8)*, at: us
     return null;
 }
 
+// The array walk checks the exact call and callee together, including
+// the provenance of each operand. Preserve ordinary signature and frame
+// validation even though this private body is not a separate public root.
+fn stronghold_array_function(program: SemanticProgram*, f: FoundationNode*, budget: WorkBudget*,
+                             at: usize*, owner: ArrayOwner*): u8* {
+    var issue = check_array_function(program, f, budget, at, owner);
+    if issue != null || owner.invocation == null { return issue; }
+    var call = owner.invocation;
+    var helper = sem_get(call.binding);
+    var order = stronghold_parameters(helper);
+    if order != null { return order; }
+    var frame = stronghold_frame(helper, program.pointer_bytes, at);
+    if frame != null { return frame; }
+    return stronghold_call(call, helper, &helper.type);
+}
+
 fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
                    trace: StrongholdObserver*): u8* {
     var pending: work_vector(StrongholdVisit) = default;
@@ -874,7 +890,7 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             var signature = stronghold_operation(n, width);
             if signature != null { return signature; }
             var owner: ArrayOwner = default;
-            var issue = check_array_function(program, n, budget, at, &owner);
+            var issue = stronghold_array_function(program, n, budget, at, &owner);
             if issue != null { return issue; }
             continue;
         }

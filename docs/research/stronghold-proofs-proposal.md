@@ -8892,3 +8892,303 @@ from its caller. Prove that returning from the copy ends the exclusive
 access and restores the caller's permission to use and release that
 array. A second read or write through an overlapping live loan must
 still require the appropriate permission.
+
+### 2026-12-23 · Returning exclusive access after every guarded array copy
+
+**Question.** An owner allocates and initializes an array. It lends
+access to a succession of guarded copies. Can it still read a price
+and release the storage afterwards? Can a reference to a different
+element stay usable? Both answers should follow from the instructions
+and the guard. A caller should never have to write a lifetime or a
+permission schedule for this example.
+
+**Decision.** Use two complementary rules in
+[the array proof](../../scaffolding/tests/proof_lean_array_reborrow.tower).
+They run during proof checking and add no permission state to a Tower
+executable. They apply to the current sequential word-array fragment.
+
+* `Reborrow.both` starts with an initialized, live array in a valid
+  idle heap. Older admissible loans can cover parts of this or other
+  allocations. For every finite list of representable index pairs,
+  the guard determines which copies run. For each taken copy the
+  source must allow another reader and the destination must allow a
+  writer. A skipped copy needs neither element. Under those premises
+  this test succeeds exactly when the generated permission schedule
+  succeeds. On success every earlier loan retains each byte, the
+  result of reading its range and its admissibility. The continuation
+  sees the same loans and the actual resulting heap.
+* `ReturnedLoan.targets` uses the connected instruction projection,
+  the two compiled guards, the owner's allocation and all of its
+  stores. It constructs a second permission schedule for the same
+  execution. After initialization the owner takes an exclusive right
+  over the array. It gives it up while a guarded copy runs and
+  regains it on return, even on a skipped copy. The equality holds
+  for every continuation, including rejected ones. A direct access
+  through a competing alias overlapping any byte or an early release
+  fails while that right remains live. The owner ends the right
+  before its final direct read and free. The original proof still
+  checks the returned value, the frame of other objects and permanent
+  retirement of the identity. Allocation failure returns zero without
+  acquiring a right or touching array memory.
+
+These are different calling conventions in the model. The second
+one requires exclusive access to the whole array. The first can
+admit a read of the source while another reader remains active.
+Neither permits a write in a range still held by a reader.
+
+**Scope.** This checks the memory actions of existing guarded copies
+inside a scoped owner. The projection and its typed translation,
+primitive semantics and kernels remain trusted. Comparing a concrete
+history also trusts the recording observer. The compiler profile
+still rejects a separate private helper receiving an array pointer.
+A trial in ordinary Tower projected its three bindings and proved
+the conditional call rule assuming the owner was live and initialized.
+Changing the source slot failed even with equal actual arguments.
+That trial did not check the complete owner. General admission,
+escaping references, reallocation and concurrency remain open.
+
+**Reproduction.** With a Lean 4.37.0 proof build, run
+
+```sh
+ctest --test-dir build/proofs --no-tests=error -V \
+  -R '^tower-proof-(lean-)?(guarded-transfer|array-entry)$'
+```
+
+On top of 6eab95234 these four tests passed in 230.71 s under load.
+The two native exports took 6.56 and 1.76 s. The proof tests took
+135.54 and 86.84 s. Lean reported no axiom dependencies for the
+468 required score results and 433 price results. The default
+Lean kernel and Tower with one and four workers accepted the
+4,838 and 4,617 declarations respectively. In the price export,
+replace the value of each new theorem record individually with
+expression 475, the sort at level zero. Require all 433 names on
+each run. Both worker counts rejected each of the 23 substitutions
+at the changed declaration. The export SHA-256 was
+`6565c087a83f8de3bf138c6f6849a2afca6f77b7632a5cf16dfea898ad9a764d`.
+
+The controls include a shared source, an exclusive reference to
+an untouched element, a read straddling two words by one byte,
+a conflict on the second copy, a skipped copy, reuse of the same
+address with a new identity, an omitted suspension, direct reads
+and writes before permission was returned, a double return and
+a premature free. A second copy reads the first copy's result.
+
+**Cost.** With the local build and proof jobs stopped, compared the
+same inputs using Clang 19 RelWithDebInfo proof builds. One warmup
+per case, then four runs rotating the order. The median time for
+`--record-array-entry` on prices went from 1.550 to 1.540 s, with
+peak resident set medians of 85,648 and 85,874 KiB. The score export
+went from 6.015 to 5.945 s and 75,660 to 76,650 KiB. Every output
+matched its corresponding checked source byte for byte. These
+small differences do not establish a speedup. These measurements
+cover export only. No runtime compiler or program code changed.
+
+**Previous qualification.** On 94db0b469 the first run timed out
+after 900.80 s during deployment verification. It produced no
+commit or receipt. The slow shader, desktop and mobile editor cases
+exercise distinct failures. Kept all cases. With verified inputs,
+the full recipe passed on unchanged tree
+`f4ebc62fb2cfa33f73309a84d4e7481226b86da8` in 782.851 s. Core
+including 129 native passes, ASan and TSan finished in 326 s.
+Bootstrap took 441 s. Node reported 556 passes and two skips.
+Playwright reported 227 passes and one skip in 607 s. All 297
+assets matched. Checked six packaged files and archive SHA-256
+`9f91325265f506f77088ec8d78f8793b1a7c9af78d5a80e408afcd7dd97f81d4`
+before pushing 6eab95234.
+
+Separately, on 577b176da the complete optional 57-test proof suite
+passed in 4,114.44 s under concurrent load. Arena accepted 140 good
+records and rejected 98 bad ones. Mathlib replay checked 739,167
+declarations. The earlier score source, records and two reports
+matched the focused run byte for byte.
+
+**Next check.** Tie the helper's actual pointer parameter, scalar
+arguments and temporary slots to execution of its projected body.
+The pointer may occupy a parameter slot. No temporary may overwrite
+it. Check call and return before admitting any new source form.
+
+### 2026-12-23 · Lending a live array to one private helper
+
+**Question.** Can an ordinary function take a pointer to another
+function's array without an annotation? Who ensures that there is
+an array, that it is initialized, and that its memory is still live
+when the call returns?
+
+**Decision.** Check one complete borrowing operation at its use.
+[The shelf program](../../scaffolding/examples/proofs/stronghold_access/lent.tower)
+takes the destination first. It allocates and initializes three
+prices, passes the array and the two indices to a private function
+in source-first order, reads a price after return and releases the
+original array with `defer free`. The helper can read and write
+exactly the elements protected by the imported guard. It cannot
+retain, free or reallocate the array, call arbitrary code or expose
+a pointer parameter to outside callers. No runtime loan table or
+proof argument is added. The Playground package includes both files
+as **Stronghold lend an array**. The Playground runs the program.
+The proof build provides a separate replay.
+
+[The profile](../../scaffolding/stronghold/profile.tower) validates
+the public owner and the private callee's signature, frame and
+argument types. [The array walk](../../scaffolding/stronghold/array_owner.tower)
+reaches the call after checking the non-null branch and each
+initialization. It resolves the helper in the function table, checks
+every operand and executable edge in the guarded body and translates
+its two index parameters back to the owner's bindings. A different
+read fails even if the only observed invocation supplies two equal
+values. No general exemption for functions taking pointers is needed.
+The closed layout has two integer constructors, the guard, one private
+helper and the public owner. The owner makes exactly one such call
+in its success branch. The existing inline cases retain their checks.
+
+**Proof.** [Lent](../../scaffolding/tests/proof_lean_array_private.tower)
+checks two instruction lists independently of the inferred copy
+request. A frame has three parameters followed by nine distinct
+temporary identities. The admitted projection records the identities
+of the caller's three copies and the direct target. The common
+guarded-copy proof uses either a local base slot or a parameter
+and checks that no temporary can overwrite the base or the indices.
+
+* `Lent.checked` establishes the exact effects of executing the
+  helper for every set of typed arguments and every initial value
+  of its temporaries, given a live, initialized array of the declared
+  size. On the false branch both the memory and action list are
+  unchanged. On the true branch the guard licenses the access.
+  The returned exclusive permission works for arbitrary subsequent
+  operations in the permission model.
+* `Lent.connected` supplies those assumptions from the owner's
+  allocation, test and stores. `Lent.callerAndBorrow` applies it to
+  the projected functions at both widths. A failed allocation returns
+  zero with no heap effects. A successful proposal must satisfy
+  the allocator event and layout contracts. The caller can read the
+  result, release the original identity and preserve other live
+  allocations. The proof quantifies over typed arguments and initial
+  temporary contents in both frames.
+* `Lent.safeCall` connects both function forms to the initializer
+  checker. It dispatches by the actual owner's table index. The
+  combined export checks the guard, helper, owner, top-level calls
+  and observed effects from the same typed compilation for each
+  target. Program inputs must remain fixed across the two
+  compilations. The checks on the observed execution additionally
+  assume the event observer and its finite recording budget.
+
+**Trust and limits.** This proves properties of the sequential
+projected Foundation fragment under the existing memory, primitive,
+typed translation, projection and kernel assumptions. It does not
+prove the projector correct for arbitrary Foundation, prove the
+backends correct or cover every admitted program. The caller
+suspends exclusive access across one copy. There is no general rule
+yet for multiple helper invocations, retaining views, returning
+borrowed pointers, nested containers or parallel mutation. The
+general profile does not run the optional proof replay.
+
+**Reproduce.** With the pinned Lean toolchain on PATH, configure
+the existing Linux x64 proof build with `TOWER_PARSER_ONLY=ON`,
+`TOWER_LEAN_KERNEL=ON`, `TOWER_COMPILER_JOBS=1` and
+`-DTOWER_LEAN_EXECUTABLE="$(command -v lean)"`. Without the last
+setting the initial scratch build registered only three ordinary
+tests. Require six in the focused run. For the native build use
+LLVM 19, Release, the repository bootstrap and
+`-DCMAKE_PROJECT_scaffolding_INCLUDE="$PWD/cmake/TowerBackend.cmake"`.
+Omitting that include initially left `backend_static_bytes`
+unresolved. Enable `TOWER_NATIVE` and `TOWER_DRIVER_TESTS`.
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(guarded-transfer|array-entry|array-copy)$'
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+build/proofs/tower-proof-check --mutations scaffolding --record-array-entry \
+  scaffolding/examples/proofs/stronghold_access/lent.tower > Lent.lean &&
+  lean Lent.lean
+```
+
+**Evidence.** With the fixed working tree based on c14ce21fc the
+focused run required 482 names for the score program, 447 for the
+direct price program and 438 for the private copy. The original
+direct-call specializations remain required for their programs.
+The private program instead requires the checks on its own two
+instruction lists. The default Lean kernel and Tower at one and
+four workers checked 4,913, 4,692 and 4,679 declarations
+respectively. None of the required results has an axiom dependency.
+Changing the expression of each of the 16 added private-export
+proofs individually to the sort at level zero caused a declaration
+type mismatch at the changed line with each worker count, 32
+rejections. An earlier proof build needed an explicit namespace
+for the owner's body in the initializer read check.
+
+The ordinary proof test checks ten changes per width before restoring
+the program. They cover the guard bound, the two index bindings,
+foreign pointer, call target, public and external helper, overlapping
+frame slot, release alias and extra branch. The restored input has
+to pass. Separate compiler and export comparisons rejected 16
+altered Foundation inputs, including missing initialization, early
+or repeated release, a null array, unguarded read and changed
+argument order without changing the copies that supplied them.
+A consistent reversal, two equal indices and an edited price still
+passed both kernels. Reloading the original Foundation exchanges two
+slot numbers. The changes propagate to every use, and replay succeeds.
+
+**Tested behavior.** Graph and Fast on x86-64 and wasm32, plus
+native Linux x86-64, ordinary and Stronghold, agreed on all 50
+runs of those five valid inputs. Source and reloaded Foundation
+printed 32 then 16. Equal indices and reversal gave 16 twice.
+Editing the last price gave 33 then 16. The program section
+containing `tower_main`, `can_transfer` and `first_price` matched
+byte for byte under both profiles for each case, 255 bytes for
+the equal case and 300 otherwise. The first attempt to dump
+`.text` compared the startup stub. The file has three sections
+with that name and Stronghold symbols change link addresses.
+Locate the program section using `llvm-readelf -WS` and
+`llvm-nm -n`, check all three functions with `llvm-objdump -d`,
+then compare its bytes. Optimized LLVM matched after removing
+the export prefix and aligning predecessor comments. This is
+evidence about these builds, with no general backend theorem.
+
+**Measurements.** The final six focused checks took 327.12 s.
+The three generated Lean modules, declaration streams and both
+checker reports matched the first successful integrated run byte
+for byte. The native profile and unit suites passed in 185.87 s
+and 78.58 s during development, under concurrent load. The
+qualification recipe reruns both on the integrated tree.
+
+With other local jobs stopped on a Xeon E5-2697A v4, measured
+Release LLVM 19 x86-64 Linux Foundation emission with one warmup,
+four alternating samples per case and one or four jobs. Used
+`/usr/bin/time -f '%e %U %S %M %x'` and checked every output.
+The unchanged direct price program took 0.795 to 0.815 s at one
+worker before and after the change, 0.900 s for both at four.
+The forwarding example took 0.780 to 0.775 s and 0.870 to 0.880 s.
+For the new helper on the same compiler, ordinary and Stronghold
+medians at one worker were 0.790 and 0.805 s, user CPU 0.755 s
+each, peak RSS 103,662 and 103,372 KiB. At four workers they were
+0.900 and 0.925 s, user CPU 0.915 and 0.935 s, peak RSS 106,896
+and 108,774 KiB. All 60 outputs matched their fixed inputs'
+references. Each small example runs faster with one compiler
+worker. These timings include startup and imports. They establish
+neither parallel scaling nor a general overhead bound.
+
+**Prior qualification and blockers.** Jenkins #1003 for 6eab95234
+succeeded in 1,098.451 s including the Linux queue, with 0.002 s
+in the pipeline queue and an observed 60–106 s in the executor
+queue. The native, sanitizer, bootstrap, Node and browser checks
+passed. Jenkins listed both site artifacts. The gateway returned
+404 twice for downloads and the public receipt still named
+d9eec2ad2. Publication remains unverified.
+
+The separate permission change timed out during deployment checks
+on the first attempts at 6eab95234, c14ce21fc and 551f8a333.
+The slowest browser tests covered distinct shader, desktop comment
+and mobile edit behavior. Retained all cases. With recipe-verified
+inputs the complete recipe passed on c14ce21fc and 551f8a333 in
+12m 57.93s and 13m 08.12s invocations respectively. Both times
+the hook refused the commit because main had advanced. Kept both
+journals, verified the re-applied change and grouped the restoration
+proof with its first direct private borrower. The combined tree
+requires a fresh complete qualification. The isolated proof results
+above do not stand in for that check.
+
+**Next check.** Generalize the direct-call proof to repeated
+borrows with different arguments. The caller must regain exclusive
+access at each return, reuse the correct updated values and release
+the allocation exactly once. Keep rejected escapes and alternate
+calling paths covered while expanding admission.

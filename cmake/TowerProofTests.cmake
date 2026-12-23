@@ -55,6 +55,8 @@ add_test(NAME tower-proof-guarded-transfer COMMAND tower-proof-check
   --array-entry "${proof_examples}/stronghold_access/forward.tower")
 add_test(NAME tower-proof-array-entry COMMAND tower-proof-check
   "${proof_root}" --record-array-entry "${proof_examples}/stronghold_access/prices.tower")
+add_test(NAME tower-proof-array-copy COMMAND tower-proof-check --mutations
+  "${proof_root}" --record-array-entry "${proof_examples}/stronghold_access/lent.tower")
 add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
   "${proof_root}" --heap-permissions "${proof_root}/examples/stronghold_heap.tower"
   "${proof_root}/tests/proof_invalid/discarded_element.tower"
@@ -241,6 +243,11 @@ if(TOWER_LEAN_EXECUTABLE)
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DRECORD_ENTRY=${proof_examples}/stronghold_access/prices.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-array-copy
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DPRIVATE_COPY=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/lent.tower"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-control_slots
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

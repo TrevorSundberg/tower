@@ -3,7 +3,7 @@ import utility_checks;
 
 // The compiler projection uses parameter numbers for every index.
 // Each call supplies fresh values. None can change during the copy.
-fn lean_array_arguments(): void {
+fn lean_array_arguments(direct: bool): void {
     puts("namespace OwnerInput.Runtime");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads");
     puts("set_option maxRecDepth 16384");
@@ -193,10 +193,12 @@ fn lean_array_arguments(): void {
     puts("  have away := disjoint sep count frame order");
     puts("  exact ⟨sep,start,count,frame,order,away,code,preserved order away,allCalls law checked⟩");
     puts("");
-    puts("theorem forBoth :");
-    puts("    Certified narrow flow32Decls 32 arity32 params32 params32Branch params32Slots params32Ids params32Rows ∧");
-    puts("    Certified wide flow64Decls 64 arity64 params64 params64Branch params64Slots params64Ids params64Rows :=");
-    puts("  ⟨projected always.1 (by decide +kernel),projected always.2 (by decide +kernel)⟩");
+    if direct {
+        puts("theorem forBoth :");
+        puts("    Certified narrow flow32Decls 32 arity32 params32 params32Branch params32Slots params32Ids params32Rows ∧");
+        puts("    Certified wide flow64Decls 64 arity64 params64 params64Branch params64Slots params64Ids params64Rows :=");
+        puts("  ⟨projected always.1 (by decide +kernel),projected always.2 (by decide +kernel)⟩");
+    }
     puts("");
     puts("-- Give each use its own prior writes, including multiple occurrences of identical sites.");
     puts("structure Writes (d : Nat) where");
@@ -267,11 +269,13 @@ fn lean_array_arguments(): void {
     puts("    rw [observed,instantiate,observeAll checked stable actual start path 0]");
     puts("  exact ⟨same,same.symm ▸ calls args actual⟩");
     puts("");
-    puts("theorem readsBoth :");
-    puts("    CheckedReads narrow flow32Decls 32 arity32 params32 params32Branch params32Ids ∧");
-    puts("    CheckedReads wide flow64Decls 64 arity64 params64 params64Branch params64Ids :=");
-    puts("  ⟨projectedReads (slots := params32Slots) (rows := params32Rows) always.1 (by decide +kernel),");
-    puts("   projectedReads (slots := params64Slots) (rows := params64Rows) always.2 (by decide +kernel)⟩");
+    if direct {
+        puts("theorem readsBoth :");
+        puts("    CheckedReads narrow flow32Decls 32 arity32 params32 params32Branch params32Ids ∧");
+        puts("    CheckedReads wide flow64Decls 64 arity64 params64 params64Branch params64Ids :=");
+        puts("  ⟨projectedReads (slots := params32Slots) (rows := params32Rows) always.1 (by decide +kernel),");
+        puts("   projectedReads (slots := params64Slots) (rows := params64Rows) always.2 (by decide +kernel)⟩");
+    }
     puts("end OwnerInput.Runtime");
     puts("#print axioms OwnerInput.Runtime.supplied");
     puts("#print axioms OwnerInput.Runtime.specialize");
@@ -282,11 +286,11 @@ fn lean_array_arguments(): void {
     puts("#print axioms OwnerInput.Runtime.preserved");
     puts("#print axioms OwnerInput.Runtime.sameIndex");
     puts("#print axioms OwnerInput.Runtime.projected");
-    puts("#print axioms OwnerInput.Runtime.forBoth");
+    if direct { puts("#print axioms OwnerInput.Runtime.forBoth"); }
     puts("#print axioms OwnerInput.Runtime.enterUnchanged");
     puts("#print axioms OwnerInput.Runtime.observeAll");
     puts("#print axioms OwnerInput.Runtime.projectedReads");
-    puts("#print axioms OwnerInput.Runtime.readsBoth");
+    if direct { puts("#print axioms OwnerInput.Runtime.readsBoth"); }
 }
 
 // The score example has one copy, two argument slots and a read at
