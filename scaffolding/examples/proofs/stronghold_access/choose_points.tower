@@ -1,0 +1,22 @@
+import tower;
+
+fn transfer(destination: i32*, source: i32*): void {
+    *destination = *source;
+}
+
+fn choose(points: i32): i32 {
+    var copy = 9;
+    var source = &points;
+    var destination = &copy;
+    if points > 10 {
+        var local = destination;
+        var other = source;
+        transfer(local, other);
+    } else {
+        var local = source;
+        var other = destination;
+        transfer(local, other);
+    }
+    transfer(destination, source);
+    return copy;
+}

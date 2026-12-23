@@ -104,7 +104,25 @@ if(EXPORT_SOURCE)
         LiveVectors.source LiveVectors.initializer LiveVectors.declaration LiveVectors.sequence LiveVectors.constructed
         LiveVectors.same LiveVectors.offsets LiveVectors.checked LiveVectors.exact LiveVectors.found
         LiveVectors.everyPair LiveVectors.observed
+        LiveVectors.erase LiveVectors.orderedRows LiveVectors.positive LiveVectors.currentRow LiveVectors.past
+        LiveVectors.covers LiveVectors.extension LiveVectors.targetAt LiveVectors.pairRow LiveVectors.distinct
+        LiveVectors.identify LiveVectors.entries LiveVectors.allRows LiveVectors.licensed LiveVectors.justify LiveVectors.bothWidths
         SharedRead.controls CallerAccess.examples PairAdmission.examples LiveVectors.examples)
+      if(EXPORT_NAME STREQUAL "stronghold_round")
+        list(APPEND inputs --branches "${ROOT}/examples/proofs/stronghold_access/choose_high.tower"
+          "${ROOT}/examples/proofs/stronghold_access/choose_low.tower")
+        list(APPEND THEOREM
+          LiveVectors.Join.prefixSelf LiveVectors.Join.chain LiveVectors.Join.pushed LiveVectors.Join.popped
+          LiveVectors.Join.bounded LiveVectors.Join.sameIndex LiveVectors.Join.sameRead LiveVectors.Join.sameTarget
+          LiveVectors.Join.sameDecision LiveVectors.Join.sameResolution LiveVectors.Join.extendsLive LiveVectors.Join.samePush
+          LiveVectors.Join.sameInitial LiveVectors.Join.closed LiveVectors.Join.sameWalk LiveVectors.Join.flip
+          LiveVectors.Join.joined LiveVectors.Join.separate LiveVectors.Join.after LiveVectors.Join.permission
+          LiveVectors.Join.crossArm LiveVectors.Join.stale LiveVectors.Join.expired LiveVectors.Join.restored LiveVectors.Join.reused
+          LiveVectors.Join.Arm.bindingStep LiveVectors.Join.Arm.grow LiveVectors.Join.Arm.appendSlots LiveVectors.Join.Arm.execute
+          LiveVectors.Join.Arm.cleanup LiveVectors.Join.Arm.permissions LiveVectors.Join.Arm.alternatives
+          LiveVectors.Join.Arm.continueAt LiveVectors.Join.Arm.both LiveVectors.Join.Arm.allArguments
+          LiveVectors.Join.Arm.matched LiveVectors.Join.Arm.verified LiveVectors.Join.Arm.paths LiveVectors.Join.Arm.rejected)
+      endif()
     endif()
     set(expected "")
     foreach(name IN LISTS THEOREM)
@@ -211,6 +229,29 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
     set(mutations)
     set(inputs --infer-heap "${INFER_SOURCE}")
     list(APPEND THEOREM inferred_heap)
+    if(TRANSFER_SOURCE)
+      list(APPEND inputs --guard "${TRANSFER_SOURCE}")
+      list(APPEND THEOREM
+        ElementCopy.modBridge ElementCopy.divBridge ElementCopy.modFuel ElementCopy.cancelOffset
+        ElementCopy.shiftRemainder ElementCopy.alignedStep ElementCopy.parts ElementCopy.unpack
+        ElementCopy.lower ElementCopy.upper ElementCopy.below ElementCopy.quotient
+        ElementCopy.unit ElementCopy.group ElementCopy.nested ElementCopy.saturate
+        ElementCopy.digits ElementCopy.roundTrip ElementCopy.index ElementCopy.exactCheck
+        ElementCopy.permits ElementCopy.sameArray ElementCopy.value ElementCopy.other
+        ElementCopy.again ElementCopy.failure ElementCopy.copyOne ElementCopy.success
+        ElementCopy.total ElementCopy.widths ElementCopy.subtract ElementCopy.remainder
+        ElementCopy.fits ElementCopy.inside)
+      list(TRANSFORM THEOREM PREPEND "Cells.")
+      list(APPEND THEOREM program_slots Restart.oneReport Restart.bothLayouts CopyRights.proved
+        InferAccess.exactReport InferAccess.certified InferAccess.both
+        TransferGuard.agrees GuardExecution.delivered GuardExecution.onBoth GuardExecution.fromBindings
+        GuardExecution.load GuardExecution.literal GuardExecution.compare GuardExecution.more
+        GuardExecution.continued GuardExecution.stored GuardExecution.push GuardExecution.plain
+        GuardExecution.branch GuardExecution.finish GuardExecution.group GuardExecution.testOrder
+        GuardExecution.runGuard GuardExecution.entered GuardExecution.small GuardExecution.large
+        GuardExecution.applyRule GuardExecution.guardedTransfer
+        GuardExecution.repeated GuardExecution.anyRequests)
+    endif()
   else()
     set(module "heap")
     set(inputs --heap-permissions "${HEAP_SOURCE}" "${HEAP_DENIED}" "${HEAP_REUSED}" "${HEAP_OUTSIDE}" "${HEAP_CONFLICT}")

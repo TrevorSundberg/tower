@@ -1,0 +1,4 @@
+import tower;
+import choose_points as scores;
+
+print(scores.choose(7));

@@ -60,7 +60,8 @@ fn borrow_width(root: u8*, path: u8*, width: u32, fixture: bool, shared: bool*):
 fn borrow_print_frame(f: FoundationNode*, offset: usize, parent: bool): bool {
     for (var i = 0 .. f.locals.length) {
         var s = sem_get(f.locals.data[i]);
-        if s.global != (f.kind == KProgram) || s.index != i || s.type.scalar != SI32 ||
+        var flag = s.type.scalar == SBool && s.type.pointers == 0;
+        if s.global != (f.kind == KProgram) || s.index != i || (s.type.scalar != SI32 && !flag) ||
         s.type.pointers > 1 || s.type.record != null || s.type.denied_arithmetic != 0 {
             return false;
         }
@@ -330,7 +331,44 @@ fn borrow_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, fi
     puts("]⟩");
     if !borrow_rows(&log, width, false) || !borrow_rows(&log, width, true) { return false; }
     borrow_positions(&log, width);
-    return !*shared || borrow_indices(&log, width);
+    return !*shared || borrow_indices(&log, width) && borrow_sites(&log, caller, width);
+}
+
+// Follow the checked occurrences in order, including calls nested
+// directly in a declaration. Count executable instructions in the same
+// scope as the image. The proof independently selects paired calls.
+fn borrow_sites(log: BorrowLog*, caller: FoundationNode*, width: u32): bool {
+    var body = sem_get(caller.body);
+    if body == null || body.kind != KBlock { return false; }
+    lean_text("def sites");
+    lean_index(convert(usize, width));
+    lean_text(" : List Nat := [");
+    var ordinal: usize = 0;
+    var next: usize = 0;
+    var first = true;
+    foreach (var item in &body.items) {
+        var op = sem_get(item);
+        if op == null { return false; }
+        if op.kind == KType || op.kind == KFunction { continue; }
+        var call = op.kind == KDeclare && op.value != null ? sem_get(op.value) : op;
+        if call != null && call.kind == KCall && call.items.length == 2
+            && sem_get(call.items.data[0]).type.pointers != 0 && sem_get(call.items.data[1]).type.pointers != 0 {
+            while next < log.calls.length && log.calls.data[next].read_source == null { next++; }
+            if next == log.calls.length { return false; }
+            var site = &log.calls.data[next++];
+            if site.frame != caller || site.call != call
+                || site.result != (op.kind == KDeclare ? item : null) { return false; }
+            if !first { lean_text(", "); }
+            first = false;
+            lean_index(ordinal);
+        }
+        ordinal++;
+    }
+    while next < log.calls.length {
+        if log.calls.data[next++].read_source != null { return false; }
+    }
+    puts("]");
+    return true;
 }
 
 // Preserve both actual indices, including the target name returned by

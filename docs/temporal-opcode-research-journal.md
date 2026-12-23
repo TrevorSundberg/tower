@@ -257145,3 +257145,28 @@ sizes produced checksum 979001344. With the x64 bootstrap and Clang 19,
 These timings cover the allocation workload. An earlier trial added a
 second page eligibility check and slowed the pooled case. The final version
 uses the existing capacity decision.
+
+### 23 December 2026. Distinguishing repeated Stronghold calls
+
+A repeated transfer can write the same value through the same
+addresses twice. The Stronghold proof exporter now records each
+paired call's instruction position in addition to the two live
+lookups. A separate traversal of the typed instructions checks the
+positions, ordering, completeness and permissions for every input
+of the supported caller. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-23--checking-every-paired-call-in-order)
+records the controls, including two equal rows, and the remaining
+projection assumptions. This concerns the sequential Foundation
+model. It introduces no execution cache or temporal reuse rule.
+
+The same [audit](research/stronghold-proofs-proposal.md#2026-12-23--borrowing-through-a-conditional)
+now checks a conditional with two local pointer bindings in each arm.
+The proof checks the permissions of both arms, traces the executed one
+and preserves its writes to outer objects after retiring the locals.
+The two imported callers give 21 and 9 on both target widths.
+
+The [array guard](research/stronghold-proofs-proposal.md#2026-12-23--a-library-rule-for-two-runtime-indices)
+uses the Foundation evaluator through return and frame cleanup. Its
+answer matches the modeled permission checks for a shared source and
+an exclusive destination in the same live allocation. This concerns
+sequential accesses. It assumes the owner keeps the allocation live
+and leaves temporal re-execution unchanged.

@@ -1879,6 +1879,15 @@ at each paired call. Its scan reads the typed instructions directly.
 the compiler observations at both pointer widths. A separate proof
 export is still required to check a specific program this way.
 
+Try repeating `transfer(&copy, alias);` immediately after the original.
+The answer is still 87. Each transfer needs its own permission check,
+even when the second stores the same value. `LiveVectors.bothWidths`
+checks the instruction positions and the two argument lookups for
+every paired call. It counts from zero in the expanded caller, where
+one line of Tower can become several instructions. On the original
+example, the paired calls are at 7, 11 and 18. A repeated transfer
+gets its own position and moves the later call forward.
+
 #### Which names can I use together?
 
 Just before the first call, `saved` and `alias` both point to
@@ -2318,3 +2327,58 @@ reject mutations of the saved target and dispatch record. This is a separate
 branch witness for saved void calls. It has the same finite typed-evaluator
 boundary and does not establish ABI behavior, generated code, extraction
 faithfulness, heap ownership, concurrency or termination.
+
+## Borrow through either branch
+
+[Choose points](stronghold_access/choose_points.tower) borrows two
+integers. One branch copies the points into a saved value. The other
+copies the saved value into the points. Both use the same local names.
+After the branch, a final copy uses the original pointers and the new
+contents. Run the two callers from the repository root.
+
+```sh
+towerc --profile stronghold --interpret scaffolding/examples/proofs/stronghold_access/choose_high.tower
+towerc --profile stronghold --interpret scaffolding/examples/proofs/stronghold_access/choose_low.tower
+```
+
+[Starting at 21](stronghold_access/choose_high.tower) prints 21.
+[Starting at 7](stronghold_access/choose_low.tower) prints 9. If
+leaving the block also undid the write to the points, it would print 7.
+Try changing either inner call to `transfer(local, local)`. Stronghold
+checks the write against the read even in the branch the caller skips.
+The programmer supplies no lifetime annotations or proof terms.
+
+The optional audit checks both branches for this form of caller, then
+compares the selected path's result and memory accesses with the
+compiler's observations. With the proof tools configured, run
+
+```sh
+ctest --test-dir build/proofs -R '^tower-proof-(round|lean-export-stronghold_round)$' --no-tests=error --output-on-failure
+```
+
+The [proof journal](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--borrowing-through-a-conditional)
+gives the exact scope of the result and the remaining assumptions.
+
+## Checking two array indices
+
+[can_transfer](stronghold_access/can_transfer.tower) asks whether a
+library can read one element while holding a write to another. In an
+array of length four, indices 0 and 3 work. Indices 3 and 3 overlap.
+Index 4 is already past the end. The owner supplies the real length.
+The guard only compares numbers, so the tests happen before either
+address is computed.
+
+The optional proof checks the exported guard on 32-bit and 64-bit
+targets. It relates the answer to a model of the two accesses on a
+live, initialized scalar array. The guard itself performs no copy.
+With the proof tools configured, run
+
+```sh
+ctest --test-dir build/proofs -R '^tower-proof-(lean-)?guarded-transfer$' --no-tests=error --output-on-failure
+```
+
+Try changing `source >= length` to `source > length`. The edit is
+valid Tower. The proof fails because it requires the original guard's
+behavior on every representable input, including the first invalid
+index. See the [library rule](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--a-library-rule-for-two-runtime-indices)
+for what the array owner still has to guarantee.

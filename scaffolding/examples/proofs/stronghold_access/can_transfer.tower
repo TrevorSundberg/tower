@@ -1,0 +1,8 @@
+import tower;
+
+// The array owner supplies its length. Check before computing either address.
+export fn can_transfer(length: usize, source: usize, destination: usize): bool {
+    if source >= length { return false; }
+    if destination >= length { return false; }
+    return source != destination;
+}

@@ -13,6 +13,7 @@ import proof_lean_slots;
 import proof_lean_aliases;
 import proof_lean_tally;
 import proof_lean_borrowed_pair;
+import proof_lean_borrow_paths;
 import proof_lean_shared_calls;
 import proof_lean_caller_access;
 import proof_lean_pair_admission;
@@ -25,6 +26,8 @@ import proof_lean_readers;
 import proof_lean_loan_tests;
 import proof_lean_flow;
 import proof_lean_heap;
+import proof_lean_element_copy;
+import proof_lean_transfer;
 import proof_lean_pair;
 import proof_lean_ordered;
 import proof_lean_nested;
@@ -328,15 +331,18 @@ fn check_file(root: u8*, path: u8*, theorem: u8*, logic: NatProof*, mutate: bool
 export fn main(argc: i32, argv: u8**): i32 {
     var mutate = argc > 1 && argv[1] == "--mutations";
     if mutate { argc--; argv++; }
-    if argc == 4 && argv[2] == "--borrowed" {
+    var branches = mutate && argc == 7 && argv[4] == "--branches";
+    if (argc == 4 || branches) && argv[2] == "--borrowed" {
         lean_reader_rules();
         var shared = false;
         if lean_borrowed_program(argv[1], argv[3], false, &shared) {
+            if branches && !shared { return 1; }
             if mutate && shared {
                 lean_shared_controls();
                 lean_caller_access_controls();
                 lean_pair_controls();
                 lean_vector_controls();
+                if branches && !lean_borrow_paths(argv[1], argv[5], argv[6]) { return 1; }
             } else if mutate {
                 lean_binding_controls();
                 lean_loan_target_controls();
@@ -433,6 +439,15 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     if argc == 4 && argv[2] == "--progress" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, true) ? 0 : 1; }
     if argc == 4 && argv[2] == "--heap" { return lean_heap(argv[1], argv[3], mutate, HeapAudit.History, null, null, null, null) ? 0 : 1; }
+    if argc == 6 && !mutate && argv[2] == "--infer-heap" && argv[4] == "--guard" {
+        puts("namespace Cells");
+        if !lean_heap(argv[1], argv[3], false, HeapAudit.Inferred, null, null, null, null) { return 1; }
+        lean_element_copy();
+        puts("end Cells");
+        if !lean_slots(argv[1], argv[5], false, WriteFixture.AllRoots, true) { return 1; }
+        lean_transfer();
+        return 0;
+    }
     if argc == 4 && !mutate && argv[2] == "--infer-heap" {
         return lean_heap(argv[1], argv[3], false, HeapAudit.Inferred, null, null, null, null) ? 0 : 1;
     }
@@ -461,11 +476,12 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --row-policy");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT (--slots | --progress | --replay-entry) SOURCE");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap SOURCE");
-        puts("       tower-proof-check RESOURCE_ROOT --infer-heap SOURCE");
+        puts("       tower-proof-check RESOURCE_ROOT --infer-heap SOURCE [--guard TRANSFER_LIBRARY]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-program SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-permissions SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ [LOAN_CONFLICT]]]]");
         puts("       tower-proof-check RESOURCE_ROOT --borrowed SOURCE");
         puts("       tower-proof-check --mutations RESOURCE_ROOT --borrowed COPY_OR_SHARED_EXAMPLE");
+        puts("       tower-proof-check --mutations RESOURCE_ROOT --borrowed MIXED_CALLER --branches HIGH LOW");
         puts("       tower-proof-check RESOURCE_ROOT --closed-entry SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --all-roots SOURCE [count-pair | repeated | team | call-chain EXPORT | tally [BORROW_SOURCE]]");
         return 2;

@@ -7048,3 +7048,244 @@ successful vector operations. Next connect each checked instruction to
 the actual admission walk and its claimed permissions. General heap
 admission, moving storage, concurrent use and backend correctness
 remain open.
+
+### 2026-12-23 · Checking every paired call in order
+
+**Question.** A repeated copy can leave every value unchanged. Can
+we tell which instruction received which permissions, including two
+consecutive calls using the same slots? The compiler already reports
+a checked helper, each live lookup and its target. Add the position
+of the containing instruction in the caller's expanded block. Use
+the identity of each call and, for a read, its containing declaration.
+Consume the observed pairs in order and reject missing or extra
+observations during export. The program itself has no new bookkeeping.
+
+**Proof.** In [the Tower exporter](../../scaffolding/tests/proof_lean_borrow_sites.tower),
+`LiveVectors.visit` reconstructs this list independently from the typed
+instructions. `erase` recovers the earlier observer and `orderedRows`
+shows strict ordering. `covers` gives both directions of membership
+and `distinct` gives uniqueness. `allRows` proves existence for any
+successful SharedRead projection. `licensed` connects a row to a reached
+caller state for every representable parameter. It establishes both
+resolved targets, the decision, the two live requests and their
+byte-level compatibility. `justify` checks the two columns separately
+to catch truncation. `bothWidths` specializes this to the compiler's
+reports on both targets. This is a proof for the modeled sequential
+instructions and a comparison with actual observations on the selected
+programs. The meaning of the instructions, the projection into them,
+primitive operations and kernels remain trusted. The result covers
+neither all admissions nor compiled machine code.
+
+**Checks and controls.** On Linux x86-64 with the pinned bootstrap,
+Clang 19 and Lean 4.37.0, use the proof build from the
+[example guide](../../scaffolding/examples/proofs/README.md#save-a-score-across-updates)
+and run
+
+```sh
+ctest --test-dir build/proofs --no-tests=error --output-on-failure \
+  -R '^tower-proof-(lean-export-stronghold_)?(shared|round)$'
+```
+
+The native drivers passed in 3.16 s. The original registered exports
+with the new theorem passed in 282.11 s together. Both kernels checked
+211 axiom-free results per example including 16 new ones. The initial
+standalone coverage experiment rejected 16 substituted proof terms with
+each of one and four workers. Importing a separate base module had
+created auxiliary pattern match proofs depending on classical choice
+and propositional extensionality. The actual exporter emits one module
+and the audit checks each dependency list. An attempted regression
+test comparing nested optional lists failed to synthesize decidable
+equality. Compare the positions and the rows separately and check
+failure explicitly. Keep the case with identical rows.
+
+**Reproduction with equal rows.** Emit Foundation for
+`scaffolding/examples/stronghold_round.tower` and duplicate the line
+`transfer(v8_5, v8_6);` without creating new temporaries. Use
+`tower-proof-check "$PWD/scaffolding" --borrowed twice.foundation`
+and export all fully qualified names printed by the audit. The calls
+move from [7, 11, 18] to [7, 11, 12, 19]. The two middle rows are
+identical. Both kernels checked 207 axiom-free results and Tower replay
+checked 2,384 declarations on each worker count. Keeping the image and
+rows fixed, both correct lists succeeded and Lean rejected dropping
+either transfer, duplicating a position, swapping the middle pair,
+shifting the last position or adding an extra one on either width.
+
+For a source repeat and the Foundation repeat, both interpreters on
+x86-64 and Wasm32 with one and four jobs returned 87 in ordinary and
+Stronghold builds. Changing just the second transfer to write its own
+source preserved 87 in all 16 ordinary runs. The 16 corresponding
+profile invocations rejected the alias before printing. This is
+differential evidence. The next check is to extend this connection
+beyond the selected straight-line two-argument caller, including
+branches and the lifetime of storage at a join. Heap ownership and
+concurrent access still require separate proof.
+
+The corrected registered audits passed together in 220.37 s on the
+same machine, sharing it with other checks. Each emitted 211
+axiom-free results and 2,422 checked declarations with identical
+one- and four-worker reports. Lean's independent import of both
+exports passed. Repeating the transfer in Tower source instead
+introduces two new temporaries and yields positions [7, 11, 14, 21].
+Do not hard-code the positions or infer them from the row values.
+In the preceding increment `8c2362605` the first full qualification
+hit 900 s in deployment verification. The same tree with verified
+inputs passed in 808.215 s including 127 native tests, both sanitizer
+lanes, packaging, bootstrap, 227 browser passes and one skip. The
+initial Jenkins queue for build 962 took 2 ms. Publication remained
+unverified at the start of this check.
+
+### 2026-12-23 · Borrowing through a conditional
+
+A programmer can name two pointers inside either arm of a conditional
+and keep using the outer variables after it. The [example](../../scaffolding/examples/proofs/README.md#borrow-through-either-branch)
+imports one function from two callers. Only the direction of transfer
+changes. The proof has to distinguish restoring the visible names from
+restoring the contents of the objects they point to.
+
+* `LiveVectors.Join.separate` and `after` relate the binding walk to
+  checking each arm independently from the incoming live bindings.
+  The walk looks below the live length, even when the physical arrays
+  retain a stale entry or another name reuses its index. The permission
+  check at the join agrees with the live request rule, including byte
+  separation for a write.
+* `LiveVectors.Join.Arm.alternatives` covers both paths. The evaluator
+  reads the Boolean condition and runs the selected arm. On exit it
+  retires local storage newest first and clears its initialization
+  bits. Writes to surviving objects remain visible in the continuation.
+  `allArguments` proves progress to a typed result, a checked memory
+  trace and full cleanup for every representable i32 argument of a
+  projection accepted by this selector.
+* `paths` checks the reported calls, loans and positions in both arms,
+  the result and the executed memory trace for each caller at 32 and
+  64 bits. `rejected` checks seven instruction changes and six altered
+  observations per projection, 52 controls in total. These include a
+  conflicting pair in an unexecuted arm, a name taken from the other
+  arm, a read after scope exit, a non-Boolean condition, reordered rows
+  and a different trace. Helper and operand identities come from the
+  projected calls. Both printed values are compared with the expected
+  results.
+
+The proof driver now accepts scalar Boolean slots in this projection.
+The existing round test shares its definitions across the two new
+callers. To inspect the generated proof from a configured build, run
+
+```sh
+s=$PWD/scaffolding
+p=$s/examples/proofs/stronghold_access
+build/proofs/tower-proof-check --mutations "$s" --borrowed "$s/examples/stronghold_round.tower" --branches "$p/choose_high.tower" "$p/choose_low.tower"
+```
+
+The combined audit took 149.13 s in the development build. All 250
+requested results passed the axiom check. Lean's kernel accepted the
+export, and Tower checked 2,605 declarations with both one and four
+workers. In separate development exports, replacing each of 25 binding
+and 13 execution proofs with a sort yielded 76 type mismatches at the
+changed declarations across the two worker counts. These are tests of
+replay. The theorem is about the specified Foundation model for a
+single conditional with straight-line arms, private helpers and a
+checked continuation. It assumes faithful projection from the typed
+program and the stated memory semantics. The ordinary profile still
+runs its own checker. General control flow, heap ownership, concurrency
+and backend correctness remain open.
+
+Jenkins 962 passed the preceding increment in 974.392 s. The artifact
+gateway returned HTTP 404 and the public receipt still named
+`d9eec2ad2`. Two local qualifications of the paired calls on
+`9e687fa46` hit the 900 s limit in deployment verification. The third
+failed the Wasm recursive slots timing check at 831,396 ns against an
+821,004.5 ns budget. No receipt or commit was accepted. The next run
+includes the new serial repair work on main and both branch callers.
+
+On base `72262ab10` the combined driver rebuilt by the full hook
+reproduced the proof input byte for byte. The compiler comparison
+covered 96 pairs across both widths, Graph and Fast, one and four
+workers, source and emitted Foundation. All 32 positive pairs agreed.
+All 64 read/write conflicts were rejected before output, including
+32 inside the untaken branch. A separate qualification failure
+occurred on Wasm recursive slots at revision 16, 3,217,969 ns repair
+against 45,288 ns fresh. One of six isolated runs also missed the
+limit on a different edit. With verified build inputs the unchanged
+tree passed the entire recipe in 767.962 s, including 127 native tests,
+both sanitizer lanes, 227 browser passes and one skip. The remote
+base advanced to `86cbd5568` so the hook refused that commit. The
+new base requires fresh qualification and a fresh driver comparison.
+
+On `86cbd5568` the rebuilt driver reproduced the four exports and
+both callers' Foundation at each width. The cold attempt timed out
+during local deployment verification. The full recipe with verified
+inputs passed in 759.332 s. Upstream had advanced to `214f16b1a` by
+the final check. The hook kept the work uncommitted. I integrated
+that base and included the array guard below in the next run.
+
+### 2026-12-23 · A library rule for two runtime indices
+
+The useful comparison with Rust is what callers must do to get safe
+access. Keep automatic checking for ordinary references. For a library
+that needs a stronger fact, prove its access rule once. Here the library
+knows a live scalar array's layout and the caller supplies two indices.
+The operation requests a shared source and an exclusive destination at
+the same time. Both indices must be in range and they must differ.
+An ordinary sequential read followed by a separate write can have a
+different contract. No general prohibition on equal indices follows.
+
+The [guard](../../scaffolding/examples/proofs/stronghold_access/can_transfer.tower)
+is an ordinary scalar export. The [heap example](../../scaffolding/examples/proofs/offset_heap.tower)
+supplies two concrete allocation prefixes. The proof driver combines
+the [array rule](../../scaffolding/tests/proof_lean_element_copy.tower)
+and [guard execution](../../scaffolding/tests/proof_lean_transfer.tower)
+in one replay. With the proof tools configured, run
+
+```sh
+ctest --test-dir build/proofs -R '^tower-proof-(lean-)?guarded-transfer$' --no-tests=error -V
+```
+
+The default test regenerates both projections. The optional test
+checks the Lean proof and, with replay enabled, requires each named
+theorem in Tower at one and four workers.
+
+**Proved in the model.** The guard result agrees exactly with the
+byte-range and permission tests given a live allocation, an accurate
+element count, alignment, type, stride and target width. A transfer
+from a valid source initializes the destination, preserves every other
+element and permits reading back the value. Given an initialized
+array this holds for arbitrary finite sequences of requests. Bad
+bounds and conflicting loans leave the state unchanged with no heap
+actions. The first write of the heap example also supplies a partially
+initialized test on both widths.
+
+An initial experiment reduced just the comparison instructions.
+That left the argument bindings, control flow and cleanup to trust.
+The registered proof instead uses the general Foundation evaluator
+on the compiler's projected guard. For every representable triple,
+`GuardExecution.small` and `large` prove the result after 6, 10 or
+13 transitions depending on which test exits. `delivered` accounts
+for the last caller step, the returned Boolean and closed frame.
+`Cells.ElementCopy.exactCheck` equates the three comparisons to the
+two byte-range checks and simultaneous access permissions.
+
+`GuardExecution.anyRequests` threads the output heap into the next
+request for every finite list of ABI-representable inputs. The first
+induction attempt supplied the evidence before the updated machine
+and failed elaboration. Passing that machine explicitly fixed it.
+All 113 named results passed the axiom audit. Lean and both Tower
+worker counts accepted 3,625 declarations. The focused run passed
+all four tests in 77.13 s, including 58.15 s for the guarded replay.
+Changing either bound to a strict comparison, reversing the equality
+test or replacing the unsigned parameters with i32 each made both
+width-specific proofs fail. These checks pin the projected body.
+Even a correct rewrite of the guard may require a new proof.
+
+**Tested.** The two native builds of the guard agreed with an independent
+maximum-index check on 293,513 inputs each. Its 23 x86-64 instruction
+bytes match ordinary Tower at both worker counts. Only this guard was
+compiled under Stronghold. This gives no cost bound for array access.
+
+**Remaining trust.** The guard executes in the model. The read and
+write are specified heap actions. A future library implementation must
+prove its own actions agree with them and the build checker must
+establish the owner invariant. Safe access requires that the owner
+retain the allocation through the call. Even a correct bound cannot
+establish that a pointer is live. No free, resize or competing writer
+may intervene. The proof assumes the projection, primitive semantics
+and proof kernels. This changes no heap admission rule and makes no
+claim about the native translation or general concurrent code.

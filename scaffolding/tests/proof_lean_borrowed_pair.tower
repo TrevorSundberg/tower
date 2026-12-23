@@ -16,6 +16,7 @@ import proof_lean_caller_trace;
 import proof_lean_caller_access;
 import proof_lean_pair_admission;
 import proof_lean_live_vectors;
+import proof_lean_borrow_sites;
 
 // Check both compiler projections against the same access and cleanup rules.
 fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool, shared: bool*): bool {
@@ -71,6 +72,7 @@ fn lean_borrowed_program(root: u8*, path: u8*, fixture: bool, shared: bool*): bo
         lean_vector_declarations();
         lean_vector_rows();
         lean_vector_requests();
+        lean_borrow_sites();
         return true;
     }
     lean_borrow_report();
