@@ -343,6 +343,14 @@ surviving external heap regions, active preview plans and worker lanes
 keep their maps. `serial_preview` overwrites physical storage after
 registration and checks both layouts through cancellation and publication.
 
+During single-lane isolated repair, a freed heap address can return to
+the allocator. Its next occupant reuses the scratch line for the same
+allocation base and line address. The first access resets the bytes,
+validity masks and writers for the new lifetime. Earlier load edges
+remain in the trace. The `isolated_heap` check reuses one address across
+twelve allocations, forces an index resize and keeps a second allocation
+live on the same line. Native intervals retain distinct generations.
+
 Single-lane repairs can use a 16-byte visit with a full result word,
 two 16-bit producer references, a site, a control distance and a forward
 gap to the next occurrence at that site. A wide site, producer, select

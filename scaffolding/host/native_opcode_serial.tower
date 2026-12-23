@@ -138,7 +138,12 @@ struct Line {
     after: u8[LineSize];
 }
 struct LineWriters { ids: u32[LineSize]; }
-struct PageMap { lines: vector(Line); slots: vector(u32); sources: vector(LineWriters); }
+struct PageMap {
+    lines: vector(Line);
+    slots: vector(u32);
+    sources: vector(LineWriters);
+    live_only: bool;
+}
 
 // One partially written object may need just one line and one dense
 // row. Both are large enough to start below vector_growth's minimum.
@@ -311,6 +316,7 @@ fn clear_map(p: PageMap*): void {
     vector_dispose(&p.sources);
     vector_dispose(&p.lines);
     vector_dispose(&p.slots);
+    p.live_only = false;
 }
 
 fn dispose(t: Trace*): void {
@@ -344,10 +350,10 @@ fn dispose(t: Trace*): void {
     *t = default;
 }
 
-// Keep generations separate when realloc returns the same address or a
-// temporary allocation occupies an address released earlier in the tick.
+// Only an isolated candidate can index the current lifetime at each
+// address. A native interval can still require earlier generations.
 fn line_slot(p: PageMap*, base: usize, owner: usize, generation: u32): usize {
-    var key = base/LineSize ^ ((owner + convert(usize,generation))*2654435761);
+    var key = base/LineSize ^ ((owner + (p.live_only ? 0 : convert(usize,generation)))*2654435761);
     // Adjacent lines from two allocations can otherwise form long
     // overlapping runs in the power-of-two table. Mix the low bits too.
     key = (key ^ (key >> 16)) * 73244475;
@@ -355,7 +361,7 @@ fn line_slot(p: PageMap*, base: usize, owner: usize, generation: u32): usize {
     var at = (key ^ (key>>16)) & mask;
     while p.slots.data[at] != 0 {
         var x = &p.lines.data[p.slots.data[at]-1];
-        if x.base == base && x.owner == owner && x.generation == generation { break; }
+        if x.base == base && x.owner == owner && (p.live_only || x.generation == generation) { break; }
         at = (at+1)&mask;
     }
     return at;
@@ -364,7 +370,8 @@ fn line_slot(p: PageMap*, base: usize, owner: usize, generation: u32): usize {
 fn find_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
     if p.slots.length == 0 { return null; }
     var id = p.slots.data[line_slot(p,base,owner,generation)];
-    return id == 0 ? null : &p.lines.data[id-1];
+    if id == 0 || p.lines.data[id-1].generation != generation { return null; }
+    return &p.lines.data[id-1];
 }
 
 // Pending edits refer to line indices. Only the hash slots move.
@@ -390,7 +397,16 @@ fn get_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
         p.lines.data[p.lines.length++] = {base:base,owner:owner,generation:generation,..default};
         *slot = convert(u32,p.lines.length);
     }
-    return &p.lines.data[*slot-1];
+    var line = &p.lines.data[*slot-1];
+    if line.generation != generation {
+        // The live span lookup established the new allocation. All earlier
+        // loads have their writer IDs in the trace. No old producer, value
+        // or validity bit may reach the new occupant of this address.
+        var dense = line.written == 0 ? line.writers : 0;
+        if dense != 0 { p.sources.data[dense-1] = default; }
+        *line = {base:base,owner:owner,generation:generation,writers:dense,..default};
+    }
+    return line;
 }
 
 // The lookup belongs to the current recording. A line index can name
@@ -2469,6 +2485,7 @@ fn begin(s: Serial*): bool {
     s.coordinator.owner = s;
     for (var lane = s.lane; lane != null; lane = lane.next) { if !open_lane(s,lane) { return false; } }
     s.lane.pc = 0;
+    s.draft.pages.live_only = s.accepted != 0 && s.isolated && s.coordinator.next == null;
     s.last = 0;
     s.heap_end = InterpreterStackBytes;
     s.previous_end = InterpreterStackBytes;

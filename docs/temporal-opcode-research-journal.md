@@ -258643,3 +258643,58 @@ per width fail the registered checks. A separate set of 16 bad
 Foundation inputs failed both admission and proof generation.
 The new Playground project packages the helper and the imported
 guard. Ordinary Tower and the temporal engines are unchanged.
+
+### December 23 — Reuse private heap lines during isolated repair
+
+Jenkins 1005 passed the ordered clock change in `551f8a333` in 1,057.296 s
+including archiving. Queue 4556 waited 2 ms for the job to start. The first
+release phase began within 29.882 s of job start. Jenkins verified 297
+local assets and archived the site. The public receipt still named
+`d9eec2ad2` when checked, so site publication remains unverified.
+
+For the next compiler probe I linked the real `driver_timing_open` with
+the driver's clock implementation and read up to eight byte flags. Each
+iteration opened a timing record, sent its two initial timestamps to
+the indicated output stream and freed it. The allocator repeatedly
+returned the same address. Growing from EOF to five iterations executed
+200 of 202 x64 occurrences. The host allocated a separate pair of page
+lines and separate byte writers for each successive occupant. All 128
+broad edits per target exceeded the peak bound even though their results
+and semantic digests agreed with fresh recording.
+
+The serial host now indexes an isolated single-lane repair's scratch
+pages by allocation base and line address. The live span supplies the
+current birth occurrence. A generation mismatch cannot satisfy a lookup.
+The first access in that lifetime clears the line and any dense writer
+row in place. Earlier reads keep their writer IDs in the trace. A move
+still consumes its source before release. Neighboring owners have distinct
+keys. Cold recordings, native intervals, worker maps and stack storage
+keep their original generation keys. Publication still retires private
+pages. The extra map flag costs 24 bytes per x64 session and 12 on Wasm.
+
+| EOF growth | Draft peak before | Draft peak after | Fresh history after | Peak failures before / after |
+|---|---:|---:|---:|---:|
+| Linux x64 | 12,140 B | 8,764 B | 11,992 B | 128 / 0 |
+| Wasm32 | 11,652 B | 8,348 B | 10,200 B | 128 / 0 |
+
+Each target accepted 1,536 edits and discarded 1,536 candidates with
+256 no-op edits, 7,557 checked lifetimes and 15,114 writer checks. Wrong
+results, refusals, fallbacks, history mismatches and broad time violations
+were each zero. The guest dispatched 67,328 of 302,336 operations on x64
+and 71,552 of 314,112 on Wasm. The recorder inspected every occurrence.
+Repair totals changed from 315.54 to 297.46 ms and 47.18 to 50.49 ms
+respectively. One serial trial per version gives no speedup conclusion.
+Whole-process wall / CPU / peak RSS moved from 1.10 s / 1.10 s / 1,856 KiB
+to 1.10 s / 1.09 s / 1,772 KiB on x64 and from 0.23 s / 0.39 s / 59,996 KiB
+to 0.25 s / 0.41 s / 59,008 KiB under Node.
+
+Used Xeon Gold 6130, LLVM 19, Tower from the clock qualification,
+`--emit object --jobs 1`, the isolated execution profile and Node
+22.23.5. The two `heap-sweep` runs on the original host failed the new
+regression with `Previous lifetime still indexed`. The corrected runs
+passed 3,200 edits and 800 cancellations per target. Both also passed
+`serial_preview`. The compiler timing probe, guest IR, commands and
+`/usr/bin/time -v` results are in local `temporal-clocks/evidence` under
+`driver_open` and `commands.txt`. This covers repeated address reuse.
+Distinct allocation bases can still require separate scratch lines.
+Full driver instrumentation remains blocked at `LLVMGetDefaultTargetTriple`.
