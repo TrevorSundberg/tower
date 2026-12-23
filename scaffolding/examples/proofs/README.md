@@ -2458,15 +2458,18 @@ proofs=scaffolding/examples/proofs
 "$BUILD/towerc" "$proofs/stronghold_access/forward.tower" --profile stronghold --interpret
 ```
 
-Each call starts with 7 and 42. On successful allocation the five
-calls print 42, 7, 7, 7 and 7 on separate lines. The first call copies
+Each call starts with 7 and 42. On successful allocation the seven
+calls print 42, 7, 7, 7, 7, 42 and 7 on separate lines. The first call copies
 element 1 to element 0. The next three requests leave element 0 alone
 because the two indices coincide, the source is out of range, or the
-destination is out of range. The last call uses the saved result of the
-first as its destination index. If allocation fails, that call returns 0
-without touching the array. If only the first allocation fails, the
-last call now copies into element 0 and prints 42. The caller supplies
-no proof or lifetime.
+destination is out of range. The fifth call uses the first answer as
+its destination. Save that answer, change the destination to zero and
+restore it after the sixth call. The final call uses the restored value.
+The caller supplies no proof or lifetime.
+
+If an allocation fails, that call returns 0 without touching the array.
+When only the first allocation fails, the program prints
+0, 7, 7, 7, 42, 42 and 42. Calls five and seven now copy into element 0.
 
 Try changing `values[into] = values[from]` to
 `values[into] = values[into]`. Ordinary Tower can run that edit.
@@ -2496,11 +2499,37 @@ separate proof replay.
 To check the initializer too, use `--array-entry` in place of
 `--array-function` above. Both modes check the function for arbitrary
 typed arguments. Entry mode also checks the actual arguments and
-result slots used by straight-line `usize` declarations, copies, calls
-and prints. Each read must name an earlier binding at the recorded
-offset. An assignment to an existing variable needs a separate rule.
-Discard any partial output if the exporter fails.
+result slots used by straight-line `usize` declarations, copies, calls,
+assignments and prints. Each read must name an earlier binding at the
+recorded offset. A direct store needs an initialized scalar destination.
+When Tower takes a temporary address for an assignment, copies may
+intervene before the matching write. The address must be used once
+before another address, call, direct write, print or the end of the
+initializer. Discard any partial output if the exporter fails.
 
-For this file the registered test also checks three allocation scenarios
-and deliberately altered instructions. See the [caller proof and its
-assumptions](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--checking-the-caller-of-an-owned-array-function).
+The entry proof runs the caller and the array on one byte map. It
+checks that a saved address still names the intended word, a heap
+operation preserves the caller’s variables and a caller write stays
+inside its frame. The proof only covers the supported initializer
+and array function. Running the example alone does not replay it.
+
+For this file the registered test also proves the printed numbers
+for all 128 combinations of allocation success and failure. The
+test checks three concrete scenarios and deliberately altered
+instructions. See the [assignment proof and its assumptions](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--checking-assignments-and-all-seven-allocation-results).
+
+The registered `score --array-entry` test goes one step further.
+It executes that program in the Foundation memory model and checks
+the recorded accesses against the shared memory proof. Consider
+`var saved = first;` when both variables hold 42. Changing which
+variable supplies a later read could leave every printed value
+unchanged. The proof compares the address as well as the value.
+One control redirects a read to a different slot holding the same
+number and requires rejection. Another changes a local result
+pointer to a different aligned address before its store.
+
+This recorded execution is specific to the example and its observed
+allocation choices. The separate theorem about all allocation choices
+does not depend on a successful example run. Use `--array-entry`
+without `score` for other supported initializers. See the
+[proof and assumptions](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--comparing-actual-caller-reads-with-the-shared-memory-proof).

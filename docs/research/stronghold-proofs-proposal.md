@@ -8325,3 +8325,347 @@ entries were combined and the changed base requires fresh qualification.
 The prior-base retry passed the full recipe in 796.266 s with 227
 browser passes and one skip. The hook refused the stale base. No
 commit or reuse of that receipt on the updated tree followed.
+
+### 2026-12-23 · Checking assignments and all seven allocation results
+
+**Decision.** Use an inferred, single-use write permission for the
+temporary address the compiler produces for an assignment. Leave the
+programmer's [ordinary assignments](../../scaffolding/examples/proofs/stronghold_access/forward.tower)
+alone. A separate checked theorem can then exploit facts such as the
+separation of the caller's stack from every allocation. No lifetime
+annotation or proof appears in the example. The build profile and
+the function-only proof keep their existing scope.
+
+**From Foundation to a write.** The [entry projection](../../scaffolding/tests/proof_lean_array_entry.tower)
+reads the resolved binding, slot, offset, target type and operation.
+A direct write replaces an initialized word. An indirect write needs
+a matching earlier address of an initialized word. Scalar copies can
+intervene. No call, print, direct write, second address or end of
+input can intervene. The address slot remains reserved and hidden
+from scalar reads after use. The byte evaluator loads and resolves
+the address and writes through it. The proof relates that operation
+to changing just the intended binding. It preserves agreement for
+the other words, padding outside the write footprint, checked heap
+accesses and existing caller loans.
+
+For source input the destination is slot 0 at byte 0. After reloading
+Foundation it is slot 1 at byte 4 or 8. Each layout has 17 slots,
+68 or 136 bytes. Replacing the two indirect assignments by direct
+Foundation writes gives 15 slots, 60 or 120 bytes. Each projection
+was checked separately. The controls include an unmatched write,
+reuse of an address after a store, a misleading offset, a read of a
+temporary as an integer, a call during an unfinished assignment and
+an address that would exceed the target width.
+
+**Separation.** A legal block list can contain a free block starting
+at 16. An allocator may reuse that block. Structural validity alone
+cannot justify a disjoint caller frame. The [boundary proof](../../scaffolding/tests/proof_lean_array_boundary.tower)
+takes the evaluator's `MeaningBase` and `MeaningStack` and checks them
+against the two models. The stack begins at 16 and the initial heap
+boundary is 4,194,304. Both padded frames fit. `Reserved` requires
+enough memory and *every* block, free or live, to start at or above
+the boundary. It holds initially and survives first fit, splitting,
+resizing, retirement and merging. Every prefix of the checked heap
+history preserves the bytes below the boundary. The controls reject
+the low free block and an undersized heap and admit a block starting
+exactly at the boundary. `Cells.StackBoundary.begins` starts with the
+empty heap and the checked provider for any proposed allocations.
+For other heaps `both` assumes validity, no pending retirement, this
+reservation, admissible incoming loans and a valid provider.
+
+**All allocations.** The caller saves its first answer, assigns zero,
+calls again, restores the answer and calls once more. In the model
+`Initializer.Scores.answers` proves the expected numbers for all
+128 choices of seven allocation outcomes at each width. The proof
+splits only on the first choice. `Scores.result` relates that
+specification to the byte evaluator. The numbers are 42, 7, 7, 7,
+7, 42, 7 on success, 0, 7, 7, 7, 42, 42, 42 if only the first
+allocation fails and seven zeros if all fail. Different layouts can
+give the provider different instruction positions. The comparison
+assumes the same choices.
+
+In a negative control a direct assignment replaced the third answer
+with the second just before printing it. All eight Graph and Fast runs
+across both profiles and widths gave the ordinary success output.
+Even the three concrete allocation checks passed. If only allocation
+three fails, the answer should be 0 and the edit prints 7. Lean failed
+the general output proof at both widths, while the memory and stack
+theorems still passed. The failed proof was discarded.
+
+**Reproduction.** On d0f7582b1 plus these edits the four registered
+tests in the [caller recipe](#2026-12-23--checking-the-caller-of-an-owned-array-function)
+passed in 133.27 s. The native transfer export took 6.65 s and the
+Lean transfer test took 110.85 s. Lean 4.37.0 reported no axiom
+dependencies for any of the 390 requested results. The default Lean
+kernel and Tower with one and four workers accepted the source export
+and both Foundation forms, 4,570 declarations each. The registered
+export SHA-256 was
+`79b2e114a0a3464b03f8f5dac887c1b6a4f5b4c52963caac661b003981921bc6`.
+Run the same export with the emitted Foundation as the argument to
+`--array-entry` to check the reloaded layout. For the direct form
+replace each address and matching store with a single assignment to
+`first`, preserving the right hand side. For the negative control
+insert `v0_3 = v0_2;` before `print(v0_3);` in that direct form.
+
+**Scope.** This proves properties of checked sequential projections.
+The first proof separates the caller byte array from the heap byte
+array and shows the modeled heap cannot write in the caller range.
+The next proof below executes both on a single byte map.
+The typed Foundation projection, primitive contracts, model connection
+and proof kernels remain trusted. A whole-profile safety theorem,
+general escaping borrows, concurrency and backend correctness remain
+open. Accepting a program with `--profile stronghold` does not run
+this optional proof.
+
+**Prior qualification.** On e0dabd846 the tracked hooks qualified
+tree `f3cc4467e9ea432e82d8ba1885ee2587327de773` in 796.019 s.
+The dependent caller landed as d0f7582b1. Jenkins #990 queued for
+1 ms and failed after 976.353 s. Wasm isolated_heap edit 18 executed
+81 of 88 operations and took 3,265,543 ns against a 594,366 ns limit.
+Wrong results, refusals, fallbacks, history failures and excess peaks
+were each zero. Thirty idle local Node v24.22.3 repetitions on that
+tree and the complete local splice phase passed. The maximum broad
+edit across the thirty was 107,944 ns. The cause of the remote outlier
+is unknown. No threshold or test changed. Jenkins #991 selected the
+same commit after 5.689 s in the queue.
+
+**Qualification follow-up.** Jenkins #991 passed in 934.346 s
+including the splice suite, whose worst broad Wasm isolated_heap
+repair took 62,327 ns. All 128 native tests passed. Browser results
+were 227 passes and one skip. Jenkins listed both site artifacts.
+Two download attempts through the gateway returned HTTP 404 and
+the public build receipt still named d9eec2ad2.
+
+Each of the 41 initializer and 23 stack boundary terms in the new
+registered export was replaced separately with the expression for
+sort zero. Requiring all 390 theorems gave 128 rejections at the
+changed records across the two worker counts. The first full local
+qualification of this extension on d0f7582b1 timed out in the
+595 s core phase at 109 of 128 native tests. The registered native
+transfer case passed in 9.76 s. The rest of the run ended after
+898.30 s, with 227 browser passes and one skip. No receipt or
+commit resulted. Main advanced to 6c0d137c7 with a new bootstrap.
+The shared journal entries were combined. The next run uses that
+base and the complete recipe without concurrent proof checks.
+
+On 6c0d137c7, tree `ead6cc561f12859de2187c8f35581358a9919ea1`
+reached the 900 s limit during local deployment checks. The retry
+on that exact tree failed in 695.11 s. Core passed in 313 s and
+Playwright completed with 227 passes and one skip. Wasm callback
+edit 2 executed 36 of 37 operations in 824,245 ns against a limit
+of 819,240 ns. Wrong results, refusals, fallbacks, history failures
+and excess peaks were all zero. Thirty idle reruns on those inputs
+passed, with the maximum broad edit per run between 575,496 and
+782,663 ns. The complete splice phase passed on rerun too. The
+cause remains unknown. Neither run qualified the tree. No limit
+or test changed. Main advanced to af55b76ed. The four proof checks
+passed again in 127.90 s with identical Lean source, exported terms
+and both Tower reports before the following addition.
+
+**One byte map.** The important case for the programmer is the
+second use of `first`. A store through a saved address must reach
+that variable even when another instruction intervenes. In the
+[shared memory evaluator](../../scaffolding/tests/proof_lean_array_unified.tower)
+the caller decodes the address from bytes and writes there. A call
+receives the very same memory. A missing byte fails a read. A stored
+zero reads back as zero. The environment that describes the expected
+values serves only in the proof.
+
+`Unified.progress` derives successful execution, the printed values,
+the final readable slots and a trace of the actual writes and heap
+actions by induction over accepted instructions. Each write is aligned
+and contained in the frame. Heap actions respect the incoming loans
+and preserve stack bytes. The proof uses `Mounted.replay` for each
+callee segment. For a fixed sequence of heap actions, arbitrary
+replacement bytes below the heap boundary preserve every heap read,
+including reads from a block being moved. At every prefix those
+replacement bytes remain intact. This does not assume an allocator
+will pick identical events when it can observe different bytes.
+
+`Unified.sound` requires the function contract premises, checked
+initializer, room and separation. It quantifies over valid idle
+heaps with the reserved prefix, admissible incoming borrows, proposals
+and callee seeds. `Unified.entries` discharges the program premises
+for the two emitted targets. With the initial machine, `Unified.answers`
+also proves the seven-call output for the actual allocation outcomes.
+The result does not yet justify arbitrary typed Foundation programs
+or general accesses to escaping pointers. The existing projection
+and primitive assumptions still apply.
+
+**Combined check.** Run the four tests above including
+`tower-proof-lean-guarded-transfer`. On af55b76ed plus this change
+they passed in 141.86 s, including 6.44 s for the native transfer
+and 120.20 s for its Lean test. All 420 named results were free of
+axiom dependencies. Lean's default checker and Tower with one and
+four workers accepted the source, reloaded Foundation and direct
+assignments with 4,644 declarations for each input. The registered
+record SHA-256 was
+`0948964cc087ae2706ee13aab5acba3cb183fff77a1408dee971ee24841fc84f`.
+For a smaller control, keep the first call in the direct form, print
+its result and remove the remaining entry instructions. Omit
+`score` before `--array-entry`. All three replay configurations
+accepted this one-call case, with 399 audited names and 4,542
+declarations. The score-specific clauses were absent. Before
+integration, replacing each of the ten prefix and twenty shared
+memory proofs with sort zero produced 60 rejections at the edited
+declaration across both worker counts.
+
+Local qualification on af55b76ed, tree
+`6c87e69958c9881bb5f3c82a520bc00fc4c6289c`, reached the 900 s
+deadline. Reusing verified build inputs, the full retry failed in
+699.26 s on the recursive Wasm slot edit at revision 2. It ran
+83 of 84 operations in 878,740 ns against a limit of 874,778 ns.
+The entire splice test passed in isolation. Two of 30 additional
+idle runs missed the time bound. In 20 paired diagnostic runs,
+normal Node settings missed it twice and eager, synchronous Wasm
+compilation never missed it. First-use compilation may contribute.
+Neither diagnostic settings nor a relaxed limit qualify the build.
+Keep all cases and measure the full recipe again on 0175e0926.
+
+On 0175e0926 the complete local Jenkins recipe passed in 839.662 s
+on tree `304ba159e9d95063f4a4895377a881e720ca03b2`. All 128
+native tests, the sanitizer checks, both differential targets,
+the splice timing tests and bootstrap passed. Node had 556 passes
+and two skips. Playwright had 227 passes and one skip. All 297
+deployed assets matched locally. Main advanced to 72a962ae7, so
+the hook prevented a commit on the old base. Qualification must
+run again after integration.
+
+On tree `a90df8ee6120c6b6c0ab1df11c5f1aac4eb28cd5` based on
+72a962ae7 the first full run timed out at 900 s inside deployment
+verification. The retry passed in 787.815 s with the same patch on
+the same base, including all 128 native tests, both sanitizers,
+both differential targets, bootstrap, timing, packaging and all 297
+deployment checks. Node had 556 passes and two skips. Playwright had
+227 passes and one skip. The new serial trace checks on c21fc0de3
+arrived during the retry. The hook blocked the commit and both
+journal additions were combined for requalification. No checks were
+dropped or relaxed.
+
+### 2026-12-23 · Comparing actual caller reads with the shared memory proof
+
+**Reason for the check.** Two variables can have the same value.
+An execution could print all the expected numbers, perform the same
+writes and still load the wrong variable. In the 32-bit source
+example the first result is 42 at address 24. It is copied to address
+16. The next instruction must read 16. Changing its read address
+back to 24 leaves the data unchanged. A comparison of values and
+writes alone cannot distinguish these traces.
+
+**Decision.** Keep admission independent of the example. The recorded
+score run first requires `stronghold_check`, the array function check
+and the exact entry projection. Then a separate execution of the typed
+Foundation supplies a certificate. The [executable semantics](../../scaffolding/compiler/foundation_meaning.tower)
+already models checked heap pointers. A local result assignment was
+previously unsupported in this mode. The optional trace now also
+tracks a single pending write to an initialized, aligned word of
+the same frame. A heap pointer slot cannot be used as this permission.
+Copies and a simple indexed read may intervene. Any other operation,
+a different binding, changed address or unmatched write fails the
+recording. The permission is consumed on use. The ordinary Tower
+path and the function and initializer theorems without `score` keep
+their existing behavior. This change adds no dynamic checks to the
+generated program.
+
+**Link with execution.** The [agreement check](../../scaffolding/tests/proof_lean_array_concrete.tower)
+uses the recorded allocation events as proposals. The provider still
+validates each one. It compares the returned heap metadata, heap
+operations in order, print values and every caller load and store.
+Each caller access carries its address, value, kind and the number of
+events, heap scalar accesses and prints already observed. The history
+audit checks absolute scalar indices and byte offsets as well as
+initialization, typed accesses and each byte. The comparison with the
+per-call action records omits the numbering fields that start over
+inside each call.
+
+`Concrete.tracks` takes a protected shared memory execution and any
+initial reconstruction agreeing below the heap boundary. It proves
+that applying only the caller writes maintains agreement, including
+missing bytes. After every prefix of a heap segment any load wholly
+below the boundary gives the same result. `Concrete.paired` uses this
+property, the entry theorem and both certificate checks to establish
+agreement, the allocation-dependent output, a protected execution and
+the final caller state. The score execution has 14 heap events, 25
+scalar accesses, 19 caller writes, 19 ordinary caller reads, two reads
+of address temporaries and seven printed numbers at each width.
+Reloading Foundation changes the frame layout. Each comparison uses
+the offsets in its own input. Direct assignments have 17 caller
+writes and no reads of address temporaries.
+
+**Negative controls.** The executable model must reject a redirected
+result address before the write, even though the new address is
+aligned and in the same frame. The Lean controls keep the prints
+unchanged and alter a value, exchange two writes, change a heap event
+count, substitute an allocation identity or redirect the read of the
+second copy. All five comparisons must fail on both widths. An initial
+library lookup introduced choice and propositional extensionality.
+Replaced it with structural recursion on the event list. Discarded
+a failed intermediate export containing invalid comment syntax and
+reran the corrected Tower emitter.
+
+**Limitations.** These are checks for a sequential program with a
+scoped array and one concrete execution per width. The general proof
+of all 128 allocation choices is separate. This example always has
+successful allocations in the observed trace. The recording uses the
+existing executable model and a finite fuel budget. It does not
+establish a universal compiler translation theorem or cover escaping
+references, other call shapes, arbitrary callee stack accesses or
+concurrency. The typed translation, projection, observation code,
+primitive contracts and checking kernels remain trusted.
+
+**Reproduction.** On c21fc0de3 with this change, run the four
+[caller tests](#2026-12-23--checking-the-caller-of-an-owned-array-function)
+with Lean 4.37.0. Building just the two checker targets with three
+jobs took 68.92 s. All four registered tests passed in 152.63 s.
+The native transfer took 6.98 s and the Lean transfer took 129.69 s.
+All 427 requested names reported no axiom dependencies. The default
+Lean kernel and Tower with one and four workers each accepted the
+source, reloaded Foundation and direct assignments. The Tower checker
+accepted 4,716 declarations per variant. The registered source export
+has SHA-256
+`1feafddf26600ae1b426fcf4c8aa607ece9727edc33017a93bf60c19410d1321`.
+The standalone source module produced identical Lean text and both
+checker reports. The records differed only in 578 occurrences of
+the module name. In the standalone export, replacing the value of
+each of the seven new theorems with sort zero individually gave 14
+rejections at the changed declarations across both worker counts.
+The single-call control without `score` emitted the previous proof
+unchanged.
+
+**Following the reads, separate replay.** In a reloaded Foundation
+control I changed the first printed word's source from `first` to
+`v0_0`, the earlier result that initialized it. All 16 runs agreed
+across the original and edited programs, both profiles, Graph and
+Fast, wasm32 and x86-64. One observed read changed from 20 to 16
+on wasm32 and 24 to 16 on x86-64. The general agreement theorem
+validated the changed record. Swapping the records in either direction
+failed on each width. The original example's negative control
+specifically expects a read of the copy, so the comparison used the
+general theorem directly.
+
+A separate local extension derives the recorded caller reads by
+induction. Starting from a valid idle heap with a reserved frame
+containing no readable words, each ordinary or temporary address
+read has a most recent write at the same aligned address. Every
+byte of the read is initialized. Every prefix of a heap segment
+preserves the caller's values. The result quantifies over admissible
+loans on existing heap objects and allocator proposals, including
+allocation failure. It uses the checked initializer, frame bounds,
+readback and dispatch laws. Lean 4.37.0 reported no axioms for the
+two groups of nine names. Lean and Tower with one and four workers
+replayed the exports. Tower accepted 3,846 and 3,716 declarations
+and rejected all 36 individual term replacements at the changed
+declarations. These experiments concern the projected sequential
+fragment and run separately from the registered test. The next
+step is to incorporate the derivation in the regular proof export
+and remove the restriction on pre-existing frame contents.
+
+**Local qualification.** On c21fc0de3, tree
+`948dae7ef06b7f2946a03e55e9607d8b1be13ec6` reached the 900 s hook
+deadline during local browser verification after 297 asset matches.
+The full retry on the identical base and tree passed in 773.879 s
+with 128 native passes, both sanitizer lanes, bootstrap comparison,
+556 Node passes and two skips, 227 browser passes and one skip,
+packaging and verification. The hook prevented a commit because
+60f727654 reached main. The shared journal was reconciled before
+qualifying the new base.

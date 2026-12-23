@@ -352,11 +352,53 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
             OwnerInput.Runtime.Initializer.frames OwnerInput.Runtime.Initializer.emptyScope
             OwnerInput.Runtime.Initializer.chain OwnerInput.Runtime.Initializer.capacity
             OwnerInput.Runtime.Initializer.elementFits OwnerInput.Runtime.Initializer.single
-            OwnerInput.Runtime.Initializer.previousBytes OwnerInput.Runtime.Initializer.ordered
-            OwnerInput.Runtime.Initializer.sound OwnerInput.Runtime.Initializer.bothEntries
-            OwnerInput.Runtime.Initializer.supplies OwnerInput.Runtime.Initializer.across
-            OwnerInput.Runtime.Initializer.restored OwnerInput.Runtime.Initializer.outcomes
-            OwnerInput.Runtime.Initializer.controls OwnerInput.Runtime.Initializer.padded)
+            OwnerInput.Runtime.Initializer.supplies OwnerInput.Runtime.Initializer.discoverWord
+            OwnerInput.Runtime.Initializer.widened OwnerInput.Runtime.Initializer.useAgain
+            OwnerInput.Runtime.Initializer.placed OwnerInput.Runtime.Initializer.retain
+            OwnerInput.Runtime.Initializer.takeAddress OwnerInput.Runtime.Initializer.keepAddress
+            OwnerInput.Runtime.Initializer.readEqual OwnerInput.Runtime.Initializer.answerEqual
+            OwnerInput.Runtime.Initializer.assignEqual OwnerInput.Runtime.Initializer.declareEqual
+            OwnerInput.Runtime.Initializer.conceal OwnerInput.Runtime.Initializer.resolves
+            OwnerInput.Runtime.Initializer.loads OwnerInput.Runtime.Initializer.invocation
+            OwnerInput.Runtime.Initializer.previousBytes OwnerInput.Runtime.Initializer.finished
+            OwnerInput.Runtime.Initializer.direct OwnerInput.Runtime.Initializer.ordered
+            OwnerInput.Runtime.Initializer.sound OwnerInput.Runtime.Initializer.across
+            OwnerInput.Runtime.Initializer.bothEntries OwnerInput.Runtime.Initializer.restored
+            Cells.StackBoundary.limits Cells.StackBoundary.source
+            Cells.StackBoundary.initial Cells.StackBoundary.push
+            Cells.StackBoundary.rest Cells.StackBoundary.position
+            Cells.StackBoundary.install Cells.StackBoundary.resize
+            Cells.StackBoundary.mark Cells.StackBoundary.merge
+            Cells.StackBoundary.maximum Cells.StackBoundary.event
+            Cells.StackBoundary.outside Cells.StackBoundary.eventBytes
+            Cells.StackBoundary.scalarBytes Cells.StackBoundary.prefixKept
+            Cells.StackBoundary.history Cells.StackBoundary.protect
+            Cells.StackBoundary.placed Cells.StackBoundary.both
+            Cells.StackBoundary.beginEntry Cells.StackBoundary.begins
+            Cells.StackBoundary.controls
+            OwnerInput.Runtime.Initializer.Scores.every OwnerInput.Runtime.Initializer.Scores.answers
+            OwnerInput.Runtime.Initializer.Scores.result
+            OwnerInput.Runtime.Initializer.outcomes OwnerInput.Runtime.Initializer.rejected
+            OwnerInput.Runtime.Initializer.controls OwnerInput.Runtime.Initializer.padded
+            Cells.Mounted.installs Cells.Mounted.reads
+            Cells.Mounted.safe Cells.Mounted.scalar
+            Cells.Mounted.event Cells.Mounted.safety
+            Cells.Mounted.follow Cells.Mounted.replay
+            Cells.Mounted.startFrom Cells.Mounted.entries
+            OwnerInput.Runtime.Unified.source OwnerInput.Runtime.Unified.sources
+            OwnerInput.Runtime.Unified.calls OwnerInput.Runtime.Unified.stored
+            OwnerInput.Runtime.Unified.different OwnerInput.Runtime.Unified.newSlot
+            OwnerInput.Runtime.Unified.overwrite OwnerInput.Runtime.Unified.survives
+            OwnerInput.Runtime.Unified.inside OwnerInput.Runtime.Unified.preserve
+            OwnerInput.Runtime.Unified.protectedEnd OwnerInput.Runtime.Unified.finish
+            OwnerInput.Runtime.Unified.observed OwnerInput.Runtime.Unified.addressRead
+            OwnerInput.Runtime.Unified.progress OwnerInput.Runtime.Unified.sound
+            OwnerInput.Runtime.Unified.entries OwnerInput.Runtime.Unified.outcome
+            OwnerInput.Runtime.Unified.answers OwnerInput.Runtime.Unified.controls
+            OwnerInput.Runtime.Concrete.storedTogether OwnerInput.Runtime.Concrete.readTogether
+            OwnerInput.Runtime.Concrete.tracks
+            OwnerInput.Runtime.Concrete.paired OwnerInput.Runtime.Concrete.narrow
+            OwnerInput.Runtime.Concrete.wide OwnerInput.Runtime.Concrete.controls)
         endif()
       endif()
     endif()

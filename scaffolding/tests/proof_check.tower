@@ -43,6 +43,9 @@ import proof_lean_array_loans;
 import proof_lean_array_acquire;
 import proof_lean_array_slices;
 import proof_lean_array_entry;
+import proof_lean_array_boundary;
+import proof_lean_array_unified;
+import proof_lean_array_concrete;
 import proof_lean_pair;
 import proof_lean_ordered;
 import proof_lean_nested;
@@ -480,6 +483,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             if score { lean_owner_binding_controls(); }
             if with_array_function {
                 var audit = with_array_entry ? HeapAudit.ArrayEntry : HeapAudit.ArrayFunction;
+                if with_array_entry && score { audit = HeapAudit.RecordedEntry; }
                 if !heap_pair(argv[1], argv[argc-1], false, audit, HeapExample.Valid) { return 1; }
                 lean_array_arguments();
                 if score { lean_array_argument_controls(); }
@@ -499,7 +503,10 @@ export fn main(argc: i32, argv: u8**): i32 {
                 lean_array_slice_calls();
                 if with_array_entry {
                     lean_array_entry();
+                    lean_array_boundary();
                     if score { lean_array_entry_controls(); }
+                    lean_array_unified(score);
+                    if score { lean_array_concrete(); }
                 }
             }
         }

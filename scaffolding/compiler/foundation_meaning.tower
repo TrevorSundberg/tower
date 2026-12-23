@@ -486,8 +486,116 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
     return flow;
 }
 
+// An address introduced by a scalar assignment is a temporary in this
+// block, never a heap identity. Keep its declaration and its one target.
+// The bytes alone cannot authorize a write through a reused address.
+struct MeaningWrite {
+    slot: void*;
+    address: u64;
+    destination: u64;
+}
+
+fn meaning_word(m: Meaning*, t: FoundationType*, pointers: u32): bool {
+    return t.scalar == SUSize && t.pointers == pointers && t.pointer_bytes == m.width
+        && t.record == null && t.denied_arithmetic == 0 && (m.width == 4 || m.width == 8);
+}
+
+fn meaning_frame_word(m: Meaning*, n: FoundationNode*): bool {
+    return n.kind == KDeclare && n.binding == null && n.global == (m.depth == 1) && n.value != null
+        && m.frame >= MeaningBase && m.frame <= m.stack && m.stack <= MeaningStack
+        && n.byte_offset % m.width == 0 && m.frame % m.width == 0
+        && n.byte_offset <= m.stack - m.frame && m.width <= m.stack - m.frame - n.byte_offset;
+}
+
+fn meaning_local_begin(m: Meaning*, write: MeaningWrite*, step: void*, n: FoundationNode*): bool {
+    if n.kind != KDeclare || n.value == null || n.binding != null { return false; }
+    var rhs = sem_get(n.value);
+    if rhs.kind != KAddress || rhs.value == null { return false; }
+    var op = sem_get(rhs.value);
+    if op.kind != KOperand || op.constant || op.binding == null { return false; }
+    var target = sem_get(op.binding);
+    if target == null || !meaning_word(m, &n.type, 1) || !meaning_word(m, &rhs.type, 1)
+        || !meaning_word(m, &op.type, 0) || !meaning_word(m, &target.type, 0)
+        || !meaning_frame_word(m, n) || !meaning_frame_word(m, target)
+        || target.byte_offset == n.byte_offset {
+        meaning_fail(m, MeaningOutcome.Unsupported, "Expected a distinct local usize destination", n.start);
+        return true;
+    }
+    var address = meaning_place(m, step, n.start);
+    var destination = meaning_place(m, rhs.value, n.start);
+    // An existing target must already hold a complete word. A slot used
+    // for an earlier heap pointer cannot supply identity to this address.
+    meaning_read(m, destination, m.width, n.start);
+    if m.outcome != MeaningOutcome.Running { return true; }
+    foreach (var &slot in &m.slots) {
+        if slot.address == address || slot.address == destination {
+            meaning_undefined(m, "Stack write overlaps a heap pointer slot", n.start);
+            return true;
+        }
+    }
+    if !meaning_range(m, address, m.width, n.start) { return true; }
+    fill(m.initialized.data + convert(usize, address), 0, m.width);
+    if m.after_prepare != null { m.after_prepare(m, step, address, m.width); }
+    meaning_scalar_write(m, step, address, m.width, destination, n.start);
+    write.slot = step;
+    write.address = address;
+    write.destination = destination;
+    return true;
+}
+
+// Only a simple copy or indexed heap read may intervene. In particular
+// no call, loop or control transfer can carry an unfinished permission.
+fn meaning_local_step(m: Meaning*, write: MeaningWrite*, step: void*, n: FoundationNode*): bool {
+    if write.slot == null { return meaning_local_begin(m, write, step, n); }
+    if n.kind == KDeclare && n.value != null && (meaning_word(m, &n.type, 0) || meaning_word(m, &n.type, 1))
+        && meaning_frame_word(m, n) {
+        var input = sem_get(n.value);
+        var place = meaning_place(m, step, n.start);
+        var simple = input.kind == KOperand && input.binding != write.slot
+            && meaning_word(m, &input.type, n.type.pointers);
+        if input.kind == KIndex && input.indirect && input.left != null && input.right != null
+            && n.type.pointers == 0 && meaning_word(m, &input.type, 0) {
+            var left = sem_get(input.left);
+            var right = sem_get(input.right);
+            simple = left.kind == KOperand && right.kind == KOperand
+                && left.binding != write.slot && right.binding != write.slot
+                && meaning_word(m, &left.type, 1) && meaning_word(m, &right.type, 0);
+        }
+        if simple && place != write.address && place != write.destination { return false; }
+    }
+    if n.kind == KAssign && n.target != null && n.value != null {
+        var target = sem_get(n.target);
+        var source = sem_get(n.value);
+        if target.kind == KLoad && target.value != null && meaning_word(m, &target.type, 0)
+            && source.kind == KOperand && source.binding != write.slot && meaning_word(m, &source.type, 0) {
+            var ptr = sem_get(target.value);
+            if ptr.kind == KOperand && !ptr.constant && ptr.binding == write.slot
+                && meaning_word(m, &ptr.type, 1) && meaning_place(m, target.value, n.start) == write.address {
+                var address = meaning_read(m, write.address, m.width, n.start);
+                if m.after_scalar_read != null && m.outcome == MeaningOutcome.Running && m.undefined == null {
+                    m.after_scalar_read(m, target.value, write.address, m.width, address);
+                }
+                if m.outcome != MeaningOutcome.Running { return true; }
+                if address != write.destination {
+                    meaning_undefined(m, "Changed local write address", n.start);
+                    return true;
+                }
+                var value = meaning_value(m, n.value, n.start);
+                if m.fuel != 0 && m.outcome == MeaningOutcome.Running {
+                    meaning_scalar_write(m, step, address, m.width, value, n.start);
+                    write.slot = null;
+                }
+                return true;
+            }
+        }
+    }
+    meaning_fail(m, MeaningOutcome.Unsupported, "Finish the local assignment before another operation", n.start);
+    return true;
+}
+
 fn meaning_block(m: Meaning*, node: void*, start: usize): MeaningFlow {
     var block = sem_get(node);
+    var pending: MeaningWrite = default;
     var flow: MeaningFlow = default;
     for (var i = start; i < block.items.length; i++) {
         var step = block.items.data[i];
@@ -496,9 +604,12 @@ fn meaning_block(m: Meaning*, node: void*, start: usize): MeaningFlow {
         if m.outcome != MeaningOutcome.Running || m.fuel == 0 {
             flow.control = MeaningControl.Exhausted; break;
         }
-        flow = meaning_statement(m, step, n);
+        if !m.checked_heap || !m.checked_assignments || !meaning_local_step(m, &pending, step, n) { flow = meaning_statement(m, step, n); }
         if m.fuel != 0 { m.fuel--; }
         if flow.control != MeaningControl.Next { break; }
+    }
+    if pending.slot != null && m.fuel != 0 && m.outcome == MeaningOutcome.Running {
+        meaning_fail(m, MeaningOutcome.Unsupported, "Unfinished local assignment", sem_get(pending.slot).start);
     }
     return flow;
 }

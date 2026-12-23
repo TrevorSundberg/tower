@@ -27,3 +27,9 @@ print(forward(1, 2));
 // A result may also be a destination index. The same check covers
 // both the usual value of 42 and a zero after allocation failed.
 print(forward(1, first));
+// Save a copy, change the index and use both values again.
+var saved = first;
+first = 0;
+print(forward(1, first));
+first = saved;
+print(forward(1, first));

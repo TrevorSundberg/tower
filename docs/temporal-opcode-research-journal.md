@@ -258334,3 +258334,13 @@ took 17.59/8.03 ms median thread CPU time for polygon lookup and
 44.03/27.99 ms for visibility (before/after). Median peak resident size
 was 952 KiB in both processes. The fixture isolates lookup costs. Shape
 intersection and whole-level gameplay are outside these timings.
+
+### 2026-12-23 · Stronghold assignments and the stack boundary
+
+The owned-array example now saves, changes and restores its first
+answer. The registered proof checks both forms of assignment,
+stack and heap accesses on one byte map and the output for all
+128 allocation outcomes at both word widths.
+See the [proof journal](research/stronghold-proofs-proposal.md#2026-12-23--checking-assignments-and-all-seven-allocation-results)
+for controls, limits and the preceding Jenkins timing failure.
+Temporal repair and its acceptance limits are unchanged.

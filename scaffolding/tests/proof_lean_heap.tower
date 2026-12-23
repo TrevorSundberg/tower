@@ -809,7 +809,11 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry }
+
+fn array_entry_audit(audit: HeapAudit): bool {
+    return audit == HeapAudit.ArrayEntry || audit == HeapAudit.RecordedEntry;
+}
 
 struct HeapOutput {
     values: vector(u64);
@@ -887,7 +891,120 @@ fn heap_entry_controls(program: SemanticProgram*): bool {
     return rejected && foreign && private_ok && heap_closed(program);
 }
 
+// Count earlier heap events, heap accesses and printed values at every
+// caller access. Use distinct tags for scalar reads, writes and saved
+// address reads. Repeated values can come from different places.
+struct CallerAccess {
+    tag: u64;
+    address: u64;
+    value: u64;
+    events: usize;
+    scalars: usize;
+    printed: usize;
+}
+struct ConcreteEntry {
+    accesses: vector(CallerAccess);
+    printed: vector(u64);
+    failed: bool;
+}
+
+fn entry_access(m: Meaning*, tag: u64, address: u64, size: usize, value: u64): void {
+    if m.depth != 1 { return; }
+    var record = bits(ConcreteEntry*, m.context);
+    var row: CallerAccess = {tag:tag, address:address, value:value, events:m.events.length,
+        scalars:m.heap_scalars.length, printed:record.printed.length};
+    if size != m.width || !record.accesses.push(row) { record.failed = true; }
+}
+
+fn capture_entry_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    entry_access(m, 1, address, size, value);
+}
+
+fn capture_entry_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    entry_access(m, sem_get(node).type.pointers == 0 ? 0 : 2, address, size, value);
+}
+
+fn capture_entry_print(m: Meaning*, node: void*, value: u64): void {
+    var record = bits(ConcreteEntry*, m.context);
+    if m.depth != 1 || !record.printed.push(value) { record.failed = true; }
+}
+
+fn emit_concrete_entry(proof: HeapProof*, name: u8*): void {
+    var m = &proof.meaning;
+    var entry = &proof.concrete;
+    lean_text("namespace "); puts(name);
+    puts("open Cells");
+    lean_heap_blocks(m);
+    lean_heap_borrows(m);
+    lean_heap_events(m);
+    lean_heap_copies(m);
+    lean_heap_copy_bytes(m);
+    lean_heap_scalars(m);
+    lean_heap_scalar_bytes(m);
+    lean_text("def certificate : Cells.Certificate := ⟨");
+    lean_index(m.width); lean_text(", ⟨"); lean_index(m.memory.length); lean_text(", ");
+    lean_decimal(m.last_identity); lean_text(", actualBlocks⟩, ");
+    lean_index(m.initialized.length); puts(",");
+    puts("  actualBorrows, actualEvents, actualCopies, actualCopyBytes, actualScalars, actualScalarBytes⟩");
+    puts("def accesses : List (List Nat) := [");
+    foreach (var &w in &entry.accesses) {
+        lean_text("  ["); lean_decimal(w.tag); lean_text(","); lean_decimal(w.address); lean_text(","); lean_decimal(w.value); lean_text(",");
+        lean_index(w.events); lean_text(","); lean_index(w.scalars); lean_text(","); lean_index(w.printed);
+        puts("],");
+    }
+    puts("]");
+    lean_text("def prints : List Nat := [");
+    foreach (var value in &entry.printed) { lean_decimal(value); lean_text(","); }
+    puts("]");
+    lean_text("end "); puts(name);
+}
+
+// Test the executable semantics independently of the exported proof. Change
+// the first result address while its binding is still the correct one.
+// A well-aligned address in this frame still gives no right to redirect a write.
+fn disturb_result_address(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    if m.depth != 2 || node == null || size != m.width { return; }
+    var n = sem_get(node);
+    if n.kind != KDeclare || n.value == null || sem_get(n.value).kind != KAddress
+        || sem_get(sem_get(n.value).value).kind != KOperand { return; }
+    m.after_scalar_write = null;
+    meaning_write(m, address, size, value == m.frame ? value + m.width : convert(u64, m.frame), n.start);
+}
+
+fn rejects_changed_address(root: void*, width: u32): bool {
+    var test: Meaning = default;
+    defer meaning_close(&test);
+    test.checked_heap = true;
+    test.checked_assignments = true;
+    test.after_scalar_write = disturb_result_address;
+    foundation_meaning(&test, root, convert(usize, width), 12000);
+    return test.outcome == MeaningOutcome.Undefined && test.after_scalar_write == null
+        && test.undefined != null && sem_equal(test.undefined, "Changed local write address");
+}
+
+fn concrete_entry(proof: HeapProof*, root: void*, width: u32): bool {
+    if !rejects_changed_address(root, width) { return heap_problem("Expected a changed local address to fail."); }
+    var test = &proof.meaning;
+    test.checked_heap = true;
+    test.checked_assignments = true;
+    test.context = bits(void*, &proof.concrete);
+    test.after_scalar_read = capture_entry_read;
+    test.after_scalar_write = capture_entry_write;
+    test.after_print = capture_entry_print;
+    foundation_meaning(test, root, convert(usize,width), 12000);
+    test.context = null;
+    test.after_scalar_read = null;
+    test.after_scalar_write = null;
+    test.after_print = null;
+    if test.outcome != MeaningOutcome.Returned { return heap_problem(test.error ?? "Incomplete caller evaluation."); }
+    if test.undefined != null || test.truncated || proof.concrete.failed || !meaning_heap_replay(test) {
+        return heap_problem("Incomplete or inconsistent caller history.");
+    }
+    return true;
+}
+
 struct HeapProof {
+    concrete: ConcreteEntry;
     entry: ArrayEntry;
     code: OwnerCode;
     owner: ArrayProjection;
@@ -900,6 +1017,8 @@ struct HeapProof {
 
 fn close_heap_proof(proof: HeapProof*): void {
     proof.entry.rows.dispose();
+    proof.concrete.accesses.dispose();
+    proof.concrete.printed.dispose();
     proof.owner.values.dispose();
     proof.code.rows.dispose();
     proof.code.ids.dispose();
@@ -950,7 +1069,7 @@ fn heap_namespace(example: HeapExample, width: u32): void {
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
     var denied = example != HeapExample.Valid && example != HeapExample.Conflict;
-    var project = audit != HeapAudit.History && audit != HeapAudit.Owner && audit != HeapAudit.ArrayFunction && audit != HeapAudit.ArrayEntry;
+    var project = audit != HeapAudit.History && audit != HeapAudit.Owner && audit != HeapAudit.ArrayFunction && !array_entry_audit(audit);
     var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
     var inferred = audit == HeapAudit.Inferred;
     var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
@@ -989,7 +1108,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     // Only the complete scoped owner crosses the production boundary.
     // Other witnesses exercise the heap model on ordinary Tower input.
     var profile = stronghold_check(program, budget, &at);
-    if audit == HeapAudit.ArrayFunction || audit == HeapAudit.ArrayEntry {
+    if audit == HeapAudit.ArrayFunction || array_entry_audit(audit) {
         if profile != null { return heap_problem(profile); }
         var selected: FoundationNode* = null;
         for (var i: usize = 1 .. program.functions.length) {
@@ -1006,9 +1125,10 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         owner.count = observed.count;
         owner.output = observed.output;
         project_array_test(owner, &sem_get(selected.body).items.data[1]);
-        if audit == HeapAudit.ArrayEntry && !project_array_entry(&proof.entry, program, selected, width) {
-            return heap_problem("Use usize declarations, direct calls, copies and prints in the array initializer. Use --array-function for the function alone.");
+        if array_entry_audit(audit) && !project_array_entry(&proof.entry, program, selected, width) {
+            return heap_problem("Use usize declarations, copies, direct calls, assignments and prints. Write through a temporary address once before the next call or print. Use --array-function for the function alone.");
         }
+        if audit == HeapAudit.RecordedEntry && !concrete_entry(proof, program.root, width) { return false; }
         return project_array_call(&proof.code, selected);
     }
     if audit == HeapAudit.Owner {
@@ -1198,7 +1318,7 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
     defer close_heap_proof(&wide);
     if !heap_source_check(&narrow, root, path, &source, bedrock.data, foundation.data, 4, mutate, audit, example)
         || !heap_source_check(&wide, root, path, &source, bedrock.data, foundation.data, 8, mutate, audit, example) { return false; }
-    if audit == HeapAudit.ArrayFunction || audit == HeapAudit.ArrayEntry {
+    if audit == HeapAudit.ArrayFunction || array_entry_audit(audit) {
         puts("namespace OwnerInput.Runtime");
         emit_array_projection(&narrow.owner, "params32", false);
         emit_array_projection(&wide.owner, "params64", false);
@@ -1206,11 +1326,15 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
         emit_owner_code(&wide.code, "params64");
         lean_text("def arity32 : Nat := "); lean_index(narrow.code.arguments); puts("");
         lean_text("def arity64 : Nat := "); lean_index(wide.code.arguments); puts("");
-        if audit == HeapAudit.ArrayEntry {
+        if array_entry_audit(audit) {
             emit_array_entry_header();
             emit_array_entry(&narrow.entry, narrow.code.arguments, "body32", "entry32");
             emit_array_entry(&wide.entry, wide.code.arguments, "body64", "entry64");
             puts("end Initializer");
+            if audit == HeapAudit.RecordedEntry {
+                emit_concrete_entry(&narrow, "Run32");
+                emit_concrete_entry(&wide, "Run64");
+            }
         }
         puts("end OwnerInput.Runtime");
         return true;
