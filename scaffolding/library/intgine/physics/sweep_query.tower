@@ -1,4 +1,5 @@
 import tower;
+import ..integer_bits;
 import circle_rectangle;
 import swept_rectangle;
 import collision_bounds;
@@ -139,7 +140,7 @@ fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, co
 fn measure_sweep(delta: FixedVec2, direction: FixedVec2*): FixedQ32 {
     if delta.x.raw == 0 || delta.y.raw == 0 {
         var value = delta.x.raw == 0 ? delta.y.raw : delta.x.raw;
-        var magnitude = fixed_q32_magnitude(value);
+        var magnitude = unsigned_magnitude_i64(value);
         if (magnitude & 65535) == 0 && magnitude <= convert(u64, 46340 * FixedQ32Unit) {
             var unit = value < 0 ? -FixedQ32Unit : FixedQ32Unit;
             *direction = {x: {raw: delta.x.raw == 0 ? 0 : unit}, y: {raw: delta.y.raw == 0 ? 0 : unit}};

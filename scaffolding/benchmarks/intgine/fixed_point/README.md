@@ -202,3 +202,11 @@ columns of three-lane values and writes two disjoint columns of results. The
 public Unity fixture compares every lane and output guard at 0, 1, 7, 8, 9,
 35, 1,025 and 65,537 rows. A detached Unity project and the pinned Editor
 are required for the Burst measurement.
+
+### Unsigned magnitude of a raw word
+
+Both Intgine arithmetic profiles use `unsigned_magnitude_i64` from
+`library.integer_bits`. It returns the magnitude of an `i64` in a `u64`
+without changing its scale. For a raw Q32.32 value of −4,294,967,296 the
+result is 4,294,967,296. The most negative `i64` produces 9,223,372,036,854,775,808.
+The legacy `fixed_q32_magnitude` entry point accepts the same raw word.

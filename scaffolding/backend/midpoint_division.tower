@@ -1,5 +1,6 @@
 import tower;
 import bindings;
+import .library.integer_bits;
 import import_bindings;
 
 extern fn LLVMIsAInstruction(value: void*): void*;
@@ -48,7 +49,7 @@ fn reduce_bounded_divides(builder: void*, x: void*, high: u64, width: u32): void
         var divisor = LLVMGetOperand(div,1);
         if LLVMIsAConstantInt(divisor) == null { continue; }
         var signed = LLVMConstIntGetSExtValue(divisor);
-        var d = convert(u64,signed < 0 ? -signed : signed);
+        var d = unsigned_magnitude_i64(signed);
         if d < 2 { continue; }
         for (var s: u32 = 1; s < width; ++s) {
             var scale = convert(u64,1) << s;

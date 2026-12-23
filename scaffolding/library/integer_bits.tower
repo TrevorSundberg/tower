@@ -30,3 +30,9 @@ fn low_bits_mask(width: u32): u64 {
     }
     return power - 1;
 }
+
+// The magnitude of the most negative i64 is representable in u64.
+fn unsigned_magnitude_i64(value: i64): u64 {
+    var word = bits(u64, value);
+    return value < 0 ? 0 - word : word;
+}

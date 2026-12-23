@@ -1,4 +1,5 @@
 import tower;
+import ...library.integer_bits;
 
 // Comparison profile: two's complement Q16.16 and Q32.32. Round toward zero
 // after the full-precision operation, then retain the low storage-width bits.
@@ -23,15 +24,14 @@ fn div32(a: fixed32, b: fixed32): fixed32 {
 fn widen32(a: fixed32): fixed64 { return {raw: convert(i64, a.raw) * Fixed32Unit}; }
 
 fn magnitude(raw: i64): u64 {
-    var word = bits(u64, raw);
-    return raw < 0 ? -word : word;
+    return unsigned_magnitude_i64(raw);
 }
 fn signed64(raw: u64, negative: bool): fixed64 {
     return {raw: bits(i64, negative ? -raw : raw)};
 }
 fn mul64(a: fixed64, b: fixed64): fixed64 {
-    var left = magnitude(a.raw);
-    var right = magnitude(b.raw);
+    var left = unsigned_magnitude_i64(a.raw);
+    var right = unsigned_magnitude_i64(b.raw);
     var lo = left & WordMask;
     var hi = left >> 32;
     var other_lo = right & WordMask;
@@ -42,8 +42,8 @@ fn mul64(a: fixed64, b: fixed64): fixed64 {
 }
 fn div64(a: fixed64, b: fixed64): fixed64 {
     if b.raw == 0 { trap("Fixed-point division by zero", 0); }
-    var numerator = magnitude(a.raw);
-    var divisor = magnitude(b.raw);
+    var numerator = unsigned_magnitude_i64(a.raw);
+    var divisor = unsigned_magnitude_i64(b.raw);
     var negative = (a.raw < 0) != (b.raw < 0);
     if numerator <= WordMask { return signed64((numerator << 32) / divisor, negative); }
     var quotient = numerator / divisor;

@@ -1,4 +1,5 @@
 import tower;
+import ...library.integer_bits;
 import ...library.intgine.math.fixed_q32 as scalar;
 
 // Signed Q32.32 storage is the same for scalar components and packed columns.
@@ -64,8 +65,7 @@ fn fixed_q32_multiply(left: FixedQ32, right: FixedQ32): FixedQ32 {
 }
 
 fn fixed_q32_magnitude(value: i64): u64 {
-    var raw = bits(u64, value);
-    return value < 0 ? 0 - raw : raw;
+    return unsigned_magnitude_i64(value);
 }
 
 // For a normalized fraction the scaled numerator and the quotient both fit one native word.
@@ -96,8 +96,8 @@ fn fixed_q32_divide_integer(value: FixedQ32, divisor: i32): FixedQ32 {
     if divisor == -1 && value.raw == FixedQ32Min { return {raw: FixedQ32Max}; }
     var denominator = convert(i64, divisor);
     var quotient = value.raw / denominator;
-    var remainder = fixed_q32_magnitude(value.raw % denominator);
-    if remainder * 2 >= fixed_q32_magnitude(denominator) {
+    var remainder = unsigned_magnitude_i64(value.raw % denominator);
+    if remainder * 2 >= unsigned_magnitude_i64(denominator) {
         quotient += (value.raw < 0) != (divisor < 0) ? -1 : 1;
     }
     return {raw: quotient};
@@ -107,8 +107,8 @@ fn fixed_q32_divide(left: FixedQ32, right: FixedQ32): FixedQ32 {
     if right.raw == FixedQ32Unit { return left; }
     if right.raw == 0 { trap("Q32.32 division by zero", 1); }
     var negative = (left.raw < 0) != (right.raw < 0);
-    var numerator = fixed_q32_magnitude(left.raw);
-    var divisor = fixed_q32_magnitude(right.raw);
+    var numerator = unsigned_magnitude_i64(left.raw);
+    var divisor = unsigned_magnitude_i64(right.raw);
     var quotient: u64 = 0;
     var remainder: u64 = 0;
     if numerator <= 4294967295 {

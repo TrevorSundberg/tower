@@ -1,4 +1,5 @@
 import tower;
+import ..integer_bits;
 import angle_units;
 import ...benchmarks.intgine.fixed_point.fixed_q32;
 import ...benchmarks.intgine.fixed_point.float_input;
@@ -50,7 +51,7 @@ fn fixed64_to_decimal(raw: i64): Fixed64Decimal {
     if raw == 0 { return default; }
     // The scale factor 1 / 2^32 is rounded to 28 places before the
     // multiplication. Dividing the raw integer directly changes low digits.
-    var product = float_product(fixed_q32_magnitude(raw), 2328306436538696289);
+    var product = float_product(unsigned_magnitude_i64(raw), 2328306436538696289);
     var scale = Fixed64DecimalScale;
     var sticky = false;
     while product.high > FloatLimbMask {

@@ -258009,3 +258009,46 @@ and x64 Windows binaries with the old grammar. Appending 222 spaces
 to the old grammar produced byte-identical binaries to those built
 with the new grammar. Updated those three digests and the sixth token
 of the invalid match expectation. All optimized digests stayed fixed.
+
+### 23 December 2026. Unsigned magnitude for signed 64-bit words
+
+Intgine's saturating arithmetic and the standalone spring fixture's wrapping
+arithmetic each extracted an unsigned magnitude before division. Both now
+call `library.integer_bits.unsigned_magnitude_i64`. Subtracting the raw
+unsigned word from zero represents the magnitude of the signed minimum
+exactly. Both old entry points forward to the library. The compiler's bounded
+midpoint divisor, signed decimal writer, fixed rounding, conversions and
+segment sweep use the same operation. The public scale and rounding behavior
+of each fixed-point profile stays with its caller.
+
+The existing integer-bits test checks zero, the two signed endpoints, the
+negative neighbor of the signed minimum, and both signs of every representable
+power of two. Run `towerc --test scaffolding/library/integer_bits.tower
+--test-suffix _width_test.tower`. Both a saturating signed minimum and using
+the raw unsigned bits for negative values failed that test. The 4,097-pair
+operator check retained the original Intgine checksum 6997540468832332503
+from revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`. The standalone
+.NET 8 check matched all 4,921 arithmetic results and simulation traces,
+including the 65,535-body case.
+
+On the i7-12700KF, pinning core 2 with Clang 19 and deterministic numeric
+semantics, 32 alternating pairs measured 33,554,432 signed magnitudes and
+1,048,576 iterations per arithmetic or text workload. The 11-byte magnitude,
+526-byte Intgine division, 69-byte spring multiply and 216-byte spring divide
+x64 probes were byte-identical before and after extraction. Median thread CPU
+times in ms (before / after) were 42.923 / 42.917 for magnitude, 79.494 /
+79.111 for Intgine division, 73.581 / 73.511 for spring multiply plus divide,
+and 15.709 / 14.823 for formatting signed words. The latter updates the sign
+and writes each complete decimal string. Both processes peaked at a median
+1,528 KiB RSS. These are local native arithmetic workloads.
+
+Five real executions of a binary stream covered 8,192 signed words, with
+65,536 output bytes in each case. Native Linux x64, Linux ARM64 under QEMU,
+Windows x64 under Wine, WASI Preview 1 and Chromium matched the generated
+unsigned answers. A second compiler probe checked the most negative divisor
+and negative unit at every supported signed width from 3 through 32.
+
+The first full Node run exposed an omitted virtual file. Browser compiler
+fixtures supplied the decimal writer explicitly, so its integer-bits import
+also needed to enter the in-memory filesystem. The shared fixture module
+list now supplies both Tower sources to the ordinary and threaded harnesses.

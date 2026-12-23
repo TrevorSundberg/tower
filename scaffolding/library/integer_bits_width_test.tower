@@ -34,6 +34,16 @@ fn check_ceil_div(T: type): void {
 }
 
 test() {
+    assert(unsigned_magnitude_i64(0) == 0);
+    assert(unsigned_magnitude_i64(-9223372036854775808) == (convert(u64, 1) << 63));
+    assert(unsigned_magnitude_i64(-9223372036854775807) == 9223372036854775807);
+    assert(unsigned_magnitude_i64(9223372036854775807) == 9223372036854775807);
+    for (var bit: u32 = 0; bit < 63; ++bit) {
+        var power = convert(i64, 1) << bit;
+        assert(unsigned_magnitude_i64(-power) == convert(u64, power));
+        assert(unsigned_magnitude_i64(power) == convert(u64, power));
+    }
+
     check_ceil_div(u8);
     check_ceil_div(u16);
     check_ceil_div(u32);
