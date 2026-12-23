@@ -1,0 +1,8 @@
+import tower;
+fn value(): i32 { return 1; }
+fn resolve(T: type): type {
+    if bits(usize, value) != 0 { return T; }
+    return bool;
+}
+fn infer(T: type, v: T): resolve(T) { return v; }
+print(infer(22));

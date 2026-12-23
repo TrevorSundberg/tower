@@ -1342,10 +1342,10 @@ fn ix_expression_offset(m: IMExecution*, n: FoundationNode*, enclosing: usize): 
 }
 
 fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: usize): u64 {
+    offset = ix_expression_offset(m, n, offset);
     if !ix_strict_node(m, n, offset) {
         return 0;
     }
-    offset = ix_expression_offset(m, n, offset);
     // Direct operands are observed by the read path after its cache checks.
     if m.state.trace != null && n.kind != KOperand && n.kind != KString && n.kind != KField
         && n.kind != KIndex && n.kind != KAddress && n.kind != KCall && n.kind != KTypeConstruct {

@@ -258840,3 +258840,36 @@ names the stage. Ordinary execution and grammar are unchanged.
   for the start of the file. Node now checks bytes 55 and 48 for the
   recursion and forbidden output cases while still requiring zero steps,
   empty output and the exact message. Both suites retain their cases.
+### 2026-12-23 · Use the cast location when a type computation rejects a function address
+
+The previous expression location change ran after the strict evaluator's
+eligibility check. An implicit type computation using `bits(usize, value)`
+on a function still diagnosed the body brace at 3:27. In
+`compiler/interpreter.tower`, choose the offset immediately before the
+check. This leaves the eligibility rules, execution and call-site rejection
+policy intact. The [new input](../scaffolding/tests/semantic_invalid/generic_type_reference.tower)
+now reports the forbidden cast at 4:8. An explicit stage still reports
+`comptime` at 3:7. Calling the function instead prints 22.
+
+The shared failure suite now includes that case at both pointer widths
+and worker counts. The focused executable used for these checks and the
+preceding location work is `tower-lr-work-tests scaffolding type-errors`.
+All 80 nominal wrapper checks passed, plus receipt-smoke, eight semantic
+query failure and module cache CTests and the earlier 44 location checks.
+Separate Linux x64 and wasm32-wasi probes with one and four workers
+preserved the explicit stage, runtime storage and repaired cases. On RTX
+4060 Ti the nine scene planes, 22 reconstruction hashes and neighborhood
+WGSL and SPIR-V matched fa0cbe283. An isolated archive initially lacked
+the browser dependency and Git metadata. Reusing the locked Playwright
+install and running the reconstruction script from the checkout resolved
+the harness errors.
+
+Linux x64 Release builds used LLVM 19 and
+`bash playground/scripts/build-native.sh`. On Ryzen 5 9600X one warmup
+and seven alternating same-path `--jobs 1 --emit foundation --timings`
+runs produced identical output. Whole-compile medians in ms, before to
+after, were 339.47 to 343.34 (staged loop), 392.68 to 391.15 (fixture),
+405.55 to 404.78 (manual conversion), 418.45 to 417.23 (neighborhood)
+and 795.06 to 795.78 (packing). These samples cannot isolate the cost of
+a single check. Generated operations without their own span still use
+the enclosing offset.
