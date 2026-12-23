@@ -12,34 +12,19 @@ import .library.work_arena_types;
 
 // Build LALR lookahead dependencies from LR(1) closures of LR(0) kernels.
 // Grammar order determines indices, never conflict priority or a shift bias.
-fn lr_lalr_index(value: LRStates*, state_index: usize, item: LRItem*): usize {
+fn lr_lalr_index(value: LRStates*, state_index: usize, rule: usize, position: usize): usize {
     var state = value.states.data[state_index];
-    var key: LRItem = { rule: item.rule, position: item.position, first: 0, last: 0 };
     var low: usize = 0;
     var high = state.items.values.length;
-    loop {
-        if low == high {
-            break;
-        }
-        var middle = high -low;
-        middle = middle / 2;
-        middle = middle + low;
-        if lr_item_less(&state.items.values.data[middle], &key) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
+    // The LR(0) index has one item per dotted production, without lookahead.
+    while low < high {
+        var middle = low + (high - low) / 2;
+        var entry = &state.items.values.data[middle];
+        if entry.rule == rule && entry.position == position { return state.base + middle; }
+        if entry.rule < rule || (entry.rule == rule && entry.position < position) { low = middle + 1; }
+        else { high = middle; }
     }
-    var missing = low == state.items.values.length;
-    if missing {
-        return lr_none();
-    }
-    missing = lr_item_less(&key, &state.items.values.data[low]);
-    if missing {
-        return lr_none();
-    }
-    var result = state.base + low;
-    return result;
+    return lr_none();
 }
 
 // Transient publication records for the existing derived lookahead graph.
@@ -65,7 +50,7 @@ fn lr_lalr_apply_result(graph: LRPropagation*, link: LRPropagationLink*): WorkBu
 }
 
 fn lr_lalr_link_result(value: LRStates*, output: LRLinkOutput*, source: usize, state: usize, item: LRItem*): WorkBudgetError {
-    var destination = lr_lalr_index(value, state, item);
+    var destination = lr_lalr_index(value, state, item.rule, item.position);
     if destination == lr_none() {
         return WorkBudgetError.Invalid;
     }
@@ -76,31 +61,19 @@ fn lr_lalr_link_result(value: LRStates*, output: LRLinkOutput*, source: usize, s
     return lr_lalr_apply_result(output.graph, &link);
 }
 
-fn lr_lalr_destination(value: LRStates*, state: LRState*, symbol: usize): usize {
+fn lr_lalr_edge(value: LRStates*, state: LRState*, symbol: usize): LRTransition* {
     var low: usize = 0;
     var high = state.edges.length;
-    loop {
-        if low == high {
-            break;
-        }
-        var middle = high -low;
-        middle = middle / 2;
-        middle = middle + low;
+    while low < high {
+        var middle = low + (high - low) / 2;
         if lr_symbol_less(value.analysis, state.edges.data[middle].symbol, symbol) {
             low = middle + 1;
         } else {
             high = middle;
         }
     }
-    var missing = low == state.edges.length;
-    if missing {
-        return lr_none();
-    }
-    missing = lr_symbol_less(value.analysis, symbol, state.edges.data[low].symbol);
-    if missing {
-        return lr_none();
-    }
-    return state.edges.data[low].state;
+    if low == state.edges.length || lr_symbol_less(value.analysis, symbol, state.edges.data[low].symbol) { return null; }
+    return &state.edges.data[low];
 }
 
 // Closure and goto sets depend on a dotted production, not its LR state.
@@ -264,11 +237,9 @@ source: usize, cached: LRKernelClosure*): WorkBudgetError {
             return WorkBudgetError.None;
         }
         var symbol = closure.symbols.data[index];
-        var destination = lr_lalr_destination(value, state, symbol);
-        var missing = destination == lr_none();
-        if missing {
-            return WorkBudgetError.Invalid;
-        }
+        var edge = lr_lalr_edge(value, state, symbol);
+        if edge == null { return WorkBudgetError.Invalid; }
+        var destination = edge.state;
         var next = cached.next.data[index];
         var position: usize = 0;
         loop {
@@ -409,8 +380,7 @@ fn lr_lalr_actions_result(value: LRStates*, graph: LRPropagation*): WorkBudgetEr
 }
 
 fn lr_lalr_seed_result(value: LRStates*, graph: LRPropagation*, constructs: bool): WorkBudgetError {
-    var seed: LRItem = default;
-    var start = lr_lalr_index(value, 0, &seed);
+    var start = lr_lalr_index(value, 0, 0, 0);
     if start == lr_none() {
         return WorkBudgetError.Invalid;
     }
@@ -586,9 +556,9 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
     for (var state_index = 0 .. value.states.length) {
         var state = value.states.data[state_index];
         fill(active, 0, state.items.values.length * sizeof(u8));
-        // Each frozen LR(0) state contains at most one dot-zero item for a
-        // production. Rebuild this private derived index for the current state;
-        // prediction visits need no repeated binary search or retained pointers.
+        // Initially each production maps to its dot-zero item. Expanding
+        // a group redirects only its nonempty alternatives to a shared row.
+        // The work list always holds the original item indices.
         fill(predictions, ~convert(u8, 0), index_bytes);
         var queued: usize = 0;
         for (var i = 0 .. state.items.values.length) {
@@ -599,30 +569,18 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
         for (var at = 0 .. queued) {
             var index = pending[at];
             var item = state.items.values.data[index];
-            var source = state.base + index;
             var rule = &value.analysis.rules[item.rule];
             if item.position >= rule.count { continue; }
+            var source = state.base + (item.position == 0 ? predictions[item.rule] : index);
             var symbol_index = rule.begin + item.position;
             var symbol = &value.analysis.symbols[symbol_index];
             var terminal = symbol.nonterminal == lr_none();
-            var low: usize = 0;
-            var high = state.edges.length;
-            while low < high {
-                var middle = low + (high - low) / 2;
-                var candidate = &value.analysis.symbols[state.edges.data[middle].symbol];
-                var before = terminal ? candidate.nonterminal != lr_none() || candidate.first < symbol.first
-                    : lr_symbol_less(value.analysis, state.edges.data[middle].symbol, symbol_index);
-                if before { low = middle + 1; } else { high = middle; }
-            }
-            var advanced = item; advanced.position++;
-            for(var i = low; i < state.edges.length; i++) {
-                var edge = &state.edges.data[i];
-                var candidate = &value.analysis.symbols[edge.symbol];
-                if terminal {
-                    if candidate.nonterminal != lr_none() || candidate.first > symbol.last { break; }
-                    if candidate.last > symbol.last { continue; }
-                } else { if candidate.nonterminal != symbol.nonterminal { break; } }
-                var destination = lr_lalr_index(value, edge.state, &advanced);
+            // The item graph only handles disjoint terminal labels. Distinct
+            // nonterminals may still compare equal by grammar order.
+            var edge = lr_lalr_edge(value, state, symbol_index);
+            if edge != null && value.analysis.symbols[edge.symbol].nonterminal == symbol.nonterminal {
+                var destination = lr_lalr_index(value, edge.state, item.rule, item.position + 1);
+                if destination == lr_none() { *error = WorkBudgetError.Invalid; return null; }
                 *error = lr_propagation_edge_result(graph, source, destination);
                 if *error != WorkBudgetError.None { return null; }
             }
@@ -636,10 +594,10 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
             if suffix.count == 0 && !suffix.nullable { continue; }
             var productions = &value.analysis.nonterminals[symbol.nonterminal].productions;
             // All dot-zero alternatives of this nonterminal receive the same
-            // closure inputs. Route them through one existing item, then fan
-            // out once per state, rather than repeating every suffix seed and
-            // nullable edge for every alternative. The initial start item has
-            // an independent EOF/construct seed, so keep that group separate.
+            // closure inputs. Visit each alternative for its own shifts and
+            // suffixes, but let nonempty alternatives propagate directly from
+            // the first row. Empty rules reduce here and need their own row.
+            // Keep the initial start item's independent EOF/construct seed.
             var grouped = productions.length > 1 && !(state_index == 0 && productions.data[0] == 0);
             if grouped {
                 var first = predictions[productions.data[0]];
@@ -648,7 +606,9 @@ fn lr_states_propagation_items_result(value: LRStates*, constructs: bool, budget
                     foreach(var production in productions) {
                         var local = predictions[production];
                         if local == lr_none() { *error = WorkBudgetError.Invalid; return null; }
-                        if local != first {
+                        if value.analysis.rules[production].count != 0 {
+                            predictions[production] = first;
+                        } else if local != first {
                             *error = lr_propagation_edge_result(graph, state.base + first, state.base + local);
                             if *error != WorkBudgetError.None { return null; }
                         }

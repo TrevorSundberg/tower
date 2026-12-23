@@ -13,20 +13,22 @@ fn lr_prediction_and_shift_order(current_contract: bool): void {
     var baseline = tower_test_buffer_count();
     lr_shift_equal_order_case();
     // Multiple prediction inputs share alternatives, including a recursive
-    // representative and a nullable sibling. The initial start production's
-    // independent EOF/construct seed must not leak into its other alternatives.
+    // representative and a nullable sibling. Also put the empty reduction
+    // first, so the shared row must both reduce and feed distinct shifts.
+    // Only the initial start production receives the EOF/construct seed.
     // The eager LR(1) oracle has no prediction groups and compares every action.
-    for(var nullable: usize = 0; nullable < 2; nullable++) {
+    for(var variant: usize = 0; variant < 3; variant++) {
         var rules: vector(LRProduction) = default; defer vector_dispose(&rules);
         var symbols: vector(LRSymbol) = default; defer vector_dispose(&symbols);
         lr_fixture_rule(&rules, 0, symbols.length, 1); lr_fixture_symbol(&symbols, 1, 0, 0);
         lr_fixture_rule(&rules, 0, symbols.length, 1); lr_fixture_symbol(&symbols, oracle_none(), 41, 41);
         lr_fixture_rule(&rules, 0, symbols.length, 2);
         lr_fixture_symbol(&symbols, 1, 0, 0); lr_fixture_symbol(&symbols, oracle_none(), 47, 47);
+        if variant == 2 { lr_fixture_rule(&rules, 1, symbols.length, 0); }
         lr_fixture_rule(&rules, 1, symbols.length, 2);
         lr_fixture_symbol(&symbols, 0, 0, 0); lr_fixture_symbol(&symbols, oracle_none(), 43, 43);
-        lr_fixture_rule(&rules, 1, symbols.length, nullable != 0 ? 0 : 1);
-        if nullable == 0 { lr_fixture_symbol(&symbols, oracle_none(), 37, 37); }
+        lr_fixture_rule(&rules, 1, symbols.length, variant == 1 ? 0 : 1);
+        if variant != 1 { lr_fixture_symbol(&symbols, oracle_none(), 37, 37); }
         lr_check_graph(&rules, &symbols, 2, current_contract);
     }
     assert(tower_test_buffer_count() == baseline, "Prediction groups and independent start seed cleanup");
