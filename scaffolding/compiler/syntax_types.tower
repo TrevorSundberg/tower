@@ -24,6 +24,7 @@ struct LexiconToken {
     skipped: bool;
     contextual: bool;
     identifier: bool;
+    before_identifier: bool;
 }
 
 struct LexiconChoice {
@@ -59,6 +60,7 @@ struct SyntaxNode {
     terminal_set: bool;
     appendix: bool;
     repetition: u8;
+    before_identifier: bool;
     items: vector(void*);
     replacement: void*;
     comments: vector(vector(u8));

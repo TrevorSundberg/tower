@@ -24,8 +24,13 @@ test() {
     expect_rejection("operator_inputs/match_value_result", "Expected u32, got bool; use an explicit conversion");
     expect_rejection("operator_inputs/match_value_aggregate", "Match arms require a scalar result");
     expect_rejection("operator_inputs/match_value_depth", "Expression lowering exceeds Foundation block nesting limit of 128");
-    expect_rejection("operator_inputs/float4_short", "float4 needs exactly four components");
-    expect_rejection("operator_inputs/float4_excess", "float4 needs exactly four components");
+    expect_rejection("operator_inputs/contextual_argument", "Expected contextual or contextual(Identifier)");
+    var three = "f32_3 needs exactly three components from an f32_2 and a scalar";
+    expect_rejection("operator_inputs/f32_3_short", three);
+    expect_rejection("operator_inputs/f32_3_excess", three);
+    expect_rejection("operator_inputs/f32_3_narrow", "Expected f32, got u32; use an explicit conversion");
+    expect_rejection("operator_inputs/float4_short", "f32_4 needs exactly four components");
+    expect_rejection("operator_inputs/float4_excess", "f32_4 needs exactly four components");
     expect_rejection("operator_inputs/float4_narrow", "Expected f32, got f64; use an explicit conversion");
     expect_rejection("operator_inputs/checked_count", "Buffer count exceeds four");
     expect_rejection("operator_inputs/escaped_count",

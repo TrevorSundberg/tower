@@ -565,8 +565,12 @@ fn syntax_reader_attribute_precedence(reader: SyntaxReader*, attribute: SyntaxNo
     var number = syntax_reader_attribute_node(reader, attribute.items.data[0]);
     var direction = syntax_reader_attribute_node(reader, attribute.items.data[1]);
     if number.kind != SyntaxKind.AttributeInteger { return syntax_reader_fail(reader, "Grammar precedence requires decimal digits"); }
+    return syntax_reader_precedence(reader, owner, &number.text, &direction.text);
+}
+
+fn syntax_reader_precedence(reader: SyntaxReader*, owner: SyntaxNode*, number: vector(u8)*, direction: vector(u8)*): bool {
     var maximum = maxof(u32);
-    foreach(var digit in &number.text) {
+    foreach(var digit in number) {
         if digit < AttributeDecimalZero || convert(u32, digit - AttributeDecimalZero) >= AttributeDecimalBase {
             return syntax_reader_fail(reader, "Grammar precedence requires decimal digits");
         }
@@ -575,7 +579,7 @@ fn syntax_reader_attribute_precedence(reader: SyntaxReader*, attribute: SyntaxNo
         owner.precedence = owner.precedence * AttributeDecimalBase + value;
     }
     if owner.precedence == 0 { return syntax_reader_fail(reader, "Grammar precedence must be positive"); }
-    owner.associativity = grammar_attribute_direction(&direction.text);
+    owner.associativity = grammar_attribute_direction(direction);
     if owner.associativity == GrammarAssociativity.None { return syntax_reader_fail(reader, "Unknown grammar associativity"); }
     return true;
 }
@@ -607,7 +611,13 @@ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, exp
             return syntax_reader_fail(reader, "Lexical attributes apply only to token and skip declarations");
         }
         if kind == GrammarAttributeKind.Contextual {
-            if attribute.items.length != 0 { return syntax_reader_fail(reader, "contextual takes no arguments"); }
+            if attribute.items.length != 0 {
+                var arg = syntax_reader_attribute_node(reader, attribute.items.data[0]);
+                if attribute.items.length != 1 || arg.kind != SyntaxKind.AttributeName || !grammar_attribute_equal(&arg.text, "Identifier") {
+                    return syntax_reader_fail(reader, "Expected contextual or contextual(Identifier)");
+                }
+                owner.before_identifier = true;
+            }
             if owner.contextual { return syntax_reader_fail(reader, "Duplicate contextual attribute"); }
             if owner.kind == SyntaxKind.Skip { return syntax_reader_fail(reader, "Skip rules cannot be contextual"); }
             owner.contextual = true;
@@ -672,52 +682,11 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
         if span == null {
             return false;
         }
-        for(var cursor: usize = 0; cursor != span.length; cursor++) {
-            var offset = span.start + cursor;
-            var digit = convert(u32, reader.source.text.data[offset]);
-            digit = digit - 48;
-            if digit > 9 {
-                return syntax_reader_fail(reader, "Grammar precedence requires decimal digits");
-            }
-            var overflow = rule.precedence > 429496729;
-            if !overflow {
-                if rule.precedence == 429496729 {
-                    overflow = digit > 5;
-                }
-            }
-            if overflow {
-                return syntax_reader_fail(reader, "Grammar precedence exceeds u32");
-            }
-            rule.precedence = rule.precedence * 10;
-            rule.precedence = rule.precedence + digit;
-        }
-        if rule.precedence == 0 {
-            return syntax_reader_fail(reader, "Grammar precedence must be positive");
-        }
-        var direction = syntax_reader_member(annotation, "direction");
-        span = syntax_reader_span(reader, direction);
-        if span == null {
-            return false;
-        }
-        var spelling = reader.source.text.data + span.start;
-        if bytes_compare(spelling, span.length, "left", 4) == 0 {
-            rule.associativity = 1;
-        }
-        if bytes_compare(spelling, span.length, "L>R", 3) == 0 {
-            rule.associativity = 1;
-        }
-        if bytes_compare(spelling, span.length, "right", 5) == 0 {
-            rule.associativity = 2;
-        }
-        if bytes_compare(spelling, span.length, "R<L", 3) == 0 {
-            rule.associativity = 2;
-        }
-        if bytes_compare(spelling, span.length, "nonassoc", 8) == 0 {
-            rule.associativity = 3;
-        }
-        if rule.associativity == 0 {
-            return syntax_reader_fail(reader, "Unknown grammar associativity");
-        }
+        var number: vector(u8) = {data: reader.source.text.data + span.start, length: span.length, ..default};
+        span = syntax_reader_span(reader, syntax_reader_member(annotation, "direction"));
+        if span == null { return false; }
+        var direction: vector(u8) = {data: reader.source.text.data + span.start, length: span.length, ..default};
+        if !syntax_reader_precedence(reader, rule, &number, &direction) { return false; }
     }
     if !syntax_reader_attributes(reader, node, rule) || !syntax_reader_apply_attributes(reader, rule, false) { return false; }
     loop {

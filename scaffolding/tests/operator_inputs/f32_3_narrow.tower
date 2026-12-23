@@ -1,0 +1,6 @@
+import tower;
+import library.float_constructors;
+
+print(1);
+var z: u32 = 3;
+var rgb = f32_3(f32_2(1, 2), z);

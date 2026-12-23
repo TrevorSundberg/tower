@@ -20,12 +20,14 @@ export fn lane_sum(x: f32, y: f32, z: f32, w: f32, dt: f32): f32 {
 
 test() {
     assert(lane_sum(1.0, 2.0, 3.0, 4.0, 1.0) == 46.0, "add and scale four lanes");
-    var uv: f32_2 = {x: 0.25, y: 0.75};
-    var p: f32_3 = {x: 1.0, y: 2.0, z: 3.0};
-    var v: f32_3 = {x: 0.5, y: -1.0, z: 2.0};
+    var uv = f32_2(0.25, 0.75);
+    var p = f32_3(1, 2, 3);
+    var v = f32_3(0.5, -1.0, 2);
     var next = advance(p, v, 2.0);
     assert(next.x == 2.0 && next.y == 0.0 && next.z == 7.0, "three lanes");
-    var pixel = float4(uv.yx, next.z, 0.0);
+    var rgb: f32_3 = f32_3(uv.yx, next.z);
+    assert(type_value(decltype(rgb)) != type_value(fixed.f32_3), "the separate RGB record keeps its own type");
+    var pixel = f32_4(rgb, 0);
     var doubled = vec_add(uv, uv);
     assert(doubled.x == 0.5 && doubled.y == 1.5, "two lanes");
     var rgba: fixed.f32_4* = &pixel;

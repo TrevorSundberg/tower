@@ -144,6 +144,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
         row.style = node_text_get(&source.style);
         row.skipped = source.kind == SyntaxKind.Skip;
         row.contextual = source.contextual;
+        row.before_identifier = source.before_identifier;
         var name: u8* = null;
         if !row.skipped {
             name = entry.text.data;

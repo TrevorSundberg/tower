@@ -290,29 +290,33 @@ When a type function calls `trap` to reject an argument, the diagnostic
 identifies the call that requested the type. A record with three `f32`
 fields still needs its own component type policy.
 
-### Constructing a four-lane float vector
+### Constructing float vectors
 
-Use an open import of `library.float_constructors` to bring the fixed
-float vectors and the `float4` call rules into scope.
+An open import of `library.float_constructors` lets you call the existing
+vector types by name. A single scalar fills every lane. Multiple arguments
+supply exactly the requested number of components in order.
 
 ```tower
 import tower;
 import library.float_constructors;
 
-var uv: f32_2 = {1, 2};
-var gray = float4(0.5);
-var rgb = float4(uv.yx, 3, 4).rgb;
-var pixel = float4(rgb, 1);
-print(pixel == float4(2, 1, 3, 1));
+var uv = f32_2(1, 2);
+var rgb: f32_3 = f32_3(uv.yx, 3);
+var pixel = f32_4(rgb, 1);
+print(pixel == f32_4(2, 1, 3, 1));
+print(f32_3(2, uv) == f32_3(2, 1, 2));
+print(f32_2(0.5) == f32_2(0.5, 0.5));
 ```
 
-A single scalar fills all four lanes. Two or three arguments concatenate
-scalars, `f32_2` and `f32_3` values in order and must supply exactly four
-components. Four arguments supply one scalar each. Each argument runs
-once, left to right. The result has type `f32_4` and can be used in
-`comptime`. Numeric literals take the `f32` context. For a typed integer or
-`f64` value, write the conversion explicitly, as in
-`float4(rgb, convert(f32, alpha))`.
+Each argument runs once, left to right. A pair can come before or after a
+scalar in `f32_3`. A four-lane call accepts two pairs, a triple and a scalar,
+or a pair and two scalars in any order. All three calls accept scalar lists
+and work in `comptime`. Numeric literals take the `f32` context. For a typed
+`u32` or `f64` value, write `convert(f32, alpha)` explicitly. The earlier
+`float4` spelling still works.
+
+The image shader exporter accepts scalar lists. For a mixed call such as
+`f32_3(uv, z)` in an image helper, pass `f32_3(uv.x, uv.y, z)` instead.
 
 ## Type queries and compile-time execution
 

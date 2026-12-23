@@ -1,6 +1,16 @@
 import tower;
 import library.float_vectors;
 
+// Recognize constructor names only where an expression can start. A bare
+// name still denotes the original type, including in a type argument.
+[contextual(Identifier)][type] token F32Pair = /f32_2/;
+[contextual(Identifier)][type] token F32Triple = /f32_3/;
+[contextual(Identifier)][type] token F32Quad = /f32_4/;
+parse TowerExpression |= F32Pair => replace { `f32_2` };
+parse TowerExpression |= F32Triple => replace { `f32_3` };
+parse TowerExpression |= F32Quad => replace { `f32_4` };
+parse F32QuadCall = F32Quad | 'float4';
+
 // Supply the same f32 context as a field initializer to numeric literals.
 // A typed i32 or f64 value still requires an explicit conversion.
 fn float4_input(T: type): type {
@@ -13,27 +23,52 @@ fn float4_width(T: type): usize {
     return f32_lane_count(T);
 }
 
+// Exactly one input to a two-argument f32_3 is a pair. Give the other
+// operand ordinary f32 context, including the usual lossless conversions.
+fn f32_3_input(T: type): type {
+    if type_value(T) == type_value(f32_2) { return f32_2; }
+    return f32;
+}
+
 // Stage the check at the call so an invalid list is diagnosed before effects.
+fn f32_3_split(A: type, B: type): usize {
+    var pair_first = type_value(A) == type_value(f32_2);
+    if pair_first == (type_value(B) == type_value(f32_2)) {
+        trap("f32_3 needs exactly three components from an f32_2 and a scalar", 0);
+    }
+    return pair_first ? 2 : 1;
+}
+
 fn float4_split(A: type, B: type, tail: usize): usize {
     var first = float4_width(float4_input(A));
     if first + float4_width(float4_input(B)) + tail != 4 {
-        trap("float4 needs exactly four components", 0);
+        trap("f32_4 needs exactly four components", 0);
     }
     return first;
 }
 
+fn f32_2_splat(value: f32): f32_2 { return {value, value}; }
+fn f32_2_components(x: f32, y: f32): f32_2 { return {x, y}; }
+fn f32_3_splat(value: f32): f32_3 { return {value, value, value}; }
+fn f32_3_components(x: f32, y: f32, z: f32): f32_3 { return {x, y, z}; }
 fn float4_splat(value: f32): f32_4 { return {value, value, value, value}; }
 fn float4_components(r: f32, g: f32, b: f32, a: f32): f32_4 { return {r, g, b, a}; }
 
 // Keep the copies bounded even when a caller invokes a helper directly.
-fn float4_pair(A: type, B: type, a: A, b: B, first: usize): f32_4 {
-    if first != comptime(float4_width(A)) || 4 - first != comptime(float4_width(B)) {
-        trap("Invalid float4 component split", 0);
+fn f32_pair(V: type, A: type, B: type, a: A, b: B, first: usize): V {
+    var width = comptime(f32_lane_count(V));
+    if first != comptime(float4_width(A)) || first + comptime(float4_width(B)) != width {
+        if width == 4 { trap("Invalid float4 component split", 0); }
+        trap("Invalid float vector component split", 0);
     }
-    var result: f32_4;
+    var result: V;
     copy(&result, &a, sizeof(A));
     copy(bits(f32*, &result) + first, &b, sizeof(B));
     return result;
+}
+
+fn float4_pair(A: type, B: type, a: A, b: B, first: usize): f32_4 {
+    return f32_pair(f32_4, A, B, a, b, first);
 }
 
 fn float4_triple(A: type, B: type, C: type, a: A, b: B, c: C, first: usize): f32_4 {
@@ -50,13 +85,24 @@ fn float4_triple(A: type, B: type, C: type, a: A, b: B, c: C, first: usize): f32
 }
 
 // Only the value arguments execute. decltype observes their types.
-parse CoreCall |= 'float4' '(' $value:TowerExpression ')'
+parse CoreCall |= F32Pair '(' $value:TowerExpression ')'
+    => replace { f32_2_splat($value) };
+parse CoreCall |= F32Pair '(' $x:TowerExpression ',' $y:TowerExpression ')'
+    => replace { f32_2_components($x, $y) };
+parse CoreCall |= F32Triple '(' $value:TowerExpression ')'
+    => replace { f32_3_splat($value) };
+parse CoreCall |= F32Triple '(' $a:TowerExpression ',' $b:TowerExpression ')'
+    => replace { f32_pair(f32_3, f32_3_input(decltype($a)), f32_3_input(decltype($b)), $a, $b,
+        comptime(f32_3_split(decltype($a), decltype($b)))) };
+parse CoreCall |= F32Triple '(' $x:TowerExpression ',' $y:TowerExpression ',' $z:TowerExpression ')'
+    => replace { f32_3_components($x, $y, $z) };
+parse CoreCall |= F32QuadCall '(' $value:TowerExpression ')'
     => replace { float4_splat($value) };
-parse CoreCall |= 'float4' '(' $a:TowerExpression ',' $b:TowerExpression ')'
+parse CoreCall |= F32QuadCall '(' $a:TowerExpression ',' $b:TowerExpression ')'
     => replace { float4_pair(float4_input(decltype($a)), float4_input(decltype($b)), $a, $b,
         comptime(float4_split(decltype($a), decltype($b), 0))) };
-parse CoreCall |= 'float4' '(' $a:TowerExpression ',' $b:TowerExpression ',' $c:TowerExpression ')'
+parse CoreCall |= F32QuadCall '(' $a:TowerExpression ',' $b:TowerExpression ',' $c:TowerExpression ')'
     => replace { float4_triple(float4_input(decltype($a)), float4_input(decltype($b)), float4_input(decltype($c)),
         $a, $b, $c, comptime(float4_split(decltype($a), decltype($b), float4_width(float4_input(decltype($c)))))) };
-parse CoreCall |= 'float4' '(' $r:TowerExpression ',' $g:TowerExpression ',' $b:TowerExpression ',' $a:TowerExpression ')'
+parse CoreCall |= F32QuadCall '(' $r:TowerExpression ',' $g:TowerExpression ',' $b:TowerExpression ',' $a:TowerExpression ')'
     => replace { float4_components($r, $g, $b, $a) };

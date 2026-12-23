@@ -78,6 +78,13 @@ another style. `[contextual]` applies to tokens, not skips. Precedence is a posi
 u32 binding power and `left`, `right` or `nonassoc`; quoted `"L>R"` / `"R<L"` are
 also accepted. Ordinary recursive grammar chaining remains available.
 
+When the parser accepts both an identifier and a contextual token of the
+same length, `[contextual(Identifier)]` gives the token priority over the
+identifier. For example, `library.float_constructors` uses this for `f32_3`
+at the start of an expression. A type annotation still accepts the ordinary
+name. Longer identifiers such as `f32_3_input` stay intact. Plain
+`[contextual]` keeps the usual tie order.
+
 The old `as style`, `when expected` and `@ level direction` forms remain accepted
 for compatibility. Duplicate old/new specifications are diagnosed. Attribute
 nodes retain source order, spans and canonical grammar formatting.

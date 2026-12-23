@@ -4,6 +4,7 @@ import lr_analysis;
 import lr_runtime;
 import lr_states;
 import syntax_types;
+import syntax_emission_types;
 import .library.vector;
 import lr_types;
 
@@ -105,7 +106,7 @@ export fn lexicon_destroy(value: SyntaxLexicon*): void {
 
 export fn lexicon_token(value: SyntaxLexicon*, table: LexerTable*, id: u32, style: u8*, skipped: bool, contextual: bool, identifier: bool): bool {
     var entry: LexiconToken = {
-        table: table, id: id, style: style, skipped: skipped, contextual: contextual, identifier: identifier
+        table: table, id: id, style: style, skipped: skipped, contextual: contextual, identifier: identifier, before_identifier: false
     };
     return lr_append(LexiconToken, &value.tokens, &entry);
 }
@@ -165,8 +166,11 @@ export fn lexicon_choose(value: SyntaxLexicon*, source: u8*, length: usize, star
         } else {
             if !lexicon_accepts(runtime, state, entry.id, choice) { continue; }
             var count = lex_table_match(entry.table, source, length, start);
+            // A grammar can own a spelling in one position while it remains
+            // an identifier after a dot, in a declaration or in a type.
             if count > choice.length || (count != 0 && count == choice.length
-                && !lexicon_accepts(runtime, state, choice.id, choice)) {
+                && ((entry.before_identifier && choice.id == SyntaxTokenId.Name)
+                    || !lexicon_accepts(runtime, state, choice.id, choice))) {
                 lexicon_set_choice(choice, entry, count);
             }
         }

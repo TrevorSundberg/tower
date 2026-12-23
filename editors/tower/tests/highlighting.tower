@@ -92,6 +92,13 @@
 //             ^^^^^^^ support.function.tower
     var color = float4(1.0);
 //              ^^^^^^ support.function.tower
+    var uv = f32_2(1, 2);
+//           ^^^^^ support.type.tower
+    var rgb: f32_3 = f32_3(uv, 3);
+//           ^^^^^ support.type.tower
+//                   ^^^^^ support.type.tower
+    var pixel = f32_4(rgb, 1);
+//              ^^^^^ support.type.tower
     var components = lanesof(color);
 //                   ^^^^^^^ support.function.tower
     var channel: lane_type(decltype(color)) = 0.0;

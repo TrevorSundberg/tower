@@ -1,0 +1,4 @@
+import tower;
+
+[contextual(Unknown)] token Marker = /marker/;
+print(1);
