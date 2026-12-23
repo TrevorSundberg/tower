@@ -258223,3 +258223,42 @@ pairs on one CPU the before/after median thread times were 12.334/12.330 ms
 for integer conversion, 19.290/19.290 ms for multiplication and
 17.235/17.240 ms for cell lookup. The median peak RSS was 952 KiB for both
 processes. These measurements cover the named callers on this machine.
+
+## 2026-12-23 — Explicit conversion and scalar broadcast in library.vector_lanes
+
+Draw's scene_math adapts scalar and vector weights to a blend. Tower's scalar
+`convert` rejects a vector and a direct template call needed both type
+arguments. The imported `convert_lanes(Target, value)` rule uses the operand's
+unevaluated type, checks the destination at the call and passes the value once.
+A scalar fills every lane. A vector must match the destination width.
+The type functions use nominal lane types, including for bool masks. The
+conversion follows scalar rules. Packed bit reinterpretation remains separate.
+Use `f32_3(uv, z)` to join components. No new vector aliases or implicit casts.
+
+An experiment routed all float constructors through the generic broadcast.
+It added 627 lines of Foundation to fixed_float_vectors, so the constructor
+module stays independent. The reconstruction neighborhood shader now passes
+typed f32 zero and limit values to the new rule. An integer argument hit
+the workgroup emitter's unsupported image helper parameter. An independent
+Mandelbrot experiment with a u32 pair passed a host test but the shader
+emitter rejected the local. Neither experiment extends the GPU subset.
+
+From af55b76ed with LLVM 19, ran playground/scripts/build-native.sh,
+build-wasm.sh --ide-test-only, npm run test:ide, focused Node operator tests
+and the fixed vector tests. Updated open and qualified completion expectations
+after the new type helper appeared. Checked scalar weights, bool masks,
+signed truncation at comptime, single evaluation and nominal/width errors.
+Both interpreters and Foundation replay agreed for x86_64-pc-linux-gnu and
+wasm32-wasi. Four programs passed native execution and two formatting passes.
+All 14 previous direct importers kept their outcomes and error text. Two
+Foundation outputs changed with extraction of the shared lane count.
+
+On an idle Ryzen 5 9600X, seven alternating pairs after warmup with
+`--emit foundation --timings --jobs 4` gave whole-compile medians in ms
+of 412 to 451 for the unchanged array_mip fixture, 408 to 459 for the
+manual conversion example and 310 to 475 for neighborhood with its new import.
+The named constructor experiment took 988 ms. Reducing import cost is open.
+On RTX 4060 Ti, reconstruction/check_device.sh matched all 11 parent Vulkan
+and 11 parent WebGPU readbacks byte for byte. WGSL grew from 13242 to
+13982 bytes and SPIR-V from 16808 to 17496. The nine scene_planes cases
+also matched their CPU references and previous device hashes.

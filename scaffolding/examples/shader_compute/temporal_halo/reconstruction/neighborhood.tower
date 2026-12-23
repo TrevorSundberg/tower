@@ -1,5 +1,6 @@
 import tower;
 import library.float_vectors;
+import library.vector_lanes;
 import library.graphics.array_image;
 import library.graphics.plane_image;
 import library.graphics.storage_image;
@@ -56,29 +57,14 @@ export fn neighborhood(x: u32, y: u32, z: u32, lx: u32, ly: u32, lz: u32,
     var shift_y = (state.g * convert(f32, height)) * 0.5;
     var top = ly * Stride + lx;
     var best = top + Stride + 1;
-    var sum: f32_4;
-    var square: f32_4;
-    var weighted: f32_4;
-    var lo: f32_4;
-    var hi: f32_4;
-    sum.r = 0.0;
-    square.r = 0.0;
-    weighted.r = 0.0;
-    lo.r = 1.0e30;
-    hi.r = -1.0e30;
-    sum.g = 0.0;
-    square.g = 0.0;
-    weighted.g = 0.0;
-    lo.g = 1.0e30;
-    hi.g = -1.0e30;
-    sum.b = 0.0;
-    square.b = 0.0;
-    weighted.b = 0.0;
-    lo.b = 1.0e30;
-    hi.b = -1.0e30;
-    weighted.a = 0.0;
-    var row_weights: f32_4;
-    row_weights.r = 0.0; row_weights.g = 0.0; row_weights.b = 0.0;
+    var zero: f32 = 0.0;
+    var sum = convert_lanes(f32_4, zero);
+    var square = convert_lanes(f32_4, zero);
+    var weighted = convert_lanes(f32_4, zero);
+    var limit: f32 = 1.0e30;
+    var lo = convert_lanes(f32_4, limit);
+    var hi = convert_lanes(f32_4, -limit);
+    var row_weights = convert_lanes(f32_4, zero);
     for (var row: u32 = 0; row < 3; row++) {
         for (var col: u32 = 0; col < 3; col++) {
             var at = top + row * Stride + col;

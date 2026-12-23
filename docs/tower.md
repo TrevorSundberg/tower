@@ -356,6 +356,34 @@ When a type function calls `trap` to reject an argument, the diagnostic
 identifies the call that requested the type. A record with three `f32`
 fields still needs its own component type policy.
 
+### Converting and broadcasting lanes
+
+Import `library.vector_lanes` to use `convert_lanes(Target, value)`.
+The value is evaluated once. A scalar fills every destination lane.
+For a vector, the source and destination must have the same number of
+lanes. Each component follows the scalar `convert` rules.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var p: f32_2 = {3.75, -2.5};
+var cell = convert_lanes(vec(i32, 2), p);
+var bound = convert_lanes(vec(i32, 2), 12);
+var weights = convert_lanes(f32_3, 1);
+print(cell.x);             // 3
+print(cell.y);             // -2
+print(bound.y);            // 12
+print(weights.z == 1.0);   // true
+```
+
+Both types can be `f32`, `i32`, `u32`, `bool` or a two-, three- or
+four-lane `vec` of those types. A scalar input can also be `f64`, so a
+decimal literal such as `0.5` works directly. A vector cannot be reduced
+to a scalar or silently padded. To append a component, use a constructor
+such as `f32_3(uv, z)` from the next section.
+
 ### Constructing float vectors
 
 An open import of `library.float_constructors` lets you call the existing

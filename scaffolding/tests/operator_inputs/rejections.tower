@@ -21,5 +21,5 @@ fn expect_rejection(path: u8*, diagnostic: u8*): void {
 fn expect_error_offset(offset: u8*): void {
     var actual = operator_text("errorOffset");
     defer free(actual);
-    assert(backend_equal(actual, offset), "Expected the diagnostic at the closing brace");
+    assert(backend_equal(actual, offset), "Expected the diagnostic at the offending source token");
 }

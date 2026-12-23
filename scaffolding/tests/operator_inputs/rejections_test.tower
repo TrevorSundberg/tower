@@ -4,6 +4,13 @@ test() {
     var need_lanes = "lanesof expects f32, i32, u32, bool or a vec of one of these types";
     expect_rejection("operator_inputs/lanesof_record", need_lanes);
     expect_rejection("operator_inputs/lanesof_scalar", need_lanes);
+    expect_rejection("operator_inputs/convert_lanes_width",
+        "convert_lanes needs a scalar or a vector with the destination's lane count");
+    expect_error_offset("113");
+    expect_rejection("operator_inputs/convert_lanes_record",
+        "convert_lanes expects a scalar f32, f64, i32, u32 or bool, or an f32, i32, u32 or bool vector");
+    expect_rejection("operator_inputs/convert_lanes_target",
+        "convert_lanes destination must be f32, i32, u32, bool or a vec of one of these types");
     expect_rejection("operator_inputs/lane_type_record",
         "lane_type expects f32, i32, u32, bool or a vec of one of these types");
     var need_list = "An inferred array length needs a nonempty positional initializer";

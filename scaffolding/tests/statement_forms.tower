@@ -154,12 +154,26 @@ var position = 0;
 var resolved_type: inspect_operand(signs).resolved_type = signs;
 var positive = mask(signs);
 var channel: lane_type(decltype(next_pair(&position))) = 3.5;
+// One implementation accepts a scalar weight or a per-channel mask.
+fn blend(V: type, Weight: type, a: V, b: V, factor: Weight): V {
+    var t = convert_lanes(V, factor);
+    return a + (b - a) * t;
+}
+var middle = blend(f32_3(0), f32_3(4, 8, 12), 0.5);
+var masked = blend(f32_3(0), f32_3(4, 8, 12), positive);
+var truncated = comptime(convert_lanes(vec(i32, 2), f32_2(3.75, -2.5)));
+var seen = 0;
+var pair_at = convert_lanes(vec(i32, 2), next_pair(&seen));
+var fill_at = convert_lanes(vec(u32, 4), next_lane(&seen));
 print(countof(counts) == 3 && components(mask(signs)) == 3 && lanesof(resolved_type) == 3
     && !positive.x && !positive.y && positive.z && channel == 3.5
     && type_value(lane_type(decltype(positive))) == type_value(bool)
     && type_value(lane_type(u32)) == type_value(u32)
     && lanesof(next_pair(&position)) == 2 && position == 0 && components(f32_4) == 4
-    && lanesof(false) == 1);
+    && lanesof(false) == 1 && middle == f32_3(2, 4, 6) && masked == f32_3(0, 0, 12)
+    && convert_lanes(f32_3, masked) == masked && truncated.x == 3 && truncated.y == -2
+    && seen == 3 && pair_at.x == 1 && pair_at.y == 2
+    && fill_at.r == 3 && fill_at.g == 3 && fill_at.b == 3 && fill_at.a == 3);
 
 // try returns a call's error code unless it is the zero value.
 fn step(fail: bool): Outcome { return fail ? Outcome.Failed : Outcome.None; }

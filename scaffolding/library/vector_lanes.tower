@@ -11,12 +11,17 @@ fn matching_lanes(V: type, T: type): usize {
     return 0;
 }
 
-// A scalar supplies one component to a constructor or a broadcast.
-fn vector_lane_count(V: type): usize {
+fn supported_lanes(V: type): usize {
     var width = matching_lanes(V, f32);
     if width == 0 { width = matching_lanes(V, i32); }
     if width == 0 { width = matching_lanes(V, u32); }
     if width == 0 { width = matching_lanes(V, bool); }
+    return width;
+}
+
+// A scalar supplies one component to a constructor or a broadcast.
+fn vector_lane_count(V: type): usize {
+    var width = supported_lanes(V);
     if width == 0 { trap("lanesof expects f32, i32, u32, bool or a vec of one of these types", 0); }
     return width;
 }
@@ -33,3 +38,57 @@ fn lane_type(V: type): type {
     trap("lane_type expects f32, i32, u32, bool or a vec of one of these types", 0);
     return V;
 }
+
+// Decimal literals have type f64 until the explicit scalar conversion.
+fn lane_input_count(V: type): usize {
+    if type_value(V) == type_value(f64) { return 1; }
+    return supported_lanes(V);
+}
+
+fn lane_destination(To: type, From: type): type {
+    var width = supported_lanes(To);
+    if width == 0 { trap("convert_lanes destination must be f32, i32, u32, bool or a vec of one of these types", 0); }
+    var count = lane_input_count(From);
+    if count == 0 { trap("convert_lanes expects a scalar f32, f64, i32, u32 or bool, or an f32, i32, u32 or bool vector", 0); }
+    if count != 1 && count != width {
+        trap("convert_lanes needs a scalar or a vector with the destination's lane count", 0);
+    }
+    return To;
+}
+
+fn broadcast_lane(To: type, value: lane_type(To)): To {
+    comptime if vector_lane_count(To) == 2 {
+        return {value, value};
+    } else if vector_lane_count(To) == 3 {
+        return {value, value, value};
+    } else if vector_lane_count(To) == 4 {
+        return {value, value, value, value};
+    } else {
+        return value;
+    }
+}
+
+// Select fields at compile time so image helpers need no pointer casts.
+fn converted_lanes(To: type, From: type, value: From): lane_destination(To, From) {
+    comptime if type_value(To) == type_value(From) {
+        return value;
+    } else if lane_input_count(From) == 1 {
+        // Avoid an identity cast when the scalar already has the lane type.
+        comptime if matching_lanes(To, From) != 0 {
+            return broadcast_lane(To, value);
+        } else {
+            return broadcast_lane(To, convert(lane_type(To), value));
+        }
+    } else if vector_lane_count(To) == 2 {
+        return {convert(lane_type(To), value.x), convert(lane_type(To), value.y)};
+    } else if vector_lane_count(To) == 3 {
+        return {convert(lane_type(To), value.x), convert(lane_type(To), value.y), convert(lane_type(To), value.z)};
+    } else {
+        return {convert(lane_type(To), value.r), convert(lane_type(To), value.g),
+            convert(lane_type(To), value.b), convert(lane_type(To), value.a)};
+    }
+}
+
+// Resolve the destination here so a shape error points at the call.
+parse CoreCall |= 'convert_lanes' '(' $target:TowerExpression ',' $value:TowerExpression ')'
+    => replace { converted_lanes(lane_destination($target, decltype($value)), decltype($value), $value) };

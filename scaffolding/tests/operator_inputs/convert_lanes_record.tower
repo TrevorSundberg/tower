@@ -1,0 +1,6 @@
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+struct Mimic { x: i32; y: i32; }
+var p: Mimic = {1, 2};
+print(convert_lanes(f32_2, p).x);
