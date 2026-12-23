@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+mode=${3:-both}
+case "$mode" in both|native) ;; *) echo 'expected native or both' >&2; exit 2;; esac
 modules=$(realpath -e "${1:?compiled module directory}")
 out=$(realpath -m "${2:?new device output directory}")
-mkdir "$out"
+(
+    project=$(mktemp -d)
+    trap 'rm -rf -- "$project"' EXIT
+    "${TOWERC:?Linux SDK compiler}" "$here/receiver_project.tower" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" -o "$project/build"
+    TOWER_PROJECT_DIR="$here" ATLAS_RECEIVER_OUT="$out" "$project/build"
+)
 cd "$out"
-resources=${TOWER_SHADER_RESOURCES:-$(dirname "$TOWERC")/share/tower}
-args=(--target x86_64-pc-linux-gnu --foundation "$resources/foundation.tower" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" --sysroot "${TOWER_SYSROOT:-/}" --jobs 1)
-"$TOWERC" "$here/oracle.tower" "${args[@]}" -o oracle
-"$TOWERC" "$here/vulkan.tower" "${args[@]}" --depfile vulkan.d --link "${VULKAN_LOADER:?Vulkan loader library}" -o vulkan
 export ATLAS_SPV=$modules/atlas.spv
 ATLAS_BYTES=$(stat -c%s "$ATLAS_SPV")
 ATLAS_SHA256=$(sed -n 's/^sha256=//p' "$ATLAS_SPV.manifest")
@@ -20,6 +23,7 @@ for i in 0 1 2 3; do
      if grep -Ei 'VUID-|SYNC-HAZARD|validation (warning|error)' vulkan.log; then exit 1; fi
      cmp expected.bin vulkan.bin; sha256sum upload.bin state.bin expected.bin vulkan.bin)
 done
+if [[ $mode == native ]]; then exit 0; fi
 cp "$modules/atlas.wgsl" "$here/webgpu.mjs" .
 touch index.html
 port=${ATLAS_PORT:-19743}

@@ -29,6 +29,29 @@ ATLAS_EDIT=1 bash "$f/device.sh" "$out/controls/edit" "$out/edited-device"
 bash "$f/device.sh" "$out/controls/restored" "$out/restored-device"
 ```
 
+The [receiver project](receiver_project.tower) builds the Linux x64 oracle and Vulkan
+receiver. From a checkout, use `device.sh` with that checkout's compiler or a
+compatible installed compiler. The project selects the foundation alongside the
+example tree. An explicit `TOWER_SHADER_RESOURCES` selects a different resource
+root. A detached receiver built by the project uses the compiler's installed
+resources when its source tree has no foundation. A new SDK that ships this
+project needs its Tower imports as well as the receiver's imports. The compiler
+can emit both lists with `--depfile`.
+
+To build the executables independently, set `TOWER_PROJECT_DIR` to the atlas
+directory and `ATLAS_RECEIVER_OUT` to a new output directory. Compile and run
+the project in the same Linux environment used for the device check.
+
+```bash
+"$TOWERC" "$TOWER_PROJECT_DIR/receiver_project.tower" -o receiver-project
+./receiver-project
+```
+
+The resulting directory contains `oracle`, `vulkan` and `vulkan.d`.
+The optional third argument `native` to `device.sh` runs the four native
+comparisons alone. Jenkins uses it with Chromium's SwiftShader ICD. Omit the
+argument for the physical Vulkan and WebGPU comparison above.
+
 Each native receiver verifies the selected module's manifest hash, retains the buffers, images, descriptors and pipeline until the submitted fence signals, and maps both complete destinations. WebGPU awaits queue completion and maps each readback. The comparison removes row padding. The 9×7 and 10×8 outputs have three layers and 3,432 total bytes. The larger output's last column and row expose an out-of-bounds write for the smaller destination. The four cases select mip 1/layer 1, mip 0/layer 2, disabled, and a layer beyond the bound views.
 
 On physical RTX 4060 Ti, driver 620.73.04, native Vulkan and Chromium 159.0.8154.6 WebGPU/Vulkan both produced the following SHA-256 over the two complete packed outputs in direct, ambient order.

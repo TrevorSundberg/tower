@@ -7,6 +7,7 @@ workflow continues to consume the successful Jenkins site archive.
 | Check | Producer or runner | Native execution |
 | --- | --- | --- |
 | Decimal parser and formatter, TextMate grammar | `internal.sh` invokes `check-language-ci.sh`, including all eight CTest registrations and the Node 22 editor tests | Linux x64 |
+| Linux atlas receiver | The Tower receiver project builds the scalar oracle and Vulkan executable. Jenkins runs four cases using the locked Chromium SwiftShader ICD and compares each fenced readback with its oracle. | Linux x64, software Vulkan |
 | Hosted ELF | `check-hosted-elf.sh` links the Tower and LLD images for both CPUs | Four x64 runs in Jenkins. The four AArch64 runs require a native arm64 Linux executor with the matching archive. |
 | Mach-O and CLI PE, raw and optimized | `check-linux-linkers.sh` uses the already built compiler | Windows CLI exception. Native signing and execution on both Mac architectures are pending. |
 | Published cross linker, standalone and library | The same Jenkins stage runs `check-published-linker.sh` using the pinned `f7545d65` resources | Windows execution exception. Native signing and execution on both Mac architectures are pending. |

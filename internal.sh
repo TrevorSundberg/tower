@@ -422,6 +422,17 @@ fi
 # Both the per-edit and cached-load limits need the parallel build to drain.
 release_phase_boundary 'temporal compiler splice timings'
 TOWER_SPLICE_TESTS="$repo/build/native-opcodes" "$core_state/opcode-fixture-project"
+release_phase_boundary 'atlas receiver on SwiftShader'
+(
+  atlas="$repo/scaffolding/examples/shader_compute/atlas_mip"
+  chromium=$(cd "$repo/playground" && node -p 'require("node:path").dirname(require("playwright").chromium.executablePath())')
+  export TOWERC="$native/towerc" SDK=/usr TOWER_LLVM_ROOT="$(dirname "$llvm_bin")"
+  export VULKAN_LOADER="$chromium/libvulkan.so.1" VK_DRIVER_FILES="$chromium/vk_swiftshader_icd.json"
+  export VK_ICD_FILENAMES="$VK_DRIVER_FILES" LD_LIBRARY_PATH="$chromium${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  unset TOWER_SHADER_RESOURCES ATLAS_EDIT
+  bash "$atlas/build.sh" "$core_state/atlas-shader" vulkan
+  bash "$atlas/device.sh" "$core_state/atlas-shader" "$core_state/atlas-device" native
+)
 release_phase_boundary 'deployment verification'
 npm run test:deployment --prefix playground
 release_phase_boundary

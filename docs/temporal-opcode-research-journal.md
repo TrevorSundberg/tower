@@ -257462,3 +257462,28 @@ Wasm callback revision 2 still failed twice at 0.981 and 0.909 ms.
 The broader performance requirement remains open. The serial process
 totals include startup, oracle checks and compilation inside Node.
 They do not establish an end-to-end speedup or retained compiler coverage.
+
+## 2026-12-23 — Atlas native receiver project
+
+The atlas receiver's Tower entry selects the scalar oracle, native receiver,
+Linux x64 target, compiler options, Vulkan loader and depfile. A checkout and
+a relocated SDK both use the foundation beside their example tree. An explicit
+resource override takes precedence. The documented historical SDK at
+`8f16abe557c8da3f16dd14fac8ba249ccf21d192` passed its own member checks and
+all four Vulkan and WebGPU cases. The missing imports in the ordinary compiler
+kit arose when that kit supplied the foundation for the checkout's receiver.
+
+On the RTX 5070 Ti, the historical SDK, checkout and relocated current kit gave
+the same four Vulkan readbacks. Chromium 159.0.8154.6 passed the physical WebGPU
+comparison. Changing the oracle's input texels changed the first readback. The
+edited and independently clean builds produced byte-identical executables and
+all 16 case files. They took 3.11 and 3.10 seconds. A bad loader and an invalid
+explicit resource root left the output available for retry. Building into an
+existing directory preserved its files.
+
+The Linux release recipe uses the locked Chromium SwiftShader loader and ICD
+for the four native comparisons. It compiles the Vulkan shader and both receiver
+programs, waits for each fence, and compares the mapped bytes with the scalar
+oracle. The focused software check took 3.57 seconds and matched the physical
+readbacks. The physical browser comparison remains part of the default device
+command.
