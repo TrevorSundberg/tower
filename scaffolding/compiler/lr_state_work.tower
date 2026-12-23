@@ -6,6 +6,7 @@ import lr_states;
 import lr_types;
 import lr_work;
 import parser_workers;
+import .library.integer_bits;
 import .library.vector;
 import .library.work_vector;
 import .library.work_vector_types;
@@ -107,13 +108,13 @@ export fn lr_states_create_parallel_result(analysis: LRAnalysis*, anchor: void*,
             // Closure expansion can add work; this is a conservative admission
             // estimate, not a claim that every edge has identical cost.
             var items = state.items.values.length;
-            var symbols_per_job = LRStateWorkPerJob / items + (LRStateWorkPerJob % items != 0 ? 1 : 0);
+            var symbols_per_job = ceil_div_unsigned(LRStateWorkPerJob, items);
             count = state.symbols.length / symbols_per_job;
             // Keep the measured coarse grain for narrow batches. Once several
             // full chunks are available, finer pieces profitably fill more lanes.
             if count >= LRStateRefineMinimumJobs {
                 var work_per_job = LRStateWorkPerJob / 2;
-                symbols_per_job = work_per_job / items + (work_per_job % items != 0 ? 1 : 0);
+                symbols_per_job = ceil_div_unsigned(work_per_job, items);
                 count = state.symbols.length / symbols_per_job;
             }
             if count > capacity { count = capacity; }

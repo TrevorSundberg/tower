@@ -71,11 +71,9 @@ fn bind_scene_views(device: VkDeviceHandle*, p: ScenePipeline*, views: SceneView
     return true;
 }
 
-fn scene_tiles(extent: u32): u32 { return extent / TiledWordEdge + (extent % TiledWordEdge == 0 ? 0 : 1); }
-
 fn record_scene(pass: GpuComputePass*, p: ScenePipeline*, set: VkDescriptorSetHandle*, width: u32, height: u32): void {
     var cmd = vulkan.vk_compute_command_buffer(pass);
     vkCmdBindPipeline(cmd, VkComputeBindPoint, p.handles.compute);
     vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.handles.layout, p.coordinates.group, 1, &set, 0, null);
-    vulkan.gpu_dispatch(pass, scene_tiles(width), scene_tiles(height), 1);
+    vulkan.gpu_dispatch(pass, word_grid_tiles(width), word_grid_tiles(height), 1);
 }

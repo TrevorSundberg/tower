@@ -7,6 +7,13 @@ fn align_up_power_of_two(T: type, value: T, alignment: T): T {
     return (value + mask) & ~mask;
 }
 
+// Smallest number of groups of divisor elements that cover value. Both
+// operands are unsigned and divisor must be nonzero. Computing from the
+// quotient and remainder also works when value is the maximum of its type.
+fn ceil_div_unsigned(T: type, value: T, divisor: T): T {
+    return value / divisor + (value % divisor != 0 ? 1 : 0);
+}
+
 // Set the lowest width bits of a u64. Zero selects no bits, and any width
 // of 64 or greater selects the entire word.
 fn low_bits_mask(width: u32): u64 {

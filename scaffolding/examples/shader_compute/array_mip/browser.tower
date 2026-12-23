@@ -38,10 +38,6 @@ export fn create_module(device: provider.BrowserDevice*): GpuShader* {
     return provider.browser_device_module(device, {data: data, size: size});
 }
 
-fn tile_count(extent: u32): u32 {
-    return extent / TiledWordEdge + (extent % TiledWordEdge == 0 ? 0 : 1);
-}
-
 export fn record_level(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
     previous: provider.BrowserView*, next: provider.BrowserView*, group_index: u32,
     sampled_binding: u32, storage_binding: u32, width: u32, height: u32, layers: u32): void {
@@ -54,5 +50,5 @@ export fn record_level(device: provider.BrowserDevice*, pass: GpuComputePass*, p
         sizeof(decltype(entries)) / sizeof(provider.BrowserGroupEntry));
     provider.gpu_set_compute_pipeline(pass, pipeline);
     provider.webgpu_compute_group(pass, group_index, group);
-    provider.gpu_dispatch(pass, tile_count(width), tile_count(height), layers);
+    provider.gpu_dispatch(pass, word_grid_tiles(width), word_grid_tiles(height), layers);
 }

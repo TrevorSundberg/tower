@@ -18,7 +18,36 @@ fn check_alignment(T: type): void {
     }
 }
 
+fn check_ceil_div(T: type): void {
+    var zero: T = 0;
+    var one: T = 1;
+    var maximum = ~zero;
+    assert(ceil_div_unsigned(zero, maximum) == 0);
+    assert(ceil_div_unsigned(one, maximum) == 1);
+    assert(ceil_div_unsigned(maximum - 1, maximum) == 1);
+    assert(ceil_div_unsigned(maximum, maximum) == 1);
+    assert(ceil_div_unsigned(maximum, one) == maximum);
+    assert(ceil_div_unsigned(maximum, convert(T, 2)) == maximum / 2 + 1);
+    assert(ceil_div_unsigned(convert(T, 20), convert(T, 7)) == 3);
+    assert(ceil_div_unsigned(convert(T, 21), convert(T, 7)) == 3);
+    assert(ceil_div_unsigned(convert(T, 22), convert(T, 7)) == 4);
+}
+
 test() {
+    check_ceil_div(u8);
+    check_ceil_div(u16);
+    check_ceil_div(u32);
+    check_ceil_div(u64);
+    check_ceil_div(usize);
+
+    // The sum fits in u16 even when the corresponding u8 addition wraps.
+    for (var d: u16 = 1; d <= 255; ++d) {
+        for (var n: u16 = 0; n <= 255; ++n) {
+            var quotient = (n + d - 1) / d;
+            assert(convert(u16, ceil_div_unsigned(convert(u8, n), convert(u8, d))) == quotient);
+        }
+    }
+
     check_alignment(u8);
     check_alignment(u16);
     check_alignment(u32);

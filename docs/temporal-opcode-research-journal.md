@@ -257170,3 +257170,29 @@ answer matches the modeled permission checks for a shared source and
 an exclusive destination in the same live allocation. This concerns
 sequential accesses. It assumes the owner keeps the allocation live
 and leaves temporal re-execution unchanged.
+
+## 2026-12-23 — Unsigned ceiling division for parser batches and compute tiles
+
+The LR scheduler rounds its per-job symbol count up. Array mip and scene
+plane dispatchers need the same operation on both WebGPU and Vulkan.
+`library.integer_bits.ceil_div_unsigned(value, divisor)` takes unsigned
+operands of the same width and a nonzero divisor. It uses the quotient
+and remainder, so zero needs zero groups and the largest value is safe.
+The four dispatch paths and the native atlas fixture use the word grid's
+`word_grid_tiles` with the same edge as the workgroup declaration.
+
+The registered integer-bits test checks u8, u16, u32, u64 and usize. Its
+u8 oracle checks all 65,280 pairs with a nonzero divisor, using u16 for
+the sum. The tests caught floor division, an overflowing round-up addition,
+and an extra group on exact multiples. RTX 5070 Ti Vulkan and Chromium
+WebGPU readbacks passed for the array mip, scene planes and atlas fixtures.
+
+On Linux x64, 20 alternating pairs on CPU 8 each ran 40 million inputs
+per version and workload. Against `214f16b1a`, the tile median was
+56.486 ms before and 56.546 ms after; the tile routine's machine code
+was identical. The variable-divisor scheduler median was 66.580 ms
+before and 66.371 ms after. Its nonzero-divisor instructions were
+identical. The only changed immediate identifies the divide-by-zero
+diagnostic. Neither routine allocates. A separate ECS probe with
+known-positive row counts took 66.253 ms with its original subtraction
+and 69.379 ms with the general quotient. ECS keeps its original formula.
