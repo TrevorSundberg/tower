@@ -6971,3 +6971,80 @@ bounded vector operations and the modeled semantics. The observer
 is only enabled for the proof tool. Next establish that every
 successful build walk over this fragment supplies a complete
 projection, including helper selection and scope exits.
+
+### 2026-12-23 · Checking that every requested theorem was replayed
+
+**Motivation.** A proof about indexed access needs to reach the program
+that borrows the storage. In the separate partition experiment, local
+axiom queries resolved short names inside a namespace. The exporter
+looked for those names outside the namespace. It reported missing
+constants but returned success with a partial file. Lean's replay
+and Tower both accepted the 1,294 declarations that remained. Neither
+had been given the list of conclusions to require. I discarded the
+partial result, fully qualified every new name, located each requested
+theorem record and repeated the checks.
+
+**Decision.** The [audit](../../cmake/TowerLeanAudit.cmake) now sends
+its independently maintained list to the exporter and to each replay.
+The [Tower command](../../scaffolding/tools/check_lean.tower) requires
+a theorem for every name after the workers finish. The comparison
+uses the parsed chain of string components. A single label containing
+a dot cannot stand for two components. An axiom, definition, dependency
+under another name or incomplete replay cannot satisfy the request.
+The option belongs to the replay tool. It adds no rule to the kernel.
+Standalone whole-file replay remains available for the Arena and
+Mathlib inputs.
+
+**Checks.** Use the [documented build](../../scaffolding/cornerstone/README.md#try-a-proof)
+with Lean 4.37.0 and the reader and successor tests. The reader
+exercises one and four workers. The successor audit requests an extra
+missing name on a valid file. Removing the final theorem also leaves
+a valid 13-declaration file, which fails when two_is_next is required.
+Both worker counts rejected the original partial file for missing
+UseVector.valid and accepted the corrected 102-root file. Both found
+all 731 requested theorems across the five saved copy, shared, mixed,
+heap and offset exports. The 9 focused reader, successor, heap, swap,
+triangle, temporal and row tests on 29f88d211 passed in 60.58 seconds.
+All three regenerated heap exports, their sources and both worker
+reports were byte-identical to the earlier evidence.
+
+**Separate proof experiment.** In the scalar projection, splitting
+a live array into two in-range parts suffices for the copy permission
+test. During a sequence of scalar effects on one side the other
+retains its bytes, initialization and access decision. This excludes
+resize and free. A reverse scan can infer a moving bound from later
+accesses. An inconclusive scan keeps the full pairwise check. The
+model proves the same answer on all inputs, including rejection.
+It relates the reverse vector to program order and proves that the
+two reported positions identify a real byte conflict. In an example
+the write at access 2 conflicts with the read at access 3 through a
+shifted pointer. Thirty-two calls to Tower's actual search agreed
+with the model. Eight passed, twelve reported 1 and 4, and twelve
+reported 3 and 4. Changing either position or either verdict failed
+Lean replay. The full export has 102 axiom-free results and 1,377
+declarations. Both worker counts rejected each of the 32 new proof
+substitutions at its edited record. The proof drivers and evidence
+are in the workspace under the preceding groups directory in
+partition/vector and roots. They remain separate from profile admission.
+
+**Cost and limits.** An earlier comparison of one ELF section examined
+only startup code. Comparing whole files confirmed equality of all
+six ordinary and Stronghold caller pairs. With a runtime i32 argument,
+both library exports emitted the same seven executable bytes. On a
+pinned logical CPU, 20 alternating pairs of 20 million dependent calls
+gave 1.4303 and 1.4396 ns per call respectively. Both agreed with the
+formula on 1,000,005 inputs. This measures one optimized function.
+It gives no general runtime guarantee. Local qualification of 3ae0bb94f
+passed in 752.635 s. Jenkins 960 passed in 1,093.580 s including an
+executor wait after 156.357 s in the initial queue. Both site artifact
+requests returned HTTP 404 and the public receipt still named d9eec2ad2
+on retry. Publication remains unverified.
+
+**Trust and next check.** A required name alone cannot bind an arbitrary
+statement to the intended program. The source, axiom audit, typed
+projection and correspondence to the implementation remain important.
+The model assumes valid nonwrapping ranges, correct path identity and
+successful vector operations. Next connect each checked instruction to
+the actual admission walk and its claimed permissions. General heap
+admission, moving storage, concurrent use and backend correctness
+remain open.

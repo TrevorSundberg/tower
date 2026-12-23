@@ -54,6 +54,27 @@ rejected, and 2 means declined, including an unsupported feature,
 unreadable input or a resource limit. A crash or a timeout fails the
 test. Keep the mapped input unchanged until the process exits.
 
+### Checking a particular theorem
+
+The checker normally validates the declarations present in the export.
+To check that the export includes the proof you requested, pass its full
+name separately. You can list several names after the same option.
+
+```sh
+IN=build/lean/Successor.ndjson build/lean/tower-check-lean --require-theorems two_is_next
+```
+
+The Tower proof audits pass the same names to the exporter and the
+checker. After all workers succeed, every requested name must identify
+a theorem. An axiom, a definition, or a missing name fails the check.
+Use dots between nonempty string components, as in `Indexed.permission`.
+Numeric components and quoted components containing dots are outside
+this option's syntax.
+
+The name check detects incomplete exports. It cannot establish that
+an untrusted file gives the intended statement to a name. Keep the
+generated source, its axiom report and the matching export together.
+
 ## Repeat the roadmap checks offline
 
 The tests take local paths and check SHA-256 before running. The

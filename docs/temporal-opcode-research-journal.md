@@ -257005,3 +257005,14 @@ resolution. Every run returned 390558988706006266. The shared arithmetic
 allocates no storage. LLVM 19, Tower's Linux x64 bootstrap, the same
 `--library --emit object --target` options and the same external-call
 benchmark were used for both variants.
+
+### 23 December 2026. Checking the requested Stronghold theorems
+
+A missing qualified name produced an incomplete proof export whose
+remaining declarations checked. The Tower replay now receives the same
+required theorem list as the exporter, including all three temporal
+roots. The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--checking-that-every-requested-theorem-was-replayed)
+records the reproduction, the array permission experiment and the
+trust boundary. The four_parts audit and both checks of the successor
+example passed. Temporal execution and the published acceptance
+criteria are unchanged.

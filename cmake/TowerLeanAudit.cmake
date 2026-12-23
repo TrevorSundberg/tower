@@ -266,7 +266,7 @@ if(REPLAY)
     OUTPUT_FILE "${module}.ndjson" COMMAND_ERROR_IS_FATAL ANY)
   foreach(jobs IN ITEMS 1 4)
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env "IN=${module}.ndjson"
-      "TOWER_LEAN_JOBS=${jobs}" "${REPLAY}"
+      "TOWER_LEAN_JOBS=${jobs}" "${REPLAY}" --require-theorems ${names}
       OUTPUT_FILE "${module}.${jobs}.tower.out" COMMAND_ERROR_IS_FATAL ANY)
   endforeach()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files

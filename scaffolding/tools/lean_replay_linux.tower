@@ -1,8 +1,42 @@
 import tower;
+import .library.libc;
 import .host.driver_map_posix;
 import .cornerstone.lean.terms;
 import .cornerstone.lean.kernel;
 import tool_process_linux;
+
+// Export roots are supplied separately from the untrusted file. Only
+// names made of nonempty string components are used by Tower's audits.
+// Compare the parsed components from the leaf up. A single label "A.b"
+// must never stand in for the two labels of A.b.
+fn theorem_name(k: Kernel*, name: u32, text: u8*, length: usize): bool {
+    while name != k.anonymous {
+        var e = at(k,name);
+        var size = convert(usize,e.c);
+        if e.tag != Form.Str || size == 0 || size > length { return false; }
+        var start = length - size;
+        if memcmp(&k.text.data[e.b],&text[start],size) != 0 { return false; }
+        for (var i = start .. length) {
+            if text[i] == 46 { return false; }
+        }
+        if start == 0 { return e.a == k.anonymous; }
+        if text[start-1] != 46 { return false; }
+        length = start-1;
+        name = e.a;
+    }
+    return false;
+}
+
+// Only call after every worker has completed successfully. A well-typed
+// dependency, axiom, or definition cannot discharge a missing theorem.
+fn replayed_theorem(k: Kernel*, text: u8*): bool {
+    if k.result.status != 0 { return false; }
+    var length = strlen(text);
+    foreach (var &d in &k.defs) {
+        if d.kind == Kind.Theorem && d.state == 2 && theorem_name(k,d.name,text,length) { return true; }
+    }
+    return false;
+}
 
 // The command is single-threaded at fork. Child processes inherit an
 // immutable copy of the parsed input and own independent reduction pools.

@@ -31,7 +31,11 @@ fn depth_limit(): u32 {
 export fn main(argc: i32, argv: u8**): i32 {
     var path = getenv("IN");
     var file: DriverMappedFile = default;
-    if argc != 1 || path == null || !driver_platform_map(path, &file) {
+    if argc != 1 && (argc < 3 || strcmp(argv[1],"--require-theorems") != 0) {
+        puts("Usage: tower-check-lean [--require-theorems NAME ...]");
+        return 2;
+    }
+    if path == null || !driver_platform_map(path, &file) {
         puts("Set IN to a readable Lean export file.");
         return 2;
     }
@@ -49,6 +53,16 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer drop_nats(&k,0);
     if lean_read(&k,file.data,file.length,depth_limit(),getenv("TOWER_LEAN_PROGRESS") != null) {
         run_lanes(&k,jobs);
+        if k.result.status == 0 && argc > 1 {
+            for (var i: i32 = 2; i < argc; i++) {
+                if !replayed_theorem(&k,argv[i]) {
+                    puts("The export is missing a required theorem. Check the full name and regenerate the export.");
+                    puts(argv[i]);
+                    reject(&k,"missing required theorem");
+                    break;
+                }
+            }
+        }
     }
     var result = k.result;
     var verdict = result.status == 0 ? "accepted" : result.status == 1 ? "rejected" : "declined";

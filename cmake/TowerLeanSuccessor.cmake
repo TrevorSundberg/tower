@@ -18,6 +18,8 @@ endif()
 run_lean_step(Successor.ndjson 0 "${CMAKE_COMMAND}" -E env
   "LEAN_PATH=${CMAKE_CURRENT_BINARY_DIR}" "${EXPORTER}" Successor -- two_is_next)
 run_lean_step(Changed.ndjson 0 "${MUTATE}" Successor.ndjson)
+run_lean_step(Missing.tower.out 1 "${CMAKE_COMMAND}" -E env
+  "IN=Successor.ndjson" "TOWER_LEAN_JOBS=4" "${CHECKER}" --require-theorems two_is_next Loan.missing)
 foreach(file IN ITEMS Successor Changed)
   set(status 0)
   if(file STREQUAL Changed)
@@ -25,7 +27,7 @@ foreach(file IN ITEMS Successor Changed)
   endif()
   foreach(jobs IN ITEMS 1 4)
     run_lean_step("${file}.${jobs}.tower.out" "${status}" "${CMAKE_COMMAND}" -E env
-      "IN=${file}.ndjson" "TOWER_LEAN_JOBS=${jobs}" "${CHECKER}")
+      "IN=${file}.ndjson" "TOWER_LEAN_JOBS=${jobs}" "${CHECKER}" --require-theorems two_is_next)
   endforeach()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files
     "${file}.1.tower.out" "${file}.4.tower.out" COMMAND_ERROR_IS_FATAL ANY)

@@ -83,8 +83,56 @@ fn check_universes(): bool {
     return expect_result(input.data,1,14,"declaration type mismatch");
 }
 
+// All three proofs are the identity on a proposition. Only the first
+// has the requested two-component name. The other declarations include
+// an axiom and a safe definition of exactly the same proposition.
+fn check_theorem_names(jobs: usize): bool {
+    var lines: u8*[19] = {
+        "{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n",
+        "{\"in\":1,\"str\":{\"pre\":0,\"str\":\"Loan\"}}\n",
+        "{\"in\":2,\"str\":{\"pre\":1,\"str\":\"checked\"}}\n",
+        "{\"in\":3,\"str\":{\"pre\":0,\"str\":\"Other.checked\"}}\n",
+        "{\"in\":4,\"str\":{\"pre\":1,\"str\":\"assumed\"}}\n",
+        "{\"in\":5,\"str\":{\"pre\":1,\"str\":\"defined\"}}\n",
+        "{\"in\":6,\"num\":{\"pre\":1,\"i\":7}}\n",
+        "{\"ie\":0,\"sort\":0}\n",
+        "{\"ie\":1,\"bvar\":0}\n",
+        "{\"ie\":2,\"bvar\":1}\n",
+        "{\"ie\":3,\"forallE\":{\"type\":1,\"name\":0,\"binderInfo\":\"default\",\"body\":2}}\n",
+        "{\"ie\":4,\"forallE\":{\"type\":0,\"name\":0,\"binderInfo\":\"default\",\"body\":3}}\n",
+        "{\"ie\":5,\"lam\":{\"type\":1,\"name\":0,\"binderInfo\":\"default\",\"body\":1}}\n",
+        "{\"ie\":6,\"lam\":{\"type\":0,\"name\":0,\"binderInfo\":\"default\",\"body\":5}}\n",
+        "{\"thm\":{\"all\":[2],\"name\":2,\"levelParams\":[],\"type\":4,\"value\":6}}\n",
+        "{\"thm\":{\"all\":[3],\"name\":3,\"levelParams\":[],\"type\":4,\"value\":6}}\n",
+        "{\"thm\":{\"all\":[6],\"name\":6,\"levelParams\":[],\"type\":4,\"value\":6}}\n",
+        "{\"axiom\":{\"name\":4,\"levelParams\":[],\"type\":4,\"isUnsafe\":false}}\n",
+        "{\"def\":{\"all\":[5],\"name\":5,\"levelParams\":[],\"type\":4,\"value\":6,\"hints\":\"abbrev\",\"safety\":\"safe\"}}\n"
+    };
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    for (var i = 0 .. countof(lines)) {
+        if !bytes_append(&input,lines[i],strlen(lines[i])) { return false; }
+    }
+    var k: Kernel = default;
+    defer dispose_kernel(&k);
+    defer drop_nats(&k,0);
+    if !lean_read(&k,input.data,input.length,1024,false) || replayed_theorem(&k,"Loan.checked") { return false; }
+    run_lanes(&k,jobs);
+    if k.result.status != 0 || k.result.count != 5 || !replayed_theorem(&k,"Loan.checked") {
+        puts(k.result.reason);
+        return false;
+    }
+    var absent: u8*[12] = {"", "checked", "Loan", "Loan.check", ".Loan.checked", "Loan..checked",
+        "Loan.checked.", "Other.checked", "Loan.7", "Loan.assumed", "Loan.defined", "Loan.missing"};
+    for (var i = 0 .. countof(absent)) {
+        if replayed_theorem(&k,absent[i]) { puts(absent[i]); return false; }
+    }
+    return true;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
-    if !check_universes()
+    if !check_theorem_names(1) || !check_theorem_names(4)
+        || !check_universes()
         || !check_dependency(51,48,0,"checked")
         || !check_dependency(51,50,1,"cyclic declaration")
         || !check_dependency(48,49,1,"declaration type mismatch")
