@@ -1,0 +1,6 @@
+import tower;
+import library.vector_lanes;
+
+struct Pair { x: u32; y: u32; }
+var pair: Pair = {1, 2};
+var result = select_lanes(pair, pair, true);

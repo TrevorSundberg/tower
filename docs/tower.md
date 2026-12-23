@@ -379,6 +379,32 @@ The functions check the declared type. A numeric vector or a record with
 three Boolean fields triggers an error at the call, even when the record
 has the same layout as `vec(bool, 3)`.
 
+### Selecting lanes
+
+`select_lanes(a, b, mask)` chooses `b` where the mask is true and `a`
+where it is false. A single Boolean chooses the whole value. A vector
+mask needs one Boolean per lane. Both values must have the same type,
+either `f32`, `i32`, `u32`, `bool` or a two-, three- or four-lane vector
+of one of those types.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var previous: f32_3 = {1, 2, 3};
+var current: f32_3 = {4, 5, 6};
+var changed: vec(bool, 3) = {true, false, true};
+var pixel = select_lanes(previous, current, changed);
+print(pixel.x == 4 && pixel.y == 2 && pixel.z == 6);  // true
+print(select_lanes(10, 20, false));                  // 10
+```
+
+Like other function calls, this evaluates all three arguments once,
+left to right. Use `condition ? b : a` when only one expression should run.
+Selection copies the chosen bits directly. A selected negative zero keeps
+its sign, and an unselected NaN cannot affect the result.
+
 ### Converting and broadcasting lanes
 
 Import `library.vector_lanes` to use `convert_lanes(Target, value)`.

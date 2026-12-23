@@ -1,0 +1,7 @@
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var a: vec(i32, 2) = {1, 2};
+var b: vec(u32, 2) = {1, 2};
+var result = select_lanes(a, b, true);

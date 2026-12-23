@@ -164,13 +164,28 @@ if !any(positive) || all(positive) || any(off) || !all(on)
     || !any(next_mask(&mask_calls)) || all(next_mask(&mask_calls)) || mask_calls != 2
     || any(false) || !all(true) { trap("Boolean mask reduction", 0); }
 var channel: lane_type(decltype(next_pair(&position))) = 3.5;
-// One implementation accepts a scalar weight or a per-channel mask.
+// Interpolate numeric weights. Select Boolean lanes without arithmetic.
 fn blend(V: type, Weight: type, a: V, b: V, factor: Weight): V {
     var t = convert_lanes(V, factor);
     return a + (b - a) * t;
 }
 var middle = blend(f32_3(0), f32_3(4, 8, 12), 0.5);
-var masked = blend(f32_3(0), f32_3(4, 8, 12), positive);
+var weights = convert_lanes(f32_3, positive);
+var masked = select_lanes(f32_3(0), f32_3(4, 8, 12), positive);
+var quiet: u32 = 0x7fc00023;
+var nan = bits(f32, quiet);
+var edge = select_lanes(f32_3(-0.0, 2, nan), f32_3(1, nan, 3), positive);
+var order = 0;
+var first = select_lanes(advance(&order), advance(&order), advance(&order) == 2);
+var pair_mask: vec(bool, 2) = {true, false};
+var picked = select_lanes(next_pair(&order), next_pair(&order), pair_mask);
+var hidden: vec(bool, 4) = default;
+var flags = select_lanes(hidden, on, next_mask(&mask_calls));
+if weights != f32_3(0, 0, 1) || bits(u32, edge.x) != 0x80000000 || edge.y != 2 || edge.z != 3
+    || bits(u32, select_lanes(edge, f32_3(nan), true).x) != quiet
+    || first != 1 || order != 7 || picked.x != 6 || picked.y != 5
+    || flags.r || flags.g || flags.b || !flags.a || mask_calls != 3
+    || comptime(select_lanes(5, 7, true)) != 7 { trap("Boolean lane selection", 0); }
 var truncated = comptime(convert_lanes(vec(i32, 2), f32_2(3.75, -2.5)));
 var seen = 0;
 var pair_at = convert_lanes(vec(i32, 2), next_pair(&seen));

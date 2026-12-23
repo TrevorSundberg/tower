@@ -65,6 +65,8 @@ fn ide_completion_checks(): void {
     q_labels(&f, "import tower; import library.vector_lanes; var x = convert_lan|", "convert_lanes");
     q_offer(&f, "import tower; import library.vector_lanes; var x = an|", "any", true);
     q_offer(&f, "import tower; import library.vector_lanes as v; var x = v.al|", "all", true);
+    q_labels(&f, "import tower; import library.vector_lanes; var x = select_lan|", "select_lanes");
+    q_labels(&f, "import tower; import library.vector_lanes as v; var x = v.select_lan|", "select_lanes");
     q_labels(&f, "import tower; import library.vector_lanes as v; var x: v.lane_|", "lane_destination|lane_type");
     q_file(&f, "lib/choose.tower", "import tower; fn choose(): type { if true { return i32; } return u32; } fn choose_value(T: type): bool { return true; }");
     q_labels(&f, "import tower; import lib.choose; var v: choo|", "choose");

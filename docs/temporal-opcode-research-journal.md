@@ -258581,3 +258581,40 @@ or linker driver stopped the project on the first guest. The shared
 launcher reproduced the previous opcode project's 20 outputs for
 `bulk_expression` and `isolated_heap` on Linux x64 and Wasm. All 11 focused
 temporal entry and code edit checks passed.
+### 2026-12-23 · Selecting vector lanes without arithmetic
+
+The Boolean mask example in `tests/statement_forms.tower` used arithmetic
+interpolation. On Linux and wasm32-wasi, mixing `(1, NaN, -0)` and
+`(NaN, 2, 1)` with weights `(0, 1, 0)` produced two NaNs and lost the
+sign of zero. [Selecting lanes](tower.md#selecting-lanes) uses the argument
+order of [WGSL select](https://www.w3.org/TR/WGSL/#select). The ordinary
+Tower function evaluates both inputs and the mask once, then copies the
+chosen components. The fixture still tests interpolation with a numeric
+weight and conversion of a Boolean vector to floating-point weights.
+
+A first version with one value type parameter rejected mismatched numeric
+vectors with "Conflicting inferred types for 'V'". Inferring the two types
+separately lets the return type explain that they must match. Nominal checks
+reject lookalike records as values or masks. A single bool chooses the entire
+value. Otherwise the Boolean vector must match the value width.
+
+Linux x64 with LLVM 19, execution, backend, work and module tests enabled.
+Run `tower-lr-work-tests scaffolding type-errors` to check all four diagnostics
+with one and four workers at both pointer widths. Build `tower-module-cache-tests`
+for the CTest named `tower-module-cache-regressions`. The CTest name itself
+is not a build target. All eight focused module and query tests passed,
+along with IDE completions, the manual example, native execution, both
+interpreters and Foundation replay for Linux and WASI. Additional probes
+enumerated all 28 masks across widths two through four at both stages.
+
+Scene planes and reconstruction on an RTX 4060 Ti matched prior readbacks.
+A folded two-lane choice produced identical validated SPIR-V to `x + 1`
+with `--target vulkan1.1` and `--target webgpu-spirv`. The u32 compute path
+still rejects a dynamic conditional, including the plain control.
+
+Seven alternating `--jobs 1 --timings --emit foundation` runs after warmup
+on a Ryzen 5 9600X used one compiler and switched library files at a fixed
+path. Whole-compile medians in ms were 392.7 to 392.5 for array mip, 798.0
+to 797.9 for mixed constructors, 410.8 to 406.7 for lane conversion and
+418.2 to 419.2 for reconstruction. Foundation bytes matched on all runs.
+Next check the shipped editor's diagnostics and repair on all three engines.

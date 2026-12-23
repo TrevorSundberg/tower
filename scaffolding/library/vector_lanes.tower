@@ -113,3 +113,25 @@ fn all(V: type, value: V): mask_result(V) {
     else if matching_lanes(V, bool) == 3 { return value.x && value.y && value.z; }
     else { return value.r && value.g && value.b && value.a; }
 }
+
+fn selection_result(A: type, B: type, Mask: type): type {
+    if type_value(A) != type_value(B) { trap("select_lanes expects both values to have the same type", 0); }
+    var width = supported_lanes(A);
+    if width == 0 { trap("select_lanes expects f32, i32, u32, bool or a vector of one of these types", 0); }
+    var count = matching_lanes(Mask, bool);
+    if count == 0 { trap("select_lanes expects a bool or a vector of bool as its mask", 0); }
+    if count != 1 && count != width { trap("select_lanes needs a scalar mask or one Boolean per value lane", 0); }
+    return A;
+}
+
+fn select_lanes(A: type, B: type, Mask: type, a: A, b: B, mask: Mask): selection_result(A, B, Mask) {
+    comptime if matching_lanes(Mask, bool) == 1 {
+        return mask ? b : a;
+    } else if matching_lanes(Mask, bool) == 2 {
+        return {mask.x ? b.x : a.x, mask.y ? b.y : a.y};
+    } else if matching_lanes(Mask, bool) == 3 {
+        return {mask.x ? b.x : a.x, mask.y ? b.y : a.y, mask.z ? b.z : a.z};
+    } else {
+        return {mask.r ? b.r : a.r, mask.g ? b.g : a.g, mask.b ? b.b : a.b, mask.a ? b.a : a.a};
+    }
+}
