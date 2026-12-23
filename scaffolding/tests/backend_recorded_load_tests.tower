@@ -4,13 +4,79 @@ import .backend.import_bindings;
 import .backend.context;
 import .backend.target;
 import .backend.native_opcodes;
+import {NativeOpcode} from .backend.native_opcode_types;
+import {BackendExecutionProfile} from .backend.codegen_types;
 import .backend.temporal_scalar;
 import .backend.pipeline;
 
 enum RecordedStore: u8 { Separate, Unknown, Same }
 
 fn check_recorded_loads(): bool {
-    return recorded_load(RecordedStore.Separate) && recorded_load(RecordedStore.Unknown) && recorded_load(RecordedStore.Same);
+    return recorded_load(RecordedStore.Separate) && recorded_load(RecordedStore.Unknown)
+        && recorded_load(RecordedStore.Same) && recorded_calls();
+}
+
+// Six levels of paired calls would otherwise duplicate the loop 64 times.
+// An ordinary export also uses the outer helper. Both the original and
+// the recorded loop need a phi whose back edge stays in its own function.
+fn recorded_calls(): bool {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null { return false; }
+    defer backend_close(b);
+    if !backend_enable_temporal_profile(b,BackendExecutionProfile.TemporalIsolatedV1) { return false; }
+    var type = LLVMFunctionType(b.i32,&b.i32,1,0);
+    var child = LLVMAddFunction(b.module,"increment",type);
+    LLVMSetLinkage(child,TemporalInternalLinkage);
+    var start = LLVMAppendBasicBlockInContext(b.context,child,"start");
+    var body = LLVMAppendBasicBlockInContext(b.context,child,"body");
+    var done = LLVMAppendBasicBlockInContext(b.context,child,"done");
+    LLVMPositionBuilderAtEnd(b.builder,start);
+    LLVMBuildBr(b.builder,body);
+    LLVMPositionBuilderAtEnd(b.builder,body);
+    var phi = LLVMBuildPhi(b.builder,b.i32,"i");
+    var arg = LLVMGetParam(child,0);
+    var next = LLVMBuildAdd(b.builder,phi,LLVMConstInt(b.i32,1,0),"");
+    LLVMAddIncoming(phi,&arg,&start,1);
+    LLVMAddIncoming(phi,&next,&body,1);
+    LLVMBuildCondBr(b.builder,LLVMBuildICmp(b.builder,36,next,LLVMConstInt(b.i32,8,0),""),body,done);
+    LLVMPositionBuilderAtEnd(b.builder,done);
+    LLVMBuildRet(b.builder,next);
+    var levels: usize = 6;
+    for (var i: usize = 0; i < levels; ++i) {
+        var parent = LLVMAddFunction(b.module,"twice",type);
+        LLVMSetLinkage(parent,TemporalInternalLinkage);
+        LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,parent,""));
+        var input = LLVMGetParam(parent,0);
+        var first = native_call(b.builder,child,&input,1);
+        LLVMBuildRet(b.builder,native_call(b.builder,child,&first,1));
+        child = parent;
+    }
+    var ordinary = LLVMAddFunction(b.module,"ordinary",type);
+    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,ordinary,""));
+    var input = LLVMGetParam(ordinary,0);
+    var plain = native_call(b.builder,child,&input,1);
+    LLVMBuildRet(b.builder,plain);
+    var root = LLVMAddFunction(b.module,"tower_main",LLVMFunctionType(LLVMVoidTypeInContext(b.context),null,0,0));
+    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,root,""));
+    var cell = LLVMAddGlobal(b.module,b.i32,"value");
+    var value = LLVMBuildLoad2(b.builder,b.i32,cell,"");
+    LLVMBuildStore(b.builder,native_call(b.builder,child,&value,1),cell);
+    LLVMBuildRetVoid(b.builder);
+    if !native_opcode_lower(b) || !backend_verify(b) { return false; }
+    var kept = LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(ordinary));
+    if LLVMIsACallInst(kept) == null || LLVMGetCalledValue(kept) != child { return false; }
+    var step = LLVMGetNamedFunction(b.module,"tower_native_step_v3");
+    if step == null { return false; }
+    var calls: usize = 0;
+    var resumes: usize = 0;
+    var phis: usize = 0;
+    for (var use = LLVMGetFirstUse(step); use != null; use = LLVMGetNextUse(use)) {
+        var tag = LLVMConstIntGetZExtValue(LLVMGetOperand(LLVMGetUser(use),2));
+        if tag == convert(u64,NativeOpcode.Call) { ++calls; }
+        if tag == convert(u64,NativeOpcode.Resume) { ++resumes; }
+        if tag == convert(u64,NativeOpcode.Phi) { ++phis; }
+    }
+    return resumes > 1 && resumes <= levels && calls == 2*resumes-1 && phis > 0 && phis < levels;
 }
 
 // Reach the large indirect call path without building a gameplay module.
@@ -63,7 +129,7 @@ fn recorded_load(store: RecordedStore): bool {
     LLVMPositionBuilderAtEnd(b.builder, done);
     LLVMBuildCall2(b.builder, leaf_type, LLVMGetParam(entry, 0), null, 0, "");
     LLVMBuildRetVoid(b.builder);
-    if !native_inline_entry(b, entry) || !backend_verify(b) { return false; }
+    if !native_inline_entry(b, entry, false) || !backend_verify(b) { return false; }
     var loads = 0;
     var stores = 0;
     var additions = 0;

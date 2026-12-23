@@ -258115,3 +258115,85 @@ module. The same browser packager then measured 4,454,152 bytes across
 25 objects. Neither the bootstrap inputs nor the budget changed for this
 second step. Ten more alternating pairs gave 423.533 ms before label
 reuse and 419.733 ms after on the repaired program.
+
+### December 23 2026 · Repeated direct calls in isolated LLVM recordings
+
+An ordinary compiler driver reaches helpers through many different callers.
+Marking every edge for mandatory inlining duplicated whole subtrees before
+the first recording. The frozen single-worker driver from `db63a2c10`
+(2,195 functions, SHA-256 `76ae47f43cccbe955ab5b11285ed7287724c024ce469ecd993a8b9e3e79d93a5`)
+hit the 38 s probe limit at 1,133,388 KiB RSS with the old pass. Under the
+same 8 GiB virtual memory limit the new pass reached the unsupported
+`clock_gettime` call in 28.16 s (28.15 CPU s, 673,492 KiB RSS). Both
+probes stopped before recording. No end-to-end compiler latency follows
+from these measurements. Clock, file and foreign code generation effects
+still need explicit handling. The retained compiler refusals remain failures.
+
+The isolated single-lane pass indexes reachable definitions and their
+inlining choices once per request. For a repeated direct internal call
+with ordinary scalar arguments, the pass counts up to 32 instructions
+of transitive expansion. At that budget it can keep a shared recording
+body. This is a code size heuristic. It grants no reuse. The existing
+Call and Resume occurrences still bind each dynamic argument and result.
+Build the recording copy in two passes so a phi can refer to a later
+back edge. Ordinary callers keep the original function. The pass keeps
+indirect calls visible to caller simplification and shares the worker
+pass's check for safe pointer forwarding. The lowering and join owners
+release their scratch on every return. Factoring that cleanup avoided
+repeating it at many error exits in the packaged Wasm backend.
+An earlier version exceeded the first-edit size ceiling by 1,699 bytes.
+The ceiling and all test coverage are unchanged.
+
+The registered `backend_recorded_load_tests.tower` fixture calls a loop
+through six levels of paired calls and from an ordinary export. It checks
+LLVM validity, the ordinary caller, static call and return counts and loop
+phis. The old pass failed the new test with only the entry helper signature
+adapted. Sharing even the smallest helpers cost 126 dynamic call records
+on a two-byte guest. Keeping every caller of an indirect function inline
+ran past 38 s. Sharing functions containing indirect calls hid an inactive
+budget callback from simplification and broke `arena_scan`. Leaving those
+functions available for inlining fixed both native and Wasm runs.
+
+Local probes used Linux x64 Xeon Gold 6130, the pinned bootstrap, LLVM
+19.1.7, one worker on CPU 17, Node 22.23.5 for Wasm and three separate
+processes per case. The two independent byte calculations each call a
+paired helper tree. To retain the calls for this experiment, optimize
+the ordinary input with SROA, mem2reg, simplifycfg and instcombine,
+then lower and run O2 on the recorded result. Both builds use the same
+guest bitcode, test host, runtime and ordinary oracle. In each run
+576 accepted edits included 256 no-ops and 32 deletions with undo.
+There were 16 cancellations. Each target had zero wrong results, refusals,
+fallbacks, producer or digest mismatches, retained size failures and broad
+time or peak failures (32 broad edits). A change on either side ran 82 of
+171 guest occurrences, including the call boundaries, up from 68 of 143.
+Static recording sites fell from 277 to 40, including six call sites
+and three return sites. All 14 dynamic calls had matched return producers,
+disappeared on shrink and came back on undo.
+
+| Metric, before → after | x64 | Wasm |
+| --- | ---: | ---: |
+| Recorded object bytes | 58,336 → 15,600 | 32,297 → 7,939 |
+| Initial history bytes | 11,155 → 10,387 | 9,627 → 8,859 |
+| Largest edited history bytes | 7,183 → 7,315 | 5,655 → 5,787 |
+| Median cumulative repair ms | 31.35 → 37.25 | 26.97 → 13.38 |
+| Median cumulative fresh recording ms | 80.63 → 84.95 | 31.00 → 38.16 |
+| Median cumulative ordinary execution ms | 0.160 → 0.115 | 0.367 → 0.363 |
+| Median process wall / CPU seconds | 0.13 / 0.12 → 0.14 / 0.14 | 0.12 / 0.11 → 0.11 / 0.10 |
+| Largest process RSS KiB | 1,708 → 1,776 | 55,904 → 56,424 |
+
+The extra call boundaries cost time on native and 132 live bytes on each
+target. Ordinary execution won on this tiny guest. A separate production
+compiler build used the isolated profile for the actual semantic table
+and arena routines. With 18 proposal keys each run checked 67 accepted
+edits and one cancellation, with zero wrong, refused, fallback or history
+failures. x64 dispatched 16,637 of 280,765 operations and Wasm 16,790
+of 259,041. Both had zero broad edits. Those routines were inlined and
+cover only one part of compilation. The next experiment is to expose
+the full driver's host effects and measure shared body costs there.
+
+The local evidence directory is `build/temporal-multicall/evidence`.
+See `commands.txt`, `env.txt`, `direct/driver.time`, `two_calls.tower`,
+`two_bounded.tower`, `two/<target>/{reference,direct}` and
+`arena/<target>/direct`. The full gate uses the tracked hooks and
+`bash internal.sh`. The base, staged tree and checkpoint logs live
+under `build/temporal-multicall/qualification`.

@@ -16,11 +16,12 @@ extern fn LLVMGetCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void
 extern fn LLVMGetEnumAttributeAtIndex(function: void*, index: u32, kind: u32): void*;
 
 struct NativeWorkerVisit { function: void*; active: bool; }
+struct NativePointerAttributes { kinds: u32[10]; }
 struct NativeWorkerCalls {
     b: Backend*;
     job_type: void*;
     dispatch_type: void*;
-    argument_attributes: u32[10];
+    attributes: NativePointerAttributes;
     visits: vector(NativeWorkerVisit);
 }
 
@@ -44,15 +45,22 @@ fn native_worker_stored(b: Backend*, function: void*, field: void*): bool {
     return false;
 }
 
-// Forward one ordinary pointer by value. Attributes that change the calling
-// ABI, operand bundles and constrained tail calls keep their original call.
-fn native_worker_argument(w: NativeWorkerCalls*, value: void*, call: bool): bool {
-    var count = call ? LLVMGetCallSiteAttributeCount(value,1) : LLVMGetAttributeCountAtIndex(value,1);
+fn native_pointer_attributes(attrs: NativePointerAttributes*): void {
+    var permitted: u8*[countof(attrs.kinds)] = {"nonnull","noundef","align","dereferenceable","dereferenceable_or_null",
+        "nocapture","noalias","readonly","writeonly","readnone"};
+    for (var i: usize = 0; i < countof(permitted); ++i) {
+        attrs.kinds[i] = LLVMGetEnumAttributeKindForName(permitted[i],backend_length(permitted[i]));
+    }
+}
+
+// Only forward ordinary pointers. A byval parameter, for example, would
+// lose its private copy if a wrapper passed the caller's address through.
+fn native_pointer_argument(attrs: NativePointerAttributes*, value: void*, index: u32, call: bool): bool {
+    var count = call ? LLVMGetCallSiteAttributeCount(value,index) : LLVMGetAttributeCountAtIndex(value,index);
     if count == 0 { return true; }
-    for (var i: usize = 0; i < countof(w.argument_attributes); ++i) {
-        var kind = w.argument_attributes[i];
+    foreach (var kind in &attrs.kinds) {
         if kind == 0 { continue; }
-        var attribute = call ? LLVMGetCallSiteEnumAttribute(value,1,kind) : LLVMGetEnumAttributeAtIndex(value,1,kind);
+        var attribute = call ? LLVMGetCallSiteEnumAttribute(value,index,kind) : LLVMGetEnumAttributeAtIndex(value,index,kind);
         if attribute != null { --count; }
     }
     return count == 0;
@@ -108,7 +116,7 @@ fn native_worker_function(w: NativeWorkerCalls*, function: void*): bool {
             if LLVMIsACallInst(call) != null && LLVMGetCalledFunctionType(call) == w.job_type
                 && LLVMGetInstructionCallConv(call) == 0 && LLVMGetTailCallKind(call) <= 1
                 && LLVMGetNumOperandBundles(call) == 0 && LLVMGetCallSiteAttributeCount(call,BackendFunctionAttributeIndex) == 0
-                && native_worker_argument(w,call,true) {
+                && native_pointer_argument(&w.attributes,call,1,true) {
                 var called = LLVMGetCalledValue(call);
                 if LLVMIsAInstruction(called) != null && LLVMGetInstructionOpcode(called) == TemporalLoad {
                     var field = native_worker_field(b,LLVMGetOperand(called,0));
@@ -126,7 +134,7 @@ fn native_worker_field_call(w: NativeWorkerCalls*, call: void*, field: void*): b
     var targets: vector(void*) = default; defer vector_dispose(&targets);
     for (var f = LLVMGetFirstFunction(w.b.module); f != null; f = LLVMGetNextFunction(f)) {
         if LLVMGetLinkage(f) != TemporalInternalLinkage || LLVMGlobalGetValueType(f) != w.job_type
-            || LLVMGetFunctionCallConv(f) != 0 || !native_worker_stored(w.b,f,field) || !native_worker_argument(w,f,false) { continue; }
+            || LLVMGetFunctionCallConv(f) != 0 || !native_worker_stored(w.b,f,field) || !native_pointer_argument(&w.attributes,f,1,false) { continue; }
         var seen = native_worker_visit(w,f);
         // Recursive callbacks remain callable through the original indirect edge.
         if seen < w.visits.length && w.visits.data[seen].active { continue; }
@@ -147,18 +155,14 @@ fn native_prepare_worker_calls(b: Backend*, roots: vector(void*)*): bool {
     var w: NativeWorkerCalls = {b:b,job_type:LLVMFunctionType(unit,&ptrs[0],1,0),
         dispatch_type:LLVMFunctionType(unit,&ptrs[0],2,0),..default};
     defer vector_dispose(&w.visits);
-    var permitted: u8*[countof(w.argument_attributes)] = {"nonnull","noundef","align","dereferenceable","dereferenceable_or_null",
-        "nocapture","noalias","readonly","writeonly","readnone"};
-    for (var i: usize = 0; i < countof(permitted); ++i) {
-        w.argument_attributes[i] = LLVMGetEnumAttributeKindForName(permitted[i],backend_length(permitted[i]));
-    }
+    native_pointer_attributes(&w.attributes);
     for (var use = LLVMGetFirstUse(start); use != null; use = LLVMGetNextUse(use)) {
         var call = LLVMGetUser(use);
         if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != start || LLVMGetCalledFunctionType(call) != start_type
             || LLVMGetInstructionCallConv(call) != 0 { continue; }
         var entry = LLVMGetOperand(call,1);
         if LLVMIsAFunction(entry) == null || LLVMIsDeclaration(entry) != 0 || LLVMGlobalGetValueType(entry) != entry_type
-            || LLVMGetFunctionCallConv(entry) != 0 || !native_worker_argument(&w,entry,false) { continue; }
+            || LLVMGetFunctionCallConv(entry) != 0 || !native_pointer_argument(&w.attributes,entry,1,false) { continue; }
         if native_worker_visit(&w,entry) == w.visits.length {
             if !vector_push(roots,entry) || !native_worker_function(&w,entry) {
                 backend_resource_fail(b,WorkBudgetError.Memory); return false;
