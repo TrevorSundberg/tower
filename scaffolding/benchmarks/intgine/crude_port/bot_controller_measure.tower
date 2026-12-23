@@ -1,0 +1,37 @@
+import tower;
+import bot_axis;
+import bot_controller;
+import .fixed_point.fixed_q32;
+import workload_time;
+
+fn measure_bot_updates(): i64 {
+    var checksum: i64 = 0;
+    for (var scene: i32 = 0; scene < 4096; ++scene) {
+        var mode = scene % 5;
+        var response: FixedQ32 = {raw: FixedQ32Unit * convert(i64, mode) / 4};
+        var noise: FixedQ32 = {raw: mode == 0 ? 0 : FixedQ32Unit * convert(i64, 5 - mode) / 4};
+        var bot = bot_controller_default_times(-37 * scene, response, noise);
+        var axis = crude_bot_axis_init({raw: FixedQ32Unit / 2});
+        for (var tick: i32 = 0; tick < 1024; ++tick) {
+            if tick == 511 {
+                response.raw = FixedQ32Unit - response.raw;
+                bot_controller_set_behavior(&bot, response, noise);
+            }
+            var target: FixedQ32 = {raw: ((convert(i64, tick % 31) - 4) * FixedQ32Unit) / 22};
+            if tick % 7 == 0 {
+                checksum += bot_controller_step(&bot, &axis, target).raw;
+            } else if bot_controller_button(&bot, &axis, target) {
+                checksum += 1;
+            }
+            checksum += axis.current_value.raw + axis.current_velocity.raw;
+        }
+    }
+    return checksum;
+}
+
+var start = workload_time_ns();
+var checksum = measure_bot_updates();
+var elapsed = workload_time_ns() - start;
+if checksum != 10175468036729577 { trap("bot controller workload checksum", 1); }
+print(checksum);
+print(elapsed);

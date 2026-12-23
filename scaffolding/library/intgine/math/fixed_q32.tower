@@ -6,6 +6,5 @@ struct FixedQ32 { raw: i64; }
 fn fixed_q32_clamp(value: FixedQ32, low: FixedQ32, high: FixedQ32): FixedQ32 {
     // The lower-bound test takes precedence when the bounds are inverted.
     if value.raw < low.raw { return low; }
-    if value.raw > high.raw { return high; }
-    return value;
+    return value.raw <= high.raw ? value : high;
 }

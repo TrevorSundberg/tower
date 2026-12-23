@@ -171,6 +171,18 @@ moves check every word, including those outside the output. Changing the
 implementation to store each lane immediately fails the right shift in
 ascending order and the left shift in descending order.
 
+The [bot controller workload](../crude_port/bot_controller_measure.tower)
+measures repeated clamps in their caller. It advances 4,096 seeded controllers
+for 1,024 ticks each, including button input, inertia, noise and a mid-run
+responsiveness change. It checks the accumulated values and velocities before
+printing the checksum and elapsed monotonic nanoseconds. From the repository
+root, with `tc` and `out` set as above, run the following on Linux x64.
+
+```sh
+"${tc[@]}" "$d/../crude_port/bot_controller_measure.tower" --numeric-semantics deterministic -o "$out/bot-measure"
+"$out/bot-measure"
+```
+
 ### Scalar and three-axis minima and maxima
 
 The four functions in `extrema.tower` compare signed Q32.32 values without

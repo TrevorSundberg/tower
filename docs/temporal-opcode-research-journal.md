@@ -257705,3 +257705,37 @@ returned identical checksums and used a median peak process RSS of 1,524 KiB.
 The general clamp's machine instructions were identical. Both unit kernels
 were 27 bytes with no calls or stack accesses. These are isolated scalar
 measurements. Whole-scene, threaded and C# performance remain separate.
+
+### 23 December 2026. Measuring the shared clamp in the bot controller
+
+The earlier scalar throughput check missed a cost in repeated controller
+updates. On 4,194,304 ticks over 4,096 seeded controllers, the first shared
+clamp at `359f7009f` was slower than its parent in all 21 alternating
+thread-CPU measurements. The median paired increase was 0.73 percent. The
+output checksum was identical. In the unit interval the LLVM optimizer changed
+the unsigned upper comparison and separate sign test into a signed minimum
+followed by a dependent maximum.
+
+Keeping the strict lower test and selecting the input when it is at or below
+the upper bound restores the original code generation on Linux x64. The
+scalar probes' entire 846-byte text section matches the pre-extraction
+version. In `bot_controller_step` the only differing instruction carries
+a source location into a diagnostic trap. The registered arithmetic, clamp,
+axis and 1,280-tick controller fixtures all passed.
+
+The new `crude_port/bot_controller_measure.tower` uses the existing
+monotonic clock. On the i7-12700KF, with core 2 pinned, Clang 19.1.7 and the
+native compiler from `182846887`, all six orders of original, first shared
+and corrected builds were repeated six times. Median elapsed times were
+33.989, 34.101 and 33.913 ms respectively. All runs produced
+10175468036729577 and used a median 1,524 KiB peak RSS. This measures
+controller updates including the unit clamp. Whole-match and original
+managed performance remain separate comparisons.
+
+A standalone driver then read the 6,293 reference-verified input triples
+at runtime. Native Linux x64, Linux ARM64 under QEMU, Windows x64 under
+Wine, WASI Preview 1 under Node 22 and browser Wasm in Chromium each
+produced the same 151,032 output bytes. Chromium limited each host read
+to seven bytes. Its 25,172 reads and 6,293 writes matched the same oracle.
+The concrete C# reference remains pinned at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`.
