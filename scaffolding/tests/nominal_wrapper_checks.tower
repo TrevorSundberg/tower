@@ -7,10 +7,10 @@ import .library.work_budget;
 extern fn frontend_units_error_offset(batch: void*): usize;
 extern fn frontend_modules_source_location(environment: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
 
-struct WrapperFailure { path: u8*; message: u8*; call: u8*; }
+struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[14] = {
+    var cases: WrapperFailure[19] = {
         {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "binding is mutable, escaped or lacks an initializer", null},
         {"/tests/semantic_invalid/nominal_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/nominal_wrapper_order.tower", "before its initialization", null},
@@ -18,6 +18,11 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/generic_lane_local.tower", "lane_type expects", "lane_type(T)"},
         {"/tests/semantic_invalid/generic_lane_stage.tower", "lane_type expects", "comptime(lane_type(T))"},
         {"/tests/semantic_invalid/generic_lane_parameter.tower", "lane_type expects", "put(pixel, 2)"},
+        {"/tests/semantic_invalid/generic_type_read.tower", "Strict evaluation reads an uninitialized local", "ready {"},
+        {"/tests/semantic_invalid/generic_type_load.tower", "Strict evaluation reads an uninitialized local", "*address"},
+        {"/tests/semantic_invalid/generic_type_divide.tower", "Division by zero", "3 / divisor"},
+        {"/tests/template_inputs/invalid/constructor_effect.tower", "Compile-time output requires", "print(9)"},
+        {"/tests/template_inputs/invalid/recursive_call.tower", "Tower call stack limit exceeded", "f(T)"},
         {"/tests/semantic_invalid/mask_record.tower", "any and all expect", "masks.any(bad)"},
         {"/tests/semantic_invalid/mask_numeric.tower", "any and all expect", "all(numbers)"},
         {"/tests/semantic_invalid/select_values.tower", "both values to have the same type", "select_lanes(a, b, true)"},
@@ -27,7 +32,7 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/operator_inputs/stride_large.tower", "Stride padding exceeds 1048576 array elements", "strided(u32, 4194312)"}
     };
     nominal_wrapper_failures(root, &cases[0], countof(cases));
-    puts("Nominal wrappers: 56 runtime, identity, signature, initializer-order and effect failures passed.");
+    puts("Nominal wrappers: 76 runtime, identity, signature, initializer-order and effect failures passed.");
 }
 
 fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): void {
@@ -57,14 +62,14 @@ fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): vo
                 units_check(frontend_units_failed(batch) == 1 && frontend_units_program(batch, 1) == null
                     && strstr(error, failure.message) != null, "Nominal wrapper rejects without publishing partial execution");
                 var offset = frontend_units_error_offset(batch);
-                if failure.call != null {
+                if failure.site != null {
                     var local: usize = 0;
                     var line: usize = 0;
                     var column: usize = 0;
                     var file = frontend_modules_source_location(frontend_units_environment(batch, 1), offset, &local, &line, &column);
                     units_check(strstr(file, failure.path) != null && local < source.length
-                        && source.data + local == strstr(source.data, failure.call),
-                        "A type function's trap identifies the call in the importing source");
+                        && source.data + local == strstr(source.data, failure.site),
+                        "Type evaluation identifies the expected source expression");
                 }
                 if diagnostic.length == 0 {
                     first_offset = offset;

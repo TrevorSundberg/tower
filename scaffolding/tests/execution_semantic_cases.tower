@@ -206,7 +206,7 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 47 { return 14; }
     if index == 48 { return 37; }
     if index == 49 { return 45; }
-    if index == convert(usize, SemanticInvalidCase.RecursiveType) { return 0; }
+    if index == convert(usize, SemanticInvalidCase.RecursiveType) { return 31; }
     if index == 51 { return 28; }
     if index == 52 { return 14; }
     if index == 53 { return 37; }

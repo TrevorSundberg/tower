@@ -356,6 +356,12 @@ When a type function calls `trap` to reject an argument, the diagnostic
 identifies the call that requested the type. For a generic function's
 parameter or return type, this is the call that instantiated the function.
 A type check inside the function body keeps its own source location.
+If the interpreter encounters an error while computing a type, such as an
+uninitialized read or division by zero, the diagnostic points to the failing
+expression when it has a source span. For example, the checker points to
+the read of [`ready`](../scaffolding/tests/semantic_invalid/generic_type_read.tower#L5)
+inside `result_type`. An explicit `comptime(e)` keeps its stage location
+for interpreter errors.
 
 ### Reducing Boolean masks
 

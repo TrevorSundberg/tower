@@ -8,9 +8,9 @@ test() {
     assert(rejected("tests/template_inputs/invalid/value_type", 87), "value type");
     assert(rejected("tests/template_inputs/invalid/duplicate_parameter", 40), "duplicate parameter");
     assert(rejected("tests/template_inputs/invalid/recursive_layout", 48), "recursive layout");
-    assert(rejected("tests/template_inputs/invalid/recursive_call", 0), "recursive call");
+    assert(rejected("tests/template_inputs/invalid/recursive_call", 55), "recursive call");
     assert(rejected("tests/template_inputs/invalid/nested_pointer", 68), "nested pointer");
-    assert(rejected("tests/template_inputs/invalid/constructor_effect", 0), "constructor effect");
+    assert(rejected("tests/template_inputs/invalid/constructor_effect", 48), "constructor effect");
     assert(rejected("tests/template_inputs/invalid/local_struct", 48), "local struct");
     assert(rejected("tests/template_inputs/invalid/export_template", 26), "export template");
     assert(rejected("tests/template_inputs/invalid/nominal_value", 111), "nominal value");

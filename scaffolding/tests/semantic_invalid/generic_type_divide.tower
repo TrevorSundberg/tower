@@ -1,0 +1,10 @@
+import tower;
+
+fn result_type(T: type): type {
+    var divisor = 0;
+    if 3 / divisor == 0 { return bool; }
+    return T;
+}
+
+fn choose(T: type, value: T): result_type(T) { return value; }
+var result = choose(7);

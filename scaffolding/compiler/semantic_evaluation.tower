@@ -151,10 +151,11 @@ fn sem_evaluation_failed(c: SemanticContext*, result: SemanticEvaluation*): bool
     var message = invocation.context.error.data;
     var length = invocation.context.error.length;
     if length != 0 {
-        // An ordinary type function can deliberately reject its arguments.
-        // Only its explicit trap belongs to the call. Keep the stage location
-        // for interpreter failures and for explicit comptime expressions.
-        if result.trap_at_call && invocation.context.trapped {
+        // An implicit type evaluation has no written stage. Use the failing
+        // expression if known. Explicit rejections belong to the caller.
+        if result.trap_at_call && !invocation.context.trapped && invocation.state.error_offset != 0 {
+            offset = invocation.state.error_offset;
+        } else if result.trap_at_call {
             offset = sem_get(result.expression).start;
             // A type in a generic signature checks the arguments at the
             // instantiation site. Body-local checks keep their own location.

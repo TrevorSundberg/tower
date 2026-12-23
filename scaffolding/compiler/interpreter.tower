@@ -1335,10 +1335,17 @@ fn ix_type_reference(m: IMExecution*, type: FoundationType*, offset: usize): u64
     return reference;
 }
 
+// The task carries the enclosing statement's offset. In a stage, prefer
+// the expression itself for both direct evaluation and suspended calls.
+fn ix_expression_offset(m: IMExecution*, n: FoundationNode*, enclosing: usize): usize {
+    return ix_strict(m) && n.end > n.start ? n.start : enclosing;
+}
+
 fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: usize): u64 {
     if !ix_strict_node(m, n, offset) {
         return 0;
     }
+    offset = ix_expression_offset(m, n, offset);
     // Direct operands are observed by the read path after its cache checks.
     if m.state.trace != null && n.kind != KOperand && n.kind != KString && n.kind != KField
         && n.kind != KIndex && n.kind != KAddress && n.kind != KCall && n.kind != KTypeConstruct {
@@ -1829,6 +1836,7 @@ fn ix_returned(m: IMExecution*, value: u64): void {
 
 fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
     var n = im_cached_node(m.state, node);
+    offset = ix_expression_offset(m, n, offset);
     var binding = n.binding;
     if n.value != null {
         var reference = ix_read(m, n.value, offset);

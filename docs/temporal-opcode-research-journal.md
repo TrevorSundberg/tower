@@ -258793,3 +258793,50 @@ object hashes, separate syscall and Memcheck logs, paired measurements
 and all 36 checks. The worker manifest initially captured three older
 executables before relinking. Relinked all three independently and
 compared the files byte for byte before rerunning the checks.
+### 2026-12-23 · Locating interpreter failures in implicit type evaluation
+
+An inferred signature calling an imported type function reported an
+uninitialized read at the beginning of the file. In
+`compiler/semantic_evaluation.tower` the implicit evaluation had no written
+stage location. Forwarding the interpreter's error offset alone moved the
+diagnostic from 1:1 to the opening brace at 2:28. The interpreter task
+carried the enclosing statement's offset. Fixing only direct loads missed
+other expressions, and a recursive call still pointed at a brace at 1:47.
+
+Strict execution now prefers the nonempty Foundation expression span for
+direct evaluation and suspended calls in `compiler/interpreter.tower`.
+Implicit type evaluation uses the resulting location for interpreter errors
+and falls back to the requesting call when no offset is available. Deliberate
+rejection with `trap` still names the caller. An explicit `comptime(e)` still
+names the stage. Ordinary execution and grammar are unchanged.
+
+- Built native controls and candidates with LLVM 19 on Linux x64 using
+  `bash playground/scripts/build-native.sh`. Ran `tower-frontend-tests
+  scaffolding type-errors`, receipt-smoke, resource-smoke, staging-extents,
+  editor and the eight semantic query failure and module cache CTests.
+  The shared nominal wrapper check now exercises 19 cases over four
+  configurations, including the three new generic type fixtures and the
+  two existing templates whose locations changed.
+- Compared 875 sources against dd163f320. All 576 successful Foundation
+  outputs matched. Of 299 failures only two locations changed, both from
+  1:1, to `print(9)` at 1:49 and `f(T)` at 1:56. The imported local now
+  points to `flag` at 4:8 in its own file. Checked eleven error sites with
+  one and four workers for x86-64 Linux and wasm32-wasi. The repaired call
+  and untaken operand printed 7 and 5 under both interpreters and replay.
+  Native execution, format stability and the IDE fixtures passed.
+- On an idle Ryzen 5 9600X, one warmup and seven alternating same-path
+  runs of `--jobs 1 --emit foundation --timings` gave whole-compile medians
+  in ms, control to candidate, of 341.5 to 348.2 (staged checksum), 395.1
+  to 400.3 (fixture), 404.6 to 412.2 (manual conversion), 422.8 to 430.7
+  (neighborhood), and 796.0 to 801.0 (packing). Outputs matched byte for
+  byte. These small increases warrant separate measurements of interpreter
+  cost before attributing them to source tracking. On RTX 4060 Ti the nine
+  scene planes, 22 reconstruction hashes and neighborhood WGSL and SPIR-V
+  matched the previous check. The next diagnostic boundary to check is
+  synthesized expressions without a span.
+- The first full hook on tree 6ce4128e6 caught stale offset expectations
+  in WASI execution and the Node generic cases. The WASI input places
+  `bad(T)` at byte 45, or 31 after its import. Removed its special case
+  for the start of the file. Node now checks bytes 55 and 48 for the
+  recursion and forbidden output cases while still requiring zero steps,
+  empty output and the exact message. Both suites retain their cases.
