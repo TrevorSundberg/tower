@@ -300,7 +300,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
             OwnerInput.Runtime.Returned.heapValue OwnerInput.Runtime.Returned.concatCount
             OwnerInput.Runtime.Returned.mapCount OwnerInput.Runtime.Returned.sameResult
             OwnerInput.Runtime.Returned.complete OwnerInput.Runtime.Returned.both
-            OwnerInput.Runtime.Returned.edited)
+            OwnerInput.Runtime.Returned.edited
+            OwnerInput.Runtime.StableOwner.first OwnerInput.Runtime.StableOwner.decision
+            OwnerInput.Runtime.StableOwner.separate OwnerInput.Runtime.StableOwner.protectedSlot
+            OwnerInput.Runtime.StableOwner.survives OwnerInput.Runtime.StableOwner.entire
+            OwnerInput.Runtime.StableOwner.bothWidths OwnerInput.Runtime.StableOwner.changed)
         endif()
       endif()
     endif()

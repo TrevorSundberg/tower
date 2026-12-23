@@ -257510,3 +257510,11 @@ under local writes. Both worker counts replayed 4,002 declarations.
 The [result proof](research/stronghold-proofs-proposal.md#2026-12-23--from-the-last-element-read-to-the-returned-value)
 checks write destinations and executes the final owner instructions
 on the modeled heap. It leaves general instruction simulation open.
+
+### 23 December 2026. Preserving the allocated address
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--keeping-the-array-owner-through-intervening-writes)
+records the proof that writes to the decoded destinations preserve the
+allocation address used for readback and release. It also records
+the complete local qualification of 9058a9dd7. The new result
+concerns sequential Foundation and leaves temporal execution unchanged.

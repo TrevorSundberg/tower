@@ -7727,3 +7727,90 @@ exports passed the 236-result audit and Lean kernel. The Tower
 checker with one and four workers accepted 4,080 declarations for
 each. The registered source export SHA-256 was
 `1c32c8a0eca009a122fa92cd8e73f9fbccb8f47f5d92aec7047bfeb8c6048e06`.
+
+### 2026-12-23 · Keeping the array owner through intervening writes
+
+**Question.** Can the proof establish that the last access and release
+use the allocated address? The preceding theorem takes that fact as
+a premise. Keeping the address live should require no extra fields in
+the array and no lifetime annotation from the caller.
+
+**Decision.** Reuse the existing decoder for the writes inside the
+allocation arm. Include skipped bodies and even the six destinations
+in the final instructions. This allows extra writes before the read
+in the model. If any such write could overwrite the owner, the new
+check fails. The result initializer and allocation run first. The
+allocation and the alias used to test it have separate slots. The
+[slot proof](../../scaffolding/tests/proof_lean_array_owner_slot.tower)
+reads the instruction's comparison opcode and follows the stored
+pointer through both copies. It proves that the actual tested value
+selects the same arm as the earlier allocation semantics.
+
+**Result.** For any finite list of writes to the decoded slots, in
+any order, with any number of repetitions and arbitrary values,
+`protectedSlot` preserves the owner's address. The declaration indices
+of these writes map to physical slots through the same list used by
+the argument proof. `entire` combines the four read histories per site
+with the owner proof and the returned value. In `bothWidths`, a failed
+allocation returns zero with no release. A successful one supplies the
+predicted element from initialized bytes and sends the original address
+to release. The theorem quantifies over all well-typed arguments for
+each projected function. The checks reuse the previous guard, heap,
+permission and lifetime results.
+
+**Boundary.** The proof still assumes the actual local writes are
+among the decoded destinations. The four parameter histories and
+the history of writes before return can vary independently. A full
+instruction simulation must derive those histories from a single
+execution and prove the heap operations use the same operands.
+The translation of typed Foundation and the earlier layout, guard
+and primitive contracts remain trusted. The kernels check the exported
+terms independently. This extension changes neither profile admission
+nor generated program code.
+
+**Experiments.** A standalone Tower generator on 9058a9dd7 first
+allowed one optional write per slot. After removing two redundant
+simplifier calls, the six named results reported no axiom dependencies.
+Lean 4.37.0 and Tower with one and four workers accepted 3,325
+declarations. A second version used the existing local write history,
+including arbitrary repeated writes. Eight results reported no axiom
+dependencies. The same kernels accepted 3,350 declarations. Replacing
+one proof at a time by Prop at expression 103 gave 12 and 16
+declaration type mismatches respectively. The registered version
+also decodes the opcode. Its negative controls change the three pointer
+bindings, opcode, four fill destinations and nine transfer destinations,
+then drop the first row field or truncate the code before return.
+These are 19 changes at each width.
+
+**Previous qualification.** On d8b0c404f, tree
+`011e13251c8c6fc7809ff5a5145e6be0df9dc207` passed the complete
+local recipe in 851.818 s. All 128 native checks passed, including
+the guarded transfer in 10.12 s. Address and thread sanitizer lanes
+took 52 and 238 s. Bootstrap comparison took 453 s. Node passed 556
+with two skips in 535 s. Playwright passed 227 with one skip in 667 s.
+The new SwiftShader check passed in 8 s and all 297 assets matched.
+The archive SHA-256 was
+`9e5be000ccb5616cc514bc19fb468a1b35e88942cb030fc8e3f37945946e2774`.
+Both editable examples and the imported guard matched their sources.
+The clean build reproduced the focused Lean module byte for byte.
+Changing each of the 36 argument, destination and return proofs to
+Prop at expression 475 produced 72 type mismatches at the changed
+records on the two worker counts. The push of 9058a9dd7 matched
+the receipt and base. Jenkins queued item 4469 at 09:19:50.593 UTC.
+
+**Registered replay.** On 9058a9dd7 plus this change, rebuild the
+same proof targets and repeat the four-test command above. All four
+passed in 100.36 s. Guarded export took 6.33 s. The Lean audit and
+replay took 79.09 s. All 244 named results reported no axiom
+dependencies. A local report filter initially missed the first name
+because CMake prefixes its first message with two dashes. I compared
+the corrected list to the previous 236 names followed by the eight
+new names. Lean and Tower with one and four workers accepted 4,098
+declarations. The export SHA-256 was
+`4cbd4b8b8e144ad07b420175ae429868b9d77e13d7765bdb023230b60b9afd35`.
+Changing each new proof term to Prop at expression 475 failed at all
+16 intended records. Reloading the emitted Foundation for the example
+passed with the same counts. Replacing the input with two consecutive
+guarded transfers and omitting the fixture flag `score` gave 236 named
+results and 4,054 declarations. The eight fixture-specific checks were
+absent as expected. Both kernels accepted the new projection.
