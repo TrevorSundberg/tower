@@ -18,7 +18,12 @@ export fn forward(from: usize, into: usize): usize {
     return result;
 }
 
-print(forward(1, 0));
+var first = forward(1, 0);
+print(first);
 print(forward(0, 0));
 print(forward(2, 0));
 print(forward(1, 2));
+
+// A result may also be a destination index. The same check covers
+// both the usual value of 42 and a zero after allocation failed.
+print(forward(1, first));

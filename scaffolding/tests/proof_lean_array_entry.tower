@@ -1,0 +1,686 @@
+import tower;
+import utility_checks;
+import proof_lean_nat;
+import .stronghold.array_owner;
+import .stronghold.profile;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import .library.vector;
+
+// The compiler can reserve a named slot before the temporary that
+// initializes it. Keep declaration order, slot numbers and offsets
+// separate. Only scalar words survive the typed program's lifetime.
+struct ArrayEntry {
+    frame: usize;
+    rows: vector(u64);
+}
+
+// Encode one argument as a literal or as the exact slot and byte address
+// of an existing declaration. The proof must still establish prior initialization.
+fn project_entry_operand(view: ArrayEntry*, entry: FoundationNode*, item: void*, w: u32): bool {
+    if item == null || sem_get(item) == null { return false; }
+    if array_literal(item, w, SUSize) {
+        return view.rows.push(0) && view.rows.push(sem_get(item).bits);
+    }
+    var source = sem_get(item).binding;
+    if source == null || sem_get(source) == null { return false; }
+    if !array_refers(item, source, w, SUSize, 0) { return false; }
+    var id = sem_get(source).index;
+    if id >= entry.locals.length || entry.locals.data[id] != source { return false; }
+    return view.rows.push(1) && view.rows.push(convert(u64, id))
+        && view.rows.push(convert(u64, sem_get(source).byte_offset));
+}
+
+fn project_array_entry(view: ArrayEntry*, program: SemanticProgram*, f: FoundationNode*, w: u32): bool {
+    var entry = sem_get(program.root);
+    if program.functions.length != 5 || program.functions.data[0] != program.root
+        || !array_shape(entry, KProgram) || entry.index != 0 { return false; }
+    var target = program.functions.data[4];
+    if sem_get(target) != f { return false; }
+    var declared: usize = 0;
+    var at: usize = 0;
+    var next: usize = 1;
+    while at < entry.items.length {
+        var item = entry.items.data[at];
+        var n = sem_get(item);
+        if n == null { return false; }
+        if n.kind != KType && n.kind != KFunction { break; }
+        if n.kind == KFunction {
+            if next > 4 || n.index != next || item != program.functions.data[next]
+                || n.external || n.exported != (next >= 3) { return false; }
+            next++;
+        } else if n.external || n.exported { return false; }
+        at++;
+    }
+    if next != 5 || at == entry.items.length { return false; }
+    view.frame = entry.frame_size;
+    while at < entry.items.length {
+        var item = entry.items.data[at];
+        var n = sem_get(item);
+        if n == null { return false; }
+        if array_shape(n, KPrint) {
+            if !view.rows.push(convert(u64, KPrint)) || !project_entry_operand(view, entry, n.value, w) { return false; }
+        } else {
+            if !array_typed(item, KDeclare, w, SUSize, 0) || !n.global || declared >= entry.locals.length
+                || n.index >= entry.locals.length || entry.locals.data[n.index] != item { return false; }
+            var rhs = sem_get(n.value);
+            if !view.rows.push(convert(u64, KDeclare)) || !view.rows.push(convert(u64, n.index))
+                || !view.rows.push(convert(u64, n.byte_offset)) { return false; }
+            if rhs == null { return false; }
+            if rhs.kind == KCall {
+                if !stronghold_reader_node(rhs, KCall, f.parameters.length) || rhs.binding != target
+                    || rhs.value != null || !owned_element_type(&rhs.type, w, SUSize, 0)
+                    || !view.rows.push(convert(u64, KCall))
+                    || !view.rows.push(convert(u64, sem_get(rhs.binding).index)) { return false; }
+                foreach (var arg in &rhs.items) {
+                    if !project_entry_operand(view, entry, arg, w) { return false; }
+                }
+            } else if !view.rows.push(convert(u64, KOperand)) || !project_entry_operand(view, entry, n.value, w) {
+                return false;
+            }
+            declared++;
+        }
+        at++;
+    }
+    return declared == entry.locals.length;
+}
+
+// Arguments and print operands carry the declaration they reference.
+// Calls and copies have distinct tags even when they store equal words.
+fn emit_entry_operand(data: u64*, at: usize*): void {
+    var kind = data[*at];
+    if kind == 0 {
+        lean_text(".literal "); lean_decimal(data[*at+1]);
+        *at += 2;
+    } else {
+        lean_text(".read "); lean_decimal(data[*at+1]); lean_text(" "); lean_decimal(data[*at+2]);
+        *at += 3;
+    }
+}
+
+fn emit_array_entry(view: ArrayEntry*, arguments: usize, name: u8*, calls: u8*): void {
+    lean_text("def "); lean_text(name); lean_text("Frame : Nat := "); lean_index(view.frame); puts("");
+    lean_text("def "); lean_text(calls); puts(" : List Action := [");
+    var data = view.rows.data;
+    var at: usize = 0;
+    while at < view.rows.length {
+        if at != 0 { puts(","); }
+        if data[at] == KPrint {
+            lean_text("  .print ("); at++;
+            emit_entry_operand(data, &at); lean_text(")");
+        } else {
+            lean_text("  .store "); lean_decimal(data[at+1]); lean_text(" "); lean_decimal(data[at+2]);
+            at += 3;
+            if data[at] == KCall {
+                lean_text(" (.call "); lean_decimal(data[at+1]); lean_text(" ["); at += 2;
+                for (var i: usize = 0 .. arguments) {
+                    if i != 0 { lean_text(","); }
+                    emit_entry_operand(data, &at);
+                }
+                lean_text("])");
+            } else {
+                lean_text(" (.copy ("); at++;
+                emit_entry_operand(data, &at); lean_text("))");
+            }
+        }
+    }
+    puts("]");
+}
+
+fn emit_array_entry_header(): void {
+    puts("namespace Initializer");
+    puts("inductive Input where");
+    puts("  | literal (value : Nat)");
+    puts("  | read (slot addr : Nat)");
+    puts("");
+    puts("inductive Expression where");
+    puts("  | copy (src : Input)");
+    puts("  | call (fn : Nat) (args : List Input)");
+    puts("");
+    puts("inductive Action where");
+    puts("  | store (slot addr : Nat) (rhs : Expression)");
+    puts("  | print (src : Input)");
+}
+
+fn lean_array_entry(): void {
+    puts("namespace OwnerInput.Runtime.Initializer");
+    puts("open Cells Reentrant GuardExecution LifetimeOfArray ArrayReads Sequence CallerLoans Acquire");
+    puts("set_option maxRecDepth 32768");
+    puts("set_option maxHeartbeats 15000000");
+    puts("set_option backward.match.sparseCases false");
+    puts("");
+    puts("structure Target where");
+    puts("  image : Reconstruction");
+    puts("  decls : List PublicDecl");
+    puts("  k : Nat");
+    puts("  arity : Nat");
+    puts("  frame : Nat");
+    puts("  program : Program");
+    puts("  branch : Branch");
+    puts("  slots : Nat");
+    puts("  ids : List Nat");
+    puts("  rows : List Nat");
+    puts("");
+    puts("");
+    puts("-- Layout order need not follow declaration order. Both identities and");
+    puts("-- addresses must agree with a live binding. An empty frame admits no reads.");
+    puts("abbrev LayoutMap := List (Nat × Nat)");
+    puts("");
+    puts("def known (i a : Nat) : LayoutMap → Bool");
+    puts("  | [] => false");
+    puts("  | (j,b) :: xs => if i = j ∧ a = b then true else known i a xs");
+    puts("");
+    puts("def available (w i a : Nat) : LayoutMap → Bool");
+    puts("  | [] => true");
+    puts("  | (j,b) :: xs => decide (i ≠ j ∧ (a+w ≤ b ∨ b+w ≤ a)) && available w i a xs");
+    puts("");
+    puts("theorem separate {xs w i a j b} (ok : available w i a xs = true) (mem : known j b xs = true) :");
+    puts("    i ≠ j ∧ (a+w ≤ b ∨ b+w ≤ a) := by");
+    puts("  induction xs with");
+    puts("  | nil => cases mem");
+    puts("  | cons p xs ih =>");
+    puts("    obtain ⟨k,c⟩ := p");
+    puts("    obtain ⟨first,more⟩ := heapSplitBool _ _ ok");
+    puts("    rw [known] at mem");
+    puts("    by_cases eq : j = k ∧ b = c");
+    puts("    · obtain ⟨rfl,rfl⟩ := eq");
+    puts("      exact of_decide_eq_true first");
+    puts("    · rw [ite_eq_right eq] at mem");
+    puts("      exact ih more mem");
+    puts("");
+    puts("def validInput (t : Target) (xs : LayoutMap) : Input → Bool");
+    puts("  | .literal n => decide (n < byteCapacity t.image.width)");
+    puts("  | .read i a => known i a xs");
+    puts("");
+    puts("def operands (t : Target) (xs : LayoutMap) : List Input → Bool");
+    puts("  | [] => true");
+    puts("  | a :: args => validInput t xs a && operands t xs args");
+    puts("");
+    puts("def checked (t : Target) (xs : LayoutMap) : Expression → Bool");
+    puts("  | .copy x => validInput t xs x");
+    puts("  | .call id args => decide (id = 4 ∧ args.length = t.arity) && operands t xs args");
+    puts("");
+    puts("def sites (t : Target) : LayoutMap → List Action → Bool");
+    puts("  | _, [] => true");
+    puts("  | xs, .print x :: rest => validInput t xs x && sites t xs rest");
+    puts("  | xs, .store i a e :: rest =>");
+    puts("    decide (a % t.image.width = 0 ∧ a + t.image.width ≤ t.frame) &&");
+    puts("      (available t.image.width i a xs && (checked t xs e && sites t ((i,a)::xs) rest))");
+    puts("");
+    puts("def widthOK (t : Target) := wordTag t.k ∧ wordSize t.k = t.image.width ∧");
+    puts("  (t.image.width = 4 ∨ t.image.width = 8)");
+    puts("");
+    puts("instance (t : Target) : Decidable (widthOK t) := by");
+    puts("  unfold widthOK wordTag");
+    puts("  infer_instance");
+    puts("");
+    puts("def verified (t : Target) (cs : List Action) :=");
+    puts("  connected t.k t.image.width t.arity t.program t.branch t.slots t.ids t.rows &&");
+    puts("    (decide (widthOK t) && sites t [] cs)");
+    puts("");
+    puts("def Related (t : Target) (g : Bytes) (env : Local) (xs : LayoutMap) :=");
+    puts("  ∀ i a, known i a xs = true →");
+    puts("    getLE g a t.image.width = env i ∧ env i < byteCapacity t.image.width ∧");
+    puts("    a % t.image.width = 0 ∧ a + t.image.width ≤ t.frame");
+    puts("");
+    puts("theorem extend {t g env xs i a x} (rel : Related t g env xs)");
+    puts("    (fits : x < byteCapacity t.image.width)");
+    puts("    (layout : a % t.image.width = 0 ∧ a + t.image.width ≤ t.frame)");
+    puts("    (free : available t.image.width i a xs = true) :");
+    puts("    Related t (putLE g a x t.image.width) (Returned.put env i x) ((i,a) :: xs) := by");
+    puts("  intro j b mem");
+    puts("  rw [known] at mem");
+    puts("  by_cases eq : j = i ∧ b = a");
+    puts("  · obtain ⟨rfl,rfl⟩ := eq");
+    puts("    rw [Returned.here]");
+    puts("    exact ⟨_root_.roundTrip _ _ _ _ (encodeSized fits),fits,layout⟩");
+    puts("  · rw [ite_eq_right eq] at mem");
+    puts("    obtain ⟨diff,apart⟩ := separate free mem");
+    puts("    obtain ⟨value,bound,place⟩ := rel j b mem");
+    puts("    rw [Returned.away diff]");
+    puts("    refine ⟨Eq.trans (sameRead _ _ g _ ?_) value,bound,place⟩");
+    puts("    intro k low high");
+    puts("    apply _root_.untouched");
+    puts("    cases apart with");
+    puts("    | inl before => exact .inr (Nat.le_trans before low)");
+    puts("    | inr after => exact .inl (Nat.lt_of_lt_of_le high after)");
+    puts("");
+    puts("def load (t : Target) (g : Bytes) : Input → Nat");
+    puts("  | .literal n => n");
+    puts("  | .read _ a => getLE g a t.image.width");
+    puts("");
+    puts("def value (env : Local) : Input → Nat");
+    puts("  | .literal n => n");
+    puts("  | .read i _ => env i");
+    puts("");
+    puts("theorem agree {t g env xs x} (rel : Related t g env xs) (ok : validInput t xs x = true) :");
+    puts("    load t g x = value env x ∧ value env x < byteCapacity t.image.width := by");
+    puts("  cases x with");
+    puts("  | literal n => exact ⟨rfl,of_decide_eq_true ok⟩");
+    puts("  | read i a => exact ⟨(rel i a ok).1,(rel i a ok).2.1⟩");
+    puts("");
+    puts("theorem arguments {t g env xs args} (rel : Related t g env xs) (width : widthOK t)");
+    puts("    (ok : operands t xs args = true) :");
+    puts("    args.map (load t g) = args.map (value env) ∧ (args.map (value env)).length = args.length ∧");
+    puts("    ∀ x ∈ args.map (value env), fitsScalar t.k x = true := by");
+    puts("  induction args with");
+    puts("  | nil => exact ⟨rfl,rfl,by intro x h; cases h⟩");
+    puts("  | cons a args ih =>");
+    puts("    obtain ⟨good,rest⟩ := heapSplitBool _ _ ok");
+    puts("    obtain ⟨head,bound⟩ := agree rel good");
+    puts("    obtain ⟨same,len,fit⟩ := ih rest");
+    puts("    rw [List.map_cons,List.map_cons,head,same]");
+    puts("    refine ⟨rfl,congrArg Nat.succ len,?_⟩");
+    puts("    intro x mem");
+    puts("    cases mem with");
+    puts("    | head =>");
+    puts("      rw [fitsScalar,wordLimit,width.2.1]");
+    puts("      exact decide_eq_true (.inl ⟨width.1,bound⟩)");
+    puts("    | tail _ later => exact fit x later");
+    puts("");
+    puts("-- Each call may receive null, or a checked allocation relative to the");
+    puts("-- current heap. The provider may depend on the position and past calls.");
+    puts("abbrev Provider := Nat → Machine → Option HeapEvent");
+    puts("");
+    puts("def ValidProvider (t : Target) (ask : Provider) :=");
+    puts("  ∀ i m, stateValid m.heap = true → m.retiring = 0 →");
+    puts("    ∀ e, ask i m = some e → ∃ n, eventStep m.heap e = some n ∧ Layout e t.program.count ∧");
+    puts("      e.elementPointerBytes = t.image.width ∧ e.elementScalar = 8");
+    puts("");
+    puts("def Scoped (w : Nat) (m : Machine) (loans : List Borrow) (out : Outcome) :=");
+    puts("  stateValid out.2.2.1.heap = true ∧ out.2.2.1.retiring = 0 ∧");
+    puts("  Segment w m out.2.2.2 out.2.2.1 ∧ Framed m out.2.2.1 ∧");
+    puts("  ∃ ss, CallerLoans.Preserves m loans out ss");
+    puts("");
+    puts("def Contract (t : Target) :=");
+    puts("  SafeCall t.image t.decls t.k t.arity t.program t.branch t.ids t.rows");
+    puts("");
+    puts("");
+    puts("theorem frames {m n p : Machine} (a : Framed m n) (b : Framed n p) : Framed m p := by");
+    puts("  intro x mem alive");
+    puts("  obtain ⟨found,first⟩ := a x mem alive");
+    puts("  obtain ⟨still,last⟩ := b x (selectedBlock found) alive");
+    puts("  exact ⟨still,fun i l u => (last.1 i l u).trans (first.1 i l u),last.2.trans first.2⟩");
+    puts("");
+    puts("theorem emptyScope {w rs} {m : Machine} (valid : stateValid m.heap = true)");
+    puts("    (idle : m.retiring = 0) (live : ActiveLive m rs) :");
+    puts("    Scoped w m rs (none,0,m,[]) :=");
+    puts("  ⟨valid,idle,⟨.done valid idle,.same⟩,unchangedHeap valid,[],live,fun _ _ => rfl⟩");
+    puts("");
+    puts("def combine (first later : Outcome) : Outcome :=");
+    puts("  (later.1,later.2.1,later.2.2.1,first.2.2.2 ++ later.2.2.2)");
+    puts("");
+    puts("theorem chain {m rs first later w} (one : Scoped w m rs first)");
+    puts("    (tail : Scoped w first.2.2.1 rs later) : Scoped w m rs (combine first later) := by");
+    puts("  obtain ⟨_,_,a,f,ss,p⟩ := one");
+    puts("  obtain ⟨valid,idle,b,g,tt,q⟩ := tail");
+    puts("  exact ⟨valid,idle,LifetimeOfArray.compose a b,frames f g,ss ++ tt,CallerLoans.nest p q⟩");
+    puts("");
+    puts("");
+    puts("theorem capacity (w : Nat) : byteCapacity w = 256 ^ w := by");
+    puts("  induction w with");
+    puts("  | zero => rfl");
+    puts("  | succ w ih => rw [byteCapacity,ih,Nat.pow_succ]");
+    puts("");
+    puts("theorem elementFits {w values} (ok : literals w values = true) (n : Nat) :");
+    puts("    get values n < byteCapacity w := by");
+    puts("  induction values generalizing n with");
+    puts("  | nil => rw [get]; exact capacityPositive w");
+    puts("  | cons x xs ih =>");
+    puts("    obtain ⟨bound,rest⟩ := heapSplitBool _ _ ok");
+    puts("    cases n with");
+    puts("    | zero =>");
+    puts("      rw [get,capacity]");
+    puts("      exact of_decide_eq_true bound");
+    puts("    | succ i => exact ih rest i");
+    puts("");
+    puts("");
+    puts("-- The evaluator only reads the frame bytes. Independently the specification");
+    puts("-- uses the slot identities, so substituting an unrelated address cannot pass.");
+    puts("def invoke (t : Target) (m : Machine) (seed : Local) (g : Bytes)");
+    puts("    (e : Option HeapEvent) : Expression → Option Outcome");
+    puts("  | .copy x => some (none,load t g x,m,[])");
+    puts("  | .call id args =>");
+    puts("    if id = 4 then");
+    puts("      execute m (dispatch t.image t.decls t.k) t.k t.branch t.program t.ids t.rows e");
+    puts("        (enterFrame (args.map (load t g)) seed)");
+    puts("    else none");
+    puts("");
+    puts("def answer (f : Program) (env : Local) (yes : Bool) : Expression → Nat");
+    puts("  | .copy x => value env x");
+    puts("  | .call _ args => if yes then predicted (instantiate f (args.map (value env))) else 0");
+    puts("");
+    puts("-- A copy makes no allocation request. Only calls consume choices.");
+    puts("def responses : Expression → Option HeapEvent → List Bool → List Bool");
+    puts("  | .copy _, _, later => later");
+    puts("  | .call _ _, e, later => e.isSome :: later");
+    puts("");
+    puts("-- Both the frame and callee locals can start with arbitrary bytes.");
+    puts("-- A successful check makes the result and heap trace independent of");
+    puts("-- those choices. The allocator sees only the position and current heap.");
+    puts("theorem single {t g env xs rhs rs ask} {m : Machine} (body : Contract t)");
+    puts("    (sizes : literals t.image.width t.program.values = true)");
+    puts("    (width : widthOK t) (rel : Related t g env xs) (ok : checked t xs rhs = true)");
+    puts("    (provider : ValidProvider t ask) (valid : stateValid m.heap = true)");
+    puts("    (idle : m.retiring = 0) (live : ActiveLive m rs) (pos : Nat) :");
+    puts("    ∃ out, (∀ seed bytes, Related t bytes env xs →");
+    puts("        invoke t m seed bytes (ask pos m) rhs = some out) ∧");
+    puts("      out.2.1 = answer t.program env (ask pos m).isSome rhs ∧");
+    puts("      out.2.1 < byteCapacity t.image.width ∧ Scoped t.image.width m rs out := by");
+    puts("  cases rhs with");
+    puts("  | copy x =>");
+    puts("    have bound := (agree rel (x := x) ok).2");
+    puts("    refine ⟨(none,value env x,m,[]),?_,rfl,bound,valid,idle,⟨.done valid idle,.same⟩,");
+    puts("      unchangedHeap valid,[],live,fun _ _ => rfl⟩");
+    puts("    intro seed bytes consistent");
+    puts("    rw [invoke,(agree consistent (x := x) ok).1]");
+    puts("  | call id args =>");
+    puts("    obtain ⟨fields,used⟩ := heapSplitBool _ _ ok");
+    puts("    obtain ⟨target,arity⟩ := of_decide_eq_true fields");
+    puts("    obtain ⟨_,len,fit⟩ := arguments rel width used");
+    puts("    have executeAt := body m valid idle rs live _ ⟨len.trans arity,fit⟩");
+    puts("    cases alloc : ask pos m with");
+    puts("    | none =>");
+    puts("      obtain ⟨_,seg,_,kept⟩ := (executeAt (fun _ => 0)).1");
+    puts("      refine ⟨(none,0,m,[]),?_,rfl,capacityPositive _,valid,idle,seg,unchangedHeap valid,[],kept⟩");
+    puts("      intro seed bytes consistent");
+    puts("      rw [invoke,ite_eq_left target,(arguments consistent width used).1]");
+    puts("      exact (executeAt seed).1.1");
+    puts("    | some e =>");
+    puts("      obtain ⟨n,step,layout,bytes,ty⟩ := provider pos m valid idle e alloc");
+    puts("      have allocated := fun seed => (executeAt seed).2 e n step layout bytes ty");
+    puts("      obtain ⟨_,success,pres⟩ := allocated (fun _ => 0)");
+    puts("      obtain ⟨_,v,segment,_,_,frame,done,last⟩ := success");
+    puts("      refine ⟨_,?_,v,?_,done,last,segment,frame,_,pres⟩");
+    puts("      · intro seed g' consistent");
+    puts("        rw [invoke,ite_eq_left target,(arguments consistent width used).1]");
+    puts("        exact (allocated seed).1");
+    puts("      · rw [v]");
+    puts("        exact elementFits sizes _");
+    puts("");
+    puts("def Gap (w i : Nat) : List Action → Prop");
+    puts("  | [] => True");
+    puts("  | .store _ a _ :: cs => (i < a ∨ a + w ≤ i) ∧ Gap w i cs");
+    puts("  | .print _ :: cs => Gap w i cs");
+    puts("");
+    puts("def PreservesGaps (t : Target) (cs : List Action) (g h : Bytes) :=");
+    puts("  ∀ i, Gap t.image.width i cs → h i = g i");
+    puts("");
+    puts("theorem previousBytes {t cs g h x i a rhs}");
+    puts("    (tail : PreservesGaps t cs (putLE g a x t.image.width) h) :");
+    puts("    PreservesGaps t (.store i a rhs :: cs) g h := by");
+    puts("  intro j outside");
+    puts("  obtain ⟨one,more⟩ := outside");
+    puts("  exact (tail j more).trans (_root_.untouched _ _ _ _ _ one)");
+    puts("");
+    puts("abbrev Report := Outcome × Bytes × List Nat × List Bool");
+    puts("");
+    puts("def run (t : Target) (ask : Provider) (seed : Nat → Local) :");
+    puts("    Machine → Bytes → Nat → List Action → Option Report");
+    puts("  | m, g, _, [] => some ((none,0,m,[]),g,[],[])");
+    puts("  | m, g, pos, .print x :: cs => do");
+    puts("    let (out,h,printed,choices) ← run t ask seed m g (pos+1) cs");
+    puts("    return (out,h,load t g x :: printed,choices)");
+    puts("  | m, g, pos, .store _ a rhs :: cs => do");
+    puts("    let out ← invoke t m (seed pos) g (ask pos m) rhs");
+    puts("    let saved := putLE g a out.2.1 t.image.width");
+    puts("    let (tail,final,outputs,choices) ← run t ask seed out.2.2.1 saved (pos+1) cs");
+    puts("    return (combine out tail,final,outputs,responses rhs (ask pos m) choices)");
+    puts("");
+    puts("def expected (f : Program) : Local → List Action → List Bool → List Nat");
+    puts("  | _, [], _ => []");
+    puts("  | env, .print x :: cs, choices => value env x :: expected f env cs choices");
+    puts("  | env, .store i _ (.copy x) :: cs, choices => expected f (Returned.put env i (value env x)) cs choices");
+    puts("  | env, .store i _ (.call id args) :: cs, yes :: choices =>");
+    puts("    expected f (Returned.put env i (answer f env yes (.call id args))) cs choices");
+    puts("  | _, _, _ => []");
+    puts("");
+    puts("def requestsCount : List Action → Nat");
+    puts("  | [] => 0");
+    puts("  | .store _ _ (.call _ _) :: cs => requestsCount cs + 1");
+    puts("  | _ :: cs => requestsCount cs");
+    puts("");
+    puts("def bindings : LayoutMap → List Action → LayoutMap");
+    puts("  | xs, [] => xs");
+    puts("  | xs, .print _ :: cs => bindings xs cs");
+    puts("  | xs, .store i a _ :: cs => bindings ((i,a)::xs) cs");
+    puts("");
+    puts("def finalEnv (f : Program) : Local → List Action → List Bool → Local");
+    puts("  | env, [], _ => env");
+    puts("  | env, .print _ :: cs, choices => finalEnv f env cs choices");
+    puts("  | env, .store i _ (.copy x) :: cs, choices => finalEnv f (Returned.put env i (value env x)) cs choices");
+    puts("  | env, .store i _ (.call id args) :: cs, yes :: choices =>");
+    puts("    finalEnv f (Returned.put env i (answer f env yes (.call id args))) cs choices");
+    puts("  | env, _, _ => env");
+    puts("");
+    puts("-- The witnesses for the output, heap trace, choices and permissions");
+    puts("-- precede the choice of concrete bytes and scratch registers.");
+    puts("theorem ordered {t cs pos xs env rs ask} {m : Machine} {g : Bytes} (body : Contract t)");
+    puts("    (sizes : literals t.image.width t.program.values = true) (width : widthOK t)");
+    puts("    (rel : Related t g env xs) (checkedSites : sites t xs cs = true) (provider : ValidProvider t ask)");
+    puts("    (valid : stateValid m.heap = true) (idle : m.retiring = 0) (live : ActiveLive m rs) :");
+    puts("    ∃ out choices, List.length choices = requestsCount cs ∧ Scoped t.image.width m rs out ∧");
+    puts("      ∀ seed bytes, Related t bytes env xs → ∃ h,");
+    puts("        run t ask seed m bytes pos cs = some (out,h,expected t.program env cs choices,choices) ∧");
+    puts("        PreservesGaps t cs bytes h ∧ Related t h (finalEnv t.program env cs choices) (bindings xs cs) := by");
+    puts("  induction cs generalizing m pos xs env g with");
+    puts("  | nil => exact ⟨_,[],rfl,emptyScope valid idle live,fun _ bytes ok => ⟨bytes,rfl,fun _ _ => rfl,ok⟩⟩");
+    puts("  | cons c cs ih =>");
+    puts("    cases c with");
+    puts("    | print x =>");
+    puts("      obtain ⟨read,rest⟩ := heapSplitBool _ _ checkedSites");
+    puts("      obtain ⟨out,choices,count,post,tail⟩ := ih (pos := pos+1) rel rest valid idle live");
+    puts("      refine ⟨out,choices,count,post,?_⟩");
+    puts("      intro seed bytes consistent");
+    puts("      obtain ⟨h,ran,gaps,final⟩ := tail seed bytes consistent");
+    puts("      refine ⟨h,?_,gaps,final⟩");
+    puts("      rw [run,ran,expected,(agree consistent read).1]");
+    puts("      rfl");
+    puts("    | store i a rhs =>");
+    puts("      obtain ⟨layout,checks⟩ := heapSplitBool _ _ checkedSites");
+    puts("      obtain ⟨free,more⟩ := heapSplitBool _ _ checks");
+    puts("      obtain ⟨ok,rest⟩ := heapSplitBool _ _ more");
+    puts("      obtain ⟨out,ran,correct,bound,post⟩ := single body sizes width rel ok provider valid idle live pos");
+    puts("      obtain ⟨ss,protect⟩ := post.2.2.2.2");
+    puts("      have next := extend rel bound (of_decide_eq_true layout) free");
+    puts("      obtain ⟨later,choices,len,safe,continuation⟩ :=");
+    puts("        ih (pos := pos+1) next rest post.1 post.2.1 protect.1");
+    puts("      refine ⟨combine out later,responses rhs (ask pos m) choices,?_,chain post safe,?_⟩");
+    puts("      · cases rhs with");
+    puts("        | copy x => exact len");
+    puts("        | call id args => exact congrArg Nat.succ len");
+    puts("      intro seed bytes consistent");
+    puts("      let saved := putLE bytes a out.2.1 t.image.width");
+    puts("      obtain ⟨h,tail,kept,held⟩ := continuation seed saved (extend consistent bound (of_decide_eq_true layout) free)");
+    puts("      refine ⟨h,?_,previousBytes kept,?_⟩");
+    puts("      · rw [run,ran (seed pos) bytes consistent]");
+    puts("        change (do");
+    puts("          let (o,mem,printed,replies) ← run t ask seed out.2.2.1 saved (pos + 1) cs");
+    puts("          pure (combine out o,mem,printed,responses rhs (ask pos m) replies)) = _");
+    puts("        rw [tail]");
+    puts("        have eq : expected t.program (Returned.put env i out.2.1) cs choices =");
+    puts("            expected t.program env (.store i a rhs :: cs) (responses rhs (ask pos m) choices) := by");
+    puts("          rw [correct]");
+    puts("          cases rhs <;> rfl");
+    puts("        rw [← eq]");
+    puts("        rfl");
+    puts("      · rw [correct] at held");
+    puts("        cases rhs <;> exact held");
+    puts("");
+    puts("def Results (t : Target) (cs : List Action) (ask : Provider) (m : Machine)");
+    puts("    (out : Outcome) (choices : List Bool) :=");
+    puts("  choices.length = requestsCount cs ∧");
+    puts("  ∀ (seed : Nat → Local) (g : Bytes), ∃ h,");
+    puts("    run t ask seed m g 0 cs = some (out,h,expected t.program (fun _ => 0) cs choices,choices) ∧");
+    puts("    PreservesGaps t cs g h ∧ Related t h (finalEnv t.program (fun _ => 0) cs choices) (bindings [] cs)");
+    puts("");
+    puts("def CheckedEntry (t : Target) (cs : List Action) :=");
+    puts("  ∀ ask, ValidProvider t ask → ∀ (m : Machine), stateValid m.heap = true → m.retiring = 0 →");
+    puts("  ∀ rs, admissible m rs = true → ∃ out choices ss,");
+    puts("    Results t cs ask m out choices ∧ stateValid out.2.2.1.heap = true ∧ out.2.2.1.retiring = 0 ∧");
+    puts("    Segment t.image.width m out.2.2.2 out.2.2.1 ∧ Framed m out.2.2.1 ∧ Around m rs out ss");
+    puts("");
+    puts("theorem sound {t : Target} {cs : List Action}");
+    puts("    (law : ReadBack t.image t.decls t.k)");
+    puts("    (calls : Calls (dispatch t.image t.decls t.k) t.k)");
+    puts("    (ok : verified t cs = true) : CheckedEntry t cs := by");
+    puts("  intro ask provider m valid idle rs allowed");
+    puts("  obtain ⟨connected,more⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨width,accepted⟩ := heapSplitBool _ _ more");
+    puts("  have contract : Contract t := composeCall (Sequence.sound law calls connected)");
+    puts("  have checked := (heapSplitBool _ _ connected).1");
+    puts("  have literalsAndSites := (heapSplitBool _ _ (heapSplitBool _ _ checked).2).2");
+    puts("  have sizes := (heapSplitBool _ _ literalsAndSites).1");
+    puts("  have initial : Related t (fun _ => 0) (fun _ => 0) [] := by intro _ _ h; cases h");
+    puts("  obtain ⟨out,choices,count,post,all⟩ := ordered (pos := 0) contract sizes");
+    puts("    (of_decide_eq_true width) initial accepted provider valid idle (legal allowed)");
+    puts("  obtain ⟨v,i,segment,framed,ss,kept⟩ := post");
+    puts("  have anyStart (g : Bytes) : Related t g (fun _ => 0) [] := by intro _ _ h; cases h");
+    puts("  exact ⟨out,choices,ss,⟨count,fun seed g => all seed g (anyStart g)⟩,");
+    puts("    v,i,segment,framed,frameCall valid idle allowed kept framed i⟩");
+    puts("");
+    puts("def t32 : Target := ⟨narrow,flow32Decls,32,arity32,body32Frame,params32,params32Branch,params32Slots,params32Ids,params32Rows⟩");
+    puts("def t64 : Target := ⟨wide,flow64Decls,64,arity64,body64Frame,params64,params64Branch,params64Slots,params64Ids,params64Rows⟩");
+    puts("");
+    puts("theorem bothEntries : CheckedEntry t32 entry32 ∧ CheckedEntry t64 entry64 :=");
+    puts("  ⟨sound always.1 guards.1 (by decide +kernel),sound always.2 guards.2 (by decide +kernel)⟩");
+    puts("");
+    puts("");
+    puts("-- A provider may fail on any call. It cannot issue a misaligned,");
+    puts("-- stale or mistyped allocation. The executable filter checks the");
+    puts("-- proposed event against this call's input heap before admitting it.");
+    puts("def supply (t : Target) (proposal : Provider) : Provider := fun i m => do");
+    puts("  let e ← proposal i m");
+    puts("  let _ ← eventStep m.heap e");
+    puts("  guard (e.kind = 0 ∧ e.movedFrom = 0 ∧ (e.elementPointerBytes = 4 ∨ e.elementPointerBytes = 8) ∧");
+    puts("    0 < (array e t.program.count).stride ∧ e.start % (array e t.program.count).stride = 0 ∧");
+    puts("    e.length = t.program.count * (array e t.program.count).stride ∧");
+    puts("    e.elementPointerBytes = t.image.width ∧ e.elementScalar = 8)");
+    puts("  return e");
+    puts("");
+    puts("theorem supplies (t : Target) (proposal : Provider) : ValidProvider t (supply t proposal) := by");
+    puts("  intro i m valid idle e ok");
+    puts("  unfold supply at ok");
+    puts("  obtain ⟨x,_,h⟩ := bindResult ok");
+    puts("  obtain ⟨next,step,h⟩ := bindResult h");
+    puts("  obtain ⟨_,admit,h⟩ := bindResult h");
+    puts("  injection h with eq");
+    puts("  cases eq");
+    puts("  obtain ⟨kind,move,w,pos,aligned,len,width,ty⟩ := checkedGuard admit");
+    puts("  exact ⟨next,step,⟨kind,move,w,pos,aligned,len⟩,width,ty⟩");
+    puts("");
+    puts("");
+    puts("-- One pair of caller views remains usable across the entire initializer.");
+    puts("def SplitEntry (t : Target) (cs : List Action) :=");
+    puts("  ∀ proposal m a, Cells.ElementCopy.Ready m a → a.width = t.image.width →");
+    puts("  ∀ k ps, Slices.check a k ps = true → ∃ out choices ss,");
+    puts("    Results t cs (supply t proposal) m out choices ∧ SliceCalls.Complete m a k ps out ss");
+    puts("");
+    puts("theorem across {t cs} (body : CheckedEntry t cs) : SplitEntry t cs := by");
+    puts("  intro proposal m a live width k ps ok");
+    puts("  have cut := of_decide_eq_true (heapSplitBool _ _ ok).1");
+    puts("  have held := Slices.grants live cut false");
+    puts("  obtain ⟨out,choices,ss,results,valid,idle,segment,frame,around⟩ :=");
+    puts("    body _ (supplies t proposal) m live.1 live.2.1 _ held");
+    puts("  rw [← width] at segment");
+    puts("  exact ⟨out,choices,ss,results,SliceCalls.resume live ok segment frame valid idle around⟩");
+    puts("");
+    puts("theorem restored : SplitEntry t32 entry32 ∧ SplitEntry t64 entry64 :=");
+    puts("  ⟨across bothEntries.1,across bothEntries.2⟩");
+    puts("");
+    puts("");
+    puts("end OwnerInput.Runtime.Initializer");
+    puts("#print axioms OwnerInput.Runtime.Initializer.separate");
+    puts("#print axioms OwnerInput.Runtime.Initializer.extend");
+    puts("#print axioms OwnerInput.Runtime.Initializer.agree");
+    puts("#print axioms OwnerInput.Runtime.Initializer.arguments");
+    puts("#print axioms OwnerInput.Runtime.Initializer.frames");
+    puts("#print axioms OwnerInput.Runtime.Initializer.emptyScope");
+    puts("#print axioms OwnerInput.Runtime.Initializer.chain");
+    puts("#print axioms OwnerInput.Runtime.Initializer.capacity");
+    puts("#print axioms OwnerInput.Runtime.Initializer.elementFits");
+    puts("#print axioms OwnerInput.Runtime.Initializer.single");
+    puts("#print axioms OwnerInput.Runtime.Initializer.previousBytes");
+    puts("#print axioms OwnerInput.Runtime.Initializer.ordered");
+    puts("#print axioms OwnerInput.Runtime.Initializer.sound");
+    puts("#print axioms OwnerInput.Runtime.Initializer.bothEntries");
+    puts("#print axioms OwnerInput.Runtime.Initializer.supplies");
+    puts("#print axioms OwnerInput.Runtime.Initializer.across");
+    puts("#print axioms OwnerInput.Runtime.Initializer.restored");
+}
+
+fn lean_array_entry_controls(): void {
+    puts("namespace OwnerInput.Runtime.Initializer");
+    puts("open Cells Reentrant GuardExecution LifetimeOfArray ArrayReads Sequence CallerLoans Acquire");
+    puts("set_option maxRecDepth 32768");
+    puts("set_option maxHeartbeats 15000000");
+    puts("set_option backward.match.sparseCases false");
+    puts("");
+    puts("def demo (t : Target) (cs : List Action) (mask : Nat → Bool) :=");
+    puts("  let base := 4194304");
+    puts("  let w := t.image.width");
+    puts("  let old : Block := ⟨1,base,16,w,8,w,true⟩");
+    puts("  let start : Machine := ⟨⟨base+16,1,[old]⟩,fun _ => some 27,0⟩");
+    puts("  let offer : Provider := fun i m =>");
+    puts("    if mask i then");
+    puts("      some ⟨0,m.heap.last+1,0,0,0,m.heap.last,base+16,16,w*t.program.count,8,w⟩");
+    puts("    else none");
+    puts("  (do");
+    puts("    let (out,_,values,choices) ← run t (supply t offer) (fun _ _ => 121) start (fun _ => 83) 0 cs");
+    puts("    let prior ← liveBlock out.2.2.1.heap 1");
+    puts("    let byte ← out.2.2.1.bytes base");
+    puts("    return (values,choices,out.2.2.1.heap.last,prior.start,byte))");
+    puts("");
+    puts("def trials (t : Target) (cs : List Action) :=");
+    puts("  let observe := demo t cs");
+    puts("  (observe (fun _ => true) == some ([42,7,7,7,7],[true,true,true,true,true],6,4194304,27)) &&");
+    puts("  (observe (fun i => decide (i ≠ 0)) == some ([0,7,7,7,42],[false,true,true,true,true],5,4194304,27)) &&");
+    puts("  (observe (fun _ => false) == some ([0,0,0,0,0],[false,false,false,false,false],1,4194304,27))");
+    puts("");
+    puts("theorem outcomes : trials t32 entry32 = true ∧ trials t64 entry64 = true :=");
+    puts("  ⟨by decide +kernel,by decide +kernel⟩");
+    puts("");
+    puts("-- Alter early bindings while keeping both the function and its body evidence.");
+    puts("-- Reading the first value instead of its copy prints the same bytes.");
+    puts("def changed (t : Target) : List Action → Bool");
+    puts("  | .store i a (.call id args) :: .store j b y :: .store k c z :: .print x :: rest =>");
+    puts("    let first := Action.store i a (.call id args)");
+    puts("    let second := Action.store j b y");
+    puts("    let third := Action.store k c z");
+    puts("    let finish := Action.print x :: rest");
+    puts("    let original := first :: second :: third :: finish");
+    puts("    let stale := first :: second :: third :: .print (.read k a) :: rest");
+    puts("    let replaceCall := fun id args => verified t (.store i a (.call id args) :: second :: third :: finish)");
+    puts("    let replaceSecond := fun j b y => verified t (first :: .store j b y :: third :: finish)");
+    puts("    !(replaceCall 3 args) && !(replaceCall id [.literal 0]) &&");
+    puts("    !(replaceCall id [.literal (2^t.k),.literal 1]) &&");
+    puts("    !(replaceCall id [.read i a,.literal 1]) &&");
+    puts("    !(replaceSecond j b (.copy (.read k c))) &&");
+    puts("    !(replaceSecond j b (.copy (.read i b))) &&");
+    puts("    !(replaceSecond i b y) && !(replaceSecond j a y) &&");
+    puts("    !(replaceSecond j (b+1) y) && !(verified {t with frame := t.frame-1} original) &&");
+    puts("    !(verified t stale) &&");
+    puts("    (demo t stale (fun _ => true) == demo t original (fun _ => true))");
+    puts("  | _ => false");
+    puts("");
+    puts("theorem controls : changed t32 entry32 = true ∧ changed t64 entry64 = true :=");
+    puts("  ⟨by decide +kernel,by decide +kernel⟩");
+    puts("");
+    puts("-- A nonmonotone order is legal. A store overlapping any earlier slot is not.");
+    puts("def placement (t : Target) :=");
+    puts("  let w := t.image.width");
+    puts("  let op := Expression.copy (.literal 3)");
+    puts("  let starts := [Action.store 1 (3*w) op,.store 2 w op]");
+    puts("  let runAt := fun off => sites {t with frame := 7*w} []");
+    puts("    (starts ++ [.store 0 off op,.print (.read 1 (3*w)),.print (.read 0 off)])");
+    puts("  runAt (5*w) && runAt 0 && !(runAt w) && !(runAt (3*w)) && !(runAt (7*w)) && !(runAt (5*w+1))");
+    puts("");
+    puts("theorem padded : placement t32 = true ∧ placement t64 = true :=");
+    puts("  ⟨by decide +kernel,by decide +kernel⟩");
+    puts("");
+    puts("end OwnerInput.Runtime.Initializer");
+    puts("#print axioms OwnerInput.Runtime.Initializer.outcomes");
+    puts("#print axioms OwnerInput.Runtime.Initializer.controls");
+    puts("#print axioms OwnerInput.Runtime.Initializer.padded");
+}

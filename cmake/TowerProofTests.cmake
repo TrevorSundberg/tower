@@ -52,7 +52,7 @@ add_test(NAME tower-proof-guarded-transfer COMMAND tower-proof-check
   "${proof_root}" --infer-heap "${proof_examples}/offset_heap.tower"
   --guard "${proof_examples}/stronghold_access/can_transfer.tower"
   --owner "${proof_examples}/stronghold_access/owned.tower" score
-  --array-function "${proof_examples}/stronghold_access/forward.tower")
+  --array-entry "${proof_examples}/stronghold_access/forward.tower")
 add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
   "${proof_root}" --heap-permissions "${proof_root}/examples/stronghold_heap.tower"
   "${proof_root}/tests/proof_invalid/discarded_element.tower"

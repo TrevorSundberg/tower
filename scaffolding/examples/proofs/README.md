@@ -2458,12 +2458,15 @@ proofs=scaffolding/examples/proofs
 "$BUILD/towerc" "$proofs/stronghold_access/forward.tower" --profile stronghold --interpret
 ```
 
-Each call starts with 7 and 42. On successful allocation the four
-calls print 42, 7, 7 and 7 on separate lines. The first call copies
+Each call starts with 7 and 42. On successful allocation the five
+calls print 42, 7, 7, 7 and 7 on separate lines. The first call copies
 element 1 to element 0. The next three requests leave element 0 alone
 because the two indices coincide, the source is out of range, or the
-destination is out of range. If allocation fails, that call returns 0
-without touching the array. The caller supplies no proof or lifetime.
+destination is out of range. The last call uses the saved result of the
+first as its destination index. If allocation fails, that call returns 0
+without touching the array. If only the first allocation fails, the
+last call now copies into element 0 and prints 42. The caller supplies
+no proof or lifetime.
 
 Try changing `values[into] = values[from]` to
 `values[into] = values[into]`. Ordinary Tower can run that edit.
@@ -2489,3 +2492,15 @@ lean Forward.lean
 The [journal](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--caller-supplied-array-indices)
 describes the difference between ordinary profile admission and the
 separate proof replay.
+
+To check the initializer too, use `--array-entry` in place of
+`--array-function` above. Both modes check the function for arbitrary
+typed arguments. Entry mode also checks the actual arguments and
+result slots used by straight-line `usize` declarations, copies, calls
+and prints. Each read must name an earlier binding at the recorded
+offset. An assignment to an existing variable needs a separate rule.
+Discard any partial output if the exporter fails.
+
+For this file the registered test also checks three allocation scenarios
+and deliberately altered instructions. See the [caller proof and its
+assumptions](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--checking-the-caller-of-an-owned-array-function).

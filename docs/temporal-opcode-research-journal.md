@@ -258052,3 +258052,15 @@ The first full Node run exposed an omitted virtual file. Browser compiler
 fixtures supplied the decimal writer explicitly, so its integer-bits import
 also needed to enter the in-memory filesystem. The shared fixture module
 list now supplies both Tower sources to the ordinary and threaded harnesses.
+
+### 23 December 2026. Checking array results used by subsequent calls
+
+Stronghold now has an optional proof of the straight-line caller as
+well as the owned array function. Named results and compiler temporaries
+can have a different physical order after reloading Foundation. The
+proof checks the earlier declaration, offset and byte range for each
+read. A fifth request in the editable example uses the first returned
+value as an index. The registered test checks both target layouts and
+allocation failure. See the [proof journal](research/stronghold-proofs-proposal.md#2026-12-23--checking-the-caller-of-an-owned-array-function)
+for reproduction, controls, assumptions, prior qualification and open
+coverage. No temporal engine or profile admission rule changed.

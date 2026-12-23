@@ -12,6 +12,7 @@ import proof_lean_heap_elements;
 import proof_lean_heap_results;
 import proof_lean_array_contract;
 import proof_lean_array_bindings;
+import proof_lean_array_entry;
 import .stronghold.array_owner;
 import .stronghold.profile;
 import .stronghold.heap_loans;
@@ -808,7 +809,7 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry }
 
 struct HeapOutput {
     values: vector(u64);
@@ -887,6 +888,7 @@ fn heap_entry_controls(program: SemanticProgram*): bool {
 }
 
 struct HeapProof {
+    entry: ArrayEntry;
     code: OwnerCode;
     owner: ArrayProjection;
     projection: HeapProjection;
@@ -897,6 +899,7 @@ struct HeapProof {
 }
 
 fn close_heap_proof(proof: HeapProof*): void {
+    proof.entry.rows.dispose();
     proof.owner.values.dispose();
     proof.code.rows.dispose();
     proof.code.ids.dispose();
@@ -947,7 +950,7 @@ fn heap_namespace(example: HeapExample, width: u32): void {
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
     var denied = example != HeapExample.Valid && example != HeapExample.Conflict;
-    var project = audit != HeapAudit.History && audit != HeapAudit.Owner && audit != HeapAudit.ArrayFunction;
+    var project = audit != HeapAudit.History && audit != HeapAudit.Owner && audit != HeapAudit.ArrayFunction && audit != HeapAudit.ArrayEntry;
     var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
     var inferred = audit == HeapAudit.Inferred;
     var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
@@ -986,7 +989,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     // Only the complete scoped owner crosses the production boundary.
     // Other witnesses exercise the heap model on ordinary Tower input.
     var profile = stronghold_check(program, budget, &at);
-    if audit == HeapAudit.ArrayFunction {
+    if audit == HeapAudit.ArrayFunction || audit == HeapAudit.ArrayEntry {
         if profile != null { return heap_problem(profile); }
         var selected: FoundationNode* = null;
         for (var i: usize = 1 .. program.functions.length) {
@@ -1003,6 +1006,9 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         owner.count = observed.count;
         owner.output = observed.output;
         project_array_test(owner, &sem_get(selected.body).items.data[1]);
+        if audit == HeapAudit.ArrayEntry && !project_array_entry(&proof.entry, program, selected, width) {
+            return heap_problem("Use usize declarations, direct calls, copies and prints in the array initializer. Use --array-function for the function alone.");
+        }
         return project_array_call(&proof.code, selected);
     }
     if audit == HeapAudit.Owner {
@@ -1192,7 +1198,7 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
     defer close_heap_proof(&wide);
     if !heap_source_check(&narrow, root, path, &source, bedrock.data, foundation.data, 4, mutate, audit, example)
         || !heap_source_check(&wide, root, path, &source, bedrock.data, foundation.data, 8, mutate, audit, example) { return false; }
-    if audit == HeapAudit.ArrayFunction {
+    if audit == HeapAudit.ArrayFunction || audit == HeapAudit.ArrayEntry {
         puts("namespace OwnerInput.Runtime");
         emit_array_projection(&narrow.owner, "params32", false);
         emit_array_projection(&wide.owner, "params64", false);
@@ -1200,6 +1206,12 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
         emit_owner_code(&wide.code, "params64");
         lean_text("def arity32 : Nat := "); lean_index(narrow.code.arguments); puts("");
         lean_text("def arity64 : Nat := "); lean_index(wide.code.arguments); puts("");
+        if audit == HeapAudit.ArrayEntry {
+            emit_array_entry_header();
+            emit_array_entry(&narrow.entry, narrow.code.arguments, "body32", "entry32");
+            emit_array_entry(&wide.entry, wide.code.arguments, "body64", "entry64");
+            puts("end Initializer");
+        }
         puts("end OwnerInput.Runtime");
         return true;
     }

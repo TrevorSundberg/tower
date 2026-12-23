@@ -283,7 +283,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
           OwnerInput.initialValues OwnerInput.checkedProgram OwnerInput.checkedOwner
           OwnerInput.bindingControls)
         if(ARRAY_FUNCTION)
-          list(APPEND inputs --array-function "${ARRAY_FUNCTION}")
+          list(APPEND inputs --array-entry "${ARRAY_FUNCTION}")
           list(APPEND THEOREM
             OwnerInput.Runtime.supplied OwnerInput.Runtime.specialize OwnerInput.Runtime.allCalls
             OwnerInput.Runtime.position OwnerInput.Runtime.disjoint OwnerInput.Runtime.stillSupplied
@@ -346,7 +346,17 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
             OwnerInput.Runtime.Slices.restore OwnerInput.Runtime.Slices.sound
             OwnerInput.Runtime.Slices.untouched OwnerInput.Runtime.Slices.controls
             OwnerInput.Runtime.SliceCalls.stillReady OwnerInput.Runtime.SliceCalls.resume
-            OwnerInput.Runtime.SliceCalls.sound OwnerInput.Runtime.SliceCalls.both)
+            OwnerInput.Runtime.SliceCalls.sound OwnerInput.Runtime.SliceCalls.both
+            OwnerInput.Runtime.Initializer.separate OwnerInput.Runtime.Initializer.extend
+            OwnerInput.Runtime.Initializer.agree OwnerInput.Runtime.Initializer.arguments
+            OwnerInput.Runtime.Initializer.frames OwnerInput.Runtime.Initializer.emptyScope
+            OwnerInput.Runtime.Initializer.chain OwnerInput.Runtime.Initializer.capacity
+            OwnerInput.Runtime.Initializer.elementFits OwnerInput.Runtime.Initializer.single
+            OwnerInput.Runtime.Initializer.previousBytes OwnerInput.Runtime.Initializer.ordered
+            OwnerInput.Runtime.Initializer.sound OwnerInput.Runtime.Initializer.bothEntries
+            OwnerInput.Runtime.Initializer.supplies OwnerInput.Runtime.Initializer.across
+            OwnerInput.Runtime.Initializer.restored OwnerInput.Runtime.Initializer.outcomes
+            OwnerInput.Runtime.Initializer.controls OwnerInput.Runtime.Initializer.padded)
         endif()
       endif()
     endif()

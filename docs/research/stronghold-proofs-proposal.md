@@ -8172,3 +8172,156 @@ The exported record SHA-256 was
 An extra comparison initially read unqualified names inside the
 source namespaces. Reading the fully qualified names from Lean's
 audit matched the registered list exactly.
+
+### 2026-12-23 · Checking the caller of an owned array function
+
+**Decision.** Use a small executable check for ordinary code and a
+reusable theorem for the memory that the caller may still borrow.
+A program can use one result to select an index in another call.
+It should require no user proof and no lifetime annotations. Extend
+the optional proof exporter to check these uses. Keep the function-only
+mode for callers outside this fragment. The production profile and the
+pointer grammar are unchanged.
+
+**A wrong assumption.** The first experiment accepted emitted Foundation
+but rejected the corresponding Tower source. In a four-result program the
+compiler first reserves the named variables. On the 32-bit target it
+stored the first temporary in slot 4 at offset 16, then copied it to
+slot 0 at offset 0. Reloading the emitted program put the same values in
+slots 0 and 1. Ascending physical addresses do not establish execution
+order. An intermediate result proved ordered placement with padding.
+It still missed this source layout.
+
+**Construction.** The [Tower exporter](../../scaffolding/tests/proof_lean_array_entry.tower)
+reconstructs the entry and function in the same admitted typed program
+at each width. It keeps the actual slot, byte offset, initializer,
+callee and print operand. A variable read requires the same slot *and*
+offset already initialized. Every new binding requires a fresh slot
+and disjoint, aligned bytes inside the frame. A call must select the
+checked function, supply the right arity and use representable words.
+The executable decision accepts out-of-order placement and padding.
+
+The abstract evaluation uses slot identities. The execution model
+reads little-endian bytes at recorded offsets, uses them as call
+arguments, executes the earlier checked function, stores a result and
+reads each print operand. The proof maintains agreement after each
+declaration. It preserves padding and all previously initialized words.
+For any valid idle heap, admissible incoming loans and allocator
+satisfying the event contract, `Initializer.sound` proves the projected
+entry can execute and produces the specified numeric outputs for the
+actual allocation choices. The same outputs, allocation choices, final
+heap and heap actions work for *every* initial caller frame and every
+choice of callee scratch values. Padding may retain its original bytes.
+The provider can depend on the instruction position and heap.
+`Initializer.supplies` also establishes the contract for the checked
+model provider that treats an invalid offer as allocation failure.
+
+`Initializer.restored` carries the two sides of a caller array through
+the **whole entry**, then checks relative writes and restores exclusive
+access to the parent. It uses the earlier permission theorem about
+arbitrary subsequent operations. The split, cut and writes are still
+model inputs. The typed program supplies the initializer and callee.
+
+**Evidence.** The [editable example](../../scaffolding/examples/proofs/stronghold_access/forward.tower)
+keeps all four previous requests. The fifth uses the first result as
+its destination. Normally this is 42, which is out of range, so the
+answer is 7. If only the first allocation fails, that index becomes
+0 and the fifth answer becomes 42. In the model all five allocations
+can fail. All answers are then zero. These checks include a preexisting
+live object. All 16 local runs of the original and reloaded example
+matched the successful case across both interpreters, widths and
+profiles. Allocation failure here is a checked model case.
+
+On 1fdb11c6d with this change the four registered tests below passed
+in 125.14 s. The native transfer export took 6.71 s and the Lean test
+102.90 s. All 346 named results reported no axiom dependencies.
+Lean's default kernel and Tower with one and four workers accepted
+4,450 declarations each, both for source and reloaded Foundation.
+The registered NDJSON SHA-256 was
+`28665e764e5a4e8bbb66bc665069b39cb83a7292b3cc9b0d5d76cbdc3555ddf9`.
+Replacing each of the 20 new theorem terms separately with the
+expression for sort zero produced 40 rejections at the changed
+declaration across the two worker counts. The function-only output
+remained byte-identical to the prior registered proof.
+
+```sh
+CC=clang-19 CXX=clang++-19 cmake -G Ninja -S . -B build/proofs \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTOWER_PARSER_ONLY=ON \
+  -DTOWER_LEAN_KERNEL=ON -DTOWER_LEAN_EXECUTABLE="$(command -v lean)" \
+  -DTOWER_COMPILER_JOBS=1 -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc"
+cmake --build build/proofs --target tower-proof-check tower-check-lean \
+  tower-lean-successor tower-lean-reader tower-lean-mutation -j5
+LEAN_NUM_THREADS=3 ctest --test-dir build/proofs --no-tests=error -V \
+  -R '^tower-proof-(guarded-transfer|lean-guarded-transfer|round|lean-offset-heap)$'
+leanchecker --from-export build/proofs/inferred_transfer.ndjson
+```
+
+**Controls.** The executable checks reject a different target, wrong
+arity, unrepresentable argument, self or forward reference, mismatched
+slot and address, overlapping stores, misalignment and a short frame.
+A stale print address can still print the expected value. Earlier
+experiments verified two other safe programs that deliberately *name*
+an earlier variable at its proper address. Missing initialization,
+a premature read, wrong arity and a 32-bit literal overflow failed
+compilation. Arithmetic, reassignment, an empty caller and an integer
+print outside the supported word type compiled but failed entry export.
+These limits on projection are gaps in program coverage.
+
+**Trust and next check.** The separate proof concerns the sequential
+projected Foundation subset. It assumes faithful projection, a separate
+aligned global frame, the operation semantics, the allocator and
+primitive contracts, and sound kernels. Numeric results precede text
+formatting. It does not verify arbitrary accepted programs, the backend,
+the runtime allocator, general slice inference or parallel access.
+Simple source reassignment may lower to creating an address, saving
+it and writing through it. The next proof must recover the intended
+object, check the address lifetime and preserve unrelated values.
+
+**Previous qualification.** Tree
+`6d754d7a8d69b7671fdd028f4c1887a37d6aca89` on 4f4ca85fb passed the
+local hook in 775.512 s after a prior timeout. I verified the archive,
+packaged examples, base and tree before pushing 91ff630a9. Jenkins
+#985 selected that commit and passed in 1,038.064 s including 128 native
+tests, sanitizers, bootstrap, packaging, 556 Node passes with two skips,
+227 browser passes with one skip and verification of 297 assets. The
+pipeline queue wait was 1 ms. The executor queue timestamps were
+inconsistent, so pipeline duration bounds the executor time. Both
+artifact downloads returned HTTP 404 twice and the public receipt
+still named d9eec2ad2. Publication remains unverified.
+
+**Local extension, separate from the registered caller.** A seven-call
+experiment added `var saved = first`, assigned zero to `first`, read it
+again, restored it from `saved` and read it again. Taking the second
+address precedes a fresh scalar copy. Retaining that copy matters.
+A proof that always expects an adjacent address and store misses the
+compiler's actual output. The source uses slot 0 at offset 0. Reloaded
+Foundation uses slot 1 at byte 4 or 8. Both versions passed the
+experimental checker, which tracks every reserved slot, hides address
+temporaries from scalar reads, permits intervening copies and consumes
+the matching write permission. The model assumes a live separate frame
+at a nonzero aligned base with room for all slots. The address bytes
+may differ between runs. The callable arguments must agree.
+
+For the local experiment on 44016b19d plus the caller changes, Lean
+4.37.0 and the one- and four-worker Tower runs checked 3,603 declarations
+per input. All 18 named results per input reported no axiom dependencies.
+Replacing each named source proof separately failed at that record for
+both worker counts. All 16 interpreter combinations of source and
+emitted Foundation, two profiles, two interpreters and two target
+widths printed 42, 7, 7, 7, 7, 42, 7. Failure of just the first
+allocation gave 0, 7, 7, 7, 42, 42, 42 in the model. This extension
+still needs integration with the registered exporter. The registered
+caller above continues to reject reassignment.
+
+**Replay and qualification.** All 57 optional proof tests passed on
+91ff630a9 in 3,630.29 s during separate local work. The generated
+transfer source, records and both kernel reports matched the earlier
+focused run byte for byte. The first attempt to qualify the caller
+on 44016b19d reached the 900 s local limit after 227 browser passes
+and one skip. The Wasm differential stage was incomplete. No receipt
+or commit resulted. The retry used the same inputs and complete
+recipe. Main advanced to e0dabd846 during the retry. The journal
+entries were combined and the changed base requires fresh qualification.
+The prior-base retry passed the full recipe in 796.266 s with 227
+browser passes and one skip. The hook refused the stale base. No
+commit or reuse of that receipt on the updated tree followed.
