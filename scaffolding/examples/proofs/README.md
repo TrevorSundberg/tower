@@ -2381,4 +2381,56 @@ Try changing `source >= length` to `source > length`. The edit is
 valid Tower. The proof fails because it requires the original guard's
 behavior on every representable input, including the first invalid
 index. See the [library rule](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--a-library-rule-for-two-runtime-indices)
-for what the array owner still has to guarantee.
+for the assumptions about the owner.
+
+## Own an array
+
+Try **Stronghold copy array elements** in the Playground. The
+[owner](stronghold_access/owned.tower) and [bounds check](stronghold_access/can_transfer.tower)
+are both editable. The Playground runs ordinary Tower. To check the
+program locally, run the following from the repository root with
+`BUILD` set to your native build directory.
+
+```sh
+"$BUILD/towerc" scaffolding/examples/proofs/stronghold_access/owned.tower --profile stronghold --interpret
+```
+
+The array holds five scores. A failed allocation skips the block.
+On success, `defer free(points)` schedules cleanup at the end of the
+block. The first two requests use index 5, just past the end. The
+third asks to read and write the same element. All three skip the
+copy. The next two copy 42 from index 3 to index 1 and then to index 4,
+so the program prints 42. Change the starting score at index 3 to 17
+and it prints 17.
+
+Try changing only the first `points[5]` to `points[3]`. The guard still
+skips the copy, so ordinary execution gives the same answer. Stronghold
+rejects the mismatch. Change the guard's source argument to 3 too, and
+the two agree again. Removing the initialization of any element also
+fails the build.
+
+This first rule accepts a single top-level `usize` array with a positive
+literal length. Inside the non-null arm it requires a complete fill with
+literals in index order, zero or more guarded copies with literal
+indices, one in-range printed element and a final release. The release
+can come from `defer` or from an explicit `free` at the end. The checker
+recognizes the expanded instructions and the exact helper body. Other
+equivalent ways of writing the same algorithm can still be rejected.
+
+The guarded-transfer tests above include both allocation outcomes.
+To export a proof for a different owner in this subset, run
+
+```sh
+proofs=scaffolding/examples/proofs
+build/proofs/tower-proof-check scaffolding --infer-heap "$proofs/offset_heap.tower" \
+  --guard "$proofs/stronghold_access/can_transfer.tower" \
+  --owner "$proofs/stronghold_access/owned.tower" > Owner.lean
+lean Owner.lean
+```
+
+The first input supplies the existing heap laws and their replay
+fixture. The last supplies its own typed initializer, access requests,
+observed result and allocator history for each target. The exporter
+can run out of evaluation fuel on large inputs. A successful profile
+build does not itself run Lean. See the
+[proof boundary](../../../docs/research/stronghold-proofs-proposal.md#2026-12-23--a-checked-array-owner).

@@ -10,6 +10,8 @@ import proof_lean_heap_accesses;
 import proof_lean_heap_loans;
 import proof_lean_heap_elements;
 import proof_lean_heap_results;
+import proof_lean_array_contract;
+import .stronghold.array_owner;
 import .stronghold.profile;
 import .stronghold.heap_loans;
 import .compiler.foundation_memory;
@@ -805,7 +807,7 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner }
 
 struct HeapOutput {
     values: vector(u64);
@@ -884,6 +886,7 @@ fn heap_entry_controls(program: SemanticProgram*): bool {
 }
 
 struct HeapProof {
+    owner: ArrayProjection;
     projection: HeapProjection;
     meaning: Meaning;
     borrows: BorrowRun;
@@ -892,6 +895,8 @@ struct HeapProof {
 }
 
 fn close_heap_proof(proof: HeapProof*): void {
+    proof.owner.values.dispose();
+    proof.owner.sites.dispose();
     proof.projection.code.dispose();
     meaning_close(&proof.meaning);
     proof.borrows.steps.dispose();
@@ -938,7 +943,7 @@ fn heap_namespace(example: HeapExample, width: u32): void {
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
     var denied = example != HeapExample.Valid && example != HeapExample.Conflict;
-    var project = audit != HeapAudit.History;
+    var project = audit != HeapAudit.History && audit != HeapAudit.Owner;
     var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
     var inferred = audit == HeapAudit.Inferred;
     var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
@@ -974,12 +979,20 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         || !sem_equal(bitsProblem, rawBytesMessage) || !sem_equal(copyProblem, rawBytesMessage)
         || !sem_equal(fillProblem, rawBytesMessage) { return false; }
     var at: usize = 0;
-    // The source is intentionally an ordinary Tower heap witness. The
-    // Stronghold profile currently rejects raw allocation nodes, while this
-    // call still proves that the executable Foundation meaning being audited
-    // is the same one used by the production interpreter.
+    // Only the complete scoped owner crosses the production boundary.
+    // Other witnesses exercise the heap model on ordinary Tower input.
     var profile = stronghold_check(program, budget, &at);
-    if profile == null || profile != "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible." {
+    if audit == HeapAudit.Owner {
+        if profile != null { return heap_problem(profile); }
+        var owner = &proof.owner;
+        var observed: ArrayOwner = {context:bits(void*, owner), record:record_array, ..default};
+        var issue = check_array_owner(program, budget, &at, &observed);
+        if issue != null { return heap_problem(issue); }
+        owner.count = observed.count;
+        owner.output = observed.output;
+        project_array_branch(owner, program.root);
+        if !array_failure(program.root, width) { return heap_problem("The null branch must return without heap effects."); }
+    } else if profile == null || profile != "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible." {
         if inferred { return heap_problem("This proof requires a top-level scalar heap allocation."); }
         return false;
     }
@@ -989,7 +1002,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     var borrows = &proof.borrows;
     borrows.ok = true;
     var observed = &proof.observed;
-    if inferred {
+    if inferred || audit == HeapAudit.Owner {
         meaning.context = bits(void*, observed);
         meaning.after_print = capture_heap_output;
     }
@@ -1003,10 +1016,14 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     var output = meaning.output.length == 3 && meaning.output.data[0] == 52
         && meaning.output.data[1] == 50 && meaning.output.data[2] == 10;
     var replay = meaning_heap_replay(meaning);
-    if inferred && !returned {
+    if (inferred || audit == HeapAudit.Owner) && !returned {
         return heap_problem(meaning.undefined != null ? meaning.undefined : "Heap evaluation did not return normally.");
     }
-    if (!inferred && !output) || observed.failed || !replay || meaning.truncated || meaning.borrows.length != 0 { return false; }
+    if audit == HeapAudit.Owner {
+        if observed.values.length != 1 { return heap_problem("Expected one final array read."); }
+        proof.owner.printed = observed.values.data[0];
+    } else if !inferred && !output { return false; }
+    if observed.failed || !replay || meaning.truncated || meaning.borrows.length != 0 { return false; }
     if denied {
         var reason = "Uninitialized read";
         if example == HeapExample.Reused { reason = "Expired or missing allocation identity"; }
@@ -1052,11 +1069,11 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
 }
 
 fn emit_heap_proof(proof: HeapProof*, width: u32, audit: HeapAudit, example: HeapExample): bool {
-    var project = audit != HeapAudit.History;
+    var project = audit != HeapAudit.History && audit != HeapAudit.Owner;
     var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
     var inferred = audit == HeapAudit.Inferred;
     var meaning = &proof.meaning;
-    if example == HeapExample.Valid && width == 4 {
+    if example == HeapExample.Valid && width == 4 && audit != HeapAudit.Owner {
         puts("set_option maxRecDepth 4096");
         heap_lean_rules(KBits, KCopy, KFill);
         if project { heap_code_rules(); }
@@ -1149,10 +1166,19 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
     var wide: HeapProof = default;
     defer close_heap_proof(&narrow);
     defer close_heap_proof(&wide);
-    return heap_source_check(&narrow, root, path, &source, bedrock.data, foundation.data, 4, mutate, audit, example)
-        && heap_source_check(&wide, root, path, &source, bedrock.data, foundation.data, 8, mutate, audit, example)
-        && emit_heap_proof(&narrow, 4, audit, example)
-        && emit_heap_proof(&wide, 8, audit, example);
+    if !heap_source_check(&narrow, root, path, &source, bedrock.data, foundation.data, 4, mutate, audit, example)
+        || !heap_source_check(&wide, root, path, &source, bedrock.data, foundation.data, 8, mutate, audit, example) { return false; }
+    if audit == HeapAudit.Owner {
+        puts("namespace OwnerInput");
+        emit_array_projection(&narrow.owner, "input32");
+        emit_array_projection(&wide.owner, "input64");
+        puts("end OwnerInput");
+        puts("namespace Guest");
+        puts("open Cells");
+    }
+    if !emit_heap_proof(&narrow, 4, audit, example) || !emit_heap_proof(&wide, 8, audit, example) { return false; }
+    if audit == HeapAudit.Owner { puts("end Guest"); }
+    return true;
 }
 
 fn lean_heap(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, denied: u8*, reused: u8*, outside: u8*, conflict: u8*): bool {

@@ -153,6 +153,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var json: ByteBuffer = default; defer bytes_dispose(&json);
     var main_file: u8*[1] = {"main.tower"};
     var offset_file: u8*[1] = {"offset_heap.tower"};
+    var owner_files: u8*[2] = {"owned.tower", "can_transfer.tower"};
     // Preserve the source paths used by relative imports. Each contract
     // project carries its own editable checker and offline inputs.
     var sum_files: u8*[8] = {"examples/sum_contract.tower", "stronghold/contracts.tower",
@@ -233,6 +234,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_copy", "Stronghold copy a score")
         && playground_example(&json, source, root, "stronghold_shared", "Stronghold read a score twice")
         && playground_example(&json, source, root, "stronghold_round", "Stronghold save a score across updates")
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_array", "Stronghold copy array elements", "program", "",
+            &owner_files[0], countof(owner_files), false, null)
         && playground_project(&json, source, "proofs", "offset_heap", "Array elements through a copied pointer", "program", "",
             &offset_file[0], countof(offset_file), false, null)
         && playground_project(&json, source, "..", "sum_contract", "Sum contract", "program", "",

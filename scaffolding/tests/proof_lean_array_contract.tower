@@ -1,0 +1,439 @@
+import tower;
+import utility_checks;
+import .compiler.foundation_types;
+import .compiler.foundation_memory;
+import .compiler.foundation_meaning;
+import .stronghold.array_owner;
+import .library.vector;
+import proof_lean_nat;
+
+// Compare each guard argument with its corresponding memory operation. This also checks the bodies skipped in the recorded execution.
+fn lean_array_contract(): void {
+    puts("namespace OwnerInput");
+    puts("open Cells Cells.ElementCopy LifetimeOfArray GuardExecution Reentrant ArrayReads Guest");
+    puts("set_option maxHeartbeats 6000000");
+    puts("set_option maxRecDepth 16384");
+    puts("set_option backward.match.sparseCases false");
+    puts("");
+    puts("structure Branch where");
+    puts("  allocated : Nat");
+    puts("  origin : Nat");
+    puts("  owner : Nat");
+    puts("  base : Nat");
+    puts("  aliasSlot : Nat");
+    puts("  compared : Nat");
+    puts("  opcode : Nat");
+    puts("  literal : Nat");
+    puts("  condition : Nat");
+    puts("  tested : Nat");
+    puts("");
+    puts("def matchesSlots (b : Branch) := decide (b.origin = b.allocated ∧ b.base = b.owner ∧");
+    puts("  b.compared = b.aliasSlot ∧ b.tested = b.condition ∧ b.literal = 0 ∧");
+    puts("  b.allocated ≠ b.owner ∧ b.allocated ≠ b.aliasSlot ∧ b.allocated ≠ b.condition ∧");
+    puts("  b.owner ≠ b.aliasSlot ∧ b.owner ≠ b.condition ∧ b.aliasSlot ≠ b.condition)");
+    puts("");
+    puts("def checkBranch (b : Branch) := matchesSlots b && decide (b.opcode = 9)");
+    puts("");
+    puts("def selectArm (b : Branch) (k address : Nat) : Option Bool := do");
+    puts("  guard (matchesSlots b = true)");
+    puts("  let op ← decodeOp b.opcode");
+    puts("  return decide (applyScalar op k address b.literal = 1)");
+    puts("");
+    puts("structure Site where");
+    puts("  length : Nat");
+    puts("  src : Nat");
+    puts("  dst : Nat");
+    puts("  read : Nat");
+    puts("  write : Nat");
+    puts("");
+    puts("structure Program where");
+    puts("  count : Nat");
+    puts("  values : List Nat");
+    puts("  sites : List Site");
+    puts("  query : Nat");
+    puts("");
+    puts("def get : List Nat → Nat → Nat");
+    puts("  | [], _ => 0");
+    puts("  | x :: _, 0 => x");
+    puts("  | _ :: xs, i+1 => get xs i");
+    puts("");
+    puts("def inputs (p : Program) := get p.values");
+    puts("def requests (p : Program) := p.sites.map fun s => (s.read,s.write)");
+    puts("");
+    puts("def checkSites (k n : Nat) : List Site → Bool");
+    puts("  | [] => true");
+    puts("  | a :: rest =>");
+    puts("    decide (a.length = n ∧ a.src = a.read ∧ a.dst = a.write) &&");
+    puts("    (fitsScalar k a.length && (fitsScalar k a.src && (fitsScalar k a.dst && checkSites k n rest)))");
+    puts("");
+    puts("def check (k : Nat) (p : Program) : Bool :=");
+    puts("  decide (p.values.length = p.count ∧ p.query < p.count) && checkSites k p.count p.sites");
+    puts("");
+    puts("def agrees (k n : Nat) (s : Site) : Prop :=");
+    puts("  s.length = n ∧ s.src = s.read ∧ s.dst = s.write ∧ Fits k s.length s.src s.dst");
+    puts("");
+    puts("theorem perSite {k n xs} (h : checkSites k n xs = true) :");
+    puts("    ∀ s ∈ xs, agrees k n s := by");
+    puts("  induction xs with");
+    puts("  | nil => intro s mem; cases mem");
+    puts("  | cons a rest ih =>");
+    puts("    rw [checkSites] at h");
+    puts("    obtain ⟨same,h⟩ := heapSplitBool _ _ h");
+    puts("    obtain ⟨len,h⟩ := heapSplitBool _ _ h");
+    puts("    obtain ⟨src,h⟩ := heapSplitBool _ _ h");
+    puts("    obtain ⟨dst,h⟩ := heapSplitBool _ _ h");
+    puts("    intro s mem");
+    puts("    cases mem with");
+    puts("    | head =>");
+    puts("      obtain ⟨n,i,j⟩ := of_decide_eq_true same");
+    puts("      exact ⟨n,i,j,len,src,dst⟩");
+    puts("    | tail _ next => exact ih h s next");
+    puts("");
+    puts("theorem mapped {xs : List Site} {q : Nat × Nat}");
+    puts("    (mem : q ∈ xs.map (fun s => (s.read,s.write))) :");
+    puts("    ∃ s ∈ xs, (s.read,s.write) = q := by");
+    puts("  induction xs with");
+    puts("  | nil => cases mem");
+    puts("  | cons a rest ih =>");
+    puts("    rw [List.map_cons] at mem");
+    puts("    cases mem with");
+    puts("    | head => exact ⟨a,.head _,rfl⟩");
+    puts("    | tail _ next =>");
+    puts("      obtain ⟨s,m,eq⟩ := ih next");
+    puts("      exact ⟨s,.tail _ m,eq⟩");
+    puts("");
+    puts("theorem checkedArguments {k p} (h : check k p = true) :");
+    puts("    ∀ q ∈ requests p, Fits k p.count q.1 q.2 := by");
+    puts("  intro q mem");
+    puts("  obtain ⟨s,member,rfl⟩ := mapped (xs := p.sites) mem");
+    puts("  obtain ⟨len,read,write,fit⟩ := perSite (heapSplitBool _ _ h).2 s member");
+    puts("  dsimp only");
+    puts("  rw [← len,← read,← write]");
+    puts("  exact fit");
+    puts("");
+    puts("def predicted (p : Program) := inputs p (source p.count (requests p) p.query)");
+    puts("");
+    puts("-- The intended reads and writes come from the body, independently of");
+    puts("-- the arguments supplied to the guard. Include unexecuted branches.");
+    puts("def implements (c : Certificate) (r : Reconstruction) (hs : List PublicDecl) (k : Nat)");
+    puts("    (p : Program) : Prop :=");
+    puts("  p.values.length = p.count ∧ p.query < p.count ∧");
+    puts("  (∀ s ∈ p.sites, agrees k p.count s) ∧");
+    puts("  Answers c r hs k p.count (inputs p) (requests p) p.query");
+    puts("");
+    puts("theorem verified {c : Certificate} {r hs k e t p}");
+    puts("    (law : ReadBack r hs k) (width : c.width = r.width)");
+    puts("    (valid : audit c = true) (step : eventStep initialHeap e = some t)");
+    puts("    (shape : Layout e p.count) (target : e.elementPointerBytes = r.width)");
+    puts("    (ok : check k p = true)");
+    puts("    (fit : ∀ i, i < p.count → fitsValue (array e p.count) (inputs p i))");
+    puts("    (record :");
+    puts("      let a := array e p.count");
+    puts("      let (u,writes) := fill (afterEvent initialMachine e t) a (inputs p) p.count");
+    puts("      let (v,transfers) := LifetimeOfArray.requests u a (requests p)");
+    puts("      let used := e.scalarCount + writes.length + transfers.length + 1");
+    puts("      let release := releaseFor t a.block used");
+    puts("      let read := HeapAction.scalar (op v a p.query (predicted p) false)");
+    puts("      let program := HeapAction.event e :: (writes ++ transfers ++ [read,.event release])");
+    puts("      Cells.ordered 0 c.events c.scalars = number a.stride 0 program) :");
+    puts("    implements c r hs k p := by");
+    puts("  obtain ⟨length,bounds⟩ := of_decide_eq_true (heapSplitBool _ _ ok).1");
+    puts("  exact ⟨length,bounds,perSite (heapSplitBool _ _ ok).2,");
+    puts("    connect law width valid step shape target fit (checkedArguments ok) bounds record⟩");
+    puts("");
+    puts("end OwnerInput");
+    puts("#print axioms OwnerInput.perSite");
+    puts("#print axioms OwnerInput.mapped");
+    puts("#print axioms OwnerInput.checkedArguments");
+    puts("#print axioms OwnerInput.verified");
+}
+
+struct ArrayProjection {
+    count: u64;
+    values: vector(u64);
+    sites: vector(ArrayCopySite);
+    output: u64;
+    printed: u64;
+    branch: u64[10];
+}
+
+fn record_array(data: void*, value: u64, site: ArrayCopySite*): bool {
+    var projection = bits(ArrayProjection*, data);
+    if site == null { return projection.values.push(value); }
+    return projection.sites.push(*site);
+}
+
+// Read the initializer edges independently of the admission rule.
+// Keep slot numbers, never entity addresses from the compiler world.
+fn project_array_branch(d: ArrayProjection*, root: void*): void {
+    var entry = sem_get(root);
+    var a = &entry.items.data[entry.items.length - 5];
+    var op = sem_get(sem_get(a[3]).value);
+    d.branch[0] = sem_get(a[0]).index;
+    d.branch[1] = sem_get(sem_get(sem_get(a[1]).value).binding).index;
+    d.branch[2] = sem_get(a[1]).index;
+    d.branch[3] = sem_get(sem_get(sem_get(a[2]).value).binding).index;
+    d.branch[4] = sem_get(a[2]).index;
+    d.branch[5] = sem_get(sem_get(op.left).binding).index;
+    d.branch[6] = op.op;
+    d.branch[7] = sem_get(op.right).bits;
+    d.branch[8] = sem_get(a[3]).index;
+    d.branch[9] = sem_get(sem_get(sem_get(a[4]).value).binding).index;
+}
+
+// On the already checked tree, force the model's allocator to return
+// null by requesting one element beyond its capacity. Restore the
+// literal before running the success case. No allocator event, access
+// or output may occur and no failed access may be hidden.
+fn array_failure(root: void*, width: u32): bool {
+    var entry = sem_get(root);
+    var first = sem_get(entry.items.data[entry.items.length-5]);
+    var count = sem_get(sem_get(first.value).right);
+    var old = count.bits;
+    var m: Meaning = {checked_heap:true, ..default};
+    defer meaning_close(&m);
+    count.bits = convert(u64, MeaningLimit / width) + 1;
+    foundation_meaning(&m, root, convert(usize, width), 12000);
+    count.bits = old;
+    return m.outcome == MeaningOutcome.Returned && m.undefined == null && !m.truncated
+        && m.output.length == 0 && m.events.length == 0 && m.blocks.length == 0
+        && m.heap_scalars.length == 0 && m.borrows.length == 0 && m.last_identity == 0
+        && m.slots.length == 3 && meaning_heap_replay(&m);
+}
+
+fn emit_array_projection(d: ArrayProjection*, name: u8*): void {
+    lean_text("def "); lean_text(name); lean_text(" : Program := ⟨"); lean_decimal(d.count);
+    lean_text(",[");
+    for (var i: usize = 0 .. d.values.length) {
+        if i != 0 { lean_text(","); }
+        lean_decimal(d.values.data[i]);
+    }
+    lean_text("],[");
+    for (var i: usize = 0 .. d.sites.length) {
+        if i != 0 { lean_text(","); }
+        var s = &d.sites.data[i];
+        lean_text("⟨"); lean_decimal(s.count); lean_text(","); lean_decimal(s.source);
+        lean_text(","); lean_decimal(s.destination); lean_text(","); lean_decimal(s.read);
+        lean_text(","); lean_decimal(s.write); lean_text("⟩");
+    }
+    lean_text("],"); lean_decimal(d.output); puts("⟩");
+    lean_text("def "); lean_text(name); lean_text("Printed : Nat := "); lean_decimal(d.printed); puts("");
+    lean_text("def "); lean_text(name); lean_text("Branch : Branch := ⟨");
+    for (var i: usize = 0 .. 10) {
+        if i != 0 { lean_text(","); }
+        lean_decimal(d.branch[i]);
+    }
+    puts("⟩");
+}
+
+fn lean_array_results(): void {
+    puts("namespace OwnerInput");
+    puts("open Cells Cells.ElementCopy LifetimeOfArray GuardExecution Reentrant ArrayReads Guest");
+    puts("set_option maxHeartbeats 8000000");
+    puts("set_option maxRecDepth 16384");
+    puts("set_option backward.match.sparseCases false");
+    puts("");
+    puts("def encodes (a : ArrayRef) : List Nat → Bool");
+    puts("  | [] => true");
+    puts("  | x :: xs => decide (x < 256 ^ a.stride ∧ (a.block.elementScalar ≠ 2 ∨ x ≤ 1)) && encodes a xs");
+    puts("");
+    puts("theorem fits {a xs} (fit : encodes a xs = true) (i : Nat) (inside : i < xs.length) :");
+    puts("    fitsValue a (get xs i) := by");
+    puts("  induction xs generalizing i with");
+    puts("  | nil => cases inside");
+    puts("  | cons x xs ih =>");
+    puts("    rw [encodes] at fit");
+    puts("    cases i with");
+    puts("    | zero =>");
+    puts("      have first := of_decide_eq_true (heapSplitBool _ _ fit).1");
+    puts("      exact first");
+    puts("    | succ i => exact ih (heapSplitBool _ _ fit).2 i (Nat.lt_of_succ_lt_succ inside)");
+    puts("");
+    puts("theorem fromCompiler :");
+    puts("    implements Guest.Heap32.actual narrow flow32Decls 32 input32 ∧");
+    puts("    implements Guest.Heap64.actual wide flow64Decls 64 input64 ∧");
+    puts("    predicted input32 = input32Printed ∧ predicted input64 = input64Printed := by");
+    puts("  refine ⟨?_,?_,rfl,rfl⟩");
+    puts("  · refine verified (e := Guest.Heap32.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩)");
+    puts("      always.1 rfl (by decide +kernel) rfl ?_ rfl (by decide +kernel) ?_ rfl");
+    puts("    · exact ⟨rfl,rfl,.inl rfl,by decide,by decide,rfl⟩");
+    puts("    · exact fits (a := array (Guest.Heap32.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩) input32.count) (xs := input32.values) (by decide +kernel)");
+    puts("  · refine verified (e := Guest.Heap64.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩)");
+    puts("      always.2 rfl (by decide +kernel) rfl ?_ rfl (by decide +kernel) ?_ rfl");
+    puts("    · exact ⟨rfl,rfl,.inr rfl,by decide,by decide,rfl⟩");
+    puts("    · exact fits (a := array (Guest.Heap64.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩) input64.count) (xs := input64.values) (by decide +kernel)");
+    puts("");
+    puts("end OwnerInput");
+    puts("#print axioms OwnerInput.fits");
+    puts("#print axioms OwnerInput.fromCompiler");
+    puts("namespace OwnerInput");
+    puts("open Cells Reentrant");
+    puts("set_option maxHeartbeats 4000000");
+    puts("set_option maxRecDepth 16384");
+    puts("set_option backward.match.sparseCases false");
+    puts("");
+    puts("theorem completeSites {k n xs} (bound : ∀ s ∈ xs, agrees k n s) :");
+    puts("    checkSites k n xs = true := by");
+    puts("  induction xs with");
+    puts("  | nil => rfl");
+    puts("  | cons a rest ih =>");
+    puts("    obtain ⟨count,source,dest,repr⟩ := bound a (.head _)");
+    puts("    rw [checkSites]");
+    puts("    exact bothChecks (decide_eq_true ⟨count,source,dest⟩)");
+    puts("      (bothChecks repr.1 (bothChecks repr.2.1 (bothChecks repr.2.2");
+    puts("        (ih (fun s m => bound s (.tail _ m))))))");
+    puts("");
+    puts("def Rejected (k : Nat) (p : Program) : Prop :=");
+    puts("  check k p = false ∧ ∀ c r hs, ¬implements c r hs k p");
+    puts("");
+    puts("theorem denied {k p} (failure : check k p = false) : Rejected k p := by");
+    puts("  refine ⟨failure,?_⟩");
+    puts("  intro c r hs proof");
+    puts("  obtain ⟨size,query,bound,_⟩ := proof");
+    puts("  have yes : check k p = true :=");
+    puts("    bothChecks (decide_eq_true ⟨size,query⟩) (completeSites bound)");
+    puts("  rw [yes] at failure");
+    puts("  cases failure");
+    puts("");
+    puts("end OwnerInput");
+    puts("#print axioms OwnerInput.completeSites");
+    puts("#print axioms OwnerInput.denied");
+    lean_array_branch();
+}
+
+// Fixture assertions are separate from the proof of the supplied program.
+fn lean_array_controls(): void {
+    puts("namespace OwnerInput");
+    puts("-- Alter the first (skipped) and last (taken) sites independently.");
+    puts("def faulty (p : Program) (index : Nat) (f : Site → Site) : Program :=");
+    puts("  {p with sites := p.sites.modify index f}");
+    puts("def broken (k : Nat) (p : Program) (index : Nat) : Prop :=");
+    puts("  Rejected k (faulty p index (fun s => {s with length := s.length+1})) ∧");
+    puts("  Rejected k (faulty p index (fun s => {s with read := s.read+1})) ∧");
+    puts("  Rejected k (faulty p index (fun s => {s with write := s.write+1}))");
+    puts("theorem controls :");
+    puts("    input32Printed = 42 ∧ input64Printed = 42 ∧");
+    puts("    broken 32 input32 0 ∧ broken 64 input64 0 ∧");
+    puts("    broken 32 input32 4 ∧ broken 64 input64 4 ∧");
+    puts("    Rejected 32 {input32 with query := input32.count} ∧");
+    puts("    Rejected 64 {input64 with query := input64.count} := by");
+    puts("  refine ⟨rfl,rfl,⟨?_,?_,?_⟩,⟨?_,?_,?_⟩,⟨?_,?_,?_⟩,⟨?_,?_,?_⟩,?_,?_⟩");
+    puts("  all_goals exact denied (by decide +kernel)");
+    puts("end OwnerInput");
+    puts("#print axioms OwnerInput.controls");
+}
+
+fn lean_array_branch(): void {
+    puts("namespace OwnerInput");
+    puts("open Cells Cells.ElementCopy LifetimeOfArray ArrayReads GuardExecution Reentrant");
+    puts("set_option backward.match.sparseCases false");
+    puts("set_option maxRecDepth 16384");
+    puts("set_option maxHeartbeats 5000000");
+    puts("");
+    puts("theorem branchValue {b : Branch} (ok : checkBranch b = true) (k x : Nat) :");
+    puts("    selectArm b k x = some (decide (x ≠ 0)) := by");
+    puts("  obtain ⟨edges,kind⟩ := heapSplitBool _ _ ok");
+    puts("  have kind := of_decide_eq_true kind");
+    puts("  have zero := (of_decide_eq_true edges).2.2.2.2.1");
+    puts("  unfold selectArm");
+    puts("  rw [edges,kind,zero]");
+    puts("  change some (decide (truth (decide (x ≠ 0)) = 1)) = _");
+    puts("  cases decide (x ≠ 0) <;> rfl");
+    puts("");
+    puts("theorem nullReturn {b : Branch} (ok : checkBranch b = true) (k w : Nat)");
+    puts("    (m : Machine) (valid : stateValid m.heap = true) (idle : m.retiring = 0) :");
+    puts("    selectArm b k 0 = some false ∧ Segment w m [] m ∧ WithPermissions m [] [] := by");
+    puts("  exact ⟨branchValue ok k 0,⟨.done valid idle,.same⟩,verifiedPlan rfl⟩");
+    puts("");
+    puts("-- A successful allocation in the actual allocator relation produces");
+    puts("-- a non-null base. No separate assumption about its numeric value.");
+    puts("theorem nonzero {s e t n} (step : eventStep s e = some t) (layout : Layout e n) : e.start ≠ 0 := by");
+    puts("  cases state : stateValid s with");
+    puts("  | false => rw [eventStep,state] at step; cases step");
+    puts("  | true =>");
+    puts("    rw [eventStep,state,eventStepCore,layout.1] at step");
+    puts("    obtain ⟨_,check,_⟩ := bindResult step");
+    puts("    have low := (checkedGuard check).2.2.2.2.1");
+    puts("    exact Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide : 0 < 16) low)");
+    puts("");
+    puts("-- No concrete heap transcript or precomputed expected output is");
+    puts("-- needed here. The branch, all requests and the query are checked.");
+    puts("theorem allocated {r hs k b p m e t} (law : ReadBack r hs k)");
+    puts("    (branch : checkBranch b = true) (accepted : check k p = true)");
+    puts("    (idle : m.retiring = 0) (step : eventStep m.heap e = some t)");
+    puts("    (layout : Layout e p.count) (width : e.elementPointerBytes = r.width)");
+    puts("    (repr : encodes (array e p.count) p.values = true) :");
+    puts("    let a := array e p.count");
+    puts("    let (u,writes) := fill (afterEvent m e t) a (inputs p) p.count");
+    puts("    let (v,transfers) := LifetimeOfArray.requests u a (requests p)");
+    puts("    let used := e.scalarCount + writes.length + transfers.length + 1");
+    puts("    let release := releaseFor t a.block used");
+    puts("    let last := afterEvent v release (released t a.block used)");
+    puts("    let read := HeapAction.scalar (op v a p.query (predicted p) false)");
+    puts("    let actions := HeapAction.event e :: (writes ++ transfers ++ [read,.event release])");
+    puts("    selectArm b k e.start = some true ∧");
+    puts("    (∀ s ∈ p.sites, agrees k p.count s) ∧");
+    puts("    Chain r hs k a u (requests p) ∧ source p.count (requests p) p.query < p.count ∧");
+    puts("    contains v a p.query (predicted p) ∧ Segment r.width m actions last ∧");
+    puts("    WithPermissions m actions (.advance :: writesBefore (plan a [.advance,.advance] (requests p)) p.count) ∧");
+    puts("    ClosedForever last a.block.identity := by");
+    puts("  obtain ⟨len,inside⟩ := of_decide_eq_true (heapSplitBool _ _ accepted).1");
+    puts("  refine ⟨?_,perSite (heapSplitBool _ _ accepted).2,?_⟩");
+    puts("  · rw [branchValue branch,decide_eq_true (nonzero step layout)]");
+    puts("  · exact law m e t p.count idle step layout width (inputs p)");
+    puts("      (fun i h => fits repr i (len.symm ▸ h)) (requests p) (checkedArguments accepted) p.query inside");
+    puts("end OwnerInput");
+    puts("#print axioms OwnerInput.branchValue");
+    puts("#print axioms OwnerInput.nullReturn");
+    puts("#print axioms OwnerInput.nonzero");
+    puts("#print axioms OwnerInput.allocated");
+    puts("namespace OwnerInput");
+    puts("open Cells Cells.ElementCopy LifetimeOfArray GuardExecution ArrayReads Reentrant");
+    puts("set_option maxRecDepth 16384");
+    puts("set_option maxHeartbeats 8000000");
+    puts("");
+    puts("def bothOutcomes (r : Reconstruction) (hs : List PublicDecl) (k : Nat)");
+    puts("    (p : Program) (b : Branch) : Prop :=");
+    puts("  (selectArm b k 0 = some false ∧ Segment r.width initialMachine [] initialMachine ∧");
+    puts("    WithPermissions initialMachine [] []) ∧");
+    puts("  ∀ e t, eventStep initialHeap e = some t → Layout e p.count →");
+    puts("    e.elementPointerBytes = r.width → e.elementScalar = 8 →");
+    puts("    let a := array e p.count");
+    puts("    let (u,writes) := fill (afterEvent initialMachine e t) a (inputs p) p.count");
+    puts("    let (v,transfers) := LifetimeOfArray.requests u a (requests p)");
+    puts("    let used := e.scalarCount + writes.length + transfers.length + 1");
+    puts("    let release := releaseFor t a.block used");
+    puts("    let last := afterEvent v release (released t a.block used)");
+    puts("    let read := HeapAction.scalar (op v a p.query (predicted p) false)");
+    puts("    let actions := HeapAction.event e :: (writes ++ transfers ++ [read,.event release])");
+    puts("    selectArm b k e.start = some true ∧ (∀ s ∈ p.sites, agrees k p.count s) ∧");
+    puts("    Chain r hs k a u (requests p) ∧ source p.count (requests p) p.query < p.count ∧");
+    puts("    Cells.ElementCopy.contains v a p.query (predicted p) ∧ Segment r.width initialMachine actions last ∧");
+    puts("    WithPermissions initialMachine actions (.advance :: writesBefore (plan a [.advance,.advance] (requests p)) p.count) ∧");
+    puts("    ClosedForever last a.block.identity");
+    puts("");
+    puts("theorem onBoth : bothOutcomes narrow flow32Decls 32 input32 input32Branch ∧");
+    puts("    bothOutcomes wide flow64Decls 64 input64 input64Branch := by");
+    puts("  constructor");
+    puts("  · refine ⟨nullReturn (b := input32Branch) (by decide +kernel) _ _ _ rfl rfl,?_⟩");
+    puts("    intro e t step layout width ty");
+    puts("    apply allocated (b := input32Branch) (p := input32) always.1 (by decide +kernel) (by decide +kernel) rfl step layout width");
+    puts("    unfold array");
+    puts("    rw [ty,width]");
+    puts("    rfl");
+    puts("  · refine ⟨nullReturn (b := input64Branch) (by decide +kernel) _ _ _ rfl rfl,?_⟩");
+    puts("    intro e t step layout width ty");
+    puts("    apply allocated (b := input64Branch) (p := input64) always.2 (by decide +kernel) (by decide +kernel) rfl step layout width");
+    puts("    unfold array");
+    puts("    rw [ty,width]");
+    puts("    rfl");
+    puts("");
+    puts("def badBranches (b : Branch) := checkBranch {b with tested := b.owner} = false ∧");
+    puts("  checkBranch {b with compared := b.allocated} = false ∧");
+    puts("  checkBranch {b with literal := 1} = false ∧ checkBranch {b with opcode := 8} = false");
+    puts("theorem rejectedBranches : badBranches input32Branch ∧ badBranches input64Branch :=");
+    puts("  ⟨⟨rfl,rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩⟩");
+    puts("end OwnerInput");
+    puts("#print axioms OwnerInput.onBoth");
+    puts("#print axioms OwnerInput.rejectedBranches");
+}

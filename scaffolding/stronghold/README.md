@@ -20,8 +20,8 @@ in for source. The Playground runs the example as ordinary Tower.
 
 To try [checking pointer copies without annotations](../examples/proofs/README.md#check-a-pointer-copy-without-annotations),
 use the separate `--infer-heap` proof command. It checks a closed
-sequence of scalar accesses on both target widths. Raw heap operations
-remain outside the build profile.
+sequence of scalar accesses on both target widths. The profile
+requires a scoped owner before it permits heap access.
 
 The profile checks the expanded program even without a Stronghold
 import. The driver supplies the target pointer width independently for
@@ -40,7 +40,13 @@ For a supported example, [replay its operations in Lean](../examples/proofs/READ
 To try a pointer, [prove a local read and write](../examples/proofs/README.md#prove-a-local-read-and-write).
 The example needs no lifetime annotations. The proof runs separately
 and covers the exported Foundation model for both pointer widths.
-Heap allocation and general pointer ownership are still outside the profile.
+
+To [copy array elements](../examples/proofs/README.md#own-an-array),
+test the allocation against null, schedule cleanup with `defer free(points)`
+and initialize each element. The build checker follows the owner through
+the copy and final read. This covers one local sequence in the module
+initializer. General allocation, resizing and escaping references remain
+outside the profile.
 
 [Lend a local to a function](../examples/proofs/README.md#lend-a-local-to-a-function)
 shows how to pass the address of an initialized local `i32`. A private

@@ -7289,3 +7289,90 @@ establish that a pointer is live. No free, resize or competing writer
 may intervene. The proof assumes the projection, primitive semantics
 and proof kernels. This changes no heap admission rule and makes no
 claim about the native translation or general concurrent code.
+
+### 2026-12-23 · A checked array owner
+
+**Decision.** Combine inference at the call site with a proof about
+the implementation of the operation. This lets the checker reason
+about a read and a write within one allocation without asking the
+caller for a proof or an explicit lifetime. A lexical loan alone
+cannot prove that two dynamic indices name different bytes. The
+[library guard](../../scaffolding/examples/proofs/stronghold_access/can_transfer.tower)
+makes that decision before the code computes either address.
+
+**Build rule.** The [owner checker](../../scaffolding/stronghold/array_owner.tower)
+consumes the complete typed initializer of a small class of programs.
+The ordinary walk still verifies every public root, the helper body
+and frame layout. The owner rule requires the normal two private type
+constructors and optionally the proven three-argument guard at function
+index three. It matches the resolved body, parameter order, comparisons
+and returns. A function name alone grants no permission. It checks each
+slot identity once, without assuming the temporaries have the same
+order after a Foundation round trip. It rejects extra effects and
+requires every copy's read, write and count to match the branch, even
+if the branch never runs. It supports a positive literal length bounded
+by the target's signed byte range, a complete ordered fill of a single
+`usize` array, any number of guarded literal copies, a printed query
+and one final release. The ordinary lowering of `defer` can provide
+that release. No slot-only proof observer silently accepts a heap
+trace. Ordinary Tower's syntax and admission are unchanged.
+
+**Failure.** The allocator can return null. An earlier experiment
+checked only successful allocation. The [example](../../scaffolding/examples/proofs/stronghold_access/owned.tower)
+now checks the result before the first address calculation. In checked
+Foundation a null pointer literal has address and identity zero.
+No nonzero literal obtains provenance from this change. The exporter
+also forces a null return by requesting one element beyond the model
+limit, checks for no heap effects or output, restores the count and
+replays the actual initializer. This is a test of the failure path.
+
+**Mechanized.** The [allocation proof](../../scaffolding/tests/proof_lean_array_identity.tower)
+establishes fresh identity, initial byte invalidity on address reuse
+and initialization by prefix. [Cleanup](../../scaffolding/tests/proof_lean_array_ownership.tower)
+constructs the matching release and proves that neither a later
+allocation nor a scalar step restores access through a retired
+identity. The [permission proof](../../scaffolding/tests/proof_lean_array_permissions.tower)
+builds the borrow and release schedule and checks it against the heap
+actions. The [readback theorem](../../scaffolding/tests/proof_lean_array_readback.tower)
+traces the final value to an original element for every finite
+sequence of representable requests. The [owner contract](../../scaffolding/tests/proof_lean_array_contract.tower)
+checks the typed projection, including the non-null comparison,
+its operand slots, the branch input and the skipped requests.
+`OwnerInput.allocated` covers arbitrary successful allocator steps
+satisfying the layout and value premises. `OwnerInput.onBoth` covers
+the example's null outcome and every successful initial allocation
+of the right type and length on both targets. `fromCompiler` also
+requires the projected actions to equal the numbered Foundation
+history and the prediction to equal the observed value.
+
+**Checks.** See the [commands](../../scaffolding/examples/proofs/README.md#own-an-array).
+On Linux x64 with the checked-in bootstrap, LLVM 19 and Lean 4.37.0,
+the four tests selected by
+`^tower-proof-(guarded-transfer|lean-guarded-transfer|round|lean-offset-heap)$`
+passed in 88.00 s. The owner audit took 67.96 s. All 190 named
+results reported no axiom dependencies. Tower accepted the export
+at 3,877 declarations with both one and four workers. The controls
+change seven copy or query facts and four branch facts per width.
+A second program with two elements, no helper and a query of index
+zero returned 7. Both kernels accepted its 189 results at 3,855
+declarations. Only the registered score fixture requires 42. The
+[driver controls](../../scaffolding/tests/driver_stronghold.tower)
+exercise source, raw Foundation, both interpreters and native linking,
+an edited dependency, a skipped mismatch, missing initialization,
+a reversed null test, an invalid query and premature release.
+An initial checker using two new vector specializations exhausted
+the bootstrap's 512-instance limit. Streaming checked entries into
+the optional proof observer avoided those allocations in the driver.
+A standalone native build also needed the repository's
+`CMAKE_PROJECT_scaffolding_INCLUDE` pointing at `cmake/TowerBackend.cmake`.
+After integrating 111d3cba8 the regenerated proof input and both
+replay reports matched byte for byte.
+
+**Trust and next step.** The build runs the structural checker. Proof
+replay is separate. The traversal from typed Foundation to these
+records, the guard recognizer, the primitive model and proof kernels
+remain trusted. The current proof does not establish correctness of
+the backend, all programs admitted by the profile, general pointer
+ownership or concurrent execution. Next check the lowered
+initialization, copy and cleanup bindings independently in the
+kernel, then generalize the rule to values supplied by callers.

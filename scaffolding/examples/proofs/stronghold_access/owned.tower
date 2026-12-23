@@ -1,0 +1,23 @@
+import tower;
+import can_transfer as access;
+
+// Release the array when this block ends. A failed allocation skips it.
+var points = alloc(usize, 5);
+if points != null {
+    defer free(points);
+    points[0] = 9;
+    points[1] = 9;
+    points[2] = 9;
+    points[3] = 42;
+    points[4] = 9;
+
+    // Skip two out-of-bounds requests and one copy onto itself.
+    if access.can_transfer(5, 5, 0) { points[0] = points[5]; }
+    if access.can_transfer(5, 0, 5) { points[5] = points[0]; }
+    if access.can_transfer(5, 3, 3) { points[3] = points[3]; }
+    // Copy the score through two different elements.
+    if access.can_transfer(5, 3, 1) { points[1] = points[3]; }
+    if access.can_transfer(5, 1, 4) { points[4] = points[1]; }
+
+    print(points[4]);
+}

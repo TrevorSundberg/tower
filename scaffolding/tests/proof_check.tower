@@ -28,6 +28,11 @@ import proof_lean_flow;
 import proof_lean_heap;
 import proof_lean_element_copy;
 import proof_lean_transfer;
+import proof_lean_array_identity;
+import proof_lean_array_ownership;
+import proof_lean_array_permissions;
+import proof_lean_array_readback;
+import proof_lean_array_contract;
 import proof_lean_pair;
 import proof_lean_ordered;
 import proof_lean_nested;
@@ -439,13 +444,24 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     if argc == 4 && argv[2] == "--progress" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, true) ? 0 : 1; }
     if argc == 4 && argv[2] == "--heap" { return lean_heap(argv[1], argv[3], mutate, HeapAudit.History, null, null, null, null) ? 0 : 1; }
-    if argc == 6 && !mutate && argv[2] == "--infer-heap" && argv[4] == "--guard" {
+    var with_owner = (argc == 8 || argc == 9 && argv[8] == "score") && argv[6] == "--owner";
+    if (argc == 6 || with_owner) && !mutate && argv[2] == "--infer-heap" && argv[4] == "--guard" {
         puts("namespace Cells");
         if !lean_heap(argv[1], argv[3], false, HeapAudit.Inferred, null, null, null, null) { return 1; }
         lean_element_copy();
         puts("end Cells");
         if !lean_slots(argv[1], argv[5], false, WriteFixture.AllRoots, true) { return 1; }
         lean_transfer();
+        if with_owner {
+            lean_array_identity();
+            lean_array_ownership();
+            lean_array_permissions();
+            lean_array_readback();
+            lean_array_contract();
+            if !heap_pair(argv[1], argv[7], false, HeapAudit.Owner, HeapExample.Valid) { return 1; }
+            lean_array_results();
+            if argc == 9 { lean_array_controls(); }
+        }
         return 0;
     }
     if argc == 4 && !mutate && argv[2] == "--infer-heap" {

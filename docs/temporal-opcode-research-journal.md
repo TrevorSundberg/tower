@@ -257196,3 +257196,13 @@ identical. The only changed immediate identifies the divide-by-zero
 diagnostic. Neither routine allocates. A separate ECS probe with
 known-positive row counts took 66.253 ms with its original subtraction
 and 69.379 ms with the general quotient. ECS keeps its original formula.
+
+### 23 December 2026. Checking an array from allocation through release
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-23--a-checked-array-owner)
+records the new scoped array rule, the failed allocation path, the
+template limit encountered in the compiler and the proof boundary.
+The editable owner and its guard are in the Playground catalog.
+The audit of the two target widths passed at 3,877 declarations
+with one and four workers. These are sequential Foundation results.
+The temporal re-execution policy and engines are unchanged.

@@ -96,7 +96,31 @@ fn profile_unit(compiler: u8*, jobs: u8*, source: u8*, reason: u8*): void {
     profile_link(compiler, jobs, "entry.tower", source, reason);
 }
 
+fn profile_array(compiler: u8*): void {
+    // Compile the same imported guard and array from source and raw
+    // Foundation. One invalid request is skipped before a valid copy.
+    driver_units_fixture("bounds.tower", "import tower; export fn can_transfer(n:usize,i:usize,j:usize):bool {if i>=n{return false;} if j>=n{return false;} return i!=j;}");
+    driver_units_fixture("array.tower", "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=42; a[1]=7; if can_transfer(2,2,1){a[1]=a[2];} if can_transfer(2,0,1){a[1]=a[0];} print(a[1]);}");
+    profile_build(compiler, "array.tower", "4", true, "array.foundation", null);
+    profile_execution(compiler, "array.tower", null);
+    profile_execution(compiler, "array.foundation", null);
+    profile_link(compiler, "1", "array.foundation", null, null);
+    var mismatch = "to match the guarded copy";
+    profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,1); if a!=null {a[0]=42; if can_transfer(1,1,0){a[0]=a[0];} print(a[0]); free(a);}", mismatch);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", mismatch);
+    // Replace the dependency without touching the entry or clearing caches.
+    driver_units_fixture("bounds.tower", "import tower; export fn can_transfer(n:usize,i:usize,j:usize):bool {if i>n{return false;} if j>=n{return false;} return i!=j;}");
+    profile_build(compiler, "array.tower", "1", true, "denied.foundation", "check both bounds");
+    driver_units_fixture("single.tower", "import tower; var a=alloc(usize,1); if a!=null {a[0]=42; print(a[0]); free(a);}");
+    profile_execution(compiler, "single.tower", null);
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {a[0]=42; print(a[1]); free(a);}", "every array element initialized");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a==null {a[0]=42; print(a[0]); free(a);}", "Check it against null");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {a[0]=42; print(a[1]); free(a);}", "index smaller than");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {a[0]=42; free(a); print(a[0]);}", "one scoped array");
+}
+
 fn driver_test_stronghold_units(compiler: u8*): void {
+    profile_array(compiler);
     var provider = "import tower; export fn advance(x:i32):i32 {return x+1;}";
     // A pre-existing disk object cannot replace a checked in-memory input.
     driver_units_fixture("stronghold-unit-2.o", "untrusted");

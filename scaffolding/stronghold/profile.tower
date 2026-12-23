@@ -1,4 +1,5 @@
 import tower;
+import array_owner;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.semantic_program_types;
@@ -857,6 +858,15 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
         if n.kind == KProgram || n.kind == KFunction {
             var layout_error = stronghold_frame(n, width, at);
             if layout_error != null { return layout_error; }
+        }
+        // Public bodies are independent roots, checked before any module
+        // initialization. A scoped array consumes the entire initializer.
+        // Slot-only proof observers cannot represent its heap operations.
+        if node == program.root && trace == null && array_candidate(n) {
+            var owner: ArrayOwner = default;
+            var issue = check_array_owner(program, budget, at, &owner);
+            if issue != null { return issue; }
+            continue;
         }
         if n.kind == KFunction {
             visit.caller = frame;

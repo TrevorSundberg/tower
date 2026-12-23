@@ -251,6 +251,34 @@ elseif(HEAP_SOURCE OR INFER_SOURCE)
         GuardExecution.runGuard GuardExecution.entered GuardExecution.small GuardExecution.large
         GuardExecution.applyRule GuardExecution.guardedTransfer
         GuardExecution.repeated GuardExecution.anyRequests)
+      if(OWNER_SOURCE)
+        list(APPEND inputs --owner "${OWNER_SOURCE}" score)
+        list(APPEND THEOREM
+          LifetimeOfArray.removed LifetimeOfArray.neverAgain LifetimeOfArray.noAccess
+          LifetimeOfArray.noOwner LifetimeOfArray.noRelease LifetimeOfArray.afterLifetime
+          LifetimeOfArray.installed LifetimeOfArray.equalTag LifetimeOfArray.selected
+          LifetimeOfArray.lookup LifetimeOfArray.allocation LifetimeOfArray.uninitialized
+          LifetimeOfArray.compose LifetimeOfArray.extendLength LifetimeOfArray.prefixFilled
+          LifetimeOfArray.initialized LifetimeOfArray.sameHeap LifetimeOfArray.allSteps
+          LifetimeOfArray.owner LifetimeOfArray.onTargets LifetimeOfArray.exampleOf
+          LifetimeOfArray.compilerEvents LifetimeOfArray.controls
+          LifetimeOfArray.unpackList LifetimeOfArray.packList LifetimeOfArray.apartHead
+          LifetimeOfArray.separateList LifetimeOfArray.emptyHead LifetimeOfArray.validAfterMark
+          LifetimeOfArray.validAfterMerge LifetimeOfArray.matched LifetimeOfArray.noMatch
+          LifetimeOfArray.uniqueMatch LifetimeOfArray.target LifetimeOfArray.releaseWorks
+          LifetimeOfArray.automatic LifetimeOfArray.bothTargets LifetimeOfArray.adjacent
+          LifetimeOfArray.discover LifetimeOfArray.grantable LifetimeOfArray.returnTop
+          LifetimeOfArray.pair LifetimeOfArray.requestPlan LifetimeOfArray.regroup
+          LifetimeOfArray.fillPlan LifetimeOfArray.releasePlan LifetimeOfArray.verifiedPlan
+          LifetimeOfArray.scheduled LifetimeOfArray.certified LifetimeOfArray.forBoth
+          LifetimeOfArray.noEarlyRelease LifetimeOfArray.noEarlyWrite LifetimeOfArray.checkBoth
+          ArrayReads.staysIn ArrayReads.one ArrayReads.sequence ArrayReads.readBack
+          ArrayReads.always Guest.sameEffect Guest.samePermission Guest.sameRun Guest.connect
+          OwnerInput.perSite OwnerInput.mapped OwnerInput.checkedArguments OwnerInput.verified
+          OwnerInput.fits OwnerInput.fromCompiler OwnerInput.completeSites OwnerInput.denied
+          OwnerInput.branchValue OwnerInput.nullReturn OwnerInput.nonzero OwnerInput.allocated
+          OwnerInput.onBoth OwnerInput.rejectedBranches OwnerInput.controls)
+      endif()
     endif()
   else()
     set(module "heap")

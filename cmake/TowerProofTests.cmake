@@ -50,7 +50,8 @@ add_test(NAME tower-proof-void-saved-branch-nested-progress COMMAND tower-proof-
   "${proof_root}" --progress "${proof_root}/examples/stronghold_void_saved_branch_nested.tower")
 add_test(NAME tower-proof-guarded-transfer COMMAND tower-proof-check
   "${proof_root}" --infer-heap "${proof_examples}/offset_heap.tower"
-  --guard "${proof_examples}/stronghold_access/can_transfer.tower")
+  --guard "${proof_examples}/stronghold_access/can_transfer.tower"
+  --owner "${proof_examples}/stronghold_access/owned.tower" score)
 add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
   "${proof_root}" --heap-permissions "${proof_root}/examples/stronghold_heap.tower"
   "${proof_root}/tests/proof_invalid/discarded_element.tower"
@@ -230,6 +231,7 @@ if(TOWER_LEAN_EXECUTABLE)
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DINFER_SOURCE=${proof_examples}/offset_heap.tower" "-DINFER_SUFFIX=_transfer"
       "-DTRANSFER_SOURCE=${proof_examples}/stronghold_access/can_transfer.tower"
+      "-DOWNER_SOURCE=${proof_examples}/stronghold_access/owned.tower"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-control_slots
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

@@ -146,6 +146,11 @@ fn meaning_heap_place(m: Meaning*, n: FoundationNode*, at: usize): MeaningPointe
 fn meaning_pointer(m: Meaning*, node: void*, at: usize): MeaningPointer {
     if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return default; }
     var n = sem_get(node);
+    // A null literal can test allocation failure. It carries no identity
+    // and cannot authorize an access, a release or a nonzero address.
+    if n.kind == KOperand && n.constant && n.binding == null && n.bits == 0 && n.type.pointers != 0 {
+        return default;
+    }
     if n.kind == KOperand && !n.constant {
         var address = meaning_place(m, node, at);
         var bits_value = meaning_read(m, address, m.width, at);
