@@ -258262,3 +258262,47 @@ On RTX 4060 Ti, reconstruction/check_device.sh matched all 11 parent Vulkan
 and 11 parent WebGPU readbacks byte for byte. WGSL grew from 13242 to
 13982 bytes and SPIR-V from 16808 to 17496. The nine scene_planes cases
 also matched their CPU references and previous device hashes.
+
+### December 23 2026 · Check temporary storage after publishing serial history
+
+Jenkins 993 on `af55b76ed` failed the Wasm heap insertion after EOF.
+Revision 18 ran 81 of 88 operations in 3,255,481 ns against 61,176 ns
+fresh. The time limit was 591,764 ns. Wrong results, refusals, fallbacks,
+history mismatches and excess peak counts were each zero in that run.
+
+On the same guest locally, two of 160 runs with Node event tracing and
+a private Tower timestamp probe missed the bound at revision 18. The
+main thread first compiled `workspace_storage` there. Compilation took
+39 and 43 µs. Across the following 3.2 ms the thread gained less than
+0.2 ms of CPU time. A separate syscall trace of a failure found V8
+allocating a feedback vector. Under contention Abseil's mutex path
+called `NominalCPUFrequency`, which slept for 1 and 2 ms. Tracing itself
+adds latency. The Jenkins process had no stack capture.
+
+The serial checks now verify that publication released temporary storage
+before projecting the heap. This covers the first recording, fresh
+oracles and accepted edits outside their timed intervals. The first
+revision exercises the same accounting as a broad repair. Removing
+`defer release_work(s)` from the initial recorder in a private copy
+made both targets fail with the new diagnostic. No guest code, timer,
+limit or launch flag changed.
+
+On Linux x64 Xeon Gold 6130 with LLVM 19.1.7 and Node 24.22.3, 200
+alternating pairs of fresh processes ran the identical Wasm guest with
+the old and new serial checks. Each process accepted 64 edits including
+four broad changes, with 16 cancellations, 1,468 dispatches, 5,684
+inspections and 7,552 peak retained bytes. Broad timing misses fell from
+2/800 to 0/800. Median worst broad repair fell from 75.6 to 49.3 µs.
+Median initial recording rose from 2.356 to 2.376 ms. Median process
+wall time remained 0.07 s, user CPU 0.10 s and system CPU 0.02 s.
+Maximum RSS went from 59,772 to 59,536 KiB. This sample cannot exclude
+other first-use costs or scheduling stalls.
+
+The 11 splice checks on each target matched all work counts, including
+1,722 accepted edits, 502 cancellations and 242 broad edits with zero
+failures. One serial pass each took 0.50 → 0.46 wall seconds and
+0.42 → 0.40 CPU seconds on x64, 0.84 → 0.85 wall and 1.32 → 1.33 CPU on
+Wasm. Run `TOWER_SPLICE_TESTS=build/native-opcodes` with the configured
+opcode fixture executable after the build drains. The local measurements,
+fault injection and traces are under `jenkins/993/{space,measure}` in
+`build/temporal-multicall/evidence/qualification/30981cf51faed8b113130938d9d4ee43f288103b`.

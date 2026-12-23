@@ -21,6 +21,9 @@ fn compare(s: Serial*): void {
 }
 
 fn project(s: Serial*, loan: Region*, want: usize): Edit {
+    // Publication retains the trace. The recording and repair workspace
+    // must already be gone, including on the first revision.
+    require(workspace_storage(s) == 0,"Published trace retained temporary storage");
     var count: usize = 0;
     var n: usize = 0;
     var edit: Edit = default;
