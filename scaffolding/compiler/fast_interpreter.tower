@@ -942,6 +942,14 @@ fn fm_offset(f: FMState*, pc: usize): usize {
     return f.sources.data[begin].offset;
 }
 
+// A standalone package has no original source for an offset supplied by a trap.
+// Decode advanced pc before dispatch. The last word still belongs to the
+// failing instruction, including when its operands needed a wide encoding.
+export fn fast_interpreter_failure_offset(f: FMState*, fallback: usize): usize {
+    if !f.activation.preserve_error_offset || f.activation.pc == 0 { return fallback; }
+    return fm_offset(f, f.activation.pc - 1);
+}
+
 fn fm_mask(tag: usize): u64 {
     if tag == FMUInt8 || tag == FMInt8 { return low_bits_mask(IntegerByteWidth); }
     if tag == FMUInt16 || tag == FMInt16 { return low_bits_mask(IntegerShortWidth); }

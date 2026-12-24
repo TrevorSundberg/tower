@@ -74,7 +74,7 @@ fn driver_compile_report(state: DriverCompilation*, error: u8*, offset: usize): 
 }
 
 fn driver_compile_execution_report(state: DriverCompilation*): void {
-    driver_execution_report(state.request, &state.execution);
+    driver_execution_report(state.request, &state.execution, state.packaged ? &state.generated : null);
 }
 
 extern fn frontend_modules_script_name(modules: void*, index: usize): u8*;

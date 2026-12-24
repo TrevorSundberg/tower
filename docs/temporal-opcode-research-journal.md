@@ -261284,3 +261284,43 @@ The earlier proof decoder still expected an extra print. The
 checks the first source against the declared slot, proves source
 preservation through return even on the last use and keeps the
 separate caller guarantee for any later use.
+
+## 2026-12-24 — Locate standalone CLI failures in the package listing
+
+On 088eaa640 the CLI reported a type constructor at 57:93 in a standalone
+.towerbc file. The Foundation exported from that file places the call at
+51:29. The driver was applying the offset to the binary envelope with the
+original request's module ranges. Reporting against the checked package
+text and its grammar environment fixes that case. Doing only that still
+located a division by zero at 70:1 in a 69-line listing. The generated
+trap carried offset 33575 from the earlier compilation.
+
+For a failed package instruction with a supplied error offset, the CLI
+now asks Fast for its position in the checked listing. The next program
+counter has already advanced. Looking up its previous word finds the
+instruction's mark even if the operands took extra words. This leaves
+machine errors, resource failure priority and source execution untouched.
+The runtime retains no new data. A standalone package has no original
+file map. Run the .tower source for original locations or use --emit
+foundation on the package and open the listing at the reported position.
+
+The driver regression exports both listings and finds the operations
+before checking the locations, messages, exit status and prior output.
+It failed on the parent, failed only on division with the text change
+alone and passed with both changes. The optimized trap is at 48:5 on
+Linux x64. Across 48 combinations of six fixtures, Linux x64 and WASI32,
+one and four workers and both optimization settings, emitted bytes and
+listings matched the parent, and both CLI modes agreed. The retained
+constructor and mixed division packages still work. An explicit trap
+at the end of a 403-line listing moved from 1:1 to 403:1. Native types,
+type-smoke and eight package module checks passed. All nine scene planes,
+22 Vulkan/WebGPU reconstruction buffers and both shader modules matched.
+
+On the Ryzen 5 9600X with LLVM 19 Release, alternated binaries at one path
+with shared resources and checked --interpret-fast output. After one warmup
+per combination, six samples gave median total times of 84.77 to 84.65 ms
+for optimized division with one worker and 87.91 to 88.62 ms with four.
+For the 403-line listing they were 96.40 to 96.35 and 99.82 to 101.13 ms.
+Median peak RSS stayed below 78 MiB. Startup dominates these small inputs.
+The comparison used 088eaa640 before integrating 47a429263's independent
+Stronghold changes for release qualification.

@@ -112,6 +112,12 @@ towerc program.towerbc --interpret-fast
 towerc program.towerbc --emit foundation -o reconstructed.tower
 ```
 
+When the native CLI reports a run-time error at `program.towerbc:line:column`,
+open `reconstructed.tower` at that line and column. The package carries the
+Foundation listing. If optimization replaced a failing operation with a
+`trap`, the location points to that instruction in the listing. Run the
+original `.tower` file directly for locations in the original source.
+
 The file's target layout controls interpretation even on a different host. The
 cache uses one 32-bit opcode/three-byte-operand word for common instructions,
 two words for branches, and a five-word escape for wider operands. Register and

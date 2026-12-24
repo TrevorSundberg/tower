@@ -24,6 +24,32 @@ fn driver_test_interpreter_transport(compiler: u8*, fast: bool): void {
     driver_test_read("driver stderr.txt", "driver_policy.tower:4:24: Type construction requires compile-stage capability\n", false);
 }
 
+fn driver_test_package_location(compiler: u8*, source: u8*, anchor: u8*, operation: u8*, output: u8*, message: u8*): void {
+    var package = "driver failure.towerbc";
+    var listing = "driver disassembly.tower";
+    driver_check(driver_test_compile(compiler, source, "bytecode", package, "", null) == 0, "emit failing package");
+    driver_check(driver_test_compile(compiler, package, "foundation", listing, "", null) == 0, "disassemble failing package");
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    driver_check(driver_read_file(listing, &text), "read package source");
+    var start = strstr(text.data, anchor);
+    driver_check(start != null, "locate disassembled function");
+    var site = strstr(start, operation);
+    driver_check(site != null, "locate failing instruction");
+    var line: usize = 0;
+    var column: usize = 0;
+    driver_source_position(text.data, text.length, bits(usize, site) - bits(usize, text.data), &line, &column);
+    var wanted: ByteBuffer = default;
+    defer bytes_dispose(&wanted);
+    driver_check(driver_text(&wanted, package) && driver_text(&wanted, ":") && host_json_unsigned(&wanted, convert(u64, line))
+        && driver_text(&wanted, ":") && host_json_unsigned(&wanted, convert(u64, column))
+        && driver_text(&wanted, ": ") && driver_text(&wanted, message) && driver_text(&wanted, "\n")
+        && host_text_terminate(&wanted), "package diagnostic text");
+    driver_check(driver_test_compile(compiler, package, "object", "unused.o", "--interpret-fast", null) == 1, "package must fail");
+    driver_test_read("driver stdout.txt", output, true);
+    driver_test_read("driver stderr.txt", wanted.data, false);
+}
+
 fn driver_test_compilation(compiler: u8*): void {
     var module = "import tower;\nfn make(): void {\n    print(3);\n    var result: type = integer_type(32, 1);\n}\n";
     var client = "import tower;\nimport driver_policy;\nmake();\n";
@@ -31,6 +57,11 @@ fn driver_test_compilation(compiler: u8*): void {
         && driver_write_file("driver policy.tower", client, strlen(client)), "imported constructor fixture");
     driver_test_interpreter_transport(compiler, false);
     driver_test_interpreter_transport(compiler, true);
+    driver_test_package_location(compiler, "driver policy.tower", "fn make(", "integer_type(", "3\n",
+        "Type construction requires compile-stage capability");
+    var division = "import tower;fn ratio(n:i32):i32{return 42/n;}print(ratio(0));";
+    driver_check(driver_write_file("driver division.tower", division, strlen(division)), "division fixture");
+    driver_test_package_location(compiler, "driver division.tower", "", "trap(", "", "Division by zero");
     var status = driver_test_compile(compiler, "driver fixture with spaces.tower", "foundation",
     "unused/../driver fixture with spaces.tower", "", null);
     driver_check(status == 1, "normalized source overwrite rejected");
