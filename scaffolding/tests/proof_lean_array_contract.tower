@@ -181,6 +181,11 @@ fn record_reference(data: void*, binding: bool, value: u64, slot: usize): bool {
     return d.order.push(value + 1);
 }
 
+fn record_index_read(data: void*, index: u64): bool {
+    var d = bits(ArrayProjection*, data);
+    return d.interleaved && d.order.push(3) && d.slots.push(index);
+}
+
 fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*): bool {
     // Emit physical slots. Lean resolves the current lifetime of each
     // name and derives fresh permission identifiers from actual call
@@ -206,13 +211,14 @@ fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*)
             copies++;
         } else {
             if refs >= d.slots.length { return false; }
-            lean_text(use == 1 ? ".save " : ".read "); lean_decimal(d.slots.data[refs]);
+            lean_text(use == 1 ? ".save " : (use == 3 ? ".index " : ".read "));
+            lean_decimal(d.slots.data[refs]);
             refs++;
             if use == 1 {
                 if saves >= d.references.length { return false; }
                 lean_text(" "); lean_decimal(d.references.data[saves]);
                 saves++;
-            } else if use != 2 { return false; }
+            } else if use != 2 && use != 3 { return false; }
         }
         lean_text(",");
     }

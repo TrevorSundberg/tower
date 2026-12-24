@@ -10551,3 +10551,155 @@ full run.
 two assignments should need a temporary shared read only. Check its
 load and print operands, consume that permission immediately and
 prove it cannot make an earlier saved name current again.
+
+### 2026-12-24 · Reading by index and through a saved address
+
+**Previous qualification.** After integrating `bc9ff94f8`, the first
+full run on the combined helper and assignment tree reached the
+900 s limit after 227 browser passes. The full rerun with verified
+build inputs passed in 832.953 s on tree
+`f35be947df10b92cbee4338d243630b64f24de1e`. All 137 language tests,
+native and sanitizer checks and the bootstrap comparison passed.
+Node had 556 passes and two skips. Browsers had 227 passes and one
+skip. All 298 local assets verified. Compared 20 source files in
+11 packaged array examples and checked the archive SHA-256
+`ae53c1926f9b8406bb1976806adfb20d178d720afd8e46b202e83a4ab5f8951d`
+before pushing `f95f77f37`. Jenkins selected it for build 1032.
+
+**What a programmer can do.** [Read a price](../../scaffolding/examples/proofs/stronghold_access/read_price.tower)
+prints 16, 24, 24 and 32 after successful allocation. Each
+`print(prices[0]);` needs the element only until the print. A later
+assignment can change that element. A direct read cannot renew an
+older reference invalidated by a write, even if the value is the
+same. Copying between distinct initialized elements also works
+when nothing is printed. [Read a saved price](../../scaffolding/examples/proofs/stronghold_access/read_saved.tower)
+takes a reference and reads it without ever writing through it.
+It prints 16. Both programs use ordinary Tower syntax. On allocation
+failure neither touches the array.
+
+**Compiler and exporter.** The checker follows the original owner
+through a typed local, a constant in-bounds word load at zero byte
+offset and a print of that exact result. Statements can alternate
+with saved names, assignments, guarded copies and calls to the
+private element helper. Full ordered initialization and a final
+free through the owner remain mandatory. Nested indices and indexing
+a saved pointer now point at the expression to change. Two probes
+moved from the enclosing block at 3:12 to 6:23 and 6:24.
+The compiler already admitted a lone saved read. The proof exporter
+used to require a checked copy function too. The binding format now
+records the ordered reads directly. Earlier formats still reject
+operations they cannot express.
+
+**Checked claims.** In `BindingTime`, the permission expansion for
+an indexed print introduces a fresh temporary name and ends its
+shared borrow immediately. The proofs `temporary` and `immediate`
+show that the remaining names and permission check agree with the
+original continuation. `scanAgreement` relates the ordered slot
+and latest-write check to this expansion in both directions.
+
+`DirectStore.NamesIn` tracks the owner and saved addresses in a
+local frame. Other slots may contain arbitrary values. `saveSafe`
+executes the alias, address and binding instructions before any
+continuation. The new pointer lies within the live allocation and
+is aligned. Installing it preserves the heap, the root and earlier
+names. `readSafe` follows the actual operands of a saved or indexed
+load and print. The access is permitted, reads the initialized word,
+leaves the heap unchanged and gives up its shared permission.
+`allRows` carries bounds across saves and writes. `acceptedProgram`
+combines these results with the existing trace and cleanup proof.
+The two concrete exports check both target widths.
+
+These are theorems about the projected sequential fragment with
+one allocation of machine words. They rely on faithful translation
+from typed Foundation, the primitive memory and layout contracts,
+the guard law where used and the checking kernels. The proof permits
+arbitrary frames satisfying the names at each operation. Connecting
+the final frame of one operation directly to the next is still open.
+So are arbitrary control flow, dynamic indices, general ownership
+and a proof for every profile build. The compiler runs the static
+checks. Independent kernel replay remains a separate audit.
+
+**Evidence.** The indexed export passed Lean and the Tower checker
+with one and four workers, with 4,716 declarations and 436 axiom-free
+audit results. Each width passed six positive and 30 negative changes
+to the program record. Both worker counts rejected each of 85
+individually replaced proof terms. Of 48 inputs split equally between
+source and raw Foundation, 24 passed and replayed in both kernels.
+The remaining 24 and 14 further altered Foundation inputs failed
+before output. The combined exporter made the same decisions on
+all 48. Both Stronghold driver tests passed in 240.90 s.
+
+The saved read export passed with 4,723 declarations and 438
+axiom-free results. Each width passed seven positive and 29 negative
+program controls. Both worker counts rejected all 87 replaced terms.
+Of 26 source and raw inputs, twelve passed and replayed in both
+kernels. Fourteen and eleven further Foundation edits failed before
+output. Consistently renaming a slot and changing an index together
+with its expected answer served as positive controls. The registered
+and standalone exports of the saved read agreed after normalizing
+the module name. All ten registered checks below passed in 436.31 s.
+
+The 36 accepted inputs gave the expected answers in all 360 runs
+across both profiles, both interpreter engines at both widths and
+native x86-64. Each object pair had identical text and relocations.
+The respective section sizes were 192 and 312 bytes for indexed
+reads and 100 and 168 bytes for the saved read. Optimized LLVM
+matched after normalizing the export prefix and comment spacing.
+These are measurements of the selected builds. They establish no
+backend correctness theorem.
+
+**Reproduce** with the native and optional proof builds above.
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -j2 -V -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -j4 -V -R '^tower-proof-(lean-)?(bindings|element-call|element-store|index-read|saved-read)$'
+program=scaffolding/examples/proofs/stronghold_access/read_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Whole.lean &&
+  lean -o Whole.olean Whole.lean
+```
+
+Repeat with `read_saved.tower`. Insert `prices[0] = prices[1];`
+and then `print(prices[0]);` before `print(*regular);`. The older
+reference must fail even if the initial prices are equal. Take
+`regular` after the assignment to restore acceptance.
+
+**Next check.** Thread the same actual caller frame through the
+projected sequence. Prove each saved address is installed by the
+preceding instructions and survives unrelated reads and writes
+until its last use.
+
+**Verification follow-up.** Jenkins 1032 succeeded in 1,053.354 s
+after 0.001 s in the queue. It listed both site artifacts. Two
+download attempts returned HTTP 404 for each. The public receipt
+still named `d9eec2ad2`. Publication remains unverified.
+
+The combined proof also replayed all 24 indexed inputs in both
+kernels with one and four Tower workers. The first local qualification
+of the two read examples on `f95f77f37` passed 139 language tests,
+native and sanitizer checks, bootstrap and Node. It reached 900 s
+after 198 browser passes. The three longest browser checks cover
+shader object freshness, a desktop comment edit and a mobile operation
+edit in different compiler environments. Kept all three. Integrated
+`997a0fd42` and completed the extra proof workloads before retrying
+the complete recipe with verified build inputs.
+
+On `997a0fd42` all 139 language checks, sanitizers, bootstrap,
+the differential stages and 227 browser cases with one skip passed.
+The hook reached 900 s during deployment verification, after the
+298 file comparisons and before the browser finished reloading
+`execution.tower`. No receipt or commit. The same three distinct
+compiler edit scenarios remained the slowest. Integrated `8203845ac`
+and retained the full checks and limits.
+
+On `8203845ac` the two new native proof checks passed in 6.24 and
+6.22 s. All 139 language tests and both sanitizer suites passed.
+Browser tests passed 227 cases with one skip. Deployment verification
+began with 28 s remaining and hit the same limit after the file
+comparison. The earlier attempts on changed bases reused clean
+submodules only. Each change in compiler or host sources required
+new build products. Integrated `e7464912e` with both journal entries
+intact. Keep the tree fixed for the next run so the existing input
+verifier can check which products are reusable.

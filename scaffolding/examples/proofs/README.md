@@ -2817,6 +2817,73 @@ the loaded word and the address used by the store. This rule
 covers constant indices in one fully initialized `usize` array
 with saved references, a null check and deferred release.
 
+### Read prices by index
+
+[Read prices](stronghold_access/read_price.tower) needs no saved
+pointers, helpers, annotations or proofs. An indexed read borrows
+the element just long enough to print the value.
+
+```tower
+print(prices[0]);
+prices[0] = prices[1];
+print(prices[0]);
+prices[1] = prices[2];
+print(prices[0]);
+print(prices[1]);
+```
+
+On successful allocation this prints 16, 24, 24 and 32. Copying
+a value does not keep the two elements linked. Changing the second
+price leaves the first at 24. A failed allocation skips the body.
+
+Try `print(prices[3]);`. A three-element array ends at index 2.
+For a different mistake, save `var old = &prices[0];` before the
+first copy, then add `print(*old);` at the end. Printing through
+the array in between does not make `old` safe to use again.
+Either finish using it before the copy or borrow the new value
+afterward.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/read_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > ReadPrice.lean &&
+  lean ReadPrice.lean
+```
+
+The compiler runs the program after static checks. The
+optional proof checks the projected array accesses, printed words
+and cleanup on both target widths. This rule uses constant indices
+in one initialized, scoped array of machine words.
+
+### Read a saved price
+
+[Read a saved price](stronghold_access/read_saved.tower) keeps the
+address of one initialized element and prints the value through it.
+
+```tower
+var regular = &prices[0];
+print(*regular);
+```
+
+The first line saves the address. The second line reads 16 on
+successful allocation. No copy function or guard import is needed.
+Try adding `var other = &prices[0];` before the print and
+`print(*other);` after it. Both names can read the same element.
+Inserting `prices[0] = prices[1];` between those prints makes the
+second read invalid. Finish reading before the write or take a
+fresh reference afterward.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/read_saved.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > SavedRead.lean &&
+  lean SavedRead.lean
+```
+
+The proof follows the address from the original array through
+the two temporaries to the saved name. Each successful read must
+use its own load result. The null arm has no memory accesses.
+
 ### Select separate inputs for the array proof
 
 The optional guarded-transfer proof checks the function on both target

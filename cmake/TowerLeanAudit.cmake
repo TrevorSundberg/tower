@@ -495,6 +495,10 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       set(module "recorded_element_call")
                     elseif(ELEMENT_STORE)
                       set(module "recorded_element_store")
+                    elseif(SAVED_READ)
+                      set(module "recorded_saved_read")
+                    elseif(INDEX_READ)
+                      set(module "recorded_index_read")
                     else()
                       set(module "recorded_bindings")
                     endif()
@@ -526,15 +530,21 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.newSlot OwnerInput.Runtime.BindingTime.stored
                       OwnerInput.Runtime.BindingTime.rowCheck OwnerInput.Runtime.BindingTime.startAt
                       OwnerInput.Runtime.BindingTime.initialCopies OwnerInput.Runtime.BindingTime.paired
-                      OwnerInput.Runtime.BindingTime.retarget OwnerInput.Runtime.BindingTime.used
+                      OwnerInput.Runtime.BindingTime.retarget OwnerInput.Runtime.BindingTime.temporary
+                      OwnerInput.Runtime.BindingTime.immediate OwnerInput.Runtime.BindingTime.used
                       OwnerInput.Runtime.BindingTime.beyond OwnerInput.Runtime.BindingTime.takenSlot
                       OwnerInput.Runtime.BindingTime.suppliedName OwnerInput.Runtime.BindingTime.span
                       OwnerInput.Runtime.BindingTime.space OwnerInput.Runtime.BindingTime.admitted
                       OwnerInput.Runtime.BindingTime.savedNext OwnerInput.Runtime.BindingTime.scanned
                       OwnerInput.Runtime.BindingTime.within OwnerInput.Runtime.BindingTime.scanAgreement
+                      OwnerInput.Runtime.BindingTime.DirectStore.canonical
                       OwnerInput.Runtime.BindingTime.DirectStore.resolve
                       OwnerInput.Runtime.BindingTime.DirectStore.loadStore
                       OwnerInput.Runtime.BindingTime.DirectStore.interpret
+                      OwnerInput.Runtime.BindingTime.DirectStore.saveSafe
+                      OwnerInput.Runtime.BindingTime.DirectStore.readSafe
+                      OwnerInput.Runtime.BindingTime.DirectStore.saveBound
+                      OwnerInput.Runtime.BindingTime.DirectStore.advanceBound
                       OwnerInput.Runtime.BindingTime.DirectStore.retains
                       OwnerInput.Runtime.BindingTime.DirectStore.allRows
                       OwnerInput.Runtime.BindingTime.DirectStore.projectedStores

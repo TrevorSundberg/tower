@@ -71,6 +71,10 @@ add_test(NAME tower-proof-element-call COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/set_price.tower")
 add_test(NAME tower-proof-element-store COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/copy_price.tower")
+add_test(NAME tower-proof-index-read COMMAND tower-proof-check
+  "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/read_price.tower")
+add_test(NAME tower-proof-saved-read COMMAND tower-proof-check
+  "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/read_saved.tower")
 add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
   "${proof_root}" --heap-permissions "${proof_root}/examples/stronghold_heap.tower"
   "${proof_root}/tests/proof_invalid/discarded_element.tower"
@@ -297,6 +301,16 @@ if(TOWER_LEAN_EXECUTABLE)
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DELEMENT_STORE=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/copy_price.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-index-read
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DBINDINGS=ON" "-DINDEX_READ=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/read_price.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-saved-read
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DBINDINGS=ON" "-DSAVED_READ=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/read_saved.tower"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-control_slots
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

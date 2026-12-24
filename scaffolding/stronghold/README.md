@@ -48,6 +48,16 @@ the copy and final read. This covers one local sequence in the module
 initializer. General allocation, resizing and escaping references remain
 outside the profile.
 
+To [read prices by index](../examples/proofs/README.md#read-prices-by-index),
+write `print(prices[0]);`. The read ends at the print. A subsequent
+assignment to this element can proceed if every other reader has
+finished. A later print through the array does not renew a saved
+reference.
+
+To [save the address of one element](../examples/proofs/README.md#read-a-saved-price),
+write `var regular = &prices[0];`. Read it with `print(*regular);`.
+Several names may share the element while all of them only read it.
+
 For a [direct assignment](../examples/proofs/README.md#copy-a-price-without-a-helper)
 such as `*sale = *regular;`, save references to different elements.
 You can keep reading the source and use the destination again after

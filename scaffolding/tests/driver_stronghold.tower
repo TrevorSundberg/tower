@@ -182,6 +182,17 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var q=&a[1]; a[0]=*q; *p=*q;}", "invalidates a saved destination");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; a[1]=*p;}", "distinct indices");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; *p=a[2];}", "past the array");
+    // Reading by index takes a temporary permission. It ends at the
+    // print and cannot renew a reference made stale by another write.
+    driver_units_fixture("indexed.tower", "import tower; var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; print(a[0]); a[0]=a[1]; print(a[0]); a[1]=a[2]; print(a[0]); print(a[1]);}");
+    profile_build(compiler, "indexed.tower", "4", true, "indexed.foundation", null);
+    profile_output(compiler, "indexed.tower", "--interpret", null, "16\n24\n24\n32\n");
+    profile_output(compiler, "indexed.foundation", "--interpret-fast", null, "16\n24\n24\n32\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=24; a[1]=24; var p=&a[0]; a[0]=a[1]; print(a[0]); print(*p);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; print(a[0]); print(a[2]);}", "read past the array");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; print(p[0]);}", "indexing that reference");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=1; a[1]=24; print(a[1]); print(a[a[0]]);}", "constant index");
     // No print is needed to make a helper read count.
     driver_units_fixture("silent.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],p); var q=&a[1]; put(&a[0],q);}");
     profile_build(compiler, "silent.tower", "4", true, "silent.foundation", null);

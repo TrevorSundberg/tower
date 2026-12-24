@@ -1,0 +1,11 @@
+import tower;
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 24;
+    prices[2] = 32;
+    var regular = &prices[0];
+    print(*regular);
+}

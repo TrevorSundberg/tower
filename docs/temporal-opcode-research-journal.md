@@ -259804,3 +259804,15 @@ queue time. Main advanced before publication. Reconciled the new
 full-row link and its regression from `997a0fd42`. The comparison
 above uses the frozen experimental host. Run the full recipe again
 on the combined sources before publishing.
+
+### 2026-12-24 · Array reads between writes
+
+[Read a price](../scaffolding/examples/proofs/stronghold_access/read_price.tower)
+uses a temporary shared read for each print. [Read a saved price](../scaffolding/examples/proofs/stronghold_access/read_saved.tower)
+also replays without needing a copy function. Reading the current
+value cannot revive a stale saved address. The [Stronghold
+journal](research/stronghold-proofs-proposal.md#2026-12-24--reading-by-index-and-through-a-saved-address)
+records the operand checks, proofs, trusted assumptions and commands.
+Both kernels accepted the example projections for both widths. All
+360 comparison runs matched. The result covers one initialized
+array of words with constant indices.

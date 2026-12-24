@@ -58,6 +58,8 @@ struct ArrayOwner {
     after_read: bool;
     late_binding: bool;
     observe: function(bool, void*, bool, u64, usize);
+    indexed: bool;
+    observe_index: function(bool, void*, u64);
     // Only the proof exporter retains the checked values. The driver
     // needs no second copy and makes no observer calls.
     context: void*;
@@ -556,6 +558,27 @@ fn array_saved_access(nodes: void**, operand: void*, w: u32, layout: ArrayLayout
     return null;
 }
 
+// Generated declarations often inherit a block's source range.
+// The operand identifies the expression the programmer should edit.
+fn check_array_read(via: void*, value: void*, print_node: void*, owner: void*, w: u32,
+                    layout: ArrayLayout*, index: u64*, at: usize*): u8* {
+    var base = sem_get(via).value;
+    if base != null && sem_get(base) != null { *at = sem_get(base).start; }
+    if !array_alias(via, owner, w, layout) {
+        return "Stronghold needs an index on the original array. Use *name to read a saved element without indexing that reference.";
+    }
+    if !array_local(value, w, SUSize, 0, false, layout)
+        || !array_index(sem_get(value).value, via, w, index) {
+        return "Stronghold needs a constant index on this array. Read an initialized element such as prices[0].";
+    }
+    if print_node != null && sem_get(print_node) != null { *at = sem_get(print_node).start; }
+    if !array_typed(print_node, KPrint, w, SVoid, 0)
+        || !array_refers(sem_get(print_node).value, value, w, SUSize, 0) {
+        return "Stronghold needs the print to use the element just read. Print that array access directly.";
+    }
+    return null;
+}
+
 fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard: void*, w: u32,
                       layout: ArrayLayout*, budget: WorkBudget*, result: ArrayOwner*, at: usize*): u8* {
     var full = "Stronghold ran out of space while checking this array.";
@@ -640,6 +663,14 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                     i += finish + 1;
                     continue;
                 }
+                // A nested index introduces a second base and a scalar
+                // temporary. Diagnose it before trying a saved address.
+                if array_typed(nodes[i+2], KDeclare, w, SUSize, 0)
+                    && array_typed(sem_get(nodes[i+2]).value, KIndex, w, SUSize, 0) {
+                    var base = sem_get(row).value;
+                    if base != null && sem_get(base) != null { *at = sem_get(base).start; }
+                    return "Stronghold needs a constant index on this array. Read an initialized element such as prices[0].";
+                }
                 var index: u64 = 0;
                 if !array_alias(row, owner, w, layout)
                     || !array_address(nodes[i+1], row, w, layout, &index)
@@ -662,6 +693,24 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 i += 3;
                 continue;
             }
+            // Reading through the owner borrows just this element for
+            // the print. It cannot renew or consume a saved name.
+            if array_typed(nodes[i+1], KDeclare, w, SUSize, 0)
+                && array_typed(sem_get(nodes[i+1]).value, KIndex, w, SUSize, 0) {
+                var index: u64 = 0;
+                var invalid = check_array_read(row, nodes[i+1], nodes[i+2], owner, w, layout, &index, at);
+                if invalid != null { return invalid; }
+                if index >= result.count {
+                    return "Stronghold cannot read past the array. Choose an index smaller than the allocated length.";
+                }
+                result.output = index;
+                result.reads++;
+                result.indexed = true;
+                if result.observe_index != null && !result.observe_index(result.context, index) { return full; }
+                started = true;
+                i += 3;
+                continue;
+            }
             var slot: usize = 0;
             var issue = array_saved_access(nodes, sem_get(row).value, w, layout, refs, writes.data, false, &slot, at);
             if issue != null { return issue; }
@@ -677,6 +726,9 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             i += 3;
         } else {
             var site: ArrayCopySite = default;
+            if array_typed(row, KPrint, w, SVoid, 0) {
+                return "Stronghold needs a new array read for this print. Print the array element directly.";
+            }
             if guard == null || length-i < 4 || !array_copy(row, nodes[i+1], owner, guard, w, layout, &site)
                 || site.count != result.count || site.read != site.source || site.write != site.destination {
                 return array_copy_issue(nodes, i, length, at);
@@ -693,8 +745,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
         started = true;
     }
     // A transfer consumes a read even if the caller prints nothing.
-    if length-i != 2 || (result.reads == 0 && ((!result.assigned && result.invocation == null)
-        || result.references == 0)) { return stale; }
+    if length-i != 2 || (result.reads == 0 && !result.assigned && result.invocation == null) { return stale; }
     if !array_alias(nodes[i], owner, w, layout) || !array_typed(nodes[i+1], KFree, w, SVoid, 0)
         || !array_refers(sem_get(nodes[i+1]).left, nodes[i], w, SUSize, 1) {
         *at = sem_get(nodes[length-1]).start;
@@ -785,8 +836,10 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
     }
     var initialized = i;
     while length-i > tail {
-        if top && length-i >= 8 && array_typed(nodes[i], KDeclare, w, SUSize, 1)
-            && array_typed(nodes[i+1], KDeclare, w, SUSize, 1) {
+        if top && array_typed(nodes[i], KDeclare, w, SUSize, 1)
+            && (array_typed(nodes[i+1], KDeclare, w, SUSize, 1)
+                || (array_typed(nodes[i+1], KDeclare, w, SUSize, 0)
+                  && array_typed(sem_get(nodes[i+1]).value, KIndex, w, SUSize, 0))) {
             result.late_binding = i != initialized;
             return check_saved_reads(nodes, i, length, owner, guard, w, &layout, budget, result, at);
         }
@@ -852,6 +905,11 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
     if result.output >= result.count {
         *at = sem_get(end[2]).start;
         return "Stronghold cannot read past the array. Choose an index smaller than the allocated length.";
+    }
+    if top && result.observe_index != null {
+        if !result.observe_index(result.context, result.output) { return full; }
+        result.reads++;
+        result.indexed = true;
     }
     return null;
 }
