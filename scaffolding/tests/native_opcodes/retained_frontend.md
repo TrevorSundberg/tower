@@ -31,9 +31,10 @@ This is a manual Linux x64 experiment through Foundation. Code generation
 and linking are still separate stages. The standard `towerc` command does
 not yet retain its frontend. The guest accepts packets shorter than 65,536
 bytes and only the supplied module names. A disk access traps. The
-single-worker alias fixture uses about 15 GB of live history. Allow at least
-32 GiB for the checked run and several minutes per edit. A small guest
-dispatch count can still mean a full scan of the recording.
+single-worker alias fixture uses about 13 GB of live history with
+[compact producer links](../../../docs/temporal-opcode-research-journal.md#december-24--compressing-producer-links-in-the-retained-compiler).
+Allow at least 32 GiB for the checked run and several minutes per edit.
+A small guest dispatch count can still mean a full scan of the recording.
 
 ## Build
 

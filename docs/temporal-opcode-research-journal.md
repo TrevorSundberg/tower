@@ -261354,3 +261354,322 @@ identical. Missing and failing compilers, missing and malformed source, a
 supported guest substituted for bulk, an unknown step and a tracked object
 linked to the ordinary caller each failed. The entry rebuilds its inputs on
 each full run. This experiment does not measure temporal repair or reuse.
+
+### December 24 · Compressing producer links in the retained compiler
+
+The single-lane recorder used a shared high word and a bitmap per 256
+visits, promoted to 256 high words on the second distinct nonzero pair.
+A block with a mixture of unary and binary instructions often paid for
+that whole array even if both producers were close. On the frozen alias
+guest, sampling every 61st complete block found 446,582 of 10,224,640
+rows with an operand outside the first 32,768 words and the previous
+32,768 occurrences. The old upper column used 41,058,320 bytes in that
+sample. For the final format reserve 512 of the low codes for escapes.
+
+Each 16-bit input in the serial recorder now stores an absolute word
+below 32,256, a distance up to 32,767, or a slot in the owning block.
+A distance is valid only if the word does not exceed the occurrence ID.
+This also preserves a select descriptor and the index of a full operand
+record. At most two words escape per row. The block owns the full words
+and accounts for allocated capacity. On the first relink, a candidate
+borrowing a block copies its used words into a private allocation. A
+partial block is encoded again at the same logical IDs. Discard releases
+private storage and publication transfers ownership of shared blocks.
+
+#### Frozen compiler trial
+
+Release Tower, LLVM 19.1.7, Linux x64, Xeon Gold 6130, CPU 26, one lane.
+Compared the serial host at `f035e7060` with the new host using the same
+guest and reference objects from the retained frontend experiment. Checked
+their SHA-256 after lowering again and used `--target x86_64-pc-linux-gnu
+--emit object --jobs 1` for each Tower driver. Linked with Clang and LLD.
+Ran `/usr/bin/time -v` on the same three packets with line buffering.
+An observer sampled completed blocks after each revision timer stopped.
+Foundation and diagnostic bytes matched at each step. One run per variant,
+no worker overlap. Both runs kept a single recording.
+
+| Input to the compiler | Guest operations dispatched | Prior bytes | Compact bytes | Prior seconds | Compact seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Imported operand 3, local operand 20 | 624,739,868 | 15,315,826,617 | 12,999,035,137 | 105.939 | 105.764 |
+| Delete the imported return's semicolon | 6,944,892 | 14,705,760,863 | 12,465,522,587 | 132.538 | 121.489 |
+| Restore the semicolon | 27,334,904 | 15,316,258,257 | 12,998,701,893 | 131.163 | 115.876 |
+
+The complete processes took 373.25 and 346.08 s wall, 342.80 and
+319.09 s user, 30.35 and 26.86 s system. Peak RSS went from 30,613,012
+to 26,140,268 KiB. The cold live cost fell from 24.52 to 20.81 bytes per
+guest operation, a 15.1% reduction. The 50% goal remains open. A single
+pair of timings cannot establish a sustained latency improvement.
+
+Deletion moved the first large call from occurrence 494,205 to 494,193.
+Its third operand moved by 12 too. The host reached the old ordinal inside
+the callee on deletion and before the call on undo. Both repairs examined
+every occurrence. An entry match by site alone could have bound a different
+loop visit. Before sharing a displaced call, match the ordered entry and
+its recorded live inputs and translate crossing IDs, tail and transfer
+references as well as local links. These changes address the storage cost
+only. Continue ordinary opcode repair when that proof of reuse is missing.
+
+An independent `retained_frontend --check` run used the same native guest
+and CPU. Starting with 2 in the imported producer and 20 locally, change
+2 to 3, delete the semicolon, undo, then submit identical input. Across
+the four edits there were zero wrong results, refusals, fallbacks, history
+mismatches or storage overruns. The test checked cancellation and stale
+publication. It kept one accepted recording. Each repair matched the
+ordinary compiler's Foundation and diagnostic bytes and a fresh recording's
+occurrence count and semantic digest. No edit met the 90% threshold.
+The run including oracles took 1,027.06 s wall, 956.04 s user, 70.40 s
+system and 26,278,148 KiB peak RSS.
+
+The imported edit dispatched 458 operations but inspected 28,897,057.
+It took 10.498 s against 96.595 s to record and 2.444 s for the ordinary
+frontend. The no-op dispatched and inspected zero operations in 84,991 ns.
+Reducing recorder visits still matters more than the dispatch count here.
+This measures the compiler frontend through Foundation. Backend emission
+and a default retained compiler service remain open.
+
+Focused x64 and Wasm receipts exercised the link boundaries, all 512
+escapes, partial blocks and private copies. The Wasm timing check was
+intermittent even with unchanged inputs. Across 144 separate Node 22
+starts for callback, import and source scans, six exceeded the broad edit
+budget. Two were compact callback runs with default settings. Four were
+import scans under diagnostic compilation flags, including one on the
+previous host. The separate load and tiering experiments do not qualify
+the change. Keep the original timing limits and normal Node settings.
+
+#### First Wasm repair
+
+On the first preparation of the linked suites the recursion case grew
+from empty input to three bytes. Repair took 990,787 ns for 61 dispatches
+against 286,136 ns for 62 on a fresh recording. The limit was 929,204 ns.
+Node's Wasm trace showed lazy compilation of both reservation and page
+seeding on that edit. Moving the page walk to another function alone
+left it inlined. The replacement initializes dense global writers when
+claiming the globals, then seeds pages only for retained lines or supplied
+edits. It leaves small dependency vectors to their first append when the
+reservation would give them the same initial capacity. Larger traces,
+retained pages and incoming loan edits keep the existing checks.
+
+With identical linked guest objects on CPUs 16–31, I alternated the compact
+host before and after that setup change, 36 separate default Node launches
+per host per program. Median worst broad repair per process fell from
+625 to 502 µs for recursion and 545 to 431 µs for the callback. Timing
+failures went from 10 to 2 and 7 to 0 respectively. The two remaining
+failures on recursion are open. Both groups had zero wrong results,
+refusals, fallbacks, history failures and broad peak overruns. The Wasm
+preview tests also passed, including global layout, cancellation and
+repeated writes. No test or timing check was removed.
+
+Median whole process wall/user/system seconds for recursion were
+0.09/0.11/0.02 on both hosts and median peak RSS went from 57,284 to
+57,534 KiB. Callback took 0.08/0.09/0.02 then 0.09/0.09/0.02, with
+56,570 then 56,360 KiB. The compiler comparison above predates this
+setup change. Its timings belong to the storage change in isolation.
+
+#### Integrating the shared reservation change
+
+The preparation on tree `336df849a1` had two more isolated Wasm timing
+failures. The import scan took 3,038,354 ns with a 2,948,664 ns limit and
+the callback took 959,083 ns with a 934,634 ns limit. The next complete
+timing run passed all 40 reports on the same inputs. The full hook on
+`fdc27a35a` then timed out during Playwright. The local log is
+`build/temporal-shift/qualification/336df849a1-203543.checkpoints`.
+Node tests took 683 s and bootstrap comparison took 492 s in parallel.
+At the deadline the browser suite had logged 201 passes. The longest
+single browser case was the desktop first compiler edit at 8.2 minutes.
+That run never reached deployment verification and cannot qualify a commit.
+
+Meanwhile `6c7751202` implemented the same reservation optimization
+independently, including tests at the initial capacity and for the first
+loan edit. Kept its `dense_globals` and `prepare_dependencies` unchanged.
+The code change here is confined to visit storage. The timings from the
+private setup experiment above do not measure the integrated version.
+No test or timing limit changed. The next run reuses verified build inputs
+and rechecks every stage, including both native opcode targets.
+
+#### Integrated qualification on 6c7751202
+
+Linked x64 and Wasm, all 40 timing reports and platform handoffs passed
+in preparation. Both full hooks on tree `600ee36330` reached the local
+900 s limit during Playwright. They logged 187 and 195 browser passes,
+respectively. Neither reached local deployment verification. The logs
+in `build/temporal-shift/qualification/` are
+`600ee36330-205733.checkpoints` and `600ee36330-211814.checkpoints`.
+The first used CPUs 15–31 and the second 16–31. Queue wait was zero.
+Node took 721 and 714 s. Bootstrap comparisons took 548 and 512 s in
+parallel. The second storage matrix alone ran for 678 s. That matrix
+already shares setup for Graph and Fast when their canonical output
+matches. Its remaining LLVM cases cover both optimization modes and
+pointer widths. The desktop shader edit took 8.9 and 8.8 minutes and
+compares fresh, packaged and retained compiler inputs. Kept all cases.
+The compiler guest linked from this tree, but main advanced to
+`18e0abd8d` during qualification. Rebuild after the changes to staged
+type operands and regenerate the instruction map for that guest.
+
+#### Real compiler and qualification on 18e0abd8d
+
+The integrated host and one new guest were built on staged tree
+`d7053e0542ab0b0914aee2656828ca423cd9f122` before the next change to
+resource packaging. Linux x64, Xeon Gold 6130, CPU 26, one lane, LLVM
+19.1.7. Used the commands in `scaffolding/tests/native_opcodes/retained_frontend.md`
+with the documented release compiler. Under
+`build/temporal-shift/evidence/`, see `current-d7053e0542/build.meta`,
+`build.sha256`, `check.log`, `check.time` and `outputs/receipts` in that
+directory. The files in `inputs/` numbered 5, 2, (2.dep, 9.main), 4
+hold the four producer and entry pairs. The root calls local(11) through
+which it consumes upstream.operand() and adds the result to independent(17).
+
+The command was `/usr/bin/time -v taskset -c 26 ./retained_frontend --check`
+with those four path groups. Initial recording took 114.302 s for
+624,742,987 guest operations and 12,999,242,024 live bytes against
+2.491 s ordinary. For each edit the table separates actual guest
+dispatches from recorder inspections. Both reference runs are outside
+the repair timer. Each revision starts from the preceding accepted one.
+
+| Edit | Dispatched | Inspected | Repair s | Record s | Ordinary s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Imported 2 to 3 through the alias | 458 | 28,900,131 | 12.090 | 105.207 | 2.217 |
+| Local addition 20 to 21 | 1,094 | 79,442,306 | 20.121 | 97.788 | 2.061 |
+| Undo the local change | 695 | 79,441,907 | 17.029 | 87.159 | 1.857 |
+
+One recording. Zero wrong outputs, zero refusals, zero fallbacks, zero
+history mismatches and zero live storage overruns. No edit reached the
+broad threshold. The discarded import preview and its late acknowledgement
+left the parent digest and byte count unchanged. Each edit matched the
+cold history down to the call arguments and byte producers. Undo restored
+digest `2032039364072485787`. The checked process consumed 668.54 s
+wall, 609.80 s user and 58.32 s system with peak RSS 26,251,916 KiB.
+No worker overlap. These repairs still lose to ordinary compilation.
+
+Clean x64 builds of the source and the accepted Foundation agreed byte
+for byte on the Foundation, objects and executables. Their outputs were
+152, 153, 154 and 153 with empty stderr. Code generation and linking
+here were independent CLI checks. They are still outside the session.
+The syntax error and no-op measurements above used the older guest.
+
+The first preparation on this tree had a slow Wasm source scan. It took
+2,262,812 ns against the allowed 2,138,031.5 ns while the compiler guest
+build was running. After the build drained all 40 timing reports passed
+on the same binaries. The failed sample is retained. The full tracked
+hook on CPUs 16–31 started at 21:44:07 UTC with zero queue wait.
+See `build/temporal-shift/qualification/d7053e0542-214407.checkpoints`.
+The 148 native cases passed, as did both opcode matrices and platform
+handoffs. The Node run had 556 passes and two configured skips in 677 s,
+including the 642 s storage matrix. The bootstrap comparison took 499 s.
+Playwright started at 121 s. The desktop shader and comment edits took
+8.4 and 6.1 minutes. The 900 s limit arrived after 210 browser passes
+without a logged browser failure. The final timed splice, SwiftShader
+and deployment stages were still pending. Main advanced to `3d412ca59`
+during that run. No commit or push. Preserve every distinct case and
+requalify with the integrated resource packaging changes.
+
+In a second run the observer linked the identical guest and counted
+instructions at the serial dispatch points. Instrumenting the LLVM
+directory printed the first site of each of 1,051 functions without
+changing one byte of the emitted bitcode. The two SHA-256 digests are in
+`observer/site-build.sha256`. Compiled guest dispatch totals agreed with
+the unmodified host, as did writes, Foundation, diagnostics, operation
+counts and inspections. The initial comparison including storage failed.
+`llvm-objdump -d --disassemble-symbols=tw_native_open` shows a 3,160-byte
+allocation in the original and 3,272 bytes with observation fields.
+`history_storage` includes sizeof(Serial). The 112-byte difference is
+present on every revision. All timings and history figures above use
+the unmodified recorder. No observer field determines reuse.
+
+The dispatch report associates each semantic job with the declaration
+it actually processed. The import edit dispatched 10 of 10,733 operations
+in the producer source pass and 137 of 23,222 in its body. Both caller
+intervals stayed reusable. The unchanged call still reaches the new
+producer when the separately linked program runs. The local edit and its
+undo each dispatched 28 of 205,190 operations in the local body. For all
+three edits the later independent source pass dispatched 0 of 53,435
+and the body dispatched 0 of 86,504. These are two measured intervals,
+not a statement that no other compiler operation touched that function.
+Site counts, producer examples and negative controls are under
+`observer/`. The Tower report generator in `inspector/` renders a
+standalone view. It rejected an omitted interval, a fabricated independent
+dispatch and a missing function count. Checked desktop and mobile Chromium.
+
+Keep the shared engine as the only scheduler. Address shifted occurrences
+through indexed matching of ordered inputs and translation of cross-region
+producer IDs. The 31 historical mixed refusals remain failures. The
+real compiler needs faster repair and broader coverage before acceptance.
+
+### December 24 · Checking the recorder across the diagnostic change
+
+On `088eaa640`, all nine clean CLI comparisons reproduced the previously
+published Foundation, diagnostic at byte 42, objects, executables and
+output. The diagnostic revision had empty Foundation and no new object.
+These checks used the retained outputs above. They do not provide new
+repair timings or evidence of incremental LLVM code generation.
+
+Three full hooks on tree `b5bf9f1e3a9440c770da8a6910c8aa5e736ea5ff`
+hit the local 900 s deadline. Local queue wait was zero. The logs are
+under `build/temporal-shift/qualification/b5bf9f1e3a-*.checkpoints`.
+The 22:26 run completed Playwright but timed out starting splice timings.
+The 22:42 run on one socket also had a Node cancellation. The thread
+determinism check took 146 s with a 120 s deadline. Back on CPUs 16–31
+at 22:58 that check passed in 105 s. Core checks passed in 458 s, Node
+in 606 s (556 passed, two skipped), bootstrap comparison in 461 s and
+Playwright in 739 s (227 passed, one skipped). The splice timings and
+SwiftShader passed. The timeout closed Chromium during local deployment
+verification after all 298 assets matched. No commit qualified.
+
+The storage matrix already shares the Graph replay of identical
+Foundation. The determinism fixture already generates sources once
+and shares each compiler across the tests for that capacity. Keep the
+distinct widths, optimization levels and worker counts. No tests or
+assertions were removed. Integrated the new Stronghold checks from
+`47a429263` and retained the same recorder and linked test sources.
+Rebuild the affected inputs and rerun the full recipe on the new tree.
+
+#### Writing repeated links in the current block
+
+After integrating the standalone package diagnostic at `cb6a8cf9a`, the
+full local hook started at 23:26 UTC with zero queue wait. The log is
+`build/temporal-shift/qualification/4a751c66f2-232608.checkpoints`.
+Core took 461 s, bootstrap comparison 464 s, Node 608 s (556 passes,
+two skips) and Playwright 719 s (227 passes, one skip). Those stages
+overlapped. At 826 s the Wasm import scan failed revision 15. It ran
+11,869 of 12,023 operations in 2,666,481 ns against 1,148,331 ns for
+fresh recording. Twelve isolated repeats passed. A separate timing pass
+failed revision 6 at 2,017,299 ns against 949,313 ns. Neither the result
+nor history diverged. SwiftShader and local deployment were still pending.
+
+Restoring the deleted work after a short UTF-8 traversal grows a new
+block history. A repeat used to encode both inputs separately and look
+up the preceding block again on every append. Write both small absolute
+links directly when they fit. A previous occurrence in this same block
+can be linked through the current pointer. Only complete blocks can be
+borrowed. Keep the general link path when the gap crosses the block or
+when indexing returns. Test every link across a full block, the first
+private link back into a borrowed block, a return inside a block and
+discard with the previous owner's bits intact.
+
+In private comparisons a separate change to reuse dense operand maps
+during validation gave mixed results. I left it out. One early trial of
+the combined write still exceeded its time budget. The raw runs and
+failed controls are under `build/temporal-shift/evidence/pairs`.
+
+For the final comparison I rebuilt `serial_receipt.tower` with one job
+and linked it against the same guest, independent clean object and
+runtime used by the hook. On the same Xeon host, CPUs 16–31, LLVM 19,
+default Node 22, I alternated the two versions for 12 pairs per guest
+and target. The table gives median cumulative repair milliseconds for
+24 edits to a 1,000-byte buffer and for 30 growth edits. Whole process
+figures are mean wall and CPU seconds and mean peak RSS in KiB.
+
+| Target and scan | Buffer ms | Growth ms | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wasm import | 12.60 → 11.03 | 6.88 → 5.97 | .139 → .140 | .240 → .238 | 58,355 → 58,465 |
+| Wasm source | 11.06 → 10.71 | 4.94 → 4.12 | .126 → .123 | .219 → .218 | 58,122 → 58,040 |
+| x64 import | 10.08 → 9.50 | 7.55 → 6.89 | .113 → .113 | .106 → .109 | 2,993 → 2,991 |
+| x64 source | 8.23 → 7.71 | 5.75 → 5.31 | .095 → .093 | .090 → .088 | 2,630 → 2,650 |
+
+Including callbacks, recursion and recursive slots, each version ran
+12,600 accepted edits with 1,656 cancelled previews, 2,952 no-ops and
+1,464 broad edits. Wrong results, refusals, fallbacks, history failures,
+slow broad edits and excess peaks were each zero in this final batch.
+Counts and reported peak history matched between versions. These are
+serial fixtures with repeated inputs. They do not establish a speedup
+for the compiler service. Integrated `cb3b8cbeb` for the scalar project
+test. Its changes are outside the recorder and both retained guest inputs.

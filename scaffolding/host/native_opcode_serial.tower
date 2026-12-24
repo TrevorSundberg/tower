@@ -208,13 +208,23 @@ fn write_producer(p: PageMap*, line: Line*, index: usize, width: usize, span: u6
 
 // An expanding repair can outgrow the entire accepted trace. Keep the
 // contiguous prefix in place and index extra rows by occurrence. Each
-// block pays for high value bits and high producer bits independently.
-// "second" can also be a select descriptor or an extended row index.
+// block pays for high value bits and distant producers independently.
+// Each link is a small absolute word, a distance from the occurrence
+// (top bit set), or an index into the block's full words. Reserve one
+// escape for each possible operand, including a select or tail descriptor.
 var VisitBlockRows: usize = 256;
 var VisitMaskBytes: usize = (1+(VisitBlockRows+31)/32)*sizeof(u32);
 var VisitDenseBytes: usize = (1+VisitBlockRows)*sizeof(u32);
+var RelativeInput: u32 = 1<<15;
+var DistantInput: u32 = RelativeInput-convert(u32,2*VisitBlockRows);
 struct ShortVisit { low: u32; header: u32; first: u16; second: u16; next: u32; }
-struct VisitBlock { rows: ShortVisit[VisitBlockRows]; high: u32*; upper: u32*; }
+struct VisitBlock {
+    rows: ShortVisit[VisitBlockRows];
+    high: u32*;
+    distant: u32*;
+    used: u16;
+    capacity: u16;
+}
 
 // Indexes contain only references to recorded occurrences. No guest values.
 struct LiteralOccurrence { index: u32; id: u32; }
@@ -374,7 +384,7 @@ fn clear_map(p: PageMap*): void {
 
 fn release_block(p: VisitBlock*): void {
     compiler_host_deallocate(p.high);
-    compiler_host_deallocate(p.upper);
+    compiler_host_deallocate(p.distant);
     compiler_host_deallocate(p);
 }
 
@@ -1315,16 +1325,21 @@ fn draft_word(t: Trace*, id: u32): u64 {
     return value;
 }
 
+fn block_input(p: VisitBlock*, id: u32, code: u16): u32 {
+    var word = convert(u32,code);
+    if word >= RelativeInput { return id-(word-RelativeInput); }
+    if word < DistantInput { return word; }
+    return p.distant[word-DistantInput];
+}
+
 fn block_row(t: Trace*, id: u32): SavedVisit {
     var offset = convert(usize,id-1)-prefix_count(t);
     var p = t.blocks.data[offset/VisitBlockRows];
     var at = offset%VisitBlockRows;
     var r = &p.rows[at];
-    var high: u32 = p.upper == null ? 0 : column_word(p.upper,at);
     var value = convert(u64,r.low);
     if p.high != null { value |= convert(u64,column_word(p.high,at))<<32; }
-    return {value,r.header,convert(u32,r.first)|(high<<16),
-        convert(u32,r.second)|(high&0xffff0000),r.next};
+    return {value,r.header,block_input(p,id,r.first),block_input(p,id,r.second),r.next};
 }
 
 // An absent column is all zero. The first word is the shared nonzero
@@ -1383,8 +1398,12 @@ fn private_block(t: Trace*, index: usize): VisitBlock* {
     if dst == null { return null; }
     copy(dst,src,sizeof(VisitBlock));
     dst.high = clone_column(src.high);
-    dst.upper = clone_column(src.upper);
-    if (src.high != null && dst.high == null) || (src.upper != null && dst.upper == null) ||
+    if src.distant != null {
+        var size = convert(usize,src.capacity)*sizeof(u32);
+        dst.distant = bits(u32*,compiler_host_reallocate(null,size));
+        if dst.distant != null { copy(dst.distant,src.distant,convert(usize,src.used)*sizeof(u32)); }
+    }
+    if (src.high != null && dst.high == null) || (src.distant != null && dst.distant == null) ||
         !vector_push(&t.copies,index) {
         release_block(dst);
         return null;
@@ -1394,10 +1413,31 @@ fn private_block(t: Trace*, index: usize): VisitBlock* {
 }
 
 fn add_block_row(t: Trace*, v: SavedVisit): bool {
-    return add_block_fields(t,v.value,v.header,v.first,v.second);
+    return add_block_fields(t,v.value,v.header,v.first,v.second,null);
 }
 
-fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32): bool {
+fn encode_input(t: Trace*, p: VisitBlock*, id: u32, word: u32, slot: u16*): bool {
+    if word < DistantInput { *slot = convert(u16,word); return true; }
+    // A packed select or tail index can exceed id. Check order before
+    // subtracting so a high word cannot wrap into the distance range.
+    if word <= id && id-word < RelativeInput {
+        *slot = convert(u16,RelativeInput+(id-word));
+        return true;
+    }
+    if p.used == p.capacity {
+        var count: u16 = p.capacity == 0 ? 8 : p.capacity*2;
+        var data = bits(u32*,compiler_host_reallocate(p.distant,convert(usize,count)*sizeof(u32)));
+        if data == null { return false; }
+        p.distant = data;
+        t.column_bytes += convert(usize,count-p.capacity)*sizeof(u32);
+        p.capacity = count;
+    }
+    *slot = convert(u16,DistantInput+convert(u32,p.used));
+    p.distant[p.used++] = word;
+    return true;
+}
+
+fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32, chain: Binding*): bool {
     var at = t.block_rows%VisitBlockRows;
     var index = t.block_rows/VisitBlockRows;
     if index == t.blocks.length {
@@ -1407,17 +1447,37 @@ fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32)
         var p = bits(VisitBlock*,compiler_host_reallocate(null,sizeof(VisitBlock)));
         if p == null { return false; }
         p.high = null;
-        p.upper = null;
+        p.distant = null;
+        p.used = 0;
+        p.capacity = 0;
         if !vector_push(&t.blocks,p) { compiler_host_deallocate(p); return false; }
     }
     var block = t.blocks.data[index];
     if (value > 0xffffffff || block.high != null) &&
         !visit_column(t,&block.high,at,convert(u32,value>>32)) { return false; }
-    if ((first | second) > 0xffff || block.upper != null) &&
-        !visit_column(t,&block.upper,at,(first>>16)|(second&0xffff0000)) { return false; }
-    block.rows[at] = {convert(u32,value&0xffffffff),header,
-        convert(u16,first&0xffff),convert(u16,second&0xffff),0};
+    var row = &block.rows[at];
+    var id = convert(u32,draft_count(t)+1);
+    row.low = convert(u32,value&0xffffffff);
+    row.header = header;
+    row.next = 0;
+    if first < DistantInput && second < DistantInput {
+        row.first = convert(u16,first);
+        row.second = convert(u16,second);
+    } else {
+        if !encode_input(t,block,id,first,&row.first) || !encode_input(t,block,id,second,&row.second) {
+            return false;
+        }
+    }
     ++t.block_rows;
+    if chain != null {
+        // Only complete blocks are borrowed. A link within this append
+        // block needs no copy or lookup. Keep crossing-call bookkeeping.
+        var gap = id-chain.latest;
+        if t.ranges.enabled || gap > at { return link_visit(t,chain,id); }
+        block.rows[at-gap].next = id;
+        chain.prior = chain.latest;
+        chain.latest = id;
+    }
     return true;
 }
 
@@ -1745,9 +1805,10 @@ fn append_other(s: Serial*, header: u32, v: Visit*, b: Binding*, n: usize, id: u
     var t = &s.draft;
     if b == null || b.latest == 0 { return append_saved(s,header,v,b); }
     if t.block_rows != 0 {
-        if !add_block_fields(t,v.value,header,v.inputs[0],v.inputs[1]) {
+        if !add_block_fields(t,v.value,header,v.inputs[0],v.inputs[1],b) {
             fail(s,"Cannot store visits"); return 0;
         }
+        return id;
     } else if n < t.repair.capacity && store_short_row(&t.repair.data[n],v.value,header,v.inputs[0],v.inputs[1]) {
         t.repair.length = n+1;
     } else {
@@ -3893,7 +3954,7 @@ fn upper_size(data: u32*): usize {
 fn complete_columns(t: Trace*): usize {
     if t.block_rows%VisitBlockRows == 0 { return t.column_bytes; }
     var partial = t.blocks.data[t.block_rows/VisitBlockRows];
-    return t.column_bytes-upper_size(partial.high)-upper_size(partial.upper);
+    return t.column_bytes-upper_size(partial.high)-convert(usize,partial.capacity)*sizeof(u32);
 }
 
 fn retain_visits(t: Trace*, old: Trace*, range: ReturnRange*): bool {
