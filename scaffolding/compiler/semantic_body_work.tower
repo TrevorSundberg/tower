@@ -373,16 +373,17 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
         if node == null {
             return false;
         }
+        var label = sem_label(node);
         // Protocol lookup can instantiate generic functions even when the loop
         // source is typed. Its preparation publishes signatures/state layout
         // before the body worker constructs the loop.
-        if sem_is(node, "TowerForeach") || sem_operator_pending(c, node) {
+        if sem_equal(label, "TowerForeach") || sem_operator_pending(c, node, label) {
             return false;
         }
-        if sem_is(node, "CoreArrayCount") {
+        if sem_equal(label, "CoreArrayCount") {
             return false;
         }
-        if (sem_is(node, "CoreType") || sem_is(node, "CoreLocation"))
+        if (sem_equal(label, "CoreType") || sem_equal(label, "CoreLocation"))
             && sem_member(node, "args") == null && sem_member(node, "base") == null
             && sem_value_binding(c, node) == null {
             var declaration = generic_lookup(c.generics, node, node);
@@ -402,16 +403,16 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
                 }
             }
         }
-        if sem_is(node, "CoreType") &&(sem_member(node, "args") != null
+        if sem_equal(label, "CoreType") &&(sem_member(node, "args") != null
         || sem_member(node, "count") != null || sem_member(node, "index") != null
         || sem_body_type_name(c, node, names)) {
             return false;
         }
-        if sem_is(node, "TowerTypeProperty") || sem_is(node, "CoreExpressionType") {
+        if sem_equal(label, "TowerTypeProperty") || sem_equal(label, "CoreExpressionType") {
             var input = sem_member(node, "type") ?? sem_member(node, "operand");
             if sem_body_type_structure(c, input, names) { return false; }
         }
-        if sem_is(node, "CoreCall") {
+        if sem_equal(label, "CoreCall") {
             if sem_type_identity_call(c, node) { return false; }
             if sem_method_shape(c, node) { return false; }
             var name = sem_member(node, "name");

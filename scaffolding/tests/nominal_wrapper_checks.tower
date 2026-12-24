@@ -10,7 +10,7 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[25] = {
+    var cases: WrapperFailure[30] = {
         {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "binding is mutable, escaped or lacks an initializer", null},
         {"/tests/semantic_invalid/nominal_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/nominal_wrapper_order.tower", "before its initialization", null},
@@ -35,10 +35,15 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/append_lane_record.tower", "Expected a two-lane vector", "append_lane(point, 0)"},
         {"/tests/semantic_invalid/prepend_lane_width.tower", "Expected a two-lane vector", "lanes.prepend_lane(1, triple)"},
         {"/tests/semantic_invalid/append_lane_scalar.tower", "Expected i32, got f64", "channel)"},
+        {"/tests/semantic_invalid/swizzle_generic.tower", "Pair_swizzle2 needs the vector and one usize per lane", "yx"},
+        {"/tests/semantic_invalid/swizzle_index.tower", "Pair_swizzle2 requires usize lane indices", "yx"},
+        {"/tests/semantic_invalid/swizzle_store_index.tower", "Pair_swizzle2_store requires usize lane indices", "yx"},
+        {"/tests/semantic_invalid/swizzle_receiver.tower", "Pair_swizzle2 expects i32, got Pair", "yx"},
+        {"/tests/semantic_invalid/swizzle_write.tower", "lanes2_swizzle2_store expects lanes2(f32)*, got lanes2(i32)*", "yx"},
         {"/tests/operator_inputs/stride_large.tower", "Stride padding exceeds 1048576 array elements", "strided(u32, 4194312)"}
     };
     nominal_wrapper_failures(root, &cases[0], countof(cases));
-    puts("Nominal wrappers: 100 runtime, identity, signature, initializer-order and effect failures passed.");
+    puts("Nominal wrappers: 120 runtime, identity, signature, initializer-order and effect failures passed.");
 }
 
 fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): void {

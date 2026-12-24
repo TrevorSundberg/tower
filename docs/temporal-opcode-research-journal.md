@@ -259627,3 +259627,58 @@ All 12 detailed replays matched the earlier outputs and operation
 counts. History layout and temporal input correction are unchanged.
 The 60 shorter runs and ten through the end of a match reproduced
 the receipts and visit streams for all 8,390 corrections.
+
+### 2026-12-24 · Keep the element type when reading a vector swizzle
+
+[The pair example](tower.md#reading-a-vector-without-changing-its-element-type)
+now reads `point.yz` from the result of `prepend_lane(7, offset)`.
+A two-index float reader was previously found for an integer receiver.
+Its parameter count was correct but the checker reported a count error.
+The [library](../scaffolding/library/float_vectors.tower) keeps the concrete
+float readers for existing callbacks and adds generic readers for all nine
+source and result widths. This handles packed words such as Draw's
+[material texture test](https://github.com/TrevorSundberg/draw/blob/cea15a75a38bc3f814a6df603349f0ba4d37753e/tests/shaders/material-texture.tower#L74-L89)
+without changing their bit patterns.
+
+The December 19 prototype tried a separate name per scalar. Reusing the
+arithmetic receiver inference lets ordinary modules declare a generic
+`T_swizzleN`. A concrete function wins when it matches. Its own module
+may supply a `generic_T_swizzleN` fallback. The coordinator publishes any
+new specialization. Declaration projection waits for the actual receiver
+instead of guessing a float result. The checker validates the receiver
+and every index for reads and writes. Only read dispatch changed.
+The existing selector grammar, formatter and highlighting are unchanged.
+
+A first Chromium package preflight exceeded the 4,456,448-byte cap by
+393 bytes. Sharing field lookup, reading node labels once and reusing one
+readiness check for six declaration paths kept full signature checks and
+fit 25 first-edit objects in 4,456,267 bytes. No tests or limits changed
+to meet the budget. The [shared statement fixture](../scaffolding/tests/statement_forms.tower)
+exercises reads via pointers, repeated lanes, receiver evaluation order,
+mask and integer results, a generic module reader and the float callback.
+`tower-lr-work-tests scaffolding type-errors` passed 120 nominal checks.
+The Wasm IDE reactor completed the inferred pair and excluded its third
+lane. Both focused Node operator tests passed.
+
+Using the same baseline resources with both compilers, 875 preflighted
+inputs gave the same 576 successes and 299 failures. All successful
+Foundation outputs matched. The four diagnostic differences were the
+columns of duplicated or out-of-range selectors. With the new library,
+20 positives passed both interpreters, one- and four-worker Foundation
+output and replay for Linux x64 and wasm32-wasi, two formatting passes
+and native execution. Twelve negatives matched on both widths and worker
+counts. The isolated Draw word checks returned zero before and after
+using `words.xy`, `words.zw` and `words.yzw`. The direct version emitted
+8,393 more bytes of Foundation text. Draw's pin and sources are unchanged.
+
+Staged integer swizzles gave identical Vulkan and WebGPU SPIR-V and
+matched the 304-byte native readback. Dynamic compute triples remain
+unsupported. The nine scene-plane checks, 22 reconstruction readbacks
+and WGSL and SPIR-V module hashes matched the earlier device run.
+
+On a Ryzen 5 9600X, one warmup and seven measured single-worker
+`--emit foundation --timings` runs alternated each compiler and its own
+vector module at fixed paths. Median whole compile times in ms were
+398.65 to 393.40 for array mip, 423.10 to 420.65 for neighborhood and
+2042.08 to 2012.77 for the original statement fixture. Across six
+examples only comments, internal names and source offsets differed.

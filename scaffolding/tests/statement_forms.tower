@@ -66,7 +66,14 @@ fn tile_triples(): bool {
     var cursor: u32 = 16777217;
     var a = prepend_lane(cursor++, tile_pair(&cursor));
     var b = append_lane(tile_pair(&cursor), cursor++ + 3);
-    return cursor == 16777221
+    if cursor != 16777221 { return false; }
+    var pointer = &a;
+    var tail: vec(u32, 2) = pointer.yz;
+    var packed = tile_pair(&cursor).yxyx;
+    var lanes = packed.bgr;
+    return cursor == 16777222
+        && tail.x == 16777218 && tail.y == 16777219
+        && lanes.x == 16777222 && lanes.y == 16777221 && lanes.z == 16777222
         && a.x == 16777217 && a.y == 16777218 && a.z == 16777219
         && b.x == 16777219 && b.y == 16777220 && b.z == 16777223;
 }
@@ -168,6 +175,19 @@ require_layout(type_value(inspect_operand(u8).resolved_type) == type_value(u8)
 var nonpositive: vec(i32, 2) = {-1, 0};
 var one: u8 = 1;
 var signs: vec(i32, 3) = append_lane(nonpositive, one);
+// An ordinary module can supply a generic read for its own vector-like record.
+struct Cell { x: i32; y: i32; }
+fn Cell_swizzle2(T: type, point: T, first: usize, second: usize): T {
+    var data = bits(i32*, &point);
+    return {data[first], data[second]};
+}
+var origin: Cell = {1, 2};
+if origin.yx.x != 2 { trap("Generic swizzle", 0); }
+var reversed: decltype(signs.zyx) = signs.zyx;
+var pick = lanes3_swizzle2;
+if reversed.x != 1 || reversed.y != 0 || reversed.z != -1 || pick(forward, 2, 0) != forward.zx {
+    trap("Swizzle result type or float callback", 0);
+}
 var position = 0;
 var resolved_type: inspect_operand(signs).resolved_type = signs;
 var positive = mask(signs);
@@ -178,7 +198,7 @@ fn next_mask(calls: i32*): vec(bool, 4) {
 var mask_calls = 0;
 var off: vec(bool, 2) = {false, false};
 var enabled = prepend_lane(true, off);
-if !enabled.x || enabled.y || enabled.z || bits(u32, append_lane(uv, -0.0).z) != 0x80000000 {
+if !enabled.x || enabled.y || enabled.z || !all(enabled.xxx) || bits(u32, append_lane(uv, -0.0).z) != 0x80000000 {
     trap("Boolean or floating-point lane assembly", 0);
 }
 var on: vec(bool, 4) = {true, true, true, true};

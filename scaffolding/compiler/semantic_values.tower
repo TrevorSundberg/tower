@@ -45,7 +45,8 @@ fn sem_location_base(c: SemanticContext*, n: void*, depth: u32): void* {
 fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     if c.program.resource.error != WorkBudgetError.None { return null; }
     n = sem_surface_unwrap(n);
-    if sem_is(n, "CorePointerArgument") {
+    var label = sem_label(n);
+    if sem_equal(label, "CorePointerArgument") {
         if sem_node_result(c, n, KOperand) == null { return default; }
         sem_fail(c, n, "Expected a value argument, got a type spelling");
         return n;
@@ -82,9 +83,9 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         sem_fail(c, n, "An enum member is a value, not an addressable location");
         return n;
     }
-    if !(sem_is(n, "CoreLocation") || sem_is(n, "TowerNullAccess")) || sem_member(n, "base") == null {
+    if !(sem_equal(label, "CoreLocation") || sem_equal(label, "TowerNullAccess")) || sem_member(n, "base") == null {
         var name: void* = n;
-        if sem_is(n, "CoreLocation") {
+        if sem_equal(label, "CoreLocation") {
             name = sem_member(n, "name");
         }
         if name == null {
@@ -108,7 +109,7 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         var step30 = sem_member(n, "base");
         var step31 = depth + 1;
         var step32: void* = null;
-        if sem_is(n, "TowerNullAccess") {
+        if sem_equal(label, "TowerNullAccess") {
             step32 = sem_surface_nullable(c, step30, null);
         }
         else {
@@ -174,14 +175,14 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     }
     var step59 = sem_member(n, "base");
     var field_name = sem_member(n, "field");
-    if !sem_is(n, "TowerNullAccess") && sem_checked_info_call(c, step59) {
+    if !sem_equal(label, "TowerNullAccess") && sem_checked_info_call(c, step59) {
         return sem_checked_info(c, n, step59, field_name);
     }
     var value: FoundationNode* = sem_node_result(c, n, KField);
     if value == null { return default; }
     var step60 = depth + 1;
     var step61: void* = null;
-    if sem_is(n, "TowerNullAccess") {
+    if sem_equal(label, "TowerNullAccess") {
         step61 = sem_surface_nullable(c, step59, null);
     }
     else {
@@ -210,13 +211,7 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     if !sem_ok(c) {
         return n;
     }
-    var step74 = sem_get(parent.record);
-    var fields: vector(void*)* = &step74.items;
-    foreach(var field in fields) {
-        if sem_equal(sem_name(sem_get(field)), sem_name(value)) {
-            value.binding = field;
-        }
-    }
+    value.binding = sem_record_field(parent.record, step66);
     if value.binding == null {
         // A vector-like struct names its lanes x, y, z, w or r, g, b, a
         // interchangeably, and several lanes read as a swizzle.
@@ -231,7 +226,7 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         var step84 = sem_cat(c, sem_cat(c, "Unknown field '", step82), "' in '");
         if !sem_ok(c) { return default; }
         var suggestion = sem_suggestion_begin(step82);
-        foreach(var field in fields) {
+        foreach(var field in &sem_get(parent.record).items) {
             var spelling = sem_name(sem_get(field));
             var distance = sem_suggestion_closer(&suggestion, spelling);
             if distance <= suggestion.limit { sem_suggestion_take(&suggestion, spelling, distance); }
@@ -241,11 +236,18 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         sem_fail(c, field_name, sem_cat(c, step84, step87));
         return n;
     }
-    var step89 = sem_get(value.binding);
-    sem_set_type(&value.type, &step89.type);
-    var step90 = sem_get(value.binding);
-    value.byte_offset = step90.byte_offset;
+    var selected = sem_get(value.binding);
+    sem_set_type(&value.type, &selected.type);
+    value.byte_offset = selected.byte_offset;
     return n;
+}
+
+// Real fields take precedence over aliases and swizzles in every lookup.
+fn sem_record_field(record: void*, name: u8*): void* {
+    foreach (var field in &sem_get(record).items) {
+        if sem_equal(sem_name(sem_get(field)), name) { return field; }
+    }
+    return null;
 }
 
 export fn sem_operand(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
@@ -1501,26 +1503,71 @@ fn sem_lane_alias(c: SemanticContext*, record: void*, name: u8*): void* {
     return sem_get(record).items.data[index];
 }
 
+// Recognize a possible selector before checking the receiver or its layout.
+fn sem_swizzle_width(name: u8*): usize {
+    var length = sem_length(name);
+    if length < 2 || length > 4 { return 0; }
+    var colors = sem_lane_color(name[0]);
+    for (var i = 0 .. length) {
+        if sem_lane_index(name[i]) == 4 || sem_lane_color(name[i]) != colors { return 0; }
+    }
+    return length;
+}
+
 // Reads the lanes a selector of two to four letters names, such as `.yx`,
 // into indices, all from one naming. Returns the letter count, or 0 when the
 // name is not a selector. A lane past the record's width is an error.
 fn sem_swizzle_lanes(c: SemanticContext*, n: void*, record: void*, name: u8*, lanes: usize*): usize {
     var count = sem_lane_count(c, record);
     if count == 0 { return 0; }
-    var length = sem_length(name);
-    if length < 2 || length > 4 { return 0; }
-    var colors = sem_lane_color(name[0]);
+    var length = sem_swizzle_width(name);
     for (var i = 0 .. length) {
         var index = sem_lane_index(name[i]);
-        if index == 4 || sem_lane_color(name[i]) != colors { return 0; }
         if index >= count {
-            sem_fail(c, n, sem_cat(c, sem_cat(c, "Lane '", sem_text(c, name + i, 1)), sem_cat(c, "' is outside ",
+            sem_fail(c, sem_member(n, "field"), sem_cat(c, sem_cat(c, "Lane '", sem_text(c, name + i, 1)), sem_cat(c, "' is outside ",
                 sem_cat(c, sem_name(sem_get(record)), count == 2 ? ", which has two lanes" : ", which has three lanes"))));
             return length;
         }
         lanes[i] = index;
     }
     return length;
+}
+
+fn sem_swizzle_signature(c: SemanticContext*, field: void*, signature: FoundationNode*, receiver: FoundationType*, length: usize): bool {
+    var store = receiver.pointers != 0;
+    var start: usize = store ? 2 : 1;
+    var name = sem_name(signature);
+    if signature.parameters.length != length + start {
+        sem_fail(c, field, sem_cat(c, name, store ? " needs a vector pointer, a value and one usize per lane"
+            : " needs the vector and one usize per lane"));
+        return false;
+    }
+    var parameter = &sem_get(signature.parameters.data[0]).type;
+    if !semantic_type_equal(receiver, parameter) {
+        sem_fail(c, field, sem_cat(c, name, sem_cat(c, " expects ", sem_cat(c, sem_type_name(c, parameter),
+            sem_cat(c, ", got ", sem_type_name(c, receiver))))));
+        return false;
+    }
+    var lane = sem_type_value(c, SUSize, 0, null);
+    for (var i = start .. signature.parameters.length) {
+        var index = &sem_get(signature.parameters.data[i]).type;
+        if !semantic_type_equal(index, &lane) {
+            sem_fail(c, field, sem_cat(c, name, " requires usize lane indices"));
+            return false;
+        }
+    }
+    return true;
+}
+
+// Reads and stores both end with one checked usize argument per lane.
+fn sem_swizzle_call(c: SemanticContext*, n: void*, call: FoundationNode*, function: void*, lanes: usize*, length: usize): void {
+    var signature = sem_get(function);
+    var index_type = &sem_get(signature.parameters.data[call.items.length]).type;
+    call.binding = function;
+    sem_set_type(&call.type, &signature.type);
+    for (var i = 0 .. length) {
+        if !sem_push_checked(c, &call.items, sem_surface_constant(c, n, index_type, convert(u64, lanes[i]))) { return; }
+    }
 }
 
 // `v.yx` on a vector-like struct calls T_swizzle2(v, 1, 0); three and four
@@ -1533,19 +1580,6 @@ fn sem_swizzle_read(c: SemanticContext*, n: void*, value: FoundationNode*, paren
     var record_type = sem_type_copy(c, parent);
     if !sem_ok(c) { return true; }
     record_type.pointers = 0;
-    var suffix = sem_cat(c, "swizzle", length == 2 ? "2" : length == 3 ? "3" : "4");
-    var function = sem_operator_lookup(c, n, record_type, suffix);
-    if !sem_ok(c) { return true; }
-    if function == null {
-        sem_fail(c, n, sem_cat(c, "Reading several lanes needs a function '", sem_cat(c, sem_operator_name(c, record_type, suffix), "'")));
-        return true;
-    }
-    var signature = sem_get(function);
-    sem_query_input(c, function, SemanticQuery.Declaration);
-    if signature.parameters.length != length + 1 || !semantic_type_equal(record_type, &sem_get(signature.parameters.data[0]).type) {
-        sem_fail(c, n, sem_cat(c, "A swizzle function takes the vector and one usize per lane; '", sem_cat(c, sem_name(signature), "' does not")));
-        return true;
-    }
     var receiver = value.left;
     if parent.pointers != 0 {
         receiver = sem_control_node(c, n, KLoad);
@@ -1553,17 +1587,20 @@ fn sem_swizzle_read(c: SemanticContext*, n: void*, value: FoundationNode*, paren
         sem_get(receiver).value = value.left;
         sem_set_type(&sem_get(receiver).type, record_type);
     }
-    var index_type = sem_type_new(c, SUSize, 0, null);
+    var name = sem_operator_name(c, record_type, length == 2 ? "swizzle2" : length == 3 ? "swizzle3" : "swizzle4");
+    var function = sem_operator_instance(c, n, receiver, name, length + 1, c.generic_swizzles);
     if !sem_ok(c) { return true; }
+    var field = sem_member(n, "field");
+    if function == null {
+        sem_fail(c, field, sem_cat(c, "Reading several lanes needs a function '", sem_cat(c, name, "'")));
+        return true;
+    }
+    if !sem_swizzle_signature(c, field, sem_get(function), record_type, length) { return true; }
     value.kind = KCall;
     value.left = null;
     value.indirect = false;
-    value.binding = function;
-    sem_set_type(&value.type, &signature.type);
     if !sem_push_checked(c, &value.items, receiver) { return true; }
-    for (var i = 0 .. length) {
-        if !sem_push_checked(c, &value.items, sem_surface_constant(c, n, index_type, convert(u64, lanes[i]))) { return true; }
-    }
+    sem_swizzle_call(c, n, value, function, &lanes[0], length);
     return true;
 }
 
@@ -1581,8 +1618,12 @@ fn sem_operator_scalar_right(c: SemanticContext*, right: void*): bool {
 // A worker can consume finished signatures, but only the coordinator can
 // publish a new one. Skip this check entirely for programs without such
 // templates and only defer expressions with a matching operator.
-fn sem_operator_pending(c: SemanticContext*, node: void*): bool {
-    if c.generic_arithmetic == 0 || !sem_is(node, "TowerExpression") || sem_member(node, "right") == null { return false; }
+fn sem_operator_pending(c: SemanticContext*, node: void*, label: u8*): bool {
+    if c.generic_swizzles && (sem_equal(label, "CoreLocation") || sem_equal(label, "TowerNullAccess")) {
+        var field = sem_member(node, "field");
+        if field != null && sem_swizzle_width(sem_identifier(c, field)) != 0 { return true; }
+    }
+    if c.generic_arithmetic == 0 || !sem_equal(label, "TowerExpression") || sem_member(node, "right") == null { return false; }
     var left = sem_member(node, "left");
     if left == null { return false; }
     var text = sem_surface_operator(c, node, left);
@@ -1593,31 +1634,38 @@ fn sem_operator_pending(c: SemanticContext*, node: void*): bool {
 
 // Infer from the checked receiver. The signature gives the right operand
 // its context, including a literal's range and a vector's exact lane type.
-fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*, plain: void*): void* {
+fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*, arity: usize, infer: bool): void* {
+    var type = &sem_get(first).type;
+    var plain = sem_operator_named(c, c.functions, n, type, name);
+    if plain != null { sem_query_input(c, plain, SemanticQuery.Declaration); }
+    if !sem_ok(c) || !infer || plain != null && sem_operator_receiver(plain, type, arity) { return plain; }
     var definition: void* = null;
     if plain == null {
-        definition = sem_operator_named(c, c.templates, n, &sem_get(first).type, name);
+        definition = sem_operator_named(c, c.templates, n, type, name);
     } else {
         // Only the module defining the plain function may supply its fallback.
         // Ordinary calls and function values still name the original function.
-        if sem_get(plain).parameters.length != 2 { return null; }
+        if sem_get(plain).parameters.length != arity { return plain; }
         var fallback = sem_cat(c, "generic_", name);
         if !sem_ok(c) { return null; }
         definition = sem_owned(c.templates, sem_owner(c, plain), fallback);
     }
-    if !sem_ok(c) || definition == null { return null; }
-    if generic_value_count(c.generics, definition) != 2 {
-        sem_fail(c, n, "An arithmetic operator needs two value parameters");
+    if !sem_ok(c) || definition == null { return plain; }
+    if generic_value_count(c.generics, definition) != arity {
+        if arity == 2 { sem_fail(c, n, "An arithmetic operator needs two value parameters"); }
+        else { sem_fail(c, sem_member(n, "field"), sem_cat(c, name, " needs the vector and one usize per lane")); }
         return null;
     }
     var arguments = sem_receiver_arguments(c, definition, n, first);
     if !sem_ok(c) { return null; }
-    return sem_call_specialization(c, definition, n, arguments);
+    var instance = sem_call_specialization(c, definition, n, arguments);
+    if instance != null { sem_query_input(c, instance, SemanticQuery.Declaration); }
+    return instance;
 }
 
-fn sem_operator_receiver(function: void*, type: FoundationType*): bool {
+fn sem_operator_receiver(function: void*, type: FoundationType*, arity: usize): bool {
     var parameters = &sem_get(function).parameters;
-    return parameters.length == 2 && semantic_type_equal(type, &sem_get(parameters.data[0]).type);
+    return parameters.length == arity && semantic_type_equal(type, &sem_get(parameters.data[0]).type);
 }
 
 fn sem_operator_named(c: SemanticContext*, table: SemanticTable*, n: void*, type: FoundationType*, name: u8*): void* {

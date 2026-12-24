@@ -302,8 +302,34 @@ which is passed whole, so overlapping writes such as `v.xy = v.yx` read both
 lanes first. One selector uses one naming. A write names each lane once
 ("A swizzle destination writes each lane once; 'yy' repeats one"), and a
 lane must exist ("Lane 'z' is outside Cell, which has two lanes").
-library/float_vectors.tower declares the swizzle functions for f32_2,
-f32_3 and f32_4.
+
+### Reading a vector without changing its element type
+
+An import of `library.float_vectors` lets you read two to four components
+of a `vec(T, N)` in either naming. The result keeps the element type,
+including integers and Boolean masks. A read may repeat a lane.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var offset: vec(i32, 2) = {16777217, -2};
+var point = prepend_lane(7, offset);
+var restored: vec(i32, 2) = point.yz;
+print(restored.x == offset.x && restored.y == offset.y);
+```
+
+Here `point.gb` selects the same pair. `point.zyx` reverses the triple
+and `point.xyyz` produces a four-lane integer vector. The library provides
+multi-lane writes for `f32_2`, `f32_3` and `f32_4`.
+
+A module can define a generic `T_swizzleN` that infers its type arguments
+from the receiver. A matching ordinary function takes precedence. If its
+receiver type differs, only the module that declares it can supply a
+`generic_T_swizzleN` fallback. For example, `lanes3_swizzle2` still names
+the original float function when passed as a callback. Every index
+parameter must have type `usize`.
 
 ### Counting vector lanes
 

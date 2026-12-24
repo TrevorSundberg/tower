@@ -419,6 +419,10 @@ fn sem_register_template(c: SemanticContext*, n: void*): void {
         // signature while checking a body.
         var end = sem_length(name);
         var stem = name;
+        if end > 9 {
+            var tail = name + (end - 9);
+            if tail == "_swizzle2" || tail == "_swizzle3" || tail == "_swizzle4" { c.generic_swizzles = true; }
+        }
         if end >= 7 && name + (end - 7) == "_scalar" {
             end -= 7;
             stem = sem_text(c, name, end);

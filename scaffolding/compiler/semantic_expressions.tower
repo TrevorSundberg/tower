@@ -501,20 +501,11 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
     if op <= ORem && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
     if !sem_ok(c) { return false; }
     *wanted = sem_operator_name(c, type, suffix);
-    var function = sem_operator_named(c, c.functions, n, type, *wanted);
-    if function != null { sem_query_input(c, function, SemanticQuery.Declaration); }
-    if sem_ok(c) && op <= ORem && (c.generic_arithmetic & (1 << op)) != 0
-    && (function == null || !sem_operator_receiver(function, type)) {
-        var instance = sem_operator_instance(c, n, first, *wanted, function);
-        if instance != null {
-            function = instance;
-            sem_query_input(c, function, SemanticQuery.Declaration);
-        }
-    }
+    var function = sem_operator_instance(c, n, first, *wanted, 2, op <= ORem && (c.generic_arithmetic & (1 << op)) != 0);
     if !sem_ok(c) || function == null { return false; }
     var name = sem_name(sem_get(function));
     var signature = sem_get(function);
-    if !sem_operator_receiver(function, type) {
+    if !sem_operator_receiver(function, type, 2) {
         sem_fail(c, n, sem_cat(c, "An operator function takes the left operand's type and one more parameter; '", sem_cat(c, name, "' does not")));
         return true;
     }
@@ -565,26 +556,23 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
 // written once. Returns false when the target is not a selector.
 fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): bool {
     var target = sem_surface_unwrap(left);
-    if !sem_is(target, "CoreLocation") || sem_member(target, "base") == null || sem_member(target, "field") == null { return false; }
+    if !sem_is(target, "CoreLocation") || sem_member(target, "field") == null { return false; }
     var name = sem_identifier(c, sem_member(target, "field"));
-    if !sem_ok(c) || sem_length(name) < 2 || sem_length(name) > 4 { return false; }
-    for (var i = 0 .. sem_length(name)) { if sem_lane_index(name[i]) == 4 { return false; } }
+    if !sem_ok(c) || sem_swizzle_width(name) == 0 { return false; }
     var base = sem_location_base(c, sem_member(target, "base"), 1);
     if !sem_ok(c) || base == null { return false; }
     var base_type = &sem_get(base).type;
     if base_type.scalar != SStruct || base_type.pointers > 1 { return false; }
     sem_layout(c, base_type.record);
     if !sem_ok(c) { return true; }
-    foreach (var field in &sem_get(base_type.record).items) {
-        if sem_equal(sem_name(sem_get(field)), name) { return false; }
-    }
+    if sem_record_field(base_type.record, name) != null { return false; }
     var lanes: usize[4] = default;
     var length = sem_swizzle_lanes(c, target, base_type.record, name, &lanes[0]);
     if length == 0 || !sem_ok(c) { return length != 0; }
     for (var i = 0 .. length) {
         for (var j = 0 .. i) {
             if lanes[i] == lanes[j] {
-                sem_fail(c, target, sem_cat(c, "A swizzle destination writes each lane once; '", sem_cat(c, name, "' repeats one")));
+                sem_fail(c, sem_member(target, "field"), sem_cat(c, "A swizzle destination writes each lane once; '", sem_cat(c, name, "' repeats one")));
                 return true;
             }
         }
@@ -592,7 +580,7 @@ fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): 
     var record_type = sem_type_copy(c, base_type);
     if !sem_ok(c) { return true; }
     record_type.pointers = 0;
-    var suffix = sem_cat(c, "swizzle", length == 2 ? "2_store" : length == 3 ? "3_store" : "4_store");
+    var suffix = length == 2 ? "swizzle2_store" : length == 3 ? "swizzle3_store" : "swizzle4_store";
     var function = sem_operator_lookup(c, n, record_type, suffix);
     if !sem_ok(c) { return true; }
     if function == null {
@@ -604,11 +592,7 @@ fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): 
     var pointer = sem_type_copy(c, record_type);
     if !sem_ok(c) { return true; }
     pointer.pointers = 1;
-    if signature.parameters.length != length + 2 || !semantic_type_equal(pointer, &sem_get(signature.parameters.data[0]).type) {
-        sem_fail(c, n, sem_cat(c, "A swizzle store function takes a pointer to the vector, the value and one usize per lane; '",
-            sem_cat(c, sem_name(signature), "' does not")));
-        return true;
-    }
+    if !sem_swizzle_signature(c, sem_member(target, "field"), signature, pointer, length) { return true; }
     var destination = base;
     if base_type.pointers == 0 {
         if !sem_surface_addressable(base) {
@@ -622,15 +606,10 @@ fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): 
     }
     var stored = sem_operand(c, right, &sem_get(signature.parameters.data[1]).type);
     if !sem_ok(c) { return true; }
-    var index_type = sem_type_new(c, SUSize, 0, null);
     var call = sem_node_result(c, n, KCall);
     if !sem_ok(c) || call == null { return true; }
-    call.binding = function;
-    sem_set_type(&call.type, &signature.type);
     if !sem_push_checked(c, &call.items, destination) || !sem_push_checked(c, &call.items, stored) { return true; }
-    for (var i = 0 .. length) {
-        if !sem_push_checked(c, &call.items, sem_surface_constant(c, n, index_type, convert(u64, lanes[i]))) { return true; }
-    }
+    sem_swizzle_call(c, n, call, function, &lanes[0], length);
     return true;
 }
 

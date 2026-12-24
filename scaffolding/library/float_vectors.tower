@@ -157,6 +157,45 @@ fn lanes4_scalar_multiply(scale: f32, value: f32_4): f32_4 {
     return {r: scale * value.r, g: scale * value.g, b: scale * value.b, a: scale * value.a};
 }
 
+// Use the receiver's element type for reads on other vectors. The plain
+// f32 functions below keep their concrete signatures for function values.
+fn generic_lanes2_swizzle2(T: type, value: lanes2(T), first: usize, second: usize): lanes2(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second]};
+}
+fn generic_lanes2_swizzle3(T: type, value: lanes2(T), first: usize, second: usize, third: usize): lanes3(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second], input[third]};
+}
+fn generic_lanes2_swizzle4(T: type, value: lanes2(T), first: usize, second: usize, third: usize, fourth: usize): lanes4(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second], input[third], input[fourth]};
+}
+fn generic_lanes3_swizzle2(T: type, value: lanes3(T), first: usize, second: usize): lanes2(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second]};
+}
+fn generic_lanes3_swizzle3(T: type, value: lanes3(T), first: usize, second: usize, third: usize): lanes3(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second], input[third]};
+}
+fn generic_lanes3_swizzle4(T: type, value: lanes3(T), first: usize, second: usize, third: usize, fourth: usize): lanes4(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second], input[third], input[fourth]};
+}
+fn generic_lanes4_swizzle2(T: type, value: lanes4(T), first: usize, second: usize): lanes2(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second]};
+}
+fn generic_lanes4_swizzle3(T: type, value: lanes4(T), first: usize, second: usize, third: usize): lanes3(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second], input[third]};
+}
+fn generic_lanes4_swizzle4(T: type, value: lanes4(T), first: usize, second: usize, third: usize, fourth: usize): lanes4(T) {
+    var input = bits(T*, &value);
+    return {input[first], input[second], input[third], input[fourth]};
+}
+
 // Swizzles on the f32 vectors. `v.yx` reads lanes 1 and 0 through
 // lanes4_swizzle2(v, 1, 0), and `v.xy = w` writes through
 // lanes4_swizzle2_store(&v, w, 0, 1). The compiler checks the lane letters,
