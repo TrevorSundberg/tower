@@ -1,4 +1,5 @@
 import tower;
+import {clamp} from range;
 
 // Physical directions remain distinct when two keys map to the same axis.
 enum PointerKind: u32 { Unknown, Mouse, Pen, Touch }
@@ -69,9 +70,7 @@ fn input_key(owner: PlatformInput*, button: InputButton, down: bool, ms: f64): b
 }
 
 fn input_fraction(value: f64): f64 {
-    if value < 0.0 { return 0.0; }
-    if value > 1.0 { return 1.0; }
-    return value;
+    return clamp(value, 0.0, 1.0);
 }
 
 fn input_locked_motion(owner: PlatformInput*, dx: f64, dy: f64, ms: f64): void {

@@ -1,4 +1,5 @@
 import tower;
+import {clamp} from ..range;
 
 // Fixed-point values cross the Intgine native ABI as one signed Q32.32 word.
 struct FixedQ32 { raw: i64; }
@@ -9,7 +10,5 @@ fn fixed_q32_floor_to_i32(value: FixedQ32): i32 {
 }
 
 fn fixed_q32_clamp(value: FixedQ32, low: FixedQ32, high: FixedQ32): FixedQ32 {
-    // The lower-bound test takes precedence when the bounds are inverted.
-    if value.raw < low.raw { return low; }
-    return value.raw <= high.raw ? value : high;
+    return {raw: clamp(value.raw, low.raw, high.raw)};
 }

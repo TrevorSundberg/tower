@@ -1,5 +1,6 @@
 import tower;
 import fixed_math;
+import {clamp_symmetric} from ...library.range;
 
 struct Body { position: fixed64_3; velocity: fixed64_3; }
 var IslandSize: usize = 16;
@@ -24,9 +25,7 @@ fn impulse_axis(value: i32): fixed64 {
     return widen32(impulse);
 }
 fn clamp_speed(v: fixed64): fixed64 {
-    if v.raw > Fixed64Unit { return {raw: Fixed64Unit}; }
-    if v.raw < -Fixed64Unit { return {raw: -Fixed64Unit}; }
-    return v;
+    return {raw: clamp_symmetric(v.raw, Fixed64Unit)};
 }
 fn advance(bodies: Body*, count: usize, target: usize, dx: i32, dy: i32): void {
     var spring: fixed64 = {raw: SpringRaw};

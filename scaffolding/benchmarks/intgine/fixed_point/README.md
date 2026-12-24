@@ -143,7 +143,8 @@ execution of the whole interpolation are separate comparisons.
 ### Scalar and three-axis bounds
 
 Import `library.intgine.math.fixed_q32` for the signed, eight-byte Q32.32
-value and its scalar clamp. The comparison uses raw words without rescaling.
+value and its scalar clamp. It uses [`library.range.clamp`](../../../library/range.tower)
+on the signed raw words without rescaling.
 It returns the lower bound if the value is strictly below it, then tests the
 upper bound. With limits of 8 and −5 raw units, a value of 3 returns 8 and
 a value of 8 returns −5.

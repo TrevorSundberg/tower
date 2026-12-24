@@ -1,4 +1,5 @@
 import tower;
+import {clamp_symmetric} from ...library.range;
 
 var BodyCount: usize = 17;
 var InputCapacity: usize = 64;
@@ -6,9 +7,7 @@ var MaxSpeed: i32 = 256;
 var ImpulseScale: i32 = 16;
 
 fn clamp_speed(speed: i32): i32 {
-    if speed > MaxSpeed { return MaxSpeed; }
-    if speed < -MaxSpeed { return -MaxSpeed; }
-    return speed;
+    return clamp_symmetric(speed, MaxSpeed);
 }
 
 fn input_velocity(velocity: i32, command: u8): i32 {

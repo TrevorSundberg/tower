@@ -1,6 +1,7 @@
 import tower;
 import ...library.vector;
 import .fixed_point.fixed_q32;
+import {fixed_q32_clamp} from ...library.intgine.math.fixed_q32;
 
 enum CurveInterpolation: u8 { Step, Linear, Cubic }
 enum CurveWrap: u8 { Clamp, Loop, PingPong }
@@ -26,9 +27,7 @@ struct CurveSegment {
 
 fn curve_wrap(time: FixedQ32, mode: CurveWrap): FixedQ32 {
     if mode == CurveWrap.Clamp {
-        if time.raw < 0 { return {raw: 0}; }
-        if time.raw > FixedQ32Unit { return {raw: FixedQ32Unit}; }
-        return time;
+        return fixed_q32_clamp(time, {raw: 0}, {raw: FixedQ32Unit});
     }
     if mode != CurveWrap.Loop && mode != CurveWrap.PingPong { trap("invalid curve wrap", 1); }
     var period = mode == CurveWrap.Loop ? FixedQ32Unit : 2 * FixedQ32Unit;

@@ -41,3 +41,17 @@ fn range_iterate_element(T: type, source: range(T)*, state: range_iteration(T)*)
 }
 
 fn range_iterate_end(T: type, source: range(T)*, state: range_iteration(T)*): void {}
+
+// Compare the lower bound first, even for reversed bounds. Strict
+// comparisons preserve the input on ties and when the input is a NaN.
+fn clamp(T: type, value: T, low: T, high: T): T {
+    return value < low ? low : (value > high ? high : value);
+}
+
+// Limit a signed value without taking its magnitude, which can overflow
+// for the most negative integer. Only negate the limit after the upper test.
+fn clamp_symmetric(T: type, value: T, limit: T): T {
+    if value > limit { return limit; }
+    if value < -limit { return -limit; }
+    return value;
+}

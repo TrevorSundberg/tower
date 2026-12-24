@@ -259070,3 +259070,53 @@ were 821.7 to 826.0 ms for the eight calls and 807.1 to 809.6 ms for
 packing a triple and alpha. These small changes do not establish a
 speedup. Next check enum conversion consistency independently of vector
 construction. No change to the grammar, compiler or shader layout.
+
+### 24 December 2026. Scalar bounds for platform input and Intgine
+
+Compared Draw `2d0b31666` (flight rate and atmosphere) with Tower
+`db38dfe52`. Platform input, concrete Q32.32 bounds and clamped animation
+use the lower comparison first. Generic `library.range.clamp` preserves
+this order for reversed limits and keeps signed zero and NaN input bits.
+The prediction and standalone scenes use `clamp_symmetric` to retain the
+upper-first test without taking a signed magnitude. Each check is strict.
+The arithmetic mask module retains its Foundation grammar. A probe adding
+a generic function there failed library lowering on its module variables.
+
+Ran `towerc --test scaffolding/library/range.tower --test-details` with
+one and four jobs, the bootstrap and local compilers, plus the local
+native test runtime. The companion caught eight deliberate changes to
+bound order, ties, sign, limit selection and minimum-integer handling.
+A separate exhaustive u8 check, all i8 inputs with nonnegative i8
+limits, 729 Q32.32 triples and 12 floating input bit patterns passed
+on Linux x64, Linux ARM64 via QEMU and WASI under Node in both numeric
+modes. The 6,293-row vector transcript matched the existing digest
+previously compared to Tachyon `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+Ran `bash scaffolding/benchmarks/intgine/standalone/check.sh OUT --all`
+with the native compiler and .NET 8. The Tower and C# fixtures agreed,
+including the native ABI and seven threaded cases up to 65,535 bodies.
+
+On an idle i7-12700KF, CPU 2, Linux x64, LLVM 19, 41 alternating pairs
+called separately compiled kernels 65,536 times over 1,024 seeded rows.
+The conditional expression removed two branches in the pointer fraction
+kernel. Median thread CPU time fell from 93.47 to 37.04 ms. Combined
+object text fell from 907 to 891 bytes with zero data or BSS, and median
+process peak RSS was 952 and 940 KiB. Animation and both speed wrappers
+stayed within 0.2%. The general Q32.32 kernel measured 37.77 and 38.49 ms
+after the preceding code shrank. In isolation its objects and linked
+executables were byte-identical and measured 37.566 and 37.571 ms.
+
+An initial lower-first speed conversion changed emitted instructions.
+Restoring the upper-first order left only 15 trap location immediates
+different in the worker code. With the 65,535-body, 128-command fixture,
+all 396 samples per build agreed on the final state. Every four-worker
+sample reached four concurrent ranges. Median time was 13.07 vs 13.22 ms
+with overlapping interquartile ranges. These observations do not establish
+a whole-scene speedup.
+
+The first local recipe failed during shader packaging because the browser
+catalog included `platform_input.tower` without its new range dependency.
+Added `library/range.tower` to the existing built-in inventory. A separate
+`TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground`
+then packaged all 298 assets with the same range source hash, and
+`node --test playground/tests/operators.test.mjs` passed all 20 cases.
+No test was removed.

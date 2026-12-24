@@ -1685,6 +1685,29 @@ print(total(range_of(2, 6)));   // 14
 `..` itself stays a `for` header spelling: a general `a .. b` value would make
 every program about a quarter slower to compile.
 
+The same module provides `clamp(value, low, high)` with **inclusive**
+bounds. Pass three values of the same ordered type. A value strictly
+below `low` returns `low`. Otherwise a value strictly above `high` returns
+`high`. This order matters when the bounds are reversed.
+
+```tower
+import tower;
+import {clamp, clamp_symmetric} from library.range;
+print(clamp(12, 0, 10));   // 10
+print(clamp(3, 8, -5));    // 8
+print(clamp(8, 8, -5));    // -5
+print(clamp_symmetric(-300, 256));   // -256
+```
+
+If both comparisons are false, the result keeps the input bits. This
+preserves the sign of zero on a tie and the payload of a floating NaN.
+A NaN bound only disables its own comparison.
+
+For signed values and a nonnegative limit, `clamp_symmetric(value, limit)`
+keeps the value between `-limit` and `limit`. It checks the upper limit
+first and never takes the absolute value of the input, so the smallest
+signed integer is safe to pass.
+
 `countof(value)` is the element count of a fixed-size array, as a `usize`
 constant:
 

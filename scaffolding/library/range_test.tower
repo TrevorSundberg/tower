@@ -28,3 +28,24 @@ test() {
     foreach (var i in &empty) { assert(false, "an empty range has no values"); }
     assert(empty.length() == 0, "an empty range has no length");
 }
+
+test() {
+    var sign: u32 = 2147483648;
+    var largest: i64 = 9223372036854775807;
+    var unit: i64 = 4294967296;
+    assert(clamp_symmetric(bits(i32, sign), 256) == -256, "minimum speed without negating it");
+    assert(clamp_symmetric(largest, unit) == unit, "upper Q32.32 limit");
+    assert(clamp_symmetric(-3, 4) == -3 && clamp_symmetric(1, 0) == 0, "signed interior and zero limit");
+    assert(clamp(~convert(u64, 0), 0, 7) == 7, "unsigned comparison");
+    assert(clamp(-3, -4, 0) == -3, "interior value");
+    assert(clamp(4, 5, 2) == 5 && clamp(5, 5, 2) == 2, "strict lower comparison takes priority");
+
+    var negative_zero = bits(f32, sign);
+    assert(bits(u32, clamp_symmetric(negative_zero, 0.0)) == sign, "zero magnitude preserves the sign");
+    assert(bits(u32, clamp(negative_zero, 0.0, 1.0)) == sign, "lower tie keeps the input sign");
+    assert(bits(u32, clamp(negative_zero, -1.0, 0.0)) == sign, "upper tie keeps the input sign");
+    var word: u64 = 18444492273895866434;
+    var nan = bits(f64, word);
+    assert(bits(u64, clamp(nan, 0.0, 1.0)) == word, "preserve unordered input bits");
+    assert(clamp(2.0, nan, 1.0) == 1.0 && clamp(-1.0, 0.0, nan) == 0.0, "ignore only the unordered bound");
+}
