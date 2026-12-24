@@ -155,12 +155,42 @@ struct ArrayProjection {
     output: u64;
     printed: u64;
     branch: u64[10];
+    references: vector(u64);
+    order: vector(u64);
 }
 
 fn record_array(data: void*, value: u64, site: ArrayCopySite*): bool {
     var projection = bits(ArrayProjection*, data);
     if site == null { return projection.values.push(value); }
+    if projection.references.length != 0 && !projection.order.push(0) { return false; }
     return projection.sites.push(*site);
+}
+
+// Record saved bindings in declaration order, then reads interleaved
+// with copies. The independent row projection below the admission pass
+// must agree with every binding, operand and guard in this schedule.
+fn record_reference(data: void*, binding: bool, value: u64): bool {
+    var d = bits(ArrayProjection*, data);
+    if binding { return d.references.push(value); }
+    return d.order.push(value + 1);
+}
+
+fn emit_reference_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*): void {
+    lean_text("def "); lean_text(name); lean_text("References : List Nat := [");
+    foreach (var i in &d.references) { lean_decimal(i); lean_text(","); }
+    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Order : List SavedUse := [");
+    foreach (var use in &d.order) {
+        if use == 0 {
+            lean_text(".copy,");
+        } else {
+            lean_text(".read "); lean_decimal(use - 1); lean_text(",");
+        }
+    }
+    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Answers : List Nat := [");
+    foreach (var x in output) { lean_decimal(x); lean_text(","); }
+    puts("]");
 }
 
 // Read the initializer edges independently of the admission rule.

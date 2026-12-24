@@ -455,7 +455,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
               OwnerInput.Runtime.Unified.answers OwnerInput.Runtime.Unified.controls
               OwnerInput.Runtime.Concrete.controls OwnerInput.Runtime.ReadOrigin.stale
               OwnerInput.Runtime.ReadOrigin.controls)
-            if(PRIVATE_COPY OR SAVED_ELEMENT)
+            if(PRIVATE_COPY OR SAVED_ELEMENT OR LAST_USE)
               # Neither form supplies the direct parameterized caller.
               # Each form below proves its own bindings and accesses.
               set(module "recorded_copy")
@@ -471,21 +471,44 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                 OwnerInput.Runtime.Sequence.bothWidths OwnerInput.Runtime.CallerLoans.scopedAtBothWidths
                 OwnerInput.Runtime.Acquire.both OwnerInput.Runtime.SliceCalls.both
                 OwnerInput.Runtime.ReturnedLoan.targets)
-              if(SAVED_ELEMENT)
-                # The top-level program records the actual owner and reads a
-                # saved pointer. It has no private helper or exported caller.
-                set(module "recorded_saved")
-                set(inputs --record-saved-element "${RECORD_ENTRY}")
+              if(SAVED_ELEMENT OR LAST_USE)
+                # Top-level programs have no private helper or exported caller.
                 list(FIND THEOREM OwnerInput.Runtime.Lent.index first_helper)
                 list(SUBLIST THEOREM 0 ${first_helper} THEOREM)
-                list(FIND THEOREM OwnerInput.completeSites after_fits)
-                list(INSERT THEOREM ${after_fits} OwnerInput.fromCompiler)
-                list(FIND THEOREM OwnerInput.missing after_branch)
-                list(INSERT THEOREM ${after_branch} OwnerInput.onBoth OwnerInput.rejectedBranches)
-                list(APPEND THEOREM OwnerInput.Runtime.Saved.different OwnerInput.Runtime.Saved.origin
-                  OwnerInput.Runtime.Saved.lastRead OwnerInput.Runtime.Saved.through
-                  OwnerInput.Runtime.Saved.sound OwnerInput.Runtime.Saved.projected
-                  OwnerInput.Runtime.Saved.observed)
+                if(LAST_USE)
+                  set(module "recorded_last_use")
+                  set(inputs --record-last-use "${RECORD_ENTRY}")
+                  list(APPEND THEOREM
+                    OwnerInput.Runtime.Many.split OwnerInput.Runtime.Many.pairs
+                    OwnerInput.Runtime.Many.cons OwnerInput.Runtime.Many.grants
+                    OwnerInput.Runtime.Many.combine OwnerInput.Runtime.Many.accesses
+                    OwnerInput.Runtime.Many.closeAll OwnerInput.Runtime.Many.decideAt
+                    OwnerInput.Runtime.Many.member OwnerInput.Runtime.Many.unchanged
+                    OwnerInput.Runtime.Many.controls OwnerInput.Runtime.LastUse.reads
+                    OwnerInput.Runtime.LastUse.writes OwnerInput.Runtime.LastUse.grant
+                    OwnerInput.Runtime.LastUse.consume OwnerInput.Runtime.LastUse.commute
+                    OwnerInput.Runtime.LastUse.continuation OwnerInput.Runtime.LastUse.exactCheck
+                    OwnerInput.Runtime.LastUse.different OwnerInput.Runtime.LastUse.readValues
+                    OwnerInput.Runtime.LastUse.memory OwnerInput.Runtime.LastUse.sound
+                    OwnerInput.Runtime.LastUse.controls OwnerInput.Runtime.LastUse.commuteIndex
+                    OwnerInput.Runtime.LastUse.recordWrite OwnerInput.Runtime.LastUse.scanCorrect
+                    OwnerInput.Runtime.LastUse.empty OwnerInput.Runtime.LastUse.forward
+                    OwnerInput.Runtime.LastUse.pointsInside OwnerInput.Runtime.LastUse.differentCode
+                    OwnerInput.Runtime.LastUse.ordered OwnerInput.Runtime.LastUse.allocated
+                    OwnerInput.Runtime.LastUse.acceptedProgram OwnerInput.Runtime.LastUse.projected
+                    OwnerInput.Runtime.LastUse.connect OwnerInput.Runtime.LastUse.observed)
+                else()
+                  set(module "recorded_saved")
+                  set(inputs --record-saved-element "${RECORD_ENTRY}")
+                  list(FIND THEOREM OwnerInput.completeSites after_fits)
+                  list(INSERT THEOREM ${after_fits} OwnerInput.fromCompiler)
+                  list(FIND THEOREM OwnerInput.missing after_branch)
+                  list(INSERT THEOREM ${after_branch} OwnerInput.onBoth OwnerInput.rejectedBranches)
+                  list(APPEND THEOREM OwnerInput.Runtime.Saved.different OwnerInput.Runtime.Saved.origin
+                    OwnerInput.Runtime.Saved.lastRead OwnerInput.Runtime.Saved.through
+                    OwnerInput.Runtime.Saved.sound OwnerInput.Runtime.Saved.projected
+                    OwnerInput.Runtime.Saved.observed)
+                endif()
               else()
                 list(FIND THEOREM OwnerInput.Runtime.Initializer.separate initializer)
                 list(INSERT THEOREM ${initializer}

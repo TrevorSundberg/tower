@@ -2641,12 +2641,43 @@ build/proofs/tower-proof-check scaffolding --record-saved-element \
   lean Saved.lean
 ```
 
-This form supports one shared reference to a fully initialized
+The single-read proof command supports one shared reference to a fully initialized
 `usize` array in the top-level program. Use literal indices, the
 imported guard and one final read through the unchanged reference.
 The proof uses the guard compiled with this program, checks the
 pointer bindings and excludes release while the reference is live.
 See the [scope of the proof](../../../docs/research/stronghold-proofs-proposal.md#2026-12-24--keeping-an-array-element-through-the-final-read).
+
+### Write after the last read
+
+In [last_use.tower](stronghold_access/last_use.tower), save two
+prices from the same allocation. Read the first one, then copy a
+different price into that slot. The second reference still works.
+After its last read the second price can change too. The program
+prints 16 and 24 when allocation succeeds. If allocation fails,
+there are no reads, writes, prints or releases.
+
+Try adding `print(*first);` immediately after the copy from 1 to 0.
+The earlier write now conflicts with a later read. Put both reads
+before the write to make the program safe again. A second name for
+the first price would keep it protected until that name's final
+read too. A copy skipped by the guard touches neither element.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/last_use.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-last-use "$program" > LastUse.lean &&
+  lean LastUse.lean
+```
+
+This form accepts shared local references taken after all the
+initialization stores and before the first read or guarded copy.
+Use constant indices, unchanged references and a single deferred
+release in the successful allocation arm. The proof command checks
+the imported guard and both target widths. The compiler infers
+the last use without lifetime annotations. Changing the pointer
+bindings or returning a borrowed pointer from a helper is outside
+this rule.
 
 ### Select separate inputs for the array proof
 

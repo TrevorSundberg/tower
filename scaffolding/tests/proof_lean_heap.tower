@@ -809,7 +809,7 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse }
 
 fn recorded_array_audit(audit: HeapAudit): bool {
     return audit == HeapAudit.RecordedEntry || audit == HeapAudit.ScoreEntry;
@@ -1035,6 +1035,8 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.code.rows.dispose();
     proof.code.ids.dispose();
     proof.owner.sites.dispose();
+    proof.owner.references.dispose();
+    proof.owner.order.dispose();
     proof.projection.code.dispose();
     meaning_close(&proof.meaning);
     proof.borrows.steps.dispose();
@@ -1200,7 +1202,8 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, proje
 
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
-    var saved = audit == HeapAudit.SavedOwner;
+    var last_use = audit == HeapAudit.LastUse;
+    var saved = audit == HeapAudit.SavedOwner || last_use;
     if saved { audit = HeapAudit.Owner; }
     var denied = example != HeapExample.Valid && example != HeapExample.Conflict;
     var project = audit != HeapAudit.History && audit != HeapAudit.Owner && audit != HeapAudit.ArrayFunction && !array_entry_audit(audit);
@@ -1301,17 +1304,21 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if profile != null { return heap_problem(profile); }
         var owner = &proof.owner;
         var observed: ArrayOwner = {context:bits(void*, owner), record:record_array, ..default};
+        if last_use { observed.observe = record_reference; }
         var issue = check_array_owner(program, budget, &at, &observed);
         if issue != null { return heap_problem(issue); }
         owner.count = observed.count;
         owner.output = observed.output;
         if saved {
-            if observed.reference == null || program.functions.length != ArrayGuardIndex + 1 {
+            if observed.references == 0 || program.functions.length != ArrayGuardIndex + 1 {
                 return heap_problem("This proof needs a saved array element and the checked can_transfer definition.");
             }
+            if !last_use && (observed.references != 1 || observed.reads != 1 || observed.after_read) {
+                return heap_problem("Use --record-last-use to check several reads or a write after a read.");
+            }
             proof.batch = batch;
-        } else if observed.reference != null {
-            return heap_problem("Use --record-saved-element to prove a read through the saved reference.");
+        } else if observed.references != 0 {
+            return heap_problem("Use --record-last-use to prove reads through saved references.");
         }
         project_array_branch(owner, program.root);
         if !project_owner_code(&proof.code, program.root) { return heap_problem("Cannot recover the owner instructions."); }
@@ -1344,8 +1351,8 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         return heap_problem(meaning.undefined != null ? meaning.undefined : "Heap evaluation did not return normally.");
     }
     if audit == HeapAudit.Owner {
-        if observed.values.length != 1 { return heap_problem("Expected one final array read."); }
-        proof.owner.printed = observed.values.data[0];
+        if observed.values.length == 0 || (!last_use && observed.values.length != 1) { return heap_problem("Expected an array read."); }
+        if !last_use { proof.owner.printed = observed.values.data[0]; }
     } else if !inferred && !output { return false; }
     if observed.failed || !replay || meaning.truncated || meaning.borrows.length != 0 { return false; }
     if denied {
@@ -1528,8 +1535,8 @@ fn emit_heap_pair(audit: HeapAudit, example: HeapExample, narrow: HeapProof*, wi
     }
     if audit == HeapAudit.Owner {
         puts("namespace OwnerInput");
-        emit_array_projection(&narrow.owner, "input32", true);
-        emit_array_projection(&wide.owner, "input64", true);
+        emit_array_projection(&narrow.owner, "input32", narrow.owner.references.length == 0);
+        emit_array_projection(&wide.owner, "input64", wide.owner.references.length == 0);
         emit_owner_code(&narrow.code, "input32");
         emit_owner_code(&wide.code, "input64");
         puts("end OwnerInput");

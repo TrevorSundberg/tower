@@ -55,13 +55,17 @@ fn profile_execution(compiler: u8*, source: u8*, reason: u8*): void {
 }
 
 fn profile_interpret(compiler: u8*, source: u8*, mode: u8*, reason: u8*): void {
+    profile_output(compiler, source, mode, reason, reason == null ? "42\n" : "");
+}
+
+fn profile_output(compiler: u8*, source: u8*, mode: u8*, reason: u8*, answer: u8*): void {
     var args: DriverArguments = default;
     driver_arguments_init(&args);
     defer driver_arguments_dispose(&args);
     var words: u8*[5] = {compiler, source, mode, "--profile", "stronghold"};
     foreach (var word in &words) { driver_argument(&args, "", word); }
     driver_check(args.ok && driver_test_capture_status(&args) == (reason == null ? 0 : 1), source);
-    driver_test_read("driver stdout.txt", reason == null ? "42\n" : "", true);
+    driver_test_read("driver stdout.txt", answer, true);
     if reason != null { driver_test_read("driver stderr.txt", reason, false); }
 }
 
@@ -117,6 +121,14 @@ fn profile_array(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=42; var p=&a[1]; print(*p);}", "past the array");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=42; var p=&a[0]; print(*a);}", "through the saved reference");
+    // Two names can share a price. The owner can overwrite it after
+    // both final reads, even while the other price still has a reader.
+    driver_units_fixture("last.tower", "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var q=&a[0]; var r=&a[1]; print(*p); print(*q); if can_transfer(2,1,0){a[0]=a[1];} print(*r); if can_transfer(2,0,1){a[1]=a[0];}}");
+    profile_build(compiler, "last.tower", "4", true, "last.foundation", null);
+    profile_output(compiler, "last.tower", "--interpret", null, "16\n16\n24\n");
+    profile_output(compiler, "last.foundation", "--interpret-fast", null, "16\n16\n24\n");
+    profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var q=&a[0]; print(*p); if can_transfer(2,1,0){a[0]=a[1];} print(*q);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     var mismatch = "to match the guarded copy";
     profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,1); if a!=null {a[0]=42; if can_transfer(1,1,0){a[0]=a[0];} print(a[0]); free(a);}", mismatch);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", mismatch);

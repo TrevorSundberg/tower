@@ -9646,3 +9646,143 @@ and two skips. Deployment verification matched 297 assets. Jenkins
 listed both site artifacts. The gateway returned HTTP 404 for the archive
 and checksum. The public receipt still identified d9eec2ad2.
 Publication remains unverified.
+
+### 2026-12-24 · Inferring each array reference's last use
+
+**What the programmer can do.** In
+[last_use.tower](../../scaffolding/examples/proofs/stronghold_access/last_use.tower)
+take two references to one allocation. Read the first price, copy
+the second over the first, read the second and finally overwrite it
+too. On allocation success this prints 16 then 24. On failure the
+body is skipped. Neither the proof nor a lifetime appears in source.
+
+In the preceding build at db38dfe52, ordinary Tower printed both
+numbers and Stronghold rejected the second binding as a malformed
+copy. Only one saved address and one final read were recognized.
+To see the safety boundary now, move the first print after the copy
+from 1 to 0, or add another read of that price there. The checker
+points at the earlier write and suggests moving it after the final
+read or copying elsewhere. Even writing the same bits conflicts.
+An out-of-bounds or self copy skipped by the guard writes nothing.
+
+**Decision.** Infer permissions from uses and check a reusable rule
+about memory. [The compiler](../../scaffolding/stronghold/array_owner.tower)
+checks declarations against typed Foundation slots and immutable
+address operands. A table keyed by the slot gives the ordinal of
+the saved binding. An element table gives the first taken store
+since the bindings were created. Look up the actual element at
+each read, including through duplicate names. If it was written,
+the store overlapped a live reader. Otherwise the read can proceed.
+Unused references still need valid, initialized addresses. All
+initializers have been checked before either table is allocated.
+The checker charges both tables to its work budget. One forward
+pass suffices after initialization. No reader count, permission
+table or extra allocation is emitted into the user's program.
+
+**Proved in the model.** The
+[Tower exporter](../../scaffolding/tests/proof_lean_last_use.tower)
+separates the following claims.
+
+* `Many.decideAt` and `Many.unchanged` relate an arbitrary finite
+  group of element permissions to the byte checker. The list can
+  include exclusive permission in the model. Source inference here
+  handles shared references.
+* `LastUse.exactCheck` uses one shared claim per remaining read.
+  Each read retires one claim, so another use of an alias keeps the
+  same bytes protected. `forward` proves that tracking written
+  indices gives the same answer as checking all future uses, for
+  every finite action list. This theorem has no execution fuel
+  bound. `sound` supplies the permissions through the final release
+  and the original value of every saved read.
+* `pointsInside` establishes bounds, alignment and initialization
+  for every saved index. `acceptedProgram` requires a checked guard
+  and successful reconstruction. It relates distinct slots, the
+  allocation branch, initializer rows, addresses, load operands,
+  copy sites, prints and the original release to the schedule.
+  The null arm is empty. For every compatible successful allocation
+  the theorem gives a safe segment, the permission plan, the printed
+  values and permanent closure of that allocation identity.
+* `projected` instantiates that theorem for the 32-bit and 64-bit
+  input projections. `observed` relates each recorded sequence of
+  heap operations and printed words to its own reconstruction.
+  The observer still has a 12,000-step limit. The separate proof
+  command needs the imported guard, even for a body with no copies.
+  The old `--record-saved-element` export still requires its original
+  single-read form.
+
+**Trust and scope.** The typed Foundation projection, mapping from
+the imperative tables to the mathematical scan, layout validation,
+primitive contracts and checking kernels remain trusted. Proof
+search and the claimed action order alone cannot justify a result.
+This form handles a single top-level, fully initialized `usize`
+array, constant indices, local references saved before any reads
+or copies, the checked guard and cleanup through the original owner.
+It does not yet cover arbitrary control flow, escaping pointers,
+concurrency, or the translation to machine code. The language-wide
+safety theorem and general contract inference remain open.
+
+**Checks.** The two driver suites passed in 218.70 s. A first
+scratch configuration omitted the native backend and could not
+resolve `backend_static_bytes`. Reconfigured with the project's
+TowerBackend include, LLVM 19 and native support. The two registered
+last-use tests passed in 92.22 s. Lean 4.37.0 reported no axioms
+for 363 named results. The default Lean kernel accepted the export.
+Tower with one and four workers each checked 1,201,928 records and
+4,353 declarations. Replacing each of the 36 new proof terms in turn
+with a sort gave 72 rejections at the changed declaration.
+
+Compiler and proof exporter agreed on 19 programs in source and raw
+Foundation, five accepted and fourteen rejected per form. Six
+conflicts per form include a repeated read, two names for the same
+element and a store of equal bits. Separate theorems checked both
+original projections and rejected fifteen alterations per width
+including changed slot assignments, wrong final index, stale loads,
+mismatched guard, missing cleanup and conflicting reads even with
+the rows regenerated to agree. Two more proved that incorrect
+answers contradict the recorded results. Both checkers accepted
+those four theorems with no axioms in the Lean report.
+
+The five accepted sources and the original raw Foundation matched
+their expected output and status across 60 runs. These used both
+profiles, Graph and Fast at both widths, and native Linux x86-64.
+For each pair optimized LLVM matched after normalizing the exported
+name prefix and spacing in comments. Object `.text` and `.rela.text`
+were byte identical. The new example used 167 and 216 bytes
+respectively. These comparisons cover these builds only.
+
+**Reproduce** using the native and proof configurations above.
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(last-use|saved-element)$'
+program=scaffolding/examples/proofs/stronghold_access/last_use.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-last-use "$program" > LastUse.lean &&
+  lean LastUse.lean
+```
+
+**Prior qualification.** The first local run with saved references
+expired at 900 s. On the next run the recursive Wasm splice test
+exceeded its timing bound at revision 2, taking 891,511 ns against
+879,533 ns. No tests or limits changed. With verified inputs, tree
+`d5f9cee6eff26797e6109e0bf630b0eac0b89b08` on 57805d8a5 passed
+the entire local recipe in 789.082 s and landed as db38dfe52.
+All 133 native tests passed. Core including ASan and TSan took
+340 s, bootstrap comparison 445 s, Playwright 615 s (227 passed,
+one skipped) and deployment verification 60 s. The site archive
+matched its SHA-256 and all fourteen sources in seven array examples.
+
+**Edited programs.** For the five accepted sources and their five
+raw Foundation versions, all ten exports passed their own audit,
+Lean kernel replay and Tower replay at both worker counts. Raw
+Foundation renumbers slots. Requiring a separate proof for it
+checks that the new slot numbers agree with the address and load
+operands. Both older proof modes rejected the new example without
+emitting a partial proof.
+
+**Next check.** Permit another borrow after a store and derive its
+value from that store. The proof must still reject any read using a
+binding created before the conflicting store. This requires tracking
+which value a borrow observes as well as which addresses it protects.

@@ -259020,3 +259020,17 @@ permitted edits. Each ordinary and Stronghold pair had the same
 object code and relocation records. Linked global displacements
 differed. This proof concerns one scoped allocation in sequential
 Foundation. The general language safety theorem remains open.
+
+### 2026-12-24 · The last use of each shared array reference
+
+[The Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--inferring-each-array-references-last-use)
+records the design, reproduction commands, evidence and scope.
+The [example](../scaffolding/examples/proofs/stronghold_access/last_use.tower)
+keeps two prices in one allocation. Each can change after its own
+last read. The compiler checks the first conflicting store, even if
+two names refer to one element. The proof equates the forward scan
+to checking the permissions needed by all remaining reads in this
+fragment. On 38 inputs the compiler and proof exporter agreed.
+All 60 executions matched. Replacing any one of 36 new proofs made
+replay fail with both worker counts. General lifetime inference and
+a theorem covering the full admission pass remain open.
