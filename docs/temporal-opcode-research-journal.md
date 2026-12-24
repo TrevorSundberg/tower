@@ -260427,3 +260427,34 @@ recorded 9,383,210 operations and executed 41,495 during correction.
 Sixty short and ten longer cases matched the saved receipts and visit
 streams for 8,390 corrections. This compares Tower recorder versions.
 The gap to C# for initial recording remains open.
+
+### 2026-12-24 · Sharing the checker’s ready body selection
+
+The first edit in the playground had 473 bytes left in its 4,456,448-byte
+object budget. The [body pump](../scaffolding/compiler/semantic_body_work.tower)
+already separates failed preparations for ordered reporting. Its downstream
+helpers took both a count and a failure boundary. Both were always the length
+of the same filtered vector. Pass that vector through declaration, loop and
+[iterator resolution](../scaffolding/compiler/semantic_iteration_work.tower)
+and iterate it in source order. A single scratch vector holds each selection.
+Every phase clears it and checks readiness and access again because registering
+dependencies can suspend a body.
+
+With the same browser backend, passing vectors saved 2,154 bytes, sharing
+selection storage saved 146 more and reusing the task lookup saved four.
+A separate suspension helper cost 997 bytes and was discarded. Only
+`compiler-semantics.o` changed among 25 objects. Their total fell from
+4,455,975 to 4,453,671 bytes, leaving 2,777 bytes.
+
+Against f7044e4c2, 651 accepted sources retained canonical Foundation and
+359 rejected sources retained their first diagnostic. A mixed loop with a
+custom iterator and cleanup returned 60 at both stages on x86-64 and WASI
+with one, four and twelve workers. Whole-compile medians over five pairs for
+each of five inputs at one and four workers ranged from 1.48% faster to
+1.86% slower. These measurements support a size improvement only.
+
+Three optional CTest entries for iteration and defer still hit the existing
+512-specialization limit when compiling all companions together, including
+on the parent. Running the discovered files separately passed 89 tests. Repeating
+the seven cases through their program entry points passed at one and four
+workers. The specialization limit and suite selection are unchanged.

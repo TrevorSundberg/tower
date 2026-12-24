@@ -142,12 +142,11 @@ fn sem_iteration_resolution_publish(c: SemanticContext*, result: SemanticIterati
     result.function = null;
 }
 
-fn sem_iteration_resolutions(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize, role: IterationRole): usize {
+fn sem_iteration_resolutions(c: SemanticContext*, batch: vector(SemanticBodyWork*)*, role: IterationRole): usize {
     var jobs: vector(SemanticIterationResolution*) = default;
     defer jobs.dispose();
     var domain = convert(u64, SemanticWorkDomain.Compiler);
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var owner = batch[i];
+    foreach(var owner in batch) {
         var source = owner.initialization;
         if owner.done || source == null || !sem_is(owner.expression_header, "TowerForeach")
             || work_task(&c.queries, source.query).state != WorkState.Succeeded { continue; }

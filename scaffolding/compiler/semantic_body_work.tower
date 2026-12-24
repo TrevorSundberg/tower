@@ -1058,8 +1058,8 @@ fn sem_body_run_frontier(c: SemanticContext*, result: SemanticBodyWork*, source:
 // each wave transfers lexical scratch before the next one can consume it.
 enum SemanticForPart: u32 { Initial, Condition, Update }
 
-fn sem_body_for_start(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize, part: SemanticForPart): void {
-    if count == 0 || !sem_ok(c) { return; }
+fn sem_body_for_start(c: SemanticContext*, batch: vector(SemanticBodyWork*)*, part: SemanticForPart): void {
+    if batch.length == 0 || !sem_ok(c) { return; }
     var saved_subjects = c.declaration_subjects;
     var saved_isolated = c.declaration_isolated;
     var subjects: vector(void*) = default;
@@ -1072,8 +1072,7 @@ fn sem_body_for_start(c: SemanticContext*, batch: SemanticBodyWork**, count: usi
         c.declaration_isolated = saved_isolated;
         subjects.dispose();
     }
-    for (var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         if !result.for_tail || result.done { continue; }
         var header = result.declaration_header;
         var source: void* = null;
@@ -1105,8 +1104,7 @@ fn sem_body_for_start(c: SemanticContext*, batch: SemanticBodyWork**, count: usi
     if c.declaration_subjects.length == 0 { return; }
     sem_declaration_discover(c);
     if !sem_ok(c) { return; }
-    for (var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         if !result.for_tail || result.done || result.initialization == null { continue; }
         var ticket: WorkTicket;
         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
@@ -1118,13 +1116,12 @@ fn sem_body_for_start(c: SemanticContext*, batch: SemanticBodyWork**, count: usi
     }
 }
 
-fn sem_body_for_finish(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize, part: SemanticForPart): void {
-    if count == 0 || !sem_ok(c) { return; }
+fn sem_body_for_finish(c: SemanticContext*, batch: vector(SemanticBodyWork*)*, part: SemanticForPart): void {
+    if batch.length == 0 || !sem_ok(c) { return; }
     var update = part == SemanticForPart.Update;
     var initial = part == SemanticForPart.Initial;
     c.layout_checked = c.program.types.length;
-    for (var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         var expression = result.initialization;
         if !result.for_tail || result.done || expression == null { continue; }
         sem_declaration_report(c, expression.subject);
@@ -1170,10 +1167,9 @@ fn sem_body_for_finish(c: SemanticContext*, batch: SemanticBodyWork**, count: us
     }
 }
 
-fn sem_body_for_complete(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
-    if count == 0 || !sem_ok(c) { return; }
-    for (var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+fn sem_body_for_complete(c: SemanticContext*, batch: vector(SemanticBodyWork*)*): void {
+    if batch.length == 0 || !sem_ok(c) { return; }
+    foreach(var result in batch) {
         if !result.for_tail { continue; }
         if !result.done {
             var ticket: WorkTicket;
@@ -1194,9 +1190,9 @@ fn sem_body_for_complete(c: SemanticContext*, batch: SemanticBodyWork**, count: 
     }
 }
 
-fn sem_body_for_select(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize,
+fn sem_body_for_select(c: SemanticContext*, batch: vector(SemanticBodyWork*)*,
     part: SemanticForPart, registering: bool, ready: vector(SemanticBodyWork*)*): void {
-    sem_body_preparation_select(c, batch, count, failed, SemanticBodyPreparation.ForTail, ready);
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.ForTail, ready);
     var selected: usize = 0;
     foreach(var result in ready) {
         if result.for_part == part && (!registering || result.initialization == null) {
@@ -1206,22 +1202,21 @@ fn sem_body_for_select(c: SemanticContext*, batch: SemanticBodyWork**, count: us
     ready.length = selected;
 }
 
-fn sem_body_for_pump(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
-    var ready: vector(SemanticBodyWork*) = default;
-    defer ready.dispose();
+fn sem_body_for_pump(c: SemanticContext*, batch: vector(SemanticBodyWork*)*,
+    ready: vector(SemanticBodyWork*)*): void {
     for(var part_id = convert(u32, SemanticForPart.Initial); part_id <= SemanticForPart.Update; part_id++) {
         var part = convert(SemanticForPart, part_id);
-        sem_body_for_select(c, batch, count, failed, part, true, &ready);
-        sem_body_for_start(c, ready.data, ready.length, ready.length, part);
-        sem_body_for_select(c, batch, count, failed, part, false, &ready);
-        sem_body_for_finish(c, ready.data, ready.length, ready.length, part);
-        foreach(var result in &ready) {
+        sem_body_for_select(c, batch, part, true, ready);
+        sem_body_for_start(c, ready, part);
+        sem_body_for_select(c, batch, part, false, ready);
+        sem_body_for_finish(c, ready, part);
+        foreach(var result in ready) {
             if part == SemanticForPart.Update { result.preparation_phase = SemanticBodyPreparation.ForFinish; }
             else { result.for_part = convert(SemanticForPart, part_id + 1); }
         }
     }
-    sem_body_preparation_select(c, batch, count, failed, SemanticBodyPreparation.ForFinish, &ready);
-    sem_body_for_complete(c, ready.data, ready.length, ready.length);
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.ForFinish, ready);
+    sem_body_for_complete(c, ready);
 }
 
 // Called only with no active preparation ticket. Retain the producer error and
@@ -1251,17 +1246,16 @@ fn sem_body_preparation_failed(c: SemanticContext*, result: SemanticBodyWork*): 
 // Protocol roles retain their diagnostic order. Lookup/deduction and signature
 // checking admit independent bodies together; only canonical identity publication
 // requires structural ownership. Preparation suspends on the same query graph.
-fn sem_body_iteration_signatures(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
-    var ready: vector(SemanticBodyWork*) = default;
-    defer ready.dispose();
+fn sem_body_iteration_signatures(c: SemanticContext*, batch: vector(SemanticBodyWork*)*,
+    ready: vector(SemanticBodyWork*)*): void {
     for(var role_id = convert(u32, IterationRole.Begin); role_id <= IterationRole.End; role_id++) {
         var role = convert(IterationRole, role_id);
-        sem_body_iteration_select(c, batch, count, failed, SemanticBodyPreparation.Protocol, role, &ready);
+        sem_body_iteration_select(c, batch, SemanticBodyPreparation.Protocol, role, ready);
         var registrations = c.declaration_jobs.length;
-        sem_iteration_resolutions(c, ready.data, ready.length, ready.length, role);
+        sem_iteration_resolutions(c, ready, role);
         if c.declaration_jobs.length != registrations { sem_declaration_discover(c); }
         if !sem_ok(c) { return; }
-        foreach(var result in &ready) {
+        foreach(var result in ready) {
             if result.done || result.iteration_plan.initial == null { continue; }
             result.preparation_phase = SemanticBodyPreparation.ProtocolSignature;
             var function = *sem_iteration_slot(&result.iteration_plan, role);
@@ -1272,8 +1266,8 @@ fn sem_body_iteration_signatures(c: SemanticContext*, batch: SemanticBodyWork**,
             if !sem_work_query(c, result.subject, work_suspend_access(&c.queries, &ticket, query,
                 SemanticWorkDomain.Compiler, SemanticAccess.Declaration, query, 1, WorkAccessMode.Read)) { return; }
         }
-        sem_body_iteration_select(c, batch, count, failed, SemanticBodyPreparation.ProtocolSignature, role, &ready);
-        foreach(var result in &ready) {
+        sem_body_iteration_select(c, batch, SemanticBodyPreparation.ProtocolSignature, role, ready);
+        foreach(var result in ready) {
             if result.done || result.iteration_plan.initial == null { continue; }
             var function = *sem_iteration_slot(&result.iteration_plan, role);
             // Root-level or other synchronous consumers may already have
@@ -1295,9 +1289,9 @@ fn sem_body_iteration_signatures(c: SemanticContext*, batch: SemanticBodyWork**,
     }
 }
 
-fn sem_body_iteration_select(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize,
+fn sem_body_iteration_select(c: SemanticContext*, batch: vector(SemanticBodyWork*)*,
     phase: SemanticBodyPreparation, role: IterationRole, ready: vector(SemanticBodyWork*)*): void {
-    sem_body_preparation_select(c, batch, count, failed, phase, ready);
+    sem_body_preparation_select(c, batch, phase, ready);
     var selected: usize = 0;
     foreach(var result in ready) {
         if result.iteration_role == role { ready.data[selected++] = result; }
@@ -1305,11 +1299,10 @@ fn sem_body_iteration_select(c: SemanticContext*, batch: SemanticBodyWork**, cou
     ready.length = selected;
 }
 
-fn sem_body_iteration_layouts(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
-    var ready: vector(SemanticBodyWork*) = default;
-    defer ready.dispose();
-    sem_body_preparation_select(c, batch, count, failed, SemanticBodyPreparation.ProtocolLayout, &ready);
-    foreach(var result in &ready) {
+fn sem_body_iteration_layouts(c: SemanticContext*, batch: vector(SemanticBodyWork*)*,
+    ready: vector(SemanticBodyWork*)*): void {
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.ProtocolLayout, ready);
+    foreach(var result in ready) {
         if !sem_ok(c) { break; }
         var ticket: WorkTicket = default;
         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
@@ -1384,10 +1377,9 @@ fn sem_body_statement_query(c: SemanticContext*, result: SemanticBodyWork*, node
 // An assignment's destination is checked before even preparing RHS signatures.
 // Publish that lexical state once, then demand the value with its target type.
 // Independent bodies share each frontier; no target or operand is replayed.
-fn sem_body_assignment_values(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
+fn sem_body_assignment_values(c: SemanticContext*, batch: vector(SemanticBodyWork*)*): void {
     var values: usize = 0;
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         var target = result.initialization;
         if result.done || target == null || target.expression_mode != SemanticExpressionMode.AssignmentTarget
             || work_task(&c.queries, target.query).state != WorkState.Succeeded { continue; }
@@ -1400,8 +1392,7 @@ fn sem_body_assignment_values(c: SemanticContext*, batch: SemanticBodyWork**, co
     if values == 0 { return; }
     sem_declaration_discover(c);
     if !sem_ok(c) { return; }
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         if result.done || !sem_is(result.expression_statement, "CoreAssign") || result.initialization == null
             || result.initialization.expression_mode != SemanticExpressionMode.Value { continue; }
         var ticket: WorkTicket;
@@ -1410,11 +1401,11 @@ fn sem_body_assignment_values(c: SemanticContext*, batch: SemanticBodyWork**, co
     }
 }
 
-// Workers bind local names before suspension. Register those roots in source
-// order and release preparation claims before checking. Each declaration borrows
-// body's lexical descriptor until that producer and its dependencies settle.
-fn sem_body_declarations(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
-    if count == 0 || !sem_ok(c) { return; }
+// The body pump has already separated failed preparations. Register the
+// remaining roots in source order. Each declaration borrows its body's
+// lexical descriptor until that producer and its dependencies settle.
+fn sem_body_declarations(c: SemanticContext*, batch: vector(SemanticBodyWork*)*): void {
+    if batch.length == 0 || !sem_ok(c) { return; }
     var saved_subjects = c.declaration_subjects;
     var saved_isolated = c.declaration_isolated;
     var subjects: vector(void*) = default;
@@ -1426,22 +1417,24 @@ fn sem_body_declarations(c: SemanticContext*, batch: SemanticBodyWork**, count: 
         c.declaration_isolated = saved_isolated;
         subjects.dispose();
     }
+    // Each phase selects from the full batch again because registration can
+    // suspend a body. Only the selection buffer is shared across phases.
     var ready: vector(SemanticBodyWork*) = default;
     defer ready.dispose();
-    sem_body_preparation_select(c, batch, count, failed, SemanticBodyPreparation.Start, &ready);
-    sem_body_declarations_start(c, ready.data, ready.length, ready.length);
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.Start, &ready);
+    sem_body_declarations_start(c, &ready);
     if !sem_ok(c) { return; }
     foreach(var result in &ready) { result.preparation_phase = SemanticBodyPreparation.Initializers; }
-    sem_body_preparation_select(c, batch, count, failed, SemanticBodyPreparation.Initializers, &ready);
-    sem_body_initializers_start(c, ready.data, ready.length, ready.length);
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.Initializers, &ready);
+    sem_body_initializers_start(c, &ready);
     if !sem_ok(c) { return; }
     foreach(var result in &ready) { result.preparation_phase = SemanticBodyPreparation.Values; }
-    sem_body_preparation_select(c, batch, count, failed, SemanticBodyPreparation.Values, &ready);
-    sem_body_assignment_values(c, ready.data, ready.length, ready.length);
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.Values, &ready);
+    sem_body_assignment_values(c, &ready);
     if !sem_ok(c) { return; }
     // A newly registered RHS releases this preparation until its ordinary
     // expression query publishes. Never replay destination checking on resume.
-    sem_body_preparation_select(c, batch, count, failed, SemanticBodyPreparation.Values, &ready);
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.Values, &ready);
     foreach(var result in &ready) {
         if result.initialization != null && sem_is(result.expression_header, "TowerForeach")
             && !sem_iteration_array(result.initialization.value) {
@@ -1449,13 +1442,13 @@ fn sem_body_declarations(c: SemanticContext*, batch: SemanticBodyWork**, count: 
             result.iteration_role = IterationRole.Begin;
         } else { result.preparation_phase = SemanticBodyPreparation.Publish; }
     }
-    sem_body_iteration_signatures(c, batch, count, failed);
-    sem_body_iteration_layouts(c, batch, count, failed);
+    sem_body_iteration_signatures(c, batch, &ready);
+    sem_body_iteration_layouts(c, batch, &ready);
     if !sem_ok(c) { return; }
-    sem_body_preparation_select(c, batch, count, failed, SemanticBodyPreparation.Publish, &ready);
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.Publish, &ready);
     foreach(var result in &ready) { result.preparation_phase = SemanticBodyPreparation.Fallback; }
-    sem_body_declarations_publish(c, ready.data, ready.length, ready.length);
-    sem_body_for_pump(c, batch, count, failed);
+    sem_body_declarations_publish(c, &ready);
+    sem_body_for_pump(c, batch, &ready);
     if !sem_ok(c) { return; }
     foreach(var subject in c.declaration_subjects) {
         var query = sem_declaration_query(c, subject);
@@ -1463,24 +1456,21 @@ fn sem_body_declarations(c: SemanticContext*, batch: SemanticBodyWork**, count: 
     }
 }
 
-fn sem_body_preparation_select(c: SemanticContext*, batch: SemanticBodyWork**, count: usize,
-    failed: usize, phase: SemanticBodyPreparation, ready: vector(SemanticBodyWork*)*): void {
+fn sem_body_preparation_select(c: SemanticContext*, batch: vector(SemanticBodyWork*)*,
+    phase: SemanticBodyPreparation, ready: vector(SemanticBodyWork*)*): void {
     ready.length = 0;
     if !sem_ok(c) { return; }
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
-        if !result.done && result.preparation != 0 && result.preparation_phase == phase
-            && work_task(&c.queries, result.preparation).state == WorkState.Ready
-            && work_access_available(&c.queries, work_task(&c.queries, result.preparation)) {
-            if !sem_work_push(c, result.subject, ready, result) { ready.length = 0; return; }
-        }
+    foreach(var result in batch) {
+        if result.done || result.preparation == 0 || result.preparation_phase != phase { continue; }
+        var task = work_task(&c.queries, result.preparation);
+        if task.state != WorkState.Ready || !work_access_available(&c.queries, task) { continue; }
+        if !sem_work_push(c, result.subject, ready, result) { ready.length = 0; return; }
     }
 }
 
-fn sem_body_declarations_start(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
-    if count == 0 || !sem_ok(c) { return; }
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+fn sem_body_declarations_start(c: SemanticContext*, batch: vector(SemanticBodyWork*)*): void {
+    if batch.length == 0 || !sem_ok(c) { return; }
+    foreach(var result in batch) {
         if result.done { continue; }
         var cursor = sem_body_cursor(result);
         var node = sem_run_actual(c, sem_unwrap(sem_child(cursor.subject, cursor.next)));
@@ -1552,8 +1542,7 @@ fn sem_body_declarations_start(c: SemanticContext*, batch: SemanticBodyWork**, c
     }
     sem_declaration_discover(c);
     if !sem_ok(c) { return; }
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         if result.declaration == null { continue; }
         var ticket: WorkTicket;
         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
@@ -1561,14 +1550,13 @@ fn sem_body_declarations_start(c: SemanticContext*, batch: SemanticBodyWork**, c
     }
 }
 
-fn sem_body_initializers_start(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
-    if count == 0 || !sem_ok(c) { return; }
+fn sem_body_initializers_start(c: SemanticContext*, batch: vector(SemanticBodyWork*)*): void {
+    if batch.length == 0 || !sem_ok(c) { return; }
     // Explicit initializer expressions are independent of their completed type
     // queries. Admit the whole body window before running their shared executor;
     // an initializer failure must not invalidate a valid declared type.
     var initializers: usize = 0;
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         var declaration = result.declaration;
         if result.done { continue; }
         if declaration == null {
@@ -1609,8 +1597,7 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: SemanticBodyWork**, c
     if initializers != 0 {
         sem_declaration_discover(c);
         if !sem_ok(c) { return; }
-        for(var i: usize = 0; i < count && i <= failed; i++) {
-            var result = batch[i];
+        foreach(var result in batch) {
             if result.initialization == null { continue; }
             var ticket: WorkTicket;
             if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
@@ -1619,14 +1606,13 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: SemanticBodyWork**, c
     }
 }
 
-fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): void {
-    if count == 0 || !sem_ok(c) { return; }
+fn sem_body_declarations_publish(c: SemanticContext*, batch: vector(SemanticBodyWork*)*): void {
+    if batch.length == 0 || !sem_ok(c) { return; }
     // Every newly constructed type is now accounted for by its producer's
     // field/layout queries, including failures retained for its own consumers.
     c.layout_checked = c.program.types.length;
     c.declaration_isolated = false;
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         var declaration = result.declaration;
         if declaration == null && result.initialization == null { continue; }
         var node = declaration == null ? (result.expression_header ?? result.expression_statement) : declaration.subject;
@@ -1718,8 +1704,7 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**,
             result.declaration_loop = default;
         }
     }
-    for(var i: usize = 0; i < count && i <= failed; i++) {
-        var result = batch[i];
+    foreach(var result in batch) {
         if result.for_tail && !result.done {
             result.preparation_phase = SemanticBodyPreparation.ForTail;
             result.for_part = SemanticForPart.Initial;
@@ -2340,7 +2325,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     }
     if preparing.length != 0 {
         sem_observe(c, GrammarPhase.BodyPrepare, true, preparing.length, 0);
-        sem_body_declarations(c, preparing.data, preparing.length, preparing.length);
+        sem_body_declarations(c, &preparing);
         sem_observe(c, GrammarPhase.BodyPrepare, false, preparing.length, 0);
         progress = true;
     }
