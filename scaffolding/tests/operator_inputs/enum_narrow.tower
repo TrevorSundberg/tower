@@ -1,0 +1,6 @@
+import tower;
+
+enum Kind: u32 { One = 1 }
+[implicit] fn as_byte(value: u32): u8 { return convert(u8, value + 10); }
+print(123);
+var small: u8 = Kind.One;

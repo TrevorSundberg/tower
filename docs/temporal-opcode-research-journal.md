@@ -259134,3 +259134,39 @@ values at binding time. The compiler and exporter agreed on all 42
 inputs. All 80 executions matched, and both replay configurations
 rejected all 42 altered proofs. The proof covers this sequential
 array rule. General admission soundness remains open.
+### 2026-12-24 · Resolve enum widenings in the prelude
+
+An integer conversion visible at the use site could change which enum
+assignments the checker accepted. A module marking a function from
+`u32` to `u8` made a `u32`-backed enum convert to `u8`. The compiler
+never called the function for the enum. One probe printed 11 for the
+integer and 1 for the same discriminant. A larger discriminant trapped
+after earlier output. A second widening from `u16` to `u32` also made
+a legal enum widening report an ambiguity between integer functions.
+
+The checker now consults the scope of the prelude's conversion marker
+for the integer family. It still looks up functions taking the enum
+itself at the use site. In the imported-module probe, Foundation emits
+a primitive integer conversion in one function and a call to the
+module's marked function in the other. Both preserve single evaluation.
+The manual now distinguishes integer widening from conversion to floats.
+
+The former checker failed the extended conversion fixture and accepted
+the new narrowing rejection. The shared operator checks now pin that
+rejection, an enum-to-float error and a real integer ambiguity before
+any output. All 48 location checks passed with one and four workers on
+x86-64 and wasm32. Six positive sources passed both interpreters and
+Foundation replay at both widths, two formatting passes and native
+execution. A first benchmark draft used the reserved name `token`.
+Renaming that helper to `token_sum` allowed both compilers to run it.
+
+All 875 existing sources matched, including the 576 Foundation outputs
+and 299 rejections. The nine scene planes, 22 reconstruction hashes and
+generated WGSL and SPIR-V matched the previous device checks.
+
+Idle single-worker `--emit foundation --timings` medians across seven
+alternating rounds after warmup moved from 255.1 to 255.9 ms for the
+integer destinations and 255.4 to 256.1 ms for the previous conversion
+fixture. All six benchmark outputs were identical. Next check whether
+a duplicate direct conversion keeps both declarations discoverable
+from the use site. This change adds no implicit conversion chain.

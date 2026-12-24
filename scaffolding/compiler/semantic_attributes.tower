@@ -275,9 +275,8 @@ fn sem_implicit_integer(type: FoundationType*): bool {
 }
 
 // The families the prelude's table and `convert` define without a function
-// each: an enum converts to its representation and to every type that
-// representation converts to without loss; an integer narrows to another
-// integer at a value boundary, with convert's range check.
+// each. An enum converts to its representation and the integers it widens
+// to. An integer narrows at a value boundary with convert's range check.
 fn sem_implicit_family(c: SemanticContext*, node: void*, from: FoundationType*, to: FoundationType*): bool {
     // These families are Tower's: a module that does not reach the Tower
     // language module, such as Foundation source, converts exactly as written.
@@ -286,7 +285,10 @@ fn sem_implicit_family(c: SemanticContext*, node: void*, from: FoundationType*, 
         var representation = *from;
         representation.record = null;
         representation.denied_arithmetic = 0;
-        return semantic_type_equal(&representation, to) || sem_implicit_find(c, node, &representation, to) != null;
+        // Look up the widening table in the prelude's scope. An integer
+        // conversion imported by the caller accepts no enum, and this path
+        // emits a primitive conversion without calling that function.
+        return semantic_type_equal(&representation, to) || sem_implicit_find(c, c.implicit_marker, &representation, to) != null;
     }
     return sem_implicit_integer(from) && sem_implicit_integer(to) && sem_implicit_boundary(c, node);
 }

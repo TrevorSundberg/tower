@@ -151,7 +151,14 @@ test() {
     "Expected i64, got f64; use an explicit conversion");
     expect_rejection("operator_inputs/implicit_wide_float",
     "Expected f64, got u64; use an explicit conversion");
-    // An enum converts to integers, but its arithmetic stays explicit.
+    // A second widening for u16 is ambiguous for u16 itself. Neither it
+    // nor a narrowing for u32 changes an enum's integer conversions.
+    expect_rejection("operator_inputs/implicit_ambiguous", "Ambiguous implicit conversion from u16 to u32");
+    expect_error_offset("137");
+    expect_rejection("operator_inputs/enum_narrow", "Expected u8, got Kind; use an explicit conversion");
+    expect_error_offset("144");
+    expect_rejection("operator_inputs/enum_float", "Expected f32, got Coverage; use an explicit conversion");
+    expect_error_offset("79");
     expect_rejection("operator_inputs/enum_arithmetic",
     "Enum values require a named member or an explicit conversion");
     // A method is a function named after the receiver's type in that type's

@@ -1,0 +1,6 @@
+import tower;
+
+[implicit] fn also_widen(value: u16): u32 { return convert(u32, value); }
+print(123);
+var index: u16 = 3;
+var wide: u32 = index;

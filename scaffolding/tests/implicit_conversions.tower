@@ -45,8 +45,7 @@ accumulated = narrow;
 accumulated += byte;
 print(accumulated);
 
-// An enum converts to its representation and to whatever that widens to,
-// including an index.
+// An enum converts to its representation and its integer widenings.
 enum Kind: u32 { Zero, One, Two }
 fn position(kind: Kind): usize { return kind; }
 var table: i32[3] = {10, 20, 30};
@@ -54,6 +53,16 @@ var chosen = Kind.Two;
 var as_u64: u64 = Kind.One;
 print(table[chosen]);
 print(position(Kind.One) + as_u64);
+
+// A second u16 conversion would be ambiguous for a u16 argument. Only
+// the prelude supplies integer widenings for the enum. A function taking
+// the enum itself still participates in ordinary conversion lookup.
+enum Channel: u16 { Red = 3 }
+[implicit] fn also_widen(value: u16): u32 { return convert(u32, value); }
+[implicit] fn channel_center(value: Channel): f32 { return convert(f32, value) + 0.5; }
+var channel_index: u32 = Channel.Red;
+var center: f32 = Channel.Red;
+print(channel_index == 3 && center == 3.5);
 
 // An integer narrows where a value is stored, passed or returned, with
 // convert's range check. An operation computes in its operands' type and

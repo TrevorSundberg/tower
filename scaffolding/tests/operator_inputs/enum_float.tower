@@ -1,0 +1,5 @@
+import tower;
+
+enum Coverage: u8 { Opaque = 255 }
+print(123);
+var alpha: f32 = Coverage.Opaque;

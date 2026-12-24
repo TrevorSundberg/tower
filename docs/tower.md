@@ -1407,10 +1407,11 @@ only through `bits(T*, p)`.
 
 Two families follow from that table and `convert` without a function each:
 
-- An enum converts to its representation and to every type the table widens
-  that representation to, so `table[kind]` and `var n: u64 = Kind.One;`
-  need no conversion. Enum arithmetic and an integer to an enum stay
-  explicit, since a converted integer can name no member.
+- An enum converts to its representation and to the **integer** destinations
+  in that representation's row. A function taking the underlying integer
+  cannot add or override an enum conversion. To define a conversion for the
+  enum, declare a function taking the enum itself. Enum arithmetic and
+  integer-to-enum conversion stay explicit.
 - An integer converts to any other integer where a value is stored, passed,
   returned or assigned with `=`, with `convert`'s range check: a value out
   of range traps with `Numeric conversion out of range`. An operand of an
@@ -1432,6 +1433,17 @@ var narrow: u32 = 7;
 var limit: usize = 9;
 var fits = narrow < limit;      // narrow widens to usize
 var back = convert(u32, limit); // narrowing stays explicit
+```
+
+For example, a byte-backed enum can supply an array index. To get a floating
+value, convert explicitly or supply a conversion for the enum.
+
+```tower
+import tower;
+enum Coverage: u8 { Empty, Opaque = 255 }
+var index: usize = Coverage.Opaque;
+var alpha: f32 = convert(f32, Coverage.Opaque);
+print(index == 255 && alpha == 255.0);
 ```
 
 A module marks its own conversions the same way, and they apply where it is
