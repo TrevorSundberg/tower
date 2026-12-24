@@ -85,6 +85,29 @@ fn check_arguments(s: Serial*, input: ByteBuffer*, totals: Totals*, start: usize
     require(edges == t.arguments.length && calls == required_calls && t.effects.length == required_calls,"Incomplete call history");
 }
 
+// Change only the first depth. The second call shares all its sites
+// with the first one and writes at different positions after the edit.
+// Its depth must have no effect on the work needed for the first call.
+fn check_siblings(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
+    var depths: u8[5] = {3,1,8,0,3};
+    var others: u8[3] = {0,5,12};
+    var work: usize[countof(depths)] = default;
+    foreach (var other in &others) {
+        require(bytes_assign_text(input,"3bc0",strlen("3bc0")),"Cannot seed sibling calls");
+        input.data[0] = depths[0];
+        input.data[3] = other;
+        edit(s,input,totals,0,0,1,false);
+        for (var i: usize = 1; i < countof(depths); ++i) {
+            input.data[0] = depths[i];
+            edit(s,input,totals,0,input.length-1,1,i == 1);
+            var t = &s.old;
+            require(t.effects.length == convert(usize,depths[i])+convert(usize,other)+2,"Missing sibling writes");
+            if other == 0 { work[i] = t.stats.executed; }
+            else { require(t.stats.executed == work[i],"Replayed independent sibling"); }
+        }
+    }
+}
+
 fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
@@ -126,6 +149,9 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
                 }
                 if tag == convert(u32,NativeOpcode.Resume)+1 {
                     require(n != 0 && row.inputs[1] == active[n-1],"Mismatched return");
+                    var call = active[n-1];
+                    require(convert(u32,read_visit(&s.old,call).value & 0xffffffff) == id-call,
+                        "Call did not index its own return");
                     --n;
                     require(row.inputs[0] != 0 && read_visit(&s.old,row.inputs[0]).value == row.value,
                         "Missing return producer");
@@ -143,6 +169,7 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
         }
     }
     if !slots {
+        check_siblings(s,&input,&totals);
         require(bytes_assign_text(&input,"9abcde",6),"Cannot seed arguments");
         check_arguments(s,&input,&totals,0,0,true);
         for (var i: usize = 0; i < rounds*3; ++i) {

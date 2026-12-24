@@ -259908,3 +259908,84 @@ The private reference remains `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
 All 12 detailed comparisons matched the earlier outputs and operation
 counts. The guest bitcode and shared object were byte-identical to
 the previous study.
+
+### December 24 · Reusing sibling calls during compiler edits
+
+When the first call changes depth, its remaining visits can take the
+candidates for another call to the same code. The later call then runs
+again even when its arguments, addresses and control outcomes agree.
+The serial host now uses the descriptor for the isolated call target.
+The call's low word holds the distance to its own return. A zero distance
+keeps a trapped call open. The high word still points at extra operands.
+
+Use the old call interval to locate a candidate in a single lane.
+Inspect at most 16 caller positions, skipping completed callees by
+their return distances. The site list also supplies a candidate in
+constant time when its head is in range. On a changed decision,
+protect the continuation at the compiler's join site. Before the join,
+allow an old candidate only if it precedes the pending join in the
+interval. Direct recursion shares a forward position as depth changes.
+Each candidate still checks its operands and effects. A miss runs the
+operation. This changes matching inside calls. It does not eliminate
+the recorder's remaining linear traversal.
+
+Tested the same guest objects on x64 and Wasm with LLVM 19, Node 22.23.5
+and CPUs 16–31. In the new sibling test a first depth change from 3 to 1
+cost 16, 72 and 149 dispatches as the second depth grew from 0 to 5 and
+12. The change above reduced each to 12. First depth 1 → 8 now costs
+110 in each case and 8 → 0 costs eight. The test compares work across
+depths, checks the writes and verifies the history with a new recording.
+It also follows each nested return back to the indexed call. Strict
+frame bounds alone regressed the earlier recursive suite from 96,114
+to 97,936 operations. Sharing the cursor and matching before the join
+restored 96,114 before adding the sibling cases.
+
+The expanded trace first exceeded the Wasm peak limit by 128 bytes.
+Growing an input from four to six bytes retired the sibling calls,
+but the host had reserved 259 rows for a draft using 173. Grow the
+small isolated columns on demand across length changes. Both final
+recursive sweeps accepted 1,968 edits each, including 156 no-ops and
+260 broad edits, with 314 cancelled candidates each. Per target, wrong
+results, refusals, fallbacks, history failures, slow repairs and excess
+peaks were all zero. Both dispatched 96,932 operations. The native run
+took 0.68 s wall, 0.19 s user and 0.49 s system with 1,844 KiB peak RSS.
+Wasm took 0.16 s wall, 0.26 s user and 0.03 s system with 58,304 KiB
+peak RSS. These are single runs with verification.
+
+Separately, tested the matching rule in the private range-indexed
+compiler guest with one worker on CPU 26. The scheduler sees only
+the input splice. The test observer attributes work to declarations
+after scheduling. The guest creates a real compiler world, installs
+the syntax baseline, calls execution_session_compile_sources_world
+and formats Foundation. It recorded once and compared each revision
+against ordinary output and an independent cold history.
+
+| Edit | Executed | Inspected | Repair | Fresh recording | Live bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 → 23 | 32,921 | 78,367,771 | 18.293 s | 86.308 s | 15,225,833,977 |
+| 23 → 2 | 32,737 | 78,367,587 | 20.610 s | 89.434 s | 15,189,395,847 |
+| 2 → 8 | 22,944 | 77,873,463 | 18.003 s | 86.101 s | 15,225,774,487 |
+
+The earlier index without call boundaries needed 377,915 dispatches
+on growth. Looking ahead inside calls without protecting joins needed
+655,257. Reserving all matches for the join reduced that to 37,788,
+but lost work in recursive base cases. The final growth edit matched
+51 of 51 marked joins. Two more changed decisions lacked join metadata.
+There were zero wrong results, refusals, fallbacks, history mismatches
+and live storage violations. No compiler edit here qualified as broad.
+The three-edit process including the oracles took 458.75 s wall,
+407.56 s user and 51.14 s system with 31,230,916 KiB peak RSS.
+
+On 2 → 8, compute_a ran 21 source discovery and 129 semantic operations.
+For independent only two 2,416-byte context copies ran. In both cases
+one byte changed at offset 1,448. The length changes ran zero source
+discovery operations and 70 semantic operations for independent, in
+response to the shifted source position. The same-width edit reused
+623,641,934 of 623,664,878 operations. The ordinary frontend still took
+only 0.16–0.19 seconds. The remaining 78 million recorder inspections
+and reconstruction of 16 million prior writes require shared engine
+work. The compiler guest, copy-on-write range index and diagnostics
+remain experimental. The full Tower language, the mixed refusals and
+incremental LLVM code generation remain open. Reproduction commands,
+input hashes and logs are under build/temporal-foreign/evidence/frontend
+in range-commands.md, finaljoin and siblings.

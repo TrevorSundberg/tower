@@ -74,7 +74,11 @@ var ExtendedVisit: u32 = 0xffffffff;
 struct Effect { row: usize; stream: u32; offset: usize; start: usize; size: usize; }
 struct Binding { latest: u32; prior: u32; first: u32; }
 struct SiteBinding { key: u32; value: Binding; }
-struct Invocation { call: u32; entry: u32; base: usize; stack: usize; }
+struct Invocation {
+    call: u32; entry: u32; base: usize; stack: usize;
+    next: u32; end: u32;
+    landing: u32;
+}
 struct Definition { latest: u32; prior: u32; }
 struct DefinitionBlock { slots: Definition[32]; }
 struct StackByte { writer: u32; value: u8; }
@@ -1714,8 +1718,20 @@ fn bind_local(s: Serial*, site: u32, id: u32): bool {
     return true;
 }
 
-// A call keeps its entry in the low word and the start of any additional
-// argument edges in the high word. Only IDs cross the call boundary.
+// The descriptor holds the target. Index the return in the low word
+// without changing the offset of additional arguments in the high word.
+fn link_resume(t: Trace*, call: u32, resume: u32): void {
+    var distance = resume-call;
+    if call > prefix_count(t) {
+        var offset = convert(usize,call-1)-prefix_count(t);
+        t.blocks.data[offset/VisitBlockRows].rows[offset%VisitBlockRows].low = distance;
+    } else if t.repair.length != 0 {
+        t.repair.data[call-1].value |= convert(u64,distance);
+    } else {
+        t.visits.data[call-1].value |= convert(u64,distance);
+    }
+}
+
 fn call_argument(t: Trace*, call: Visit*, index: u32): u32 {
     if index < NativeOpcodeOperands { return call.inputs[index]; }
     var first = convert(usize,call.value>>32);
@@ -1868,11 +1884,68 @@ fn prior_read(s: Serial*, site: u32, request: u64): u32 {
     return 0;
 }
 
+// A probe must never grow the sparse table while the caller holds a binding.
+fn pending_visit(lane: Lane*, site: u32): u32 {
+    if site == 0 || site >= lane.owner.sites { return 0; }
+    var table = &lane.sparse;
+    if table.capacity != 0 {
+        var row = sparse_slot(table.data,table.capacity,site);
+        return row.key == 0 ? 0 : row.value.first;
+    }
+    var link = dense_binding(lane,convert(usize,site));
+    return link == null ? 0 : link.first;
+}
+
+// Count a completed callee as one position. The search cost stays
+// bounded even when the remaining history spans millions of visits.
+var MatchWindow: u32 = 16;
+fn nearby_visit(s: Serial*, frame: Invocation*, site: u32): u32 {
+    var next = frame.next;
+    for (var n: u32 = 0; n < MatchWindow && next <= frame.end; ++n) {
+        var row = read_visit(&s.old,next);
+        if row.site == site {
+            frame.next = next+1;
+            return next;
+        }
+        if row.site != 0 && s.steps[row.site].tag == convert(u32,NativeOpcode.Call)+1 {
+            var distance = convert(u32,row.value&0xffffffff);
+            if distance == 0 || distance > frame.end-next { break; }
+            next += distance;
+        }
+        ++next;
+    }
+    return 0;
+}
+
 // A read also locates the following contiguous stretch of single-lane
 // work. Use it only to select a candidate. Every operation must still
 // validate the inputs it actually observes, including addressed bytes.
 fn previous_visit(s: Serial*, b: Binding*, site: u32): u32 {
-    if !s.align_visits || s.draft.read_ids.length == 0 { return b.first; }
+    if !s.align_visits || s.draft.read_ids.length == 0 {
+        var calls = &s.lane.calls;
+        if s.accepted == 0 || !s.isolated || calls.length == 0 || s.coordinator.next != null { return b.first; }
+        var frame = &calls.data[calls.length-1];
+        var next = frame.next;
+        if next == 0 || next > frame.end { return 0; }
+        // A changed arm cannot consume matches in the continuation.
+        if frame.landing != 0 {
+            if frame.landing != site {
+                if b.first < next || b.first > frame.end { return 0; }
+                var join = pending_visit(s.lane,frame.landing);
+                if join <= b.first || join > frame.end { return 0; }
+                frame.next = b.first+1;
+                return b.first;
+            }
+            frame.landing = 0;
+        }
+        if next != b.first {
+            var id = nearby_visit(s,frame,site);
+            if id != 0 { return id; }
+        }
+        if b.first < next || b.first > frame.end { return 0; }
+        frame.next = b.first+1;
+        return b.first;
+    }
     var id = s.following;
     s.following = 0;
     if id == 0 { return 0; }
@@ -2134,6 +2207,10 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             ++t.stats.executed;
         }
         var id = convert(u32,draft_count(t)+1);
+        if prior != 0 && saved.value != v.value && d.width != 0 && s.isolated &&
+            !s.align_visits && s.coordinator.next == null && s.lane.calls.length != 0 {
+            s.lane.calls.data[s.lane.calls.length-1].landing = d.width;
+        }
         s.lane.pred = pc;
         s.lane.phi = id;
         s.lane.control = id;
@@ -2283,7 +2360,7 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
     } else if kind == NativeOpcode.Call {
         next = convert(usize,d.width);
         if next == 0 || next >= s.sites { fail(s,"Invalid call entry"); return 0; }
-        v.value |= convert(u64,d.width);
+        if !s.isolated { v.value |= convert(u64,d.width); }
         s.eligible = false;
     } else if kind == NativeOpcode.Resume {
         var calls = &s.lane.calls;
@@ -2340,15 +2417,36 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
             kind == NativeOpcode.Write || kind == NativeOpcode.Reallocate);
         record_visit(s,&v,b,special);
     }
+    if s.problem != null { return 0; }
     if kind == NativeOpcode.Call {
         var lane = s.lane;
-        if !vector_push(&lane.calls,init(Invocation){id,d.width,lane.local_count,lane.stack}) {
+        var frame = init(Invocation){call:id,entry:d.width,base:lane.local_count,stack:lane.stack,..default};
+        // Consecutive calls to the same entry share a forward position.
+        // A change of depth can move the old base case and the first
+        // matching continuation to a different dynamic invocation.
+        if lane.calls.length != 0 && lane.calls.data[lane.calls.length-1].entry == d.width {
+            var parent = &lane.calls.data[lane.calls.length-1];
+            frame.next = parent.next;
+            frame.end = parent.end;
+        } else if old != null && s.isolated && !s.align_visits && s.coordinator.next == null {
+            var distance = convert(u32,old.value&0xffffffff);
+            frame.next = prior+1;
+            frame.end = distance == 0 ? convert(u32,visit_count(&s.old)) : prior+distance;
+            if lane.calls.length != 0 { lane.calls.data[lane.calls.length-1].next = frame.end+1; }
+        }
+        if !vector_push(&lane.calls,frame) {
             fail(s,"Cannot enter compiled call"); return 0;
         }
         lane.control = id;
     } else if kind == NativeOpcode.Resume {
         var lane = s.lane;
         --lane.calls.length;
+        if s.isolated { link_resume(t,lane.calls.data[lane.calls.length].call,id); }
+        if lane.calls.length != 0 {
+            var child = &lane.calls.data[lane.calls.length];
+            var parent = &lane.calls.data[lane.calls.length-1];
+            if parent.entry == child.entry { parent.next = child.next; }
+        }
         pop_slots(s,lane.calls.data[lane.calls.length].stack);
         lane.local_count = lane.calls.data[lane.calls.length].base;
         lane.control = id;
@@ -2636,13 +2734,19 @@ fn slot_reservation(lines: usize): usize {
     return n;
 }
 
+// Even a longer read can retire an entire call tree. For small isolated
+// traces, grow the new columns on demand when the input length changes.
+fn reserve_previous(s: Serial*, old: Trace*): bool {
+    var length = s.draft.input.length;
+    return !s.isolated || length == old.input.length ||
+        (length > old.input.length && visit_count(old) >= SparseVisitGrowth);
+}
+
 // Adjacent intervals often have similar counts. Each reservation is a hint.
 // Append can still grow the buffer when there are more dependencies.
 fn reserve_dependencies(s: Serial*, old: Trace*): void {
     var t = &s.draft;
-    // A shrinking isolated input can retire these rows along with
-    // their calls. Use the same reservation policy as the visit vector.
-    if !s.isolated || t.input.length >= old.input.length {
+    if reserve_previous(s,old) {
         vector_reserve(&t.first,old.first.length);
         vector_reserve(&t.uses,old.use_count+old.use_count/32);
         vector_reserve(&t.tails,old.tails.length+old.tails.length/32);
@@ -3115,7 +3219,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     if s.isolated && s.coordinator.next == null && s.old.block_rows != 0 {
         previous = prefix_count(&s.old);
     }
-    if s.isolated && length < old.length { previous = 0; }
+    if !reserve_previous(s,&s.old) { previous = 0; }
     var extra = previous/32;
     if s.coordinator.sparse.capacity != 0 && previous >= SparseVisitGrowth {
         previous -= previous/10;

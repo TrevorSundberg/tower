@@ -276,7 +276,7 @@ fn check_sparse_bindings(): void {
     caller.prior = low;
     require(input_id(&s,last) == low && caller.latest == repeat,"Lost call return or changed call chain");
     // A nested invocation can bind the same site independently.
-    require(vector_push(&main_lane.calls,init(Invocation){low,last,0,0}) &&
+    require(vector_push(&main_lane.calls,init(Invocation){call:low,entry:last,..default}) &&
         bind_local(&s,last,first) && input_id(&s,last) == first,"Dense binding escaped into call frame");
     --main_lane.calls.length;
     require(input_id(&s,last) == low && s.problem == null,"Return hid caller binding");

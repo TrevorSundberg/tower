@@ -205,6 +205,16 @@ byte at depth zero executes only the read. An identical edit executes
 zero operations. The isolated serial host derives each constant-sized
 local's address and lifetime from the allocation and call occurrences.
 
+Two calls to the same recursive function can visit the same instructions
+different numbers of times. In an isolated serial history the call stores
+the distance to its own return. A changed branch can match visits before
+its recorded join without consuming the caller's later work. A candidate
+still has to match the inputs the operation reads. When none qualifies,
+the operation runs. The four-byte case in [recursive.tower](recursive.tower)
+changes the first call's depth while keeping the second call independent.
+It checks that the cost in guest operations stays the same for second
+depths of 0, 5 and 12, even when the output moves.
+
 The isolated serial host keeps active guest stack slots in a separate
 ordered table. A return retires the callee's slots together. A marked
 slot can start or end between two older live slots. The `local_resize`
