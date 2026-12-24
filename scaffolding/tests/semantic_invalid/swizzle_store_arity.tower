@@ -1,0 +1,5 @@
+import tower;
+struct Pair { x: i32; y: i32; }
+fn Pair_swizzle2_store(T: type, p: T*, input: T, i: usize): void { *p = input; }
+var p: Pair = {2, 5};
+p.yx = p;

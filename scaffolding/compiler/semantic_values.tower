@@ -1533,30 +1533,47 @@ fn sem_swizzle_lanes(c: SemanticContext*, n: void*, record: void*, name: u8*, la
     return length;
 }
 
-fn sem_swizzle_signature(c: SemanticContext*, field: void*, signature: FoundationNode*, receiver: FoundationType*, length: usize): bool {
+fn sem_swizzle_arity(c: SemanticContext*, field: void*, name: u8*, store: bool): void {
+    sem_fail(c, field, sem_cat(c, name, store ? " needs a vector pointer, a value and one usize per lane"
+        : " needs the vector and one usize per lane"));
+}
+
+// The receiver is a value for reads and a pointer for writes. Infer its
+// signature before checking the source of an assignment, including braces.
+fn sem_swizzle_function(c: SemanticContext*, n: void*, first: void*, length: usize): void* {
+    var receiver = &sem_get(first).type;
     var store = receiver.pointers != 0;
     var start: usize = store ? 2 : 1;
-    var name = sem_name(signature);
+    var suffix = length == 2 ? "swizzle2" : length == 3 ? "swizzle3" : "swizzle4";
+    var name = sem_operator_name(c, receiver, store ? sem_cat(c, suffix, "_store") : suffix);
+    var function = sem_operator_instance(c, n, first, name, length + start, c.generic_swizzles);
+    if !sem_ok(c) { return null; }
+    var field = sem_member(n, "field");
+    if function == null {
+        var message = store ? "Writing several lanes needs a function '" : "Reading several lanes needs a function '";
+        sem_fail(c, field, sem_cat(c, message, sem_cat(c, name, "'")));
+        return null;
+    }
+    var signature = sem_get(function);
     if signature.parameters.length != length + start {
-        sem_fail(c, field, sem_cat(c, name, store ? " needs a vector pointer, a value and one usize per lane"
-            : " needs the vector and one usize per lane"));
-        return false;
+        sem_swizzle_arity(c, field, name, store);
+        return null;
     }
     var parameter = &sem_get(signature.parameters.data[0]).type;
     if !semantic_type_equal(receiver, parameter) {
         sem_fail(c, field, sem_cat(c, name, sem_cat(c, " expects ", sem_cat(c, sem_type_name(c, parameter),
             sem_cat(c, ", got ", sem_type_name(c, receiver))))));
-        return false;
+        return null;
     }
     var lane = sem_type_value(c, SUSize, 0, null);
     for (var i = start .. signature.parameters.length) {
         var index = &sem_get(signature.parameters.data[i]).type;
         if !semantic_type_equal(index, &lane) {
             sem_fail(c, field, sem_cat(c, name, " requires usize lane indices"));
-            return false;
+            return null;
         }
     }
-    return true;
+    return function;
 }
 
 // Reads and stores both end with one checked usize argument per lane.
@@ -1577,25 +1594,16 @@ fn sem_swizzle_read(c: SemanticContext*, n: void*, value: FoundationNode*, paren
     var lanes: usize[4] = default;
     var length = sem_swizzle_lanes(c, n, parent.record, sem_name(value), &lanes[0]);
     if length == 0 || !sem_ok(c) { return length != 0; }
-    var record_type = sem_type_copy(c, parent);
-    if !sem_ok(c) { return true; }
-    record_type.pointers = 0;
     var receiver = value.left;
     if parent.pointers != 0 {
         receiver = sem_control_node(c, n, KLoad);
         if receiver == null { return true; }
         sem_get(receiver).value = value.left;
-        sem_set_type(&sem_get(receiver).type, record_type);
+        sem_set_type(&sem_get(receiver).type, parent);
+        sem_get(receiver).type.pointers = 0;
     }
-    var name = sem_operator_name(c, record_type, length == 2 ? "swizzle2" : length == 3 ? "swizzle3" : "swizzle4");
-    var function = sem_operator_instance(c, n, receiver, name, length + 1, c.generic_swizzles);
-    if !sem_ok(c) { return true; }
-    var field = sem_member(n, "field");
-    if function == null {
-        sem_fail(c, field, sem_cat(c, "Reading several lanes needs a function '", sem_cat(c, name, "'")));
-        return true;
-    }
-    if !sem_swizzle_signature(c, field, sem_get(function), record_type, length) { return true; }
+    var function = sem_swizzle_function(c, n, receiver, length);
+    if function == null { return true; }
     value.kind = KCall;
     value.left = null;
     value.indirect = false;
@@ -1653,7 +1661,7 @@ fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*,
     if !sem_ok(c) || definition == null { return plain; }
     if generic_value_count(c.generics, definition) != arity {
         if arity == 2 { sem_fail(c, n, "An arithmetic operator needs two value parameters"); }
-        else { sem_fail(c, sem_member(n, "field"), sem_cat(c, name, " needs the vector and one usize per lane")); }
+        else { sem_swizzle_arity(c, sem_member(n, "field"), name, type.pointers != 0); }
         return null;
     }
     var arguments = sem_receiver_arguments(c, definition, n, first);

@@ -421,7 +421,10 @@ fn sem_register_template(c: SemanticContext*, n: void*): void {
         var stem = name;
         if end > 9 {
             var tail = name + (end - 9);
-            if tail == "_swizzle2" || tail == "_swizzle3" || tail == "_swizzle4" { c.generic_swizzles = true; }
+            if tail == "_swizzle2" || tail == "_swizzle3" || tail == "_swizzle4"
+                || end > 15 && (tail - 6 == "_swizzle2_store" || tail - 6 == "_swizzle3_store" || tail - 6 == "_swizzle4_store") {
+                c.generic_swizzles = true;
+            }
         }
         if end >= 7 && name + (end - 7) == "_scalar" {
             end -= 7;

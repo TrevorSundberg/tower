@@ -78,6 +78,22 @@ fn tile_triples(): bool {
         && b.x == 16777219 && b.y == 16777220 && b.z == 16777223;
 }
 if !tile_triples() || !comptime(tile_triples()) { trap("Tile coordinate assembly", 0); }
+fn tile_target(cursor: u32*, point: vec(u32, 4)*): vec(u32, 4)* {
+    *cursor += 1;
+    return point;
+}
+fn tile_writes(): bool {
+    var cursor: u32 = 16777216;
+    var point: vec(u32, 4) = {1, 2, 3, 4294967295};
+    tile_target(&cursor, &point).rg = tile_pair(&cursor);
+    if cursor != 16777218 || point.r != 16777217 || point.g != 16777218 { return false; }
+    point.xy = point.yx;
+    point.bgr = point.rgb;
+    if point.r != 3 || point.g != 16777217 || point.b != 16777218 { return false; }
+    point.abgr = point;
+    return point.r == 4294967295 && point.g == 16777218 && point.b == 16777217 && point.a == 3;
+}
+if !tile_writes() || !comptime(tile_writes()) { trap("Tile write order or overlapping lanes", 0); }
 fn tile_pixel(): vec(u32, 2) {
     var cursor: u32 = 1;
     var result = tile_pair(&cursor) * 8 + tile_pair(&cursor);
@@ -175,14 +191,24 @@ require_layout(type_value(inspect_operand(u8).resolved_type) == type_value(u8)
 var nonpositive: vec(i32, 2) = {-1, 0};
 var one: u8 = 1;
 var signs: vec(i32, 3) = append_lane(nonpositive, one);
-// An ordinary module can supply a generic read for its own vector-like record.
+// An ordinary module can supply generic swizzles for its own vector-like record.
 struct Cell { x: i32; y: i32; }
 fn Cell_swizzle2(T: type, point: T, first: usize, second: usize): T {
     var data = bits(i32*, &point);
     return {data[first], data[second]};
 }
+fn Cell_swizzle2_store(T: type, target: T*, value: T, first: usize, second: usize): void {
+    var data = bits(i32*, target);
+    data[first] = value.x;
+    data[second] = value.y;
+}
 var origin: Cell = {1, 2};
 if origin.yx.x != 2 { trap("Generic swizzle", 0); }
+origin.yx = {7, 13};
+if origin.x != 13 || origin.y != 7 { trap("Generic swizzle store", 0); }
+var pair: vec(i32, 2) = {2, 5};
+pair.yx = pair;
+if pair.x != 5 || pair.y != 2 { trap("Integer pair swap", 0); }
 var reversed: decltype(signs.zyx) = signs.zyx;
 var pick = lanes3_swizzle2;
 if reversed.x != 1 || reversed.y != 0 || reversed.z != -1 || pick(forward, 2, 0) != forward.zx {
@@ -201,6 +227,13 @@ var enabled = prepend_lane(true, off);
 if !enabled.x || enabled.y || enabled.z || !all(enabled.xxx) || bits(u32, append_lane(uv, -0.0).z) != 0x80000000 {
     trap("Boolean or floating-point lane assembly", 0);
 }
+enabled.gb = {true, false};
+enabled.zyx = enabled;
+if enabled.x || !enabled.y || !enabled.z { trap("Boolean swizzle store", 0); }
+var write_lanes = lanes3_swizzle2_store;
+var copy = forward;
+write_lanes(&copy, forward.xy, 1, 0);
+if copy != forward.yxz { trap("Float store callback", 0); }
 var on: vec(bool, 4) = {true, true, true, true};
 if !any(positive) || all(positive) || any(off) || !all(on)
     || !any(next_mask(&mask_calls)) || all(next_mask(&mask_calls)) || mask_calls != 2

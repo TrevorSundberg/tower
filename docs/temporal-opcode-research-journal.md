@@ -259816,3 +259816,57 @@ records the operand checks, proofs, trusted assumptions and commands.
 Both kernels accepted the example projections for both widths. All
 360 comparison runs matched. The result covers one initialized
 array of words with constant indices.
+
+### 2026-12-24 · Assign integer and Boolean vector lanes together
+
+The [assignment example](tower.md#assigning-multiple-lanes) swaps the first
+two coordinates of a triple and sets two flags on a mask. Previously both
+assignments selected a store for floats. Sequential scalar stores lose
+the old first component in a swap unless the source is copied first.
+
+The checker builds the destination pointer once and [resolves the store](../scaffolding/compiler/semantic_expressions.tower)
+before checking the source. The same [lookup](../scaffolding/compiler/semantic_values.tower)
+now checks reads and writes. A generic store infers its type arguments
+from the pointer and gives a brace initializer the source parameter's type.
+A read takes the vector by value. The coordinator admits templates for
+store-only modules too. Six generic functions cover distinct destination
+lanes in [the vector library](../scaffolding/library/float_vectors.tower).
+The source is passed by value and the concrete float functions keep their
+types. Grammar, highlighting and formatter rules already cover this form.
+
+The former rejection of `pair.yx = pair` now runs as a positive case in
+[statement forms](../scaffolding/tests/statement_forms.tower). A custom
+store taking a value where a pointer is required retains the receiver
+mismatch check. The same rejection suite covers wrong arity, index type
+and source element type. The old checker rejected both the new unsigned
+and Boolean examples. A sequential overwrite control returned false at
+runtime and under `comptime`.
+
+With Clang and LLVM 19 in Release, `tower-lr-work-tests scaffolding type-errors`
+passed 128 nominal checks. The Wasm IDE reactor offered the remaining
+field after a masked write. The two focused Node tests passed. Fifteen
+fixtures matched both interpreters, Foundation replay, one and four workers
+on Linux x64 and wasm32-wasi, two formatting passes and native execution.
+Fifteen invalid programs produced identical locations and messages across
+both targets and worker counts. With unchanged resources all 875 comparison
+inputs agreed, including 576 successful outputs and 299 rejections.
+
+The first-edit preflight measured 4,455,750 bytes across 25 objects, down
+517 bytes. Staging a three-lane reversal in the unsigned compute example
+preserved Vulkan and WebGPU SPIR-V and the RTX 4060 Ti's 304-byte readback.
+Dynamic vector compute statements still fail lowering.
+
+On the Ryzen 5 9600X, five alternating warm samples with the matching
+libraries gave median single-worker whole-compile times of 265.23 ms
+for the explicit temporary and 269.42 ms for the new direct swap. The
+original statement fixture moved from 2049.55 to 2078.16 ms with one
+worker and 2229.86 to 2276.71 ms with four. Median peak RSS there rose
+from 270,404 to 271,596 KiB with one worker. Repeating seven times using
+the original library with both compilers gave byte-identical Foundation
+and differences of 0.8 to 1.4 percent on three unchanged inputs. These
+are local `--emit foundation --timings` measurements, with one warmup
+and fixed paths. No runtime speedup is implied.
+Nine scene-plane comparisons, 22 reconstruction readbacks and WGSL
+and SPIR-V hashes matched the previous run. Focused checks used
+`e7464912e`. Integrated the subsequent Stronghold examples and package
+catalog change before the full release checks.

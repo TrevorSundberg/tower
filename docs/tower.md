@@ -321,15 +321,33 @@ print(restored.x == offset.x && restored.y == offset.y);
 ```
 
 Here `point.gb` selects the same pair. `point.zyx` reverses the triple
-and `point.xyyz` produces a four-lane integer vector. The library provides
-multi-lane writes for `f32_2`, `f32_3` and `f32_4`.
+and `point.xyyz` produces a four-lane integer vector.
 
-A module can define a generic `T_swizzleN` that infers its type arguments
-from the receiver. A matching ordinary function takes precedence. If its
-receiver type differs, only the module that declares it can supply a
-`generic_T_swizzleN` fallback. For example, `lanes3_swizzle2` still names
-the original float function when passed as a callback. Every index
-parameter must have type `usize`.
+### Assigning multiple lanes
+
+The destination determines the element type and the selector determines
+the number of source lanes. A brace initializer gets both from the
+assignment. Unselected lanes keep their values.
+
+```tower
+import tower;
+import library.float_vectors;
+var point: vec(i32, 3) = {16777217, -2, 7};
+point.xy = point.yx;
+print(point.x == -2 && point.y == 16777217 && point.z == 7);
+var enabled: vec(bool, 4) = default;
+enabled.ag = {true, true};
+print(enabled.a && enabled.g && !enabled.r && !enabled.b);
+```
+
+A module can define a generic `T_swizzleN` for reads or `T_swizzleN_store`
+for writes. The checker infers the type arguments from the vector or its
+pointer, respectively. A matching ordinary function takes precedence.
+When its receiver type differs, only the module that declares it can
+supply a fallback named with the `generic_` prefix. For example,
+`lanes3_swizzle2` and `lanes3_swizzle2_store` still name the original
+float functions when passed as callbacks. Every index parameter must
+have type `usize`.
 
 ### Counting vector lanes
 

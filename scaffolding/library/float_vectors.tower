@@ -157,7 +157,7 @@ fn lanes4_scalar_multiply(scale: f32, value: f32_4): f32_4 {
     return {r: scale * value.r, g: scale * value.g, b: scale * value.b, a: scale * value.a};
 }
 
-// Use the receiver's element type for reads on other vectors. The plain
+// Use the receiver's element type for swizzles on other vectors. The plain
 // f32 functions below keep their concrete signatures for function values.
 fn generic_lanes2_swizzle2(T: type, value: lanes2(T), first: usize, second: usize): lanes2(T) {
     var input = bits(T*, &value);
@@ -194,6 +194,43 @@ fn generic_lanes4_swizzle3(T: type, value: lanes4(T), first: usize, second: usiz
 fn generic_lanes4_swizzle4(T: type, value: lanes4(T), first: usize, second: usize, third: usize, fourth: usize): lanes4(T) {
     var input = bits(T*, &value);
     return {input[first], input[second], input[third], input[fourth]};
+}
+
+// The source is passed by value, so an overlapping write reads every lane
+// before the first store. The checker supplies distinct destination indices.
+fn generic_lanes2_swizzle2_store(T: type, target: lanes2(T)*, value: lanes2(T), first: usize, second: usize): void {
+    var output = bits(T*, target);
+    output[first] = value.x;
+    output[second] = value.y;
+}
+fn generic_lanes3_swizzle2_store(T: type, target: lanes3(T)*, value: lanes2(T), first: usize, second: usize): void {
+    var output = bits(T*, target);
+    output[first] = value.x;
+    output[second] = value.y;
+}
+fn generic_lanes3_swizzle3_store(T: type, target: lanes3(T)*, value: lanes3(T), first: usize, second: usize, third: usize): void {
+    var output = bits(T*, target);
+    output[first] = value.x;
+    output[second] = value.y;
+    output[third] = value.z;
+}
+fn generic_lanes4_swizzle2_store(T: type, target: lanes4(T)*, value: lanes2(T), first: usize, second: usize): void {
+    var output = bits(T*, target);
+    output[first] = value.x;
+    output[second] = value.y;
+}
+fn generic_lanes4_swizzle3_store(T: type, target: lanes4(T)*, value: lanes3(T), first: usize, second: usize, third: usize): void {
+    var output = bits(T*, target);
+    output[first] = value.x;
+    output[second] = value.y;
+    output[third] = value.z;
+}
+fn generic_lanes4_swizzle4_store(T: type, target: lanes4(T)*, value: lanes4(T), first: usize, second: usize, third: usize, fourth: usize): void {
+    var output = bits(T*, target);
+    output[first] = value.r;
+    output[second] = value.g;
+    output[third] = value.b;
+    output[fourth] = value.a;
 }
 
 // Swizzles on the f32 vectors. `v.yx` reads lanes 1 and 0 through
