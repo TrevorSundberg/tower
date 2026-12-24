@@ -46,7 +46,7 @@ function(tower_storage_tests)
     tower_native_test_selections(generic-clone-fixture generic_clone_fixture "2 tests" "1 test"
       --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-storage-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-storage-services>")
-    tower_native_test_selections(generic-result-storage generic_result_storage "18 tests" "1 test"
+    tower_native_test_selections(generic-result-storage generic_result_storage "20 tests" "1 test"
       --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-storage-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-storage-services>")
     if(TOWER_BACKEND_TESTS AND TARGET tower-backend-native)

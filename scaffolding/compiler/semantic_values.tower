@@ -1095,26 +1095,8 @@ fn sem_call_arguments(c: SemanticContext*, definition: void*, use: void*, args: 
     return arguments;
 }
 
-fn sem_call_instance(c: SemanticContext*, definition: void*, use: void*, arguments: vector(void*)*): void* {
-    var resource_error = WorkBudgetError.None;
-    // Both ordinary and fully bound signatures defer their bodies until
-    // demanded. The argument count distinguishes the two instance keys.
-    var instance = generic_instantiate_deferred_result(c.generics, definition, use, arguments.data, arguments.length, &resource_error);
-    if resource_error != WorkBudgetError.None {
-        sem_resource_record(c.program, resource_error, sem_offset(c, use));
-        return null;
-    }
-    if !sem_generic_ok(c, use) || instance == null {
-        return null;
-    }
-    var scratch_entry10 = sem_state(c, c.source_bases, instance);
-    if scratch_entry10 == null { return default; }
-    scratch_entry10.number = sem_source_base(c, definition);
-    return instance;
-}
-
 fn sem_call_specialization(c: SemanticContext*, definition: void*, use: void*, arguments: vector(void*)*): void* {
-    var instance = sem_call_instance(c, definition, use, arguments);
+    var instance = sem_instantiate(c, definition, use, arguments, true);
     if instance == null { return null; }
     if sem_get(instance) == null {
         sem_header(c, instance, sem_instance_name(c, definition, arguments), definition);
@@ -1140,7 +1122,7 @@ fn sem_call_specialization(c: SemanticContext*, definition: void*, use: void*, a
 // forced here; the consumer suspends until the signature receipt is ready.
 fn sem_prepare_signature(c: SemanticContext*, definition: void*, use: void*, arguments: vector(void*)*): void* {
     sem_require(c.declaration_subjects != null);
-    var instance = sem_call_instance(c, definition, use, arguments);
+    var instance = sem_instantiate(c, definition, use, arguments, true);
     if instance == null { return null; }
     if sem_get(instance) == null {
         sem_function_declare(c, instance, sem_instance_name(c, definition, arguments));

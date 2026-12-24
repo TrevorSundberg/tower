@@ -115,6 +115,7 @@ export fn generic_error(context: GenericContext*): u8* {
 // structural queries start with a fresh diagnostic slot. Never call on workers.
 export fn generic_error_clear(context: GenericContext*): void {
     context.error = null;
+    context.instance_limit_denied = false;
 }
 
 export fn generic_origin(context: GenericContext*, node: Entity*): Entity* {

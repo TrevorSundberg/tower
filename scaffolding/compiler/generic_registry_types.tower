@@ -25,4 +25,5 @@ struct GenericContext {
     count: usize;
     copied: usize;
     error: u8*;
+    instance_limit_denied: bool;
 }

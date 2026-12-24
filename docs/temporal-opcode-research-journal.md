@@ -260675,3 +260675,41 @@ reads the result to choose whether to restore the old value. The
 [proof journal](research/stronghold-proofs-proposal.md#2026-12-24--using-a-reference-across-successive-decisions)
 records the all-path proof, the reuse of the two writer slots,
 the program checks, earlier failures and the trust boundary.
+
+### 2026-12-24 · Name the specialization that would exceed the instance limit
+
+A program that calls `octets(u8[1])` through `octets(u8[512])` can use
+`octets(u8[1])` again. Calling `octets(u8[513])` then requests a new
+specialization. Nothing recurses. The old diagnostic suggested checking
+recursive arguments. The [registry](../scaffolding/compiler/generics.tower)
+now marks an instance denial only on a cache miss at the ceiling. Clearing
+the diagnostic clears the marker. The per-program registry gains a boolean.
+
+[Calls and constructors](../scaffolding/compiler/semantic_types.tower)
+share the request and the check for a resource failure. A denied instance
+uses its concrete signature before any generated name suffix. For example,
+the rejected request in `relay(u8[512])` reads
+`Program limit of 512 template instances reached while instantiating octets(u8[512])`.
+The original inner call owns the location, and the trace includes the outer
+call. The program-wide limit stays at 512, with 65,536 copied nodes counted
+separately.
+
+[The quota test](../scaffolding/tests/generic_quota_checks.tower) uses
+511 independent type arguments, then fills the last slot with a constructor
+or a forwarding call. It checks reuse, numeric and type arguments, source
+locations, nested provenance and healthy execution across denials. Linking
+this test with the parent compiler failed on the old message. The parent and
+candidate both exhausted the node budget at `large(S15)` (line 8, column 64)
+as the browser fixture already required. The native check still expected
+`S16`. I updated its expected location and the storage companion count after
+both compilers ran the same 20 locations, including two Temporal tests.
+
+On 6483ce706 with Release LLVM 19, 27 focused CTests and 64 Linux and WASI
+interpreter checks passed. I reran 93 programs with the complete module tree
+after the installed subset missed imports. The 1,037 comparisons retained
+666 canonical Foundation outputs and 371 first diagnostics. Six alternating
+pairs on an idle Ryzen 5 9600X measured one-worker whole-compile medians of
+344.21 to 340.17 ms for repeated array types, 318.31 to 316.39 ms for numeric
+constructor arguments and 289.10 to 288.90 ms for the refusal. These do
+not establish a speedup. The nine scene outputs, 22 device results and
+two shader modules matched the prior release. No syntax or grammar changed.

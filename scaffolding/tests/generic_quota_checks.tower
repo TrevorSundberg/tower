@@ -4,9 +4,52 @@ import frontend_units;
 import frontend_units_memory;
 import world_budget;
 import .compiler.syntax_version_types;
+import .library.bytes_interface;
+import .library.bytes_types;
 import .library.vector;
 import .library.work_budget;
 import .library.work_pool;
+
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+
+fn generic_instance_error(world: void*, environment: void*, width: u32, source: ByteBuffer*,
+    suffix: u8*, message: u8*, expected_line: usize, expected_column: usize): void {
+    var start = source.length;
+    defer { source.length = start; }
+    units_check(bytes_append(source, suffix, strlen(suffix) + 1), "Instance limit suffix");
+    var program: SemanticProgram = default;
+    var owner = malformed_call_compile(world, environment, source.data, width, &program);
+    defer entity_release(owner);
+    defer semantic_program_dispose(&program);
+    if program.error.length != 0 && strcmp(program.error.data, message) != 0 { puts(program.error.data); }
+    units_check(program.resource.error == WorkBudgetError.None && program.error.length == strlen(message)
+        && strcmp(program.error.data, message) == 0, "Instance limit names the refused specialization");
+    var line: usize = 0;
+    var column: usize = 0;
+    var file = frontend_modules_location(environment, program.error_offset, &line, &column);
+    units_check(file != null && strstr(file, "generic_quota.tower") != null
+        && line == expected_line && column == expected_column, "Instance limit points to the request");
+}
+
+fn generic_instance_checks(world: void*, environment: void*, width: u32): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var header = "import tower;\nfn octets(T: type): usize { return sizeof(T); }\nfn relay(T: type): usize { return octets(T); }\nfn row(count: i32): type { return u8[count]; }\nvar n: usize = 0;\n";
+    units_check(bytes_append(&source, header, strlen(header)), "Instance limit declarations");
+    var prefix = "n += octets(u8[";
+    var end = "]);\n";
+    for (var i: u64 = 1 .. 512) {
+        units_check(bytes_append(&source, prefix, strlen(prefix)) && host_json_unsigned(&source, i)
+            && bytes_append(&source, end, strlen(end)), "Distinct array arguments");
+    }
+    // The first row fills the last slot. A repeat must hit the cache at capacity.
+    generic_instance_error(world, environment, width, &source,
+        "n += sizeof(row(41));\nn += sizeof(row(41));\nn += sizeof(row(42));",
+        "Program limit of 512 template instances reached while instantiating row(42)", 519, 13);
+    // relay takes the last slot. Its body requests the rejected specialization.
+    generic_instance_error(world, environment, width, &source, "n += relay(u8[512]);",
+        "Program limit of 512 template instances reached while instantiating octets(u8[512])\nInstantiated by relay(u8[512]) at line 517, column 6.", 3, 35);
+}
 
 // Reuse the ordinary compile/world and interpreter recovery helpers. The input
 // genuinely consumes the cumulative clone quota; no compiler quota is changed.
@@ -34,9 +77,10 @@ fn generic_quota_trial(root: u8*, bedrock: u8*, foundation: u8*, source: u8*,
     var previous_owner = malformed_call_compile(world, environment, healthy, width, &previous);
     units_check(previous.error.length == 0 && previous.resource.error == WorkBudgetError.None, "Healthy generic before denial");
     units_memory_answer(&previous);
+    generic_instance_checks(world, environment, width);
     var failed: SemanticProgram = default;
     var failed_owner = malformed_call_compile(world, environment, source, width, &failed);
-    var expected_diagnostic = "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)\nInstantiated by large(S16) at line 9, column 7.";
+    var expected_diagnostic = "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)\nInstantiated by large(S15) at line 8, column 64.";
     if failed.error.length == 0 || strcmp(failed.error.data, expected_diagnostic) != 0 {
         puts(failed.error.length == 0 ? sem_resource_message(failed.resource.error) : failed.error.data);
     }

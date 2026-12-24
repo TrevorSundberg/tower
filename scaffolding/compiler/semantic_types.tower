@@ -7,6 +7,7 @@ import semantic_enums;
 import semantic_layout;
 import foundation_tags;
 import foundation_types;
+import generic_registry_types as registry;
 import semantic_context;
 import semantic_definitions;
 import semantic_modules;
@@ -342,7 +343,7 @@ fn sem_constant_argument(c: SemanticContext*, n: void*, expected_type: Foundatio
     return result;
 }
 
-fn sem_instance_name(c: SemanticContext*, definition: void*, arguments: vector(void*)*): u8* {
+fn sem_instance_signature(c: SemanticContext*, definition: void*, arguments: vector(void*)*): u8* {
     var name: u8* = sem_cat(c, sem_identifier(c, sem_member(definition, "name")), "(");
     if !sem_ok(c) { return default; }
     var i: usize = 0;
@@ -360,7 +361,11 @@ fn sem_instance_name(c: SemanticContext*, definition: void*, arguments: vector(v
             if !sem_ok(c) { return default; }
         }
     }
-    name = sem_cat(c, name, ")");
+    return sem_cat(c, name, ")");
+}
+
+fn sem_instance_name(c: SemanticContext*, definition: void*, arguments: vector(void*)*): u8* {
+    var name = sem_instance_signature(c, definition, arguments);
     if !sem_ok(c) { return default; }
     var unique: u8* = name;
     var suffix: u64 = 1;
@@ -374,6 +379,35 @@ fn sem_instance_name(c: SemanticContext*, definition: void*, arguments: vector(v
         if !sem_ok(c) { return default; }
     }
     return unique;
+}
+
+// Functions and scheduled constructors defer body copies. Direct type
+// applications need the body now. Both paths share the program's registry.
+fn sem_instantiate(c: SemanticContext*, definition: void*, use: void*, arguments: vector(void*)*, defer_body: bool): void* {
+    var resource_error = WorkBudgetError.None;
+    var instance = defer_body
+        ? generic_instantiate_deferred_result(c.generics, definition, use, arguments.data, arguments.length, &resource_error)
+        : generic_instantiate_result(c.generics, definition, use, arguments.data, arguments.length, &resource_error);
+    if resource_error != WorkBudgetError.None {
+        sem_resource_record(c.program, resource_error, sem_offset(c, use));
+        return null;
+    }
+    var error = generic_error(c.generics);
+    if error != null {
+        if bits(registry.GenericContext*, c.generics).instance_limit_denied {
+            // A refused request has no emitted name or uniqueness suffix.
+            var signature = sem_instance_signature(c, definition, arguments);
+            if !sem_ok(c) { return null; }
+            error = sem_cat(c, sem_cat(c, error, " while instantiating "), signature);
+        }
+        sem_fail(c, use, error);
+        return null;
+    }
+    if instance == null || !sem_ok(c) { return null; }
+    var base = sem_state(c, c.source_bases, instance);
+    if base == null { return null; }
+    base.number = sem_source_base(c, definition);
+    return instance;
 }
 
 fn sem_register_template(c: SemanticContext*, n: void*): void {
@@ -608,19 +642,8 @@ fn sem_type_call(c: SemanticContext*, n: void*): FoundationType* {
     if !sem_ok(c) { return default; }
     var arguments = sem_constructor_arguments(c, n, definition);
     if !sem_ok(c) { return invalid; }
-    var resource_error = WorkBudgetError.None;
-    var instance = generic_instantiate_result(c.generics, definition, n, arguments.data, arguments.length, &resource_error);
-    if resource_error != WorkBudgetError.None {
-        sem_resource_record(c.program, resource_error, sem_offset(c, n));
-        return invalid;
-    }
-    if !sem_generic_ok(c, n) || instance == null {
-        return invalid;
-    }
-    var step42 = sem_state(c, c.source_bases, instance);
-    if !sem_ok(c) { return default; }
-    var step43 = sem_source_base(c, definition);
-    step42.number = step43;
+    var instance = sem_instantiate(c, definition, n, arguments, false);
+    if instance == null { return invalid; }
     if c.declaration_state != null {
         var component = entity_component_get(instance, c.declaration_state);
         var failure = bits(SemanticDeclaration*, entity_component_data(component));
