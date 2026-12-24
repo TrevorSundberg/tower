@@ -260020,3 +260020,53 @@ reachable caller transition and proves a path to release. The
 [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--current-words-and-permissions-at-each-array-access)
 gives the scope, replay results, failure controls and qualification
 status.
+
+### 2026-12-24 · Update selected vector lanes with arithmetic
+
+Draw's mesh_ground.tower at 2ad3077b1 scales the red, green and blue
+components separately. With an open import of library.float_vectors,
+`transmission.rgb *= t` now does that in one statement on an f32_4 pointer.
+It preserves the sign of zero and leaves alpha alone. The grammar already
+accepts compound assignments after a field. The checker recognizes
+`+=`, `-=`, `*=`, `/=` and `%=` when the selected value has the corresponding
+operator. Real fields take precedence. The selector must be writable
+and each destination index must occur once.
+
+The first argument to the store binds the destination pointer to a local.
+The second reads the selection before evaluating the right operand, applies
+the ordinary binary operator and passes the complete result by value.
+This gives a receiver with effects one evaluation. If the right operand
+overwrites the original vector, the operation uses the old selected lanes
+and leaves other changes intact. A brace operand takes the record
+operator's second parameter type. A numeric literal still selects the
+scalar form. The checker associates the operation with its written token
+so a signature failure identifies the operator. Ordinary modules can
+supply both swizzle helpers and the operator, including generic functions.
+
+The statement fixture runs a tile update with a changing cursor, an
+aliasing source, an integer above 2^24 and a side-effecting array index
+at runtime and under comptime. It also uses a user-defined addition
+and remainder. The type-error suite checks a repeated lane, a mismatched
+width and an incompatible multiplication at the field, right operand and
+operator respectively, for both pointer widths with one and four workers.
+An IDE fixture checks completion after the update.
+
+For the focused comparison against 91b8ace31, both interpreters ran 25
+programs from source and Foundation for Linux x64 and wasm32 WASI.
+Native runs and two formatter passes agreed. Fourteen error cases kept
+the same diagnostics across both widths and worker counts. The old
+compiler rejected the compound stores as non-addressable. Replaying 875
+existing sources gave 576 accepts and 299 rejections with no changes to
+diagnostics or Foundation text. With a fixed executable path and five
+measured builds after warmup, median whole-compile time for the original
+statement fixture went from 2056 to 2046 ms at one worker and 2231 to
+2232 ms at four. The new spelling adds 941 bytes of Foundation text to
+the isolated color example compared with three scalar writes.
+
+The staged compute control produces identical SPIR-V and the same
+304-byte Vulkan readback. The dynamic u32 shader still reports an
+unsupported Foundation statement. A separate pre-existing declaration
+cycle prevents the unmodified Draw module from checking with the
+standalone compiler and Draw's scene graphics library. The reduced
+case has an unrelated record attribute on a function taking f32_4*.
+No renderer or Draw SDK change is included.

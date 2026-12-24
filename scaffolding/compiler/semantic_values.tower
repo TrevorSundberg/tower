@@ -1594,29 +1594,32 @@ fn sem_swizzle_read(c: SemanticContext*, n: void*, value: FoundationNode*, paren
     var lanes: usize[4] = default;
     var length = sem_swizzle_lanes(c, n, parent.record, sem_name(value), &lanes[0]);
     if length == 0 || !sem_ok(c) { return length != 0; }
+    sem_swizzle_fetch(c, n, value, parent, &lanes[0], length);
+    return true;
+}
+
+// A compound assignment reads the same checked lanes through a saved pointer.
+fn sem_swizzle_fetch(c: SemanticContext*, n: void*, value: FoundationNode*, parent: FoundationType*, lanes: usize*, length: usize): void {
     var receiver = value.left;
     if parent.pointers != 0 {
         receiver = sem_control_node(c, n, KLoad);
-        if receiver == null { return true; }
+        if receiver == null { return; }
         sem_get(receiver).value = value.left;
         sem_set_type(&sem_get(receiver).type, parent);
         sem_get(receiver).type.pointers = 0;
     }
     var function = sem_swizzle_function(c, n, receiver, length);
-    if function == null { return true; }
+    if function == null { return; }
     value.kind = KCall;
     value.left = null;
     value.indirect = false;
-    if !sem_push_checked(c, &value.items, receiver) { return true; }
-    sem_swizzle_call(c, n, value, function, &lanes[0], length);
-    return true;
+    if sem_push_checked(c, &value.items, receiver) { sem_swizzle_call(c, n, value, function, lanes, length); }
 }
 
-// Whether `a op right` on a struct type takes T_op_scalar: a literal or any
-// other value that is not a struct. A struct of another type takes T_op and
-// fails as a mismatch, as `f32_4 + f32_3` should.
+// Brace initializers take their type from the vector operator. Numeric
+// literals and non-struct values select T_op_scalar.
 fn sem_operator_scalar_right(c: SemanticContext*, right: void*): bool {
-    if sem_literal(c, right) { return true; }
+    if sem_literal(c, right) { return !sem_is(sem_surface_unwrap(right), "TowerInitializer"); }
     var probed = sem_operand(c, right, null);
     if !sem_ok(c) || probed == null { return false; }
     var type = &sem_get(probed).type;
@@ -1627,7 +1630,9 @@ fn sem_operator_scalar_right(c: SemanticContext*, right: void*): bool {
 // publish a new one. Skip this check entirely for programs without such
 // templates and only defer expressions with a matching operator.
 fn sem_operator_pending(c: SemanticContext*, node: void*, label: u8*): bool {
-    if c.generic_swizzles && (sem_equal(label, "CoreLocation") || sem_equal(label, "TowerNullAccess")) {
+    // A compound store can need a generic operator even when both swizzle
+    // helpers are concrete. Check its selector during the same traversal.
+    if (c.generic_swizzles || c.generic_arithmetic != 0) && (sem_equal(label, "CoreLocation") || sem_equal(label, "TowerNullAccess")) {
         var field = sem_member(node, "field");
         if field != null && sem_swizzle_width(sem_identifier(c, field)) != 0 { return true; }
     }

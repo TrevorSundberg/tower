@@ -10,7 +10,7 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[32] = {
+    var cases: WrapperFailure[35] = {
         {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "binding is mutable, escaped or lacks an initializer", null},
         {"/tests/semantic_invalid/nominal_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/nominal_wrapper_order.tower", "before its initialization", null},
@@ -42,10 +42,13 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/swizzle_write.tower", "Pair_swizzle2_store expects Pair, got Pair*", "yx"},
         {"/tests/semantic_invalid/swizzle_store_arity.tower", "Pair_swizzle2_store needs a vector pointer, a value and one usize per lane", "yx"},
         {"/tests/semantic_invalid/swizzle_store_value.tower", "Expected lanes2(i32), got lanes2(u32)", "u;"},
+        {"/tests/semantic_invalid/swizzle_update_repeat.tower", "'yy' repeats one", "yy +="},
+        {"/tests/semantic_invalid/swizzle_update_width.tower", "Expected lanes2(i32), got lanes3(i32)", "p.xyx"},
+        {"/tests/semantic_invalid/swizzle_update_operator.tower", "'lanes2_multiply' does not", "*="},
         {"/tests/operator_inputs/stride_large.tower", "Stride padding exceeds 1048576 array elements", "strided(u32, 4194312)"}
     };
     nominal_wrapper_failures(root, &cases[0], countof(cases));
-    puts("Nominal wrappers: 128 runtime, identity, signature, initializer-order and effect failures passed.");
+    puts("Nominal wrappers: 140 runtime, identity, signature, initializer-order and effect failures passed.");
 }
 
 fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): void {

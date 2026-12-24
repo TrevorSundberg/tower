@@ -487,9 +487,8 @@ fn sem_text_comparison(c: SemanticContext*, n: void*, left: void*, right: void*,
 }
 
 // Rewrites `a op b`, whose left operand `first` is a struct value, as a call
-// of the type's operator function: T_op when the right operand has the same
-// type, T_op_scalar for a literal or any other type, as Rust's Mul<Vec3> and
-// Mul<f32> differ by the right operand. `a != b` is `!T_equal(a, b)`. Returns
+// of the type's operator function: T_op for records and brace initializers,
+// T_op_scalar for arithmetic with a scalar. `a != b` is `!T_equal(a, b)`. Returns
 // false, without a diagnostic, when no such function is visible; *wanted
 // then names the function to declare.
 fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, op: u32, wanted: u8**): bool {
@@ -503,8 +502,8 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
     *wanted = sem_operator_name(c, type, suffix);
     var function = sem_operator_instance(c, n, first, *wanted, 2, op <= ORem && (c.generic_arithmetic & (1 << op)) != 0);
     if !sem_ok(c) || function == null { return false; }
-    var name = sem_name(sem_get(function));
     var signature = sem_get(function);
+    var name = sem_name(signature);
     if !sem_operator_receiver(function, type, 2) {
         sem_fail(c, n, sem_cat(c, "An operator function takes the left operand's type and one more parameter; '", sem_cat(c, name, "' does not")));
         return true;
@@ -534,17 +533,11 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
     invoked.binding = function;
     sem_set_type(&invoked.type, &signature.type);
     if !sem_push_checked(c, &invoked.items, first) || !sem_push_checked(c, &invoked.items, second) { return true; }
-    if equality {
+    // Test an equality result against true and an ordering result against zero.
+    if equality || ordering {
         value.op = op;
         value.left = call;
-        value.right = sem_control_literal(c, n, 1);
-        sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
-    }
-    // `a < b` is `T_compare(a, b) < 0`, and likewise for <=, > and >=.
-    if ordering {
-        value.op = op;
-        value.left = call;
-        value.right = sem_surface_constant(c, n, &signature.type, 0);
+        value.right = equality ? sem_control_literal(c, n, 1) : sem_surface_constant(c, n, &signature.type, 0);
         sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
     }
     return true;
@@ -554,7 +547,7 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
 // The destination is evaluated before the right side, which is passed whole,
 // so `v.xy = v.yx` reads both lanes before writing either. Each lane may be
 // written once. Returns false when the target is not a selector.
-fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): bool {
+fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*, op: u32): bool {
     var target = sem_surface_unwrap(left);
     if !sem_is(target, "CoreLocation") { return false; }
     var field = sem_member(target, "field");
@@ -593,7 +586,24 @@ fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): 
     }
     var function = sem_swizzle_function(c, target, destination, length);
     if function == null { return true; }
-    var stored = sem_operand(c, right, &sem_get(sem_get(function).parameters.data[1]).type);
+    var input = &sem_get(sem_get(function).parameters.data[1]).type;
+    var stored: void* = null;
+    if op == SurfaceSet {
+        stored = sem_operand(c, right, input);
+    } else {
+        // The first store argument binds the destination once. The second
+        // reads its old lanes before evaluating a possibly aliasing source.
+        var local = sem_control_binding(c, n, destination);
+        destination = sem_control_binary(c, n, SurfaceScoped, 0, local, sem_control_read(c, n, local), &sem_get(destination).type);
+        if destination == null { return true; }
+        var read = sem_node_result(c, target, KCall);
+        if read == null { return true; }
+        read.left = sem_control_read(c, target, local);
+        sem_swizzle_fetch(c, target, read, &sem_get(local).type, &lanes[0], length);
+        if !sem_ok(c) { return true; }
+        // Keep the operation on the written token for diagnostics and queries.
+        stored = sem_surface_binary(c, sem_child(n, 1), target, right, op, input);
+    }
     if !sem_ok(c) { return true; }
     var call = sem_node_result(c, n, KCall);
     if !sem_ok(c) || call == null { return true; }
@@ -674,19 +684,13 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
     value.op = op;
     var comparison = op >= OEq;
     var input = expected_type;
-    var infer = comparison;
-    infer ||= input == null;
     // An operation whose operands are wider than the expected integer type
     // computes in their type; its result narrows at the value boundary.
-    infer ||= sem_implicit_narrowed_operation(c, left, input);
+    var infer = comparison || input == null || sem_implicit_narrowed_operation(c, left, input);
     if !sem_ok(c) { return n; }
     if infer {
         var anchor = left;
-        if sem_literal(c, left) {
-            if !sem_literal(c, right) || sem_float_literal(c, right) {
-                anchor = right;
-            }
-        }
+        if sem_literal(c, left) && (!sem_literal(c, right) || sem_float_literal(c, right)) { anchor = right; }
         var known = sem_operand(c, anchor, null);
         if !sem_ok(c) {
             return n;
@@ -707,11 +711,7 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
         } else { sem_fail(c, n, "Binary operators require scalar or pointer operands"); }
         return n;
     }
-    var offset = input.pointers != 0;
-    if offset {
-        offset = op == OAdd;
-        offset ||= op == OSub;
-    }
+    var offset = input.pointers != 0 && (op == OAdd || op == OSub);
     var right_type = input;
     if offset {
         right_type = null;
@@ -735,15 +735,11 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
     if offset {
         sem_surface_integer(c, value.right);
         sem_surface_pointee(c, n, input);
-    } else {
-        var equality = op == OEq;
-        equality ||= op == ONe;
-        if !equality {
-            if semantic_enum(input) {
-                sem_fail(c, n, "Enum operations require equality or inequality");
-            } else if !semantic_numeric_binary(input, op) {
-                sem_surface_integer(c, value.left);
-            }
+    } else if op != OEq && op != ONe {
+        if semantic_enum(input) {
+            sem_fail(c, n, "Enum operations require equality or inequality");
+        } else if !semantic_numeric_binary(input, op) {
+            sem_surface_integer(c, value.left);
         }
     }
     return sem_surface_expected(c, n, expected_type);
@@ -783,13 +779,8 @@ fn sem_surface_place(c: SemanticContext*, n: void*): void* {
 }
 
 fn sem_surface_operator(c: SemanticContext*, n: void*, left: void*): u8* {
-    var index: usize = 0;
-    if left != null {
-        index = 1;
-    }
-    var op = sem_tokens(c, sem_child(n, index));
-    if !sem_ok(c) { return default; }
-    return op;
+    var op = sem_tokens(c, sem_child(n, left == null ? 0 : 1));
+    return sem_ok(c) ? op : null;
 }
 
 // A discarded/comma-left expression may be void. Value contexts still use the
@@ -1111,31 +1102,17 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         sem_set_type(&value.type, boolean);
         return sem_surface_expected(c, n, expected_type);
     }
-    var length = sem_length(op);
     var assignment = op == "=";
     var compound = sem_surface_compound(op);
-    var assign = assignment;
-    if compound {
-        assign = true;
-    }
+    var assign = assignment || compound;
     var operation = op;
     if compound {
-        var count = length -1;
-        operation = sem_text(c, op, count);
+        operation = sem_text(c, op, sem_length(op) - 1);
         if !sem_ok(c) { return default; }
-    }
-    var shift_left = operation == "<<";
-    var shift_right = operation == ">>";
-    var shift_unsigned = operation == ">>>";
-    var shift = shift_left;
-    if shift_right {
-        shift = true;
-    }
-    if shift_unsigned {
-        shift = true;
     }
     var threeway = operation == "<=>";
     var code = sem_surface_code(operation);
+    var shift = code == SurfaceShiftLeft || code == SurfaceShiftRight || code == SurfaceShiftUnsigned;
     var returned = sem_member(n, "result");
     if !assign && code == SurfaceCoalesce && returned != null {
         // `VALUE ?? return RESULT` returns instead of supplying a fallback; the
@@ -1184,8 +1161,10 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         sem_set_type(&value.type, &first.type);
         return sem_surface_expected(c, n, expected_type);
     }
-    if assignment && (sem_swizzle_store(c, n, left, right) || !sem_ok(c)) { return sem_surface_expected(c, n, expected_type); }
     if assign {
+        if (assignment || code <= ORem) && (sem_swizzle_store(c, n, left, right, code) || !sem_ok(c)) {
+            return sem_surface_expected(c, n, expected_type);
+        }
         var value = sem_node_result(c, n, SurfaceAssign);
         if value == null { return default; }
         value.target = sem_surface_place(c, left);
@@ -1193,10 +1172,9 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
             return n;
         }
         sem_set_type(&value.type, &sem_get(value.target).type);
-        value.op = SurfaceSet;
+        value.op = code;
         var input = &value.type;
         if compound {
-            value.op = code;
             var pointer = input.pointers != 0;
             if code == SurfaceAnd || code == SurfaceOr {
                 if input.scalar != SBool || pointer {
@@ -1208,9 +1186,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
                 }
             } else {
                 if pointer {
-                    var offset = code == OAdd;
-                    offset ||= code == OSub;
-                    if offset {
+                    if code == OAdd || code == OSub {
                         sem_surface_pointee(c, n, input);
                         input = null;
                     }

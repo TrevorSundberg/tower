@@ -349,6 +349,30 @@ supply a fallback named with the `generic_` prefix. For example,
 float functions when passed as callbacks. Every index parameter must
 have type `usize`.
 
+### Updating multiple lanes
+
+Use `+=`, `-=`, `*=`, `/=` or `%=` when the selected value supports the
+corresponding arithmetic operation. The receiver is evaluated once. Tower
+reads the selected lanes before evaluating the right operand, then writes
+the result in selector order. The same lane cannot occur twice on the left.
+
+```tower
+import tower;
+import library.float_vectors;
+var transmission: f32_4 = {3, -0.0, -9, 1};
+transmission.rgb *= 0.5;
+print(transmission.r == 1.5 && transmission.b == -4.5 && transmission.a == 1);
+var point: vec(i32, 2) = {5, 7};
+point.yx += {1, 2};
+print(point.x == 7 && point.y == 8);
+```
+
+The first update scales three lanes by a scalar. The second adds a pair
+to the old `y, x` values. Braces on the right of a binary or compound
+arithmetic operator take their type from the record operator's second
+parameter. A module can supply the read, operator and store functions
+for its own record. The operator result must fit the store's value parameter.
+
 ### Counting vector lanes
 
 Use an open import of `library.vector_lanes` for `lanesof`. It accepts

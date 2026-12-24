@@ -1,0 +1,4 @@
+import tower;
+import library.float_vectors;
+var p: vec(i32, 2) = {5, 7};
+p.yy += p;

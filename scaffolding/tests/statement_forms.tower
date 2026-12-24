@@ -94,6 +94,27 @@ fn tile_writes(): bool {
     return point.r == 4294967295 && point.g == 16777218 && point.b == 16777217 && point.a == 3;
 }
 if !tile_writes() || !comptime(tile_writes()) { trap("Tile write order or overlapping lanes", 0); }
+// The source overwrites the destination. Add to the old pair and leave the
+// other two lanes as the source set them. The cursor records evaluation order.
+fn tile_delta(cursor: u32*, point: vec(u32, 4)*): vec(u32, 2) {
+    *point = {8, 10, 12, 14};
+    return tile_pair(cursor);
+}
+fn tile_updates(): bool {
+    var cursor: u32 = 1;
+    var point: vec(u32, 4) = {16777217, 7, 2, 4};
+    tile_target(&cursor, &point).yx += tile_delta(&cursor, &point);
+    if cursor != 3 || point.x != 16777220 || point.y != 9 || point.z != 12 || point.w != 14 { return false; }
+    point.rg += {2, 1};
+    var pixels: f32_4[2] = {{3, -0.0, -9, 1}, {2, 4, 6, 8}};
+    var i = 0;
+    pixels[i++].rgb *= 0.5;
+    pixels[1].wzyx /= 2;
+    return point.x == 16777222 && point.y == 10 && i == 1
+        && pixels[0] == f32_4(1.5, 0, -4.5, 1) && bits(u32, pixels[0].g) == 2147483648
+        && pixels[1] == f32_4(1, 2, 3, 4);
+}
+if !tile_updates() || !comptime(tile_updates()) { trap("Compound lane update", 0); }
 fn tile_pixel(): vec(u32, 2) {
     var cursor: u32 = 1;
     var result = tile_pair(&cursor) * 8 + tile_pair(&cursor);
@@ -206,6 +227,11 @@ var origin: Cell = {1, 2};
 if origin.yx.x != 2 { trap("Generic swizzle", 0); }
 origin.yx = {7, 13};
 if origin.x != 13 || origin.y != 7 { trap("Generic swizzle store", 0); }
+fn Cell_add(T: type, a: T, b: T): T { return {a.x + b.x, a.y + b.y}; }
+fn Cell_remainder_scalar(a: Cell, n: i32): Cell { return {a.x % n, a.y % n}; }
+origin.yx += origin;
+origin.rg %= 6;
+if origin.x != 2 || origin.y != 2 { trap("User-defined lane arithmetic", 0); }
 var pair: vec(i32, 2) = {2, 5};
 pair.yx = pair;
 if pair.x != 5 || pair.y != 2 { trap("Integer pair swap", 0); }
