@@ -2,7 +2,22 @@
 
 This inventory starts at `be4a656fb` and includes a second pass over the build recipes and manifests at `577b176da` and the live edit migration below. The tables identify which file owns each choice and where a caller can override it.
 
-Scalar and frame fixtures retain their sidecar execution profiles for direct compiler tests. The native-opcode check now selects its ordinary and retained profiles through Tower imports and module properties. The retained Linux driver configures its platform object and frame ABI bindings through CMake. [Opcode](../scaffolding/tests/native_opcodes/configured/project.tower) · [Scalar](../scaffolding/tests/temporal_scalar/execution.profile) · [Frame](../scaffolding/tests/temporal_frame/execution.profile) · [Driver](../cmake/TowerDriver.cmake)
+The [native-opcode project](../scaffolding/tests/native_opcodes/configured/project.tower)
+selects its ordinary and retained profiles through Tower imports and module
+properties. The [frame profile](../scaffolding/tests/temporal_frame/execution.profile)
+is still an input to the direct frame tests and compiler source repair.
+The [retained Linux driver](../cmake/TowerDriver.cmake) configures its
+platform object and frame ABI bindings through CMake.
+
+### Scalar recording project
+
+The [entry](../scaffolding/tests/temporal_scalar/project.tower) selects the
+sources, target, execution profiles, recorder, caller links and trace checks.
+It uses the same [guest builder](../scaffolding/tools/guest_object_linux.tower)
+as the native-opcode and live-edit projects. Follow the [standalone example](../scaffolding/tests/temporal_scalar/README.md)
+to run the entire project in an empty output directory. CMake registers
+the entry and individual test prerequisites. The Jenkins driver selection
+includes all scalar steps.
 
 ### Built-in compiler resources
 

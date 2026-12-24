@@ -63,7 +63,7 @@ if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]];
   # The Stronghold and formatting drivers have separate work directories.
   # Let CTest schedule them together and enforce the IR and package fixtures.
   driver_jobs=$((TOWER_BUILD_JOBS < 3 ? TOWER_BUILD_JOBS : 3))
-  ctest --parallel "$driver_jobs" --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-driver-stronghold(-units)?|tower-stronghold-lifetimes|tower-driver-dynamic-shift-.*|tower-driver-float-width-deterministic|tower-driver-native-values-native|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
+  ctest --parallel "$driver_jobs" --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-driver-stronghold(-units)?|tower-stronghold-lifetimes|tower-driver-dynamic-shift-.*|tower-driver-float-width-deterministic|tower-driver-native-values-native|tower-graph-temporal|tower-strict-float-selector-.*|tower-temporal-scalar-.*)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-fast(-retirement)?|heap-checkpoint(-retirement)?)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
   if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then

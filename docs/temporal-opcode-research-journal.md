@@ -261324,3 +261324,33 @@ For the 403-line listing they were 96.40 to 96.35 and 99.82 to 101.13 ms.
 Median peak RSS stayed below 78 MiB. Startup dominates these small inputs.
 The comparison used 088eaa640 before integrating 47a429263's independent
 Stronghold changes for release qualification.
+
+## 2026-12-24 — Build the scalar recording fixture from Tower
+
+On Linux x64 at 088eaa640, CTest chose the scalar profile from a sidecar,
+linked the recorder and accepted any nonzero exit for a tracked bulk move.
+The [scalar entry](../scaffolding/tests/temporal_scalar/README.md) now
+selects the typed profile for each object and runs the callers with opposite
+trace settings. It requires exit 1 and the unsupported llvm.memmove diagnostic.
+CTest still selects individual steps and builds the entry once. The native
+driver lane adds those ten cases to the previous sixteen. The frame fixture
+and compiler source repair still share the frame profile.
+
+The first prototype collided with the generated main and used a reserved
+identifier. The top-level entry built with the pinned bootstrap. With the
+same rebuilt compiler, the original nine CTest cases took 3.64 s serially,
+the standalone project 3.60 s excluding entry compilation, and the ten
+CTest cases 2.36 s with three workers including compilation. These are
+single runs with different schedules. The four objects and two programs
+were byte-identical across all three builds. Filtering to just the ordinary
+caller, tracked caller or bulk rejection from empty outputs also passed.
+
+In a copy with spaces in its path, changing the private stack write from 47
+to 53 broke the old caller. Updating only the return check still failed.
+Checking the changed cell and both recorded writes fixed the run. Rebuilding
+in place and from scratch gave identical bytes for the entry and six products.
+Both guests and callers changed. The recorder and ordinary bulk object stayed
+identical. Missing and failing compilers, missing and malformed source, a
+supported guest substituted for bulk, an unknown step and a tracked object
+linked to the ordinary caller each failed. The entry rebuilds its inputs on
+each full run. This experiment does not measure temporal repair or reuse.

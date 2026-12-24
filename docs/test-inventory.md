@@ -26,6 +26,17 @@ buffers. Running that mistake through the proposed companion's assertion body
 also failed. The legacy selector stays active until the published test-mode
 compiler discovers the companion, runs its helpers, and reports that same failure.
 
+### Scalar recording on Linux x64
+
+The [scalar project](../scaffolding/tests/temporal_scalar/README.md) retains
+all nine CTest cases under `tower-temporal-scalar-`. The additional
+`tower-temporal-scalar-project` setup compiles their common entry. The cases
+cover one recorder build, ordinary bulk compilation, tracked bulk rejection,
+and object, link and execution checks for each of two callers. The rejection
+case checks both exit status and the memory-move diagnostic. A missing input
+or compiler failure for another reason fails the case. The native Jenkins
+driver selection runs all ten.
+
 ### Findings to carry into migration
 
 - The original `layout_frontier_profile warm` failed when its zero-byte budget

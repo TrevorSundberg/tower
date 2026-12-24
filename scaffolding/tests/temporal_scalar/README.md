@@ -1,31 +1,37 @@
 # Native scalar recording fixture
 
-Run from this directory with the rebuilt x86-64 GNU/Linux driver.
+The [project entry](project.tower) builds and runs the ordinary and tracked
+callers with a shared recorder. Start at the repository root with a rebuilt
+Linux x64 compiler. Use a dedicated working directory for the products.
 
 ```sh
-towerc guest.tower --library --execution-profile execution.profile \
-  --raw-ir guest.ll --optimized-ir guest.opt.ll --depfile guest.d -o guest.o
-towerc recorder.tower --library -o recorder.o
-towerc caller.tower --link guest.o --link recorder.o -o caller
-TOWER_EXPECT_TEMPORAL_TRACE=1 ./caller
+root=$PWD
+mkdir -p build/temporal-scalar
+build/native/towerc scaffolding/tests/temporal_scalar/project.tower -o build/temporal-scalar/scalar-project
+(
+  cd build/temporal-scalar
+  TOWERC="$root/build/native/towerc" TOWER_SCALAR_SOURCE="$root/scaffolding/tests/temporal_scalar" CC=clang ./scalar-project
+)
 ```
 
-The caller prints 42 after checking the exact event sequence, scalar bits, return
+Each caller prints `42` after checking the event sequence, scalar bits, return
 value and surrounding storage for disjoint, overlapping and identical buffers.
 It also checks a dynamically indexed stack array, an unused guest load and two
-equal-value stores. For the ordinary control, omit `--execution-profile`, use a
-separate object path and run the same caller with `TOWER_EXPECT_TEMPORAL_TRACE`
-unset. Compiling `bulk.tower` with the recording profile must diagnose the
-unsupported memory move.
+equal-value stores. The project unsets `TOWER_EXPECT_TEMPORAL_TRACE` for the
+ordinary caller and sets it for the tracked caller. The ordinary bulk copy
+must compile. The tracked copy must fail with the scalar profile diagnostic
+for an unsupported `llvm.memmove` call.
 
-In a native x86-64 GNU/Linux build with `TOWER_DRIVER_TESTS=ON`, run
-`ctest -R '^tower-temporal-scalar-' --output-on-failure` from the build
-directory. The ordinary and tracked callers each link their own guest object
-against the same recorder.
+For separate cases in a native GNU/Linux x64 build with `TOWER_DRIVER_TESTS=ON`,
+run `ctest -R '^tower-temporal-scalar-' --output-on-failure` from the build
+directory. CTest builds the entry once, selects each `TOWER_SCALAR_STEP` and
+arranges its prerequisites. Leave that variable unset for the full project.
+The compiler defaults to `towerc` on PATH, the source directory to the
+working directory and the C compiler to `clang`.
 
-The profile file contains `tower.temporal.scalar.v1` followed by LF. Use the
-guest depfile and include the compiler, invocation and all dependency contents
-in build cache keys. Each tracked object carries the name in `.tower.execution`.
+The [guest builder](../../tools/guest_object_linux.tower) passes the tracked
+profile `tower.temporal.scalar.v1` and its final LF through an inherited
+anonymous file. Each tracked object carries the name in `.tower.execution`.
 The LLVM module carries an error-on-conflict profile flag and a module-local
 `!tower.temporal.site` identity on each generated recording call.
 

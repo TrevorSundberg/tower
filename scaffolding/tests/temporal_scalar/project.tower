@@ -1,0 +1,97 @@
+import tower;
+import ..backend.codegen_types as backend;
+import ..tools.guest_object_linux as guest;
+import ..tools.linux_build_commands as commands;
+import ..tools.tool_streams_posix;
+import ..host.package_paths_posix;
+import ..host.driver_files;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..library.libc;
+
+extern fn tmpfile(): void*;
+extern fn fileno(file: void*): i32;
+extern fn fseek(file: void*, offset: i64, origin: i32): i32;
+
+struct ScalarProject {
+    compiler: u8*;
+    source: u8*;
+    cc: u8*;
+    selected: u8*;
+    current: u8*;
+}
+
+// CTest can select one step after arranging its prerequisites. Without a
+// selection the same entry builds and checks both callers in order.
+fn step(p: ScalarProject*, name: u8*): bool {
+    if p.selected != null && strcmp(p.selected, name) != 0 { return false; }
+    p.current = name;
+    return true;
+}
+
+fn compile(p: ScalarProject*, name: u8*, output: u8*, profile: backend.BackendExecutionProfile, log: i32): i32 {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if !tool_join(&path, p.source, name) { return -1; }
+    var options: u8*[2] = {"--library", null};
+    return guest.build(p.compiler, path.data, "x86_64-pc-linux-gnu", output, &options[0], log, profile);
+}
+
+// A missing compiler or an unrelated frontend error must fail this test.
+fn reject_bulk(p: ScalarProject*, profile: backend.BackendExecutionProfile): bool {
+    var log = tmpfile();
+    if log == null { return false; }
+    defer fclose(log);
+    var fd = fileno(log);
+    if fd < 0 { return false; }
+    var status = compile(p, "bulk.tower", "bulk-tracked.o", profile, fd);
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    if fseek(log, 0, 0) != 0 || !tool_read_stream(log, 65536, &text) || !bytes_push(&text, 0) { return false; }
+    var diagnostic = "Temporal scalar profile requires a private in-module callee; unsupported call: llvm.memmove.";
+    if status == 1 && strstr(text.data, diagnostic) != null { return true; }
+    commands.message("Expected rejection of the tracked memory move\n");
+    commands.message(text.data);
+    return false;
+}
+
+fn link_caller(p: ScalarProject*, object: u8*, output: u8*): bool {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if !tool_join(&path, p.source, "caller.tower") { return false; }
+    var args: u8*[14] = {"/usr/bin/env", p.compiler, path.data, "--jobs", "1", "--cc", p.cc,
+        "--link", object, "--link", "recorder.o", "-o", output, null};
+    var end: u8*[1] = {null};
+    return commands.run(&args[0], &end[0]);
+}
+
+fn check_caller(program: u8*, trace: u8*): bool {
+    var args: u8*[4] = {"/usr/bin/env", trace, program, null};
+    var end: u8*[1] = {null};
+    return commands.run(&args[0], &end[0]);
+}
+
+fn run_project(p: ScalarProject*): bool {
+    var plain = backend.BackendExecutionProfile.Ordinary;
+    var tracked = backend.BackendExecutionProfile.TemporalScalarV1;
+    if step(p, "recorder") && compile(p, "recorder.tower", "recorder.o", plain, -1) != 0 { return false; }
+    if step(p, "bulk-ordinary") && compile(p, "bulk.tower", "bulk-ordinary.o", plain, -1) != 0 { return false; }
+    if step(p, "bulk-rejection") && !reject_bulk(p, tracked) { return false; }
+    if step(p, "ordinary-object") && compile(p, "guest.tower", "ordinary.o", plain, -1) != 0 { return false; }
+    if step(p, "ordinary-link") && !link_caller(p, "ordinary.o", "ordinary") { return false; }
+    if step(p, "ordinary") && !check_caller("./ordinary", "--unset=TOWER_EXPECT_TEMPORAL_TRACE") { return false; }
+    if step(p, "tracked-object") && compile(p, "guest.tower", "tracked.o", tracked, -1) != 0 { return false; }
+    if step(p, "tracked-link") && !link_caller(p, "tracked.o", "tracked") { return false; }
+    if step(p, "tracked") && !check_caller("./tracked", "TOWER_EXPECT_TEMPORAL_TRACE=1") { return false; }
+    return p.current != null;
+}
+
+var project: ScalarProject = {
+    compiler: getenv("TOWERC") ?? "towerc", source: getenv("TOWER_SCALAR_SOURCE") ?? ".",
+    cc: getenv("CC") ?? "clang", selected: getenv("TOWER_SCALAR_STEP"), ..default
+};
+if !run_project(&project) {
+    commands.message(project.current ?? "Unknown scalar step");
+    commands.message(" failed\n");
+    exit(1);
+}

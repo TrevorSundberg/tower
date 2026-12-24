@@ -250,33 +250,27 @@ function(tower_driver_integrate)
       set(fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_scalar")
       set(work "${CMAKE_CURRENT_BINARY_DIR}/temporal-scalar")
       file(MAKE_DIRECTORY "${work}")
-      add_test(NAME tower-temporal-scalar-recorder COMMAND towerc "${fixture}/recorder.tower"
-        --library --jobs 1 -o "${work}/recorder.o")
-      set_tests_properties(tower-temporal-scalar-recorder PROPERTIES FIXTURES_SETUP temporal_recorder)
-      add_test(NAME tower-temporal-scalar-bulk-ordinary COMMAND towerc "${fixture}/bulk.tower"
-        --library --jobs 1 -o "${work}/bulk-ordinary.o")
-      add_test(NAME tower-temporal-scalar-bulk-rejection COMMAND towerc "${fixture}/bulk.tower"
-        --library --jobs 1 --execution-profile "${fixture}/execution.profile" -o "${work}/bulk-tracked.o")
-      set_tests_properties(tower-temporal-scalar-bulk-ordinary PROPERTIES FIXTURES_SETUP temporal_bulk)
-      set_tests_properties(tower-temporal-scalar-bulk-rejection PROPERTIES FIXTURES_REQUIRED temporal_bulk WILL_FAIL TRUE)
-      set(scalar_tests tower-temporal-scalar-recorder tower-temporal-scalar-bulk-ordinary tower-temporal-scalar-bulk-rejection)
+      # The entry also runs end to end without CTest. Keep individual test
+      # names and prerequisites for filtered and parallel runs.
+      add_test(NAME tower-temporal-scalar-project COMMAND towerc "${fixture}/project.tower"
+        --jobs 1 -o "${work}/scalar-project")
+      set_tests_properties(tower-temporal-scalar-project PROPERTIES FIXTURES_SETUP scalar_project)
+      set(scalar_tests tower-temporal-scalar-project)
+      foreach(step IN ITEMS recorder bulk-ordinary bulk-rejection ordinary-object ordinary-link ordinary
+          tracked-object tracked-link tracked)
+        set(test "tower-temporal-scalar-${step}")
+        add_test(NAME ${test} COMMAND "${CMAKE_COMMAND}" -E env
+          "TOWERC=$<TARGET_FILE:towerc>" "CC=${CMAKE_C_COMPILER}" "TOWER_SCALAR_SOURCE=${fixture}"
+          "TOWER_SCALAR_STEP=${step}" "${work}/scalar-project")
+        set_tests_properties(${test} PROPERTIES WORKING_DIRECTORY "${work}"
+          FIXTURES_REQUIRED scalar_project FIXTURES_SETUP "scalar_${step}")
+        list(APPEND scalar_tests ${test})
+      endforeach()
+      set_property(TEST tower-temporal-scalar-bulk-rejection APPEND PROPERTY FIXTURES_REQUIRED scalar_bulk-ordinary)
       foreach(mode IN ITEMS ordinary tracked)
-        set(profile_args "")
-        set(trace_env --unset=TOWER_EXPECT_TEMPORAL_TRACE)
-        if(mode STREQUAL "tracked")
-          set(profile_args --execution-profile "${fixture}/execution.profile")
-          set(trace_env TOWER_EXPECT_TEMPORAL_TRACE=1)
-        endif()
         set(test "tower-temporal-scalar-${mode}")
-        add_test(NAME ${test}-object COMMAND towerc "${fixture}/guest.tower" --library
-          --jobs 1 ${profile_args} -o "${work}/${mode}.o")
-        set_tests_properties(${test}-object PROPERTIES FIXTURES_SETUP ${test}-object)
-        add_test(NAME ${test}-link COMMAND towerc "${fixture}/caller.tower" --jobs 1
-          --cc "${CMAKE_C_COMPILER}" --link "${work}/${mode}.o" --link "${work}/recorder.o" -o "${work}/${mode}")
-        set_tests_properties(${test}-link PROPERTIES FIXTURES_REQUIRED "${test}-object;temporal_recorder" FIXTURES_SETUP ${test}-link)
-        add_test(NAME ${test} COMMAND "${CMAKE_COMMAND}" -E env "${trace_env}" "${work}/${mode}")
-        set_tests_properties(${test} PROPERTIES FIXTURES_REQUIRED ${test}-link)
-        list(APPEND scalar_tests ${test}-object ${test}-link ${test})
+        set_property(TEST ${test}-link APPEND PROPERTY FIXTURES_REQUIRED "scalar_${mode}-object" scalar_recorder)
+        set_property(TEST ${test} APPEND PROPERTY FIXTURES_REQUIRED "scalar_${mode}-link")
       endforeach()
       set(frame_fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_frame")
       tower_runtime_object(temporal-source-sites "${frame_fixture}/source_sites.tower" "${triple}")
