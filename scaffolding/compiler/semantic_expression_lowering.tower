@@ -858,6 +858,10 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
             if !sem_ok(c) { return default; }
             value.right = sem_lift_value(c, block, value.right);
             if !sem_ok(c) { return default; }
+            if value.kind == KTypeConstruct && value.third != null {
+                value.third = sem_lift_value(c, block, value.third);
+                if !sem_ok(c) { return default; }
+            }
             value.value = sem_lift_value(c, block, value.value);
             if !sem_ok(c) { return default; }
         }

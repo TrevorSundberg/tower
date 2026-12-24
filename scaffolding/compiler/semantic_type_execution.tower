@@ -230,9 +230,11 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
             } else if scalar == InvalidTypeScalar { sem_type_execution_error(c, request, "Unsupported primitive numeric width"); }
             else {
                 state.type = { scalar: scalar, pointer_bytes: c.program.pointer_bytes, ..default };
-                var policy = floating && sem_get(state.subject).right != null ? request.second
-                    : integer && sem_get(state.subject).third != null ? request.third : maxof(u64);
-                if policy != maxof(u64) {
+                // Even an all-ones mask is an explicit policy and needs validation.
+                var operation = sem_get(state.subject);
+                var operand = floating ? operation.right : operation.third;
+                if operand != null {
+                    var policy = floating ? request.second : request.third;
                     if policy > convert(u64, BinaryArithmeticMask) {
                         sem_type_execution_error(c, request,
                             floating ? "Unsupported floating arithmetic policy bits" : "Unsupported integer arithmetic policy bits");

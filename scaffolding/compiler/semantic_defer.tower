@@ -79,6 +79,9 @@ export fn sem_defer_clone(c: SemanticContext*, parent: void*, original: void*, c
     found.value = entity;
     value.left = sem_defer_clone(c, entity, source.left, clones, to);
     value.right = sem_defer_clone(c, entity, source.right, clones, to);
+    if source.kind == KTypeConstruct && source.third != null {
+        value.third = sem_defer_clone(c, entity, source.third, clones, to);
+    }
     value.value = sem_defer_clone(c, entity, source.value, clones, to);
     value.target = sem_defer_clone(c, entity, source.target, clones, to);
     value.body = sem_defer_clone(c, entity, source.body, clones, to);

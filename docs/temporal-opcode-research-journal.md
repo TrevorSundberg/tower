@@ -261097,3 +261097,61 @@ zero wrong, refused, fallback, history, time and peak failures.
 Both target preview checks passed. Reproduce all guests with
 the two differential stages and the final isolated
 `TOWER_SPLICE_TESTS` invocation in `internal.sh`.
+
+## 2026-12-24 — Evaluate an integer type's arithmetic policy in order
+
+On 6c7751202 a function returning `integer_type(32, 1, mask)` could reject
+its own parameter as a runtime capture. A nested call in the third
+position failed with "Missing suspended call result". The preceding
+argument-count work fixed malformed calls. These examples have the right
+argument count.
+
+The staged clone now copies the third constructor operand so the binding
+remap sees its local references. The expression pass lifts it after the
+width and signedness, and the graph interpreter schedules it in reverse
+stack order. These changes are confined to type constructors. Experiments
+adding more general edges to binding and body discovery did not fix the
+imported example and were discarded. The constructor request also used
+the largest u64 as an absent policy. A staged `float_type(32, maxof(u64))`
+therefore succeeded despite unsupported bits. The presence of the operand
+now controls validation in both numeric constructors.
+
+With direct Foundation input, the first fix still printed only 1 and 2
+in Fast before the capability error. Emitting the third operand restored
+3 and made its own failures take priority. The extended execution tests
+then found that the independent Foundation evaluator trapped before any
+operand ran. It now evaluates the supplied arguments in order. Existing
+two-argument tests remain. The reference example in `docs/type-values.md`
+prints 42 with a parameter and an imported flag. The execution fixture's
+counter checks a single ordered evaluation at both pointer widths.
+
+LLVM 19 Release, `tower-lr-work-tests scaffolding type-smoke`,
+`tower-execution-tests scaffolding` with types, functions and semantics,
+and 20 focused CTests passed. The first two direct Foundation probes
+tried to put division in operand-only positions. A local initializer
+exercises the division trap. Across Linux x64 and WASI, one and four
+workers, `towerc --interpret` and `--interpret-fast` agreed on 368
+diagnostic and success checks plus 16 imported checks and eight runs of
+the reference example. Another 72 checks agreed on runtime output and
+trap text. A separate issue persists on both revisions. The fast CLI
+can point a runtime constructor trap at `types.tower` after normalization
+even for a two-argument call. Track the source mapping separately.
+
+The differential returned 1 for one intended change in 1,037 inputs.
+The updated constructor fixture now succeeds with zero failures.
+The other 665 canonical outputs and 371 rejections matched. Nine scene
+planes, 22 Vulkan and WebGPU reconstruction outputs and both generated
+shader modules matched the previous run. The editable compiler probe
+totalled 4,455,328 bytes in 25 objects, up 99 bytes from Jenkins 1064.
+
+On the idle Ryzen 5 9600X, identical executable and resource paths,
+one warm-up and six alternating trials per variant, median whole
+compile times in ms (parent to candidate) for a missing sign, a valid
+policy and 513 calls were 249.59 to 250.29, 252.09 to 251.30
+and 334.41 to 335.28 with one worker. Four workers gave 270.60 to
+273.14, 269.44 to 270.54 and 352.59 to 352.28. On a 75,000-iteration
+ordinary addition loop without type constructors, the median across ten
+post-warm-up runs per compiler was 67.42 ms then 66.95 ms for the graph.
+The normalized fast path took about 0.03 ms in both builds, too short
+to measure per-operation effects. All printed 2812462500. No speedup
+claim.

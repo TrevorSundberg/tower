@@ -195,6 +195,10 @@ fn type_construction_tests(modules: void*, root: u8*, bedrock: u8*, foundation: 
     struct_value_reject(modules, "import tower;fn invalid():type{return integer_type(24,1);}fn selected():type{if true{return invalid();}return i32;}var Bad:type=selected();", "Unsupported primitive numeric width");
     struct_value_reject(modules, "import tower;fn make():type{var sign:usize=2;var result:type=integer_type(32,sign);return result;}var Bad:type=make();", "Integer signedness");
     struct_value_reject(modules, "import tower;fn make():type{var result:type=float_type(16);return result;}var Bad:type=make();", "Unsupported primitive numeric width");
+    struct_value_reject(modules, "import tower;fn make(mask:usize):type{return integer_type(32,1,mask);}var Step:type=make(3);fn bad(x:Step):Step{return x*x;}", "The integer type policy disallows this arithmetic operation");
+    struct_value_reject(modules, "import tower;var mask:usize=3;fn make():type{return integer_type(32,1,mask);}var Step:type=make();mask=7;", "binding is mutable");
+    struct_value_reject(modules, "import tower;fn make():type{return integer_type(32,1,maxof(u64));}var Bad:type=make();", "Unsupported integer arithmetic policy bits");
+    struct_value_reject(modules, "import tower;fn make():type{return float_type(32,maxof(u64));}var Bad:type=make();", "Unsupported floating arithmetic policy bits");
     struct_value_reject(modules, "import tower;fn make():type{var n:i8=-1;var result:type=array_type(u8,n);return result;}var Bad:type=make();", "Array length");
     struct_value_reject(modules, "import tower;fn make():type{var result:type=array_type(u8,0);return result;}var Bad:type=make();", "Array length");
     struct_value_reject(modules, "import tower;fn make():type{var result:type=array_type(u8,1048577);return result;}var Bad:type=make();", "Array length");
@@ -263,6 +267,13 @@ fn type_construction_runtime_tests(modules: void*): void {
         type_construction_runtime_trial(modules,
             "import tower;fn first():usize{print(1);return 32;}fn second():usize{print(2);return 1/0;}fn make():void{var result:type=integer_type(first(),second());}make();",
             "1\n2\n", "Division by zero", width);
+        // Foundation leaves operand calls in the constructor, without lifted temporaries.
+        type_construction_runtime_trial(modules,
+            "import foundation;fn part(n:usize,v:usize):usize{print(n);return v;}fn make():void{var t:type=integer_type(part(1,32),part(2,1),part(3,3));print(9);}make();",
+            "1\n2\n3\n", capability, width);
+        type_construction_runtime_trial(modules,
+            "import foundation;fn mask():usize{print(3);var bad:usize=1/0;return bad;}fn make():void{var t:type=integer_type(32,1,mask());}make();",
+            "3\n", "Division by zero", width);
         type_construction_runtime_trial(modules,
             "import tower;fn unused():void{var result:type=integer_type(24,2);}fn chosen(take:bool):void{if take {var result:type=integer_type(24,2);}print(0);}chosen(false);",
             "0\n", "", width);

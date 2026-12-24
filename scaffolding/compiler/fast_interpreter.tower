@@ -481,6 +481,7 @@ fn fm_value(f: FMState*, node: void*): usize {
     if n.kind == KTypeConstruct {
         if n.left != null { fm_value(f, n.left); }
         if n.right != null { fm_value(f, n.right); }
+        if n.third != null { fm_value(f, n.third); }
         var result = fm_register(f);
         fm_emit(f, FMTypeConstruction, result, 0, 0);
         return result;

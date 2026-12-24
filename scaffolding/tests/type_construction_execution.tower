@@ -1,4 +1,5 @@
 import tower;
+import library.arithmetic as op;
 
 struct ConstructedRecord { value: i32; next: ConstructedRecord*; }
 
@@ -6,6 +7,20 @@ fn constructed_integer(width: usize, sign: usize): type {
     var actual = width;
     actual *= 2;
     var result: type = integer_type(actual, sign);
+    return result;
+}
+
+fn checked_operand(next: usize*, position: usize, value: usize): usize {
+    if *next != position { return 31; }
+    *next += 1;
+    return value;
+}
+
+fn constructed_step(mask: usize): type {
+    var next: usize = 0;
+    var result: type = integer_type(checked_operand(&next, 0, 32),
+        checked_operand(&next, 1, 1), checked_operand(&next, 2, mask | op.Subtract));
+    if next != 3 { return u8; }
     return result;
 }
 
@@ -62,6 +77,7 @@ fn constructed_callback(T: type): type { return function(T, T); }
 
 var ConstructedSigned: type = constructed_integer(16, 1);
 var ConstructedUnsigned: type = constructed_integer(8, 0);
+var Step: type = constructed_step(op.Add);
 var ConstructedLoop: type = constructed_loop();
 var ConstructedFloat: type = constructed_float(true);
 var ConstructedPointer: type = constructed_pointer(ConstructedRecord);
@@ -76,6 +92,8 @@ var ConstructedCallback: type = constructed_callback(i32);
 fn verify_construction(): i32 {
     var failures: i32 = 0;
     if ConstructedSigned != i32 || ConstructedUnsigned != u16 || ConstructedLoop != i32 { failures++; }
+    var step: Step = 5;
+    if sizeof(Step) != 4 || step + step - step != step { failures++; }
     if ConstructedFloat != f64 || ConstructedLazy != u16 || ConstructedBranch != i32 { failures++; }
     if ConstructedPointer != type_value(ConstructedRecord*) { failures++; }
     if ConstructedArray != type_value(ConstructedRecord[3]) { failures++; }

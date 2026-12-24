@@ -2247,6 +2247,8 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                 }
                 else {
                     ix_queue(m, n.value, 2, offset);
+                    // The stack evaluates width, signedness and policy in source order.
+                    if n.kind == KTypeConstruct { ix_queue(m, n.third, 2, offset); }
                     ix_queue(m, n.right, 2, offset);
                     ix_queue(m, n.left, 2, offset);
                 }

@@ -167,6 +167,23 @@ fn advance(x: Step, delta: Step): Step { return x + delta; }
 fn scale_by(x: Scale, factor: Scale): Scale { return x * factor; }
 ```
 
+The policy can also be computed inside a type-returning function. Each
+operand runs once, from left to right. An earlier failure stops evaluation
+before the later operands run.
+
+```tower
+import tower;
+import library.arithmetic as op;
+
+fn step_type(allowed: usize): type {
+    return integer_type(32, 1, allowed | op.Subtract);
+}
+
+var Step: type = step_type(op.Add);
+fn twice(x: Step): Step { return x + x; }
+print(twice(21)); // 42
+```
+
 Each flag controls the binary operator and its compound assignment. Multiplying
 two `Step` values produces a checker diagnostic on the multiplication.
 Transparent aliases inherit the selected operations. Two different selections
@@ -175,7 +192,7 @@ layout and calling convention follow the underlying numeric representation.
 
 The flags have values 1, 2, 4 and 8 for addition, subtraction, multiplication
 and division. An explicit zero disables all four. The checker rejects bits
-outside this set. Remainder, bitwise operators, shifts, comparisons, unary
+outside this set, including `maxof(u64)`. Remainder, bitwise operators, shifts, comparisons, unary
 operators and conversions follow their existing rules.
 
 To migrate an old declaration such as `var Step: type = i32 : 3;`, use the
