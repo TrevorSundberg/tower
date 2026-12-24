@@ -74,6 +74,23 @@ fn sem_apply_binary_policy(c: SemanticContext*, type: FoundationType*, policy: v
     type.denied_arithmetic |= BinaryArithmeticMask ^ convert(u32, sem_get(mask).bits);
 }
 
+fn sem_type_arguments(c: SemanticContext*, node: void*): vector(void*)* {
+    return sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+}
+
+// Discovery and checking must agree before either requests an operand.
+fn sem_primitive_arity(integer: bool, floating: bool, supplied: usize): usize {
+    if integer { return supplied == IntegerPolicyConstructorArity ? IntegerPolicyConstructorArity : IntegerTypeConstructorArity; }
+    if floating { return supplied == FloatPolicyConstructorArity ? FloatPolicyConstructorArity : FloatTypeConstructorArity; }
+    return 0;
+}
+
+fn sem_representation_count_error(c: SemanticContext*, node: void*, name: u8*, arity: usize, supplied: usize): void {
+    var counts = name == "integer_type" ? "2 (width, signedness) or 3 with an arithmetic policy"
+        : name == "float_type" ? "1 (width) or 2 with an arithmetic policy" : sem_decimal(c, convert(u64, arity));
+    sem_count_diagnostic(c, node, "type constructor", name, counts, supplied);
+}
+
 fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType* {
     if name == "syntax" { return sem_syntax_type(c, n); }
     var integer = name == "integer_type";
@@ -84,13 +101,11 @@ fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType*
     var metatype = name == "type_type";
     var checked = name == "checked_node_type";
     if !integer && !floating && !boolean && !empty && !address && !metatype && !checked { return null; }
-    var arguments = sem_collect(c, sem_member(n, "args"), sem_is(n, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+    var arguments = sem_type_arguments(c, n);
     if !sem_ok(c) { return default; }
-    var arity: usize = integer ? IntegerTypeConstructorArity : floating ? FloatTypeConstructorArity : 0;
-    var qualified = integer && arguments.length == IntegerPolicyConstructorArity
-        || floating && arguments.length == FloatPolicyConstructorArity;
-    if arguments.length != arity && !qualified {
-        sem_fail(c, n, "Wrong argument count for primitive type constructor");
+    var arity = sem_primitive_arity(integer, floating, arguments.length);
+    if arguments.length != arity {
+        sem_representation_count_error(c, n, name, arity, arguments.length);
         return sem_type_new(c, SI32, 0, null);
     }
     var scalar = checked ? SChecked : metatype ? SType : boolean ? SBool : empty ? SVoid : SUSize;
@@ -106,8 +121,8 @@ fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType*
         if scalar == InvalidTypeScalar { sem_fail(c, n, "Unsupported primitive numeric width"); }
     }
     var result = sem_type_new(c, scalar, 0, null);
-    if qualified && sem_ok(c) {
-        sem_apply_binary_policy(c, result, integer ? arguments.data[2] : arguments.data[1], floating);
+    if sem_ok(c) && (integer && arity == IntegerPolicyConstructorArity || floating && arity == FloatPolicyConstructorArity) {
+        sem_apply_binary_policy(c, result, arguments.data[arity - 1], floating);
     }
     return result;
 }
@@ -518,15 +533,19 @@ fn sem_type_declaration_context(c: SemanticContext*, node: void*): bool {
 // arguments there is nothing from which to infer the omitted types.
 fn sem_argument_count_error(c: SemanticContext*, node: void*, kind: u8*, name: u8*,
     arity: usize, supplied: usize, inferred: usize): void {
-    var subject = kind;
-    if name != null {
-        var quoted = sem_cat(c, "'", sem_cat(c, name, "'"));
-        subject = kind == null ? quoted : sem_cat(c, kind, sem_cat(c, " ", quoted));
-    }
     var counts = sem_decimal(c, convert(u64, arity));
     if inferred != 0 && inferred != arity {
         counts = sem_cat(c, counts, sem_cat(c, " with explicit types or ", sem_decimal(c, convert(u64, inferred))));
         counts = sem_cat(c, counts, " if types can be inferred");
+    }
+    sem_count_diagnostic(c, node, kind, name, counts, supplied);
+}
+
+fn sem_count_diagnostic(c: SemanticContext*, node: void*, kind: u8*, name: u8*, counts: u8*, supplied: usize): void {
+    var subject = kind;
+    if name != null {
+        var quoted = sem_cat(c, "'", sem_cat(c, name, "'"));
+        subject = kind == null ? quoted : sem_cat(c, kind, sem_cat(c, " ", quoted));
     }
     var message = sem_cat(c, "Wrong argument count for ", sem_cat(c, subject, ": expected "));
     var actual = sem_cat(c, ", got ", sem_decimal(c, convert(u64, supplied)));
@@ -543,12 +562,7 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): 
         sem_fail(c, n, step7);
         return null;
     }
-    var wanted: u8* = "CoreTypeArgument";
-    if sem_is(n, "CoreCall") {
-        wanted = "CoreCallArgument";
-    }
-    var step9 = sem_member(n, "args");
-    var args: vector(void*)* = sem_collect(c, step9, wanted);
+    var args = sem_type_arguments(c, n);
     if !sem_ok(c) { return default; }
     if args.length == 0 && !sem_is(n, "CoreCall") {
         var step15 = sem_member(n, "args");
@@ -613,11 +627,11 @@ fn sem_type_call(c: SemanticContext*, n: void*): FoundationType* {
     if primitive != null { return primitive; }
     if name == "pointer_type" || name == "array_type" {
         var pointer = name == "pointer_type";
-        var args = sem_collect(c, sem_member(n, "args"), sem_is(n, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+        var args = sem_type_arguments(c, n);
         if !sem_ok(c) { return default; }
         var arity: usize = pointer ? 1 : ArrayTypeConstructorArity;
         if args.length != arity {
-            sem_fail(c, n, "Wrong argument count for type constructor");
+            sem_representation_count_error(c, n, name, arity, args.length);
             return sem_type_new(c, SI32, 0, null);
         }
         var type = sem_type_copy(c, sem_type(c, args.data[0]));
@@ -632,7 +646,7 @@ fn sem_type_call(c: SemanticContext*, n: void*): FoundationType* {
     }
     var definition: void* = sem_resolve(c, c.type_functions, step1, name);
     if definition == null && name == "function" && sem_type_identity_call(c, n) {
-        var arguments = sem_collect(c, sem_member(n, "args"), sem_is(n, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+        var arguments = sem_type_arguments(c, n);
         if !sem_ok(c) { return default; }
         if arguments.length == 0 {
             sem_fail(c, n, "function requires a return type followed by its parameter types");

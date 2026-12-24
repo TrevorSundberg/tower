@@ -68,10 +68,9 @@ fn sem_type_construct_value(c: SemanticContext*, node: void*, name: u8*,
         }
         return true;
     }
-    var arity: usize = integer && arguments.length == IntegerPolicyConstructorArity ? 3
-        : integer || array || floating && arguments.length == FloatPolicyConstructorArity ? 2 : 1;
+    var arity: usize = pointer ? 1 : array ? ArrayTypeConstructorArity : sem_primitive_arity(integer, floating, arguments.length);
     if arguments.length != arity {
-        sem_fail(c, node, "Wrong argument count for representation type constructor");
+        sem_representation_count_error(c, node, name, arity, arguments.length);
         return true;
     }
     var value = sem_node_result(c, node, KTypeConstruct);
@@ -85,18 +84,14 @@ fn sem_type_construct_value(c: SemanticContext*, node: void*, name: u8*,
         sem_fail(c, arguments.data[0], "Type constructor requires an integer argument");
         return true;
     }
-    if arity == 2 {
+    if arity >= 2 {
         value.right = sem_operand(c, arguments.data[1], null);
         if sem_ok(c) && !semantic_integer(&sem_get(value.right).type) {
             sem_fail(c, arguments.data[1], "Type constructor requires an integer argument");
         }
     }
-    if arity == 3 {
-        value.right = sem_operand(c, arguments.data[1], null);
-        if sem_ok(c) && !semantic_integer(&sem_get(value.right).type) {
-            sem_fail(c, arguments.data[1], "Type constructor requires an integer argument");
-        }
-        if sem_ok(c) { value.third = sem_operand(c, arguments.data[2], null); }
+    if arity == 3 && sem_ok(c) {
+        value.third = sem_operand(c, arguments.data[2], null);
         if sem_ok(c) && !semantic_integer(&sem_get(value.third).type) {
             sem_fail(c, arguments.data[2], "Type constructor requires an integer argument");
         }

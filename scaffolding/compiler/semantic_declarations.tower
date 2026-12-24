@@ -133,8 +133,7 @@ fn sem_array_type_add(c: SemanticContext*, node: void*, parent: SemanticDeclarat
     result.array_base = sem_member(node, "base");
     result.array_count = sem_array_count(node);
     if result.array_base == null {
-        var arguments = sem_collect(c, sem_member(node, "args"),
-            sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+        var arguments = sem_type_arguments(c, node);
         if !sem_ok(c) { return null; }
         if arguments.length == ArrayTypeConstructorArity {
             result.array_base = arguments.data[0];
@@ -152,7 +151,9 @@ fn sem_array_type_add(c: SemanticContext*, node: void*, parent: SemanticDeclarat
 
 fn sem_array_type_check(c: SemanticContext*, result: SemanticDeclaration*): void {
     if result.array_base == null || result.array_count == null {
-        sem_fail(c, result.subject, "Wrong argument count for type constructor");
+        // Only array_type calls with the wrong count lack a prepared pair.
+        var arguments = sem_type_arguments(c, result.subject);
+        if sem_ok(c) { sem_representation_count_error(c, result.subject, "array_type", ArrayTypeConstructorArity, arguments.length); }
         return;
     }
     var element = sem_type(c, result.array_base);

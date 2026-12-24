@@ -260983,3 +260983,50 @@ the object and relinked. The next invocation had no work. All three reactor
 binaries and all 12 packaged products matched a clean build. All five Node
 formatter cases passed. This moves test selection into Tower. The built-in
 module inventory and the external bootstrap stages remain separate.
+
+## 2026-12-24 — Counts for representation constructors
+
+On e4f732e73, `var T: type = integer_type(32);` reported a wrong
+primitive argument count. Returning the same expression from a function
+reported a wrong representation argument count. Neither identified the
+missing signedness or explained the optional policy. The two checkers
+and the declaration dependency scan each encoded the accepted counts.
+Array preparation kept only a valid pair of arguments.
+
+The checker now shares numeric arity selection across those three paths,
+checks each operand once in order and uses the named call diagnostic.
+An invalid prepared `array_type` recounts its arguments on the error path.
+No new syntax, stage rule, layout or stored declaration field is needed.
+The executable cases in `tests/execution_semantic_cases.tower` check
+exact messages and offsets. For example, `float_type()` reports the
+required width and optional policy at the start of the constructor in
+both a binding and a return. The existing binding failures now check the
+name and counts. No test was removed.
+
+With LLVM 19 Release, `tower-lr-work-tests scaffolding type-smoke`,
+`tower-execution-tests scaffolding` with semantics, types and functions,
+and 20 selected CTests passed. Across 38 examples, `towerc --interpret`
+and `--interpret-fast` on x86_64 Linux and wasm32-wasi with one and four
+workers agreed in all 304 runs. Relative to the parent, 23 messages
+changed with unchanged locations and 15 results were identical. Nine
+scene planes, 22 Vulkan and WebGPU reconstruction outputs and the shader
+modules matched the preceding run. A first-edit probe using an older
+manifest lacked the newly split `host/ide_format_inputs.tower`. Restoring
+it in the disposable project produced 4,455,229 bytes in 25 objects,
+463 extra bytes in compiler-semantics.o relative to Jenkins 1061.
+
+A separate control still fails on both compilers. A function returning
+`integer_type(32, 1, mask)` with a `usize` parameter supplied by
+`op.Add | op.Subtract` reports a runtime storage capture. Literal 3
+works and restricts multiplication, as does the parameter in
+`float_type(32, mask)`. Trace third operand dependencies separately.
+
+Across 1,037 preflighted sources, 666 canonical Foundation results and
+371 first errors matched. In six alternating measured rounds after one
+warm-up on a quiet Ryzen 5 9600X, swapping both binaries at the same
+path, median total compile times in ms (parent to candidate) were
+253.87 to 254.17 for the missing sign, 253.35 to 255.24 for the repair
+and 344.89 to 344.49 for the repeated-call fixture with one worker.
+With four workers the respective pairs were 273.05 to 276.61, 273.52 to
+276.74 and 356.40 to 361.41. These are whole compilations. The four-worker
+medians rose by 1.2 to 1.4 percent. The sample does not establish a cause.

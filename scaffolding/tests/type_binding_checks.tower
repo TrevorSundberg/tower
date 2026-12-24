@@ -53,8 +53,8 @@ fn type_binding_tests(modules: void*, root: u8*): void {
     struct_value_reject(modules, "import tower;var A:type=integer_type(32,2);", "Integer signedness");
     struct_value_reject(modules, "import tower;var A:type=i32 : 3;", "Unexpected ':'");
     struct_value_reject(modules, "import tower;import library.arithmetic as op;var Step:type=integer_type(32,1,op.Add|op.Subtract);fn bad(x:Step):Step{return x*x;}print(bad(2));", "The integer type policy disallows this arithmetic operation");
-    struct_value_reject(modules, "import tower;var A:type=integer_type(32);", "Wrong argument count");
-    struct_value_reject(modules, "import tower;var A:type=array_type(i32);", "Wrong argument count");
+    struct_value_reject(modules, "import tower;var A:type=integer_type(32);", "'integer_type': expected 2 (width, signedness) or 3 with an arithmetic policy, got 1");
+    struct_value_reject(modules, "import tower;var A:type=array_type(i32);", "'array_type': expected 2, got 1");
     struct_value_reject(modules, "import tower;var A:type=array_type(A,1);", "dependency cycle");
     struct_value_reject(modules, "import tower;var A:type=array_type(i32,missing);", "Unknown local");
     struct_value_reject(modules, "import foundation_syntax;var n:i32;", "Unknown type 'i32'");
@@ -201,7 +201,7 @@ fn type_construction_tests(modules: void*, root: u8*, bedrock: u8*, foundation: 
     struct_value_reject(modules, "import tower;fn make():type{var result:type=array_type(void,1);return result;}var Bad:type=make();", "void elements");
     struct_value_reject(modules, "import tower;fn make():type{var result:type=integer_type(true,1);return result;}", "integer argument");
     struct_value_reject(modules, "import tower;fn make():type{var result:type=pointer_type(1);return result;}", "integer literal needs an integer type");
-    struct_value_reject(modules, "import tower;fn make():type{var result:type=integer_type(32);return result;}", "Wrong argument count");
+    struct_value_reject(modules, "import tower;fn make():type{var result:type=integer_type(32);return result;}", "'integer_type': expected 2 (width, signedness) or 3 with an arithmetic policy, got 1");
     struct_value_reject(modules, "import tower;fn make():type{return function();}var Bad:type=make();", "requires a return type");
     struct_value_reject(modules, "import tower;fn make():type{return function(i32,void);}var Bad:type=make();", "parameter cannot have void type");
     puts("Executed type constructors: stage requests, target widths, errors, canonical reconstruction and worker determinism pass.");

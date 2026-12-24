@@ -93,17 +93,13 @@ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*): 
     var constructor = result.constructor;
     if constructor == null || constructor.phase != SemanticConstructorPhase.Call { return 0; }
     var node = result.subject;
-    var arguments = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+    var arguments = sem_type_arguments(c, node);
     if !sem_ok(c) { return default; }
     var definition = constructor.definition;
     if definition == null {
         var name = sem_identifier(c, sem_member(node, "name"));
         if !sem_ok(c) { return default; }
-        var arity: usize = name == "integer_type" ? IntegerTypeConstructorArity
-            : name == "float_type" ? FloatTypeConstructorArity : 0;
-        if arguments.length != arity
-            && !(name == "integer_type" && arguments.length == IntegerPolicyConstructorArity)
-            && !(name == "float_type" && arguments.length == FloatPolicyConstructorArity) { return 0; }
+        if arguments.length != sem_primitive_arity(name == "integer_type", name == "float_type", arguments.length) { return 0; }
         foreach(var argument in arguments) {
             var waiting = sem_type_value_request(c, argument, result, null);
             if !sem_ok(c) || waiting != 0 { return waiting; }

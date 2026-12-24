@@ -95,6 +95,12 @@ fn execution_semantic_invalid(index: usize): u8* {
     if index == 67 { return "import tower; fn f(x:i32):i32{return x;} var p=f; p();"; }
     if index == 68 { return "import tower; fn pair(L:type,a:L,R:type,b:R):L{return a;} pair(i32, 1, 2);"; }
     if index == 69 { return "import tower; fn empty(T:type):T{return default;} empty(i32, 1);"; }
+    if index == 70 { return "import tower; var a: integer_type(32, 1, 0, 1);"; }
+    if index == 71 { return "import tower; var T: type = float_type();"; }
+    if index == 72 { return "import tower; fn make(): type { return float_type(); }"; }
+    if index == 73 { return "import tower; var a: array_type(i32, 2, 3);"; }
+    if index == 74 { return "import tower; fn make(): type { return pointer_type(); }"; }
+    if index == 75 { return "import tower; var T: type = boolean_type(1);"; }
     return null;
 }
 
@@ -169,6 +175,11 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 67 { return "Wrong argument count for function value: expected 1, got 0"; }
     if index == 68 { return "Wrong argument count for template 'pair': expected 4 with explicit types or 2 if types can be inferred, got 3"; }
     if index == 69 { return "Wrong argument count for template 'empty': expected 1, got 2"; }
+    if index == 70 { return "Wrong argument count for type constructor 'integer_type': expected 2 (width, signedness) or 3 with an arithmetic policy, got 4"; }
+    if index == 71 || index == 72 { return "Wrong argument count for type constructor 'float_type': expected 1 (width) or 2 with an arithmetic policy, got 0"; }
+    if index == 73 { return "Wrong argument count for type constructor 'array_type': expected 2, got 3"; }
+    if index == 74 { return "Wrong argument count for type constructor 'pointer_type': expected 1, got 0"; }
+    if index == 75 { return "Wrong argument count for type constructor 'boolean_type': expected 0, got 1"; }
     return null;
 }
 fn execution_semantic_offset(index: usize): usize {
@@ -241,6 +252,9 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 66 { return 68; }
     if index == 67 || index == 69 { return 36; }
     if index == 68 { return 44; }
+    if index == 70 || index == 73 { return 7; }
+    if index == 71 || index == 75 { return 14; }
+    if index == 72 || index == 74 { return 25; }
     return 0;
 }
 
