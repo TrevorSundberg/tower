@@ -1,0 +1,20 @@
+import tower;
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 31;
+    prices[2] = 63;
+
+    var first = &prices[0];
+    var second = &prices[1];
+    var previous = *first;
+    prices[0] = *second;
+    prices[2] = previous;
+
+    var updated = &prices[2];
+    print(*second);
+    print(*updated);
+    print(prices[0]);
+}

@@ -11138,3 +11138,273 @@ into the array. Check that the source is initialized, the destination
 is in bounds, all earlier loans to that element have ended, and
 subsequent reads get the saved number even after the source element
 has changed. A temporary should suffice to swap two prices.
+
+### 2026-12-24 · Swapping two prices with a saved number
+
+**Decision.** Let the owner store a number previously read from the array.
+A number needs no continuing permission to read its old address. In
+[swap_prices.tower](../../scaffolding/examples/proofs/stronghold_access/swap_prices.tower)
+the programmer saves the first price, copies the second over it and
+writes the saved first price into the second position. On success the
+program prints 24 then 16, with one deferred release and no annotations.
+
+**Admission.** [The checker](../../scaffolding/stronghold/array_owner.tower)
+checks the fresh owner alias, indexed address, scalar temporary and
+assignment against the actual declarations in typed Foundation. It
+requires a bounded index and a previously saved immutable word. A store
+dates the destination's last write even when the bits are identical.
+A later use of any older reference to that element fails. A reference
+whose last use precedes the store, a fresh reference after the store
+and a reference to another element are all usable. No change to
+ordinary Tower, pointer syntax, the allocator or code generation.
+
+**Proof.** [The exporter](../../scaffolding/tests/proof_lean_restore.tower)
+records the saved declaration and destination index. In the generated
+theory, `checkCaller` rebuilds the physical rows, including hidden
+temporaries, ordered initialization and release. It checks the branch,
+frame slots, uniqueness, bounds, transfer list and availability of every
+scalar before use. For this direct indexed fragment, `oneStep` and
+`allSteps` construct a successful execution from a live array, a
+matching table of initialized elements and a matching environment of
+defined words. Each step preserves that correspondence. The store
+consumes permission for the destination and preserves every other
+element. `allocated` starts from a valid allocation and derives the
+execution through release. `everySwap` proves the two printed values
+are reversed and the array just before release is the transposition
+of its input, for **any** checked inputs and layout, including equal
+values at the two distinct indices. This uses the same instruction
+semantics as the general execution proof.
+
+`recorded` applies `connect` to the two compiler projections. It
+checks that a null result takes the empty arm and that any matching
+successful allocation takes the body. For the recorded run it also
+checks the output and exact ordered, numbered memory actions, with a
+typed memory segment and permission derivation through cleanup. The
+initial audit found extra axioms. Replacing the list and membership
+shortcuts with constructive inductions and changing match compilation
+removed the dependencies. The audit policy stayed intact.
+
+**Scope and trust.** The new theorem covers direct indexed operations
+on this initialized, single-owner word array. The driver also accepts
+some mixed cases with retained references. Their results below are
+tests. The new reconstruction does not include those references,
+helper calls or arbitrary control flow. The bridge still trusts the
+projection of typed Foundation, primitive operation meanings and the
+checking kernels. This is neither a theorem for every admitted program
+nor a verified backend. No claim about general containers, parallel
+access or Rust parity follows.
+
+The 14 registered generation and replay tests passed in 633.45 s,
+including the swap replay in 76.87 s. The equal, repeated and silent
+callers each passed separate replays with the same 366 audited roots
+and 4,388 declarations on the final generator.
+
+**Checks.** Both Stronghold driver tests passed in 339.22 s. Five
+programs (swap, equal prices, repeated writes with boundary values,
+references and silent write) agreed across ordinary Tower and Stronghold
+for source and emitted Foundation, Graph and Fast on both widths
+(80 runs) and native x86-64 (20 runs). Optimized LLVM, machine text
+and text relocations matched for all ten source/Foundation pairs.
+For the swap the text and relocations were 118 and 216 bytes. These
+are build observations. Eight invalid inputs failed as both source
+and Foundation. Seven changes to physical operands failed on both
+widths before emission, including four with unchanged ordinary output.
+The registered swap replay checked 366 axiom-free roots and 4,388
+declarations. Lean and Tower with one and four workers accepted the
+export. Each worker count rejected each of 16 individually replaced
+proofs at the changed declaration. The separate controls rejected 24
+changes to the swap and 12 to the equal-price caller per width.
+
+**Reproduce** with the Lean build from the previous entries.
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -j4 -V -R '^tower-proof-(lean-)?(swap-prices|previous-price|element-store|element-call|index-read|saved-read|bindings)$'
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+program=scaffolding/examples/proofs/stronghold_access/swap_prices.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Swap.lean
+lean -o Swap.olean Swap.lean
+```
+
+**Previous qualification.** The first full run on base `96f0a848c`
+reached the 900 s limit during deployment verification. The long
+shader and desktop/mobile editor cases exercised different behavior.
+Kept them all. With verified build inputs, the complete tracked hook
+passed on tree `63411a4e8f0f0432605e134d011b23eb7b7479cf`
+in 786.866 s. Core including both sanitizers took 370 s, bootstrap
+434 s, x86 and Wasm differential checks 38 and 46 s, packaging 69 s,
+handoffs 8 s, Node 462 s (556 passed, two skipped), browsers 609 s
+(227 passed, one skipped) and deployment 61 s (298 assets). Checked
+the archive SHA-256
+`ac77281ffc7a2ffb4af44533cefbe9d8230aa35b16add7e6c60fbfbd416655d7`
+and 23 source files in 14 packaged examples. Verified the base and
+receipt again before pushing `58ca71e2d` to main.
+
+Jenkins #1043 selected that commit. Queue to run start was 1 ms.
+The build succeeded in 1,048.747 s including 140 native passes,
+227 browser passes, one browser skip and verification of 298 assets.
+Jenkins listed both site artifacts. Both download attempts for each
+file returned HTTP 404 through the gateway. At 11:50 UTC the public
+receipt still identified `d9eec2ad2`. Publication remains unverified.
+
+**Next check.** Combine the store proof with the lifetime of a
+saved pointer. Derive which reads remain at each write using the
+physical binding and last write. Prove that a last read permits a
+later store, that a different element stays readable, and that
+taking a fresh pointer cannot revive an older invalidated one.
+
+**Qualification update.** On base `58ca71e2d`, the tracked hook for
+tree `44efed4812d99bb3be3482eb56c8c00a4822c2b5` reached the 900 s
+limit during deployment verification. All 298 asset comparisons had
+finished. Closing the browser interrupted the two profile checks.
+The 141 native tests passed, including the swap export in 6.25 s.
+Both sanitizers passed. The browser suite had 227 passes and one skip
+in 654 s. The slowest cases were the shader edit (384 s) and desktop
+and mobile compiler edits (288 s and 192 s). They exercise distinct
+behaviors. Retain all three and reuse only verified build inputs.
+No commit or passing receipt. Integrated the implicit-conversion changes
+from `f0620c720` before rerunning.
+
+### 2026-12-24 · Last use across writes from saved numbers
+
+**Decision.** A copy of a number outlives the read that produced it.
+A reference to an element can stay live while another element changes.
+The [price update](../../scaffolding/examples/proofs/stronghold_access/update_prices.tower)
+keeps the second reference, replaces the first price, writes a saved
+number to the third and reads through a new reference. There are no
+lifetime annotations. On successful allocation the output is 31, 16, 31.
+
+**What the proof checks.** The Tower generator
+[for last use](../../scaffolding/tests/proof_lean_last_write.tower)
+retains source slots from the projected rows. It reconstructs pointer
+bindings and reads before reducing them to numeric operations.
+`Restore.Lifetime.exact` and `fromStart` show that the forward check
+against the last write agrees with looking ahead for the remaining reads
+of already bound names. A new binding starts with the current stamp.
+Both an element copy and a write from a saved number advance the stamp,
+even for identical bytes. Only their order matters. The starting offset
+can shift when cleanup is explicit. These proof stamps add no runtime
+fields.
+
+`keepsWord` and `keepsCopy` preserve the bytes and permission check
+for every retained element. `throughout` applies those results at each
+store in the checked heap execution. `onLoans` and `link` attach this
+fact to the same run that produces the recorded output and releases the
+allocation. The projection checks the branch, layout, slot identities,
+index bounds, initialization and use of saved values. This covers one
+initialized owner, static indices, shared source references and direct
+destinations in the supported sequence. Stores through retained
+destination pointers and more general control flow still need proofs.
+The translation from typed Foundation into the recorded rows, the
+primitive semantics, kernels and the implementation of the backends
+remain trusted. This is a theorem for a fragment with checked input,
+not a certification of every build accepted by the profile.
+
+**Replay.** The isolated build used the same source files staged for
+the combined change. Run `ctest -V -R '^tower-proof-(lean-)?(swap-prices|update-prices)$'`
+in the proof build. All four registered tests passed in 164.24 s.
+Each export checks 367 named theorems without axioms, including the
+32-bit and 64-bit projections. Lean's checker and Tower with one and
+four workers accepted 4,389 declarations for the swap and 4,468 for
+the update. During development I also changed both the rows and their
+descriptions to reuse a stale binding or overwrite a still-needed
+element. The numeric replay alone accepted those descriptions.
+The lifetime check rejected both. The next step is checking a retained
+destination through its own write while excluding conflicting readers.
+
+**Qualification of the preceding swap tree.** On `f0620c720` the
+tracked hook for tree `10384cb33b5df08abf3c5d93ae765e82dd2d7b75`
+reached 900 s as deployment started. Core including sanitizers took
+528 s. All 141 native tests passed. Playwright had 227 passes and
+one skip in 661 s. The independent previous-price and swap replays
+passed in 207.94 s. Keeping the complete suite and using the recipe's
+verified inputs reduced the x86 and Wasm differential stages from
+416 and 259 s to 38 and 46 s. The retry passed in 783.892 s, including
+core in 374 s, bootstrap in 433 s, Playwright in 608 s with the same
+counts and deployment verification in 62 s. The hook blocked the
+commit when upstream advanced to `55b4d837c`. Integrated that revision
+before qualifying the combined work.
+
+### 2026-12-24 · Writing through a retained array reference
+
+**Decision.** A programmer can use the same local pointer to change a
+price and restore its old value. In
+[write_through.tower](../../scaffolding/examples/proofs/stronghold_access/write_through.tower)
+the first address stays usable through both writes. The second price
+remains readable. The successful run prints 31, 16 and 31. Neither
+the program nor its stored representation needs a lifetime annotation
+or an extra runtime field.
+
+**What changed.** The existing driver accepted a copy through an
+element pointer but diagnosed a later store of a saved number as a read.
+[The array checker](../../scaffolding/stronghold/array_owner.tower)
+now checks the actual saved address, its last write, the immutable
+number, the generated temporary and the store operand. Only the
+destination slot advances to the new version. An earlier alias may
+finish its use before the store. Even a store of the same bits excludes
+a later use of that alias. The diagnostic follows the original operand
+for all four shapes of assignment. Source syntax, ordinary Tower and
+the backends are unchanged.
+
+**Formal result.** [The generated proofs](../../scaffolding/tests/proof_lean_last_write.tower)
+reconstruct the destination and both forms of source in the physical
+Foundation rows. The shorter store through a pointer has three rows.
+`renewed`, `renewing` and `exact` show that checking the current stamp
+and renewing just the named slot agrees with the specification over
+future uses. A future store is a use in its own right. The independent
+`Uses` predicate means that some read or write through a slot occurs
+later. `exclusive` proves that every previously bound slot for that
+same element used later is the writing slot itself. `throughout`
+requires this at each retained destination in the actual heap
+execution. Other live elements retain their bytes and permissions.
+The previous allocation, progress, output and cleanup results apply
+to this execution through `onLoans`, `link` and `recorded`.
+
+**Evidence.** The isolated release build and proof build used the
+procedure above. Both driver suites passed in 498.90 s. Source and
+emitted Foundation gave the expected output for five variants under
+both profiles, Graph and Fast on both widths, and native x86-64.
+All 100 runs matched. Ten native object pairs had identical text and
+text relocation bytes. Three invalid programs failed in both input
+forms on both widths before object emission. Seven more changes in
+raw Foundation substituted a destination, source, temporary, owner
+or assignment. Ordinary Tower compiled all 14 target cases. Stronghold
+rejected all 14. These results test the implementation and backends.
+
+The initial six tests covering swap, update and write-through passed
+in 414.97 s. After strengthening `throughout` with the explicit
+exclusivity result, all four affected export and replay tests passed
+in 173.89 s. Each export audited 373 roots without axioms. Lean and
+Tower with one and four workers accepted 4,492 declarations each.
+A separate kernel check on the write-through export accepted the
+original and a second alias with its last use before the write, and
+rejected 20 mutations per width. In two controls both the physical
+rows and operations changed consistently. A later read or store
+through the competing slot still reconstructed and passed the numeric
+checks but failed the lifetime check. To reproduce the registered tests
+in the proof build, run
+
+```sh
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(swap-prices|update-prices|write-through)$'
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+```
+
+**Limits and next check.** The theorem concerns the checked rows of
+one initialized contiguous word array with static indices, immutable
+local addresses and direct assignments. It trusts the projection from
+typed Foundation, primitive semantics and the kernels. Backend lowering
+and arbitrary accepted programs remain open. Next extend the same
+lifetime result to a call that writes via a pointer, verifying its
+arguments and return effects in the caller.
+
+**Previous tree.** On `55b4d837c`, tree
+`44b0087da8f4556d007f79e10f33559a1d4d5b7f` reached the 900 s limit with
+224 browser passes. All 142 native tests passed. The slowest shader,
+desktop compiler and mobile compiler edits took 402, 300 and 204 s.
+Kept their distinct behavior and reused verified inputs on the retry.
+The full hook passed in 829.954 s, including core with sanitizers in
+408 s, bootstrap in 467 s, Node in 517 s with 556 passes and two skips,
+Playwright in 649 s with 227 passes and one skip, and local deployment
+verification in 63 s. The changed upstream blocked the commit. Merged
+`bc9d10554` before qualifying the combined work.

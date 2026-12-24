@@ -1037,6 +1037,7 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.code.ids.dispose();
     proof.owner.sites.dispose();
     proof.owner.references.dispose();
+    proof.owner.sources.dispose();
     proof.owner.order.dispose();
     proof.owner.slots.dispose();
     proof.projection.code.dispose();
@@ -1314,11 +1315,13 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if interleaved {
             observed.observe_index = record_index_read;
             observed.observe_word = record_word_use;
+            observed.observe_restore = record_restore;
         }
         var issue = check_array_owner(program, budget, &at, &observed);
         if issue != null { return heap_problem(issue); }
         owner.count = observed.count;
         owner.output = observed.output;
+        if observed.restored != owner.restored { return heap_problem("Use --record-bindings to check writes from saved numbers."); }
         if observed.saved_words != 0 && !interleaved {
             return heap_problem("Use --record-bindings to check saved numbers.");
         }

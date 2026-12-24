@@ -1,0 +1,13 @@
+import tower;
+
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 24;
+    var previous = prices[0];
+    prices[0] = prices[1];
+    prices[1] = previous;
+    print(prices[0]);
+    print(prices[1]);
+}

@@ -186,7 +186,7 @@ fn lean_element_invocations(): void {
     puts("  | call :: more, .copy i j :: rest =>");
     puts("    (!call || BindingTime.took n i j) && fits n more rest");
     puts("");
-    puts("abbrev Outcome := Machine × List HeapAction × List Nat");
+    lean_element_outcome();
     puts("");
     puts("def invoke (m : Machine) (a : ArrayRef) (rows : List Nat) (call : Bool) (i j : Nat) :=");
     puts("  if call then run a (args j i) m rows else some (moveValue m a i j).2");
@@ -489,4 +489,8 @@ fn lean_element_invocations(): void {
     puts("#print axioms OwnerInput.Runtime.ElementCall.refusesSkippedCall");
     puts("#print axioms OwnerInput.Runtime.ElementCall.renew");
     puts("#print axioms OwnerInput.Runtime.ElementCall.carried");
+}
+
+fn lean_element_outcome(): void {
+    puts("abbrev Outcome := Machine × List HeapAction × List Nat");
 }

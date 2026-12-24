@@ -156,9 +156,11 @@ struct ArrayProjection {
     printed: u64;
     branch: u64[10];
     references: vector(u64);
+    sources: vector(u64);
     order: vector(u64);
     interleaved: bool;
     words: bool;
+    restored: bool;
     slots: vector(u64);
 }
 
@@ -176,7 +178,8 @@ fn record_reference(data: void*, binding: bool, value: u64, slot: usize): bool {
     var d = bits(ArrayProjection*, data);
     if d.interleaved {
         if !d.slots.push(convert(u64, slot)) || !d.order.push(convert(u64, binding ? 1 : 2)) { return false; }
-        return !binding || d.references.push(value);
+        if binding { return d.references.push(value); }
+        return d.sources.push(value);
     }
     if binding { return d.references.push(value); }
     return d.order.push(value + 1);
@@ -199,6 +202,117 @@ fn record_word_use(data: void*, save: bool, slot: usize): bool {
     if *last != 2 && *last != 3 { return false; }
     *last += 3;
     return true;
+}
+
+fn record_restore(data: void*, slot: usize, index: u64, retained: bool, destination: usize): bool {
+    var d = bits(ArrayProjection*, data);
+    d.restored = true;
+    if !d.interleaved || !d.order.push(convert(u64, retained ? 8 : 7))
+        || !d.slots.push(convert(u64, slot)) || !d.slots.push(index) { return false; }
+    return !retained || d.slots.push(convert(u64, destination));
+}
+
+// Keep each pointer operand until the kernel has reconstructed the
+// declaration and checked its lifetime. Explicit reads refer to an
+// earlier binding by ordinal. A preexisting alias must not silently
+// become the most recent pointer to the same index.
+fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): bool {
+    lean_text("def "); lean_text(name); lean_text("Ops : List Op := [");
+    var copies: usize = 0;
+    var pos: usize = 0;
+    var saved: usize = 0;
+    var used: usize = 0;
+    foreach (var use in &d.order) {
+        if use == 0 {
+            if copies >= d.sites.length { return false; }
+            var site = &d.sites.data[copies];
+            if !site.assignment { return false; }
+            if site.saved_destination {
+                lean_text(".copyTo "); lean_index(site.destination_slot); lean_text(" ");
+            } else { lean_text(".copy "); }
+            if site.saved_source {
+                lean_text("(some "); lean_index(site.source_slot); lean_text(") ");
+            } else { lean_text("none "); }
+            lean_decimal(site.read); lean_text(" "); lean_decimal(site.write);
+            copies++;
+        } else {
+            if pos >= d.slots.length { return false; }
+            var slot = d.slots.data[pos];
+            pos++;
+            if use == 1 {
+                if saved >= d.references.length { return false; }
+                lean_text(".bind "); lean_decimal(slot); lean_text(" "); lean_decimal(d.references.data[saved]);
+                saved++;
+            } else if use == 4 {
+                lean_text(".showOld "); lean_decimal(slot);
+            } else if use == 7 || use == 8 {
+                if pos >= d.slots.length { return false; }
+                var index = d.slots.data[pos];
+                pos++;
+                if use == 8 {
+                    if pos >= d.slots.length { return false; }
+                    lean_text(".writeTo "); lean_decimal(d.slots.data[pos]); lean_text(" ");
+                    pos++;
+                } else { lean_text(".write "); }
+                lean_decimal(slot); lean_text(" "); lean_decimal(index);
+            } else {
+                lean_text(".read ");
+                if use == 2 || use == 5 {
+                    if used >= d.sources.length || d.sources.data[used] >= convert(u64, saved) { return false; }
+                    var ordinal = convert(usize, d.sources.data[used]);
+                    used++;
+                    lean_text("(some "); lean_decimal(slot); lean_text(") "); lean_decimal(d.references.data[ordinal]);
+                } else if use == 3 || use == 6 { lean_text("none "); lean_decimal(slot); }
+                else { return false; }
+                if use == 5 || use == 6 {
+                    if pos >= d.slots.length { return false; }
+                    lean_text(" (some "); lean_decimal(d.slots.data[pos]); lean_text(")"); pos++;
+                } else { lean_text(" none"); }
+            }
+        }
+        lean_text(",");
+    }
+    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Output : List Nat := [");
+    foreach (var x in output) { lean_decimal(x); lean_text(","); }
+    puts("]");
+    return d.words && copies == d.sites.length && pos == d.slots.length && saved == d.references.length && used == d.sources.length;
+}
+
+// A write from a saved slot affects all subsequent reads. Retain the
+// actual source and index. The earlier read-only projection cannot
+// stand in for this program, even if it prints the same numbers.
+fn emit_word_program(d: ArrayProjection*, output: vector(u64)*, name: u8*): bool {
+    lean_text("def "); lean_text(name); lean_text("Ops : List Instr := [");
+    var copies: usize = 0;
+    var pos: usize = 0;
+    foreach (var use in &d.order) {
+        if use == 0 {
+            if copies >= d.sites.length { return false; }
+            var site = &d.sites.data[copies];
+            if !site.assignment || site.saved_source || site.saved_destination { return false; }
+            lean_text(".copy "); lean_decimal(site.read); lean_text(" "); lean_decimal(site.write);
+            copies++;
+        } else {
+            if pos >= d.slots.length { return false; }
+            if use == 3 { lean_text(".read "); }
+            else if use == 4 { lean_text(".showOld "); }
+            else if use == 6 { lean_text(".save "); }
+            else if use == 7 { lean_text(".write "); }
+            else { return false; }
+            lean_decimal(d.slots.data[pos]); pos++;
+            if use == 6 || use == 7 {
+                if pos >= d.slots.length { return false; }
+                lean_text(" "); lean_decimal(d.slots.data[pos]); pos++;
+            }
+        }
+        lean_text(",");
+    }
+    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Output : List Nat := [");
+    foreach (var x in output) { lean_decimal(x); lean_text(","); }
+    puts("]");
+    return d.words && copies == d.sites.length && pos == d.slots.length && d.references.length == 0;
 }
 
 fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*): bool {

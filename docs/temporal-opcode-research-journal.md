@@ -260362,3 +260362,29 @@ That body waited for `unpack(Packet)`, which was waiting for `Packet`.
   Ryzen 5 9600X produced byte-identical output for five fixtures. Medians
   ranged from 1.1 percent lower to 0.43 percent higher. Statement forms
   took 2090 vs 2095 ms with one worker and 2280 vs 2284 ms with four.
+
+### 2026-12-24 · Writing a saved price back into an array
+
+The [swap example](../scaffolding/examples/proofs/stronghold_access/swap_prices.tower)
+uses an ordinary local. Stronghold follows the copied number across
+writes and invalidates older references to the overwritten element.
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-24--swapping-two-prices-with-a-saved-number)
+records the theorem for arbitrary checked prices, both target projections,
+the tests for retained references and the remaining trust boundary.
+
+### 2026-12-24 · Keeping an array reference across writes
+
+The [price update](../scaffolding/examples/proofs/stronghold_access/update_prices.tower)
+keeps using the second element while the first and third change.
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-24--last-use-across-writes-from-saved-numbers)
+connects the last-use check to preservation of live bytes in that same
+heap execution and records the limits of the checked fragment.
+
+### 2026-12-24 · Restoring a price through the same reference
+
+[Write through a reference](../scaffolding/examples/proofs/stronghold_access/write_through.tower)
+changes a price and restores the old value. A competing, earlier
+reference to the same price must finish its last use before the write.
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-24--writing-through-a-retained-array-reference)
+records the exclusivity theorem, both compiler projections, replay,
+raw Foundation controls and limits.

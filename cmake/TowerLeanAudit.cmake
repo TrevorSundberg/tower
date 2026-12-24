@@ -490,7 +490,59 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.different OwnerInput.Runtime.LastUse.readValues
                     OwnerInput.Runtime.LastUse.memory OwnerInput.Runtime.LastUse.sound
                     OwnerInput.Runtime.LastUse.controls)
-                  if(BINDINGS)
+                  if(UPDATE_PRICES OR WRITE_THROUGH)
+                    if(WRITE_THROUGH)
+                      set(module "recorded_write_through")
+                    else()
+                      set(module "recorded_update_prices")
+                    endif()
+                    set(inputs --record-bindings "${RECORD_ENTRY}")
+                    list(APPEND THEOREM
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.newName
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.written
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.later
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.opened
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.advanced
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.renewed
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.renewing
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exact
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noNames
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.fromStart
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedStore
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checks
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checked
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepsWord
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepsCopy
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.retainOther
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.usedName
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.usedIndex
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exclusive
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughout
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.onLoans
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.link
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recorded)
+                  elseif(SWAP_PRICES)
+                    set(module "recorded_swap_prices")
+                    set(inputs --record-bindings "${RECORD_ENTRY}")
+                    list(APPEND THEOREM
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.permitted
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.replaces
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.safe
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.absent
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.present
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.addWord
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.appendEmpty
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.oneStep
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.allSteps
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.recovered
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.runs
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.allocated
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.callerSwap
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.everySwap
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.connect
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.controls
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.recorded)
+                  elseif(BINDINGS)
                     if(ELEMENT_CALL)
                       set(module "recorded_element_call")
                     elseif(ELEMENT_STORE)

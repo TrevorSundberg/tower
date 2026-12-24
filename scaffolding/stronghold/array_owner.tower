@@ -57,12 +57,14 @@ struct ArrayOwner {
     reads: usize;
     saved_words: usize;
     printed_words: usize;
+    restored: bool;
     after_read: bool;
     late_binding: bool;
     observe: function(bool, void*, bool, u64, usize);
     indexed: bool;
     observe_index: function(bool, void*, u64);
     observe_word: function(bool, void*, bool, usize);
+    observe_restore: function(bool, void*, usize, u64, bool, usize);
     // Only the proof exporter retains the checked values. The driver
     // needs no second copy and makes no observer calls.
     context: void*;
@@ -517,10 +519,12 @@ struct SavedElement {
 
 // For a direct store the compiler may give the final row the range of
 // the containing block. Use the original operand, after checking all
-// four or five rows of the assignment.
+// rows of the assignment. A saved number has no source address.
 fn array_assignment_start(nodes: void**, end: usize): usize {
-    var via = sem_get(sem_get(nodes[end-3]).value);
-    if via.kind == KAddress { return sem_get(sem_get(nodes[end-4]).value).start; }
+    var saved = sem_get(sem_get(nodes[end-1]).value).kind == KOperand;
+    var index = end - (saved ? 2 : 3);
+    var via = sem_get(sem_get(nodes[index]).value);
+    if via.kind == KAddress { return sem_get(sem_get(nodes[index-1]).value).start; }
     return via.start;
 }
 
@@ -666,11 +670,54 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             }
             if array_typed(nodes[i+1], KFree, w, SVoid, 0) { return array_copy_issue(nodes, i, length, at); }
             if length-i < 5 { return stale; }
+            // A saved destination uses one declaration, an indexed
+            // destination uses two. The final store must consume the
+            // fresh scalar temporary, never an inferred source slot.
+            var destination: usize = 0;
+            var retained = array_saved_slot(sem_get(row).value, w, layout, refs, &destination);
+            var source_row: usize = retained ? 1 : 2;
+            if length-i >= source_row+4 && array_typed(nodes[i+source_row], KDeclare, w, SUSize, 0)
+                && array_typed(sem_get(nodes[i+source_row]).value, KOperand, w, SUSize, 0)
+                && nodes[i+source_row+1] != null && array_shape(sem_get(nodes[i+source_row+1]), KAssign) {
+                var write: u64 = 0;
+                var temp = nodes[i+source_row];
+                var source = sem_get(temp).value;
+                var target = nodes[i+source_row-1];
+                var store = nodes[i+source_row+1];
+                var invalid = "Stronghold needs the saved number written to one element of its array. Use an index on the original array or a current reference to that element.";
+                if retained {
+                    var issue = array_saved_access(nodes, sem_get(row).value, w, layout, refs,
+                        writes.data, true, &destination, at);
+                    if issue != null { return issue; }
+                    if !array_alias(row, layout.frame.locals.data[destination], w, layout) { return invalid; }
+                    write = convert(u64, refs[destination].index);
+                } else if !array_alias(row, owner, w, layout)
+                    || !array_address(target, row, w, layout, &write) { return invalid; }
+                *at = sem_get(sem_get(row).value).start;
+                if !array_local(temp, w, SUSize, 0, false, layout) || !array_store(store, target, w)
+                    || !array_refers(sem_get(store).value, temp, w, SUSize, 0) { return invalid; }
+                if write >= result.count {
+                    return "Stronghold cannot write past the array. Choose an index smaller than its length.";
+                }
+                if !saved_word_slot(source, w, layout, &named) {
+                    *at = sem_get(source).start;
+                    return "Stronghold needs a saved number for this write. Save an initialized array value in a local first.";
+                }
+                // A write advances the element even when the bits are
+                // equal. Only the actual destination can follow it.
+                var stamp = i + source_row + 1;
+                writes.data[convert(usize, write)] = stamp;
+                if retained { refs[destination].write = stamp; }
+                result.after_read = true;
+                result.restored = true;
+                if result.observe_restore != null
+                    && !result.observe_restore(result.context, named, write, retained, destination) { return full; }
+                started = true;
+                i = stamp + 1;
+                continue;
+            }
             if array_typed(nodes[i+1], KDeclare, w, SUSize, 1) {
-                // A saved name supplies a single alias row. A fresh
-                // address also needs the indexed address calculation.
-                var saved_dest = array_saved_slot(sem_get(row).value, w, layout, refs, &named);
-                var src: usize = saved_dest ? 1 : 2;
+                var src = source_row;
                 var assignment = length-i >= src+5 && array_typed(nodes[i+src+1], KDeclare, w, SUSize, 0)
                     && nodes[i+src+2] != null && array_shape(sem_get(nodes[i+src+2]), KAssign);
                 var short_call = nodes[i+src+1] != null && sem_get(nodes[i+src+1]) != null
@@ -683,7 +730,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                         *at = sem_get(sem_get(row).value).start;
                     }
                     var site: ArrayCopySite = {assignment:assignment, ..default};
-                    if saved_dest {
+                    if retained {
                         var invalid = array_saved_access(nodes, sem_get(row).value, w, layout, refs,
                             writes.data, true, &site.destination_slot, at);
                         if invalid != null { return invalid; }
@@ -704,7 +751,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                     writes.data[convert(usize, site.write)] = i + finish;
                     // Only the destination named by this write can be renewed.
                     // All other aliases must finish their uses beforehand.
-                    if saved_dest { refs[site.destination_slot].write = i + finish; }
+                    if retained { refs[site.destination_slot].write = i + finish; }
                     if result.record != null && !result.record(result.context, 0, &site) { return full; }
                     if result.reads != 0 { result.after_read = true; }
                     started = true;

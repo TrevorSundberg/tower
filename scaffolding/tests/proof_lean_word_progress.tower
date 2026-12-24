@@ -136,16 +136,7 @@ fn lean_word_progress(): void {
     puts("      | some v => rw [e] at yes; cases v <;> first | rfl | cases yes");
     puts("    · cases ok");
     puts("");
-    puts("-- Execute the consumer now, before another operation can write");
-    puts("-- the source. A display of an earlier word performs no memory read.");
-    puts("def deliver (env : Words) : Option Use → List Nat → Option (Words × List Nat)");
-    puts("  | none, [] => some (env,[])");
-    puts("  | some .showNow, [x] => some (env,[x])");
-    puts("  | some (.keep s), [x] => if (env s).isSome then none else some (remember env s x,[])");
-    puts("  | some (.showOld s), [] => do");
-    puts("    let x ← env s");
-    puts("    return (env,[x])");
-    puts("  | _, _ => none");
+    lean_word_consumer();
     puts("");
     puts("def Preserves (env env' : Words) :=");
     puts("  ∀ s v, env s = some v → env' s = some v");
@@ -740,4 +731,17 @@ fn lean_word_progress(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Physical.combined");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Physical.recorded");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Physical.controls");
+}
+
+fn lean_word_consumer(): void {
+    puts("-- Execute the consumer now, before another operation can write");
+    puts("-- the source. A display of an earlier word performs no memory read.");
+    puts("def deliver (env : Words) : Option Use → List Nat → Option (Words × List Nat)");
+    puts("  | none, [] => some (env,[])");
+    puts("  | some .showNow, [x] => some (env,[x])");
+    puts("  | some (.keep s), [x] => if (env s).isSome then none else some (remember env s x,[])");
+    puts("  | some (.showOld s), [] => do");
+    puts("    let x ← env s");
+    puts("    return (env,[x])");
+    puts("  | _, _ => none");
 }

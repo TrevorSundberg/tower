@@ -53,6 +53,8 @@ import proof_lean_held_element;
 import proof_lean_last_use;
 import proof_lean_binding_time;
 import proof_lean_saved_word;
+import proof_lean_restore;
+import proof_lean_last_write;
 import proof_lean_array_private;
 import proof_lean_pair;
 import proof_lean_ordered;
@@ -446,6 +448,28 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
             lean_reference_groups();
             lean_last_use();
             if audit == HeapAudit.BindingTime {
+                if narrow.owner.restored || wide.owner.restored {
+                    if !direct || !narrow.owner.restored || !wide.owner.restored || narrow.helper.target != 0 {
+                        return heap_problem("A saved number proof requires direct array operations on both widths.");
+                    }
+                    lean_restore_rules();
+                    if narrow.owner.references.length != 0 || wide.owner.references.length != 0 {
+                        puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore");
+                        lean_loan_rules();
+                        if !emit_pointer_words(&narrow.owner, &narrow.observed.values, "input32")
+                            || !emit_pointer_words(&wide.owner, &wide.observed.values, "input64") {
+                            return heap_problem("Use an array index or a saved reference for each element in the assignment.");
+                        }
+                        lean_loan_recorded();
+                        return true;
+                    }
+                    if !emit_word_program(&narrow.owner, &narrow.observed.values, "input32")
+                        || !emit_word_program(&wide.owner, &wide.observed.values, "input64") {
+                        return heap_problem("This proof supports indexed reads and writes from saved numbers. Use indices directly without saving a pointer.");
+                    }
+                    lean_restore_recorded();
+                    return true;
+                }
                 lean_fresh();
                 lean_binding_time();
                 var words = narrow.owner.words;

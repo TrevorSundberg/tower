@@ -105,17 +105,7 @@ fn lean_current_heap(): void {
     puts("  rw [ok.2.2] at permitted");
     puts("  exact permissionsSafe permitted (activeLoans live init ok)");
     puts("");
-    puts("-- Each transition consumes at most one memory operation from the");
-    puts("-- caller plan. Private and inline transfers both implement moveValue.");
-    puts("-- The read case has no default for uninitialized bytes.");
-    puts("def effect (m : Machine) (a : ArrayRef) : Option LastUse.Action → Option Outcome");
-    puts("  | none => some (m,[],[])");
-    puts("  | some (.read i) => do");
-    puts("    let x ← readHeap m.bytes (place a i) a.stride");
-    puts("    return (m,[.scalar (op m a i x false)],[x])");
-    puts("  | some (.copy i j) =>");
-    puts("    let (_,u,xs) := moveValue m a i j");
-    puts("    some (u,xs,[])");
+    lean_caller_effect();
     puts("");
     puts("def contentsAfter (n : Nat) (values : Table) : Option LastUse.Action → Table");
     puts("  | some (.copy i j) => fun k => values (ArrayReads.before n i j k)");
@@ -544,4 +534,18 @@ fn lean_current_heap(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.CallerFlow.atAllocation");
     puts("#print axioms OwnerInput.Runtime.BindingTime.CallerFlow.recordedHeaps");
     puts("#print axioms OwnerInput.Runtime.BindingTime.CallerFlow.loanCases");
+}
+
+fn lean_caller_effect(): void {
+    puts("-- Each transition consumes at most one memory operation from the");
+    puts("-- caller plan. Private and inline transfers both implement moveValue.");
+    puts("-- The read case has no default for uninitialized bytes.");
+    puts("def effect (m : Machine) (a : ArrayRef) : Option LastUse.Action → Option Outcome");
+    puts("  | none => some (m,[],[])");
+    puts("  | some (.read i) => do");
+    puts("    let x ← readHeap m.bytes (place a i) a.stride");
+    puts("    return (m,[.scalar (op m a i x false)],[x])");
+    puts("  | some (.copy i j) =>");
+    puts("    let (_,u,xs) := moveValue m a i j");
+    puts("    some (u,xs,[])");
 }

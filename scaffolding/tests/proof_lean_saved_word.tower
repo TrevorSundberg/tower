@@ -16,18 +16,7 @@ fn lean_word_kinds(): void {
 
 fn lean_word_plan(): void {
     puts("namespace SavedWord");
-    puts("-- A print of an earlier number consumes no heap read. A named");
-    puts("-- read stores its word without printing. The destination must be");
-    puts("-- fresh, and only the preceding declaration can supply its value.");
-    puts("inductive Use where");
-    puts("  | showNow");
-    puts("  | keep (slot : Nat)");
-    puts("  | showOld (slot : Nat)");
-    puts("");
-    puts("abbrev Words := Nat → Option Nat");
-    puts("");
-    puts("def remember (old : Words) (s v : Nat) : Words :=");
-    puts("  fun key => if key = s then some v else old key");
+    lean_word_slots();
     puts("");
     puts("def render (env : Words) : List Use → List Nat → Option (List Nat)");
     puts("  | [], [] => some []");
@@ -330,4 +319,19 @@ fn lean_word_soundness(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.exported");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.controls");
     lean_word_progress();
+}
+
+fn lean_word_slots(): void {
+    puts("-- A print of an earlier number consumes no heap read. A named");
+    puts("-- read stores its word without printing. The destination must be");
+    puts("-- fresh, and only the preceding declaration can supply its value.");
+    puts("inductive Use where");
+    puts("  | showNow");
+    puts("  | keep (slot : Nat)");
+    puts("  | showOld (slot : Nat)");
+    puts("");
+    puts("abbrev Words := Nat → Option Nat");
+    puts("");
+    puts("def remember (old : Words) (s v : Nat) : Words :=");
+    puts("  fun key => if key = s then some v else old key");
 }
