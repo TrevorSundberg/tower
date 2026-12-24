@@ -56,6 +56,13 @@ length-changing input tests have separate coverage.
 
 ### Compiler splices on the serial LLVM host
 
+For a retained run of the compiler itself, see the
+[Linux x64 frontend experiment](retained_frontend.md). It passes source
+edits through the shared isolated recorder, including an edit to an
+imported function called through an alias. Its optional verifier checks
+both an ordinary compiler and a fresh recording. This larger manual
+experiment runs separately from the short compiler splices below.
+
 The optional `tower.temporal.isolated.v1` profile runs a self-contained
 guest with the interpreter's heap addresses. The serial host owns the
 bytes of each allocation during recording and repair. Guest code can
@@ -193,6 +200,17 @@ old stderr write must disappear. Changing the inactive byte to get `Rba`
 dispatches only the input read. The sweep also adds a second call, changes
 its target and removes it. This covers indirect calls for which LLVM supplies
 a closed list of defined targets in `!callees` metadata.
+
+For a single-lane isolated recording, the compiler also follows callbacks
+inside a recorded callee. Without a closed list it tests the actual pointer
+against each address-taken internal definition with a matching signature,
+calling convention and pointer type. Even the last candidate needs a test.
+An unmatched target retains the uninstrumented-call diagnostic. Reaching
+it on a valid edit remains an acceptance failure. An ordinary caller keeps
+the original function. A callback passed as data uses its literal address
+while a call uses the entry site of its recording copy. The
+[nested callback test](../backend_recorded_load_tests.tower) checks both
+uses, both miss edges and the ordinary caller.
 
 The [recursive guest](recursive.tower) keeps a value live across a
 direct call. Its [stack variant](recursive_slots.tower) also passes

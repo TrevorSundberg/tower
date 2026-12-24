@@ -1,0 +1,39 @@
+import tower;
+import ..backend.bindings;
+import ..backend.context;
+import ..backend.codegen_types;
+import ..backend.target;
+import ..backend.target_once_linux;
+import ..backend.targets_native;
+import {native_opcode_lower} from ..backend.native_opcodes;
+
+extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
+extern fn LLVMParseBitcodeInContext2(context: void*, buffer: void*, module: void**): i32;
+extern fn LLVMWriteBitcodeToFile(module: void*, path: u8*): i32;
+extern fn puts(msg: u8*): i32;
+
+export fn main(argc:i32,argv:u8**):i32 {
+    if argc != 4 { return 2; }
+    var b = backend_open(argv[1]);
+    if b == null { return 1; }
+    defer backend_close(b);
+    if backend_failed(b) { puts(b.error.data); return 1; }
+    var buffer: void* = null;
+    var error: u8* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(argv[2],&buffer,&error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return 1;
+    }
+    defer LLVMDisposeMemoryBuffer(buffer);
+    var linked: void* = null;
+    if LLVMParseBitcodeInContext2(b.context,buffer,&linked) != 0 { puts("Invalid bitcode"); return 1; }
+    LLVMDisposeModule(b.module);
+    b.module = linked;
+    if !backend_enable_temporal_profile(b,BackendExecutionProfile.TemporalIsolatedV1) ||
+        !native_opcode_lower(b) || backend_failed(b) {
+        if b.error.length != 0 { puts(b.error.data); }
+        return 1;
+    }
+    if LLVMVerifyModule(b.module,2,&error) != 0 { puts(error); LLVMDisposeMessage(error); return 1; }
+    if error != null { LLVMDisposeMessage(error); }
+    return LLVMWriteBitcodeToFile(b.module,argv[3]);
+}

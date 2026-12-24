@@ -1,0 +1,42 @@
+import tower;
+import library.platform;
+import ..host.ide_protocol;
+
+// The frontend's read_input callback is installed for the entire lifetime
+// of this request. A disk probe would escape the input under comparison.
+export fn fopen(path: u8*, mode: u8*): void* {
+    trap("Unregistered frontend disk access",0);
+    return null;
+}
+
+// A compilation with no native test-file selection cannot hold an OS
+// stream. Keep the same fail-fast boundary for sibling reads.
+export fn module_file_case_matches(path: u8*): bool {
+    trap("Native compiler module handle",0);
+    return false;
+}
+export fn fread(bytes: u8*, width: usize, count: usize, file: void*): usize {
+    trap("Native compiler fixture read",0);
+    return 0;
+}
+export fn ferror(file: void*): i32 {
+    trap("Native compiler fixture status",0);
+    return 0;
+}
+export fn fclose(file: void*): i32 {
+    trap("Native compiler fixture close",0);
+    return 0;
+}
+
+// Route optional parser trace output through the normal guest stream.
+export fn putchar(byte: i32): i32 {
+    var value = convert(u8,byte);
+    return platform_write(1,&value,sizeof(value)) == 1 ? convert(i32,value) : -1;
+}
+
+export fn puts(text: u8*): i32 {
+    var count: usize = 0;
+    while text[count] != 0 { ++count; }
+    if platform_write(1,text,count) != convert(i64,count) { return -1; }
+    return putchar(10);
+}

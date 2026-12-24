@@ -398,6 +398,11 @@ fn native_site_block(t: NativeLowering*, inst: void*, site: void*, kind: NativeO
     return t.router.entry;
 }
 
+fn native_allocation_failed(b: Backend*): bool {
+    backend_resource_fail(b,WorkBudgetError.Memory);
+    return false;
+}
+
 fn native_refuse(b: Backend*, inst: void*): bool {
     if backend_failed(b) { return false; }
     var text = LLVMPrintValueToString(inst);
@@ -432,8 +437,9 @@ fn native_operand_site(t: NativeLowering*, value: void*, inst: void*): void* {
 fn native_phis(t: NativeLowering*, instructions: void**, first: usize, end: usize, landing: NativeControlBlock*): bool {
     var b = t.b;
     var zero = LLVMConstNull(b.i64);
-    var sources: vector(void*) = default;
-    defer vector_dispose(&sources);
+    var sources = alloc(void*,end-first);
+    if sources == null { return native_allocation_failed(b); }
+    defer free(sources);
     for (var i = first; i < end; i++) {
         var phi = instructions[i];
         if native_value_width(b,LLVMTypeOf(phi)) == 0 {
@@ -450,15 +456,13 @@ fn native_phis(t: NativeLowering*, instructions: void**, first: usize, end: usiz
         }
         LLVMPositionBuilderBefore(b.builder,instructions[end]);
         var args: void*[3] = {t.session,selector,native_word(b,phi)};
-        if !vector_push(&sources,native_call(b.builder,t.operand,&args[0],3)) {
-            backend_resource_fail(b,WorkBudgetError.Memory); return false;
-        }
+        sources[i-first] = native_call(b.builder,t.operand,&args[0],3);
     }
     for (var i = first; i < end; i++) {
         var phi = instructions[i];
         var args: void*[9] = {t.session,LLVMConstInt(b.i64,convert(u64,i+1),0),
             LLVMConstInt(b.i64,convert(u64,NativeOpcode.Phi),0),zero,LLVMConstNull(b.pointer_type),
-            native_word(b,phi),sources.data[i-first],zero,zero};
+            native_word(b,phi),sources[i-first],zero,zero};
         if landing.incoming_phi {
             args[2] = LLVMConstInt(b.i64,convert(u64,NativeOpcode.IncomingPhi),0);
             args[3] = LLVMConstInt(b.i64,convert(u64,first+1),0);
@@ -543,7 +547,7 @@ fn native_stack_instruction(t: NativeLowering*, inst: void*, site: void*, event:
             if span != null { LLVMSetMetadata(call,temporal_source_key(b),span); }
             var value = native_memory_value(b,call,b.pointer_type);
             if !vector_push(&t.memory_values,init(NativeMemoryValue){inst,value}) || !vector_push(&t.replaced,inst) {
-                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+                return native_allocation_failed(b);
             }
             return true;
         }
@@ -559,7 +563,7 @@ fn native_stack_instruction(t: NativeLowering*, inst: void*, site: void*, event:
     var args: void*[6] = {t.session,site,LLVMConstInt(b.i32,convert(u64,event),0),source,
         native_word(b,slot),LLVMConstInt(b.i64,size,0)};
     var call = native_call(b.builder,t.stack,&args[0],6);
-    if isolated && !vector_push(&t.replaced,inst) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+    if isolated && !vector_push(&t.replaced,inst) { return native_allocation_failed(b); }
     var key = temporal_source_key(b);
     var span = LLVMGetMetadata(inst,key);
     if span != null { LLVMSetMetadata(call,key,span); }
@@ -849,7 +853,7 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
             native_call(b.builder,t.step,&failure[0],countof(failure));
             native_stop(b,LLVMGetBasicBlockParent(block.block));
             if !vector_push(&t.replaced,inst) || !vector_push(&t.replaced,next) {
-                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+                return native_allocation_failed(b);
             }
             return true;
         }
@@ -936,9 +940,10 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
                 callback = native_provider_table(b,&t.signal_provider,&t.signal_functions[0],countof(t.signal_functions),"tower.native.signals");
             }
         }
-        if native_index_get(&t.calls,callee) != null {
+        var body = native_index_get(&t.calls,callee);
+        if body != null {
             kind = NativeOpcode.Call;
-            width = LLVMConstIntGetZExtValue(native_index_get(&t.sites,callee));
+            width = LLVMConstIntGetZExtValue(native_index_get(&t.sites,body));
         } else if LLVMIsDeclaration(callee) == 0 { return native_refuse(b,inst); }
         if kind == NativeOpcode.Scalar {
             count = native_call_arity(b,inst);
@@ -1104,16 +1109,16 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
         var target = native_index_get(&t.calls,LLVMGetCalledValue(inst));
         var result = native_call(b.builder,target,params,count+1);
         if !vector_push(&t.poll_after,call) || !vector_push(&t.poll_after,result) {
-            backend_resource_fail(b,WorkBudgetError.Memory); return false;
+            return native_allocation_failed(b);
         }
         if LLVMGetFirstUse(inst) != null && !vector_push(&t.memory_values,init(NativeMemoryValue){inst,result}) {
-            backend_resource_fail(b,WorkBudgetError.Memory); return false;
+            return native_allocation_failed(b);
         }
-        if !vector_push(&t.replaced,inst) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+        if !vector_push(&t.replaced,inst) { return native_allocation_failed(b); }
     }
     if t.worker_step != null && (worker_effect || native_is_gate(kind) || native_is_signal(kind)
         || kind == NativeOpcode.WorkerTarget || kind == NativeOpcode.WorkerArgument) {
-        if !vector_push(&t.poll_after,call) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+        if !vector_push(&t.poll_after,call) { return native_allocation_failed(b); }
     }
     if kind == NativeOpcode.Conditional {
         foreach (var value in &block.extra_incoming) {
@@ -1135,10 +1140,10 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
         if value_result {
             var value = native_memory_value(b,call,LLVMTypeOf(inst));
             if !vector_push(&t.memory_values,init(NativeMemoryValue){inst,value}) {
-                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+                return native_allocation_failed(b);
             }
         }
-        if !vector_push(&t.replaced,inst) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+        if !vector_push(&t.replaced,inst) { return native_allocation_failed(b); }
         return true;
     }
     if effect || native_is_gate(kind) || native_is_signal(kind) || lane_value || worker_effect {
@@ -1150,9 +1155,9 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
         if kind == NativeOpcode.SignalTry { replacement = LLVMBuildIntCast2(b.builder,call,b.i8,0,"signaled"); }
         if replacement != null {
             LLVMReplaceAllUsesWith(inst,replacement);
-            if !native_index_add(&t.sites,replacement,site) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+            if !native_index_add(&t.sites,replacement,site) { return native_allocation_failed(b); }
         }
-        if !vector_push(&t.replaced,inst) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+        if !vector_push(&t.replaced,inst) { return native_allocation_failed(b); }
     }
     return true;
 }
@@ -1654,7 +1659,7 @@ fn native_pair_writes(b: Backend*, pairs: vector(NativeWritePair)*): bool {
             }
             if spans[0] == null || spans[1] == null { continue; }
             if !native_pair_name(&name,pairs.length) || !vector_push(pairs,init(NativeWritePair){spans[0],spans[1]}) {
-                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+                return native_allocation_failed(b);
             }
             if LLVMGetNamedFunction(b.module,name.data) != null || LLVMGetNamedGlobal(b.module,name.data) != null {
                 backend_fail(b,"Reserved temporal write pair symbol"); return false;
@@ -1675,7 +1680,7 @@ fn native_stderr_key(b: Backend*): u32 {
 fn native_restore_writes(b: Backend*, pairs: vector(NativeWritePair)*): bool {
     var name: vector(u8) = default; defer vector_dispose(&name);
     for (var i: usize = 0; i < pairs.length; i++) {
-        if !native_pair_name(&name,i) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+        if !native_pair_name(&name,i) { return native_allocation_failed(b); }
         var pair = LLVMGetNamedFunction(b.module,name.data);
         if pair == null { continue; }
         var write = LLVMGetNamedFunction(b.module,"platform_write") ?? LLVMAddFunction(b.module,"platform_write",LLVMGlobalGetValueType(pair));
@@ -1695,7 +1700,8 @@ fn native_restore_writes(b: Backend*, pairs: vector(NativeWritePair)*): bool {
 
 fn native_opcode_sources(b: Backend*, instructions: vector(void*)*): bool {
     var words: vector(void*) = default; defer vector_dispose(&words);
-    if !vector_push(&words,LLVMConstNull(b.i32)) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+    if !vector_reserve(&words,1) { return native_allocation_failed(b); }
+    words.length = 1;
     var key = temporal_source_key(b);
     var alternate = native_stderr_key(b);
     for (var i: usize = 0; i < instructions.length; i++) {
@@ -1713,16 +1719,18 @@ fn native_opcode_sources(b: Backend*, instructions: vector(void*)*): bool {
             if start >= end || end > convert(u64,~convert(u32,0)) || i >= convert(usize,~convert(u32,0)) {
                 return native_refuse(b,instructions.data[i]);
             }
-            if !vector_push(&words,LLVMConstInt(b.i32,convert(u64,i+1),0)) || !vector_push(&words,LLVMConstInt(b.i32,start,0))
-                || !vector_push(&words,LLVMConstInt(b.i32,end,0)) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+            var at = words.length;
+            if at+3 < at || !vector_reserve(&words,at+3) { return native_allocation_failed(b); }
+            words.data[at] = LLVMConstInt(b.i32,convert(u64,i+1),0);
+            words.data[at+1] = LLVMConstInt(b.i32,start,0);
+            words.data[at+2] = LLVMConstInt(b.i32,end,0);
+            words.length += 3;
         }
     }
     words.data[0] = LLVMConstInt(b.i32,convert(u64,(words.length-1)/3),0);
     var values = LLVMConstArray2(b.i32,words.data,convert(u64,words.length));
     var data = native_constant(b.module,values,"tower.opcode.source_ranges");
-    var lookup = LLVMAddFunction(b.module,"tower_native_sources_v1",LLVMFunctionType(b.pointer_type,null,0,0));
-    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,lookup,"entry"));
-    LLVMBuildRet(b.builder,data);
+    entry_export(b.context,b.module,"tower_native_sources_v1",data);
     return true;
 }
 
@@ -1939,6 +1947,17 @@ fn native_string_calls(b: Backend*, compare: bool): void {
     }
 }
 
+fn native_run_passes(b: Backend*, passes: u8*): bool {
+    var options = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(options);
+    var error = LLVMRunPasses(b.module,passes,b.machine,options);
+    if error == null { return true; }
+    var message = LLVMGetErrorMessage(error);
+    backend_fail(b,message);
+    LLVMDisposeErrorMessage(message);
+    return false;
+}
+
 // Keep definitions available to other entry points. Mark the direct call
 // sites of this request, so an unrelated caller of a shared helper retains
 // its ordinary optimization policy.
@@ -1946,10 +1965,10 @@ fn native_string_calls(b: Backend*, compare: bool): void {
 // the original call graph was marked. Select only definitions actually called
 // by the entry now. Mark the definition once, so recursive or otherwise
 // ineligible calls cannot trigger another pass over the same target.
-fn native_inline_resolved_callbacks(b: Backend*, entry: void*, options: void*, kind: u32, attribute: void*): bool {
+fn native_inline_resolved_callbacks(b: Backend*, entry: void*, kind: u32, attribute: void*): bool {
     var noinline = LLVMGetEnumAttributeKindForName("noinline",8);
     loop {
-        if !native_callback_targets(b,entry) { return false; }
+        if !native_callback_targets(b,entry,null) { return false; }
         var found = false;
         for (var block = LLVMGetFirstBasicBlock(entry); block != null; block = LLVMGetNextBasicBlock(block)) {
             for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
@@ -1964,17 +1983,14 @@ fn native_inline_resolved_callbacks(b: Backend*, entry: void*, options: void*, k
             }
         }
         if !found { return true; }
-        var error = LLVMRunPasses(b.module,"always-inline,globaldce",b.machine,options);
-        if error != null {
-            var message = LLVMGetErrorMessage(error); backend_fail(b,message); LLVMDisposeErrorMessage(message); return false;
-        }
+        if !native_run_passes(b,"always-inline,globaldce") { return false; }
     }
 }
 
-// LLVM's callees metadata names the complete set of possible functions
-// for a defined indirect call. Keep the evaluated arguments and caller
-// continuation in place. Only the arm selected by the actual callee runs.
-fn native_callback_targets(b: Backend*, entry: void*): bool {
+// Only LLVM's callees metadata promises a complete set of targets.
+// When we have only the module's address-taken functions, test even
+// the last candidate and retain the indirect edge for a miss.
+fn native_callback_targets(b: Backend*, entry: void*, candidates: vector(void*)*): bool {
     var name = "callees";
     var key = LLVMGetMDKindIDInContext(b.context,name,convert(u32,strlen(name)));
     var source = temporal_source_key(b);
@@ -1988,24 +2004,26 @@ fn native_callback_targets(b: Backend*, entry: void*): bool {
             if LLVMIsACallInst(inst) == null || LLVMIsAFunction(LLVMGetCalledValue(inst)) != null ||
                 LLVMGetNumOperandBundles(inst) != 0 || LLVMGetTailCallKind(inst) > 1 { continue; }
             var metadata = LLVMGetMetadata(inst,key);
-            if metadata == null { continue; }
-            var count = LLVMGetMDNodeNumOperands(metadata);
-            if count == 0 { continue; }
-            if !vector_reserve(&targets,convert(usize,count)) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
-            LLVMGetMDNodeOperands(metadata,targets.data);
+            var guarded = metadata == null;
             var target = LLVMGetCalledValue(inst);
+            var type = LLVMGetCalledFunctionType(inst);
+            var convention = LLVMGetInstructionCallConv(inst);
+            if guarded && candidates == null { continue; }
             var index = LLVMGetNumArgOperands(inst);
             if LLVMGetNumOperands(inst) != convert(i32,index+1) || LLVMGetOperand(inst,index) != target { continue; }
-            var safe = true;
-            for (var i: u32 = 0; safe && i < count; ++i) {
-                var f = targets.data[i];
-                safe = f != null && LLVMIsAFunction(f) != null && f != entry && LLVMIsDeclaration(f) == 0 &&
-                    LLVMTypeOf(target) == LLVMTypeOf(f) &&
-                    LLVMGetCalledFunctionType(inst) == LLVMGlobalGetValueType(f) &&
-                    LLVMGetInstructionCallConv(inst) == LLVMGetFunctionCallConv(f);
+            var n = guarded ? candidates.length : convert(usize,LLVMGetMDNodeNumOperands(metadata));
+            if n == 0 { continue; }
+            if !vector_reserve(&targets,n) { return native_allocation_failed(b); }
+            if !guarded { LLVMGetMDNodeOperands(metadata,targets.data); }
+            var count: usize = 0;
+            for (var i: usize = 0; i < n; ++i) {
+                var f = guarded ? candidates.data[i] : targets.data[i];
+                if !guarded && (f == null || LLVMIsAFunction(f) == null || f == entry || LLVMIsDeclaration(f) != 0) { break; }
+                if type == LLVMGlobalGetValueType(f) && convention == LLVMGetFunctionCallConv(f) &&
+                    LLVMTypeOf(target) == LLVMTypeOf(f) { targets.data[count++] = f; }
             }
-            if !safe { continue; }
-            if count == 1 {
+            if count == 0 || (!guarded && count != n) { continue; }
+            if count == 1 && !guarded {
                 LLVMSetOperand(inst,index,targets.data[0]);
                 LLVMSetMetadata(inst,key,null);
                 continue;
@@ -2020,9 +2038,9 @@ fn native_callback_targets(b: Backend*, entry: void*): bool {
                 result = LLVMBuildPhi(builder,LLVMTypeOf(inst),"call.result");
                 if span != null { LLVMSetMetadata(result,source,span); }
             }
-            for (var i: u32 = 0; i < count; ++i) {
+            for (var i: usize = 0; i < count; ++i) {
                 var run = test;
-                if i+1 < count {
+                if guarded || i+1 < count {
                     run = LLVMInsertBasicBlockInContext(b.context,block,"invoke");
                     var next = LLVMInsertBasicBlockInContext(b.context,block,"target");
                     LLVMPositionBuilderAtEnd(builder,test);
@@ -2043,8 +2061,28 @@ fn native_callback_targets(b: Backend*, entry: void*): bool {
                 if span != null { LLVMSetMetadata(exit,source,span); }
                 if result != null { LLVMAddIncoming(result,&invoke,&run,1); }
             }
+            if guarded {
+                LLVMPositionBuilderAtEnd(builder,test);
+                var outside = LLVMInstructionClone(inst);
+                LLVMInsertIntoBuilder(builder,outside);
+                LLVMBuildUnreachable(builder);
+            }
             if result != null { LLVMReplaceAllUsesWith(inst,result); }
             LLVMInstructionEraseFromParent(inst);
+        }
+    }
+    return true;
+}
+
+fn native_callback_candidates(b: Backend*, candidates: vector(void*)*): bool {
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMIsDeclaration(f) != 0 || LLVMGetLinkage(f) != TemporalInternalLinkage { continue; }
+        for (var use = LLVMGetFirstUse(f); use != null; use = LLVMGetNextUse(use)) {
+            var owner = LLVMGetUser(use);
+            if LLVMIsACallInst(owner) != null && LLVMGetNumOperandBundles(owner) == 0 &&
+                LLVMGetOperandUse(owner,LLVMGetNumArgOperands(owner)) == use { continue; }
+            if !vector_push(candidates,f) { return native_allocation_failed(b); }
+            break;
         }
     }
     return true;
@@ -2108,7 +2146,7 @@ fn native_inline_entry(b: Backend*, entry: void*, frames: bool): bool {
     var shared = LLVMCreateEnumAttribute(b.context,LLVMGetEnumAttributeKindForName("noinline",8),0);
     var attrs: NativePointerAttributes = default;
     if frames { native_pointer_attributes(&attrs); }
-    if !native_index_add(&functions,entry,attr) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+    if !native_index_add(&functions,entry,attr) { return native_allocation_failed(b); }
     var abort_fn = LLVMGetNamedFunction(b.module,"abort");
     var terminal = LLVMCreateEnumAttribute(b.context,LLVMGetEnumAttributeKindForName("noreturn",8),0);
     var has_abort = false;
@@ -2147,7 +2185,7 @@ fn native_inline_entry(b: Backend*, entry: void*, frames: bool): bool {
                 var policy = native_index_get(&functions,callee);
                 if policy == null {
                     policy = frames && native_shared_body(b,callee,kind,&attrs) ? shared : attr;
-                    if !native_index_add(&functions,callee,policy) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+                    if !native_index_add(&functions,callee,policy) { return native_allocation_failed(b); }
                 }
                 LLVMAddCallSiteAttribute(inst,BackendFunctionAttributeIndex,policy);
             }
@@ -2156,7 +2194,6 @@ fn native_inline_entry(b: Backend*, entry: void*, frames: bool): bool {
             native_share_exit(b,function,bare_return);
         }
     }
-    var options = LLVMCreatePassBuilderOptions();
     // Inlining can leave an unused private function with an ordinary platform
     // import. Discard dead definitions before emitting the recording object.
     var passes = has_abort ? "always-inline,function(simplifycfg),globaldce" : "always-inline,globaldce";
@@ -2173,13 +2210,10 @@ fn native_inline_entry(b: Backend*, entry: void*, frames: bool): bool {
             passes = "cgscc(inline<only-mandatory>,function(sroa,early-cse<memssa>,sccp,instcombine<no-verify-fixpoint>,simplifycfg,jump-threading,correlated-propagation,simplifycfg,gvn<no-pre;no-load-pre>,adce)),always-inline,globaldce";
         }
     }
-    var error = LLVMRunPasses(b.module, passes, b.machine, options);
-    defer LLVMDisposePassBuilderOptions(options);
-    if error != null {
-        var message = LLVMGetErrorMessage(error); backend_fail(b, message); LLVMDisposeErrorMessage(message); return false;
-    }
+    if !native_run_passes(b,passes) { return false; }
     if indirect {
-        if !native_inline_resolved_callbacks(b,entry,options,kind,attr) { return false; }
+        if !native_inline_resolved_callbacks(b,entry,kind,attr) { return false; }
+        if frames { return true; }
         var unresolved = false;
         for (var block = LLVMGetFirstBasicBlock(entry); block != null; block = LLVMGetNextBasicBlock(block)) {
             for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
@@ -2191,12 +2225,7 @@ fn native_inline_entry(b: Backend*, entry: void*, frames: bool): bool {
                 }
             }
         }
-        if unresolved {
-            error = LLVMRunPasses(b.module,"function(simplifycfg)",b.machine,options);
-            if error != null {
-                var message = LLVMGetErrorMessage(error); backend_fail(b,message); LLVMDisposeErrorMessage(message); return false;
-            }
-        }
+        if unresolved { return native_run_passes(b,"function(simplifycfg)"); }
     }
     return true;
 }
@@ -2505,13 +2534,27 @@ fn native_record_body(b: Backend*, original: void*, body: void*): bool {
 // producers of the actual call occurrence, including on recursive edges.
 fn native_collect_calls(t: NativeLowering*, entry: void*): bool {
     var b = t.b;
+    var candidates: vector(void*) = default;
+    defer vector_dispose(&candidates);
+    if !native_callback_candidates(b,&candidates) { return false; }
+    var terminal = LLVMCreateEnumAttribute(b.context,LLVMGetEnumAttributeKindForName("noreturn",8),0);
+    var simplify = false;
     for (var i: usize = 0; i <= t.calls.entries.length; ++i) {
-        var f = i == 0 ? entry : t.calls.entries.data[i-1].entity;
+        var f = i == 0 ? entry : t.calls.entries.data[i-1].value;
+        if i != 0 && !native_record_body(b,t.calls.entries.data[i-1].entity,f) {
+            return native_allocation_failed(b);
+        }
+        if !native_callback_targets(b,f,&candidates) { return false; }
         for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
             for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
                 if LLVMIsACallInst(inst) == null { continue; }
                 var target = LLVMGetCalledValue(inst);
-                if LLVMIsAFunction(target) == null || LLVMIsDeclaration(target) != 0 { continue; }
+                if LLVMIsAFunction(target) == null || (target == t.abort_fn && LLVMIsDeclaration(target) != 0) {
+                    LLVMAddCallSiteAttribute(inst,BackendFunctionAttributeIndex,terminal);
+                    simplify = true;
+                    continue;
+                }
+                if LLVMIsDeclaration(target) != 0 { continue; }
                 var type = LLVMGlobalGetValueType(target);
                 var n = LLVMCountParams(target);
                 if target == entry
@@ -2520,7 +2563,7 @@ fn native_collect_calls(t: NativeLowering*, entry: void*): bool {
                     || LLVMGetTailCallKind(inst) > 1 || LLVMIsFunctionVarArg(type) != 0 { return native_refuse(b,inst); }
                 if native_index_get(&t.calls,target) != null { continue; }
                 if !vector_reserve(&t.call_parameters,convert(usize,n)+1) {
-                    backend_resource_fail(b,WorkBudgetError.Memory); return false;
+                    return native_allocation_failed(b);
                 }
                 if n > t.max_arguments { t.max_arguments = n; }
                 var params = t.call_parameters.data;
@@ -2528,11 +2571,11 @@ fn native_collect_calls(t: NativeLowering*, entry: void*): bool {
                 LLVMGetParamTypes(type,params+1);
                 var body = LLVMAddFunction(b.module,"tower.record.call",LLVMFunctionType(LLVMGetReturnType(type),params,n+1,0));
                 LLVMSetLinkage(body,TemporalInternalLinkage);
-                if !native_index_add(&t.calls,target,body) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+                if !native_index_add(&t.calls,target,body) { return native_allocation_failed(b); }
             }
         }
     }
-    return true;
+    return !simplify || native_run_passes(b,"function(simplifycfg)");
 }
 
 // All exits, including allocation failures in nested bodies, release the
@@ -2652,14 +2695,15 @@ fn native_emit_recording(t: NativeLowering*, blocks: vector(NativeControlBlock)*
         var original = index == 0 ? entry : t.calls.entries.data[index-1].entity;
         var body_fn = index == 0 ? func : t.calls.entries.data[index-1].value;
         if index != 0 {
-            if !native_record_body(b,original,body_fn) ||
-                !native_index_add(&t.sites,original,LLVMConstInt(b.i64,convert(u64,instructions.length+1),0)) {
-                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+            // The original function's address is a guest literal. Only
+            // the recording copy names the first instruction of a call.
+            if !native_index_add(&t.sites,body_fn,LLVMConstInt(b.i64,convert(u64,instructions.length+1),0)) {
+                return native_allocation_failed(b);
             }
             for (var p: u32 = 0; p < LLVMCountParams(original); ++p) {
                 var formal = LLVMGetParam(body_fn,p+1);
                 if !native_index_add(&t.sites,formal,LLVMConstInt(b.i64,convert(u64,native_argument_site(p)),0)) {
-                    backend_resource_fail(b,WorkBudgetError.Memory); return false;
+                    return native_allocation_failed(b);
                 }
             }
         }
@@ -2684,14 +2728,14 @@ fn native_emit_recording(t: NativeLowering*, blocks: vector(NativeControlBlock)*
                     }
                 }
                 if !vector_push(instructions,i) || !native_index_add(&t.sites,i,LLVMConstInt(b.i64,convert(u64,instructions.length),0)) {
-                    backend_resource_fail(b, WorkBudgetError.Memory); return false;
+                    return native_allocation_failed(b);
                 }
             }
             var term = LLVMGetBasicBlockTerminator(block);
             if (LLVMGetInstructionOpcode(term) == TemporalBranch && LLVMGetNumSuccessors(term) == 2)
                 || LLVMGetInstructionOpcode(term) == NativeLLVMSwitch { conditional = true; }
             if !vector_push(blocks,init(NativeControlBlock){block:block,body:body,end:instructions.length,..default}) {
-                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+                return native_allocation_failed(b);
             }
             block = next;
         }
@@ -2709,11 +2753,11 @@ fn native_emit_recording(t: NativeLowering*, blocks: vector(NativeControlBlock)*
     }
     var next_repair = LLVMAddFunction(b.module,hooks[14],LLVMFunctionType(b.i32,&params[0],1,0));
     t.next_repair=next_repair;
-    if !native_repair_router(t,instructions.length) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
-    if !native_plan_repair_links(t,instructions) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+    if !native_repair_router(t,instructions.length) { return native_allocation_failed(b); }
+    if !native_plan_repair_links(t,instructions) { return native_allocation_failed(b); }
     var other_traps=false;
     if conditional && (!native_prepare_joins(t,blocks,false,&other_traps) || (other_traps && !native_prepare_joins(t,blocks,true,&other_traps))) {
-        backend_resource_fail(b,WorkBudgetError.Memory); return false;
+        return native_allocation_failed(b);
     }
     if t.switch_targets.entries.length != 0 {
         var successor = LLVMAddFunction(b.module,hooks[9],edge_type);

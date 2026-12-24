@@ -1,0 +1,4 @@
+import foundation;
+fn operand(): i32 {
+    return 23;
+}

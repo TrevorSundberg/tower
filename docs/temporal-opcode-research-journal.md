@@ -260458,3 +260458,110 @@ Three optional CTest entries for iteration and defer still hit the existing
 on the parent. Running the discovered files separately passed 89 tests. Repeating
 the seven cases through their program entry points passed at one and four
 workers. The specialization limit and suite selection are unchanged.
+
+### Retain Tower's frontend through nested compiler callbacks
+
+The [frontend experiment](../scaffolding/tests/native_opcodes/retained_frontend.md)
+links ordinary Tower compiler units, supplies the language resources and
+two source files through one read, then calls
+`execution_session_compile_sources_world`. The guest creates the compiler
+world, installs the grammar, compiles an imported producer and its client,
+formats the checked program and tears down the world. The session keeps
+opcode history. It has no compiler-specific mechanism to select files or
+decide which work to reuse.
+
+At `ed3f14986` isolated lowering of the frozen frontend stopped at
+`tail call void %618(ptr %638)` after 18.31 seconds, 17.84 user seconds and
+748,156 KiB peak RSS. The entry inliner knew about closed callback lists,
+but a nested function could receive an ordinary function pointer with no
+`!callees` metadata. A second problem was that one index key could mean both
+the address of the function passed as data and its first instruction.
+
+In the single-lane isolated profile the recording pass now copies callees
+as it discovers them. Before numbering instructions it lowers callbacks in
+each copy. A pointer without a closed list is tested against compatible
+internal definitions whose addresses are used as values. The final
+candidate also requires equality. The direct calls pass through the same
+recorder as other calls and returned values meet at a phi. The function
+pointer has a literal site and the recording copy has an entry site. An
+unmatched foreign or unsupported call still has a diagnostic edge.
+Reaching one on a valid edit is an open failure.
+
+The first experiment changed the original bodies. The retained version
+leaves the ordinary indirect caller intact. The [backend test](../scaffolding/tests/backend_recorded_load_tests.tower)
+passes a callback as data through a mutable dispatch pointer. It requires
+two recorded calls, two unmatched edges, a literal address and an
+unchanged ordinary caller. I rebuilt the backend with the pinned compiler,
+instrumented it with the native address-sanitizer tools and linked
+`tower-backend-tests`. Three runs passed in 0.28–0.29 s. The old pass and
+a mutation sharing the literal and entry site both failed with exit 120.
+The first isolated-copy version exceeded the browser object limit by
+1,149 bytes. Sharing failure paths, reserving known phi and entry sizes
+and reusing the source-table export reduced the preflight package to
+4,456,300 bytes across 25 objects. The compact and initial isolated-copy
+versions emitted byte-identical instrumented compiler bitcode.
+
+I used one Xeon Gold 6130 worker on Linux x64 CPU 26, LLVM 19, the checked-in
+bootstrap and a native release compiler. The linked compiler used scalar
+O1 without loop load elimination, ordinary O1 object emission and O0
+instrumented object emission. Each experiment changed the producer's
+`return 2` to `return 8` through the alias `upstream`. The verifier ran
+outside the repair timer. The commands are in the experiment above.
+Each row is one observation with a new session.
+
+On the frozen compiler module, the corrected pass verified in 46.43 s
+(43.44 user, 2.98 system, 4,252,488 KiB peak). With the serial host from
+`ed3f14986`, recording took 84.285 s, discard 191.783 s, acceptance 192.791 s
+and independent recording 78.104 s. The repair dispatched 63,595 of
+625,010,260 operations. It inspected all of them. The digest was
+9149438511251339890 in both histories and live bytes were
+14,969,723,519 against 15,051,326,335 fresh. The full check used 547.92
+user and 33.26 system seconds and peaked at 30,534,172 KiB. The same
+fixture on a previous experimental guest took 94.751 s for accepted
+repair on that host. The difference needs profiling.
+
+I rebuilt the frontend from the checkout, including its parser and
+semantic units, and linked the serial recorder at `1dd4ee13e`. The host
+needs ordinary object emission because the reference oracle owns global
+buffers. My first `--library` attempt correctly diagnosed their top-level
+initialization. I used the same object mode as the other serial tests.
+The updated driver compares ordinary output at each revision, checks each
+control edge and operand and memory producer with `verify_history`, and
+checks the aggregate bytes in the digest.
+
+The current module lowered in 46.74 s and emitted its object in 120.83 s.
+The checked session recorded once (81.112 s), discarded the preview
+(97.613 s), rejected its late acknowledgement and accepted the edit
+(90.616 s). The guest dispatched 15,662 operations out of 624,519,954.
+The recorder inspected all 624,519,954. Both histories had 624,520,922
+rows including auxiliary entries and digest 4016748819562946009.
+Live history was 14,936,561,427 bytes, fresh 15,018,834,451. Draft peak
+was 11,539,496,041 bytes. Wrong results, refusals, fallbacks, history
+differences and storage violations were each zero for this edit. This
+did not exercise the 90% broad repair threshold. Ordinary output and
+diagnostics agreed at both revisions and matched the frozen run. The
+whole check took 412.41 s (381.24 user, 31.10 system, 30,470,856 KiB
+peak RSS). The fresh check took 81.491 s and the ordinary reference
+took 1.677 s on the edit. Both the compiler and recorder changed
+between the two experiments. These times cannot isolate their effects.
+
+This is opcode reuse through Foundation, with a substantial cost gap.
+Measure the shared recorder's full inspection and linking work next.
+The ordinary CLI, native emission and linking still lack retained
+execution on this path. Independent later function reuse, the earlier
+31 mixed failures, wider edits and uninstrumented external targets
+remain open. Neither generic host file was present at the tested base.
+
+I stopped the first qualification at 113 seconds when review found that
+the unchecked driver had left heap projection in the verifier. A second
+splice requires a projected base even for an isolated frontend with
+nothing to export. I moved projection to the common path. Partial timings
+are in `06f037094c-144755.checkpoints`. No tests were removed. Rebuilding
+produced byte-identical instrumented bitcode and guest object. With the
+verifier disabled I ran the original, an identical input and the edited
+import through one session. The first run took 79.786 s. The identical
+edit used 19,999 ns with zero guest dispatches and zero inspections. The
+changed operand dispatched 15,662 operations in 100.252 s. All three
+revisions had one recording. All six result files matched the checked
+run. The process took 182.66 s (160.35 user, 22.28 system) and peaked at
+30,100,468 KiB RSS.

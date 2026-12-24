@@ -4,7 +4,7 @@ import .backend.import_bindings;
 import .backend.context;
 import .backend.target;
 import .backend.native_opcodes;
-import {NativeOpcode} from .backend.native_opcode_types;
+import {NativeOpcode,NativeLiteralSite} from .backend.native_opcode_types;
 import {BackendExecutionProfile} from .backend.codegen_types;
 import .backend.temporal_scalar;
 import .backend.pipeline;
@@ -20,7 +20,74 @@ struct IntegerCall { name: u8*; zero_poison: bool; }
 fn check_recorded_loads(): bool {
     return recorded_load(RecordedStore.Separate) && recorded_load(RecordedStore.Unknown)
         && recorded_load(RecordedStore.Same) && recorded_calls() && recorded_string_calls()
-        && recorded_integer_calls();
+        && recorded_integer_calls() && recorded_callbacks();
+}
+
+// A mutable function pointer invokes a second callback supplied as data.
+// Only the recording copy may turn the inner call into guarded branches.
+fn recorded_callbacks(): bool {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null { return false; }
+    defer backend_close(b);
+    if !backend_enable_temporal_profile(b,BackendExecutionProfile.TemporalIsolatedV1) { return false; }
+    var unary = LLVMFunctionType(b.i32,&b.i32,1,0);
+    var child = LLVMAddFunction(b.module,"increment",unary);
+    LLVMSetLinkage(child,TemporalInternalLinkage);
+    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,child,""));
+    var one = LLVMConstInt(b.i32,1,0);
+    LLVMBuildRet(b.builder,LLVMBuildAdd(b.builder,LLVMGetParam(child,0),one,""));
+
+    var parameters: void*[2] = {b.pointer_type,b.i32};
+    var callback = LLVMFunctionType(b.i32,&parameters[0],2,0);
+    var wrapper = LLVMAddFunction(b.module,"invoke",callback);
+    LLVMSetLinkage(wrapper,TemporalInternalLinkage);
+    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,wrapper,""));
+    var arg = LLVMGetParam(wrapper,1);
+    var result = LLVMBuildCall2(b.builder,unary,LLVMGetParam(wrapper,0),&arg,1,"");
+    LLVMBuildRet(b.builder,LLVMBuildAdd(b.builder,result,one,""));
+    var dispatch = LLVMAddGlobal(b.module,b.pointer_type,"dispatch");
+    LLVMSetInitializer(dispatch,wrapper);
+    var ordinary = LLVMAddFunction(b.module,"ordinary",callback);
+    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,ordinary,""));
+    var args: void*[2] = {LLVMGetParam(ordinary,0),LLVMGetParam(ordinary,1)};
+    LLVMBuildRet(b.builder,native_call(b.builder,wrapper,&args[0],2));
+
+    var root = LLVMAddFunction(b.module,"tower_main",LLVMFunctionType(LLVMVoidTypeInContext(b.context),null,0,0));
+    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,root,""));
+    var cell = LLVMAddGlobal(b.module,b.i32,"value");
+    var target = LLVMBuildLoad2(b.builder,b.pointer_type,dispatch,"");
+    args[0] = child;
+    args[1] = LLVMBuildLoad2(b.builder,b.i32,cell,"");
+    LLVMBuildStore(b.builder,LLVMBuildCall2(b.builder,callback,target,&args[0],2,""),cell);
+    LLVMBuildRetVoid(b.builder);
+    if !native_opcode_lower(b) || !backend_verify(b) { return false; }
+    var plain = LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(ordinary));
+    var block = LLVMGetFirstBasicBlock(wrapper);
+    var inner = LLVMGetFirstInstruction(block);
+    if LLVMIsACallInst(plain) == null || LLVMGetCalledValue(plain) != wrapper
+        || LLVMIsACallInst(inner) == null || LLVMGetCalledValue(inner) != LLVMGetParam(wrapper,0)
+        || LLVMGetInstructionOpcode(LLVMGetBasicBlockTerminator(block)) != TemporalReturn { return false; }
+    var step = LLVMGetNamedFunction(b.module,"tower_native_step_v3");
+    var operand = LLVMGetNamedFunction(b.module,"tower_native_operand_v1");
+    if step == null || operand == null { return false; }
+    var calls: usize = 0;
+    var unknown: usize = 0;
+    for (var use = LLVMGetFirstUse(step); use != null; use = LLVMGetNextUse(use)) {
+        var tag = LLVMConstIntGetZExtValue(LLVMGetOperand(LLVMGetUser(use),2));
+        if tag == convert(u64,NativeOpcode.Call) { ++calls; }
+        if tag == convert(u64,NativeOpcode.IndirectCall) { ++unknown; }
+    }
+    if calls != 2 || unknown != 2 { return false; }
+    // The callback value has its own literal identity, distinct from its
+    // first recorded instruction even though both refer to the same function.
+    for (var use = LLVMGetFirstUse(operand); use != null; use = LLVMGetNextUse(use)) {
+        var call = LLVMGetUser(use);
+        var value = LLVMGetOperand(call,2);
+        if LLVMIsConstant(value) != 0 && LLVMGetNumOperands(value) == 1 && LLVMGetOperand(value,0) == child {
+            return (LLVMConstIntGetZExtValue(LLVMGetOperand(call,1)) & NativeLiteralSite) != 0;
+        }
+    }
+    return false;
 }
 
 // The compiler's grammar builder speculates a bit count and selects away

@@ -157,6 +157,15 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
     return native_emit_call_entries(ctx,m,&calls);
 }
 
+fn native_entry_store(entries: vector(void*)*, vacant: void*, site: u64, value: void*): bool {
+    if site >= convert(u64,~convert(usize,0)) { return false; }
+    var at = convert(usize,site);
+    if !vector_reserve(entries,at+1) { return false; }
+    while entries.length <= at { entries.data[entries.length++] = vacant; }
+    entries.data[at] = value;
+    return true;
+}
+
 fn native_emit_call_entries(ctx:void*,m:void*,calls:vector(BackendAssociation)*):bool {
     var record = LLVMGetNamedFunction(m,"tower_native_record_v1");
     var step = LLVMGetNamedFunction(m,"tower_native_step_v3");
@@ -187,8 +196,7 @@ fn native_emit_call_entries(ctx:void*,m:void*,calls:vector(BackendAssociation)*)
                 var tag = event == NativeStackEvent.Begin ? NativeOpcode.StackBegin : NativeOpcode.StackEnd;
                 var fields: void*[6] = {LLVMConstInt(i32type,convert(u64,tag)+1,0),LLVMConstInt(i32type,extent,0),
                     LLVMConstInt(i32type,source,0),zero,zero,none};
-                while convert(u64,entries.length) <= site { if !vector_push(&entries,vacant) { return false; } }
-                entries.data[convert(usize,site)] = LLVMConstStructInContext(ctx,&fields[0],6,0);
+                if !native_entry_store(&entries,vacant,site,LLVMConstStructInContext(ctx,&fields[0],6,0)) { return false; }
                 continue;
             }
             if LLVMGetCalledValue(i) != step { continue; }
@@ -232,13 +240,16 @@ fn native_emit_call_entries(ctx:void*,m:void*,calls:vector(BackendAssociation)*)
                 } else {
                     var edges:vector(void*) = default; defer vector_dispose(&edges);
                     var n = LLVMCountIncoming(selector);
+                    if n == 0 { continue; }
+                    if convert(usize,n) > ~convert(usize,0)/2 || !vector_reserve(&edges,convert(usize,n)*2) { return false; }
                     for (var j:u32 = 0; j < n; j++) {
                         var pred = boundary_site(step,stack,thread,LLVMGetIncomingBlock(selector,j),false);
                         var source = pack_source(LLVMGetIncomingValue(selector,j));
                         if pred == 0 || source == 0 { supported = false; break; }
-                        if !vector_push(&edges,LLVMConstInt(i32type,pred,0)) || !vector_push(&edges,LLVMConstInt(i32type,source,0)) { return false; }
+                        edges.data[edges.length++] = LLVMConstInt(i32type,pred,0);
+                        edges.data[edges.length++] = LLVMConstInt(i32type,source,0);
                     }
-                    if !supported || n == 0 { continue; }
+                    if !supported { continue; }
                     var array = LLVMConstArray2(i32type,edges.data,convert(u64,edges.length));
                     args[1] = LLVMConstInt(i32type,convert(u64,n),0);
                     args[5] = native_constant(m,array,"tower.native.incoming");
@@ -265,15 +276,14 @@ fn native_emit_call_entries(ctx:void*,m:void*,calls:vector(BackendAssociation)*)
             }
             } }
             if !supported { continue; }
-            while convert(u64,entries.length) <= site { if !vector_push(&entries,vacant) { return false; } }
-            entries.data[convert(usize,site)] = LLVMConstStructInContext(ctx,&args[0],6,0);
+            if !native_entry_store(&entries,vacant,site,LLVMConstStructInContext(ctx,&args[0],6,0)) { return false; }
         }
         block = LLVMGetNextBasicBlock(block);
         if block == null && next_body < calls.length {
             block = LLVMGetFirstBasicBlock(calls.data[next_body++].value);
         }
     }
-    if entries.length == 0 && !vector_push(&entries,vacant) { return false; }
+    if entries.length == 0 && !native_entry_store(&entries,vacant,0,vacant) { return false; }
     native_replay_decisions(ctx,m,&entries);
     var array = LLVMConstArray2(LLVMTypeOf(vacant),entries.data,convert(u64,entries.length));
     var global = native_constant(m,array,"tower.native.entries");

@@ -1,0 +1,187 @@
+import tower;
+import ..host.native_opcode_serial;
+import {driver_read_file,driver_write_file} from ..host.driver_files;
+import ..library.bytes;
+import ..library.bytes_types;
+import {now} from compiler_input;
+import {digest,mix,verify_history,Totals} from compiler_splices;
+import {compare,project} from serial_checks;
+import {fresh,oracle_stdout,oracle_stderr} from oracle;
+
+extern fn puts(message: u8*): i32;
+extern fn strcmp(left: u8*,right: u8*): i32;
+extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
+
+// One splice describes the observed file change. No module or phase
+// boundaries participate in the recorder's choice of what to execute.
+fn change_input(s: Serial*, input: ByteBuffer*, discard: bool): bool {
+    var old = &s.old.input;
+    var common = old.length < input.length ? old.length : input.length;
+    var start: usize = 0;
+    while start < common && old.data[start] == input.data[start] { ++start; }
+    var tail: usize = 0;
+    while tail < common-start && old.data[old.length-1-tail] == input.data[input.length-1-tail] { ++tail; }
+    var ticket = s.latest+1;
+    var remove = old.length-start-tail;
+    var add = input.length-start-tail;
+    if !tw_native_splice(s,s.accepted,ticket,start,remove,input.data+start,add) { return false; }
+    if discard { return tw_native_discard(s,ticket) && !tw_native_accept(s,ticket); }
+    if !tw_native_accept(s,ticket) { return false; }
+    return remove != 0 || add != 0 || (s.old.stats.executed == 0 && s.old.stats.inspected == 0);
+}
+
+fn history_digest(s: Serial*): u64 {
+    var h = digest(s);
+    var pool = &s.old.aggregates;
+    h = mix(h,convert(u64,pool.length));
+    for (var i: usize = 0; i < pool.length; ++i) {
+        h = mix(h,convert(u64,pool.data[i]));
+    }
+    return h;
+}
+
+// Neither reference session can publish output or seed a later edit.
+fn check_revision(s: Serial*, input: ByteBuffer*, elapsed: u64): bool {
+    var start = now();
+    fresh(input.data,input.length);
+    var ordinary = now()-start;
+    compare(s);
+    if s.accepted == 1 {
+        printf("ordinary_ns=%lu\n",ordinary,0,0,0,0,0,0,0);
+        return true;
+    }
+    var reference = tw_native_open();
+    if reference == null { return false; }
+    defer tw_native_close(reference);
+    start = now();
+    if !tw_native_record_next(null,reference,input.data,input.length,null,0) {
+        puts(tw_native_problem(reference) ?? "Cold verification failed");
+        return false;
+    }
+    var recorded = now()-start;
+    if tw_native_trap(reference) != null { puts("Unexpected fresh trap"); return false; }
+    compare(reference);
+    project(reference,null,0);
+    var actual = history_digest(s);
+    var cold = history_digest(reference);
+    printf("actual=%lu cold=%lu rows=%lu fresh_rows=%lu bytes=%lu fresh_bytes=%lu ordinary_ns=%lu fresh_ns=%lu\n",
+        actual,cold,visit_count(&s.old),visit_count(&reference.old),s.old.stats.history,
+        reference.old.stats.history,ordinary,recorded);
+    if actual != cold { puts("history=1"); return false; }
+    var stats: Totals = default;
+    verify_history(s,reference,&stats,elapsed,recorded);
+    printf("history=0 storage=0 broad=%lu slow=%lu excess=%lu peak_draft=%lu wrong=0 refused=0 fallback=0\n",
+        stats.broad,stats.slow,stats.excess,s.repair_bytes,0,0,0,0);
+    return stats.slow == 0 && stats.excess == 0;
+}
+
+// Only accepted writes are materialized. The diagnostic stream includes
+// the compiler's byte offset after its diagnostic text.
+fn materialize(s: Serial*, stream: u32, path: u8*): bool {
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    for (var i: usize = 0; i < s.old.effects.length; ++i) {
+        var w: Write;
+        if !tw_native_write(s,i,&w) { return false; }
+        if w.stream != stream { continue; }
+        if w.offset != data.length || !bytes_append(&data,w.bytes,w.size) { return false; }
+    }
+    return driver_write_file(path,data.data,data.length);
+}
+
+// The first five files supply the compiler's own language resources.
+// A producer and an entry source complete the input to one bulk read.
+fn source_packet(input: ByteBuffer*, producer: u8*, entry: u8*): bool {
+    var files: u8*[7] = {"language/bedrock.tower","language/foundation.tower",
+        "language/foundation_syntax.tower","language/types.tower","language/tower.tower",producer,entry};
+    var file: ByteBuffer = default;
+    defer bytes_dispose(&file);
+    for (var i: usize = 0; i < countof(files); ++i) {
+        if !driver_read_file(files[i],&file) {
+            puts("Cannot read compiler input");
+            puts(files[i]);
+            return false;
+        }
+        var module = i+1 < countof(files);
+        if module && !bytes_append(input,bits(u8*,&file.length),sizeof(file.length)) { return false; }
+        if !bytes_append(input,file.data,file.length) || (module && !bytes_push(input,0)) { return false; }
+    }
+    return true;
+}
+
+fn revision(s: Serial*, paths: u8**, verify: bool): bool {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    puts(paths[0]);
+    puts(paths[1]);
+    if !source_packet(&input,paths[0],paths[1]) { puts("Cannot assemble compiler input"); return false; }
+    if verify && s.accepted == 1 {
+        var parent = history_digest(s);
+        var size = s.old.stats.history;
+        var start = now();
+        if !change_input(s,&input,true) || s.pending != 0 || s.accepted != 1 || s.recordings != 1 {
+            puts("Discard or stale acknowledgement failed");
+            return false;
+        }
+        var elapsed = now()-start;
+        if size != history_storage(s,&s.old) || parent != history_digest(s) {
+            puts("Discard changed the accepted history");
+            return false;
+        }
+        printf("discarded=1 rejected_late_publish=1 parent=%lu history_bytes=%lu elapsed_ns=%lu\n",
+            parent,size,elapsed,0,0,0,0,0);
+    }
+    var start = now();
+    var ok = s.accepted == 0 ? tw_native_record_next(null,s,input.data,input.length,null,0) : change_input(s,&input,false);
+    var elapsed = now()-start;
+    if !ok {
+        if s.accepted != 0 { puts("refused=1"); }
+        puts(tw_native_problem(s) ?? "record or repair failed");
+        printf("sites=%lu rows=%lu executed=%lu uses=%lu heap=%lu pc=%lu reads=%lu out=%lu\n",
+            s.sites,visit_count(&s.draft),s.draft.stats.executed,s.draft.uses.length,s.heap_end,
+            s.coordinator.pc,s.draft.read_ids.length,s.draft.output.length);
+        return false;
+    }
+    var stats = &s.old.stats;
+    printf("rev=%lu recordings=%lu rows=%lu executed=%lu inspected=%lu bytes=%lu writes=%lu ns=%lu\n",
+        convert(u64,s.accepted),s.recordings,stats.occurrences,stats.executed,stats.inspected,
+        stats.history,stats.writes,elapsed);
+    var problem = tw_native_trap(s);
+    if problem != null {
+        puts(problem.message);
+        return false;
+    }
+    if s.recordings != 1 { puts("fallback=1"); return false; }
+    if !s.isolated || bytes_compare(s.old.input.data,s.old.input.length,input.data,input.length) != 0 {
+        puts("Wrong compiler input or allocation model");
+        return false;
+    }
+    // A splice needs a projected base even when this isolated guest has
+    // no heap to publish. The verifier never advances the retained session.
+    project(s,null,0);
+    if verify && !check_revision(s,&input,elapsed) { return false; }
+    if !materialize(s,1,paths[2]) || !materialize(s,2,paths[3]) {
+        puts("Cannot write compiler results");
+        return false;
+    }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var verify = argc > 1 && strcmp(argv[1],"--check") == 0;
+    var first: i32 = verify ? 2 : 1;
+    var fields: i32 = 4;
+    if argc <= first || (argc-first)%fields != 0 {
+        puts("Usage: retained_frontend [--check] DEP MAIN FOUNDATION DIAGNOSTICS [DEP MAIN FOUNDATION DIAGNOSTICS ...]");
+        return 2;
+    }
+    var s = tw_native_open();
+    if s == null { return 2; }
+    defer tw_native_close(s);
+    defer bytes_dispose(&oracle_stdout);
+    defer bytes_dispose(&oracle_stderr);
+    for (var i = first; i < argc; i += fields) {
+        if !revision(s,argv+i,verify) { return 1; }
+    }
+    return 0;
+}
