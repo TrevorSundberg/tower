@@ -260087,3 +260087,51 @@ finds the earlier load that supplied each saved local and proves
 progress to cleanup in the execution that updates the array.
 The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--proving-progress-through-physical-saves-and-prints)
 records the scope, controls, trusted assumptions and Jenkins 1041.
+
+## 2026-12-24 — Resolve conversion markers before scheduling declarations
+
+A structured attribute on a function taking an `f32_4*` could block
+construction of `f32_4` itself. Draw's ground shader reached this through
+its vector math import. The checker recorded every structured initializer
+as a possible conversion and checked the marker only during lookup.
+Declaration queries had already started waiting for those signatures.
+
+After imports bind, resolve the attribute's type against the prelude's
+`ImplicitConversion` declaration. Keep just the marked functions. The
+scheduler, body selection and conversion lookup now share that list.
+Lookup still checks exact types and import visibility. Attribute checking
+still validates the function shape. No new syntax or vector type is needed.
+
+* The [example](tower.md#implicit-conversions) and
+  [execution fixture](../scaffolding/tests/implicit_conversions.tower) use
+  a forward conversion to select an array length. Waiting for the annotated
+  reader would make its own parameter type depend on it. The reader yields
+  33 at runtime and under `comptime`. The previous compiler reported a cycle.
+* With Clang and LLVM 19 in Release, run `tower-lr-work-tests scaffolding
+  type-errors` and the WASI IDE suite with `node playground/scripts/test-ide.mjs`.
+  Both passed, including completion in an attributed vector function. Nine
+  examples passed interpreter and fast interpreter checks on Linux x64 and
+  WASI layouts, Foundation replay, formatting twice and native execution.
+  An initial scratch formatting check omitted an imported module. Restoring
+  its relative path fixed the setup. Nine negative probes agreed across both
+  layouts and one and four workers. The attributed import cycle still returns
+  42 after two Foundation passes.
+* Against 96f0a848c, 917 preflighted sources gave the same Foundation or
+  diagnostics (601 accepted, 316 rejected). All 23 conversion provider cases
+  agreed, including shadowing, aliases and two-site ambiguity. Five idle, alternating
+  runs after warmup at one and four workers with `--emit foundation --timings`
+  at a shared executable path produced identical output. Whole-compile
+  medians were 0.5 to 3.2 percent higher. On one pinned CPU, eight pairs
+  gave 262 to 263 ms for implicit conversions and 2140 to 2225 ms for
+  statement forms. Investigate the latter overhead separately.
+* On Draw ea4a4bf1, both the original ground module and a scratch variant
+  using `transmission.rgb *= t` now emit Foundation with the scene SDK's
+  graphics library and agree between worker counts for each spelling.
+  Native object emission with that library and the stock backend still
+  reports `Invalid graphics artifact protocol`. No Draw change or full scene
+  equivalence claim. Separate Temporal scene plane and reconstruction checks
+  matched the prior Vulkan and WebGPU results.
+* A conversion actually marked implicit whose signature needs a nested
+  type constructor can still cycle. Skipping all waits for type expressions
+  changed 26 Foundation outputs in a separate experiment. Keep that question
+  separate from filtering unrelated metadata.

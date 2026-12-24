@@ -125,17 +125,14 @@ fn sem_metadata_literal(c: SemanticContext*, node: void*, expected_type: Foundat
 // ImplicitConversion value of the type prelude. The prelude spells that value
 // as metadata, `[init(ImplicitConversion, { lossless: true })]`, which is also
 // the canonical Foundation spelling; in Tower, `[implicit]` spells it as the
-// initializer `init(ImplicitConversion) { lossless: true }`. Before
-// declarations are checked, the coordinator records each function with such
-// an attribute; a lookup resolves the spelled type for a candidate whose
-// types match, so module initializers and bodies see the same set.
-fn sem_implicit_spelling(attribute: void*): void* {
+// initializer `init(ImplicitConversion) { lossless: true }`.
+fn sem_implicit_attribute_type(attribute: void*): void* {
     var value = sem_member(attribute, "value");
     loop {
         value = sem_surface_unwrap(value);
         var label = sem_label(value);
         if sem_equal(label, "CoreMetadataValue") || sem_equal(label, "TowerInitializer") {
-            return sem_member(value, "type") != null ? value : null;
+            return sem_member(value, "type");
         }
         if sem_child_count(value) == 0 { return null; }
         value = sem_child(value, 0);
@@ -160,24 +157,24 @@ fn sem_implicit_marker_type(c: SemanticContext*, type: FoundationType*): bool {
     return c.implicit_marker != null && type.pointers == 0 && type.scalar == SStruct && type.record == c.implicit_marker;
 }
 
-fn sem_implicit_named_type(c: SemanticContext*, type: void*): bool {
+fn sem_implicit_marked(c: SemanticContext*, attribute: void*): bool {
+    var type = sem_implicit_attribute_type(attribute);
+    if type == null { return false; }
     var name = sem_member(type, "name");
-    if type == null || name == null || !sem_is(name, "CoreTypeName") || sem_member(name, "base") != null { return false; }
+    if name == null || !sem_is(name, "CoreTypeName") || sem_member(name, "base") != null { return false; }
     var record = sem_resolve(c, c.types, name, sem_identifier(c, name));
     return sem_ok(c) && record != null && record == c.implicit_marker;
 }
 
-fn sem_implicit_marked(c: SemanticContext*, spelling: void*): bool {
-    return sem_implicit_named_type(c, sem_member(spelling, "type"));
-}
-
-// Candidates are pairs of a declaration and its marker value.
 // The module that declares maxof supplies Tower's language functions.
 fn sem_language_module(c: SemanticContext*): void* {
     var owners: void*[2] = default;
     return sem_text_owners(c.templates, "maxof", &owners[0], countof(owners)) == 1 ? owners[0] : null;
 }
 
+// Resolve the marker once after imports are bound. Declaration queries wait
+// for conversion signatures. Waiting for every function with structured
+// metadata can make a type initializer depend on a function using that type.
 fn sem_implicit_collect(c: SemanticContext*): void {
     c.language_module = sem_language_module(c);
     if c.attribute_sources == null || !sem_ok(c) { return; }
@@ -189,10 +186,11 @@ fn sem_implicit_collect(c: SemanticContext*): void {
         var attributes = sem_collect(c, sem_member(wrapper, "attributes"), "Attribute");
         if !sem_ok(c) { return; }
         foreach(var attribute in attributes) {
-            var call = sem_implicit_spelling(attribute);
-            if call == null { continue; }
+            var marked = sem_implicit_marked(c, attribute);
+            if !sem_ok(c) { return; }
+            if !marked { continue; }
             if c.implicit_conversions == null { c.implicit_conversions = sem_list(c); }
-            if !sem_push_checked(c, c.implicit_conversions, declaration) || !sem_push_checked(c, c.implicit_conversions, call) { return; }
+            if !sem_push_checked(c, c.implicit_conversions, declaration) { return; }
         }
         if !sem_ok(c) { return; }
     }
@@ -201,11 +199,8 @@ fn sem_implicit_collect(c: SemanticContext*): void {
 fn sem_implicit_candidate(c: SemanticContext*, subject: void*): bool {
     if c.language_module != null && sem_owner(c, subject) == c.language_module { return true; }
     if c.implicit_conversions == null { return false; }
-    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
-        // Canonical Foundation rewrites every structured attribute as
-        // init(...). Only the prelude marker makes a function demand-only.
-        if c.implicit_conversions.data[i] == subject
-            && sem_implicit_marked(c, c.implicit_conversions.data[i + 1]) { return true; }
+    foreach(var function in c.implicit_conversions) {
+        if function == subject { return true; }
     }
     return false;
 }
@@ -233,12 +228,10 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
     if c.implicit_conversions == null { return null; }
     var owner = sem_owner(c, use);
     var found: void* = null;
-    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
-        var function = c.implicit_conversions.data[i];
+    foreach(var function in c.implicit_conversions) {
         var signature = sem_get(function);
         if signature == null || signature.kind != KFunction || signature.parameters.length != 1 { continue; }
         if !semantic_type_equal(&signature.type, to) || !semantic_type_equal(&sem_get(signature.parameters.data[0]).type, from) { continue; }
-        if !sem_implicit_marked(c, c.implicit_conversions.data[i + 1]) { continue; }
         if !sem_suggestion_reaches(c, owner, sem_owner(c, function), true) { continue; }
         if found != null {
             var message = sem_cat(c, "Ambiguous implicit conversion from ", sem_cat(c, sem_type_name(c, from),

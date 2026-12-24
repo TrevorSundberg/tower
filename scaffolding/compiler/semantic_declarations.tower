@@ -550,16 +550,16 @@ fn sem_declaration_converts(c: SemanticContext*, result: SemanticDeclaration*): 
         && !sem_type_binding(c, result.subject);
 }
 
-fn sem_declaration_conversion_pending(c: SemanticContext*, result: SemanticDeclaration*, index: usize): usize {
-    var query = sem_declaration_query(c, c.implicit_conversions.data[index]);
+fn sem_declaration_conversion_pending(c: SemanticContext*, result: SemanticDeclaration*, function: void*): usize {
+    var query = sem_declaration_query(c, function);
     if query == 0 || query == result.query || work_task(&c.queries, query).state == WorkState.Succeeded { return 0; }
     return query;
 }
 
 fn sem_declaration_conversions_waiting(c: SemanticContext*, result: SemanticDeclaration*): usize {
     if !sem_declaration_converts(c, result) { return 0; }
-    for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
-        var query = sem_declaration_conversion_pending(c, result, i);
+    foreach(var function in c.implicit_conversions) {
+        var query = sem_declaration_conversion_pending(c, result, function);
         if query != 0 { sem_declaration_input(c, result, query); return query; }
     }
     return 0;
@@ -742,8 +742,8 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
     defer vector_dispose(DeclarationScan, &scan);
     sem_declaration_roots(c, result, &scan);
     if sem_declaration_converts(c, result) {
-        for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
-            var query = sem_declaration_conversion_pending(c, result, i);
+        foreach(var function in c.implicit_conversions) {
+            var query = sem_declaration_conversion_pending(c, result, function);
             if query != 0 { sem_declaration_input(c, result, query); }
         }
     }

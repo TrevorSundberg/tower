@@ -1570,6 +1570,37 @@ another module is a different type and marks nothing. The checker consumes
 the marker, so canonical Foundation carries plain functions, every
 conversion in it already a call.
 
+An ordinary attribute by itself does not mark a function as a conversion.
+In [this example](../scaffolding/tests/implicit_conversions.tower), Tower
+can determine `Row` before it knows the signature of `last`. The call
+`row(width)` needs only the conversion declared by `columns`.
+
+```tower
+import tower;
+
+struct Width { count: u32; }
+fn row(n: u32): type { return i32[n]; }
+fn row_type(): type {
+    var width: Width = {3};
+    return row(width);
+}
+var Row: type = row_type();
+
+struct Inspect {}
+[init(Inspect){}]
+fn last(values: Row*): i32 { return (*values)[2]; }
+[implicit] fn columns(width: Width): u32 { return width.count; }
+
+fn check_row(): i32 {
+    var values: Row = {11, 22, 33};
+    return last(&values);
+}
+print(check_row());
+print(comptime(check_row()));
+```
+
+Both calls print `33`.
+
 ## Ambiguous imports
 
 When two open imports supply the same name, Tower points to the use and

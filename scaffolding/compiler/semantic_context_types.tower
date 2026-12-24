@@ -250,7 +250,7 @@ struct SemanticContext {
     flow_count: usize;
     flow_dependencies: vector(void*);
     attribute_sources: vector(void*)*;
-    // Functions marked as implicit conversions with their marker values, and
+    // Function declarations marked as implicit conversions and
     // the type prelude's ImplicitConversion struct that identifies them.
     implicit_conversions: vector(void*)*;
     implicit_marker: void*;
