@@ -562,7 +562,8 @@ fn check_full_links(): void {
     var t = &s.draft;
     defer dispose(t);
     var chain: Binding = {first:17,..default};
-    require(vector_reserve(&t.visits,4) &&
+    // Leave room in the full array even after the switch to blocks.
+    require(vector_reserve(&t.visits,8) &&
         append(&s,{site:7,value:11,..default},&chain) == 1 &&
         append(&s,{value:12,..default},null) == 2 &&
         append(&s,{site:7,value:13,..default},&chain) == 3,"Missing full visits");
@@ -570,7 +571,11 @@ fn check_full_links(): void {
         t.visits.data[0].next == 3 && t.visits.data[1].next == 0 && t.visits.data[2].next == 0,
         "Full link changed the wrong visit");
     require(add_block_row(t,{14,7,0,0,0}) && link_visit(t,&chain,4) &&
-        append(&s,{site:7,value:15,..default},&chain) == 5,"Missing overflow visits");
+        append(&s,{site:7,value:15,control:2,inputs:{3,4,0},..default},&chain) == 5,
+        "Missing overflow visits");
+    var last = read_visit(t,5);
+    require(t.visits.length == 3 && t.block_rows == 2 && last.site == 7 && last.control == 2 &&
+        last.inputs[0] == 3 && last.inputs[1] == 4,"Overflow visit moved into the prefix");
     require(chain.first == 17 && chain.prior == 4 && chain.latest == 5 &&
         saved_row(t,3).next == 4 && saved_row(t,4).next == 5 && saved_row(t,5).next == 0 &&
         saved_word(t,3) == 13 && saved_word(t,4) == 14 && saved_word(t,5) == 15,
@@ -637,6 +642,37 @@ fn check_repair_links(): void {
         + t.blocks.capacity*sizeof(VisitBlock*)+sizeof(VisitBlock)+t.column_bytes,"Missing repair capacity");
 }
 
+// Append through the recorder with space left in the short prefix. A
+// repeated select can require wide links even when its site still fits.
+fn check_short_repeats(): void {
+    var s: Serial = {limit:5,..default};
+    s.lane = &s.coordinator;
+    var t = &s.draft;
+    defer dispose(t);
+    var scalar: Binding = default;
+    var choice: Binding = default;
+    var full: u64 = 0x8000000012345678;
+    require(vector_reserve(&t.repair,8) && append(&s,{site:7,value:1,..default},&scalar) == 1 &&
+        append(&s,{site:7,value:2,..default},&scalar) == 2 &&
+        append(&s,{site:7,value:full,control:1,inputs:{2,1,0},..default},&scalar) == 3,
+        "Cannot record short visits");
+    var a: Visit = {site:8,value:2,inputs:{1,2,0},..default};
+    var b: Visit = {site:8,value:full,control:2,inputs:{1,0,3},..default};
+    record_select(&s,&a,&choice);
+    record_select(&s,&b,&choice);
+    require(s.problem == null && t.repair.length == 5 && t.visits.length == 0 &&
+        t.links.length == 1 && t.tails.length == 0 && t.first.length == 2,
+        "Short repeats changed representation");
+    var row = read_visit(t,3);
+    require(row.site == 7 && row.control == 1 && row.value == full && row.inputs[0] == 2 &&
+        row.inputs[1] == 1 && saved_row(t,2).next == 3 && scalar.prior == 2 && scalar.latest == 3,
+        "Lost a short repeat");
+    var last = read_visit(t,5);
+    require(last.site == 8 && last.control == 2 && last.value == full && last.inputs[0] == 1 &&
+        last.inputs[1] == 0 && last.inputs[2] == 3 && saved_row(t,4).next == 5 &&
+        choice.prior == 4 && choice.latest == 5,"Lost the chosen arm or its predecessor");
+}
+
 // Exercise the layout directly so both upper halves of a producer pair
 // can differ without allocating a trace with millions of instructions.
 fn check_initial_columns(): void {
@@ -654,14 +690,14 @@ fn check_initial_columns(): void {
     require(append(&s,{site:1,value:full,..default},&chain) == first,"Lost the prefix tail");
     var before = trace_storage(t);
     require(append(&s,{site:1,inputs:{first,0,0},value:7,..default},&chain) == first+1 &&
-        append(&s,{site:1,inputs:{first+1,0,0},value:full,..default},&chain) == first+2,
+        append(&s,{site:1,inputs:{first+1,first-1,0},value:full,..default},&chain) == first+2,
         "Cannot extend the initial recording");
     var tail = read_visit(t,first);
     var middle = read_visit(t,first+1);
     var last = read_visit(t,first+2);
     require(t.visits.capacity == InitialVisitRows && t.block_rows == 2 && t.blocks.length == 1 &&
         tail.next == first+1 && middle.next == first+2 && last.next == 0 &&
-        middle.inputs[0] == first && last.inputs[0] == first+1 &&
+        middle.inputs[0] == first && last.inputs[0] == first+1 && last.inputs[1] == first-1 &&
         tail.value == full && middle.value == 7 && last.value == full,
         "Initial column storage changed a producer or a value");
     require(trace_storage(t)-before == t.blocks.capacity*sizeof(VisitBlock*)+sizeof(VisitBlock)+t.column_bytes,
@@ -1417,6 +1453,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_visit_blocks();
         check_full_links();
         check_repair_links();
+        check_short_repeats();
         var long_scan = tw_native_open();
         var growing = tw_native_open();
         defer tw_native_close(long_scan);

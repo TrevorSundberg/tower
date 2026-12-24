@@ -1290,6 +1290,10 @@ fn visit_column(t: Trace*, data: u32**, at: usize, value: u32): bool {
 }
 
 fn add_block_row(t: Trace*, v: SavedVisit): bool {
+    return add_block_fields(t,v.value,v.header,v.first,v.second);
+}
+
+fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32): bool {
     var at = t.block_rows%VisitBlockRows;
     var index = t.block_rows/VisitBlockRows;
     if index == t.blocks.length {
@@ -1303,12 +1307,12 @@ fn add_block_row(t: Trace*, v: SavedVisit): bool {
         if !vector_push(&t.blocks,p) { compiler_host_deallocate(p); return false; }
     }
     var block = t.blocks.data[index];
-    if (v.value > 0xffffffff || block.high != null) &&
-        !visit_column(t,&block.high,at,convert(u32,v.value>>32)) { return false; }
-    if ((v.first | v.second) > 0xffff || block.upper != null) &&
-        !visit_column(t,&block.upper,at,(v.first>>16)|(v.second&0xffff0000)) { return false; }
-    block.rows[at] = {convert(u32,v.value&0xffffffff),v.header,
-        convert(u16,v.first&0xffff),convert(u16,v.second&0xffff),0};
+    if (value > 0xffffffff || block.high != null) &&
+        !visit_column(t,&block.high,at,convert(u32,value>>32)) { return false; }
+    if ((first | second) > 0xffff || block.upper != null) &&
+        !visit_column(t,&block.upper,at,(first>>16)|(second&0xffff0000)) { return false; }
+    block.rows[at] = {convert(u32,value&0xffffffff),header,
+        convert(u16,first&0xffff),convert(u16,second&0xffff),0};
     ++t.block_rows;
     return true;
 }
@@ -1336,21 +1340,18 @@ fn wide_links(t: Trace*, row: RepairVisit*, links: VisitLinks): bool {
     return true;
 }
 
-fn fits_repair_row(header: u32, first: u32, second: u32): bool {
-    return (header&VisitSiteMask) < WideVisit && (first|second) <= maxof(u16);
-}
-
-fn short_row(value: u64, header: u32, first: u32, second: u32): RepairVisit {
-    return {value,convert(u16,header&VisitSiteMask),convert(u8,header>>24),0,convert(u16,first),convert(u16,second)};
+fn store_short_row(row: RepairVisit*, value: u64, header: u32, first: u32, second: u32): bool {
+    var site = header&VisitSiteMask;
+    if site >= WideVisit || (first|second) > maxof(u16) { return false; }
+    *row = {value,convert(u16,site),convert(u8,header>>24),0,convert(u16,first),convert(u16,second)};
+    return true;
 }
 
 fn add_repair_row(t: Trace*, v: SavedVisit): bool {
     var rows = &t.repair;
     if rows.capacity == rows.length && !vector_reserve(rows,rows.length+1) { return false; }
     var r = &rows.data[rows.length];
-    if fits_repair_row(v.header,v.first,v.second) {
-        *r = short_row(v.value,v.header,v.first,v.second);
-    } else {
+    if !store_short_row(r,v.value,v.header,v.first,v.second) {
         r.value = v.value;
         if !wide_links(t,r,init(VisitLinks){v.header,v.first,v.second,0}) { return false; }
     }
@@ -1386,7 +1387,7 @@ fn link_visit(t: Trace*, b: Binding*, id: u32): bool {
         link_full(t,b,id);
         return true;
     }
-    b.prior = b.latest;
+    b.prior = prior;
     b.latest = id;
     return true;
 }
@@ -1608,29 +1609,37 @@ fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
         return append_saved(s,ExtendedVisit,v,b);
     }
     var header = v.site | (distance<<24);
-    return append_compact(s,header,v,b);
+    if full_repeat(t,b,n) {
+        return append_full(t,header,v,b,n,id);
+    }
+    return append_other(s,header,v,b,n,id);
 }
 
-fn append_compact(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
+// Only one prefix is active. Once an overflow block starts, all
+// following visits must join it even if the prefix has spare space.
+fn full_repeat(t: Trace*, b: Binding*, n: usize): bool {
+    return n < t.visits.capacity && t.block_rows == 0 && b != null && b.latest != 0;
+}
+
+fn append_full(t: Trace*, header: u32, v: Visit*, b: Binding*, n: usize, id: u32): u32 {
+    var rows = t.visits.data;
+    link_full(t,b,id);
+    rows[n] = {v.value,header,v.inputs[0],v.inputs[1],0};
+    t.visits.length = n+1;
+    return id;
+}
+
+fn append_other(s: Serial*, header: u32, v: Visit*, b: Binding*, n: usize, id: u32): u32 {
     var t = &s.draft;
-    var n = draft_count(t);
-    var id = convert(u32,n+1);
-    if b == null || b.latest == 0 || (n >= t.visits.capacity+t.repair.capacity && t.block_rows == 0) {
-        return append_saved(s,header,v,b);
-    }
-    var entry: SavedVisit = {v.value,header,v.inputs[0],v.inputs[1],0};
+    if b == null || b.latest == 0 { return append_saved(s,header,v,b); }
     if t.block_rows != 0 {
-        if !add_block_row(t,entry) { fail(s,"Cannot store visits"); return 0; }
-    } else if t.repair.data != null {
-        if fits_repair_row(header,v.inputs[0],v.inputs[1]) {
-            t.repair.data[n] = short_row(v.value,header,v.inputs[0],v.inputs[1]);
-            ++t.repair.length;
-        } else if !add_repair_row(t,entry) { fail(s,"Cannot store visits"); return 0; }
+        if !add_block_fields(t,v.value,header,v.inputs[0],v.inputs[1]) {
+            fail(s,"Cannot store visits"); return 0;
+        }
+    } else if n < t.repair.capacity && store_short_row(&t.repair.data[n],v.value,header,v.inputs[0],v.inputs[1]) {
+        t.repair.length = n+1;
     } else {
-        t.visits.data[n] = entry;
-        t.visits.length = n+1;
-        link_full(t,b,id);
-        return id;
+        return append_saved(s,header,v,b);
     }
     if !link_visit(t,b,id) { fail(s,"Cannot store visit link"); return 0; }
     return id;
@@ -1658,7 +1667,13 @@ fn record_select(s: Serial*, v: Visit*, b: Binding*): void {
         return;
     }
     v.inputs[1] = (distance<<24) | (v.inputs[2] == 0 ? v.inputs[1] : (SelectFalse|v.inputs[2]));
-    append_compact(s,SelectHeader|v.site,v,b);
+    var t = &s.draft;
+    var id = convert(u32,n+1);
+    if full_repeat(t,b,n) {
+        append_full(t,SelectHeader|v.site,v,b,n,id);
+    } else {
+        append_other(s,SelectHeader|v.site,v,b,n,id);
+    }
 }
 
 fn literal_id(s: Serial*, site: usize): u32 {

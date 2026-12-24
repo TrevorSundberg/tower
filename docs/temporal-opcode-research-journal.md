@@ -260388,3 +260388,42 @@ reference to the same price must finish its last use before the write.
 The [proof journal](research/stronghold-proofs-proposal.md#2026-12-24--writing-through-a-retained-array-reference)
 records the exclusivity theorem, both compiler projections, replay,
 raw Foundation controls and limits.
+
+### December 24 · Appending repeated visits to the serial trace
+
+The recorder already knows the next row's index and ID when it checks
+the trace limit. Reuse them for ordinary operations and compact selects.
+When a repeated site fits the full array, link its previous row and
+write the new one directly. A trace with an overflow block must keep
+using blocks even if the array still has space. Pass the value, header
+and producer IDs to the block writer without constructing a temporary
+row. Short rows use the same width checks during growth and reuse.
+
+The existing scan and resize fixtures cover a block with unused prefix
+space, high bits of both producer IDs, short repeats and a select whose
+chosen arm needs wide links. Together they rejected 11 deliberate faults.
+No fixture or platform was removed.
+
+I compared the recorder from `55b4d837cc22bc5d0bc3d36b466ddc6cd0632b6d`
+with the change on the same Linux x64 machine. The read-only Intgine
+reference was `5dee413fc366e7fd30d2958c08d57198a05d19e8`. Both hosts used
+the same verified serial guest and private 195-frame window. Each process
+built and corrected nine fresh histories. The order alternated across
+four accepted pairs per mode on CPU 2 or CPUs 0, 2, 4 and 6 for scheduled
+work. The idle check excluded one batch, three separate and one scheduled
+pair. Times and peak RSS are medians across processes. The correction
+column uses the median of each process's nine windows.
+
+| Mode | Process seconds | Corrections ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Direct batch | 2.450 → 2.409 | 7.545 → 7.531 | 377600 → 377462 |
+| Separate edits | 2.507 → 2.471 | 14.592 → 14.567 | 376330 → 376658 |
+| Scheduled, four workers | 3.462 → 3.406 | 7.889 → 7.611 | 404520 → 404678 |
+
+All 12 accepted pairs improved elapsed time. Allocated history bytes
+and peak RSS varied. All 12 detailed configurations reproduced the
+outputs and the 7,020 rows of operation and correction counts. Batch
+recorded 9,383,210 operations and executed 41,495 during correction.
+Sixty short and ten longer cases matched the saved receipts and visit
+streams for 8,390 corrections. This compares Tower recorder versions.
+The gap to C# for initial recording remains open.
