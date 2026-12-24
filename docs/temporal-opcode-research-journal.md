@@ -259522,3 +259522,54 @@ for the array example, 415.79 to 416.56 for the neighborhood module and
 bytes of comment text. After excluding the comment and accounting for
 generated names, all six control outputs matched. These are compatibility
 measurements, with no speedup claimed.
+
+### 2026-12-24 · Passing a saved array reference to a function
+
+[Set a price](../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+can now pass a saved shared reference as the source. The checker
+tracks the actual slot and latest write, even when no value is
+printed. Reassignment points to the name being changed. A stale
+read points to the conflicting write. The profile requires no
+new annotations or runtime metadata.
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--passing-a-saved-array-reference-to-a-function)
+records the assumptions, failures, measurements and reproduction.
+The compiler and exporter agreed on 68 inputs. The 22 accepted
+projections replayed in both kernels. Both worker counts rejected
+each of 37 altered terms. All 140 measured executions matched.
+The proof covers a sequential array owner and one private copy
+helper. General mutable references remain open.
+
+### 2026-12-24 · Writing through a saved array reference
+
+The second call in [Set a price](../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+now uses two saved names. The caller can reuse the destination
+and read the new value. Other aliases of that element must finish
+their uses before the write. There is no new pointer representation
+or lifetime syntax.
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--writing-through-a-saved-array-reference)
+records the compiler check, the two-way proof relating physical names
+to permissions, reproduction and trust assumptions. Both kernels
+accepted the 42 positive projections. The 70 negative inputs failed
+before output. All 420 comparison runs matched. Tower rejected
+each of 74 altered terms at both worker counts. This result covers
+a single initialized array and private copy helper. Direct stores
+through saved names outside a call remain open.
+
+### 2026-12-24 · Direct assignments between array elements
+
+[Copy a price](../scaffolding/examples/proofs/stronghold_access/copy_price.tower)
+uses saved and indexed operands in all four combinations. The profile
+checks the initialized source, distinct destination and prior readers
+at the assignment. A write through a saved name keeps that name
+current. Neither an equal value nor an intervening read permits a
+later use through another alias.
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-24--direct-assignments-between-array-elements)
+records the Foundation row evaluator, permission proof, trusted
+assumptions and reproduction. All 32 positive inputs replayed in
+both kernels. All 46 negatives and 14 further edits to raw Foundation
+failed before output. All 320 execution comparisons matched. The
+result covers one initialized array of words and constant indices.
+The general profile safety theorem remains open.

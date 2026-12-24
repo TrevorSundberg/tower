@@ -69,6 +69,8 @@ add_test(NAME tower-proof-bindings COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/fresh_price.tower")
 add_test(NAME tower-proof-element-call COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/set_price.tower")
+add_test(NAME tower-proof-element-store COMMAND tower-proof-check
+  "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/copy_price.tower")
 add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
   "${proof_root}" --heap-permissions "${proof_root}/examples/stronghold_heap.tower"
   "${proof_root}/tests/proof_invalid/discarded_element.tower"
@@ -290,6 +292,11 @@ if(TOWER_LEAN_EXECUTABLE)
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DELEMENT_CALL=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/set_price.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-element-store
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DBINDINGS=ON" "-DELEMENT_STORE=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/copy_price.tower"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-control_slots
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

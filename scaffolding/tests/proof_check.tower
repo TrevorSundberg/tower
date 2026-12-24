@@ -417,14 +417,14 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
     var last_use = audit == HeapAudit.LastUse || audit == HeapAudit.BindingTime;
     var saved = last_use || audit == HeapAudit.SavedOwner;
     if !check_heap_pair(root, path, mutate, audit, HeapExample.Valid, &narrow, &wide) { return false; }
-    if narrow.helper.target != wide.helper.target || (narrow.helper.slots == 0) != (wide.helper.slots == 0) {
+    if narrow.unguarded != wide.unguarded || narrow.helper.target != wide.helper.target || (narrow.helper.slots == 0) != (wide.helper.slots == 0) {
         return heap_problem("The two layouts must agree on whether the copy calls a helper.");
     }
     puts("namespace Cells");
     lean_heap_rules(true, true);
     lean_element_copy(false);
     puts("end Cells");
-    var direct = audit == HeapAudit.BindingTime && narrow.helper.target == ArrayGuardIndex;
+    var direct = audit == HeapAudit.BindingTime && narrow.unguarded;
     if direct {
         var reference: vector(u8) = default;
         defer reference.dispose();

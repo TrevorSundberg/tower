@@ -160,6 +160,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var relay_files: u8*[2] = {"relay.tower", "can_transfer.tower"};
     var saved_files: u8*[2] = {"saved_price.tower", "can_transfer.tower"};
     var element_files: u8*[1] = {"set_price.tower"};
+    var assignment_files: u8*[1] = {"copy_price.tower"};
     var fresh_files: u8*[2] = {"fresh_price.tower", "can_transfer.tower"};
     var last_use_files: u8*[2] = {"last_use.tower", "can_transfer.tower"};
     var restock_files: u8*[2] = {"restock.tower", "can_transfer.tower"};
@@ -263,6 +264,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
             &fresh_files[0], countof(fresh_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_set_price", "Stronghold pass two array elements to a function", "program", "",
             &element_files[0], countof(element_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_copy_price", "Stronghold write through a saved reference", "program", "",
+            &assignment_files[0], countof(assignment_files), false, null)
         && playground_project(&json, source, "proofs", "offset_heap", "Array elements through a copied pointer", "program", "",
             &offset_file[0], countof(offset_file), false, null)
         && playground_project(&json, source, "..", "sum_contract", "Sum contract", "program", "",

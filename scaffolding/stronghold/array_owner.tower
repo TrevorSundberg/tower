@@ -30,9 +30,14 @@ struct ArrayCopySite {
     destination: u64;
     read: u64;
     write: u64;
-    // A direct call and an inline copy both have four statements.
-    // Their argument slots, effects and temporary counts differ.
+    // Each saved argument uses a single temporary. Keep both original
+    // declaration identities for independent reconstruction.
     via_call: bool;
+    assignment: bool;
+    saved_source: bool;
+    source_slot: usize;
+    saved_destination: bool;
+    destination_slot: usize;
     // Caller parameter numbers in argument order, before substitution.
     first: u64;
     second: u64;
@@ -42,6 +47,7 @@ struct ArrayOwner {
     // Only a checked direct call can suspend the owner.
     invocation: FoundationNode*;
     element_helper: void*;
+    assigned: bool;
     loan: ArrayCopySite;
     count: u64;
     output: u64;
@@ -382,31 +388,54 @@ fn array_element_helper(f: FoundationNode*, w: u32): bool {
         && array_store(store, slots[2], w) && array_refers(sem_get(store).value, slots[4], w, SUSize, 0);
 }
 
-// Validate each invocation even if the same helper was called earlier.
-// The arguments are unconditional. A bad index cannot skip this call.
-fn array_element_call(a: void**, owner: void*, w: u32, layout: ArrayLayout*, result: ArrayOwner*, site: ArrayCopySite*): u8* {
-    var call = sem_get(a[4]);
-    if !array_edges(call, KCall, false, 2) || call.binding != result.element_helper
-        || !array_alias(a[0], owner, w, layout) || !array_address(a[1], a[0], w, layout, &site.write)
-        || !array_alias(a[2], owner, w, layout) || !array_address(a[3], a[2], w, layout, &site.read)
-        || !array_refers(call.items.data[0], a[1], w, SUSize, 1)
-        || !array_refers(call.items.data[1], a[3], w, SUSize, 1) {
-        return "Stronghold needs two element addresses from this array. Pass the destination first and the source second.";
+// A store can use an indexed load or a saved source. Unlike a call,
+// it has a scalar temporary and a write in this same frame. Consume
+// every edge before advancing the destination's version.
+fn array_element_transfer(a: void**, owner: void*, w: u32, layout: ArrayLayout*, result: ArrayOwner*,
+                          site: ArrayCopySite*, finish: usize): u8* {
+    var destination: usize = site.saved_destination ? 0 : 1;
+    var start = destination + 1;
+    var invalid = "Stronghold needs the value from one array element copied to another. Check both references and use distinct indices.";
+    if (site.saved_destination ? !array_alias(a[0], layout.frame.locals.data[site.destination_slot], w, layout)
+            : !array_alias(a[0], owner, w, layout) || !array_address(a[1], a[0], w, layout, &site.write))
+        || !array_alias(a[start], site.saved_source ? layout.frame.locals.data[site.source_slot] : owner, w, layout) {
+        return invalid;
     }
-    var target = sem_get(result.element_helper);
-    var issue = stronghold_call(call, target, &target.type);
-    if issue != null { return issue; }
+    var final_row = sem_get(a[finish]);
+    if site.assignment {
+        var value = a[start+1];
+        if finish != start+2 || !array_local(value, w, SUSize, 0, false, layout)
+            || !array_store(a[finish], a[destination], w)
+            || !array_refers(final_row.value, value, w, SUSize, 0) { return invalid; }
+        var read = sem_get(value).value;
+        if site.saved_source {
+            if !array_typed(read, KLoad, w, SUSize, 0)
+                || !array_refers(sem_get(read).value, a[start], w, SUSize, 1) { return invalid; }
+        } else if !array_index(read, a[start], w, &site.read) { return invalid; }
+    } else {
+        var source = site.saved_source ? start : start+1;
+        if finish != source+1 || !array_edges(final_row, KCall, false, 2) || final_row.binding != result.element_helper
+            || (!site.saved_source && !array_address(a[source], a[start], w, layout, &site.read))
+            || !array_refers(final_row.items.data[0], a[destination], w, SUSize, 1)
+            || !array_refers(final_row.items.data[1], a[source], w, SUSize, 1) {
+            return "Stronghold needs two element addresses from this array. Pass the destination first and the source second.";
+        }
+        var target = sem_get(result.element_helper);
+        var issue = stronghold_call(final_row, target, &target.type);
+        if issue != null { return issue; }
+    }
     if site.write >= result.count || site.read >= result.count {
-        return "Stronghold cannot pass an address past the array. Choose two indices smaller than its length.";
+        return "Stronghold cannot copy an element past the array. Choose two indices smaller than its length.";
     }
     if site.write == site.read {
-        return "Stronghold cannot write and read the same element through two arguments. Use distinct indices or omit the copy.";
+        return "Stronghold cannot write and read the same element through two references. Use distinct indices or omit the copy.";
     }
     site.count = result.count;
     site.source = site.read;
     site.destination = site.write;
-    site.via_call = true;
-    result.invocation = call;
+    site.via_call = !site.assignment;
+    if site.assignment { result.assigned = true; }
+    else { result.invocation = final_row; }
     return null;
 }
 
@@ -474,10 +503,57 @@ fn array_copy_issue(nodes: void**, start: usize, length: usize, at: usize*): u8*
 // The position of the latest taken write is a version number. A
 // reference observes the version in effect at its declaration. Saving
 // a second reference to the same element never refreshes the first.
+// A write through this name alone renews its permission on return.
 struct SavedElement {
     ordinal: usize;
     index: usize;
     write: usize;
+}
+
+// For a direct store the compiler may give the final row the range of
+// the containing block. Use the original operand, after checking all
+// four or five rows of the assignment.
+fn array_assignment_start(nodes: void**, end: usize): usize {
+    var via = sem_get(sem_get(nodes[end-3]).value);
+    if via.kind == KAddress { return sem_get(sem_get(nodes[end-4]).value).start; }
+    return via.start;
+}
+
+fn array_saved_slot(operand: void*, w: u32, layout: ArrayLayout*, refs: SavedElement*, slot: usize*): bool {
+    if !array_typed(operand, KOperand, w, SUSize, 1) || sem_get(operand).constant { return false; }
+    var ref = sem_get(operand).binding;
+    if ref == null || sem_get(ref) == null { return false; }
+    var id = sem_get(ref).index;
+    if id >= layout.seen.length || refs[id].ordinal == 0 || layout.frame.locals.data[id] != ref { return false; }
+    *slot = id;
+    return true;
+}
+
+// Both explicit reads and arguments need the original reference, with
+// no intervening write through another name. Check the declaration.
+fn array_saved_access(nodes: void**, operand: void*, w: u32, layout: ArrayLayout*, refs: SavedElement*,
+                      writes: usize*, writing: bool, slot: usize*, at: usize*): u8* {
+    var stale = "Stronghold needs this access through the saved reference. Take its address from the initialized array before using it.";
+    var id: usize = 0;
+    if !array_saved_slot(operand, w, layout, refs, &id) { return stale; }
+    var conflict = writes[refs[id].index];
+    if conflict != refs[id].write {
+        var write = sem_get(nodes[conflict]);
+        if write.kind == KCall {
+            *at = write.start;
+        } else if write.kind == KAssign {
+            *at = array_assignment_start(nodes, conflict);
+        } else {
+            var arm = sem_get(write.body);
+            *at = sem_get(arm.items.data[4]).start;
+        }
+        if writing {
+            return "Stronghold found that this write invalidates a saved destination used later. Take a fresh reference after this write or use the same destination for both writes.";
+        }
+        return "Stronghold cannot write to an element while a reference will read it later. Move the write after the last read or copy to another element.";
+    }
+    *slot = id;
+    return null;
 }
 
 fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard: void*, w: u32,
@@ -503,21 +579,65 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
     while length-i > 2 {
         var row = nodes[i];
         if row != null && sem_get(row) != null { *at = sem_get(row).start; }
+        // Explain unsupported uses at the offending operand. These
+        // diagnostics never authorize a load, store or call.
+        var named: usize = 0;
+        if array_typed(row, KDeclare, w, SUSize, 2) {
+            var address = sem_get(row).value;
+            if array_typed(address, KAddress, w, SUSize, 2)
+                && array_saved_slot(sem_get(address).value, w, layout, refs, &named) {
+                // The generated temporary inherits the block's location.
+                // The operand still has the source position of the name.
+                *at = sem_get(sem_get(address).value).start;
+                return "Stronghold needs the saved reference to stay unchanged. Bind a new name for the other element.";
+            }
+        }
         if array_typed(row, KDeclare, w, SUSize, 1) {
             if array_typed(nodes[i+1], KFree, w, SVoid, 0) { return array_copy_issue(nodes, i, length, at); }
             if length-i < 5 { return stale; }
             if array_typed(nodes[i+1], KDeclare, w, SUSize, 1) {
-                if result.element_helper != null && length-i >= 7 && nodes[i+4] != null
-                    && sem_get(nodes[i+4]) != null && sem_get(nodes[i+4]).kind == KCall {
-                    *at = sem_get(nodes[i+4]).start;
-                    var site: ArrayCopySite = default;
-                    var issue = array_element_call(&nodes[i], owner, w, layout, result, &site);
+                // A saved name supplies a single alias row. A fresh
+                // address also needs the indexed address calculation.
+                var saved_dest = array_saved_slot(sem_get(row).value, w, layout, refs, &named);
+                var src: usize = saved_dest ? 1 : 2;
+                var assignment = length-i >= src+5 && array_typed(nodes[i+src+1], KDeclare, w, SUSize, 0)
+                    && nodes[i+src+2] != null && array_shape(sem_get(nodes[i+src+2]), KAssign);
+                var short_call = nodes[i+src+1] != null && sem_get(nodes[i+src+1]) != null
+                    && sem_get(nodes[i+src+1]).kind == KCall;
+                var finish = src + (short_call ? 1 : 2);
+                if assignment || (result.element_helper != null && length-i >= finish+3 && nodes[i+finish] != null
+                    && sem_get(nodes[i+finish]) != null && sem_get(nodes[i+finish]).kind == KCall) {
+                    *at = sem_get(nodes[i+finish]).start;
+                    if assignment && sem_get(row).value != null && sem_get(sem_get(row).value) != null {
+                        *at = sem_get(sem_get(row).value).start;
+                    }
+                    var site: ArrayCopySite = {assignment:assignment, ..default};
+                    if saved_dest {
+                        var invalid = array_saved_access(nodes, sem_get(row).value, w, layout, refs,
+                            writes.data, true, &site.destination_slot, at);
+                        if invalid != null { return invalid; }
+                        site.write = convert(u64, refs[site.destination_slot].index);
+                        site.saved_destination = true;
+                    }
+                    if short_call || (assignment && array_typed(nodes[i+src], KDeclare, w, SUSize, 1)
+                        && array_saved_slot(sem_get(nodes[i+src]).value, w, layout, refs, &named)) {
+                        if !array_typed(nodes[i+src], KDeclare, w, SUSize, 1) { return stale; }
+                        var invalid = array_saved_access(nodes, sem_get(nodes[i+src]).value, w, layout, refs,
+                            writes.data, false, &site.source_slot, at);
+                        if invalid != null { return invalid; }
+                        site.read = convert(u64, refs[site.source_slot].index);
+                        site.saved_source = true;
+                    }
+                    var issue = array_element_transfer(&nodes[i], owner, w, layout, result, &site, finish);
                     if issue != null { return issue; }
-                    writes.data[convert(usize, site.write)] = i + 4;
+                    writes.data[convert(usize, site.write)] = i + finish;
+                    // Only the destination named by this write can be renewed.
+                    // All other aliases must finish their uses beforehand.
+                    if saved_dest { refs[site.destination_slot].write = i + finish; }
                     if result.record != null && !result.record(result.context, 0, &site) { return full; }
                     if result.reads != 0 { result.after_read = true; }
                     started = true;
-                    i += 5;
+                    i += finish + 1;
                     continue;
                 }
                 var index: u64 = 0;
@@ -542,29 +662,16 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 i += 3;
                 continue;
             }
-            if !array_typed(sem_get(row).value, KOperand, w, SUSize, 1) { return stale; }
-            var ref = sem_get(sem_get(row).value).binding;
-            if ref == null || sem_get(ref) == null { return stale; }
-            var slot = sem_get(ref).index;
-            if slot >= slots || refs[slot].ordinal == 0 || layout.frame.locals.data[slot] != ref
-                || !saved_array_read(&nodes[i], ref, w, layout)
+            var slot: usize = 0;
+            var issue = array_saved_access(nodes, sem_get(row).value, w, layout, refs, writes.data, false, &slot, at);
+            if issue != null { return issue; }
+            if !saved_array_read(&nodes[i], layout.frame.locals.data[slot], w, layout)
                 || !array_typed(nodes[i+2], KPrint, w, SVoid, 0)
                 || !array_refers(sem_get(nodes[i+2]).value, nodes[i+1], w, SUSize, 0) { return stale; }
             // Resolve the immutable address through the actual declaration,
             // including when several bindings name the very same element.
             var saved = refs[slot];
             result.output = convert(u64, saved.index);
-            var conflict = writes.data[saved.index];
-            if conflict != saved.write {
-                var write = sem_get(nodes[conflict]);
-                if write.kind == KCall {
-                    *at = write.start;
-                } else {
-                    var arm = sem_get(write.body);
-                    *at = sem_get(arm.items.data[4]).start;
-                }
-                return "Stronghold cannot write to an element while a reference will read it later. Move the write after the last read or copy to another element.";
-            }
             if result.observe != null && !result.observe(result.context, false, convert(u64, saved.ordinal - 1), slot) { return full; }
             result.reads++;
             i += 3;
@@ -585,7 +692,9 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
         }
         started = true;
     }
-    if result.reads == 0 || length-i != 2 { return stale; }
+    // A transfer consumes a read even if the caller prints nothing.
+    if length-i != 2 || (result.reads == 0 && ((!result.assigned && result.invocation == null)
+        || result.references == 0)) { return stale; }
     if !array_alias(nodes[i], owner, w, layout) || !array_typed(nodes[i+1], KFree, w, SVoid, 0)
         || !array_refers(sem_get(nodes[i+1]).left, nodes[i], w, SUSize, 1) {
         *at = sem_get(nodes[length-1]).start;

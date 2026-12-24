@@ -1,0 +1,24 @@
+import tower;
+
+var prices = alloc(usize, 4);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 24;
+    prices[2] = 32;
+    prices[3] = 40;
+    var sale = &prices[0];
+    var regular = &prices[1];
+    print(*sale);
+    *sale = *regular;
+    print(*sale);
+    *sale = prices[2];
+    print(*sale);
+    prices[3] = *sale;
+    var copy = &prices[3];
+    print(*copy);
+    prices[2] = prices[1];
+    var updated = &prices[2];
+    print(*updated);
+    print(*regular);
+}

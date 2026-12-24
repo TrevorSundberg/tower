@@ -2724,14 +2724,34 @@ fn set_price(destination: usize*, source: usize*): void {
 In `set_price(&prices[0], &prices[1]);`, the last use of the old
 reference to element zero precedes the call. Reading element one
 through a saved reference afterward is fine. Take a fresh reference
-to zero to see the new price. On success the example prints
-16, 24, 24 and 24. Allocation failure skips the whole block.
+to zero to see the new price. Now use two saved references.
 
-Try replacing the last `print(*updated);` with `print(*first);`.
-That makes the first call overwrite a price that still has a reader.
-Try `set_price(&prices[2], &prices[2]);` for the second call.
-Both arguments would now point to the destination. Each edit gives
-a compile error at the call.
+```tower
+var last = &prices[2];
+set_price(last, updated);
+print(*second);
+print(*updated);
+print(*last);
+```
+
+The call writes through `last`. It stays valid, so you can read the
+new value through it or use it as the destination again. The source
+`updated` stays valid too. On success the complete example prints
+16 followed by four lines of 24. Allocation failure skips the block.
+
+Try passing `first` instead of `updated` to the second call. Both
+refer to element zero, but the first call wrote it after `first`
+was saved. The compiler points to that write even if you never
+print element two. You can remove every `print` from the original
+example. Passing `updated` still counts as reading element zero,
+and passing `first` still fails.
+
+Try `set_price(last, last);` for the second call. Both arguments
+would now point to the destination. Or add `var old = &prices[2];`
+before that call and replace the last print with `print(*old);`.
+Even though `old` and `last` refer to the same price, only `last`
+can be used across the write. Read through `old` before the call
+or take its address again afterward.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/set_price.tower
@@ -2740,13 +2760,62 @@ build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Elemen
   lean ElementCall.lean
 ```
 
-Use a fully initialized `usize` array, direct addresses at distinct
-constant indices and one private copy function. This example needs
+Use a fully initialized `usize` array, distinct constant indices
+and one private copy function. Each argument can be a direct
+address or a saved reference. This example needs
 no guard import, lifetime annotations or proofs from its author.
 The optional replay checks the caller, helper and observed heap
 accesses on both layouts. It also supports interleaved conditional
 copies using the checked guard. General pointer parameters, returned
 references and arbitrary helper bodies remain outside this rule.
+
+### Copy a price without a helper
+
+[Copy a price](stronghold_access/copy_price.tower) uses ordinary
+assignments. After initialization, `sale` names the first element
+and `regular` names the second.
+
+```tower
+var sale = &prices[0];
+var regular = &prices[1];
+print(*sale);
+*sale = *regular;
+print(*sale);
+*sale = prices[2];
+print(*sale);
+prices[3] = *sale;
+var copy = &prices[3];
+print(*copy);
+prices[2] = prices[1];
+var updated = &prices[2];
+print(*updated);
+print(*regular);
+```
+
+On allocation success the first three lines of output are 16, 24
+and 32. The next three are 32, 24 and 24. The first price changes
+twice. You can keep using `sale` because both writes go through it.
+The second price remains available to every reader.
+
+Try changing `*sale = prices[2];` to `prices[0] = prices[2];`.
+That writes through a different name for the same element. Stronghold
+points to the write because the next line still reads through
+`sale`. Use the original assignment, or finish using `sale` and
+take a fresh reference after the write. Try `*sale = *sale;` to
+see the diagnostic for overlapping source and destination.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/copy_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Store.lean &&
+  lean Store.lean
+```
+
+The compiler checks permissions automatically. The separate proof
+checks the actual caller instructions, including the source of
+the loaded word and the address used by the store. This rule
+covers constant indices in one fully initialized `usize` array
+with saved references, a null check and deferred release.
 
 ### Select separate inputs for the array proof
 

@@ -10076,3 +10076,478 @@ the incoming enum conversion change.
 as the source. Resolve the actual binding, count the call itself
 as a use and preserve other readers across it. Refuse a stale
 source even when its bits are equal and the result is never read.
+
+### 2026-12-24 · Passing a saved array reference to a function
+
+The first experiment with [Set a price](../../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+passed an existing reference as the source of the second copy.
+The following entry extends this to the destination and records
+the combined implementation.
+
+```tower
+var updated = &prices[0];
+print(*updated);
+set_price(&prices[2], updated);
+print(*second);
+print(*updated);
+```
+
+**Decision.** Treat the source argument as a shared use at the call.
+The helper performs the load. Passing the address adds no extra read
+of the element. The owner may write to it after the last use of
+every alias. Earlier writes to the same element invalidate the old
+binding even if the bits stay the same. Removing every print leaves
+the same obligation. Using `first` from before the first call fails
+at that write, including when the caller never inspects element two.
+
+**Implementation.** The [array check](../../scaffolding/stronghold/array_owner.tower)
+resolves saved sources and printed references by the identity of
+the declaration in the caller's frame. It checks the recorded index
+against the last taken write since initialization. A saved source
+consumes three setup rows and one call. A direct source consumes
+four setup rows and one call. Both forms validate the actual callee,
+operand order, bounds, disjointness and fresh temporaries. The call
+advances the destination version in either form. The checks add no
+runtime metadata or new syntax. A reassignment now points to the
+original name, preserving its source location through the generated
+address temporary. A shared destination explains when to use a
+direct address.
+
+The [exporter](../../scaffolding/tests/proof_lean_array_contract.tower)
+records the source slot and index with the call. The saved argument
+consumes a shared claim but contributes no separate scalar event or
+output. A caller with a saved reference and checked invocation may
+now have zero prints. The exporter requires exactly the checked
+print count. For a silent caller the common array header's unused
+query field must be zero, the program must have a call and the
+execution must produce an empty answer list. All scalar events,
+effects, permission steps and cleanup still have to match.
+
+**Mechanized result.** [BindingTime](../../scaffolding/tests/proof_lean_binding_time.tower)
+reconstructs the actual argument slot and helper target, checks the
+slot's version and the index used by the helper, and proves that a
+successful reconstruction pairs every saved argument with its call.
+`resolved` gives the saved value and its equality to the current
+element at use. `reported` proves the final printed index or establishes
+that the answer list is empty for every starting machine and layout.
+
+[ElementCall.savedCall](../../scaffolding/tests/proof_lean_element_invocations.tower)
+proves the exact load and store from the checked slot, the resulting
+destination value, preservation of every other reader's bytes and
+the permission check for an arbitrary continuation. `carried` walks
+the whole caller. It derives the removal of one shared claim and
+the absence of a remaining claim on the destination from the
+permission schedule, signature and call checks. The proof ends
+with no remaining claims. `acceptedProgram` starts this induction
+from an empty frame and the initialized values. Its conclusion now
+includes pairing and the per-argument theorem. The existing
+`projected` and `observed` results cover the two word widths and
+relate the reconstructed run to the recorded Foundation events.
+
+**Scope.** This is a theorem about the checked projection and its
+sequential memory model. It trusts the correspondence of the Tower
+extractor and the typed Foundation, primitive contracts, layout
+assumptions and the kernels. The compiler's version table and
+the transfer to native execution are tested. Proof replay remains
+a separate step. The owner has one initialized top-level `usize`
+array, constant indices and one private copy helper. Shared names
+may supply the source. The destination still needs a direct address.
+There is no general proof for escaping references, arbitrary function
+bodies, concurrent mutation or every admitted Stronghold program.
+
+**Experiments.** The first proof of pairing depended on choice and
+propositional extensionality through automatically generated
+equations. An inductive relation and explicit list induction with a
+two-instruction case removed both. The aggregate export exposed
+an ambiguous projection name and a missing unfold of the output
+predicate. Qualifying the name and unfolding the predicate fixed
+both. An attempted relink during an active test failed. Drained the
+tests and rebuilt before repeating the checks. An initial silent
+control inherited the branch slots of the larger caller. Replay
+correctly refused it. Retained the mismatched header as a negative
+case. The source diagnostic initially pointed at the enclosing
+block. Reading the original operand's range puts it at line 19 of
+the reassignment fixture.
+
+**Evidence.** On Linux x86-64 with LLVM 19 and Lean 4.37.0 both
+driver suites passed in 135.17 s. The two native proof exports and
+two registered kernel replays passed in 168.41 s. The updated
+example has 414 audited results with no axioms, 1,257,106 export
+records and 4,591 declarations. The registered and focused source
+files matched byte for byte. The exports matched after normalizing
+the module name. Tower rejected each of 37 replaced theorem bodies
+with one and four workers. Additional controls exercised stale
+sources, equal-value writes, edited operands, missing calls, a
+wrong branch header, incorrect releases and a fabricated output
+query. They also showed that printed answers may be identical for
+a stale and current binding even when their saved values differ.
+
+The profile and exporter agreed on 34 examples as both Tower source
+and raw Foundation. Twenty-two accepted inputs replayed in the
+default Lean kernel and Tower with one and four workers. Forty-six
+failed before producing output or proof text. The three older proof
+interfaces rejected the new example. A controlled run of 140
+executions compared both interpreters on both widths and native
+x86-64 with and without Stronghold. Outputs and statuses matched.
+For the 14 inputs the optimized LLVM matched after normalizing the
+Stronghold export prefix and spacing in comments. An early section
+probe used a short read in a pipeline and treated a broken pipe as
+a missing relocation section. Checking the complete section table
+and comparing the extracted sections again gave identical text and
+text relocations. The example used 202 bytes of x86-64 text in
+each build. These measurements are specific to the fixtures.
+
+**Reproduce** with the builds described above.
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -j2 -V -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(bindings|element-call)$'
+program=scaffolding/examples/proofs/stronghold_access/set_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Whole.lean &&
+  lean Whole.lean
+```
+
+For the stale variant change only the second call's source to
+`first`. Both profiles print the same answers for the original.
+Ordinary Tower prints them again for the edit. Stronghold diagnoses
+the first call before execution. Remove the prints in either case
+to check the same rule with no output.
+
+**Previous qualification.** After the first timeout for direct
+element calls, a second full run on e8d3c4f96 reached the deadline
+in deployment verification. The first run on 8f9c5e553 reached
+222 browser passes at 900 s. The three longest browser checkpoints
+took about 420, 318 and 204 s. They check fresh shader objects,
+a desktop comment edit and a mobile operation edit. Kept those
+distinct cases and all other tests. Rerunning the same recipe
+with verified inputs passed in 779.898 s on tree
+`70785aea3fd961d8b17ed5b1264854198b5a8d41`. All 136 native tests
+passed, including the element export in 5.36 s. Core with ASan
+and TSan passed in 343 s, bootstrap in 433 s, Node in 460 s
+(556 passed, two skipped), browser in 604 s (227 passed, one
+skipped) and deployment verification in 60 s (298 assets).
+Checked the 19 files in ten examples and the archive SHA-256
+`5625c3a68cc8c791b89faa893455f8e0587231bf370eb9da30629395d910f103`
+before the fast-forward push. Jenkins #1025 selected e1e00dc4e
+after 0.002 s in queue. All 136 native tests and the core
+with both sanitizers passed, the latter in 384 s. Remote release
+checks and public archive verification were still pending as the
+next local candidate was prepared.
+
+**Next check.** Infer an exclusive destination from how an existing
+name is used. Prove that a write through it cannot coexist with
+another live reader or writer, that its own later reads see the
+write and that the borrow ends after the name's last use. Keep a
+negative pair with the same bits and the same printed output.
+
+### 2026-12-24 · Writing through a saved array reference
+
+In [Set a price](../../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+the caller can now use a saved name on either side of the copy.
+
+```tower
+var last = &prices[2];
+set_price(last, updated);
+print(*second);
+print(*updated);
+print(*last);
+```
+
+**Rule.** The helper reads the source and writes the destination.
+The same destination name can be used again. Any *other* name for
+that element must finish its uses before this write. The source
+and references to other elements can remain live. Saving a new
+reference after the call is fine. Equal old and new values make
+no difference. No annotations or runtime permission table are needed.
+
+**Checker.** The [Foundation scan](../../scaffolding/stronghold/array_owner.tower)
+recognizes either an address calculation or an existing declaration
+on each side. It validates all temporaries, the helper's identity,
+body and arguments, the indices and each saved declaration's most
+recent write. A successful call advances the destination's last
+write and renews exactly the name used to write it. A direct write
+renews no names. A skipped guard changes no version. This needs
+one scan and space proportional to the frame and initialized array.
+A stale read points to the conflicting write. A stale destination
+now explains why the later write is invalid and suggests reusing
+one destination or taking a new reference. The ordinary Tower
+grammar, pointer representation and call sequence are unchanged.
+
+**Proof.** The [exporter](../../scaffolding/tests/proof_lean_array_contract.tower)
+records the original source and destination slots. In the
+[reconstruction](../../scaffolding/tests/proof_lean_binding_time.tower)
+a statement has zero, one or two saved arguments. `expected` checks
+each such argument against caller rows in order and requires a
+previous declaration. `physical` checks versions using declaration
+slots and write positions. In contrast, the internal proof uses a
+fresh permission after every write through a name. Reusing a free
+temporary's identifier for that permission adds no executable row.
+A program cannot name the temporary as if it were a saved reference.
+
+`scanAgreement` proves both directions between the physical version
+scan and the range and permission checks on the derived sequence,
+given exact reconstruction with distinct, complete frame slots.
+`admitted` and `scanned` preserve the relationship between each
+physical declaration and its current permission, reserving unused
+identifiers for later calls. `paired` derives the order of the
+permission operations from the statement itself. There is no second
+list of caller-supplied claims to trust.
+
+[ElementCall.renew](../../scaffolding/tests/proof_lean_element_invocations.tower)
+proves that at the store no surviving reader claims the destination.
+The helper loads the selected value, stores it at the checked index,
+preserves the bytes of the remaining loans and leaves permissions
+suitable for the continuation. The fresh permission records the
+new value. Other names retain their prior versions. `carried`
+iterates this argument. `acceptedProgram` derives its premises
+from the physical scan and reconstruction. `observed` connects the
+two concrete layouts to the recorded events, results and release.
+
+**Scope.** This result concerns accepted projections in the
+sequential model. The program has one fully initialized, scoped
+array of `usize` words, constant indices and one private nonescaping
+copy helper. The proof requires representable literals, the stated
+allocation and layout conditions and the guard law where used.
+The compiler's translation to typed Foundation, extraction into
+these records, primitive semantics and checking kernels remain
+trusted. The driver's implementation of the scan and backend
+agreement have test evidence. Proof replay is separate. General
+mutable references across arbitrary functions, escaping borrows,
+resizable storage and parallel mutations remain open.
+
+**Experiments.** The first generated proof used the old arity
+for saving a reference. Splitting a user declaration from a
+permission renewal corrected the failing cases. Configuring the
+standalone native build without the repository backend left an
+unresolved symbol. Including `cmake/TowerBackend.cmake` restored
+the required link. The first registered replay caught two theorem
+names listed in the wrong order. Fixed the audit list and kept
+the exact ordering check. The first stale destination diagnostic
+called the later operation a read. Added a separate diagnostic
+and checked it in both source and Foundation.
+
+**Qualification of the shared-source experiment.** Jenkins #1025
+finished the preceding direct-call change successfully in
+1,039.373 s after 0.002 s in queue. Both archived downloads returned
+HTTP 404 through the gateway on both attempts. The public receipt
+still named d9eec2ad2. This leaves publication unverified. The
+first two local runs of the shared-source change reached the 900 s
+limit at deployment verification after 298 matching assets. The
+slowest browser checks covered distinct first edits and transport
+failures. Kept all checks. With verified build inputs the full
+recipe passed in 795.788 s on tree
+`137a9517b6cf223a299bd7933e3012ab55125e6f`, including 136 native
+tests, ASan, TSan, 556 Node passes and two skips, 227 browser
+passes and one skip and 298 matching deployment assets. Upstream
+advanced from 36619c8b7 to 59cf1fc1e. The hook stopped before
+commit. Integrated upstream and combined the two argument changes
+for a fresh qualification.
+
+**Evidence.** Linux x86-64, Clang/LLVM 19.1.7 and Lean 4.37.0.
+Both registered exports and their two kernel tests passed in
+175.61 s. The example has 425 named results with no axioms.
+Lean and the independent checker with one and four workers accepted
+4,664 declarations from 1,281,137 records. Focused and registered
+proofs matched byte for byte, as did their exports after normalizing
+the module name. Replacing each of 74 theorem bodies in turn failed
+at the corresponding record with both worker counts. Additional
+kernel controls on each width accepted consistent changes of
+destination but rejected a stale name, a fabricated declaration
+using the temporary, swapped operands, wrong indices and aliases
+even after rebuilding the rows or equalizing the values.
+
+For 21 accepted programs and their raw Foundation forms, 420 runs
+matched expected results. These include ordinary Tower and Stronghold
+in both interpreters at both widths and native x86-64. All 42 pairs
+of optimized LLVM files matched after normalizing the profile export
+prefix and spacing. Machine text and relocations from LLVM 19 matched
+byte for byte. For the example they occupy 218 and 312 bytes
+respectively. These measurements precede the diagnostic wording
+change and do not establish a general cost bound or backend theorem.
+
+The two driver tests passed in 137.69 s. Across 56 programs checked
+as both source and raw Foundation, the compiler and exporter agreed.
+All 42 positive projections replayed in Lean and Tower with one
+and four workers. All 70 negatives failed before output or proof
+emission. Rechecking after the diagnostic change preserved every
+projection and decision. Negative cases include a second writer,
+an old source with no printed value, an inactive versus taken
+guard, early release, changed helper effects and aliasing through
+two different names.
+
+**Reproduce** with the builds above and the same commands as the
+shared-source experiment. Replace the second call with
+`set_price(last, first);` to test the stale source. Put
+`var other = &prices[2];` before the second call and append
+`set_price(other, updated);` afterward to test a stale destination.
+Calling `set_price(last, updated);` again must pass.
+
+**Next check.** Allow the same copy written directly as
+`*last = *updated;`. The existing profile rejects this form.
+Reconstruct its actual load and store, prove they preserve the
+same permissions as the helper, and test with and without a helper
+in the same program.
+
+### 2026-12-24 · Direct assignments between array elements
+
+[Copy a price](../../scaffolding/examples/proofs/stronghold_access/copy_price.tower)
+uses four ordinary assignments. It needs no helper, guard import,
+lifetime annotations or written proof. On successful allocation its
+six reads give 16, 24, 32, 32, 24 and 24. A null allocation skips
+both the accesses and the release.
+
+**Decision.** A saved name can supply either operand. Give the
+source shared access to its initialized word and the destination
+exclusive access to a different word. Check both bounds. If the
+write goes through a saved reference, renew only that reference.
+The last use of every other alias to the destination must precede
+the write, even if both elements hold the same bits.
+
+| Statement | Destination | Source | Checked Foundation declarations before the store |
+| --- | --- | --- | --- |
+| `*sale = *regular;` | Saved | Saved | Destination alias, source alias, loaded word |
+| `*sale = prices[2];` | Saved | Indexed | Destination alias, array alias, indexed load |
+| `prices[3] = *sale;` | Indexed | Saved | Array alias, address, source alias, loaded word |
+| `prices[2] = prices[1];` | Indexed | Indexed | Array alias, address, array alias, indexed load |
+
+[The checker](../../scaffolding/stronghold/array_owner.tower) matches
+each declaration by identity. It validates the source of the
+load and requires that exact temporary as the value of the
+indirect store. The destination must be the address computed by
+this statement. Renaming a temporary or reordering slot numbers
+does not grant permission. An intervening store through another
+name invalidates the old reference. A later use diagnoses the
+original write. Ordinary Tower retains its pointer grammar.
+
+**Mechanized result.** The independent record of Foundation rows
+supplies the operand numbers, tags and declarations. Reconstructing
+the plan must reproduce those rows, including every read, write and
+cleanup. The projected owner has one root, saved addresses and
+scalar words. [The evaluator](../../scaffolding/tests/proof_lean_element_invocations.tower)
+distinguishes these cases. It executes the address calculation,
+indexed load, pointer load and indirect store in declaration order.
+
+In [the binding proof](../../scaffolding/tests/proof_lean_binding_time.tower),
+`DirectStore.resolve` looks up a current saved reference or the
+array root. `loadStore` follows the actual loaded temporary to the
+write. `interpret` uses injectivity and the unused suffix of the
+frame to prove that setting up the destination cannot clobber the
+source and that the load cannot change the destination. The four
+row sequences produce the same heap transition and read/write
+events as the checked two-address operation. An inline assignment
+has no callee. A real call still needs a matching checked helper.
+An absent helper must have an empty declaration.
+
+`DirectStore.retains` keeps the root and future slots free of
+saved bindings across renewal. `allRows` and `projectedStores`
+lift the instruction result to every direct assignment in a
+reconstructed sequence accepted by the physical scan. For any
+represented live array of this size and any outstanding readers
+clear of the destination, the update preserves their bytes,
+produces the established value at every index and leaves the
+permission check for the continuation. `acceptedProgram` includes
+this result with the proof that the scan agrees with the inferred
+permission checks. `observed` checks the recorded heap operations,
+printed values and permanent closure of the allocation identity
+on both layouts.
+
+**Limits.** These proofs cover the sequential model with a single
+fully initialized scoped `usize` array, constant positions, saved
+references, a null check and deferred release. Guarded copies
+and a private two-address helper can occur in the same program.
+The proofs assume the stated allocation, encoding and layout
+conditions and the checked guard law when used. Translation to typed
+Foundation, projection, primitive behavior and the checking kernels
+remain trusted. The compiled scan and backend agreement have test
+evidence. Replay remains separate from a profile build. Arbitrary
+pointer expressions, references escaping the owner, resizable
+storage and concurrent writes remain open.
+
+**Development checks.** A scratch version with a new generic vector
+for diagnostics exhausted the compiler's 512-specialization limit.
+The final code recovers the source location from the already checked
+declarations of the earlier assignment. The first proof split the
+saved and indexed cases inconsistently. Matching the actual number
+of declarations fixed the forward and reverse scans. The first
+successful proof using the simplifier depended on `propext` and
+`Quot.sound`. Explicit evaluation removed both dependencies.
+A control replacing a store with a call used one fewer declaration.
+Retained its rejection against the old slot layout and added a
+positive replacement where the two layouts have equal size.
+
+
+**Evidence.** The direct store fixture and the existing mixed and
+function-call fixtures passed all six registered tests in 413.68 s
+under load. The two driver tests passed in 234.94 s. Lean reported no
+axioms for 431 named results in the new export. Lean's independent
+checker and Tower's Lean checker with one and four workers accepted
+the 4,697-declaration export. Replacing 80 individual proof terms
+produced 160 rejections at the changed declarations. On each width
+four positive controls passed and 31 altered program records failed.
+The controls include changing a saved address and the reported
+source together, using an older temporary, and exchanging an
+assignment with a helper call.
+
+The compiler and proof exporter agreed on 39 programs as both source
+and emitted Foundation. All 46 negative inputs failed before output
+or proof emission. Another 14 edited Foundation inputs compiled under
+ordinary Tower and failed both Stronghold checks. They include wrong
+load origins, bounds, destination slots and cleanup. The three older
+formats rejected an assignment sequence they cannot describe.
+
+The 32 positive inputs gave the expected output across 320 executions
+with ordinary Tower and Stronghold, both interpreter engines and
+widths, and x86-64 native builds. The profiles gave identical text
+and text relocations on the 32 native object pairs. For this example
+the sections are 244 and 360 bytes. Optimized LLVM agreed after
+normalizing the export prefix and spacing in predecessor comments.
+These are observations about the selected builds.
+
+**Reproduce** with the native and optional proof builds described above.
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -j2 -V -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -j2 -V -R '^tower-proof-(lean-)?(bindings|element-call|element-store)$'
+program=scaffolding/examples/proofs/stronghold_access/copy_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Whole.lean &&
+  lean -o Whole.olean Whole.lean
+```
+
+Replace `*sale = prices[2];` with `prices[0] = prices[2];` to
+make the later use of `sale` stale. Both statements set the first
+price to 32. Only the original writes through the reference that
+will be read. Take a fresh reference after the indexed write and
+use it in place of `sale` afterward to restore acceptance. Replacing
+`*sale = *regular;` with `*sale = *sale;` must fail for overlap.
+
+**Replay and packaging.** All 32 accepted inputs replayed in Lean
+and in Tower at one and four workers with no axioms in the audited
+results. The first standalone packaging build linked two entry
+points. Compiling the packager as a library before linking the host
+resolved this. The new editable file matched the source byte for
+byte in a local package built with previously verified site inputs.
+
+**Qualification attempts.** The combined helper and assignment
+changes include the two preceding increments. Qualification of
+the helper alone reached the 900 s limit during deployment checks,
+passed on a warm run in 766.367 s after the upstream base advanced,
+then reached the limit again on the new base. The next two runs on
+`c925dbb81` passed core checks and 227 browser cases with one skip.
+A Wasm callback exceeded its timing limit on the first run. A Wasm
+import scan exceeded its limit on the second, even with independent
+proof work paused. Repeating the complete splice stage alone with
+the second run's products passed three times in 1.68, 1.76 and
+1.73 s. These checks do not qualify a commit. Retained all tests,
+platforms and timing limits. Integrated `bc9ff94f8` before the next
+full run.
+
+**Next check.** A direct read such as `print(prices[0]);` between
+two assignments should need a temporary shared read only. Check its
+load and print operands, consume that permission immediately and
+prove it cannot make an earlier saved name current again.

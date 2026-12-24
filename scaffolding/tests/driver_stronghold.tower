@@ -148,6 +148,45 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[1]); print(*p);}", "distinct indices");
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[2]); print(*p);}", "past the array");
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*s=*d;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[0]); print(*p);}", "private element helper");
+    // The callee's load is a use of the actual source binding, even
+    // if the caller never prints the written element. After the call
+    // that binding may be dead while a second reader stays live.
+    driver_units_fixture("argument.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; var p=&a[0]; var q=&a[1]; put(&a[2],p); put(&a[0],q); var r=&a[2]; print(*r); print(*q);}");
+    profile_build(compiler, "argument.tower", "4", true, "argument.foundation", null);
+    profile_output(compiler, "argument.tower", "--interpret", null, "16\n24\n");
+    profile_output(compiler, "argument.foundation", "--interpret-fast", null, "16\n24\n");
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=24; a[1]=24; a[2]=32; var p=&a[0]; var q=&a[1]; put(&a[0],q); var r=&a[0]; put(&a[2],p); print(*r);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[0],p); var r=&a[0]; print(*r);}", "distinct indices");
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var q=&a[1]; p=q; put(&a[0],p); print(*q);}", "Bind a new name");
+    // Only the supplied destination can be reused after the write.
+    // Exercise both argument forms, a second write, and a later read
+    // through the renewed name in a different argument position.
+    driver_units_fixture("destination.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; var p=&a[0]; var q=&a[1]; var r=&a[2]; put(p,&a[1]); print(*p); put(p,r); print(*p); put(q,p); print(*q); print(*r);}");
+    profile_build(compiler, "destination.tower", "4", true, "destination.foundation", null);
+    profile_output(compiler, "destination.tower", "--interpret", null, "24\n32\n32\n32\n");
+    profile_output(compiler, "destination.foundation", "--interpret-fast", null, "24\n32\n32\n32\n");
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[0]; var alias=&a[0]; put(p,&a[1]); print(*alias);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var other=&a[0]; put(p,other);}", "distinct indices");
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var q=&a[1]; put(&a[0],q); put(p,q);}", "invalidates a saved destination");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "invalidates a saved destination");
+    // One program covers the four ways an assignment can take the
+    // address of its destination and read its source.
+    driver_units_fixture("assign.tower", "import tower; var a=alloc(usize,4); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; a[3]=40; var p=&a[0]; var q=&a[1]; print(*p); *p=*q; print(*p); *p=a[2]; print(*p); a[3]=*p; var r=&a[3]; print(*r); a[2]=a[1]; var s=&a[2]; print(*s); print(*q);}");
+    profile_build(compiler, "assign.tower", "4", true, "assign.foundation", null);
+    profile_output(compiler, "assign.tower", "--interpret", null, "16\n24\n32\n32\n24\n24\n");
+    profile_output(compiler, "assign.foundation", "--interpret-fast", null, "16\n24\n32\n32\n24\n24\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=24; a[1]=24; var p=&a[0]; var q=&a[1]; var stale=&a[0]; *p=*q; print(*stale);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var q=&a[1]; a[0]=*q; *p=*q;}", "invalidates a saved destination");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; a[1]=*p;}", "distinct indices");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; *p=a[2];}", "past the array");
+    // No print is needed to make a helper read count.
+    driver_units_fixture("silent.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],p); var q=&a[1]; put(&a[0],q);}");
+    profile_build(compiler, "silent.tower", "4", true, "silent.foundation", null);
+    profile_output(compiler, "silent.foundation", "--interpret-fast", null, "");
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[0],&a[1]); put(&a[1],p);}", conflict);
     driver_units_fixture("mixed.tower", "import tower; import bounds; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; if can_transfer(2,2,0){a[0]=a[2];} put(&a[1],&a[0]); print(*p);}");
     profile_output(compiler, "mixed.tower", "--interpret-fast", null, "16\n");
     var mismatch = "to match the guarded copy";

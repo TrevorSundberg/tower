@@ -48,6 +48,12 @@ the copy and final read. This covers one local sequence in the module
 initializer. General allocation, resizing and escaping references remain
 outside the profile.
 
+For a [direct assignment](../examples/proofs/README.md#copy-a-price-without-a-helper)
+such as `*sale = *regular;`, save references to different elements.
+You can keep reading the source and use the destination again after
+the copy. Finish using any other name for the destination before
+writing. Stronghold infers the last use of each reference.
+
 [Lend a local to a function](../examples/proofs/README.md#lend-a-local-to-a-function)
 shows how to pass the address of an initialized local `i32`. A private
 reader can load it once and use the number in

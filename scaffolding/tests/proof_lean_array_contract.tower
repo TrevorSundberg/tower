@@ -182,7 +182,10 @@ fn record_reference(data: void*, binding: bool, value: u64, slot: usize): bool {
 }
 
 fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*): bool {
-    lean_text("def "); lean_text(name); lean_text("Code : List Instruction := [");
+    // Emit physical slots. Lean resolves the current lifetime of each
+    // name and derives fresh permission identifiers from actual call
+    // temporaries. The exporter cannot choose what becomes current.
+    lean_text("def "); lean_text(name); lean_text("Plan : List Statement := [");
     var copies: usize = 0;
     var saves: usize = 0;
     var refs: usize = 0;
@@ -190,11 +193,20 @@ fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*)
         if use == 0 {
             if copies >= d.sites.length { return false; }
             var site = &d.sites.data[copies];
-            lean_text(site.via_call ? ".copy true " : ".copy false "); lean_decimal(site.read); lean_text(" "); lean_decimal(site.write);
+            if site.via_call || site.assignment {
+                lean_text(site.via_call ? ".transfer true " : ".transfer false ");
+                if site.saved_destination {
+                    lean_text("(some "); lean_index(site.destination_slot); lean_text(") ");
+                } else { lean_text("none "); }
+                if site.saved_source {
+                    lean_text("(some "); lean_index(site.source_slot); lean_text(") ");
+                } else { lean_text("none "); }
+            } else { lean_text(".guarded "); }
+            lean_decimal(site.read); lean_text(" "); lean_decimal(site.write);
             copies++;
         } else {
             if refs >= d.slots.length { return false; }
-            lean_text(use == 1 ? ".save " : ".load "); lean_decimal(d.slots.data[refs]);
+            lean_text(use == 1 ? ".save " : ".read "); lean_decimal(d.slots.data[refs]);
             refs++;
             if use == 1 {
                 if saves >= d.references.length { return false; }

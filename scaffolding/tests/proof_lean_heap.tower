@@ -1010,6 +1010,7 @@ fn concrete_entry(proof: HeapProof*, root: void*, width: u32, controls: bool): b
 }
 
 struct HeapProof {
+    unguarded: bool;
     // Keep the checked Foundation nodes alive for the guard projection.
     batch: void*;
     concrete: ConcreteEntry;
@@ -1302,6 +1303,8 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if audit == HeapAudit.RecordedEntry { proof.batch = batch; }
         return true;
     }
+    var expected_reads: usize = 0;
+    var assignment = false;
     if audit == HeapAudit.Owner {
         if profile != null { return heap_problem(profile); }
         var owner = &proof.owner;
@@ -1312,6 +1315,11 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if issue != null { return heap_problem(issue); }
         owner.count = observed.count;
         owner.output = observed.output;
+        expected_reads = observed.reads;
+        assignment = observed.assigned;
+        if assignment && !interleaved {
+            return heap_problem("Use --record-bindings to check an assignment between elements.");
+        }
         if saved {
             if observed.element_helper != null {
                 if !interleaved { return heap_problem("Use --record-bindings to check calls with two element addresses."); }
@@ -1323,7 +1331,8 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
                     return heap_problem("Cannot recover the element helper instructions.");
                 }
             }
-            if observed.references == 0 || program.functions.length <= ArrayGuardIndex {
+            proof.unguarded = program.functions.length == ArrayGuardIndex || proof.helper.target == ArrayGuardIndex;
+            if observed.references == 0 || (program.functions.length <= ArrayGuardIndex && !assignment) {
                 return heap_problem("This proof needs a saved array element and a checked copy function.");
             }
             if !interleaved && observed.late_binding {
@@ -1367,7 +1376,11 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         return heap_problem(meaning.undefined != null ? meaning.undefined : "Heap evaluation did not return normally.");
     }
     if audit == HeapAudit.Owner {
-        if observed.values.length == 0 || (!last_use && observed.values.length != 1) { return heap_problem("Expected an array read."); }
+        if interleaved && (proof.helper.slots != 0 || assignment) {
+            if observed.values.length != expected_reads { return heap_problem("The printed values do not match the checked array reads."); }
+        } else if observed.values.length == 0 || (!last_use && observed.values.length != 1) {
+            return heap_problem("Expected an array read.");
+        }
         if !last_use { proof.owner.printed = observed.values.data[0]; }
     } else if !inferred && !output { return false; }
     if observed.failed || !replay || meaning.truncated || meaning.borrows.length != 0 { return false; }

@@ -16,7 +16,9 @@ if prices != null {
     set_price(&prices[0], &prices[1]);
     var updated = &prices[0];
     print(*updated);
-    set_price(&prices[2], &prices[0]);
+    var last = &prices[2];
+    set_price(last, updated);
     print(*second);
     print(*updated);
+    print(*last);
 }

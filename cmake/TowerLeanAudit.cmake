@@ -493,6 +493,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                   if(BINDINGS)
                     if(ELEMENT_CALL)
                       set(module "recorded_element_call")
+                    elseif(ELEMENT_STORE)
+                      set(module "recorded_element_store")
                     else()
                       set(module "recorded_bindings")
                     endif()
@@ -504,25 +506,42 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.Fresh.removed OwnerInput.Runtime.Fresh.run
                       OwnerInput.Runtime.Fresh.sound OwnerInput.Runtime.Fresh.renewed
                       OwnerInput.Runtime.BindingTime.updated OwnerInput.Runtime.BindingTime.controls
-                      OwnerInput.Runtime.BindingTime.agreeSave OwnerInput.Runtime.BindingTime.exactValues
+                      OwnerInput.Runtime.BindingTime.agreeSave OwnerInput.Runtime.BindingTime.resolved
+                      OwnerInput.Runtime.BindingTime.exactValues
                       OwnerInput.Runtime.BindingTime.answers OwnerInput.Runtime.BindingTime.replaced
                       OwnerInput.Runtime.BindingTime.increased OwnerInput.Runtime.BindingTime.newUses
                       OwnerInput.Runtime.BindingTime.pop OwnerInput.Runtime.BindingTime.clear
-                      OwnerInput.Runtime.BindingTime.inactive OwnerInput.Runtime.BindingTime.permitSave
+                      OwnerInput.Runtime.BindingTime.inactive OwnerInput.Runtime.BindingTime.pendingNext
+                      OwnerInput.Runtime.BindingTime.unpack OwnerInput.Runtime.BindingTime.permitSave
                       OwnerInput.Runtime.BindingTime.valid OwnerInput.Runtime.BindingTime.eraseOpens
                       OwnerInput.Runtime.BindingTime.sameExecution OwnerInput.Runtime.BindingTime.sameAnswers
                       OwnerInput.Runtime.BindingTime.empty OwnerInput.Runtime.BindingTime.safe
                       OwnerInput.Runtime.BindingTime.interleaved OwnerInput.Runtime.LastUse.pointsInside
                       OwnerInput.Runtime.ElementCall.evaluate OwnerInput.Runtime.ElementCall.reconstruct
-                      OwnerInput.Runtime.ElementCall.safe OwnerInput.Runtime.ElementCall.controls
+                      OwnerInput.Runtime.ElementCall.safe OwnerInput.Runtime.ElementCall.savedCall
+                      OwnerInput.Runtime.ElementCall.controls
                       OwnerInput.Runtime.ElementCall.performed OwnerInput.Runtime.ElementCall.matchCaller
-                      OwnerInput.Runtime.ElementCall.refusesSkippedCall
-                      OwnerInput.Runtime.BindingTime.skipRows OwnerInput.Runtime.BindingTime.newSlot
-                      OwnerInput.Runtime.BindingTime.stored OwnerInput.Runtime.BindingTime.rowCheck
-                      OwnerInput.Runtime.BindingTime.startAt OwnerInput.Runtime.BindingTime.initialCopies
+                      OwnerInput.Runtime.ElementCall.refusesSkippedCall OwnerInput.Runtime.ElementCall.renew
+                      OwnerInput.Runtime.ElementCall.carried OwnerInput.Runtime.BindingTime.skipRows
+                      OwnerInput.Runtime.BindingTime.newSlot OwnerInput.Runtime.BindingTime.stored
+                      OwnerInput.Runtime.BindingTime.rowCheck OwnerInput.Runtime.BindingTime.startAt
+                      OwnerInput.Runtime.BindingTime.initialCopies OwnerInput.Runtime.BindingTime.paired
+                      OwnerInput.Runtime.BindingTime.retarget OwnerInput.Runtime.BindingTime.used
+                      OwnerInput.Runtime.BindingTime.beyond OwnerInput.Runtime.BindingTime.takenSlot
+                      OwnerInput.Runtime.BindingTime.suppliedName OwnerInput.Runtime.BindingTime.span
+                      OwnerInput.Runtime.BindingTime.space OwnerInput.Runtime.BindingTime.admitted
+                      OwnerInput.Runtime.BindingTime.savedNext OwnerInput.Runtime.BindingTime.scanned
+                      OwnerInput.Runtime.BindingTime.within OwnerInput.Runtime.BindingTime.scanAgreement
+                      OwnerInput.Runtime.BindingTime.DirectStore.resolve
+                      OwnerInput.Runtime.BindingTime.DirectStore.loadStore
+                      OwnerInput.Runtime.BindingTime.DirectStore.interpret
+                      OwnerInput.Runtime.BindingTime.DirectStore.retains
+                      OwnerInput.Runtime.BindingTime.DirectStore.allRows
+                      OwnerInput.Runtime.BindingTime.DirectStore.projectedStores
                       OwnerInput.Runtime.BindingTime.noInline
                       OwnerInput.Runtime.BindingTime.callPresent OwnerInput.Runtime.BindingTime.declaration
                       OwnerInput.Runtime.BindingTime.checkSites
+                      OwnerInput.Runtime.BindingTime.silent OwnerInput.Runtime.BindingTime.reported
                       OwnerInput.Runtime.BindingTime.differentCode OwnerInput.Runtime.BindingTime.stillLive
                       OwnerInput.Runtime.BindingTime.allocated OwnerInput.Runtime.BindingTime.acceptedProgram
                       OwnerInput.Runtime.BindingTime.projected OwnerInput.Runtime.BindingTime.connect
