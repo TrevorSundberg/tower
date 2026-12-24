@@ -226,8 +226,14 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
         if use == 0 {
             if copies >= d.sites.length { return false; }
             var site = &d.sites.data[copies];
-            if !site.assignment { return false; }
-            if site.saved_destination {
+            if site.via_call {
+                lean_text(".invoke ");
+                if site.saved_destination {
+                    lean_text("(some "); lean_index(site.destination_slot); lean_text(") ");
+                } else { lean_text("none "); }
+            } else if !site.assignment {
+                return false;
+            } else if site.saved_destination {
                 lean_text(".copyTo "); lean_index(site.destination_slot); lean_text(" ");
             } else { lean_text(".copy "); }
             if site.saved_source {

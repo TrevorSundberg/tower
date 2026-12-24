@@ -1,8 +1,9 @@
 import tower;
 import utility_checks;
 
-// Traverse the private body before using its memory effect at a call.
-fn lean_element_invocations(): void {
+// The frame and evaluator apply equally to explicit calls in a
+// program that writes back a number saved before entering the helper.
+fn lean_element_frame(): void {
     puts("namespace OwnerInput.Runtime.ElementCall");
     puts("open Cells Cells.ElementCopy LifetimeOfArray ArrayReads");
     puts("set_option maxHeartbeats 8000000");
@@ -58,10 +59,6 @@ fn lean_element_invocations(): void {
     puts("-- A direct call requires both distinct addresses. The body has");
     puts("-- no guard. An invalid pair cannot be turned into a skipped copy.");
     puts("def body : List Nat := [5,2,0, 5,3,1, 8,4,3, 4,2,0,4]");
-    puts("def accepts (n size : Nat) (ids rows : List Nat) (src dst : Nat) (held : List Nat) :=");
-    puts("  decide (size = 5 ∧ ids = [2,3,4] ∧ rows = body) &&");
-    puts("    (BindingTime.took n src dst && LastUse.clearOf dst held)");
-    puts("");
     puts("theorem evaluate {a m i x} (source : contains m a i x) (j) :");
     puts("    run a (args j i) m body = some (Cells.ElementCopy.put m a j x,");
     puts("      [.scalar (op m a i x false),.scalar (op m a j x true)]) := by");
@@ -71,6 +68,15 @@ fn lean_element_invocations(): void {
     puts("      [HeapAction.scalar (op m a i v false),HeapAction.scalar (op m a j v true)])) = _");
     puts("  rw [source.1]");
     puts("  rfl");
+    puts("");
+}
+
+// Traverse the private body before using its memory effect at a call.
+fn lean_element_invocations(): void {
+    lean_element_frame();
+    puts("def accepts (n size : Nat) (ids rows : List Nat) (src dst : Nat) (held : List Nat) :=");
+    puts("  decide (size = 5 ∧ ids = [2,3,4] ∧ rows = body) &&");
+    puts("    (BindingTime.took n src dst && LastUse.clearOf dst held)");
     puts("");
     puts("theorem reconstruct {m a i j x} (live : Cells.ElementCopy.Ready m a)");
     puts("    (source : contains m a i x) (yes : allowed a i j = true) (held ops steps) :");

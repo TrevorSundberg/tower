@@ -490,8 +490,10 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.different OwnerInput.Runtime.LastUse.readValues
                     OwnerInput.Runtime.LastUse.memory OwnerInput.Runtime.LastUse.sound
                     OwnerInput.Runtime.LastUse.controls)
-                  if(UPDATE_PRICES OR WRITE_THROUGH)
-                    if(WRITE_THROUGH)
+                  if(UPDATE_PRICES OR WRITE_THROUGH OR RETURN_PRICE)
+                    if(RETURN_PRICE)
+                      set(module "recorded_return_price")
+                    elseif(WRITE_THROUGH)
                       set(module "recorded_write_through")
                     else()
                       set(module "recorded_update_prices")
@@ -517,6 +519,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.usedName
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.usedIndex
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exclusive
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.argumentChecks
+                      OwnerInput.Runtime.ElementCall.evaluate
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.available
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterOp
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.returns
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughout
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.onLoans
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.link

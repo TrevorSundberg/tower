@@ -1,8 +1,9 @@
 import tower;
 import utility_checks;
 
-// Reconstruct the accesses in an initialized array scope from one caller frame.
-fn lean_caller_flow(): void {
+// The allocation root and its initialized address slots are shared by
+// both caller interpreters, including programs with saved word stores.
+fn lean_caller_initialization(): void {
     puts("namespace CallerFlow");
     puts("open ElementCall");
     puts("");
@@ -35,6 +36,11 @@ fn lean_caller_flow(): void {
     puts("      initializeSlots h (i+1) xs rest");
     puts("  | _, _, _, _ => none");
     puts("");
+}
+
+// Reconstruct the accesses in an initialized array scope from one caller frame.
+fn lean_caller_flow(): void {
+    lean_caller_initialization();
     puts("structure Step where");
     puts("  frame : Slots");
     puts("  rest : List Nat");

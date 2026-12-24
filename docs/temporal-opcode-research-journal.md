@@ -260565,3 +260565,11 @@ changed operand dispatched 15,662 operations in 100.252 s. All three
 revisions had one recording. All six result files matched the checked
 run. The process took 182.66 s (160.35 user, 22.28 system) and peaked at
 30,100,468 KiB RSS.
+
+### 2026-12-24 · A private helper returns to the array owner
+
+[The caller](../scaffolding/examples/proofs/stronghold_access/return_price.tower)
+uses the same element pointer after a helper updates the price.
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-24--returning-from-a-private-helper-that-writes-an-array-element)
+records the two independent argument checks, private frame evaluation,
+last-use and cleanup results, altered records and qualification limits.

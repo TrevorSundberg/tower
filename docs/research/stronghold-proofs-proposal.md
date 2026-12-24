@@ -11408,3 +11408,99 @@ The full hook passed in 829.954 s, including core with sanitizers in
 Playwright in 649 s with 227 passes and one skip, and local deployment
 verification in 63 s. The changed upstream blocked the commit. Merged
 `bc9d10554` before qualifying the combined work.
+
+### 2026-12-24 · Returning from a private helper that writes an array element
+
+**Decision.** [Returning to the caller](../../scaffolding/examples/proofs/stronghold_access/return_price.tower)
+saves an old price, calls a private copy function, then uses the same
+pointer to print the new price and restore the old one. The other price
+stays readable. Success prints 31, 16 and 31. The programmer writes
+ordinary Tower with a null check and deferred release. This program
+already passed the profile. Its proof export used to reject the helper
+whenever the caller also wrote back a saved word.
+
+**Scope of the proof.** The [exporter](../../scaffolding/tests/proof_check.tower)
+retains both physical argument slots and the complete private
+declaration on both layouts. The [lifetime checker](../../scaffolding/tests/proof_lean_last_write.tower)
+reconstructs the operands of each call and checks the exact target,
+arity, frame size, slot identifiers and body. Its second pass starts
+from the owner's initialized locals and reads the caller rows without
+the proposed operation list. It derives every destination and source
+pair in order, distinguishing numbers, the owner and element addresses.
+The final instruction must release the owner. `Protects` consumes that
+same list, one pair per call, and ends only on an empty list.
+
+`returns` executes the private rows with a fresh two-argument frame.
+It proves the helper gives the caller's heap and action sequence for
+that step, produces no output and preserves every saved word binding.
+`throughout` supplies this fact together with the exclusive use of
+a retained destination and preservation of the other live ranges.
+`link` combines the result with the checked trace, including
+allocation failure, initialization and release. The proof is about the
+projected Foundation instructions. It trusts their extraction, the
+primitive model and the checking kernels. Scope is a single initialized
+word array with constant indices and a direct private element copy.
+Arbitrary helpers, linked machine code, concurrent calls and universal
+profile soundness remain open.
+
+**Experiments.** The first signature proof needed the same decidable
+predicate as the check. The first independent slot experiment acquired
+`propext` and `Classical.choice` through pattern matching. Using the
+existing explicit matching setting when emitting the shared caller
+initializer removed both. An audit of every registered root remains
+mandatory. Neither step changes the compiler, the lifetime rules or the
+runtime representation.
+
+**Reproduction and limits.** In the proof build configured for Lean
+4.37.0 with independent replay, run
+
+```sh
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(swap-prices|update-prices|write-through|return-price)$'
+```
+
+All eight tests passed in 468.50 s on the isolated proof tree.
+The helper, direct write and disjoint element update each have 378
+axiom-free roots. The independent Tower checker accepted 4,566
+declarations per export at one and four workers. Lean's default
+kernel accepted all three exports. Replacing each of the 28 selected
+terms of the helper export in turn with expression zero failed at
+the changed declaration in both runs. The slot controls cover all
+four indexed and retained address combinations, a second reversed
+call, invalid slots and cleanup. The altered-record checks include
+four competing uses per layout where instruction reconstruction,
+argument recovery and numeric checks all pass. Each fails the
+permission check.
+
+During isolated development on tree `0dc3a0147` plus these changes,
+seven source programs and their emitted Foundation matched expected
+output on both profiles in Graph and Fast for wasm32 and x86-64
+and in x86-64 native execution. All 140 runs passed and all 14
+ordinary and Stronghold object pairs had identical `.text` and
+`.rela.text`. Six invalid programs failed before output on both
+layouts in both forms. Nine changed Foundation programs built in
+ordinary Tower and were rejected before object creation by Stronghold
+on both layouts. These comparisons preceded the unrelated conversion
+change in `ed3f14986`. The complete local recipe on the reconciled
+tree gates publication separately. This is test evidence for the
+specified programs.
+
+**Next check.** Prove the same last-use and return guarantees when
+the caller can select between a write and a path with no write.
+An alias that remains live only on the non-writing path should be
+usable there. No later use may silently reuse the overwritten version.
+
+**Previous qualification.** On `bc9d10554`, tree `0dc3a0147` reached
+900 s during deployment verification after 227 browser passes and
+one skip. The rerun passed those checks but exceeded the Wasm
+`recursive_slots` time limit at revision 2 with 1,444,011 ns for
+repair and 385,613 ns fresh. The first run after integrating
+`ed3f14986` passed the timing check but timed out verifying
+deployment. Kept every threshold and distinct compiler edit case and
+reused verified inputs. The complete recipe passed on tree
+`7aa73f2f0007ad925f4762f667814e2b13f87380` in 793.639 s, including
+143 native tests, both sanitizer lanes, bootstrap, Windows and Apple
+handoffs, 556 Node passes with two skips, 227 browser passes with one
+skip and deployment verification. The site archive matched SHA-256
+`d2efeae76e2ae88c29e2b258df056eec81b759f01ec6e8a4457c608812c54254`.
+Checked 26 packaged files in 17 Stronghold examples. The matching
+commit `f7044e4c2` reached main and Jenkins selected it in build 1048.

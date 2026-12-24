@@ -1,0 +1,22 @@
+import tower;
+
+fn copy_price(destination: usize*, source: usize*): void {
+    *destination = *source;
+}
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 31;
+    prices[2] = 63;
+
+    var first = &prices[0];
+    var second = &prices[1];
+    var previous = *first;
+    copy_price(first, second);
+    print(*first);
+    *first = previous;
+    print(*first);
+    print(*second);
+}

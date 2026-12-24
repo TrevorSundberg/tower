@@ -52,6 +52,8 @@ import proof_lean_array_reborrow;
 import proof_lean_held_element;
 import proof_lean_last_use;
 import proof_lean_binding_time;
+import proof_lean_element_invocations;
+import proof_lean_caller_flow;
 import proof_lean_saved_word;
 import proof_lean_restore;
 import proof_lean_last_write;
@@ -412,6 +414,15 @@ fn lean_function_proofs(audit: HeapAudit, score: bool, narrow: HeapProof*, wide:
 // Project any guard from the actual checked program. A direct-only
 // caller has an empty guard image. Compile the shared guard lemmas
 // separately in that case, without adding any code to the caller.
+fn emit_private_pair(narrow: HeapProof*, wide: HeapProof*): void {
+    emit_owner_code(&narrow.helper, "helper32");
+    emit_owner_code(&wide.helper, "helper64");
+    lean_text("def helper32Target : Nat := "); lean_index(narrow.helper.target); puts("");
+    lean_text("def helper64Target : Nat := "); lean_index(wide.helper.target); puts("");
+    lean_text("def helper32Arity : Nat := "); lean_index(narrow.helper.arguments); puts("");
+    lean_text("def helper64Arity : Nat := "); lean_index(wide.helper.arguments); puts("");
+}
+
 fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
@@ -449,12 +460,22 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
             lean_last_use();
             if audit == HeapAudit.BindingTime {
                 if narrow.owner.restored || wide.owner.restored {
-                    if !direct || !narrow.owner.restored || !wide.owner.restored || narrow.helper.target != 0 {
+                    if !direct || !narrow.owner.restored || !wide.owner.restored {
                         return heap_problem("A saved number proof requires direct array operations on both widths.");
                     }
                     lean_restore_rules();
-                    if narrow.owner.references.length != 0 || wide.owner.references.length != 0 {
+                    if narrow.owner.references.length != 0 || wide.owner.references.length != 0 || narrow.helper.target != 0 {
                         puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore");
+                        lean_element_frame();
+                        puts("end OwnerInput.Runtime.ElementCall");
+                        puts("namespace OwnerInput.Runtime.BindingTime");
+                        puts("set_option backward.match.sparseCases false");
+                        lean_caller_initialization();
+                        puts("end CallerFlow");
+                        lean_transfer_rows();
+                        emit_private_pair(&narrow, &wide);
+                        lean_helper_record();
+                        puts("end OwnerInput.Runtime.BindingTime");
                         lean_loan_rules();
                         if !emit_pointer_words(&narrow.owner, &narrow.observed.values, "input32")
                             || !emit_pointer_words(&wide.owner, &wide.observed.values, "input64") {
@@ -480,12 +501,7 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
                     || !emit_binding_projection(&wide.owner, &wide.observed.values, "input64") {
                     return heap_problem("The array reference schedule is incomplete.");
                 }
-                emit_owner_code(&narrow.helper, "helper32");
-                emit_owner_code(&wide.helper, "helper64");
-                lean_text("def helper32Target : Nat := "); lean_index(narrow.helper.target); puts("");
-                lean_text("def helper64Target : Nat := "); lean_index(wide.helper.target); puts("");
-                lean_text("def helper32Arity : Nat := "); lean_index(narrow.helper.arguments); puts("");
-                lean_text("def helper64Arity : Nat := "); lean_index(wide.helper.arguments); puts("");
+                emit_private_pair(&narrow, &wide);
                 puts("end OwnerInput.Runtime.BindingTime");
                 lean_binding_program(direct, words);
                 return true;

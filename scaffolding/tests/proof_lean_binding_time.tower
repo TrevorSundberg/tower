@@ -1104,22 +1104,7 @@ fn lean_binding_program(direct: bool, words: bool): void {
     puts("  | .transfer _ dst src _ _ => known names dst && known names src");
     puts("  | .guarded _ _ => true");
     puts("");
-    puts("def addressRows (s : Nat → Nat) (d i : Nat) : Option Nat → List Nat");
-    puts("  | none => [5,s d,s 1, 7,s (d+1),s d,i]");
-    puts("  | some slot => [5,s d,slot]");
-    puts("");
-    puts("def transferRows (s : Nat → Nat) (target d : Nat) (call : Bool) (dst src : Option Nat) (i j : Nat) :=");
-    puts("  let first := if dst.isSome then d else d+1");
-    puts("  let dest := addressRows s d j dst");
-    puts("  if call then");
-    puts("    let second := if src.isSome then first+1 else first+2");
-    puts("    dest ++ addressRows s (first+1) i src ++ [11,target,s first,s second]");
-    puts("  else");
-    puts("    let read := match src with");
-    puts("      | some slot => [5,s (first+1),slot, 8,s (first+2),s (first+1)]");
-    puts("      | none => [5,s (first+1),s 1, 22,s (first+2),s (first+1),i]");
-    puts("    dest ++ read ++ [4,s first,0,s (first+2)]");
-    puts("");
+    lean_transfer_rows();
     puts("def saveRows (s : Nat → Nat) (d slot i : Nat) :=");
     puts("  [5,s d,s 1, 7,s (d+1),s d,i, 5,slot,s (d+1)]");
     puts("");
@@ -2020,16 +2005,7 @@ fn lean_binding_program(direct: bool, words: bool): void {
     puts("");
     puts("end DirectStore");
     puts("");
-    puts("structure Helper where");
-    puts("  target : Nat");
-    puts("  arity : Nat");
-    puts("  slots : Nat");
-    puts("  ids : List Nat");
-    puts("  rows : List Nat");
-    puts("");
-    puts("def helper32 : Helper := ⟨helper32Target,helper32Arity,helper32Slots,helper32Ids,helper32Rows⟩");
-    puts("def helper64 : Helper := ⟨helper64Target,helper64Arity,helper64Slots,helper64Ids,helper64Rows⟩");
-    puts("");
+    lean_helper_record();
     puts("def directOnly : List Bool → Bool");
     puts("  | [] => true");
     puts("  | call :: rest => call && directOnly rest");
@@ -2468,4 +2444,37 @@ fn lean_binding_program(direct: bool, words: bool): void {
     lean_frame_progress();
     lean_current_heap();
     if words { lean_word_soundness(); }
+}
+
+// Rebuild the same temporary slots for direct and saved arguments.
+fn lean_transfer_rows(): void {
+    puts("def addressRows (s : Nat → Nat) (d i : Nat) : Option Nat → List Nat");
+    puts("  | none => [5,s d,s 1, 7,s (d+1),s d,i]");
+    puts("  | some slot => [5,s d,slot]");
+    puts("");
+    puts("def transferRows (s : Nat → Nat) (target d : Nat) (call : Bool) (dst src : Option Nat) (i j : Nat) :=");
+    puts("  let first := if dst.isSome then d else d+1");
+    puts("  let dest := addressRows s d j dst");
+    puts("  if call then");
+    puts("    let second := if src.isSome then first+1 else first+2");
+    puts("    dest ++ addressRows s (first+1) i src ++ [11,target,s first,s second]");
+    puts("  else");
+    puts("    let read := match src with");
+    puts("      | some slot => [5,s (first+1),slot, 8,s (first+2),s (first+1)]");
+    puts("      | none => [5,s (first+1),s 1, 22,s (first+2),s (first+1),i]");
+    puts("    dest ++ read ++ [4,s first,0,s (first+2)]");
+    puts("");
+}
+
+fn lean_helper_record(): void {
+    puts("structure Helper where");
+    puts("  target : Nat");
+    puts("  arity : Nat");
+    puts("  slots : Nat");
+    puts("  ids : List Nat");
+    puts("  rows : List Nat");
+    puts("");
+    puts("def helper32 : Helper := ⟨helper32Target,helper32Arity,helper32Slots,helper32Ids,helper32Rows⟩");
+    puts("def helper64 : Helper := ⟨helper64Target,helper64Arity,helper64Slots,helper64Ids,helper64Rows⟩");
+    puts("");
 }
