@@ -6,7 +6,7 @@ import {InterpreterRootBase, InterpreterStackBytes} from ..compiler.interpreter_
 import ..library.bytes;
 import {check_compiler_splices,check_source_splices,check_shifted_frames} from compiler_splices;
 import {check_large_table,check_table_growth} from compiler_splices;
-import {check_literal_splices,check_name_splices,check_heap_splices} from compiler_splices;
+import {check_literal_splices,check_name_splices,check_heap_splices,check_driver_splices} from compiler_splices;
 import {check_terminal_splices,check_literal_traps} from serial_traps;
 import {check_callbacks,check_recursion} from serial_callbacks;
 import {check_clock_samples} from serial_clocks;
@@ -1297,6 +1297,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     if strcmp(argv[1],"literal-sweep") == 0 { return check_literal_splices(s,100); }
     if strcmp(argv[1],"name_scan") == 0 { return check_name_splices(s,6); }
     if strcmp(argv[1],"name-sweep") == 0 { return check_name_splices(s,100); }
+    if strcmp(argv[1],"driver_arguments") == 0 { return check_driver_splices(s,1); }
+    if strcmp(argv[1],"driver-sweep") == 0 { return check_driver_splices(s,64); }
     if strcmp(argv[1],"clock_samples") == 0 { return check_clock_samples(s,4); }
     if strcmp(argv[1],"clock-sweep") == 0 { return check_clock_samples(s,256); }
     var heap = strcmp(argv[1],"isolated_heap") == 0;

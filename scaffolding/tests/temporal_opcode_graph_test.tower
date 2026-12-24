@@ -64,6 +64,9 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, src.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, src.data, width, req.modules);
     if fast && width == 4 { execution_check(execution_session_fast(&session), "bind after Fast cache preparation"); }
     var checked: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &checked), "bind checked top-level entry");
@@ -81,8 +84,7 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
         execution_check(execution_text(&run.output, output), "expected temporal output");
-        var clean: ExecutionSession = default;
-        execution_compile(&clean, src.data, width, req.modules);
+        var clean = opcode_oracle_open(&reference);
         var input = init(GraphCleanInput) { image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0 };
         clean.output_context = bits(void*, &input);
         clean.foreign_call = graph_clean_platform;
@@ -94,7 +96,7 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
             "fresh output, result and every guest byte");
         var clean_steps = clean.machine.steps;
-        execution_session_close(&clean);
+        opcode_oracle_close(&clean);
         var fresh = rev == 1;
         var left_name = parity ? "fn parity(" : "fn evaluate_left(";
         var right_name = parity ? "fn format_parity(" : "fn evaluate_right(";
@@ -180,6 +182,9 @@ fn opcode_test_heap(req: DriverRequest*, width: u32, fast: bool): void {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 7, &request)
         && opcode_test_enable(&session, request, fast), "enable heap entry");
@@ -194,9 +199,8 @@ fn opcode_test_heap(req: DriverRequest*, width: u32, fast: bool): void {
         execution_check(graph_test_begin(&session, 7, rev+1, text), "begin heap edit");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        var clean: ExecutionSession = default;
-        defer execution_session_close(&clean);
-        execution_compile(&clean, source.data, width, req.modules);
+        var clean = opcode_oracle_open(&reference);
+        defer opcode_oracle_close(&clean);
         var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast heap oracle"); }
@@ -257,6 +261,9 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 9, &request)
         && opcode_test_enable(&session, request, fast), "request checked filter");
@@ -266,9 +273,8 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
         execution_check(graph_test_begin(&session, 9, convert(u32, at+1), text), "begin filter edit");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        var clean: ExecutionSession = default;
-        defer execution_session_close(&clean);
-        execution_compile(&clean, source.data, width, req.modules);
+        var clean = opcode_oracle_open(&reference);
+        defer opcode_oracle_close(&clean);
         var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
@@ -305,7 +311,7 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
             execution_check(graph_test_begin(&session, 9, convert(u32, countof(images)+at+1), edits[at]), "begin Fast EOF edit");
             graph_test_finish(&session);
             var run = session.graph_temporal.accepted;
-            opcode_store_oracle(req, &session, source.data, width, edits[at]);
+            opcode_store_oracle(&reference, &session, edits[at]);
             var removing = before > after;
             var start = removing ? after : before;
             execution_check(run.writes.length == after && run.changes.length == (removing ? before-after : after-before),
@@ -328,7 +334,7 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
             execution_check(graph_test_begin(&session, 9, convert(u32, at+7), edits[at]), "begin ROT13 character class edit");
             graph_test_finish(&session);
             var run = session.graph_temporal.accepted;
-            opcode_store_oracle(req, &session, source.data, width, edits[at]);
+            opcode_store_oracle(&reference, &session, edits[at]);
             execution_check(execution_text(&run.output, rotated[at]), "character class selection and unchanged tail");
             if at == 5 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "identical mixed ROT13 input"); }
         }
@@ -510,6 +516,9 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 11, &request)
         && opcode_test_enable(&session, request, fast), "enable overlapping reads");
@@ -522,9 +531,8 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
         execution_check(graph_test_begin(&session, 11, convert(u32, i+1), text), "begin overlapping read edit");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        var clean: ExecutionSession = default;
-        defer execution_session_close(&clean);
-        execution_compile(&clean, source.data, width, req.modules);
+        var clean = opcode_oracle_open(&reference);
+        defer opcode_oracle_close(&clean);
         var fresh: ReadExtentOracle = default;
         fresh.input.image = {data: text, size: strlen(text)};
         clean.foreign_call = read_extent_platform; clean.output_context = bits(void*, &fresh);
@@ -581,8 +589,8 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
             } else { execution_check(graph_accept(graph),"accept binary splice"); }
         }
         var run = graph.accepted;
-        var clean: ExecutionSession = default; defer execution_session_close(&clean);
-        execution_compile(&clean,source.data,width,req.modules);
+        var clean = opcode_oracle_open(&reference);
+        defer opcode_oracle_close(&clean);
         var fresh: ReadExtentOracle = default;
         fresh.input.image = revised[i];
         clean.foreign_call = read_extent_platform; clean.output_context = bits(void*,&fresh);
@@ -607,6 +615,9 @@ fn opcode_test_write_extent(req: DriverRequest*, width: u32, fast: bool): void {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 5, &request)
         && opcode_test_enable(&session, request, fast), "enable variable writes");
@@ -658,9 +669,8 @@ fn opcode_test_write_extent(req: DriverRequest*, width: u32, fast: bool): void {
             total += convert(usize,row.count);
         }
         execution_check(total == h.edges.length-h.unused_edges,"receipt counts only actual operands");
-        var clean: ExecutionSession = default;
-        defer execution_session_close(&clean);
-        execution_compile(&clean, source.data, width, req.modules);
+        var clean = opcode_oracle_open(&reference);
+        defer opcode_oracle_close(&clean);
         var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
@@ -740,6 +750,9 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 9, &request)
         && opcode_test_enable(&session, request, fast), "enable selected copy");
@@ -759,9 +772,8 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
         execution_check(graph_test_begin(&session, 9, convert(u32, i == 0 ? 1 : i+3), text), "begin selected copy");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        var clean: ExecutionSession = default;
-        defer execution_session_close(&clean);
-        execution_compile(&clean, source.data, width, req.modules);
+        var clean = opcode_oracle_open(&reference);
+        defer opcode_oracle_close(&clean);
         var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast copy oracle"); }
@@ -798,9 +810,26 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
     }
 }
 
-fn opcode_store_oracle(req: DriverRequest*, session: ExecutionSession*, source: u8*, width: u32, image: u8*): usize {
-    var clean: ExecutionSession = default; defer execution_session_close(&clean);
-    execution_compile(&clean, source, width, req.modules);
+// Compile an independent reference program once per fixture and target
+// width. Each input gets a new machine, output, and Fast cache. Only the
+// checked root is borrowed, and its owner outlives every ordinary run.
+fn opcode_oracle_open(code: ExecutionSession*): ExecutionSession {
+    var run: ExecutionSession = default;
+    run.program.root = code.program.root;
+    run.program.pointer_bytes = code.program.pointer_bytes;
+    run.machine.stack = InterpreterRootBase;
+    run.machine.heap = InterpreterStackBytes;
+    return run;
+}
+
+fn opcode_oracle_close(run: ExecutionSession*): void {
+    run.program.root = null;
+    execution_session_close(run);
+}
+
+fn opcode_store_oracle(code: ExecutionSession*, session: ExecutionSession*, image: u8*): usize {
+    var clean = opcode_oracle_open(code);
+    defer opcode_oracle_close(&clean);
     if session.fast_opcodes { execution_check(execution_session_fast(&clean), "ordinary Fast memory oracle"); }
     var input = init(GraphCleanInput){image: init(SourceSnapshot){data: image, size: strlen(image)}, cursor: 0};
     clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
@@ -821,6 +850,9 @@ fn opcode_test_read_overlay(req: DriverRequest*, fast: bool): void {
     execution_fixture_input(req,"overlay.tower");
     var s: ExecutionSession = default; defer execution_session_close(&s);
     execution_compile(&s,source.data,8,req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, 8, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&s.program,s.program.root,1,&request)
         && opcode_test_enable(&s,request,fast),"enable read overlay at the checked program entry");
@@ -828,7 +860,7 @@ fn opcode_test_read_overlay(req: DriverRequest*, fast: bool): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&s,1,convert(u32,i+1),images[i]),"begin read overlay edit");
         graph_test_finish(&s);
-        opcode_store_oracle(req,&s,source.data,8,images[i]);
+        opcode_store_oracle(&reference, &s, images[i]);
         var run = s.graph_temporal.accepted;
         execution_check(run.writes.length == 4 && run.writes.data[0].stream == 1 && run.writes.data[1].stream == 2
             && run.writes.data[2].stream == 2 && run.writes.data[3].stream == 1,"retain both streams in effect order");
@@ -845,6 +877,9 @@ fn opcode_test_conditional_stores(req: DriverRequest*, fast: bool): void {
     execution_fixture_input(req,"conditional_stores.tower");
     var s: ExecutionSession = default; defer execution_session_close(&s);
     execution_compile(&s,source.data,8,req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, 8, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&s.program,s.program.root,1,&request) && opcode_test_enable(&s,request,fast),
         "enable nested stores at the checked entry");
@@ -853,7 +888,7 @@ fn opcode_test_conditional_stores(req: DriverRequest*, fast: bool): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&s,1,convert(u32,i+1),images[i]),"begin nested store edit");
         graph_test_finish(&s);
-        opcode_store_oracle(req,&s,source.data,8,images[i]);
+        opcode_store_oracle(&reference, &s, images[i]);
         var run = s.graph_temporal.accepted;
         if i == 1 {
             execution_check(run.changes.length == 2,"retiring two equal stores changed stdout");
@@ -869,6 +904,9 @@ fn opcode_test_read_window(req: DriverRequest*, width: u32, fast: bool): void {
     execution_fixture_input(req, "read_window.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && opcode_test_enable(&session, request, fast), "request checked moving stdin window");
@@ -895,7 +933,7 @@ fn opcode_test_read_window(req: DriverRequest*, width: u32, fast: bool): void {
         }
         execution_check(graph_test_begin(&session, 1, ticket, image), "begin moving read window");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source, width, image);
+        opcode_store_oracle(&reference, &session, image);
         var run = session.graph_temporal.accepted; var h = &run.history;
         execution_check(h.reads.length == 3 && run.writes.length == 3 && run.writes.data[1].stream == 2, "ordered reads and stdout/stderr");
         if i == 0 {
@@ -935,6 +973,9 @@ fn opcode_test_sparse_read_requests(req: DriverRequest*, width: u32, fast: bool)
     execution_fixture_input(req,"sparse_requests.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session,source,width,req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
         && opcode_test_enable(&session,request,fast) && graph_test_begin(&session,1,1,"20ab"), "record bounded reads");
@@ -966,10 +1007,10 @@ fn opcode_test_sparse_read_requests(req: DriverRequest*, width: u32, fast: bool)
             execution_check(execution_session_graph_cancel(&session) && graph.accepted == prior
                 && prior.input.reads.data[1].requested == 2 && prior.input.reads.data[3].requested == 0,
                 "cancelling releases both provisional bounds");
-            opcode_store_oracle(req,&session,source,width,"20ab");
+            opcode_store_oracle(&reference, &session, "20ab");
         } else {
             execution_check(graph_accept(graph), "publish bounded reads");
-            opcode_store_oracle(req,&session,source,width,images[i]);
+            opcode_store_oracle(&reference, &session, images[i]);
             execution_check(graph.accepted.input.reads.data[1].count == (i == 6 ? 3 : 2)
                 && graph.accepted.input.short_reads == ((images[i][0]&7) == 7 ? 2 : 0),
                 "growth sees the newly accepted request bound");
@@ -1006,6 +1047,9 @@ fn opcode_test_optional_read(req: DriverRequest*, width: u32, fast: bool): void 
     execution_fixture_input(req, "optional_read.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
         && opcode_test_enable(&session,request,fast), "enable optional bulk read");
@@ -1018,7 +1062,7 @@ fn opcode_test_optional_read(req: DriverRequest*, width: u32, fast: bool): void 
         execution_check(graph_test_begin(&session,1,convert(u32,i+1),images[i]), "prepare optional read edit");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        opcode_store_oracle(req,&session,source,width,images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var reads = &run.history.reads;
         execution_check(execution_text(&run.output,outputs[i]) && reads.length == (has_read ? 3 : 2)
             && run.writes.length == 2 && run.writes.data[0].stream == 1 && run.writes.data[1].stream == 2,
@@ -1055,6 +1099,9 @@ fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "store_address.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "enable checked store entry");
@@ -1066,7 +1113,7 @@ fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
         execution_check(graph_test_begin(&session, 1, ticket, image), "begin store input");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        opcode_store_oracle(req, &session, source.data, width, image);
+        opcode_store_oracle(&reference, &session, image);
         var h = &run.history;
         var write = &h.rows.data[run.writes.data[0].occurrence-1];
         var offset = 1+convert(usize, image[0] & 3);
@@ -1124,7 +1171,7 @@ fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
         && session.graph_temporal.accepted == prior, "refused relocation preserves accepted versions");
     execution_check(graph_test_begin(&session, 1, ticket+3, "1ab"), "repeat displayed store");
     graph_test_finish(&session);
-    opcode_store_oracle(req, &session, source.data, width, "1ab");
+    opcode_store_oracle(&reference, &session, "1ab");
     execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0
         && session.graph_temporal.accepted.repair.moved.initial_copy_bytes == 0, "no guest dispatch or index copy after abandoned moves");
 }
@@ -1134,6 +1181,9 @@ fn opcode_test_store_aliases(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "store_aliases.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 3, &request)
         && execution_session_opcode_enable(&session, request), "enable two ordered stores");
@@ -1144,7 +1194,7 @@ fn opcode_test_store_aliases(req: DriverRequest*, width: u32): void {
         id++;
         execution_check(graph_test_begin(&session, 3, id, image), "move both stores and intervening reader");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source, width, image);
+        opcode_store_oracle(&reference, &session, image);
     }
 }
 
@@ -1153,6 +1203,9 @@ fn opcode_test_vacated_reader(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "vacated_reader.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 1, 1, "0a"), "record two independent writes");
@@ -1160,7 +1213,7 @@ fn opcode_test_vacated_reader(req: DriverRequest*, width: u32): void {
     execution_check(graph_test_begin(&session, 1, 2, "1b"), "change the store value and destination together");
     graph_test_finish(&session);
     var run = session.graph_temporal.accepted;
-    opcode_store_oracle(req, &session, source, width, "1b");
+    opcode_store_oracle(&reference, &session, "1b");
     var arrived = false;
     foreach (var id in &run.repair.dispatched) {
         execution_check(id != run.writes.data[0].occurrence, "the vacated address still supplies the same byte");
@@ -1176,6 +1229,9 @@ fn opcode_test_store_lifetime(req: DriverRequest*, width: u32, initialized: bool
     execution_fixture_input(req, "store_lifetime.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 5, &request)
         && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 5, 1, "0"), "record two allocation lifetimes");
@@ -1189,7 +1245,7 @@ fn opcode_test_store_lifetime(req: DriverRequest*, width: u32, initialized: bool
     execution_check(graph_test_begin(&session, 5, 2, "1"), "move store across allocation birth");
     if initialized {
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source, width, "1");
+        opcode_store_oracle(&reference, &session, "1");
         var h = &session.graph_temporal.accepted.history;
         var edge = opcode_edge_operand(h,convert(usize,h.rows.data[effect-1].first)+4);
         var birth = &h.rows.data[edge.producer-1];
@@ -1243,6 +1299,9 @@ fn opcode_test_copy_extent(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "range.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "request changing copy extent");
@@ -1255,7 +1314,7 @@ fn opcode_test_copy_extent(req: DriverRequest*, width: u32): void {
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
         var h = &run.history;
-        opcode_store_oracle(req, &session, source.data, width, text);
+        opcode_store_oracle(&reference, &session, text);
         if i == 0 {
             foreach (var &row in &h.rows) { if row.kind == TemporalOpcode.TransferByte { operation = row.operation; break; } }
             versions = h.versions.length;
@@ -1293,6 +1352,9 @@ fn opcode_test_conditional_fill(req: DriverRequest*, fast: bool): void {
     execution_fixture_input(req,"conditional_fill.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session,source,8,req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, 8, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
         && opcode_test_enable(&session,request,fast),"request conditional fill trace");
@@ -1301,7 +1363,7 @@ fn opcode_test_conditional_fill(req: DriverRequest*, fast: bool): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session,1,convert(u32,i+1),images[i]),"start conditional fill revision");
         graph_test_finish(&session);
-        opcode_store_oracle(req,&session,source,8,images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted;
         execution_check(run.writes.length == 1,"conditional fill has one surviving write");
         var id = run.writes.data[0].occurrence;
@@ -1328,6 +1390,9 @@ fn opcode_test_new_copy_lanes(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "new_lanes.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 1, 1, "00abcdef"), "record zero-byte copy");
@@ -1356,7 +1421,7 @@ fn opcode_test_new_copy_lanes(req: DriverRequest*, width: u32): void {
         var text = images[i];
         execution_check(graph_test_begin(&session, 1, convert(u32, i+4), text), "begin growing copy");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source.data, width, text);
+        opcode_store_oracle(&reference, &session, text);
         var run = session.graph_temporal.accepted; var h = &run.history;
         if i == 0 { operation = h.rows.data[original].operation; }
         var length = convert(usize, text[1]-48);
@@ -1450,6 +1515,9 @@ fn opcode_test_literal_lifetime(req: DriverRequest*, width: u32, cold_empty: boo
     execution_fixture_input(req, "conditional_literal.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "request conditional literal");
@@ -1463,11 +1531,11 @@ fn opcode_test_literal_lifetime(req: DriverRequest*, width: u32, cold_empty: boo
             while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session, 17); }
             execution_check(!session.machine.failed && execution_session_graph_cancel(&session)
                 && session.graph_temporal.accepted == accepted, "cancel without changing accepted literal ownership");
-            opcode_store_oracle(req, &session, source, width, first);
+            opcode_store_oracle(&reference, &session, first);
         }
         execution_check(graph_test_begin(&session, 1, convert(u32, i == 0 ? 1 : i+2), images[i]), "begin literal edit");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source, width, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted;
         execution_check(execution_text(&run.output, images[i][0] == 0 ? "" : "ZA"), "mutable literal and terminating byte");
         if i == 2 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical literal edit"); }
@@ -1479,6 +1547,9 @@ fn opcode_test_branch_store(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "conditional_alias.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "enable conditional store");
@@ -1487,7 +1558,7 @@ fn opcode_test_branch_store(req: DriverRequest*, width: u32): void {
     for (var i: usize = 0; i < sizeof(decltype(inputs))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+1), inputs[i]), "begin conditional store edit");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source, width, inputs[i]);
+        opcode_store_oracle(&reference, &session, inputs[i]);
         var run = session.graph_temporal.accepted;
         var h = &run.history;
         var row = &h.rows.data[run.writes.data[0].occurrence-1];
@@ -1508,6 +1579,9 @@ fn opcode_test_branch_retirement(req: DriverRequest*, width: u32, fast: bool): v
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 3, &request)
         && opcode_test_enable(&session, request, fast) && graph_test_begin(&session, 3, 1, "A"), "start retire-write control");
@@ -1535,7 +1609,7 @@ fn opcode_test_branch_retirement(req: DriverRequest*, width: u32, fast: bool): v
         execution_check(graph_test_begin(&session, 3, convert(u32, 3+i), images[i]), "begin arm edit");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        opcode_store_oracle(req, &session, source, width, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var active = images[i][0] == 65;
         execution_check(run.writes.length == (active ? 2 : 1) && run.writes.data[active ? 1 : 0].occurrence == second
             && run.writes.data[active ? 1 : 0].stream == 2 && run.history.rows.data[first-1].dormant != active
@@ -1564,6 +1638,9 @@ fn opcode_test_unseen_arm(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "unseen_arms.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request) && graph_test_begin(&session, 1, 1, "Bxy"), "record alternate arm");
@@ -1595,7 +1672,7 @@ fn opcode_test_unseen_arm(req: DriverRequest*, width: u32): void {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+4), input), "begin checked arm input");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        opcode_store_oracle(req, &session, source.data, width, input);
+        opcode_store_oracle(&reference, &session, input);
         var cold: ExecutionSession = default; defer execution_session_close(&cold);
         execution_compile(&cold, source.data, width, req.modules);
         var oracle: TemporalOpcodeRequest = default;
@@ -1653,6 +1730,9 @@ fn opcode_test_loop_exit(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "loop_exit.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "request checked loop");
@@ -1661,7 +1741,7 @@ fn opcode_test_loop_exit(req: DriverRequest*, width: u32): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin loop edit");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted;
         var count = strlen(images[i]);
         execution_check(run.writes.length == count+1, "loop write count");
@@ -1686,6 +1766,9 @@ fn opcode_test_aggregate_return(req: DriverRequest*): void {
     execution_fixture_input(req,"packet.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session,source.data,8,req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, 8, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
         && execution_session_opcode_enable(&session,request),"request aggregate return");
@@ -1712,7 +1795,7 @@ fn opcode_test_aggregate_return(req: DriverRequest*): void {
         }
         execution_check(graph_test_begin(&session,1,convert(u32,i == 0 ? 1 : i+2),images[i]),"edit packet return");
         graph_test_finish(&session);
-        opcode_store_oracle(req,&session,source.data,8,images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = graph.accepted;
         var offset: usize = images[i][0] == *"L" ? 1 : 1+size;
         execution_check(run.writes.length == 1 && run.output.length == size
@@ -1738,6 +1821,9 @@ fn opcode_test_nested_return(req: DriverRequest*): void {
     execution_fixture_input(req,"nested_return.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session,source.data,8,req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, 8, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
         && execution_session_opcode_enable(&session,request),"request nested loop return");
@@ -1747,7 +1833,7 @@ fn opcode_test_nested_return(req: DriverRequest*): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session,1,convert(u32,i+1),images[i]),"submit nested return edit");
         graph_test_finish(&session);
-        opcode_store_oracle(req,&session,source.data,8,images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted;
         var size = strlen(errors[i]);
         execution_check(run.writes.length == size+1 && run.output.length == size+1
@@ -1766,6 +1852,9 @@ fn opcode_test_fast_return_sites(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req,"return_sites.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session,source,width,req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
         && opcode_test_enable(&session,request,true), "enable packed multi-return fixture");
@@ -1774,7 +1863,7 @@ fn opcode_test_fast_return_sites(req: DriverRequest*, width: u32): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session,1,convert(u32,i+1),images[i]), "submit packed return edit");
         graph_test_finish(&session);
-        opcode_store_oracle(req,&session,source,width,images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted;
         var h = &run.history;
         if i == 0 {
@@ -1803,6 +1892,9 @@ fn opcode_test_loop_return(req: DriverRequest*, width: u32, first_visit: bool): 
     execution_fixture_input(req, "loop_return.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "request loop return");
@@ -1811,7 +1903,7 @@ fn opcode_test_loop_return(req: DriverRequest*, width: u32, first_visit: bool): 
         ticket++;
         execution_check(graph_test_begin(&session, 1, ticket, ""), "record before first call to returning loop");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source, width, "");
+        opcode_store_oracle(&reference, &session, "");
     }
     var images: u8*[5] = {"aba","a","ab","aba","aba"};
     var join: usize = 0; var original: usize = 0; var write: usize = 0;
@@ -1819,7 +1911,7 @@ fn opcode_test_loop_return(req: DriverRequest*, width: u32, first_visit: bool): 
         ticket++;
         execution_check(graph_test_begin(&session, 1, ticket, images[i]), "begin loop return");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source, width, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted; var h = &run.history;
         if i == 0 {
             for (var j: usize = 0; j < h.rows.length; j++) {
@@ -1845,6 +1937,9 @@ fn opcode_test_loop_return(req: DriverRequest*, width: u32, first_visit: bool): 
 fn opcode_test_group_read_cursors(req: DriverRequest*, width: u32, source: u8*): void {
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "request grouped reads across EOF");
@@ -1853,7 +1948,7 @@ fn opcode_test_group_read_cursors(req: DriverRequest*, width: u32, source: u8*):
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin grouped EOF edit");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source, width, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted;
         if i == 0 { prefix = run.writes.data[0].occurrence; }
         execution_check(run.writes.data[0].occurrence == prefix && run.input.cursor == strlen(images[i]), "same prefix and final stdin cursor");
@@ -1882,6 +1977,9 @@ fn opcode_test_fast_stream_growth(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req,"stream_loop.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session,source.data,width,req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
         && execution_session_fast_opcode_enable(&session,request),"request ordinary streaming loop");
@@ -1901,7 +1999,7 @@ fn opcode_test_fast_stream_growth(req: DriverRequest*, width: u32): void {
         }
         execution_check(graph_test_begin(&session,1,convert(u32,i == 0 ? 1 : i+2),images[i]),"begin stream edit");
         graph_test_finish(&session);
-        opcode_store_oracle(req,&session,source.data,width,images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted;
         execution_check(run.writes.length == strlen(images[i]) && run.input.cursor == run.writes.length,
             "one observed write for each delivered byte");
@@ -1931,6 +2029,9 @@ fn opcode_test_fast_prediction_growth(req: DriverRequest*): void {
     execution_fixture_input(req, entry);
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, 8, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, 8, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_fast_opcode_enable(&session, request), "record prediction scene with Fast");
@@ -1940,7 +2041,7 @@ fn opcode_test_fast_prediction_growth(req: DriverRequest*): void {
         execution_check(graph_test_begin(&session, 1, convert(u32, i + 1), images[i]), "apply prediction tick edit");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        opcode_store_oracle(req, &session, source.data, 8, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         execution_check(run.writes.length == 17 * strlen(images[i]), "one state write per body and tick");
         if i == 0 { prefix = run.writes.data[0].occurrence; }
         else {
@@ -1958,6 +2059,9 @@ fn opcode_test_fast_exit_convergence(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "last_input.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_fast_opcode_enable(&session, request), "record packed byte loop");
@@ -1969,7 +2073,7 @@ fn opcode_test_fast_exit_convergence(req: DriverRequest*, width: u32): void {
     for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin byte loop edit");
         graph_test_finish(&session);
-        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var run = session.graph_temporal.accepted;
         opcode_check_control_ranges(&run.history);
         if i == 0 { write = run.writes.data[0].occurrence; }
@@ -2016,6 +2120,9 @@ fn opcode_test_group_retirement(req: DriverRequest*, width: u32, first_visit: bo
     if first_visit { opcode_test_group_read_cursors(req, width, source.data); }
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && opcode_test_enable(&session, request, fast), "request checked groups");
@@ -2035,7 +2142,7 @@ fn opcode_test_group_retirement(req: DriverRequest*, width: u32, first_visit: bo
         execution_check(graph_test_begin(&session, 1, convert(u32, i+(first_visit ? 3 : 1)), images[i]), "begin grouped input");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         if i == 0 {
             execution_check(run.writes.length == 3, "three cold group writes");
             for (var j: usize = 0; j < run.writes.length; j++) { writes[j] = run.writes.data[j].occurrence; }
@@ -2092,6 +2199,9 @@ fn opcode_test_nested_arm(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "nested_arms.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "request nested conditionals");
@@ -2102,7 +2212,7 @@ fn opcode_test_nested_arm(req: DriverRequest*, width: u32): void {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+1), inputs[i]), "begin nested conditional");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        opcode_store_oracle(req, &session, source, width, inputs[i]);
+        opcode_store_oracle(&reference, &session, inputs[i]);
         if i == 0 { marker = run.writes.data[1].occurrence; }
         execution_check(run.writes.length == 2 && run.writes.data[1].occurrence == marker && execution_text(&run.output, outputs[i])
             && run.writes.data[0].stream == (i == 2 || i == 6 || i == 7 ? 2 : 1), "selected nested write, stream and survivor");
@@ -2128,6 +2238,9 @@ fn opcode_test_call_order(req: DriverRequest*, width: u32): void {
     execution_fixture_input(req, "call_ordinals.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "request conditional calls");
@@ -2137,7 +2250,7 @@ fn opcode_test_call_order(req: DriverRequest*, width: u32): void {
         execution_check(graph_test_begin(&session, 1, convert(u32, i+1), images[i]), "begin conditional call repair");
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
-        opcode_store_oracle(req, &session, source.data, width, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         var n = run.writes.length;
         if i == 0 { tail = run.writes.data[n-1].occurrence; }
         if i == 1 { head = run.writes.data[0].occurrence; }
@@ -2453,6 +2566,9 @@ fn opcode_test_digest(req: DriverRequest*, width: u32, empty_start: bool): void 
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, width, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_fast_opcode_enable(&session, request), "request rolling hash in Fast");
@@ -2478,7 +2594,7 @@ fn opcode_test_digest(req: DriverRequest*, width: u32, empty_start: bool): void 
         graph_test_finish(&session);
         var run = session.graph_temporal.accepted;
         execution_check(run.input.file.identity == convert(u64,revision) && execution_text(&run.output,digits[i]), "rolling hash accepted the edited input and printed its digit");
-        var fresh_steps = opcode_store_oracle(req, &session, source.data, width, images[i]);
+        var fresh_steps = opcode_store_oracle(&reference, &session, images[i]);
         var h = &run.history;
         execution_check(h.guest_rows == fresh_steps, "active digest occurrences match the path of the fresh run");
         var join = &h.rows.data[opcode_at(h,h.rows.length)-1];
@@ -2537,6 +2653,9 @@ fn opcode_test_graph_entry_return(req: DriverRequest*): void {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source.data, 8, req.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source.data, 8, req.modules);
     var request: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
         && execution_session_opcode_enable(&session, request), "instrument checked entry with a return before a declaration");
@@ -2557,7 +2676,7 @@ fn opcode_test_graph_entry_return(req: DriverRequest*): void {
         graph_test_finish(&session);
         var run = graph.accepted;
         execution_check(execution_text(&run.output, outputs[i]), "entry return controls the printed digest");
-        opcode_store_oracle(req, &session, source.data, 8, images[i]);
+        opcode_store_oracle(&reference, &session, images[i]);
         if i == 1 { write = run.writes.data[0].occurrence; }
         if images[i][0] != 0 {
             execution_check(write != 0 && run.writes.length == 1 && run.writes.data[0].occurrence == write

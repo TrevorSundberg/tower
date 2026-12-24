@@ -259368,3 +259368,117 @@ an indirect type, and 806.6 and 806.8 for pack. No speedup claim. No
 tests were removed. An unqualified conflict still reports only the first
 pair. A future diagnostic could identify the import edges to edit when
 both declarations are reached through intermediate modules.
+
+### December 23 · Tracking string equality in the compiler argument parser
+
+The first unresolved instruction in the isolated argument parser was
+`strcmp` at `driver_link_flags.tower` line 9. Both targets failed before
+recording. The new [driver guest](../scaffolding/tests/native_opcodes/driver_arguments.tower)
+calls the compiler's ordinary `driver_parse` and `driver_dispose` with
+arguments from one read and a fixed default target. It exposes parsed
+options on stdout and argument errors on stderr. The full driver still
+needs a model for the target triple returned by `LLVMGetDefaultTargetTriple`
+and its lifetime. This test stops at the option parser.
+
+The compiled Temporal pass now walks every use of a standard `strcmp`
+call. When each use compares either operand with zero for equality or
+inequality, the pass emits byte loads through the first mismatch or NUL.
+A mismatch produces one. A caller inspecting the numeric return could
+observe the platform's choice of magnitude, so it keeps the foreign call.
+The backend regression includes a mixed use, comparison against a
+nonzero integer, and a zero on each side. A separate numeric-result
+guest still diagnosed the unsupported call on both targets.
+
+On b50bd19e7 the reconstructed 25-object first-edit package grew from
+4,455,766 to 4,456,757 bytes, 309 over budget. Sharing branch predicates
+alone left it 211 over. Sharing the LLVM dispatcher construction for
+the router and individual regions brought it to 4,455,730 bytes with
+the branch changes removed. The common emitter keeps separate entry
+points, typed storage, site handoff and invalid-size signaling.
+
+The local LLVM 19 experiment used the saved optimized guest, the changed
+lowering pass and the serial receipt host, one guest at a time. Reproduce
+the extended checks on production objects with the two `driver-sweep`
+commands in the [native test guide](../scaffolding/tests/native_opcodes/README.md).
+Each host accepted 1,536 edits including insertions, deletions, changes to
+valid and invalid flags and undo. Each discarded 512 previews. Of the
+accepted edits, 192 identical inputs dispatched zero guest operations.
+Both reported zero wrong results, zero refusals, zero fallbacks and zero
+history failures. No edit reached the 90% threshold for the broad cost check.
+
+| Single sweep, one worker | Linux x64 | Wasm via Node 22 |
+| --- | ---: | ---: |
+| Guest operations dispatched / fresh | 637,120 / 2,915,584 | 642,176 / 2,931,904 |
+| Recorder inspections | 2,612,032 | 2,626,304 |
+| Peak reported live history in bytes | 92,462 | 88,870 |
+| Repair / ordinary / recording totals in ms | 552 / 4 / 783 | 313 / 2 / 330 |
+| Harness wall / user / system in seconds | 1.70 / 0.84 / 0.86 | 0.98 / 1.20 / 0.08 |
+| Process peak RSS in KiB | 2,132 | 74,012 |
+
+Changing `-o a.o` to `-o b.o` took eight dispatches on both targets.
+The recorder still inspected all 1,453 or 1,461 occurrences. Ordinary
+execution was much faster than repair on this small parser. There is
+no before-repair time for the previous unsupported request. Reducing
+inspections belongs in the shared history engine.
+
+### December 24 · Reusing checked test sources and measuring compiler edits
+
+On 813a15ce57 the complete local recipe timed out. CTest also stopped
+tower-temporal-opcodes after 90.04 s during the parallel build.
+The regression fixtures compiled the same ordinary reference source
+again for every stdin edit. Each fixture now compiles it once separately
+from the instrumented program. Each comparison borrows only the checked
+root and pointer width. It starts a new ordinary machine and creates
+its own Fast cache. The reference session outlives every borrow. Clearing
+the borrowed root before close preserves ownership. No checks were
+removed. This change affects the cost of testing and has no role in
+deciding whether an edited source file can be reused.
+
+On a Xeon Gold 6130, Linux x64, warm Release build, one run per binary
+on CPU 26, `tower-execution-tests scaffolding temporal-opcodes` took
+19.00 s before and 8.33 s after. User and system time fell from 16.01
+and 2.92 s to 6.42 and 1.89 s. Peak RSS was 123,628 and 124,180 KiB.
+The complete 122-line transcripts were identical. Flipping bit zero
+of the fresh machine's entry result after execution in a private copy
+failed the relocated-store comparison with exit 1. The change to the
+reference result was removed before qualification.
+
+Separately, the experimental Linux x64 compiler guest on the frozen
+db805e0a04 tree reached real syntax installation, module resolution,
+`execution_session_compile_sources_world` and `format_entity` under the
+shared serial LLVM host. The guest read one packet containing six
+modules and main.tower. Its independent verifier checked every revision
+against ordinary output and a separate cold recording, including edges,
+ordered effects, aggregate bytes, occurrence count, semantic digest and
+live storage. A speculative count-leading-zeros instruction with an
+undefined zero result initially produced a history mismatch. The private
+instrumenter defined zero as the bit width for both copies of the operation.
+This required experiment-specific changes to lowering and the isolated
+host. They remain outside the argument parser change.
+
+| Single-worker retained input | Edits | Wrong | Refused | Full recordings after first | History mismatches | Over live bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Operand, no-op, length change, undo, syntax error and recovery | 6 | 0 | 0 | 0 | 0 | 0 |
+| Imported operand through an alias, longer literal and undo | 3 | 0 | 0 | 0 | 0 | 0 |
+
+The first body edit dispatched 209,652 guest operations and inspected
+623,664,878. It cost 99.458 s against 79.710 s for the instrumented
+fresh recording and 0.16–0.19 s for the ordinary frontend. The unchanged
+input dispatched and inspected zero operations. The first alias edit
+dispatched 260,429 and inspected 625,013,305 in 98.988 s against 80.561 s
+fresh. The imported change reached the consumer through the existing
+binding. Clean executables printed 132, 138, 153 and 132 across the
+sequence. Ordinary object and executable bytes matched compilation
+of the corresponding Foundation text. LLVM artifact generation remained
+outside repair. Neither series reached the 90% threshold.
+
+These are small Foundation programs built by Tower's actual frontend.
+A larger input importing Tower exceeded the experiment's time budget
+during recording. The two sessions used about 15 GB of history each.
+A retained speedup, source-level proof of reuse in the later independent
+function and the mixed edit acceptance sweep remain open. Focus on
+reducing inspections through the shared dependency history. Keep tests
+of compiler sources separate from optimizations to the test harness.
+The frozen commands, sources, differential logs and counters are under
+`build/temporal-foreign/evidence/{frontend,oracles}` in the experiment
+checkout. See the frontend report for instrumenter and verifier limits.

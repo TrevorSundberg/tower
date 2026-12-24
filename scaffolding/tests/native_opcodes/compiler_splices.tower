@@ -327,6 +327,56 @@ fn check_literal_splices(s: Serial*, rounds: usize): i32 {
     return report(s,&stats);
 }
 
+struct DriverRevision { text: u8*; error: bool; }
+
+fn check_driver_splices(s: Serial*, rounds: usize): i32 {
+    var cases: DriverRevision[24] = {
+        {"in.tower\n-o\na.o",false}, {"in.tower\n-o\nb.o",false}, {"in.tower\n-o\nb.o",false},
+        {"in.tower",false}, {"in.tower\n--target\nvulkan1.1",false},
+        {"in.tower\n--target\nwebgpu-spirv",false}, {"in.tower\n--target",true},
+        {"in.tower\n--target\nx86_64-pc-linux-gnu",false},
+        {"in.tower\n--jobs\n2",false}, {"in.tower\n--jobs\n0",true}, {"in.tower\n--jobs\n2",false},
+        {"in.tower\n--unit\nu.tower",false}, {"in.tower\n--unit\nu.tower\n--link\nx.o",false},
+        {"--link-executable\na.o\n-lm",false}, {"--link-executable\na.o\n-lx",true},
+        {"--link-executable\na.o\n-lx",true}, {"--link-executable\na.o\n-lm",false},
+        {"--link-executable\na.o\n-ldl",false}, {"--link-executable\na.o\n-lpthread",false},
+        {"--link-executable\na.o\n-lpthreadx",true}, {"--link-executable\na.o\n-lpthread",false},
+        {"--bad-flag",true}, {"--help",false}, {"in.tower\n-o\na.o",false}
+    };
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var stats: Totals = default;
+    require(bytes_assign_text(&input,cases[0].text,strlen(cases[0].text)),"Missing driver arguments");
+    record(s,&input,&stats);
+    for (var round: usize = 0; round < rounds; ++round) {
+        for (var i: usize = 0; i < countof(cases); ++i) {
+            var text = cases[i].text;
+            var n = strlen(text);
+            var old = &s.old.input;
+            var front: usize = 0;
+            var back: usize = 0;
+            while front < n && front < old.length && text[front] == old.data[front] { ++front; }
+            while back < n-front && back < old.length-front &&
+                text[n-1-back] == old.data[old.length-1-back] { ++back; }
+            var same = front == n && front == old.length;
+            require(bytes_assign_text(&input,text,n),"Missing driver revision");
+            edit(s,&input,&stats,front,back,same ? 0 : 1,(i+round)%3 == 0);
+            require(s.isolated && s.old.stats.reads == 1 && oracle_reads == 1,"Lost driver argument read");
+            require((oracle_stderr.length != 0) == cases[i].error &&
+                (oracle_stdout.length == 0) == cases[i].error,"Unexpected driver result");
+            if i == 1 {
+                // The output path changes without changing the other four writes.
+                var output: Write;
+                require(s.old.stats.executed == 8 && s.old.effects.length == 5 &&
+                    tw_native_write(s,3,&output) && output.stream == 1 &&
+                    bytes_compare(output.bytes,output.size,"b.o",strlen("b.o")+1) == 0,
+                    "Lost sparse output path repair");
+            }
+        }
+    }
+    return report(s,&stats);
+}
+
 fn pair(b: ByteBuffer*, left: u8*, right: u8*): void {
     b.length = 0;
     word(b,1);

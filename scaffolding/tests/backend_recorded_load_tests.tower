@@ -13,7 +13,33 @@ enum RecordedStore: u8 { Separate, Unknown, Same }
 
 fn check_recorded_loads(): bool {
     return recorded_load(RecordedStore.Separate) && recorded_load(RecordedStore.Unknown)
-        && recorded_load(RecordedStore.Same) && recorded_calls();
+        && recorded_load(RecordedStore.Same) && recorded_calls() && recorded_string_calls();
+}
+
+// Only equality with zero is independent of libc's mismatch magnitude.
+// One escaping use must keep the original call for all its users.
+fn recorded_string_calls(): bool {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null { return false; }
+    defer backend_close(b);
+    var params: void*[2] = {b.pointer_type,b.pointer_type};
+    var type = LLVMFunctionType(b.i32,&params[0],2,0);
+    var cmp = LLVMAddFunction(b.module,"strcmp",type);
+    var caller = LLVMAddFunction(b.module,"test_strings",type);
+    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,caller,"entry"));
+    var args: void*[2] = {LLVMGetParam(caller,0),LLVMGetParam(caller,1)};
+    var zero = LLVMConstNull(b.i32);
+    var equality = native_call(b.builder,cmp,&args[0],2);
+    LLVMBuildICmp(b.builder,NativeLLVMIntEQ,equality,zero,"");
+    LLVMBuildICmp(b.builder,NativeLLVMIntNE,zero,equality,"");
+    var escapes = native_call(b.builder,cmp,&args[0],2);
+    LLVMBuildICmp(b.builder,NativeLLVMIntEQ,escapes,zero,"");
+    var nonzero = native_call(b.builder,cmp,&args[0],2);
+    LLVMBuildICmp(b.builder,NativeLLVMIntEQ,nonzero,LLVMConstInt(b.i32,1,0),"");
+    LLVMBuildRet(b.builder,escapes);
+    native_string_calls(b,true);
+    return LLVMGetCalledValue(equality) != cmp && LLVMGetCalledValue(escapes) == cmp &&
+        LLVMGetCalledValue(nonzero) == cmp && backend_verify(b);
 }
 
 // Six levels of paired calls would otherwise duplicate the loop 64 times.

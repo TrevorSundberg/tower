@@ -124,6 +124,7 @@ build/opcode-check/source_scan growth-sweep
 build/opcode-check/import_scan growth-sweep
 build/opcode-check/literal_scan literal-sweep
 build/opcode-check/name_scan name-sweep
+build/opcode-check/driver_arguments driver-sweep
 build/opcode-check/isolated_heap heap-sweep
 build/opcode-check/clock_samples clock-sweep
 build/opcode-check/serial_trap trap-sweep
@@ -139,6 +140,7 @@ node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_sca
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm growth-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/literal_scan.wasm literal-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/name_scan.wasm name-sweep
+node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/driver_arguments.wasm driver-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/isolated_heap.wasm heap-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/clock_samples.wasm clock-sweep
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/serial_trap.wasm trap-sweep
@@ -160,6 +162,21 @@ runs eight table rounds and every growth size in the existing scan jobs.
 The literal sweep checks the magnitude accumulated before an invalid
 digit or overflow. The name sweep moves the second operand without
 dispatching another read of its length or spelling.
+
+The [driver guest](driver_arguments.tower) feeds one argument per line from
+a single read into Tower's `driver_parse` and releases its allocations with
+`driver_dispose`. The default target is fixed on both hosts. The sweep
+changes the output path, target, job count, units and link arguments. It
+checks one-byte substitutions (`-lm` to `-lx` and back), an extra byte
+after `-lpthread`, errors, cancellation and undo. The output path change
+must run eight guest operations and retain the other four writes.
+
+During compiled Temporal lowering, a standard `strcmp` call used only for
+equality or inequality with zero becomes a byte loop. The loop reads
+both strings through the first difference or terminator. Other users
+can observe platform-specific return values and keep the foreign call.
+This fixture covers argument parsing. Running the full compiler also
+requires modeling external calls such as `LLVMGetDefaultTargetTriple`.
 
 The [clock sweep](serial_clocks.tower) checks a platform sample and a
 change of selector, then varies the observations in a two-call guest.
