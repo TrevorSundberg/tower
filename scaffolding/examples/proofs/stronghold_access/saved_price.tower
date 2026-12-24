@@ -1,0 +1,15 @@
+import tower;
+import can_transfer as access;
+
+// The same price can be read by the caller and a copy.
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 24;
+    prices[2] = 32;
+    var saved = &prices[0];
+    if access.can_transfer(3, 0, 1) { prices[1] = prices[0]; }
+    if access.can_transfer(3, 1, 2) { prices[2] = prices[1]; }
+    print(*saved);
+}

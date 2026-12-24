@@ -105,6 +105,18 @@ fn profile_array(compiler: u8*): void {
     profile_execution(compiler, "array.tower", null);
     profile_execution(compiler, "array.foundation", null);
     profile_link(compiler, "1", "array.foundation", null, null);
+    // Holding an element permits another reader and a disjoint store.
+    // The guard prevents both attempted writes to the saved element.
+    driver_units_fixture("held.tower", "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=7; a[1]=42; var p=&a[1]; if can_transfer(2,1,0){a[0]=a[1];} if can_transfer(2,2,1){a[1]=a[2];} if can_transfer(2,1,1){a[1]=a[1];} print(*p);}");
+    profile_build(compiler, "held.tower", "4", true, "held.foundation", null);
+    profile_interpret(compiler, "held.tower", "--interpret", null);
+    profile_interpret(compiler, "held.foundation", "--interpret-fast", null);
+    // A write of the same bits still conflicts, even in raw Foundation.
+    var conflict = "while a reference will read it later";
+    profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=42; a[1]=42; var p=&a[1]; if can_transfer(2,0,1){a[1]=a[0];} print(*p);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=42; var p=&a[1]; print(*p);}", "past the array");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=42; var p=&a[0]; print(*a);}", "through the saved reference");
     var mismatch = "to match the guarded copy";
     profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,1); if a!=null {a[0]=42; if can_transfer(1,1,0){a[0]=a[0];} print(a[0]); free(a);}", mismatch);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", mismatch);

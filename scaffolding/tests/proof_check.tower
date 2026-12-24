@@ -48,6 +48,7 @@ import proof_lean_array_unified;
 import proof_lean_array_concrete;
 import proof_lean_array_origins;
 import proof_lean_array_reborrow;
+import proof_lean_held_element;
 import proof_lean_array_private;
 import proof_lean_pair;
 import proof_lean_ordered;
@@ -364,8 +365,7 @@ fn lean_owner_proofs(examples: bool, score: bool): void {
     if score { lean_owner_binding_controls(); }
 }
 
-fn lean_function_proofs(audit: HeapAudit, score: bool, narrow: HeapProof*, wide: HeapProof*): void {
-    var direct = narrow == null || narrow.helper.slots == 0;
+fn lean_borrow_rules(direct: bool, score: bool, entry: bool): void {
     lean_array_arguments(direct);
     if score { lean_array_argument_controls(); }
     lean_array_effects(direct);
@@ -382,9 +382,16 @@ fn lean_function_proofs(audit: HeapAudit, score: bool, narrow: HeapProof*, wide:
     if score { lean_array_acquire_controls(); }
     lean_array_slices();
     lean_array_slice_calls(direct);
-    if array_entry_audit(audit) {
+    if entry {
         lean_array_reborrow();
+        lean_held_element();
         lean_array_restored(direct);
+    }
+}
+
+fn lean_function_proofs(audit: HeapAudit, score: bool, narrow: HeapProof*, wide: HeapProof*): void {
+    lean_borrow_rules(narrow == null || narrow.helper.slots == 0, score, array_entry_audit(audit));
+    if array_entry_audit(audit) {
         lean_private_copy(narrow, wide);
         lean_array_entry();
         lean_array_boundary();
@@ -398,12 +405,12 @@ fn lean_function_proofs(audit: HeapAudit, score: bool, narrow: HeapProof*, wide:
 
 // Check both targets before emitting a theorem. Project the guard used
 // in each checked program, without opening a second copy from disk.
-fn record_array_entry(root: u8*, path: u8*, mutate: bool): bool {
+fn record_array_entry(root: u8*, path: u8*, mutate: bool, saved: bool): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
     defer close_heap_proof(&narrow);
     defer close_heap_proof(&wide);
-    var audit = HeapAudit.RecordedEntry;
+    var audit = saved ? HeapAudit.SavedOwner : HeapAudit.RecordedEntry;
     if !check_heap_pair(root, path, mutate, audit, HeapExample.Valid, &narrow, &wide) { return false; }
     if (narrow.helper.slots == 0) != (wide.helper.slots == 0) {
         return heap_problem("The two layouts must agree on whether the copy calls a helper.");
@@ -415,6 +422,14 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool): bool {
     if !lean_guard_slots(narrow.batch, wide.batch) { return heap_problem("Cannot project the checked can_transfer definitions."); }
     lean_transfer();
     lean_owner_rules(false);
+    if saved {
+        if !emit_heap_pair(HeapAudit.Owner, HeapExample.Valid, &narrow, &wide) { return false; }
+        lean_array_results(true);
+        lean_owner_rows(false);
+        lean_borrow_rules(false, false, true);
+        lean_saved_owner();
+        return true;
+    }
     lean_owner_proofs(false, false);
     if !emit_heap_pair(audit, HeapExample.Valid, &narrow, &wide) { return false; }
     lean_function_proofs(audit, false, &narrow, &wide);
@@ -533,7 +548,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 4 && argv[2] == "--progress" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, true) ? 0 : 1; }
     if argc == 4 && argv[2] == "--heap" { return lean_heap(argv[1], argv[3], mutate, HeapAudit.History, null, null, null, null) ? 0 : 1; }
     if argc == 4 && argv[2] == "--record-array-entry" {
-        return record_array_entry(argv[1], argv[3], mutate) ? 0 : 1;
+        return record_array_entry(argv[1], argv[3], mutate, false) ? 0 : 1;
+    }
+    if argc == 4 && !mutate && argv[2] == "--record-saved-element" {
+        return record_array_entry(argv[1], argv[3], false, true) ? 0 : 1;
     }
     var score = (argc == 9 || argc == 11) && argv[8] == "score";
     var with_array_entry = (argc == 10 && argv[8] == "--array-entry")
@@ -591,6 +609,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --infer-heap SOURCE [--guard TRANSFER_LIBRARY [--owner PROGRAM [score] [--array-function SOURCE | --array-entry SOURCE]]]");
         puts("       tower-proof-check RESOURCE_ROOT --record-array-entry SOURCE");
+        puts("       tower-proof-check RESOURCE_ROOT --record-saved-element SOURCE");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-program SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-permissions SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ [LOAN_CONFLICT]]]]");
         puts("       tower-proof-check RESOURCE_ROOT --borrowed SOURCE");

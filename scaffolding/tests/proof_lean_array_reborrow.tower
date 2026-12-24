@@ -412,7 +412,8 @@ fn lean_array_restored(direct: bool): void {
     puts("    (layout : Layout e p.count) (width : e.elementPointerBytes = r.width)");
     puts("    (ty : e.elementScalar = 8) (literal : literals r.width p.values = true)");
     puts("    (ok : OwnerInput.check k p = true) :");
-    puts("    WithPermissions m (Sequence.actualTrace m e t p).2.2.2 (schedule (array e p.count) p) := by");
+    puts("    WithPermissions m (Sequence.actualTrace m e t p).2.2.2 (schedule (array e p.count) p) ∧");
+    puts("    HeldElement.Checked m e t p := by");
     puts("  let a := array e p.count");
     puts("  let fresh := afterEvent m e t");
     puts("  let work := fill fresh a (inputs p) p.count");
@@ -446,7 +447,7 @@ fn lean_array_restored(direct: bool): void {
     puts("    dsimp only");
     puts("    exact bothChecks (decide_eq_true idle) (bothChecks rfl (releasePlan endStep))");
     puts("  have built := fillPlan (m := fresh) (a := a) (values := inputs p) p.count good");
-    puts("  apply verifiedPlan");
+    puts("  refine ⟨verifiedPlan ?_,HeldElement.checked step live init endStep⟩");
     puts("  change permissionCheck m [] (.event e :: (work.2 ++ later.2 ++ [.scalar read,.event free])) (schedule a p) = true");
     puts("  rw [schedule,permissionCheck,step,regroup]");
     puts("  exact bothChecks rfl (bothChecks rfl built)");
@@ -466,7 +467,8 @@ fn lean_array_restored(direct: bool): void {
     puts("      let p := instantiate f args");
     puts("      let out := Sequence.actualTrace caller e t p");
     puts("      run (some e) = some out ∧ Sequence.Successful caller r.width (array e f.count) p out ∧");
-    puts("      WithPermissions caller out.2.2.2 (schedule (array e f.count) p)");
+    puts("      WithPermissions caller out.2.2.2 (schedule (array e f.count) p) ∧");
+    puts("      HeldElement.Checked caller e t p");
     puts("");
     puts("theorem connectedCalls {r hs k arity f b slots ids rows} (law : ReadBack r hs k)");
     puts("    (invoke : Sequence.Calls (Sequence.dispatch r hs k) k) (series : Series r hs k)");

@@ -36,7 +36,7 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
             if !code.ids.push(dest) { return false; }
             if rhs.kind == KOperand {
                 if !operand_row(code, rhs.kind, dest, slot_of(node.value)) { return false; }
-            } else if rhs.kind == KAddress && sem_get(rhs.value).kind == KOperand {
+            } else if (rhs.kind == KLoad || rhs.kind == KAddress) && sem_get(rhs.value).kind == KOperand {
                 if !operand_row(code, rhs.kind, dest, slot_of(rhs.value)) { return false; }
             } else if rhs.kind == KIndex || rhs.kind == KAddress {
                 var pos = rhs.kind == KIndex ? rhs : sem_get(rhs.value);

@@ -259005,3 +259005,18 @@ signaling NaNs and same-width conversion during staging. All fifteen
 passed. Six negative controls on Linux x64 each trapped at the expected
 assertion. These exchanged the requested modes in both directions, bypassed
 each staged conversion and omitted each sign change.
+
+### 2026-12-24 · Keeping an array reference while other elements change
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--keeping-an-array-element-through-the-final-read)
+records the rule for a shared element reference, the compiler and
+proof replay commands, and the remaining trust in the projection.
+The [example](../scaffolding/examples/proofs/stronghold_access/saved_price.tower)
+holds a reference through two guarded copies and a final read.
+A write to the held position conflicts even when the bits would
+stay the same. The compiler and exporter agreed on 20 edited
+Foundation programs. All 60 executions matched, including four
+permitted edits. Each ordinary and Stronghold pair had the same
+object code and relocation records. Linked global displacements
+differed. This proof concerns one scoped allocation in sequential
+Foundation. The general language safety theorem remains open.

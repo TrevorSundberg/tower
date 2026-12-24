@@ -449,7 +449,8 @@ fn lean_private_copy(narrow: HeapProof*, wide: HeapProof*): void {
     puts("      let p := instantiate f args");
     puts("      let out := actualTrace caller e t p");
     puts("      trial (some e) = some out ∧ Successful caller r.width (array e f.count) p out ∧");
-    puts("      WithPermissions caller out.2.2.2 (ReturnedLoan.schedule (array e f.count) p)");
+    puts("      WithPermissions caller out.2.2.2 (ReturnedLoan.schedule (array e f.count) p) ∧");
+    puts("      HeldElement.Checked caller e t p");
     puts("");
     puts("theorem connected {r hs k h f b n ids rows slots temp helper} (law : ReadBack r hs k)");
     puts("    (calls : Calls (dispatch r hs k) k) (series : Series r hs k)");

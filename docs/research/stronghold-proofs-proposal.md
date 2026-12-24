@@ -9485,3 +9485,164 @@ after 297 asset matches. A second run finished core in 328 s but
 main advanced to c619402e2 during browser tests. Stopped that
 superseded run and combined the two access changes for a fresh
 full qualification. No earlier run qualifies this combined tree.
+
+### 2026-12-24 · Keeping an array element through the final read
+
+**Decision.** Infer the ordinary permission from the typed use and
+prove the reusable rule that licenses it. This keeps the programmer's
+source free of lifetime and proof annotations. A general-purpose
+borrow checker is one design for finding these permissions. Proofs
+can justify stronger library contracts, such as allowing access to
+other array positions while a particular element has a reader.
+
+**Program.** In [saved_price.tower](../../scaffolding/examples/proofs/stronghold_access/saved_price.tower)
+the caller saves `&prices[0]`, copies 0 to 1 and 1 to 2, then
+prints `*saved`. The first copy can read the shared price. Each
+write must target a different element. Changing only the saved index
+to 2 produces a conflict at the second write. Making the old and
+new prices equal still conflicts. An out-of-range source or equal
+indices make the checked guard skip the entire copy.
+
+On e0af72383 ordinary Tower printed 16 and the profile rejected
+the saved address as a malformed guard. The
+[array checker](../../scaffolding/stronghold/array_owner.tower)
+now recognizes the owner alias, indexed address and saved binding
+after all initialization stores. It requires the final load through
+that binding and cleanup through the original owner. It checks the
+guard arguments and the actual store and load operands independently
+before deciding whether the store runs. This applies to the complete
+top-level initializer, including a reload of emitted Foundation.
+
+**Proof.** The [Tower proof exporter](../../scaffolding/tests/proof_lean_held_element.tower)
+emits the following results for Lean and Tower's independent checker.
+
+* `HeldElement.decideAt` proves an equality for any continuation.
+  Starting with a live initialized array, the byte permission
+  checker for a single loan and any finite list of guarded copies
+  has the same result as checking the indices and checking the
+  remaining operations after the loan. A shared reference excludes
+  writes. An exclusive reference excludes both reads and writes.
+  `grant` uses the live allocation identity and `indices` uses
+  the positive element stride. Neither assumes that unequal names
+  imply disjoint storage.
+* `Saved.origin` proves that following the writes backwards from
+  the final read leads to the original index. `Saved.lastRead`
+  and `Saved.through` keep the shared permission active through
+  the actual read. The schedule ends it before release.
+* `Saved.sound` takes the checked guard laws, instruction check
+  and target literal bounds. Its conclusion includes both allocation
+  outcomes. A failed allocation takes the empty path. For each
+  successful allocation allowed by the model, the same heap actions
+  preserve the held bytes, return the original value and release
+  the allocation. A release targeting its identity while the loan
+  remains active fails the permission check.
+* `Saved.projected` applies the rule to the two compiled layouts.
+  `Saved.observed` connects their recorded heap certificates and
+  printed values to the initial price. The exporter checks both
+  inputs before emitting proof source and uses each program's own
+  guard. The earlier direct-read command rejects a saved pointer
+  and points to the new command.
+
+**Limits.** The source rule covers one shared local pointer, one
+fully initialized top-level `usize` allocation, constant indices,
+guarded copies and one final load. The proof exporter needs the
+guard definition even for an empty list of copies. Exclusive
+element loans belong to the model. The projection from typed
+Foundation, frame layout checks, primitive contracts and kernels
+remain trusted. The observer and its 12,000-step limit apply to
+the recorded instance. The proof relates instructions to a heap
+schedule and checks the actual heap transcript. It does not prove
+the projector, arbitrary pointer-slot execution, concurrent access,
+code generation, or every program accepted under the profile.
+
+**Checks.** With Lean 4.37 and LLVM 19 on a separate build of
+e0af72383 plus the change, all ten existing array tests passed
+with the new permission rule. For restocking, 449 named results
+were axiom-free and both worker counts accepted 4,734 declarations.
+The exact name audit initially caught a registration order error.
+The first integrated saved-element run caught an ambiguous
+`compatible` after the proof had passed in isolation. Qualified
+the name with `HeldElement` and kept both checks. Both drivers
+passed in 189.71 s combined. The registered saved proof and export
+passed in 74.81 s, covering 336 named results without axiom
+dependencies and 4,255 replayed declarations. Replacing each of
+nine permission proofs and six saved-element proofs with a sort
+failed independently at one and four workers.
+
+For the example, both layouts use 26 distinct slots. The saved
+pointer has slot 1 even though it is the thirteenth declaration
+in the projection. An isolated negative test changed the saved
+index, saved source, final alias, final load, cleanup alias, release
+operand, frame size, declaration identity and a coordinated
+query and address. All nine failed at each width. The coordinated
+change used the complete matching instructions but pointed to a
+written element. Promoted the general theorem `Saved.different`
+to the registered proof. Holding the branch, program and declaration
+identities fixed, any different frame size or instruction row list
+invalidates a successful check.
+
+On 20 raw Foundation edits the compiler and proof exporter both
+rejected 16 and accepted four. Rejections included a stale pointer
+to the same address, an out-of-range address, missing initialization,
+guard and memory operand disagreements, early release and release
+through the wrong alias. Each failed before producing a program or
+certificate. On source, raw reload and four permitted edits, 60
+runs matched the expected answers across Graph and Fast on wasm32
+and x86-64, native x86-64, ordinary Tower and Stronghold.
+
+| Program | Price on success |
+| --- | ---: |
+| Source or Foundation reload | 16 |
+| Initialize the saved price to 43 | 43 |
+| Skip an out-of-range source or a self-copy | 16 |
+| Save the last price and remove both copies | 32 |
+
+For each pair, optimized LLVM matched after normalizing the export
+prefix and predecessor comment spacing. The object code had
+identical 135-byte `.text` and 168-byte `.rela.text` sections.
+The linked program sections differed in four bytes. Each was a
+PC-relative displacement to `.bss` with a 16-byte difference in
+code placement. These are code comparisons on this machine.
+They do not establish runtime parity on arbitrary programs.
+
+**Reproduce** in the Linux native and proof builds described above.
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(guarded-transfer|array-entry|array-copy|array-relay|array-restock|saved-element)$'
+program=scaffolding/examples/proofs/stronghold_access/saved_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-saved-element "$program" > Saved.lean &&
+  lean Saved.lean
+```
+
+**Updated candidate.** After reconciling main at c95b0ce90, the
+saved-element export and replay passed in 75.56 s, including the
+new general theorem. Lean reported no axioms for the 337 named
+results. The Lean kernel accepted the exported stream and both
+Tower worker counts checked 4,256 declarations. Each of the seven
+saved-element proofs was individually replaced with a sort. Both
+worker counts rejected every replacement. Repeating all 20 edited
+program checks and all 60 executions on this build gave the same
+outcomes and object code comparisons. Both driver tests passed in
+182.99 s combined. The four permitted edits
+also passed separate proof export, axiom checks and both kernel
+replays on the preceding e0af72383 candidate.
+
+**Previous qualification.** Tree `a254d85e410888af9f1ec6ca794e8eca85ea4bb6`
+passed the complete local recipe on c619402e2 in 782.263 s and
+landed as e0af72383. Verified the packaged contents of the six
+array examples against all twelve source files. [Jenkins 1015](https://kinmenkill.com/agents/jenkins/job/tower/1015/)
+selected that commit and succeeded in 1,026.771 s. The pipeline
+queue took 2 ms. The executor request at 00:09:53.483 UTC preceded
+the first stage at 00:10:21 by less than 28 s including an 8 s fetch
+and a 2 s checkout. The executor placeholder predates queue entry
+so the exact allocation time is unknown. All 132 native tests passed.
+Core with ASan and TSan took 379 s, bootstrap comparison 528 s and
+Playwright 786 s (227 passed and one skipped). Node had 556 passes
+and two skips. Deployment verification matched 297 assets. Jenkins
+listed both site artifacts. The gateway returned HTTP 404 for the archive
+and checksum. The public receipt still identified d9eec2ad2.
+Publication remains unverified.

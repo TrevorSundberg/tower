@@ -269,7 +269,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
           LifetimeOfArray.automatic LifetimeOfArray.bothTargets LifetimeOfArray.adjacent
           LifetimeOfArray.discover LifetimeOfArray.grantable LifetimeOfArray.returnTop
           LifetimeOfArray.pair LifetimeOfArray.requestPlan LifetimeOfArray.regroup
-          LifetimeOfArray.fillPlan LifetimeOfArray.releasePlan LifetimeOfArray.verifiedPlan
+          LifetimeOfArray.afterFill LifetimeOfArray.fillPlan
+          LifetimeOfArray.releasePlan LifetimeOfArray.verifiedPlan
           LifetimeOfArray.scheduled LifetimeOfArray.certified LifetimeOfArray.forBoth
           LifetimeOfArray.noEarlyRelease LifetimeOfArray.noEarlyWrite LifetimeOfArray.checkBoth
           ArrayReads.staysIn ArrayReads.one ArrayReads.sequence ArrayReads.readBack
@@ -355,7 +356,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
             OwnerInput.Runtime.Reborrow.targets OwnerInput.Runtime.Reborrow.stableWord
             OwnerInput.Runtime.Reborrow.stable OwnerInput.Runtime.Reborrow.regrant
             OwnerInput.Runtime.Reborrow.retaining OwnerInput.Runtime.Reborrow.both
-            OwnerInput.Runtime.Reborrow.controls OwnerInput.Runtime.ReturnedLoan.single
+            OwnerInput.Runtime.Reborrow.controls
+            OwnerInput.Runtime.HeldElement.grant OwnerInput.Runtime.HeldElement.pair
+            OwnerInput.Runtime.HeldElement.indices OwnerInput.Runtime.HeldElement.idleAfter
+            OwnerInput.Runtime.HeldElement.decideAt OwnerInput.Runtime.HeldElement.unchanged
+            OwnerInput.Runtime.HeldElement.checked OwnerInput.Runtime.HeldElement.controls
+            OwnerInput.Runtime.ReturnedLoan.single
             OwnerInput.Runtime.ReturnedLoan.again OwnerInput.Runtime.ReturnedLoan.overlap
             OwnerInput.Runtime.ReturnedLoan.early OwnerInput.Runtime.ReturnedLoan.checked
             OwnerInput.Runtime.ReturnedLoan.connectedCalls OwnerInput.Runtime.ReturnedLoan.targets
@@ -449,9 +455,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
               OwnerInput.Runtime.Unified.answers OwnerInput.Runtime.Unified.controls
               OwnerInput.Runtime.Concrete.controls OwnerInput.Runtime.ReadOrigin.stale
               OwnerInput.Runtime.ReadOrigin.controls)
-            if(PRIVATE_COPY)
-              # The direct owner's checks still run in the other two exports.
-              # Require the actual private call and its caller here.
+            if(PRIVATE_COPY OR SAVED_ELEMENT)
+              # Neither form supplies the direct parameterized caller.
+              # Each form below proves its own bindings and accesses.
               set(module "recorded_copy")
               if(RECORD_ENTRY MATCHES "/relay[.]tower$")
                 set(module "recorded_relay")
@@ -465,9 +471,26 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                 OwnerInput.Runtime.Sequence.bothWidths OwnerInput.Runtime.CallerLoans.scopedAtBothWidths
                 OwnerInput.Runtime.Acquire.both OwnerInput.Runtime.SliceCalls.both
                 OwnerInput.Runtime.ReturnedLoan.targets)
-              list(FIND THEOREM OwnerInput.Runtime.Initializer.separate initializer)
-              list(INSERT THEOREM ${initializer}
-                OwnerInput.Runtime.Lent.targets OwnerInput.Runtime.Lent.callerAndBorrow)
+              if(SAVED_ELEMENT)
+                # The top-level program records the actual owner and reads a
+                # saved pointer. It has no private helper or exported caller.
+                set(module "recorded_saved")
+                set(inputs --record-saved-element "${RECORD_ENTRY}")
+                list(FIND THEOREM OwnerInput.Runtime.Lent.index first_helper)
+                list(SUBLIST THEOREM 0 ${first_helper} THEOREM)
+                list(FIND THEOREM OwnerInput.completeSites after_fits)
+                list(INSERT THEOREM ${after_fits} OwnerInput.fromCompiler)
+                list(FIND THEOREM OwnerInput.missing after_branch)
+                list(INSERT THEOREM ${after_branch} OwnerInput.onBoth OwnerInput.rejectedBranches)
+                list(APPEND THEOREM OwnerInput.Runtime.Saved.different OwnerInput.Runtime.Saved.origin
+                  OwnerInput.Runtime.Saved.lastRead OwnerInput.Runtime.Saved.through
+                  OwnerInput.Runtime.Saved.sound OwnerInput.Runtime.Saved.projected
+                  OwnerInput.Runtime.Saved.observed)
+              else()
+                list(FIND THEOREM OwnerInput.Runtime.Initializer.separate initializer)
+                list(INSERT THEOREM ${initializer}
+                  OwnerInput.Runtime.Lent.targets OwnerInput.Runtime.Lent.callerAndBorrow)
+              endif()
             endif()
           endif()
         endif()

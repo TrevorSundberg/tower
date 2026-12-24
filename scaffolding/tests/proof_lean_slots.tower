@@ -999,8 +999,10 @@ fn lean_guard_slots(narrow: void*, wide: void*): bool {
 }
 
 fn guard_view(view: SemanticProgram*, program: SemanticProgram*, entry: void*): bool {
-    // An optional private helper follows the guard in the function table.
-    if program.functions.length != ArrayGuardIndex + 2 && program.functions.length != ArrayBorrowerIndex + 1 { return false; }
+    // A top-level owner ends at the checked guard. An exported owner
+    // follows the guard, possibly with a private helper between them.
+    if program.functions.length != ArrayGuardIndex + 1 && program.functions.length != ArrayGuardIndex + 2
+        && program.functions.length != ArrayBorrowerIndex + 1 { return false; }
     var error: WorkBudgetError;
     var block = sem_attach_result(entry, KProgram, &error);
     if block == null || !block.items.push(program.functions.data[ArrayGuardIndex]) { return false; }

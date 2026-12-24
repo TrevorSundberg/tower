@@ -2615,6 +2615,39 @@ The proof exporter constructs these permission checks automatically.
 The example keeps its array local. A general function taking an array
 pointer still needs a checked connection to its caller.
 
+### Keep one price while updating the others
+
+Open **Stronghold keep a reference while copying** or edit
+[saved_price.tower](stronghold_access/saved_price.tower). The program
+initializes three prices and takes a reference with
+`var saved = &prices[0];`. A guarded copy can read that same price
+and write to another shelf. The caller prints `*saved` after both
+copies, then the deferred cleanup frees the array. Expect 16 when
+allocation succeeds and no output if it fails.
+
+Change `&prices[0]` to `&prices[2]`. The second copy writes shelf 2
+before the print. The compiler points to that store. Even setting the
+initial price on shelf 2 to 16 leaves the conflict. Restore the
+reference to shelf 0 or choose a different destination for the copy.
+A skipped copy does not write anything.
+
+Run the profile and replay the proof separately from the repository root.
+
+```sh
+build/native/towerc scaffolding/examples/proofs/stronghold_access/saved_price.tower \
+  --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-saved-element \
+  scaffolding/examples/proofs/stronghold_access/saved_price.tower > Saved.lean &&
+  lean Saved.lean
+```
+
+This form supports one shared reference to a fully initialized
+`usize` array in the top-level program. Use literal indices, the
+imported guard and one final read through the unchanged reference.
+The proof uses the guard compiled with this program, checks the
+pointer bindings and excludes release while the reference is live.
+See the [scope of the proof](../../../docs/research/stronghold-proofs-proposal.md#2026-12-24--keeping-an-array-element-through-the-final-read).
+
 ### Select separate inputs for the array proof
 
 The optional guarded-transfer proof checks the function on both target

@@ -809,7 +809,7 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner }
 
 fn recorded_array_audit(audit: HeapAudit): bool {
     return audit == HeapAudit.RecordedEntry || audit == HeapAudit.ScoreEntry;
@@ -1200,6 +1200,8 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, proje
 
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
+    var saved = audit == HeapAudit.SavedOwner;
+    if saved { audit = HeapAudit.Owner; }
     var denied = example != HeapExample.Valid && example != HeapExample.Conflict;
     var project = audit != HeapAudit.History && audit != HeapAudit.Owner && audit != HeapAudit.ArrayFunction && !array_entry_audit(audit);
     var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
@@ -1303,6 +1305,14 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if issue != null { return heap_problem(issue); }
         owner.count = observed.count;
         owner.output = observed.output;
+        if saved {
+            if observed.reference == null || program.functions.length != ArrayGuardIndex + 1 {
+                return heap_problem("This proof needs a saved array element and the checked can_transfer definition.");
+            }
+            proof.batch = batch;
+        } else if observed.reference != null {
+            return heap_problem("Use --record-saved-element to prove a read through the saved reference.");
+        }
         project_array_branch(owner, program.root);
         if !project_owner_code(&proof.code, program.root) { return heap_problem("Cannot recover the owner instructions."); }
         if !array_failure(program.root, width) { return heap_problem("The null branch must return without heap effects."); }

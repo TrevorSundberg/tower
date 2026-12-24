@@ -42,6 +42,8 @@ struct ArrayOwner {
     loan: ArrayCopySite;
     count: u64;
     output: u64;
+    // An optional shared reference, local to the successful allocation.
+    reference: void*;
     // Only the proof exporter retains the checked values. The driver
     // needs no second copy and makes no observer calls.
     context: void*;
@@ -384,6 +386,35 @@ fn array_copy_issue(nodes: void**, start: usize, length: usize, at: usize*): u8*
     return "Stronghold needs the array length, source and destination passed to can_transfer to match the guarded copy.";
 }
 
+// A reference made before the first copy and read after the last is
+// shared for that interval. Resolve every alias through the defining
+// slot. The final load must use that reference, never a stale address.
+fn saved_array_element(nodes: void**, i: usize, length: usize, owner: void*, w: u32,
+                       layout: ArrayLayout*, result: ArrayOwner*, at: usize*): u8* {
+    if length - i < 8 || nodes[i] == null || sem_get(nodes[i]) == null
+        || !array_typed(nodes[i], KDeclare, w, SUSize, 1) { return null; }
+    *at = sem_get(nodes[i]).start;
+    var index: u64 = 0;
+    if !array_alias(nodes[i], owner, w, layout)
+        || !array_address(nodes[i+1], nodes[i], w, layout, &index)
+        || !array_alias(nodes[i+2], nodes[i+1], w, layout) {
+        return "Stronghold needs the saved reference to point directly to an initialized array element. Take its address after initialization.";
+    }
+    *at = sem_get(nodes[i+1]).start;
+    if index >= result.count {
+        return "Stronghold cannot take the address of an element past the array. Choose an index smaller than its length.";
+    }
+    result.output = index;
+    result.reference = nodes[i+2];
+    return null;
+}
+
+fn saved_array_read(end: void**, reference: void*, w: u32, layout: ArrayLayout*): bool {
+    if !array_alias(end[0], reference, w, layout) || !array_local(end[1], w, SUSize, 0, false, layout) { return false; }
+    var load = sem_get(end[1]).value;
+    return array_typed(load, KLoad, w, SUSize, 0) && array_refers(sem_get(load).value, end[0], w, SUSize, 1);
+}
+
 // The initializer prints the final read. A function instead writes it to
 // its own initialized scalar and returns that scalar after the release.
 fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**, top: bool, guard: void*, w: u32,
@@ -457,6 +488,11 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         *at = sem_get(a[4]).start;
         return "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.";
     }
+    if top {
+        var problem = saved_array_element(nodes, i, length, owner, w, &layout, result, at);
+        if problem != null { return problem; }
+        if result.reference != null { i += 3; }
+    }
     while length-i > tail {
         var site: ArrayCopySite = default;
         if nodes[i] != null && sem_get(nodes[i]) != null { *at = sem_get(nodes[i]).start; }
@@ -492,13 +528,26 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         if site.count != result.count || site.read != site.source || site.write != site.destination {
             return array_copy_issue(nodes, i, length, at);
         }
+        // Earlier reads can coexist with this read. Only a taken
+        // store to the saved element conflicts. All three guard
+        // operands and both memory operands were checked above.
+        if result.reference != null && site.source < result.count && site.destination < result.count
+            && site.source != site.destination && site.write == result.output {
+            var block = sem_get(sem_get(nodes[i+1]).body);
+            *at = sem_get(block.items.data[4]).start;
+            return "Stronghold cannot write to an element while a reference will read it later. Copy to another element or remove this copy.";
+        }
         if result.record != null && !result.record(result.context, 0, &site) { return full; }
         i += size;
     }
     if length-i != tail { return unsupported; }
     var end = &nodes[length-5];
     if end[2] != null && sem_get(end[2]) != null { *at = sem_get(end[2]).start; }
-    if !array_alias(end[0], owner, w, &layout) || !array_local(end[1], w, SUSize, 0, false, &layout)
+    if result.reference != null {
+        if !saved_array_read(end, result.reference, w, &layout) {
+            return "Stronghold needs the final read through the saved reference. Keep that reference unchanged until the read.";
+        }
+    } else if !array_alias(end[0], owner, w, &layout) || !array_local(end[1], w, SUSize, 0, false, &layout)
         || !array_index(sem_get(end[1]).value, end[0], w, &result.output) { return unsupported; }
     if !array_alias(end[3], owner, w, &layout) || !array_typed(end[4], KFree, w, SVoid, 0)
         || !array_refers(sem_get(end[4]).left, end[3], w, SUSize, 1) {
