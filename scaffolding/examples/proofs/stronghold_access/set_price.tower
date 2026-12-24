@@ -1,0 +1,22 @@
+import tower;
+
+fn set_price(destination: usize*, source: usize*): void {
+    *destination = *source;
+}
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 24;
+    prices[2] = 32;
+    var first = &prices[0];
+    var second = &prices[1];
+    print(*first);
+    set_price(&prices[0], &prices[1]);
+    var updated = &prices[0];
+    print(*updated);
+    set_price(&prices[2], &prices[0]);
+    print(*second);
+    print(*updated);
+}

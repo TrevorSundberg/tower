@@ -9929,3 +9929,150 @@ a write while local references to other elements remain live.
 Check the call against the callee's actual memory effects, keep
 the old bindings invalid across a conflicting call, and restore
 the owner's access after return.
+
+### 2026-12-24 · Lending two array elements to a function
+
+[Set a price](../../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+borrows a destination for writing and a source for reading. The
+function receives ordinary pointers. The caller keeps reading the
+source through an earlier reference, reads the destination through
+a new one and uses that updated value as the source in a second
+call. On success it prints 16, 24, 24 and 24. A failed allocation
+does no work. Reading the destination through its old reference
+after the first call would conflict with the store, including when
+the incoming price is unchanged.
+
+**Decision.** Infer the effect from the private function and check
+permissions at every call. An unconditional call must actually run.
+It needs distinct, in-bounds indices before either argument address
+can be computed. Treating an invalid call as an untaken guarded
+branch would give a false safety result. The first prototype required
+an unused import to fix the helper's function number. The final
+rule accepts the helper by itself or after the public guard. It
+validates the declaration at that exact position and the binding of
+each call. The example no longer imports a bounds function.
+
+**Compiler.** The [array checker](../../scaffolding/stronghold/array_owner.tower)
+checks each actual argument back to the same initialized allocation,
+in destination then source order. It checks the private body's two
+parameter copies, one load and one indirect store. Both parameter
+types, the return type, temporary identities and uses, caller and
+callee frames and all executable children must agree. The
+[profile](../../scaffolding/stronghold/profile.tower) checks the
+private frame and parameter order even though it is not an export.
+The two scalar pointer arguments cannot escape from this body.
+The scan records the call row as the latest write to the destination.
+A later conflicting read now points to that call. A premature free
+between calls points to the free. This adds constant work per
+invocation and no runtime tags or reference counts.
+
+**Mechanized result.** The [body evaluator](../../scaffolding/tests/proof_lean_element_invocations.tower)
+uses a fresh frame of array-relative addresses and scalar words.
+`ElementCall.safe` proves for any ready allocation representing a
+value function and any accepted argument pair that execution reads
+the source bytes, writes the destination, preserves other live
+readers' bytes and restores the caller's permissions for an arbitrary
+continuation. `performed` and `matchCaller` extend this to a sequence
+of direct calls, guarded transfers and shared reads.
+
+[BindingTime](../../scaffolding/tests/proof_lean_binding_time.tower)
+reconstructs both argument addresses, each call's target, the
+callee slots and body, the order of reads and the release. Four
+argument rows and a call advance further than a conditional copy.
+`rowCheck` accounts for both when relating write positions to
+versions. `acceptedProgram` requires the checked signature and the
+actual rows, rejects a missing or extra invocation, and establishes
+safe execution and permission checks for either allocation outcome.
+For success it quantifies over allocations satisfying the layout
+and event premises. `observed` relates the two concrete Foundation
+records to that result, including output and cleanup.
+
+A caller with only the private helper has an empty scalar guard
+image and declaration table. `GuardFor` then requires every copy
+to be direct. The independent export of just `projected` and
+`observed` passed the default Lean kernel and Tower with one and
+four workers (187,946 records, 2,193 declarations). It contains
+neither guard dispatch table nor the theorems `guardedTransfer`
+and `anyRequests`. The full proof file still compiles the reference
+guard from the proof resources for earlier library lemmas. A
+program containing a guard always projects its own definition.
+The reference cannot replace a failing projection.
+
+**Trust and limits.** This proof covers the checked projection. It
+assumes faithful extraction of typed Foundation, the memory and
+layout model, the primitive contracts and sound kernels. It does
+not verify the frontend, backend or all programs the profile
+accepts. One top-level initialized `usize` array, a single private
+copy helper, literal element addresses and reads through immutable
+local bindings are supported here. General mutable references,
+pointer returns, arbitrary helper bodies, nested owners and thread
+interference remain open. The profile infers the checks during a
+normal build. The separate proof export and replay are optional.
+
+**Evidence.** Linux x86-64, LLVM 19 and Lean 4.37.0. Both driver
+tests passed in 194.44 s. Both native proof exports and both
+registered Lean replays passed in 167.92 s. The example audited
+404 named results without axioms. Both kernels accepted 1,237,193
+records and 4,552 declarations. The registered and focused Lean
+inputs were identical. The exports differed in module names only.
+Both Tower worker counts rejected all 19 individual proof term
+replacements. Four additional axiom-free theorems checked 24
+alterations on each width and ruled out two stale output traces.
+These include changed target, argument order, body, signature,
+call flags, missing bounds, overlapping arguments and a destination
+still needed by a reader. Reconstructing matching caller rows
+for a stale binding or invalid pair did not make it pass.
+
+The profile and exporter agreed on 28 programs, each checked from
+source and emitted Foundation. Fourteen inputs succeeded and 42
+failed before output. Each of the 14 accepted projections replayed
+through the default kernel and both Tower worker counts. The three older export modes refused the
+new example. Direct, mixed and skipped copies, multiple readers
+and a call preceding the first binding produced the expected
+output across 80 executions. For seven sources and one raw
+Foundation input, ordinary Tower and Stronghold had identical
+optimized LLVM after normalizing the export prefix and comment
+spacing. The x86-64 object code and text relocations matched
+byte for byte. The new example used 202 bytes of code in each
+build. These are measurements of the fixtures.
+
+**Reproduce** in the builds described above.
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(bindings|element-call)$'
+program=scaffolding/examples/proofs/stronghold_access/set_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > ElementCall.lean &&
+  lean ElementCall.lean
+```
+
+**Previous qualification.** The first two attempts for fresh
+references expired during deployment verification on two different
+bases. Reusing verified inputs on the unchanged second tree gave
+a full local pass in 795.847 s for tree
+`276baf122f30bae8a6192af8363b6e44ff267c5a` on 468bc84de.
+The site archive matched SHA-256
+`8606fbce74894a6eb4bb9a9255fdcdd62fba362136ad9dc2d2d806a4dfe8a9d1`
+and the 18 files in nine examples matched. Jenkins #1022 selected
+cb6aa0f57 after 0.002 s in queue. It passed in 1,038.278 s,
+including 135 native tests, core with sanitizers in 385 s, bootstrap
+in 517 s, 227 browser passes and one skip in 790 s, and verification
+of 298 assets in 49 s. Jenkins listed the site archive and digest.
+The gateway returned 404 for both files twice. The public receipt
+still named d9eec2ad2. Publication remains unverified.
+
+**Qualification of this change.** The first local run on cb6aa0f57
+expired at 900 s in deployment verification after 136 native passes,
+227 browser passes, one skip and 298 matching assets. No commit was
+made. The compiler edit checks took about 384, 282 and 192 s each.
+Preserve the separate fresh object, desktop and mobile scenarios.
+Retry the complete recipe with verified inputs after reconciling
+the incoming enum conversion change.
+
+**Next check.** Let the caller pass an existing shared reference
+as the source. Resolve the actual binding, count the call itself
+as a use and preserve other readers across it. Refuse a stale
+source even when its bits are equal and the result is never read.

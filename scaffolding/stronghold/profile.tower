@@ -710,7 +710,12 @@ fn stronghold_roots(program: SemanticProgram*, visited: work_vector(u8)*, at: us
 fn stronghold_array_function(program: SemanticProgram*, f: FoundationNode*, budget: WorkBudget*,
                              at: usize*, owner: ArrayOwner*): u8* {
     var issue = check_array_function(program, f, budget, at, owner);
-    if issue != null || owner.invocation == null { return issue; }
+    if issue != null { return issue; }
+    return stronghold_array_frame(program, owner, at);
+}
+
+fn stronghold_array_frame(program: SemanticProgram*, owner: ArrayOwner*, at: usize*): u8* {
+    if owner.invocation == null { return null; }
     var call = owner.invocation;
     var helper = sem_get(call.binding);
     var order = stronghold_parameters(helper);
@@ -849,6 +854,8 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             var owner: ArrayOwner = default;
             var issue = check_array_owner(program, budget, at, &owner);
             if issue != null { return issue; }
+            var helper_issue = stronghold_array_frame(program, &owner, at);
+            if helper_issue != null { return helper_issue; }
             continue;
         }
         if trace == null && n.kind == KFunction && array_function_candidate(n) {

@@ -41,6 +41,7 @@ struct ArrayCopySite {
 struct ArrayOwner {
     // Only a checked direct call can suspend the owner.
     invocation: FoundationNode*;
+    element_helper: void*;
     loan: ArrayCopySite;
     count: u64;
     output: u64;
@@ -74,6 +75,10 @@ fn owned_element_type(t: FoundationType*, w: u32, scalar: u32, pointers: u32): b
 // Check every executable edge. Each permitted child is consumed by
 // the corresponding rule below, even on an unreachable branch.
 fn array_node(n: FoundationNode*, kind: u32, public_function: bool): bool {
+    return array_edges(n, kind, public_function, kind == KCall ? 3 : 0);
+}
+
+fn array_edges(n: FoundationNode*, kind: u32, public_function: bool, items: usize): bool {
     if n == null || n.kind != kind || n.third != null || n.otherwise != null
         || n.external || n.script_call || n.indirect != (kind == KIndex)
         || n.exported != public_function { return false; }
@@ -85,7 +90,7 @@ fn array_node(n: FoundationNode*, kind: u32, public_function: bool): bool {
         && (n.right != null) == (binary || kind == KAllocate)
         && (n.body != null) == (kind == KIf || kind == KFunction)
         && (kind == KProgram || kind == KBlock || kind == KFunction || n.locals.length == 0)
-        && (kind == KProgram || kind == KBlock || n.items.length == (kind == KCall ? 3 : 0))
+        && (kind == KProgram || kind == KBlock || n.items.length == items)
         && (kind == KFunction || n.parameters.length == 0)
         && (kind == KOperand || kind == KCall || n.binding == null);
 }
@@ -351,6 +356,60 @@ fn array_candidate(root: FoundationNode*): bool {
         && sem_get(last).kind == KIf;
 }
 
+// A direct call borrows a destination and a source from the same live
+// allocation. Accept only a private body whose effects are the load
+// from parameter 1 and store through parameter 0. Neither address can
+// escape or be replaced. The profile also checks the full frame layout.
+fn array_element_helper(f: FoundationNode*, w: u32): bool {
+    if !array_node(f, KFunction, false)
+        || f.parameters.length != 2 || f.locals.length != 5
+        || !owned_element_type(&f.type, w, SVoid, 0) { return false; }
+    var body = sem_get(f.body);
+    if !array_shape(body, KBlock) || body.items.length != 4 || body.locals.length != 3 { return false; }
+    var slots = f.locals.data;
+    for (var i: usize = 0 .. 5) {
+        if i < 2 {
+            if slots[i] != f.parameters.data[i] || !array_typed(slots[i], KParameter, w, SUSize, 1) { return false; }
+        } else if slots[i] != body.locals.data[i-2] || slots[i] != body.items.data[i-2]
+            || !array_typed(slots[i], KDeclare, w, SUSize, i == 4 ? 0 : 1) { return false; }
+        if sem_get(slots[i]).global || sem_get(slots[i]).index != i { return false; }
+    }
+    var read = sem_get(slots[4]).value;
+    var store = body.items.data[3];
+    return array_refers(sem_get(slots[2]).value, slots[0], w, SUSize, 1)
+        && array_refers(sem_get(slots[3]).value, slots[1], w, SUSize, 1)
+        && array_typed(read, KLoad, w, SUSize, 0) && array_refers(sem_get(read).value, slots[3], w, SUSize, 1)
+        && array_store(store, slots[2], w) && array_refers(sem_get(store).value, slots[4], w, SUSize, 0);
+}
+
+// Validate each invocation even if the same helper was called earlier.
+// The arguments are unconditional. A bad index cannot skip this call.
+fn array_element_call(a: void**, owner: void*, w: u32, layout: ArrayLayout*, result: ArrayOwner*, site: ArrayCopySite*): u8* {
+    var call = sem_get(a[4]);
+    if !array_edges(call, KCall, false, 2) || call.binding != result.element_helper
+        || !array_alias(a[0], owner, w, layout) || !array_address(a[1], a[0], w, layout, &site.write)
+        || !array_alias(a[2], owner, w, layout) || !array_address(a[3], a[2], w, layout, &site.read)
+        || !array_refers(call.items.data[0], a[1], w, SUSize, 1)
+        || !array_refers(call.items.data[1], a[3], w, SUSize, 1) {
+        return "Stronghold needs two element addresses from this array. Pass the destination first and the source second.";
+    }
+    var target = sem_get(result.element_helper);
+    var issue = stronghold_call(call, target, &target.type);
+    if issue != null { return issue; }
+    if site.write >= result.count || site.read >= result.count {
+        return "Stronghold cannot pass an address past the array. Choose two indices smaller than its length.";
+    }
+    if site.write == site.read {
+        return "Stronghold cannot write and read the same element through two arguments. Use distinct indices or omit the copy.";
+    }
+    site.count = result.count;
+    site.source = site.read;
+    site.destination = site.write;
+    site.via_call = true;
+    result.invocation = call;
+    return null;
+}
+
 // One owner, no escaping references. Only the non-null arm can create
 // an address. A failed allocation skips all accesses and the release.
 fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*, result: ArrayOwner*): u8* {
@@ -358,7 +417,7 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
     var w = program.pointer_bytes;
     var unsupported = "Stronghold needs one scoped array. Check it against null before use and put defer free(array) inside that branch.";
     if !array_shape(entry, KProgram) || !array_candidate(entry)
-        || (program.functions.length != 3 && program.functions.length != 4) { return unsupported; }
+        || program.functions.length < ArrayGuardIndex || program.functions.length > ArrayHelperIndex + 1 { return unsupported; }
     var start = entry.items.length - 5;
     var next: usize = 1;
     for (var i: usize = 0 .. start) {
@@ -372,11 +431,30 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
         } else if n.kind != KType || n.exported || n.external { return unsupported; }
     }
     if next != program.functions.length { return unsupported; }
-    var guard = next == ArrayGuardIndex + 1 ? program.functions.data[ArrayGuardIndex] : null;
-    if guard != null && !array_guard(guard, w) {
-        return "Stronghold needs can_transfer to check both bounds and distinct indices. Use the checked array helper.";
+    // A direct call needs no runtime guard. When a guard is present
+    // it must still be the checked public definition before the helper.
+    var guard: void* = null;
+    var at_helper = ArrayGuardIndex;
+    if next > ArrayGuardIndex && sem_get(program.functions.data[ArrayGuardIndex]).exported {
+        guard = program.functions.data[ArrayGuardIndex];
+        if !array_guard(guard, w) {
+            return "Stronghold needs can_transfer to check both bounds and distinct indices. Use the checked array helper.";
+        }
+        at_helper++;
     }
-    return check_array_body(program, entry, &entry.items.data[start], true, guard, w, budget, at, result);
+    if next > at_helper {
+        if next != at_helper + 1 { return unsupported; }
+        result.element_helper = program.functions.data[at_helper];
+        *at = sem_get(result.element_helper).start;
+        if !array_element_helper(sem_get(result.element_helper), w) {
+            return "Stronghold needs a private element helper. Read only the second argument and write its value through the first.";
+        }
+    }
+    var issue = check_array_body(program, entry, &entry.items.data[start], true, guard, w, budget, at, result);
+    if issue == null && result.element_helper != null && result.invocation == null {
+        return "Stronghold needs the private element helper to be called. Remove the unused helper.";
+    }
+    return issue;
 }
 
 // A misplaced release shifts all later rows. Look for it only on the
@@ -426,8 +504,22 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
         var row = nodes[i];
         if row != null && sem_get(row) != null { *at = sem_get(row).start; }
         if array_typed(row, KDeclare, w, SUSize, 1) {
+            if array_typed(nodes[i+1], KFree, w, SVoid, 0) { return array_copy_issue(nodes, i, length, at); }
             if length-i < 5 { return stale; }
             if array_typed(nodes[i+1], KDeclare, w, SUSize, 1) {
+                if result.element_helper != null && length-i >= 7 && nodes[i+4] != null
+                    && sem_get(nodes[i+4]) != null && sem_get(nodes[i+4]).kind == KCall {
+                    *at = sem_get(nodes[i+4]).start;
+                    var site: ArrayCopySite = default;
+                    var issue = array_element_call(&nodes[i], owner, w, layout, result, &site);
+                    if issue != null { return issue; }
+                    writes.data[convert(usize, site.write)] = i + 4;
+                    if result.record != null && !result.record(result.context, 0, &site) { return full; }
+                    if result.reads != 0 { result.after_read = true; }
+                    started = true;
+                    i += 5;
+                    continue;
+                }
                 var index: u64 = 0;
                 if !array_alias(row, owner, w, layout)
                     || !array_address(nodes[i+1], row, w, layout, &index)
@@ -464,8 +556,13 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             result.output = convert(u64, saved.index);
             var conflict = writes.data[saved.index];
             if conflict != saved.write {
-                var arm = sem_get(sem_get(nodes[conflict]).body);
-                *at = sem_get(arm.items.data[4]).start;
+                var write = sem_get(nodes[conflict]);
+                if write.kind == KCall {
+                    *at = write.start;
+                } else {
+                    var arm = sem_get(write.body);
+                    *at = sem_get(arm.items.data[4]).start;
+                }
                 return "Stronghold cannot write to an element while a reference will read it later. Move the write after the last read or copy to another element.";
             }
             if result.observe != null && !result.observe(result.context, false, convert(u64, saved.ordinal - 1), slot) { return full; }

@@ -259214,3 +259214,21 @@ including untracked operands, accepting undef and miscounted live inputs.
 Run `bash scaffolding/tests/native_opcodes/run.sh` with the built compiler
 and output directory for the differential suite. Remaining work includes
 reducing the cost of preparing history and measuring against C# again.
+
+### 2026-12-24 · Lending two array elements to a function
+
+[Set a price](../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+passes two element addresses directly. A shared reader of the
+source can survive a call that writes elsewhere. The helper's
+body, both bindings at every call and earlier reads of each
+destination are checked automatically. A stale read points to
+the call even if the store preserved the bits. The direct example
+needs no guard. Mixed programs retain their actual guard proof.
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--lending-two-array-elements-to-a-function)
+records the scope, assumptions and reproduction commands. The
+compiler and proof exporter agreed on 56 inputs. All 80 executions
+matched. The direct proof replayed independently with an empty
+guard table. Both worker counts rejected all 19 altered terms.
+This result covers one private copy helper and a sequential array
+owner. The next check is passing an existing shared reference.

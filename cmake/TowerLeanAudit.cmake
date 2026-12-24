@@ -472,7 +472,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                 OwnerInput.Runtime.Acquire.both OwnerInput.Runtime.SliceCalls.both
                 OwnerInput.Runtime.ReturnedLoan.targets)
               if(SAVED_ELEMENT OR LAST_USE OR BINDINGS)
-                # Top-level programs have no private helper or exported caller.
+                # Top-level owners have no exported caller. Element calls
+                # have their own body and call-site proof below.
                 list(FIND THEOREM OwnerInput.Runtime.Lent.index first_helper)
                 list(SUBLIST THEOREM 0 ${first_helper} THEOREM)
                 if(LAST_USE OR BINDINGS)
@@ -490,7 +491,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.memory OwnerInput.Runtime.LastUse.sound
                     OwnerInput.Runtime.LastUse.controls)
                   if(BINDINGS)
-                    set(module "recorded_bindings")
+                    if(ELEMENT_CALL)
+                      set(module "recorded_element_call")
+                    else()
+                      set(module "recorded_bindings")
+                    endif()
                     set(inputs --record-bindings "${RECORD_ENTRY}")
                     list(APPEND THEOREM
                       OwnerInput.Runtime.Fresh.sameIndex OwnerInput.Runtime.Fresh.drop
@@ -508,9 +513,16 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.sameExecution OwnerInput.Runtime.BindingTime.sameAnswers
                       OwnerInput.Runtime.BindingTime.empty OwnerInput.Runtime.BindingTime.safe
                       OwnerInput.Runtime.BindingTime.interleaved OwnerInput.Runtime.LastUse.pointsInside
+                      OwnerInput.Runtime.ElementCall.evaluate OwnerInput.Runtime.ElementCall.reconstruct
+                      OwnerInput.Runtime.ElementCall.safe OwnerInput.Runtime.ElementCall.controls
+                      OwnerInput.Runtime.ElementCall.performed OwnerInput.Runtime.ElementCall.matchCaller
+                      OwnerInput.Runtime.ElementCall.refusesSkippedCall
                       OwnerInput.Runtime.BindingTime.skipRows OwnerInput.Runtime.BindingTime.newSlot
                       OwnerInput.Runtime.BindingTime.stored OwnerInput.Runtime.BindingTime.rowCheck
                       OwnerInput.Runtime.BindingTime.startAt OwnerInput.Runtime.BindingTime.initialCopies
+                      OwnerInput.Runtime.BindingTime.noInline
+                      OwnerInput.Runtime.BindingTime.callPresent OwnerInput.Runtime.BindingTime.declaration
+                      OwnerInput.Runtime.BindingTime.checkSites
                       OwnerInput.Runtime.BindingTime.differentCode OwnerInput.Runtime.BindingTime.stillLive
                       OwnerInput.Runtime.BindingTime.allocated OwnerInput.Runtime.BindingTime.acceptedProgram
                       OwnerInput.Runtime.BindingTime.projected OwnerInput.Runtime.BindingTime.connect

@@ -190,7 +190,7 @@ fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*)
         if use == 0 {
             if copies >= d.sites.length { return false; }
             var site = &d.sites.data[copies];
-            lean_text(".copy "); lean_decimal(site.read); lean_text(" "); lean_decimal(site.write);
+            lean_text(site.via_call ? ".copy true " : ".copy false "); lean_decimal(site.read); lean_text(" "); lean_decimal(site.write);
             copies++;
         } else {
             if refs >= d.slots.length { return false; }

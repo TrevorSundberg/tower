@@ -2708,6 +2708,46 @@ initialized array of `usize` values, constant indices, immutable
 local references and copies guarded by the checked `can_transfer`.
 The original owner releases the array after all uses.
 
+### Pass two elements to a function
+
+[Set a price](stronghold_access/set_price.tower) passes addresses
+from one allocation to a private helper. The destination needs
+exclusive access during the call. The source can have other readers.
+Stronghold infers both from the body.
+
+```tower
+fn set_price(destination: usize*, source: usize*): void {
+    *destination = *source;
+}
+```
+
+In `set_price(&prices[0], &prices[1]);`, the last use of the old
+reference to element zero precedes the call. Reading element one
+through a saved reference afterward is fine. Take a fresh reference
+to zero to see the new price. On success the example prints
+16, 24, 24 and 24. Allocation failure skips the whole block.
+
+Try replacing the last `print(*updated);` with `print(*first);`.
+That makes the first call overwrite a price that still has a reader.
+Try `set_price(&prices[2], &prices[2]);` for the second call.
+Both arguments would now point to the destination. Each edit gives
+a compile error at the call.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/set_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > ElementCall.lean &&
+  lean ElementCall.lean
+```
+
+Use a fully initialized `usize` array, direct addresses at distinct
+constant indices and one private copy function. This example needs
+no guard import, lifetime annotations or proofs from its author.
+The optional replay checks the caller, helper and observed heap
+accesses on both layouts. It also supports interleaved conditional
+copies using the checked guard. General pointer parameters, returned
+references and arbitrary helper bodies remain outside this rule.
+
 ### Select separate inputs for the array proof
 
 The optional guarded-transfer proof checks the function on both target

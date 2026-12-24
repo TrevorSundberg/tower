@@ -137,6 +137,19 @@ fn profile_array(compiler: u8*): void {
     profile_output(compiler, "updated.foundation", "--interpret-fast", null, "24\n24\n");
     profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; if can_transfer(2,1,0){a[0]=a[1];} var p=&a[0]; print(*p); if can_transfer(2,1,0){a[0]=a[1];} var q=&a[0]; print(*p);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    // A helper may read a live shared source and write a different
+    // destination. The second invocation needs a fresh argument check.
+    driver_units_fixture("element.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; var p=&a[0]; var q=&a[1]; print(*p); put(&a[0],&a[1]); var r=&a[0]; put(&a[2],&a[0]); print(*q); print(*r);}");
+    profile_build(compiler, "element.tower", "4", true, "element.foundation", null);
+    profile_output(compiler, "element.tower", "--interpret", null, "16\n24\n24\n");
+    profile_output(compiler, "element.foundation", "--interpret-fast", null, "16\n24\n24\n");
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[0]); put(&a[0],&a[1]); print(*p);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[1]); print(*p);}", "distinct indices");
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[2]); print(*p);}", "past the array");
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*s=*d;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[0]); print(*p);}", "private element helper");
+    driver_units_fixture("mixed.tower", "import tower; import bounds; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; if can_transfer(2,2,0){a[0]=a[2];} put(&a[1],&a[0]); print(*p);}");
+    profile_output(compiler, "mixed.tower", "--interpret-fast", null, "16\n");
     var mismatch = "to match the guarded copy";
     profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,1); if a!=null {a[0]=42; if can_transfer(1,1,0){a[0]=a[0];} print(a[0]); free(a);}", mismatch);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", mismatch);

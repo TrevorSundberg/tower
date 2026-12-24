@@ -1313,8 +1313,18 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         owner.count = observed.count;
         owner.output = observed.output;
         if saved {
-            if observed.references == 0 || program.functions.length != ArrayGuardIndex + 1 {
-                return heap_problem("This proof needs a saved array element and the checked can_transfer definition.");
+            if observed.element_helper != null {
+                if !interleaved { return heap_problem("Use --record-bindings to check calls with two element addresses."); }
+                var helper = sem_get(observed.element_helper);
+                proof.helper.target = helper.index;
+                proof.helper.arguments = helper.parameters.length;
+                proof.helper.slots = helper.locals.length;
+                if !owner_rows(&proof.helper, sem_get(helper.body), 0) {
+                    return heap_problem("Cannot recover the element helper instructions.");
+                }
+            }
+            if observed.references == 0 || program.functions.length <= ArrayGuardIndex {
+                return heap_problem("This proof needs a saved array element and a checked copy function.");
             }
             if !interleaved && observed.late_binding {
                 return heap_problem("Use --record-bindings to check a reference taken after a copy or read.");
