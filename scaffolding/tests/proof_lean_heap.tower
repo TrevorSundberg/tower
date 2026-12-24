@@ -820,8 +820,17 @@ fn array_entry_audit(audit: HeapAudit): bool {
 }
 
 struct HeapOutput {
+    choices: vector(u8);
     values: vector(u64);
     failed: bool;
+}
+
+// Only the inner comparisons have else arms. Preserve every decision.
+// Capture the actual choice separately from both prints and heap events.
+fn capture_price_choice(m: Meaning*, node: void*, decision: bool): void {
+    if sem_get(node).otherwise == null { return; }
+    var output = bits(HeapOutput*, m.context);
+    if !output.choices.push(convert(u8, decision ? 1 : 0)) { output.failed = true; }
 }
 
 fn capture_heap_output(m: Meaning*, node: void*, value: u64): void {
@@ -1040,6 +1049,8 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.owner.sources.dispose();
     proof.owner.order.dispose();
     proof.owner.slots.dispose();
+    proof.owner.comparisons.dispose();
+    proof.observed.choices.dispose();
     proof.projection.code.dispose();
     meaning_close(&proof.meaning);
     proof.borrows.steps.dispose();
@@ -1316,6 +1327,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
             observed.observe_index = record_index_read;
             observed.observe_word = record_word_use;
             observed.observe_restore = record_restore;
+            observed.observe_choice = record_choice;
         }
         var issue = check_array_owner(program, budget, &at, &observed);
         if issue != null { return heap_problem(issue); }
@@ -1377,6 +1389,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     if inferred || audit == HeapAudit.Owner {
         meaning.context = bits(void*, observed);
         meaning.after_print = capture_heap_output;
+        if proof.owner.comparisons.length != 0 { meaning.after_condition = capture_price_choice; }
     }
     if permissions {
         meaning.context = bits(void*, borrows);
@@ -1393,6 +1406,14 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     }
     if audit == HeapAudit.Owner {
         if interleaved {
+            if observed.choices.length != proof.owner.comparisons.length {
+                return heap_problem("Expected one observed decision for every array comparison.");
+            }
+            for (var i: usize = 0 .. observed.choices.length) {
+                var test = &proof.owner.comparisons.data[i];
+                test.decision = observed.choices.data[i] != 0;
+                expected_reads += test.decision ? test.left_prints : test.right_prints;
+            }
             if observed.values.length != expected_reads { return heap_problem("The printed values do not match the checked array reads."); }
         } else if observed.values.length == 0 || (!last_use && observed.values.length != 1) {
             return heap_problem("Expected an array read.");

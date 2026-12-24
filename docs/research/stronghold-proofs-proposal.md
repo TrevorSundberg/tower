@@ -11504,3 +11504,347 @@ skip and deployment verification. The site archive matched SHA-256
 `d2efeae76e2ae88c29e2b258df056eec81b759f01ec6e8a4457c608812c54254`.
 Checked 26 packaged files in 17 Stronghold examples. The matching
 commit `f7044e4c2` reached main and Jenkins selected it in build 1048.
+
+### 2026-12-24 · Array references after a conditional write
+
+**Decision.** Keep the permission to use a name only if it survives
+both paths. [The example](../../scaffolding/examples/proofs/stronghold_access/branch_price.tower)
+saves a second price. On sale it updates the first price. Otherwise
+it prints through another name for the first price. That read is
+legal in the else block. Moving it below the conditional would read
+through an invalidated reference on the sale path. Use the writer
+there or take a new address. The checked build needs no lifetime
+syntax, permission tests at runtime or user proof.
+
+**Admission.** [The profile](../../scaffolding/stronghold/array_owner.tower)
+used to mistake the saved comparison operand for a malformed print.
+Check its declaring slot, unsigned less-than operation, word literal,
+boolean temporary, both blocks and the declarations and uses within
+them. Admit one such comparison inside the non-null arm of a scoped
+initialized word array. Its two arms may print through pre-existing
+references or store a saved number through them. Nested decisions,
+declaring references in an arm and releasing there stay outside the
+rule. No change to ordinary Tower, the pointer grammar or code generation.
+
+Each arm starts with the incoming permissions. A write requires a
+current name and invalidates the other names for the element within
+that arm. At the join a touched element gets the conditional's row
+as its new version. Renew only the name common to every arm writing
+that element. A path with no write allows the other writer to survive.
+If different names wrote it, renew neither. Never change unrelated
+elements. The checker initializes two optional writer slots per
+element once, records touched elements once and visits only those
+elements at the join. No copy of a table per operation or recheck
+of the common continuation for every path.
+
+**Proof.** [The last-use rules](../../scaffolding/tests/proof_lean_conditional.tower)
+establish that the shared continuation check equals the conjunction
+of the two complete path checks. The proof normalizes the validity of
+each name at the join. Raw row numbers from distinct paths cannot
+establish that two permissions agree. [The writer proof](../../scaffolding/tests/proof_lean_branch_writers.tower)
+relates the two tables used for direct arm operations to the version
+scan. `tableExact` proves equivalence to the future-use specification
+for arbitrary prefixes, supported arms and continuations. The
+`certifiedTable` theorem supplies the lifetime premise to `linkFork`.
+
+The exported program check reconstructs every declaration and
+operand including the untaken block, comparison, block lengths and
+single release. It checks the numeric and address operations on
+both paths. The proof reads the saved word from the simulated prefix,
+selects the path using unsigned comparison at the target width and
+equates its decision, prints and ordered memory events with the
+recorded program. For either path, every conforming successful
+allocation from the initial heap executes with permissions and
+closes that identity through release. On null the body is skipped.
+This covers direct branch projections. An abstract helper example
+exercises the path specification separately. The concrete branch
+proof here requires no helper calls. The semantics, projection,
+kernel, and representation assumptions of the preceding entry still
+apply. There is no proof of mutable compiler buffers, extraction for
+all input graphs, all admitted programs, generated code or concurrency.
+
+**Reproduction.** With the preceding Lean 4.37.0 configuration use
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V \
+  -R '^tower-proof-(lean-)?branch-price$'
+```
+
+The first audit found a mismatch in the expected theorem order.
+Corrected the list and included the observed branch choice and
+print counts. The first proof passed with 400 axiom-free roots.
+The final writer-table checks passed on both target widths with
+413 axiom-free roots and 4,745 declarations per export at one and
+four workers. The registered pair took 124.01 s with a full build
+active. Changing the second initializer from 31 to 63 also passed.
+The decision changed from true to false and the prints from 31, 31
+to 16, 16, 63. On each width 42 altered records failed. Three further
+edits changed both a physical operand and its claimed use, passing
+the address and numeric checks while failing both lifetime checks.
+The separate control proof replayed with 911 declarations. Its
+equal-output case distinguishes two paths printing the same list.
+
+**Compiler tests.** The isolated compiler needed the repository's
+backend CMake include. The first diagnostic trial exposed an unclear
+message for an unrecognized address. Fixed it and reran the cases.
+The Stronghold and unit drivers passed in 460.84 s. Eight regression
+checks for swap, update, write-through and helper return passed in
+412.71 s. Seven source programs and their Foundation forms agreed
+across both profiles, both interpreters and both layouts in 112 runs.
+The first native dump by name selected just the first of three
+`.text` sections. Compared the entire x86-64 binaries with `cmp`
+and SHA-256. All 14 native executions matched and all seven pairs
+were byte-identical. Fourteen invalid programs failed in both
+forms on both layouts. Of 26 additional raw edits, ordinary Tower
+rejected two uses of an out-of-scope name and compiled 24 objects.
+Stronghold refused all 26 without object output. These experiments
+used the private-return source before concurrent changes to compiler
+body selection and serial visits. Full qualification on the integrated
+tree is a separate requirement.
+
+
+Replacing each of the 35 new proofs and the recorded result with
+expression zero independently led to 72 rejections at the changed
+declarations, with one and four workers. This tests the checker.
+The theorems rely on the unmodified derivations.
+
+**Next check.** Verify a private two-argument transfer inside either
+arm, including independent recovery of each argument from the caller
+and rejection of stale references after the call. Both arms must be
+checked even when the recorded run never invokes the helper.
+
+**Preceding qualifications.** Jenkins 1048 completed `f7044e4c2`
+successfully in 1,044.127 s after 1 ms of queue time. Two site
+artifacts were listed but both downloads returned 404 twice and
+the public receipt named `d9eec2ad2`. Publication remained unverified.
+
+The private helper proof had four cold local timeouts of 900 s.
+Three intervening complete runs took 774.928, 810.532 and 788.984 s.
+Each lost its base to a concurrent change. Reintegrated each new
+revision without discarding the other work. The final cold attempt
+on `7edf00602` reached 227 browser passes and one skip while Wasm
+differential tests were still running. The slowest compiler edit
+tests covered distinct shader, desktop comment and mobile operation
+edits. Kept all three and reused the hook's verified build inputs.
+The x86 differential stage went from 432 to 40 s, WASI from 336 to
+45 s and platform handoffs from 575 to 9 s. The full recipe ran
+again on the same staged tree
+`7562ab65fa44d70a79d3d8cbe2e9792a0c49e2cc` in 784.511 s.
+It passed 144 native tests, ASan, TSan, bootstrap, the platform
+and linker handoffs, 556 Node tests with two skips, 227 browser
+tests with one skip and local deployment verification. Verified
+archive SHA-256
+`b507c267a7e11d7c919c689c2d687cda0cf1c96a3e19258e34b5d155388a3505`
+and 27 files in 18 Stronghold examples before pushing `1da697755`.
+
+### 2026-12-24 · Calling a private helper in an array branch
+
+**Decision.** [Conditional copy](../../scaffolding/examples/proofs/stronghold_access/branch_call.tower)
+uses two existing references. If the second price is below 40, the
+caller passes the first as the destination and the second as the
+source. Otherwise it reads an alias of the first. A read through
+the writer after the branch is safe on either path. A read through
+the earlier alias after the branch is rejected even when the input
+would skip the write. The reader must use the writer's name or
+take a fresh address there.
+
+**Implementation.** The profile validates both references against
+the incoming version and any earlier writer in that arm. It then
+checks the helper signature, actual operands, bounds and distinct
+indices. Only a successful transfer changes the writer table.
+A second call sees the effect of the first. The same rule applies
+to an untaken arm. No backend change, new user annotation or
+runtime permission operation.
+
+**Proof.** [The argument reader](../../scaffolding/tests/proof_lean_branch_arguments.tower)
+splits the physical caller rows in declaration order, checks both
+arm sizes and uses the earlier independent slot decoder on each
+path through release. Each result must equal the ordered argument
+pairs consumed by `Protects`. The [program proof](../../scaffolding/tests/proof_lean_conditional.tower)
+checks the entire declaration and body of the actual helper, both
+arm computations, exclusive writer permissions, the branch choice
+and the observable execution. The first experimental reader let
+a zero length move rows into the tail. The primary row reconstruction
+already detected that discrepancy. Both passes now require lengths
+consistent with the operation counts. A changed comparison literal
+can leave both sets of arguments unchanged. Row reconstruction and
+the decision check cover that change.
+
+The scope is one conditional, one initialized scoped word array
+and a private two-argument element copy. Theorems concern the
+typed projections with the same representation, extraction,
+primitive model and kernel assumptions as the preceding proof.
+A successful profile build alone does not replay the proof.
+General calls, arbitrary control flow, code generation and
+concurrent programs are still open.
+
+**Reproduction.** With the Lean 4.37.0 configuration run
+
+```sh
+ctest --test-dir build/proofs -V --no-tests=error \
+  -R '^tower-proof-(lean-)?branch-(price|call)$'
+ctest --test-dir build/native -V --no-tests=error \
+  -R '^tower-driver-stronghold(-units)?$'
+```
+
+The isolated build before integration passed all four proof tests
+in 181.04 s and both driver suites in 486.96 s. The call, the direct
+write and an alternate call program with a literal limit of 20 each
+passed with 415 axiom-free roots, 4,769 declarations and independent
+replay by Lean and Tower with one and four workers. Both layouts
+printed 31 twice on the sale path and 16, 16, 31 with the lower
+limit. The argument reader passed 20 controls. On each layout the
+final check rejected 58 individually changed records plus two
+coordinated changes that passed row, slot and numeric checks but
+failed the lifetime check. The control proof had 620 declarations.
+Replacing each of 38 proof terms with expression zero gave 76
+rejections at the changed declaration over both worker counts.
+
+Six ordinary and checked programs in source and emitted Foundation
+agreed on Graph and Fast on both layouts in 96 runs. Twelve invalid
+cases failed all 48 builds. Ordinary Tower compiled all 26 altered
+raw cases while Stronghold rejected every one before object output.
+All 12 x86-64 executions matched, and `cmp` and SHA-256 agreed on
+the entire executable in each of six pairs. These comparisons used
+the isolated branch inputs, before concurrent compiler selection
+and Temporal changes. Times include other work on this host.
+
+**Next check.** Apply the merged permissions to successive decisions
+without enumerating paths. Check version freshness when a second
+decision follows a write on just one path of the first.
+
+**Previous result.** Jenkins 1053 verified `1da697755` after 2 ms
+in queue. It reported SUCCESS in 1,048.258 s with all 144 native
+tests, sanitizer checks, bootstrap, 556 Node passes with two skips,
+227 Playwright passes with one skip and 298 matching local assets.
+Jenkins listed both artifacts. The gateway returned HTTP 404 twice
+for each. The public receipt still named `d9eec2ad2`. Publication
+remains unverified.
+
+### 2026-12-24 · Using a reference across successive decisions
+
+**Decision.** A second comparison should be allowed to use a value
+read after the first branch. [Price changes](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+does that without annotations. A call changes the first price to 31.
+The next condition sees 31 and restores 16. The saved number still
+prints 31. See the [walkthrough](../../scaffolding/examples/proofs/README.md#use-a-reference-after-a-conditional-write)
+for edits that exercise the other paths and a rejected read.
+
+**Checker.** [The array profile](../../scaffolding/stronghold/array_owner.tower)
+retains the incoming versions, checks both arms independently and
+renews a writer only if every arm that wrote the element used that
+name. It allocates the two writer slots per element once, on demand.
+The first write to an element records its index. Only these elements
+are updated and cleared at the join. The next decision sees the
+merged versions and no previous writer slots. The comparison itself
+never grants permission. No scan of all elements at each join,
+enumeration of paths or runtime permission table is required.
+
+**Model.** The [decision proof](../../scaffolding/tests/proof_lean_decision_chain.tower)
+covers any finite sequence in this fragment. `walkExact` proves
+the forward permission check agrees with requiring the backward
+last-use check on every sequence of choices, including paths the
+concrete input skips. `throughScopes` keeps common declarations in
+scope. `chainSafe` gives execution and permissions through cleanup
+for each path under the allocation and layout premises. `canChoose`
+constructs the decisions by stepping the value computations between
+tests. `onEachRoute` relates projected calls to each path's argument
+pairs. `linkChain` also requires independent reconstruction of the
+caller rows and actual slot arguments, the helper contract, the
+sequence of comparisons, distinct slots and agreement with the
+recorded choices, prints and ordered events. The null case skips
+the array body.
+
+`checkedJoins` is a conjunct of the recorded result. It connects
+each successful forward step to a list of affected elements.
+`noteOnce` and `loggingArm` count each written element exactly
+once across both arms. `loggedBound` proves the indices are in
+bounds. `reuseRows` proves that clearing them makes both slots
+empty at every index. The model counts list entries independently
+of the order in which the compiler visits different elements. This
+is a functional model of the algorithm. The imperative work buffer,
+its machine-size arithmetic and the extraction of typed Foundation
+are still trusted. There is no general compiler refinement proof.
+
+**Failures and controls.** An early test read fixed slots from a
+previous one-branch program. Lean correctly rejected it on this
+two-branch program. The fixed negative checks now have separate
+rows. The theorem about the program uses its own inputs. The
+exporter needed an explicit borrow when reading the comparison
+records and a byte conversion when collecting choices. The first
+proof of clearing used propositional extensionality. Comparing a
+natural count to zero as a Boolean and factoring the range property
+removed all axiom dependencies, including those introduced by an
+early proof of the bound.
+
+The predicted output for one variant had an extra print. Lean
+rejected it and the interpreter confirmed the count. Two additional
+variants use different saved numbers that both hold 16. They print
+16, 16, 16, 31 on successful allocation. Their second decisions
+differ. Replacing either decision by the other fails the trace
+check even with identical output. On each width the final control
+proof also rejects individual changes at all 168 row positions
+and 44 slot positions, 12 further changes to structure, conditions
+or cleanup, and four coordinated changes. Each coordinated case
+substitutes a stale name in both the physical rows and the
+operations. Call recovery, row equality, word scope and bounds
+still pass. The lifetime condition fails. The two control roots
+have no axioms and replayed in 989 declarations.
+
+**Reproduce.** Use the previous Lean 4.37.0 proof configuration and
+the native driver build with `TOWER_DRIVER_TESTS` enabled.
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs -V --no-tests=error \
+  -R '^tower-proof-(lean-)?(price-changes|branch-price|branch-call|return-price)$'
+ctest --test-dir build/native -V --no-tests=error \
+  -R '^tower-driver-stronghold(-units)?$'
+```
+
+The isolated build passed both driver tests in 424.34 s and six
+earlier export and proof tests in 367.26 s. The two price change
+tests passed in 89.87 s including the proof of the writer list.
+Lean reported 449 axiom-free roots. Tower replayed 4,944 declarations
+at one and four workers. Lean's default kernel separately accepted
+the export. The earlier proof without the list had 436 roots and
+4,903 declarations. These times include other jobs.
+
+**Tested behavior.** Ten valid programs each ran on Graph and Fast
+on 32- and 64-bit targets, as source and emitted Foundation, under
+both profiles. All 160 outputs matched, including all four pairs
+of decisions, a third decision, an intervening fresh name and
+reversing the transfer. Sixteen invalid programs were rejected in
+64 builds. Ordinary Tower compiled 20 altered Foundation programs
+for both layouts and Stronghold rejected all 40 before object
+output. All 20 x86-64 native runs matched. The complete executables
+were byte-identical in each of ten pairs. The focused tests used
+an isolated tree before the concurrent check-handler change.
+These observations establish neither general backend correctness
+nor the cost of arbitrary builds.
+
+**Limit.** This covers saved machine words compared with literal
+limits in a single initialized, scoped array. The branches may use
+existing addresses. Their local temporaries cannot escape. It
+does not cover arbitrary branches, dynamic aliasing, general
+loops, concurrency or all programs admitted by the profile.
+The kernel, Foundation projection, primitive machine model and
+allocation premises remain in the trusted boundary.
+
+**Qualification history.** Tree `1784d01a9` on `1da697755`
+contained the first conditional write increment. Its cold run
+timed out at 900 s with Wasm differential tests still running.
+The 145 native tests and 227 browser passes with one skip completed.
+Retained the distinct shader, desktop comment and mobile operation
+edits. The identical full recipe with verified build inputs then
+passed in 838.614 s. X86 differential fell from 434 to 41 s,
+WASI from 338 to 50 s, platform handoffs from 584 to 9 s. The
+hook correctly blocked the commit because main advanced. Preserved
+both journal additions and compared the remaining patch byte for
+byte on `1dfc39426`. The new qualification includes all three
+increments.
+
+**Next check.** Prove the last-use rule when a name is introduced
+inside a branch and used only there. Ensure an arm-local declaration
+can neither escape into the join nor authorize another path.

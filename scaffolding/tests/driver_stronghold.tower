@@ -221,6 +221,34 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var old=*q; *p=old; print(*q);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var old=*p; *p=old; *q=old;}", "invalidates a saved destination");
+    // The next branch uses a word read after the first call. Only
+    // the writing name or a fresh borrow can pass the earlier join.
+    driver_units_fixture("prices.tower", "import tower; fn copy_price(d:usize*, s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var old=*p; var v=*r; if v<40 {copy_price(p,r);} else {print(*q);} var now=*p; if now<25 {print(*p);} else {*p=old;} print(now); print(*p); print(*r);}");
+    profile_build(compiler, "prices.tower", "4", true, "prices.foundation", null);
+    profile_output(compiler, "prices.foundation", "--interpret-fast", null, "31\n16\n31\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<12 {*p=v;} else {print(*q);} if v<10 {print(*q);} else {print(*p);}}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    // A private transfer in one arm uses both permissions. Even an
+    // untaken call must have distinct arguments and leave valid names.
+    driver_units_fixture("change.tower", "import tower; fn copy_price(d:usize*, s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<40 {copy_price(p,r); copy_price(r,p);} else {print(*q);} print(*p); print(*r);}");
+    profile_build(compiler, "change.tower", "4", true, "change.foundation", null);
+    profile_output(compiler, "change.foundation", "--interpret-fast", null, "31\n31\n");
+    profile_reject(compiler, "import tower; fn copy_price(d:usize*, s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<20 {copy_price(p,q);} else {print(*r);}}", "same element");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "same element");
+    profile_reject(compiler, "import tower; fn copy_price(d:usize*, s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<40 {print(*q);} else {copy_price(p,r); copy_price(r,q);}}", "earlier write");
+    profile_reject(compiler, "import tower; fn copy_price(d:usize*, s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<20 {copy_price(p,r);} else {print(*q);} print(*q);}", "path to this use");
+    // A read on the other path is allowed even if an earlier arm
+    // writes that element. Only permissions held on both paths escape.
+    driver_units_fixture("sale.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<40 {*p=v;} else {print(*q);} print(*p); print(*r);}");
+    profile_build(compiler, "sale.tower", "4", true, "sale.foundation", null);
+    profile_output(compiler, "sale.foundation", "--interpret-fast", null, "31\n31\n");
+    driver_units_fixture("full.tower", "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<16 {*p=v;} else {print(*q);} var next=&a[0]; print(*next);}");
+    profile_output(compiler, "full.tower", "--interpret", null, "16\n16\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<16 {*p=v;} else {print(*q);} print(*q);}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<17 {*p=v;} else {*q=v;} *p=v;}", "path to this use");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<17 {print(*p);} else {*q=v; print(*p);}}", "earlier write");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {print(*p);} else {free(a);}}", "existing references");
     // No print is needed to make a helper read count.
     driver_units_fixture("silent.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],p); var q=&a[1]; put(&a[0],q);}");
     profile_build(compiler, "silent.tower", "4", true, "silent.foundation", null);

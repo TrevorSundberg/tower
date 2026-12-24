@@ -1,0 +1,22 @@
+import tower;
+
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 31;
+
+    var first = &prices[0];
+    var same = &prices[0];
+    var second = &prices[1];
+    var sale = *second;
+    // Try a limit of 20 to take the other path.
+    if sale < 40 {
+        *first = sale;
+    } else {
+        print(*same);
+    }
+    // Reading *same here would use a stale reference on the sale path.
+    print(*first);
+    print(*second);
+}

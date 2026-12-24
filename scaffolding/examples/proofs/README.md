@@ -2884,6 +2884,57 @@ The proof follows the address from the original array through
 the two temporaries to the saved name. Each successful read must
 use its own load result. The null arm has no memory accesses.
 
+### Use a reference after a conditional write
+
+[Change a price](stronghold_access/branch_price.tower) starts with
+16 and 31. Both `first` and `same` point to the first price. Each
+branch uses just the reference it needs.
+
+```tower
+if sale < 40 {
+    *first = sale;
+} else {
+    print(*same);
+}
+print(*first);
+print(*second);
+```
+
+On successful allocation the last two lines print 31 twice. Change
+the limit to 20 and the program prints 16, 16, 31. Try replacing the
+first print **after** the branch with `print(*same);`. Stronghold
+rejects the change even with the lower limit. One path writes
+through `first`, so the older reference `same` cannot be used there.
+Keep using `first` or take a new address after the branch. If both
+paths write through different names, take a new address.
+
+[Copy in a helper](stronghold_access/branch_call.tower) makes the
+same change using `copy_price(first, second);`. Stronghold checks the
+private function and both arguments. The two elements must differ.
+The destination stays usable after the call.
+
+[Check the new price](stronghold_access/price_changes.tower) saves the
+old number, makes the conditional copy, then tests the price it reads
+back. If the new price is at least 25 it restores the saved number.
+With the original limits the final prints are 31, 16, 31. Try changing
+the second limit to 40. The program keeps 31 and prints it four times.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/price_changes.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Prices.lean &&
+  lean Prices.lean
+```
+
+The checked build tracks references on both paths at every decision.
+The optional proof checks the projected Foundation on 32-bit and
+64-bit layouts. It covers every branch choice for permissions and
+compares the recorded decisions, prints and memory events with the
+model. These examples use one scoped array of initialized machine
+words and successive comparisons of saved numbers against constants.
+Branches can read and write through existing names and call the
+private copy helper. Take any new addresses between decisions.
+
 ### Select separate inputs for the array proof
 
 The optional guarded-transfer proof checks the function on both target

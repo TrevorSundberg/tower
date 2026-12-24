@@ -490,8 +490,16 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.different OwnerInput.Runtime.LastUse.readValues
                     OwnerInput.Runtime.LastUse.memory OwnerInput.Runtime.LastUse.sound
                     OwnerInput.Runtime.LastUse.controls)
-                  if(UPDATE_PRICES OR WRITE_THROUGH OR RETURN_PRICE)
-                    if(RETURN_PRICE)
+                  if(UPDATE_PRICES OR WRITE_THROUGH OR RETURN_PRICE OR BRANCH_PRICE)
+                    if(BRANCH_PRICE)
+                      if(PRICE_CHANGES)
+                        set(module "recorded_price_changes")
+                      elseif(BRANCH_CALL)
+                        set(module "recorded_branch_call")
+                      else()
+                        set(module "recorded_branch_price")
+                      endif()
+                    elseif(RETURN_PRICE)
                       set(module "recorded_return_price")
                     elseif(WRITE_THROUGH)
                       set(module "recorded_write_through")
@@ -528,6 +536,83 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.onLoans
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.link
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recorded)
+                    if(BRANCH_PRICE)
+                      list(APPEND THEOREM
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.mergeEarlier
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.mergeCurrent
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.mergeExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tickEarlier
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scannedEarlier
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tickExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scannedExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.labelsSame
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.splitExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitsAppend
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chosen
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.labelsAppend
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.actualTargets
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkProtection
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkReachable
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkConditionalCall
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.beforeTest
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.wordsAppend
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readsCondition
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.takenPath
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.emptyTable
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableWrite
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableArm
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepSlot
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedEarlier
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writerOld
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedName
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedCurrent
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableSplitExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.unchangedDirect
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.certifiedTable
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eitherPath
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.slotsInArms
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.linkFork)
+                      if(PRICE_CHANGES)
+                        list(APPEND THEOREM
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.advancedValid
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitAssoc
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.stepPaths
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.walkExact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.refJoin
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.wordJoin
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callsJoin
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopeJoin
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopeArm
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughScopes
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.defsJoin
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainSafe
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.valuesReady
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.choicesExist
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.canChoose
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.routeObserved
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.passedJoin
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.onEachRoute
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.argumentRoutes
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.startIndex
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reverseIndex
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noteOnce
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.clearRead
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.clearedRow
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reuseRows
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.notedStep
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loggingArm
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armLogPair
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loggedBound
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.advanceLog
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allJoins
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedJoins
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.linkChain
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.severalChoices)
+                      endif()
+                    endif()
                   elseif(SWAP_PRICES)
                     set(module "recorded_swap_prices")
                     set(inputs --record-bindings "${RECORD_ENTRY}")

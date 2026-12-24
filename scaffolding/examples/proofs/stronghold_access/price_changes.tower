@@ -1,0 +1,35 @@
+import tower;
+
+fn copy_price(destination: usize*, source: usize*): void {
+    *destination = *source;
+}
+
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 31;
+
+    var first = &prices[0];
+    var same = &prices[0];
+    var second = &prices[1];
+    var previous = *first;
+    var sale = *second;
+    // Lower 40 to 20 to keep the old price.
+    if sale < 40 {
+        copy_price(first, second);
+    } else {
+        print(*same);
+    }
+
+    // Test the current price, then undo a change over the limit.
+    var current = *first;
+    if current < 25 {
+        print(*first);
+    } else {
+        *first = previous;
+    }
+    print(current);
+    print(*first);
+    print(*second);
+}

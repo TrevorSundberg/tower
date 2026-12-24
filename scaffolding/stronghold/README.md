@@ -64,6 +64,12 @@ You can keep reading the source and use the destination again after
 the copy. Finish using any other name for the destination before
 writing. Stronghold infers the last use of each reference.
 
+To [use a reference after a conditional write](../examples/proofs/README.md#use-a-reference-after-a-conditional-write),
+keep the name used for the write. Stronghold checks both branches.
+After a helper writes through one name, take a new address if you
+need a different reference to the same element. You can test a price,
+change it and test the updated price without a lifetime annotation.
+
 [Lend a local to a function](../examples/proofs/README.md#lend-a-local-to-a-function)
 shows how to pass the address of an initialized local `i32`. A private
 reader can load it once and use the number in

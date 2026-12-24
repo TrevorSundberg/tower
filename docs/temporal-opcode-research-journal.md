@@ -260648,3 +260648,30 @@ deliberate faults on x64. All 12 detailed configurations matched the
 previous outputs and 7,020 rows of operation and edit counts. Sixty
 short and ten extended cases matched every receipt and visit stream
 across 8,390 corrections. No tests or platforms were removed.
+
+### 2026-12-24 · A reference can survive a write on one path
+
+[The example](../scaffolding/examples/proofs/stronghold_access/branch_price.tower)
+uses a second name for a price only when a write did not occur.
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-24--array-references-after-a-conditional-write)
+records the branch checks, the proof that the compact per-element
+writer tables give the same decision as checking the full paths,
+replay, compiler comparisons, failures and trust boundary.
+
+### 2026-12-24 · Borrowing two prices on one branch
+
+[The price copy](../scaffolding/examples/proofs/stronghold_access/branch_call.tower)
+borrows a destination and source in one arm. A read of a different
+name for the destination is allowed in the other arm. The [proof
+journal](research/stronghold-proofs-proposal.md#2026-12-24--calling-a-private-helper-in-an-array-branch)
+records the independent argument check on both paths, failures,
+test inputs, reproduction instructions and limits.
+
+### 2026-12-24 · Using the price after successive conditional writes
+
+[Price changes](../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+saves a number, borrows two elements for a conditional copy and
+reads the result to choose whether to restore the old value. The
+[proof journal](research/stronghold-proofs-proposal.md#2026-12-24--using-a-reference-across-successive-decisions)
+records the all-path proof, the reuse of the two writer slots,
+the program checks, earlier failures and the trust boundary.
