@@ -261,14 +261,22 @@ fn check_sparse_bindings(): void {
     require(open_lane(&s,main_lane) && open_lane(&s,&worker),"Missing lanes");
     var last = convert(u32,s.sites-1);
     s.lane = main_lane;
-    var first = append(&s,{site:last,..default},site_binding(main_lane,last));
+    var first = append(&s,{site:last,..default},visit_binding(main_lane,last));
     s.lane = &worker;
-    var second = append(&s,{site:last,..default},site_binding(&worker,last));
+    var second = append(&s,{site:last,..default},visit_binding(&worker,last));
     s.lane = main_lane;
     main_lane.phi = second;
-    var repeat = append(&s,{site:last,..default},site_binding(main_lane,last));
+    var repeat = append(&s,{site:last,..default},visit_binding(main_lane,last));
     var low = append(&s,{site:1,..default},site_binding(main_lane,1));
     require(s.problem == null && first == 1 && second == 2 && repeat == 3 && low == 4,"Lost site visit");
+    // A new destination can share a block with a live neighbor. It
+    // cannot supply an operand until its own instruction has run.
+    var bytes = workspace_storage(&s);
+    var empty = visit_binding(main_lane,2);
+    require(empty != null && empty == site_binding(main_lane,2) && empty.latest == 0 &&
+        visit_binding(main_lane,1).latest == low && visit_binding(main_lane,last).latest == repeat &&
+        visit_binding(&worker,last).latest == second &&
+        workspace_storage(&s) == bytes,"Destination lookup changed another binding or allocated a block");
     require(input_id(&s,last) == repeat && source_id(&s,last,true) == first,"Lost earlier phi");
     // Model a completed call. Its return supplies the value, but the
     // forward chain must still end at the call's visit.
@@ -336,7 +344,7 @@ fn check_binding_growth(): void {
     // immediately after them. Both sets together force rehashing.
     for (var i: usize = 0; i < BindingCount; ++i) {
         var site = convert(u32,1+i*BindingCount);
-        var b = site_binding(lane,site);
+        var b = visit_binding(lane,site);
         require(b != null && b.latest == 0 && b.first == 0,"Collision connected unrelated sites");
         require(append(&s,{site:site,..default},b) == convert(u32,i+3),"Cannot grow live bindings");
     }

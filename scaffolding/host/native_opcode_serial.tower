@@ -2158,6 +2158,16 @@ fn pop_slots(s: Serial*, base: usize): void {
     s.lane.stack = base;
 }
 
+// The current instruction often reuses an allocated block, including
+// the first visit to another site in the same block.
+fn visit_binding(lane: Lane*, site: usize): Binding* {
+    if lane.map != null {
+        var link = dense_binding(lane,site);
+        if link != null { return link; }
+    }
+    return site_binding(lane,site);
+}
+
 // The previous visit is a candidate for reuse, never a source of control
 // or address authority. Rebuild dependencies even on equal-valued inputs.
 // Only the current guard, current phi predecessor and current byte versions
@@ -2167,7 +2177,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var pc = s.lane.pc;
     var d = &s.steps[pc];
     var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
-    var b = site_binding(s.lane,pc);
+    var b = visit_binding(s.lane,pc);
     if b == null { return 0; }
     if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
         // Keep the selected edge and its current inputs together. A
@@ -2573,7 +2583,7 @@ export fn tower_native_serial_phis_v1(lane: Lane*, site: u64, count: u64): u64 {
             visit(s,NativeOpcode.Phi,0);
         } else {
             var pc = lane.pc;
-            var b = site_binding(lane,pc);
+            var b = visit_binding(lane,pc);
             if b == null { return 0; }
             var from = phi_definition(s,pc);
             if from == 0 { return 0; }

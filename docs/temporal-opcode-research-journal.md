@@ -260135,3 +260135,58 @@ still validates the function shape. No new syntax or vector type is needed.
   type constructor can still cycle. Skipping all waits for type expressions
   changed 26 Foundation outputs in a separate experiment. Keep that question
   separate from filtering unrelated metadata.
+
+### December 24 · Reusing the active lane's destination block
+
+For a 195-frame Intgine window, the previous serial recorder sampled
+279 of 8,169 PCs in `site_binding`. The sparse insertion and block
+allocation paths shared a function with the common case of a visit
+to an existing block. Reordering scalar and load dispatch alone gave
+mixed results. Changing the general allocation helper slowed both
+screening pairs.
+
+Ordinary visits and grouped initial phis now look for the destination
+directly in the active lane's dense map. An empty slot in an allocated
+block is a valid destination. Only a missing block or a sparse lane
+needs the general lookup. Operand selection, previous phi definitions,
+gates, call returns and the visit chain are unchanged. The lookup
+retains no pointer beyond the current operation.
+
+The existing `local_resize` fixture exercises a new slot beside a live
+one, two workers at the same site, the one-slot final block and sparse
+growth. A deliberately wrong block index initially escaped because
+the low block was still absent. Rechecking the high site after opening
+the low block exposed that error. All seven deliberate faults failed
+on x64. The unmodified test passed on x64 and Wasm.
+
+I compared the host from `00cc76cb3966560c4ad7cf6ab0716bd6c9eb9450`
+against the change using the same guest and benchmark drivers. The
+read-only reference pin was `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+I used the serial instrumenter, LLVM 19 verification and `llc-19 -O1`
+as described in the crude port README. For each host I compiled
+`scaffolding/host/native_opcode_serial.tower` with the Linux x64
+bootstrap, `--library --emit object --jobs 1 --cc clang-19`, and linked
+the private replay driver with clang and LLD 19. Each process ran nine
+windows. Four accepted pairs per row alternated order on an i7-12700KF,
+pinned to CPU 2 for direct modes and 0, 2, 4 and 6 for scheduled work.
+
+| Mode | Median process seconds | Median corrections ms | Median peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Direct batch | 2.508 → 2.450 | 7.600 → 7.595 | 377784 → 378016 |
+| Separate edits | 2.567 → 2.515 | 14.634 → 14.533 | 376966 → 377202 |
+| Scheduled, four workers | 3.502 → 3.447 | 7.864 → 8.130 | 395898 → 395496 |
+| Scheduled repeat | 3.521 → 3.434 | 7.954 → 7.802 | 396364 → 403390 |
+
+The idle check excluded scheduled pairs one and three in the first
+set. The increase in correction time prompted the repeat. All 16
+accepted pairs improved whole-process time. Correction time and RSS
+varied. This comparison measures two Tower hosts. It establishes no
+speed parity with C# or Unity.
+
+All 12 detailed configurations matched the earlier outputs and 7,020
+rows of frame, revision, operation, validation, change and edit counts.
+History byte counts varied. The direct batch recorded 9,383,210
+operations and executed 41,495 on correction, reusing 9,341,715.
+The 60 short and ten longer cases reproduced the saved receipts
+and visit streams for 8,390 corrections. The next question is how
+much of initial recording is spent appending the visit after lookup.
