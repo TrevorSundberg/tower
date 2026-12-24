@@ -537,6 +537,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.space OwnerInput.Runtime.BindingTime.admitted
                       OwnerInput.Runtime.BindingTime.savedNext OwnerInput.Runtime.BindingTime.scanned
                       OwnerInput.Runtime.BindingTime.within OwnerInput.Runtime.BindingTime.scanAgreement
+                      OwnerInput.Runtime.BindingTime.CallerFlow.exactActions
+                      OwnerInput.Runtime.BindingTime.CallerFlow.checked
+                      OwnerInput.Runtime.BindingTime.CallerFlow.controls
                       OwnerInput.Runtime.BindingTime.DirectStore.canonical
                       OwnerInput.Runtime.BindingTime.DirectStore.resolve
                       OwnerInput.Runtime.BindingTime.DirectStore.loadStore
@@ -553,9 +556,46 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.checkSites
                       OwnerInput.Runtime.BindingTime.silent OwnerInput.Runtime.BindingTime.reported
                       OwnerInput.Runtime.BindingTime.differentCode OwnerInput.Runtime.BindingTime.stillLive
-                      OwnerInput.Runtime.BindingTime.allocated OwnerInput.Runtime.BindingTime.acceptedProgram
+                      OwnerInput.Runtime.BindingTime.allocated OwnerInput.Runtime.BindingTime.executed
+                      OwnerInput.Runtime.BindingTime.acceptedProgram
                       OwnerInput.Runtime.BindingTime.projected OwnerInput.Runtime.BindingTime.connect
-                      OwnerInput.Runtime.BindingTime.observed)
+                      OwnerInput.Runtime.BindingTime.observed
+                      OwnerInput.Runtime.BindingTime.CallerFlow.startWithin
+                      OwnerInput.Runtime.BindingTime.CallerFlow.afterSet
+                      OwnerInput.Runtime.BindingTime.CallerFlow.afterClear
+                      OwnerInput.Runtime.BindingTime.CallerFlow.afterAddress
+                      OwnerInput.Runtime.BindingTime.CallerFlow.afterAlias
+                      OwnerInput.Runtime.BindingTime.CallerFlow.initialized
+                      OwnerInput.Runtime.BindingTime.CallerFlow.loadWithin
+                      OwnerInput.Runtime.BindingTime.CallerFlow.viaOwner
+                      OwnerInput.Runtime.BindingTime.CallerFlow.guardWithin
+                      OwnerInput.Runtime.BindingTime.CallerFlow.nextWithin
+                      OwnerInput.Runtime.BindingTime.CallerFlow.resumeRows
+                      OwnerInput.Runtime.BindingTime.CallerFlow.progress
+                      OwnerInput.Runtime.BindingTime.CallerFlow.everyPrefix
+                      OwnerInput.Runtime.BindingTime.CallerFlow.addresses
+                      OwnerInput.Runtime.BindingTime.CallerFlow.fromProgram
+                      OwnerInput.Runtime.BindingTime.CallerFlow.acceptedFrames
+                      OwnerInput.Runtime.BindingTime.CallerFlow.projectedFrames
+                      OwnerInput.Runtime.BindingTime.CallerFlow.peel
+                      OwnerInput.Runtime.BindingTime.CallerFlow.consumeAtStep
+                      OwnerInput.Runtime.BindingTime.CallerFlow.activeLoans
+                      OwnerInput.Runtime.BindingTime.CallerFlow.permissionsRemain
+                      OwnerInput.Runtime.BindingTime.CallerFlow.applyEffect
+                      OwnerInput.Runtime.BindingTime.CallerFlow.thenAssoc
+                      OwnerInput.Runtime.BindingTime.CallerFlow.cursorAt
+                      OwnerInput.Runtime.BindingTime.CallerFlow.returnsAll
+                      OwnerInput.Runtime.BindingTime.CallerFlow.noPending
+                      OwnerInput.Runtime.BindingTime.CallerFlow.canRelease
+                      OwnerInput.Runtime.BindingTime.CallerFlow.continueAt
+                      OwnerInput.Runtime.BindingTime.CallerFlow.reachesRelease
+                      OwnerInput.Runtime.BindingTime.CallerFlow.planOf
+                      OwnerInput.Runtime.BindingTime.CallerFlow.acceptedHeap
+                      OwnerInput.Runtime.BindingTime.CallerFlow.checkedHeaps
+                      OwnerInput.Runtime.BindingTime.CallerFlow.projectedHeaps
+                      OwnerInput.Runtime.BindingTime.CallerFlow.atAllocation
+                      OwnerInput.Runtime.BindingTime.CallerFlow.recordedHeaps
+                      OwnerInput.Runtime.BindingTime.CallerFlow.loanCases)
                   else()
                     set(module "recorded_last_use")
                     set(inputs --record-last-use "${RECORD_ENTRY}")

@@ -10703,3 +10703,232 @@ submodules only. Each change in compiler or host sources required
 new build products. Integrated `e7464912e` with both journal entries
 intact. Keep the tree fixed for the next run so the existing input
 verifier can check which products are reusable.
+
+### 2026-12-24 · Following the owner through the caller’s actual locals
+
+**Previous qualification.** The full recipe on `e7464912e` reached
+900 s in deployment verification after 227 browser passes, one skip
+and all 298 asset comparisons. The same tree
+`1eeb6e497986b308784a38a8be061266f66fa0f6` passed the complete
+rerun using verified build inputs in 795.258 s. The x86 differential
+stage fell from 420 s to 39 s. Core took 365 s including the 139
+language tests and sanitizer checks. Bootstrap took 439 s. Node
+passed 556 with two skips. Browsers passed 227 with one skip. All
+298 assets and the final browser reload verified. Checked 22 files
+across 13 examples in the site archive with SHA-256
+`b3465797100718df8c4f78d8f71ba631836b9801cb2dfd51678ec584505ea7ed`
+and verified the tested base and tree before pushing `fd1ca761f`.
+Jenkins 1036 selected that revision after 0.001 s in the queue.
+
+**Question.** In [Set a price](../../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+both `first` and `updated` refer to the first element. Substituting
+the earlier reference for the later one preserves the numeric index
+and printed price. Can we follow the actual operands to that index,
+and independently reject use of the older loan?
+
+**Decision.** The [caller interpreter](../../scaffolding/tests/proof_lean_caller_flow.tower)
+starts with only the allocation owner after the null check. It
+interprets the projected initialization stores, requires each literal
+and destination in order and carries those same locals through the
+rest of the scope. Aliases copy their source. Taking an address
+requires the owner and an in-range index. Loads consume their exact
+source local and the next print or store must consume the result.
+Scalar temporaries cannot provide addresses. A skipped guarded copy
+installs no arm locals. A private call receives the two actual
+addresses and keeps the caller's locals separate. Release requires
+the original owner or its alias, with no trailing operation.
+
+The row interpreter takes the transfer kinds from the typed plan to
+distinguish a guard call from a private helper. It recovers the
+indices of memory operations from operands. The existing exact row
+check still requires the declared slots, helper body, all statements
+and precise cleanup. The last-write check still requires the correct
+version of every saved address. An address alone cannot show that
+a loan remains usable.
+
+**Proved.** In [the binding proof](../../scaffolding/tests/proof_lean_binding_time.tower),
+`CallerFlow.checked` proves equality of the accesses recovered
+from the locals and the actions checked by the permission plan.
+`executed` uses that equality and the helper execution theorem to
+show that running these accesses produces the same heap history,
+final state, permission schedule and printed words. `acceptedProgram`
+requires this result on every successful allocation satisfying the
+layout contract. The null branch has no accesses. `observed`
+also requires this execution for the two actual recorded layouts.
+These are results for accepted proof records in this sequential,
+single-array fragment. A successful profile build alone does not
+supply the extra record check. The translation of typed Foundation,
+allocation and primitive semantics, layout, the guard law where
+used and checking kernels remain trusted. Arbitrary pointer programs,
+unrestricted control flow and concurrent use remain open.
+
+**Evidence.** All ten registered checks passed in 529.65 s. Rebuilding
+the exporter after integrating 18 upstream source changes produced
+byte-identical proof text for the example. The registered and
+standalone exports agree after normalizing the module name. The
+axiom audit passed all 442 requested roots. Lean's default kernel
+and Tower with one and four workers accepted the 4,763-declaration
+export. The registered `CallerFlow.controls` checks 19 outcomes
+including wrong operands, skipped and taken guards, a stale reader
+and invalid releases. Additional local tests on each width verified
+35 altered records rejected by both operand and full checks, plus
+seven further negative and six positive controls. In particular,
+changing the rows and plan together to use the stale reference
+still failed for the print and the call. Both worker settings
+rejected each of 91 replaced proof terms at the edited declaration.
+
+**Reproduce.** With the proof build and Lean tools above, run
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -j4 -V -R '^tower-proof-(lean-)?(bindings|element-call|element-store|index-read|saved-read)$'
+program=scaffolding/examples/proofs/stronghold_access/set_price.tower
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Whole.lean &&
+  lean -o Whole.olean Whole.lean
+```
+
+**Next check.** Prove bounds for every address still held in the
+caller frame after every prefix, including unused references and
+temporaries. The first experiment with a generated pattern split
+depended on classical choice and propositional extensionality.
+Using the exact initialization rows and direct reduction passed the
+axiom audit for initialization and loads. Continue through guarded
+copies and calls before drawing a conclusion about all prefixes.
+
+### 2026-12-24 · Every reachable array caller frame
+
+**Build evidence.** Jenkins 1036 succeeded on `fd1ca761f` in
+1,066.891 s after a 0.001 s queue wait. All 139 language tests passed.
+Core and sanitizer checks took 407 s. Bootstrap took 522 s. Node
+passed 556 with two skips. Browsers passed 227 with one skip in
+808 s. All 298 deployment assets matched. Jenkins listed both
+archives, but the artifact gateway returned HTTP 404 twice for each
+and the public receipt still identified `d9eec2ad2`. Publication
+remains unverified.
+
+Local qualification of the preceding caller proof on tree
+`411812b33316bb973b3284271c9ce0d6c0787940` reached 900 s entering
+deployment verification. Both differential targets passed in 424 s
+and 265 s. Core and sanitizers took 499 s, bootstrap 447 s and
+Playwright 673 s with 227 passes and one skip. No receipt or commit.
+The slowest browser cases (396, 294 and 192 s) test shader freshness,
+a desktop comment edit and a mobile operation edit. Keep those
+distinct behaviors when simplifying fixtures and sharing setup.
+Main advanced to `273194a9a`. Reconciled both journals and rebuilt
+the exporter against the changed compiler and library.
+
+**Question.** Can an address left in a local, even one never used
+again, point outside the allocation at an intermediate step? Can a
+caller get stuck after an arbitrary sequence of operand transitions?
+
+**Decision.** [The frame proof](../../scaffolding/tests/proof_lean_frame_progress.tower)
+starts with the actual owner and the exact initialization stores.
+The reachability relation uses only the ordinary operand transition.
+It takes no bounds or progress premise. A transition groups a load
+with its consumer, a guard with its arm or one private call. The
+induction includes address aliases and unused temporaries. A skipped
+guard creates no address. The last transition leaves the release
+through an owner local as the only remaining operation.
+
+**Proved.** After initialization and every reachable prefix,
+`everyPrefix` proves that every stored element index is in range
+and either the original owner can be released with no pending
+actions, or a next transition preserves the bounds and leaves
+the exact remaining actions. `addresses` derives block containment,
+alignment and a stored word for any live, initialized array of
+that length. `acceptedFrames` derives the starting state from
+`Proven`. `projectedFrames` applies it to the two layouts exported
+from the same program. An in-range address may still refer to an
+expired loan. Only the separate version and permission checks
+justify using it. These results concern the projected single-array
+programs and the trusted inputs described above. They do not
+establish general Foundation progress or backend correctness.
+
+**Proof engineering.** Reducing the known initialization shape and
+the release case directly avoids the extra axioms introduced by a
+general pattern split. The proof depends on the pinned Lean
+version's equations for `walk`, including its generated matcher.
+Recheck them on a toolchain change. The standalone extension passed
+all 17 axiom audits. Lean's default kernel and Tower with one and
+four workers accepted 2,346 declarations. Both worker settings
+rejected all 17 replaced theorem bodies at the edited declaration.
+The integrated proof of [Set a price](../../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+passed 459 axiom audits. Both kernels accepted its 4,831
+declarations and the two Tower reports matched. The same ten registered
+checks listed above passed in 496.32 s. Regenerating the example
+after the swizzle changes reproduced the same proof text for the
+caller and for the combined caller and frame result.
+
+**Next check.** Carry the concrete heap and outstanding permissions
+along the same transitions. Show that a current read returns the
+most recent permitted value and a skipped copy leaves memory
+untouched. Require this for every reachable prefix without assuming
+the heap remains initialized.
+
+### 2026-12-24 · Current words and permissions at each array access
+
+**Question.** A saved reference can still contain an in-range address
+after a write. What guarantees that a read observes the current value
+and that a write cannot invalidate a pending reader?
+
+**Decision.** [Follow the heap](../../scaffolding/tests/proof_lean_current_heap.tower)
+along the very same operand transitions as the frame proof. The
+transition relation `Visited` runs the resolved operation against
+memory. A failed load has no default value. The induction recovers
+the permissions from the checked program, without an oracle for
+the intermediate heaps. Keep a separate claim per future read.
+Two references to the same word can return their claims at different
+times. Before each visible effect, process the intervening claims
+including private arguments that produce no output. Skipped copies
+have no memory effect.
+
+**Proved.** `planOf` derives the initial permission sequence from
+the executable check. `cursorAt` and `continueAt` establish that
+at every reachable boundary after initialization the block is live,
+each caller address is aligned and in bounds, and the bytes encode
+the initial words updated by exactly the preceding taken copies.
+A permitted load returns that current word. A taken copy has no
+remaining reader of the destination. The remaining effects have a
+permission derivation through release. The caller can advance or
+finish by returning every claim and freeing the block. `reachesRelease`
+also constructs a full path with the correct trace and output.
+`checkedHeaps` applies to each matching allocation layout of a
+reconstructed program satisfying `Proven`. `recordedHeaps` connects
+both exported layouts of [Set a price](../../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+to their actual numbered guest events, bytes and printed words.
+
+**Boundary.** The transition can include a guard and its arm, a
+private call or a load and its consumer. The proof covers the
+initialized body of one scoped word array to release. The allocation
+failure and initialization results remain separate. It relies on
+the earlier reconstruction, guard and helper obligations, the
+Foundation and layout model, faithful export of the typed program
+and records, and the checking kernels. It does not certify arbitrary
+aliases, concurrent heaps or the machine code.
+
+**Replay.** The new 19 roots passed axiom inspection. Lean's kernel
+and Tower with one and four workers accepted the standalone export
+of 2,549 declarations. Replacing each proof body individually gave
+38 rejections at the edited declarations. The 17 control clauses
+cover repeated loans, missing and reordered effects, pending
+arguments, current words, skipped writes and an absent allocation.
+The integrated export passed 478 axiom checks and replayed 4,893
+declarations with matching Tower reports and Lean acceptance.
+The ten registered caller checks passed in 470.77 s. Regenerating
+the proof with the new serial recorder at `91b8ace31` produced
+byte-identical text.
+
+**Qualification.** The caller and frame tree
+`21157edf83bce612db60abc4b3726828a3f3d991` on `273194a9a` hit
+900 s while verifying deployment. The deadline closed the browsers.
+Core and sanitizers took 496 s, bootstrap 447 s, Node 522 s, opcode
+suites 421 s and 262 s and Playwright 669 s with 227 passes and one
+skip. The same three slowest cases described above took 396, 294
+and 192 s. No tests removed, no receipt or commit. Integrated the
+serial recorder and both journal entries before adding this proof.
+Only a complete rerun can qualify the combined tree.
+
+**Next check.** Save an element by value and print it after updating
+the array. The saved word must keep its old value without extending
+the original loan. Reading through an invalidated reference must
+still fail.

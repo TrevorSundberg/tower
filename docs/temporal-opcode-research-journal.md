@@ -259989,3 +259989,34 @@ remain experimental. The full Tower language, the mixed refusals and
 incremental LLVM code generation remain open. Reproduction commands,
 input hashes and logs are under build/temporal-foreign/evidence/frontend
 in range-commands.md, finaljoin and siblings.
+
+### 2026-12-24 · Preserving array locals across a call
+
+[Set a price](../scaffolding/examples/proofs/stronghold_access/set_price.tower)
+now has a separate check that follows projected caller locals from
+allocation to release. It derives the reads and writes from the actual
+operands. The proof requires them to match the permission plan and
+the resulting heap execution. Substituting an earlier saved address
+for a later one still fails when both select the same index. The
+[Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--following-the-owner-through-the-callers-actual-locals)
+records the scope, trusted assumptions, both kernel replays, 19
+registered controls, altered records and reproduction commands.
+
+### 2026-12-24 · Bounds at every array caller transition
+
+The [frame proof](../scaffolding/tests/proof_lean_frame_progress.tower)
+derives bounds for every address in the initialized caller's locals,
+including unused temporaries, and progress to another step or the
+final release. In-range storage and permission to use a saved
+reference are separate obligations. The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--every-reachable-array-caller-frame)
+records the proof, scope, reproduction, 459 axiom audits, altered
+terms, the previous run's timeout and Jenkins 1036.
+
+### 2026-12-24 · Array permissions and actual memory
+
+The [heap proof](../scaffolding/tests/proof_lean_current_heap.tower)
+tracks current words and remaining read permissions through each
+reachable caller transition and proves a path to release. The
+[Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--current-words-and-permissions-at-each-array-access)
+gives the scope, replay results, failure controls and qualification
+status.
