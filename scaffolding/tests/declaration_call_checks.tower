@@ -33,7 +33,7 @@ fn declaration_call_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usi
     units_check(work_budget_snapshot(frontend_units_work_budget(batch), &snapshot)
         && snapshot.used_lanes == 0, "Declaration call jobs drain before publication");
     if failure {
-        var wanted = "Ambiguous imported name 'function'; use an import alias";
+        var wanted = "Ambiguous imported name 'function'; use an import alias\n  function in call_left.tower at line 1, column 17\n  function in call_right.tower at line 1, column 17";
         var error = frontend_units_error(batch);
         if strcmp(error, wanted) != 0 { puts(error); }
         units_check(frontend_units_failed(batch) == 1 && strcmp(error, wanted) == 0

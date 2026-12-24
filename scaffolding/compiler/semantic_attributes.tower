@@ -227,20 +227,6 @@ fn sem_implicit_check(c: SemanticContext*, attribute: void*, target: FoundationN
     return shaped;
 }
 
-// Use the written function name and its defining file, even when two
-// imports expose the same name or a third module re-exports a conversion.
-fn sem_implicit_candidate_text(c: SemanticContext*, caller: void*, function: void*): u8* {
-    var name = sem_member(function, "name");
-    var text = sem_cat(c, "\n  ", sem_tokens(c, name));
-    if !sem_ok(c) { return null; }
-    var owner = sem_owner(c, function);
-    if owner != null && owner != caller {
-        text = sem_cat(c, text, sem_cat(c, " in ", sem_module_path(c, owner)));
-        if !sem_ok(c) { return null; }
-    }
-    return sem_cat(c, text, sem_cat(c, " at ", sem_position_text(c, name)));
-}
-
 // The conversion from one exact type to another that the use site reaches
 // through imports without an alias, as it reaches the prelude's types.
 fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to: FoundationType*): void* {
@@ -257,10 +243,7 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
         if found != null {
             var message = sem_cat(c, "Ambiguous implicit conversion from ", sem_cat(c, sem_type_name(c, from),
                 sem_cat(c, " to ", sem_type_name(c, to))));
-            if !sem_ok(c) { return null; }
-            message = sem_cat(c, message, sem_implicit_candidate_text(c, owner, found));
-            if !sem_ok(c) { return null; }
-            sem_fail(c, use, sem_cat(c, message, sem_implicit_candidate_text(c, owner, function)));
+            sem_ambiguity(c, use, owner, message, found, function);
             return null;
         }
         found = function;

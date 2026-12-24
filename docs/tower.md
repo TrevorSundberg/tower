@@ -1478,6 +1478,35 @@ another module is a different type and marks nothing. The checker consumes
 the marker, so canonical Foundation carries plain functions, every
 conversion in it already a call.
 
+## Ambiguous imports
+
+When two open imports supply the same name, Tower points to the use and
+lists the first two conflicting declarations. For example, if
+[`left/tools.tower`](../scaffolding/compiler/semantic_module_cases/twins/left/tools.tower)
+and [`right/tools.tower`](../scaffolding/compiler/semantic_module_cases/twins/right/tools.tower)
+both define `helper`, the [unqualified call](../scaffolding/compiler/semantic_module_cases/twins/open_ambiguous.tower)
+reports both paths and the position of each function name.
+
+```text
+Ambiguous imported name 'helper'; use an import alias
+  helper in left/tools.tower at line 3, column 4
+  helper in right/tools.tower at line 3, column 4
+```
+
+Give one import an alias to choose each function explicitly where needed.
+
+```tower
+import tower;
+import left.tools;
+import right.tools as right;
+
+print(helper());       // 1
+print(right.helper()); // 2
+```
+
+An indirect type conflict names the files that define the types. Two
+imports of the same declaration still refer to a single binding.
+
 ## Unknown names
 
 A name that resolves to nothing is reported with the closest visible

@@ -4,7 +4,8 @@ test() {
     scope_reset();
     scope_file("a.tower", "callable/a.tower");
     scope_file("b.tower", "callable/b.tower");
-    assert(scope_rejects("callable/ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
+    assert(scope_rejects("callable/ambiguous.tower",
+        "Ambiguous imported name 'helper'; use an import alias\n  helper in a.tower at line 2, column 4\n  helper in b.tower at line 2, column 4",
         "main.tower", "helper(1)"), "An ordinary callable and a template can be ambiguous");
     assert(both_outputs("callable/local_override.tower", "callable/local_override.expected"), "Local callable shadows template");
     scope_reset();

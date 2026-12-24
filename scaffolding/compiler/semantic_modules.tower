@@ -676,6 +676,33 @@ fn sem_name_owned_by(owners: SemanticNameOwners*, module: void*): bool {
     return false;
 }
 
+// Read the written name from the declaration, even for an escaped name
+// or a type visible through an intermediate module.
+fn sem_candidate_text(c: SemanticContext*, caller: void*, declaration: void*): u8* {
+    var name = sem_member(declaration, "name");
+    var text = sem_cat(c, "\n  ", sem_tokens(c, name));
+    if !sem_ok(c) { return null; }
+    var owner = sem_owner(c, declaration);
+    if owner != null && owner != caller {
+        text = sem_cat(c, text, sem_cat(c, " in ", sem_module_path(c, owner)));
+        if !sem_ok(c) { return null; }
+    }
+    return sem_cat(c, text, sem_cat(c, " at ", sem_position_text(c, name)));
+}
+
+fn sem_ambiguity(c: SemanticContext*, use: void*, caller: void*, message: u8*, first: void*, second: void*): void {
+    if !sem_ok(c) { return; }
+    message = sem_cat(c, message, sem_candidate_text(c, caller, first));
+    if !sem_ok(c) { return; }
+    sem_fail(c, use, sem_cat(c, message, sem_candidate_text(c, caller, second)));
+}
+
+fn sem_import_ambiguity(c: SemanticContext*, node: void*, name: u8*, first: void*, second: void*, indirect: bool): void {
+    var prefix = indirect ? "Ambiguous imported type '" : "Ambiguous imported name '";
+    var message = sem_cat(c, prefix, sem_cat(c, name, "'; use an import alias"));
+    sem_ambiguity(c, node, null, message, first, second);
+}
+
 fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: void*, name: u8*): void* {
     var found = sem_owned(table, owner, name);
     if found != null {
@@ -702,7 +729,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
                 var different = found != null;
                 different &&= found != candidate;
                 if different {
-                    sem_fail(c, node, sem_cat(c, "Ambiguous imported name '", sem_cat(c, name, "'; use an import alias")));
+                    sem_import_ambiguity(c, node, name, found, candidate, false);
                     return null;
                 }
                 found = candidate;
@@ -730,7 +757,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
             var candidate = sem_name_owned_by(&owners, scope) ? sem_owned(table, scope, name) : null;
             if candidate != null {
                 if found != null && found != candidate {
-                    sem_fail(c, node, sem_cat(c, "Ambiguous imported type '", sem_cat(c, name, "'; use an import alias")));
+                    sem_import_ambiguity(c, node, name, found, candidate, true);
                     return null;
                 }
                 found = candidate;
@@ -818,7 +845,7 @@ fn sem_callable_visible(c: SemanticContext*, table: SemanticTable*, node: void*,
                 // name-resolvable while those queries are still pending.
                 if different && sem_foreign_same_name(found, candidate) { different = false; }
                 if different {
-                    sem_fail(c, node, sem_cat(c, "Ambiguous imported name '", sem_cat(c, name, "'; use an import alias")));
+                    sem_import_ambiguity(c, node, name, found, candidate, false);
                     return null;
                 }
                 found = candidate;

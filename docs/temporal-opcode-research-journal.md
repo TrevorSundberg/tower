@@ -259322,3 +259322,49 @@ repair. The 12 detailed outputs matched. Sixty short scenarios and ten
 through the end of a match matched prior receipts and visit streams.
 These use temporal input edits. History creation and disposal still
 need separate measurements to localize the remaining cost.
+
+### 2026-12-24 · Locate both declarations behind an ambiguous imported name
+
+Two open imports of `left.tools` and `right.tools` made `helper()` ambiguous
+at the call. The suggestion to use an alias gave no indication which files
+supplied the declarations. The same gap affected values, callable templates
+and indirect types. Use the two declarations already selected by the
+checker. Share the conversion diagnostic's formatter for the written name,
+defining path and position. Keep the primary error and use offset. The
+first pair follows the existing search order, which can differ from import
+order for a transitive type. Do not enumerate hidden or later candidates.
+
+The open-import tests now check both files for equal basenames, a global,
+two visible functions among nine owners and an indirect type. The callable
+test covers a generic and an ordinary function together. The storage test
+checks the expanded diagnostic on terminal discovery retry. The manual
+example prints 1 and 2 after aliasing just the second import.
+
+On Linux x86-64 with LLVM 19, built both compilers with
+`bash playground/scripts/build-native.sh`. The first enum probe lacked its
+representation and failed in parsing. Specifying `i32` reached lookup.
+`tower-module-cache-regressions` is a CTest name. After initially using it
+as a build target, built `tower-module-cache-tests` and ran it through CTest.
+It and `tower-storage-tests scaffolding declaration-calls` passed. The latter
+reported zero retained buffers. Four focused browser compiler tests passed,
+including the implicit conversion cases. Chromium collectFirstEdit produced
+25 objects totalling 4,455,591 bytes, 122 fewer than in the previous release.
+
+On x86-64 Linux and WASI with one and four workers, all 76 checks across
+19 conflicts retained the previous diagnostic line and identified two
+declarations. Thirteen successful programs produced identical Foundation
+before and after on both targets. Both interpreters ran the source and
+replayed Foundation. Formatting twice agreed and all native runs matched.
+The separate RTX 4060 Ti checks matched nine scene planes, 22 Vulkan and
+WebGPU reconstructions and both shader modules.
+
+A separate 875-source comparison against `59cf1fc1e` matched all 576
+successful outputs and 299 diagnostics. On the idle Ryzen 5 9600X, run
+`--emit foundation --timings --jobs 1` alternating binaries at the same
+path and resource directory. After one warm-up, seven-run median total
+milliseconds before and after were 253.8 and 254.2 for the guide, 261.7
+and 263.3 for one visible helper among nine owners, 261.7 and 262.4 for
+an indirect type, and 806.6 and 806.8 for pack. No speedup claim. No
+tests were removed. An unqualified conflict still reports only the first
+pair. A future diagnostic could identify the import edges to edit when
+both declarations are reached through intermediate modules.

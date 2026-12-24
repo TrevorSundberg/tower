@@ -16,20 +16,26 @@ fn use_crowded(): void {
 
 test() {
     use_twins();
-    assert(scope_rejects("twins/open_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
-        "main.tower", "helper()"), "Ambiguity is diagnosed at the use");
+    assert(scope_rejects("twins/open_ambiguous.tower",
+        "Ambiguous imported name 'helper'; use an import alias\n  helper in left/tools.tower at line 3, column 4\n  helper in right/tools.tower at line 3, column 4",
+        "main.tower", "helper()"), "Same file names in different directories identify both functions at the call");
+    assert(scope_rejects("twins/global_ambiguous.tower",
+        "Ambiguous imported name 'count'; use an import alias\n  count in left/tools.tower at line 6, column 5\n  count in right/tools.tower at line 6, column 5",
+        "main.tower", "count"), "A global read identifies both variable declarations");
     assert(both_outputs("twins/local_override.tower", "twins/local_override.expected"), "Local function shadows open imports");
     assert(scope_rejects("twins/alias_hidden.tower", "Unknown function 'helper'; did you mean 'left.helper'?", "main.tower", "helper()"),
         "An aliased import keeps its declarations qualified");
     assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "left.missing()"),
         "Missing qualified member");
     use_crowded();
-    assert(scope_rejects("crowded/call_ambiguous.tower", "Ambiguous imported name 'helper'; use an import alias",
-        "main.tower", "helper()"), "Two open imports supply a name that nine modules bind");
+    assert(scope_rejects("crowded/call_ambiguous.tower",
+        "Ambiguous imported name 'helper'; use an import alias\n  helper in n1.tower at line 3, column 4\n  helper in n2.tower at line 3, column 4",
+        "main.tower", "helper()"), "Only the two open imports appear among nine modules that bind the name");
     assert(both_outputs("crowded/call_single.tower", "crowded/call_single.expected"),
         "One open import supplies a name that nine modules bind");
-    assert(scope_rejects("crowded/type_ambiguous.tower", "Ambiguous imported type 'Shape'; use an import alias",
-        "main.tower", "Shape"), "Two prelude imports supply one type name");
+    assert(scope_rejects("crowded/type_ambiguous.tower",
+        "Ambiguous imported type 'Shape'; use an import alias\n  Shape in n2.tower at line 4, column 8\n  Shape in n1.tower at line 4, column 8",
+        "main.tower", "Shape"), "An indirect type conflict names the defining modules");
     assert(both_outputs("crowded/type_single.tower", "crowded/type_single.expected"),
         "The only module that binds a type supplies it through a prelude import");
 }
