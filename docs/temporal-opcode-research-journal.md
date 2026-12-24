@@ -260753,3 +260753,138 @@ exact-match handling. The initial focused Node launch lacked its Wasm
 path. Pointing the test at the last verified reactor passed all 16 cases
 in platform, output syntax and data-driven scanners. Full qualification
 uses rebuilt compilers.
+
+### 2026-12-24 — Reusing complete calls in the serial opcode history
+
+The [retained frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)
+was dispatching only 458 guest operations for an imported operand edit but
+examining 624,739,925 visits individually. The [serial host](../scaffolding/host/native_opcode_serial.tower)
+now lets a session request an index over consecutive complete calls. The
+frontend requests it at 1,048,576 rows. A recursive guest uses a smaller
+threshold to test the same implementation on x64 and Wasm. No source names,
+module boundaries or special knowledge of a parser enter the reuse decision.
+
+The recorder indexes outer occurrences and returns, links that cross
+returns, allocation births and writer IDs. For a single isolated lane after
+one read it tracks the first use of incoming producers and individual input
+bytes. It includes accesses to the rest of a short read's destination so
+growth can change the producer of a previously untouched byte. During
+repair, ordinary operations establish the prefix. The index checks the
+incoming operands, arguments, memory edges, heap events and transfer bytes
+and bounds reuse at the first affected reader. A binary search selects a
+complete return before that reader. If these checks cannot establish reuse,
+the opcode walk continues at the current occurrence.
+
+A candidate borrows complete visit blocks, copies a partial block and takes
+a private copy before changing a link. Live outer bindings and writer
+versions come from recorded operations, including the allocation generation.
+No machine image is saved. Publication transfers ownership. Cancellation
+retires the candidate's own allocations and leaves the parent's links live.
+The index currently covers one range before effects. General shifted
+matching, multiple ranges, thread scheduling and the cost of visiting the
+remaining rows are still open. The index and restoring producers take time
+outside the individual inspection count.
+
+#### Frozen compiler comparison
+
+One Linux x64 process per variant on Xeon Gold 6130 CPU 26, release Tower
+and LLVM 19.1.7, one lane. Used the linked frontend recipe with identical
+guest and ordinary objects, the same frozen language and source inputs,
+and `/usr/bin/time -v taskset -c 26 ./retained_frontend` without oracles.
+The comparison uses the host at `1dfc39426` and the initial indexed variant
+on that base. Both produced byte-identical Foundation and diagnostics.
+The dispatch counts agreed. Durations include recorder work inside the
+revision timer.
+
+| Change | Guest operations | Inspected before | Inspected with index | Before (s) | With index (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First recording | 624,739,970 | 624,739,970 | 624,739,970 | 102.184 | 90.884 |
+| Imported 2 to 3 | 458 | 624,739,925 | 28,897,136 | 114.749 | 9.755 |
+| Local 1 to 20 | 6,443,881 | 624,739,868 | 79,441,627 | 97.337 | 21.744 |
+| Local 20 to 21 | 1,094 | 624,740,267 | 79,439,232 | 94.635 | 19.831 |
+| Undo 21 to 20 | 695 | 624,739,868 | 79,438,833 | 97.051 | 20.201 |
+| Identical | 0 | 0 | 0 | 0.000019938 | 0.000021837 |
+
+Wall, user and system seconds went from 508.40, 477.93 and 30.40 to
+164.54, 145.16 and 19.34. Process peak RSS went from 30,127,832 to
+18,151,820 KiB while initial retained bytes **grew** from 15,023,822,175
+to 15,315,789,311. These are single samples. The experiment establishes
+neither faster cold startup nor a reduction in retained memory.
+
+After integrating `6483ce706`, a separate `--check` run compared ordinary
+results and fresh histories for the five edits above. One recording,
+one discard and retry, one late acknowledgement rejected. Wrong results,
+refusals, fallbacks, history mismatches and storage failures were each
+zero. Counts including literals were 624,740,893, 624,740,836, 624,741,235,
+624,740,836 and 624,740,836. Each digest equalled its fresh counterpart.
+None met the 90% dispatch threshold. The ordinary reference took about
+1.82 to 2.36 seconds per edit. Each changed repair still took at least
+9 seconds. Use that run for correctness only as other checks used separate
+cores. This exercises Tower through checked Foundation and diagnostics.
+Emitted artifacts, subsequent execution and the original 31 mixed refusals
+still need independent acceptance evidence.
+
+#### Linked regression checks
+
+The recursive slots test edits two siblings that share instruction sites,
+changes length, undoes and repeats input. Each target accepted seven edits
+with two cancelled proposals, one no-op and zero wrong results, refusals,
+fallbacks or history failures. Native dispatched 6,722 operations and
+inspected 13,292 against 30,954 fresh. Wasm dispatched 6,726 and inspected
+13,310 against 30,975 fresh. The borrowed block checks cover aligned and
+partial returns, dense and sparse upper words, signed zero, NaN payloads,
+rejection and disposal of an outstanding proposal.
+
+A Wasm source scan exceeded the broad-edit timing bound on CPU 18 with
+both the old and experimental binaries. On CPUs 16–31 the new recursive
+test also exposed a first-edit regression in the validation loop. Disabling
+lazy Wasm compilation removed that failure. The inlined validation function
+had grown from 2,703 to 11,894 bytes. Selecting the optional typed callback
+once at range entry reduced it to 1,806 bytes. Normal Node 22.23.5 runs on
+CPUs 16–31 then passed all eleven focused guests on each target, including
+source and import scans, heap, clock, trap, callback and recursion. No
+assertion was removed or timing bound relaxed.
+
+With the callback and link ownership changes, all ten revisions in one
+isolated CPU 26 session matched both saved streams byte for byte. This
+run used the prior oracle outputs, without per-edit fresh history checks.
+The imported edit took 9.580 s. Deleting the producer's semicolon produced
+129 diagnostic bytes and empty Foundation. Restoring it returned exactly
+the previous Foundation. Those two edits dispatched 6,944,892 and
+27,334,904 operations but examined all 604,361,104 and 624,739,868 visits,
+taking 100.450 and 100.264 s. The next imported undo again examined only
+28,897,102 visits. Undoing the local length change and repeating the
+original input finished the session with one recording and zero dispatches
+on the repeat. Total wall, user, system and peak RSS were 382.17 s,
+345.47 s, 36.26 s and 30,659,456 KiB. Trace why a length change in the
+producer prevents sharing before tackling more regions.
+
+Pinning Node to CPU 18 again passed recursion but the 1,000-byte growth
+in source scan still exceeded its budget, 2.194 ms against a fresh
+recording of 0.780 ms. This remains an open timing failure even though
+the regular run passed. Keep the same broad-edit assertion.
+
+The final stream check used the frozen compiler input and the linked host
+before the upstream generics change. After rebuilding the release toolchain
+at base `382ccb110`, I compared each valid pair of source files with the
+corresponding accepted Foundation. Separate builds using `--jobs 1`,
+`--target x86_64-pc-linux-gnu`, `--emit object` and `--emit exe --cc clang`
+matched on object, executable, expected stdout and empty stderr for all nine
+valid revisions. The clean invalid build diagnosed the same missing semicolon
+at line 3, column 13, byte 42. Backend emission and linking ran independently.
+The earlier native link attempt overlapped Windows tool preparation and
+could not write towerc. I drained those jobs, built the driver first and
+regenerated the Windows inputs successfully. The move to `c0595b017`
+requires new qualification. Local logs and partial timings are under
+`build/temporal-intervals/evidence/qualification`.
+
+All ten clean comparisons also passed on `c0595b017`. The 17:57 UTC
+qualification at tree `80f2283baa` exited 1 at 809 s. The 1,000-byte
+Wasm import scan dispatched 12,002 of 12,023 operations in 1,740,477 ns.
+Fresh took 796,605 ns. This exceeded the broad-edit bound by 45,570 ns.
+The six immediate repetitions of both scan modules on CPUs 16–31 passed
+with the same assertions. Preserve the failure and all limits. The
+18:12 UTC retry passed every stage in 878 s. The hook then rejected
+the stale base because main advanced to `4bf189299`. Timings are in
+`build/temporal-intervals/qualification/80f2283baa-*.checkpoints`.
+Requalify after integrating upstream. No failure mode or test was removed.

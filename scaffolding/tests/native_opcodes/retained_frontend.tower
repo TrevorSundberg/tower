@@ -53,6 +53,7 @@ fn check_revision(s: Serial*, input: ByteBuffer*, elapsed: u64): bool {
     var reference = tw_native_open();
     if reference == null { return false; }
     defer tw_native_close(reference);
+    index_calls(reference,s.call_block_rows);
     start = now();
     if !tw_native_record_next(null,reference,input.data,input.length,null,0) {
         puts(tw_native_problem(reference) ?? "Cold verification failed");
@@ -178,6 +179,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var s = tw_native_open();
     if s == null { return 2; }
     defer tw_native_close(s);
+    index_calls(s,InitialVisitRows);
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
     for (var i = first; i < argc; i += fields) {

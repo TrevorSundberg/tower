@@ -115,6 +115,7 @@ fn verify(s: Serial*, b: ByteBuffer*, stats: Totals*, elapsed: u64): void {
     var r = tw_native_open();
     require(r != null,"Cannot open fresh compiler guest");
     defer tw_native_close(r);
+    if s.call_block_rows != 0 { index_calls(r,s.call_block_rows); }
     start = now();
     require(tw_native_record_next(null,r,b.data,b.length,null,0),tw_native_problem(r) ?? "Fresh recording failed");
     var recording = now()-start;

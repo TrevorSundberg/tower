@@ -108,7 +108,40 @@ fn check_siblings(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
     }
 }
 
+// A new read length can reach the same calls. Compare every published
+// occurrence, ordered use, effect and digest with an independent recording.
+fn check_call_ranges(): void {
+    var s = tw_native_open();
+    require(s != null,"Cannot open indexed guest");
+    defer tw_native_close(s);
+    index_calls(s,SparseVisitGrowth);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    require(bytes_assign_text(&input,"2a1b",4),"Cannot seed sibling calls");
+    record(s,&input,&totals);
+    var r = &s.old.ranges;
+    require(r.boundary != 0 && r.returns.length == 2,"Missing two complete root calls");
+    var sequence: Splice[7] = {
+        {"2a1c",3,0}, {"2a1c!",4,0}, {"2a1c",4,0}, {"2a1c",4,0},
+        {"2d1c",1,2}, {"2a1c",1,2}, {"2a1b",3,0}
+    };
+    for (var i: usize = 0; i < countof(sequence); ++i) {
+        var step = &sequence[i];
+        require(bytes_assign_text(&input,step.text,strlen(step.text)),"Cannot form sibling edit");
+        edit(s,&input,&totals,step.prefix,step.suffix,i == 3 ? 0 : 1,i == 0 || i == 2);
+        require(r.returns.length == 2,"Lost a call after an indexed edit");
+        if i == 3 { continue; }
+        var retained = i == 4 || i == 5 ? 0 : r.returns.data[i == 1 || i == 2 ? 1 : 0].last;
+        require(s.shared_through == retained,"Skipped a changed call or walked a reusable one");
+        require((s.old.stats.inspected < s.old.stats.occurrences) == (retained != 0),
+            "Wrong recorder work at a call boundary");
+    }
+    require(report(s,&totals) == 0,"Indexed call repair missed the edit budget");
+}
+
 fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
+    if slots { check_call_ranges(); }
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
     var totals: Totals = default;

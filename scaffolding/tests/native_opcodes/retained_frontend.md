@@ -19,6 +19,14 @@ storage and broad repair limits. The host includes the aggregate bytes in
 its additional digest. The verifier never supplies a result to the next
 edit. Omit `--check` to run just the retained compiler.
 
+The host asks the shared serial recorder to index complete calls. On a
+single lane after one read, the recorder can reuse consecutive calls
+whose arguments, memory producers and observed input bytes still match.
+It stops at the last complete return before a changed dependency. Where
+the index cannot establish reuse, ordinary opcode repair continues at the
+current occurrence. The same index runs on the recursive guest in
+[the linked tests](serial_callbacks.tower).
+
 This is a manual Linux x64 experiment through Foundation. Code generation
 and linking are still separate stages. The standard `towerc` command does
 not yet retain its frontend. The guest accepts packets shorter than 65,536
@@ -111,8 +119,10 @@ i=$t/frontend_inputs
 Require one recording, equal fresh and accepted digests and row counts,
 and zero reported failures. The revision timer excludes both oracles,
 input file I/O and output materialization. `executed` counts guest
-dispatches and `inspected` counts visits examined by the recorder. Neither
-measures all recorder work. To exercise insertion, syntax error, recovery
+dispatches and `inspected` counts visits examined individually during
+validation. Checking the index, restoring live producers from their writes
+and managing shared storage take time outside those counts.
+To exercise insertion, syntax error, recovery
 and undo in the same session, append groups with the producers
 `longer.tower`, `broken.tower`, `longer.tower` and `original.tower`.
 Compare the final two streams with the originals. A missing semicolon
