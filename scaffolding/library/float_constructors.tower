@@ -11,11 +11,12 @@ parse TowerExpression |= F32Triple => replace { `f32_3` };
 parse TowerExpression |= F32Quad => replace { `f32_4` };
 parse F32QuadCall = F32Quad | 'float4';
 
-// Supply the same f32 context as a field initializer to numeric literals.
-// A typed i32 or f64 value still requires an explicit conversion.
+// Only a known vector supplies several components. Check every scalar
+// against f32 at the argument, just as for an f32 field initializer.
 fn float4_input(T: type): type {
-    if type_value(T) == type_value(i32) || type_value(T) == type_value(f64) { return f32; }
-    return T;
+    var kind = type_value(T);
+    if kind == type_value(f32_2) || kind == type_value(f32_3) || kind == type_value(f32_4) { return T; }
+    return f32;
 }
 
 fn float4_width(T: type): usize {

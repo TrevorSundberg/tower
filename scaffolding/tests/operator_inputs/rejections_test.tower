@@ -39,6 +39,8 @@ test() {
     expect_rejection("operator_inputs/f32_3_short", three);
     expect_rejection("operator_inputs/f32_3_excess", three);
     expect_rejection("operator_inputs/f32_3_narrow", "Expected f32, got u32; use an explicit conversion");
+    expect_rejection("operator_inputs/f32_4_narrow", "Expected f32, got u32; use an explicit conversion");
+    expect_error_offset("261");
     expect_rejection("operator_inputs/float4_short", "f32_4 needs exactly four components");
     expect_rejection("operator_inputs/float4_excess", "f32_4 needs exactly four components");
     expect_rejection("operator_inputs/float4_narrow", "Expected f32, got f64; use an explicit conversion");

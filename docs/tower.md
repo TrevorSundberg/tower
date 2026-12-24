@@ -457,6 +457,8 @@ var uv = f32_2(1, 2);
 var rgb: f32_3 = f32_3(uv.yx, 3);
 var pixel = f32_4(rgb, 1);
 print(pixel == f32_4(2, 1, 3, 1));
+var alpha: u8 = 255;
+print(f32_4(rgb, alpha) == f32_4(2, 1, 3, 255));
 print(f32_3(2, uv) == f32_3(2, 1, 2));
 print(f32_2(0.5) == f32_2(0.5, 0.5));
 ```
@@ -464,9 +466,11 @@ print(f32_2(0.5) == f32_2(0.5, 0.5));
 Each argument runs once, left to right. A pair can come before or after a
 scalar in `f32_3`. A four-lane call accepts two pairs, a triple and a scalar,
 or a pair and two scalars in any order. All three calls accept scalar lists
-and work in `comptime`. Numeric literals take the `f32` context. For a typed
-`u32` or `f64` value, write `convert(f32, alpha)` explicitly. The earlier
-`float4` spelling still works.
+and work in `comptime`. Scalar arguments follow the usual `f32` rules.
+Numeric literals take the `f32` context and small integers such as `u8` and
+`i16` convert exactly. A byte value of 255 becomes 255.0. For a typed `u32`
+or `f64` value, write `convert(f32, alpha)` explicitly. The earlier `float4`
+spelling still works.
 
 The [scene-plane image helper](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/value_widths.tower)
 uses `f32_3(xy, pixel.b)` and `f32_4(offset, pixel.a)`. The constructor

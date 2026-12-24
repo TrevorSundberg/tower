@@ -1,0 +1,10 @@
+import tower;
+import library.float_constructors;
+
+parse TowerExpression |= 'with_alpha' '(' $rgb:TowerExpression ',' $a:TowerExpression ')'
+    => replace { f32_4($rgb, $a) };
+
+print(1);
+var rgb = f32_3(1, 2, 3);
+var alpha: u32 = 4;
+var pixel = with_alpha(rgb, alpha);

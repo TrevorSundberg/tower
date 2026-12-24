@@ -259034,3 +259034,39 @@ fragment. On 38 inputs the compiler and proof exporter agreed.
 All 60 executions matched. Replacing any one of 36 new proofs made
 replay fail with both worker counts. General lifetime inference and
 a theorem covering the full admission pass remain open.
+### 2026-12-24 · Let scalar components of `f32_4` use ordinary conversions
+
+A staged replacement probe found that `f32_4(rgb, alpha)` rejected a
+`u8` with “Expected a fixed f32 vector”. A `u32` got the same error at the
+constructor, hiding which argument needs an explicit conversion. The
+three-lane constructor and ordinary `f32` parameters accepted the byte.
+The four-lane helper only supplied scalar context to the default literal
+types and passed other types to the vector width check.
+
+In `library.float_constructors`, preserve the three known vector types
+when counting lanes and check each remaining argument as `f32`. Keep the
+width check ahead of evaluation. The shared statement test now observes
+a leading `u16`, two post-increments of one `i16`, and a staged byte
+alpha. A user rule forwarding `alpha` pins the `u32` error to byte 261
+at the use site before any output. The old module failed the value test
+and blamed the outer rule at column 13 instead of 29.
+
+The manual example, shared fixture and boundary probe passed both
+interpreters and Foundation replay for x86-64 and wasm32, formatting
+twice and native execution. The probe included a module-defined
+implicit conversion. A byte-backed enum still needs a conversion just
+as it does in an ordinary `f32` initializer. All 40 checks of rejection
+sites passed across the two targets and one and four workers.
+
+Of 875 existing inputs, the same 576 compiled and the same 299 failed.
+Nine Foundation texts changed in the staged helper, with generated
+names and source positions also moving in two. The eight-call native
+object matched byte for byte. All nine scene planes and 22 Vulkan and
+WebGPU reconstruction hashes matched the previous run.
+
+Seven measured one-worker `--emit foundation --timings` rounds after
+warmup alternated modules at one executable path. Whole-compile medians
+were 821.7 to 826.0 ms for the eight calls and 807.1 to 809.6 ms for
+packing a triple and alpha. These small changes do not establish a
+speedup. Next check enum conversion consistency independently of vector
+construction. No change to the grammar, compiler or shader layout.
