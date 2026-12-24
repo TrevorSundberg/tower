@@ -337,7 +337,7 @@ fn meaning_value(m: Meaning*, node: void*, at: usize): u64 {
         if n.left != null { meaning_value(m, n.left, at); }
         if n.right != null { meaning_value(m, n.right, at); }
         if n.third != null { meaning_value(m, n.third, at); }
-        meaning_fail(m, MeaningOutcome.Trap, "Type construction requires compile-stage capability", at);
+        meaning_fail(m, MeaningOutcome.Trap, "Type construction requires compile-stage capability", n.start);
         return 0;
     }
     if n.kind == KCall { return meaning_call(m, n, at, null); }

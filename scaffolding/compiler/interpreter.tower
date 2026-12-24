@@ -1507,7 +1507,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
 fn ix_construct_type(m: IMExecution*, node: void*, n: FoundationNode*, offset: usize): u64 {
     // FinishValue has already evaluated the ordinary operands left to right.
     if m.context == null || !m.context.construct_types {
-        ix_fail(m, "Type construction requires compile-stage capability", offset);
+        ix_fail(m, "Type construction requires compile-stage capability", n.start);
         return 0;
     }
     var request = &m.context.type_construction;

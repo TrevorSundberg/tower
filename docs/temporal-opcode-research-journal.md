@@ -261199,3 +261199,54 @@ configuration. The source check rejected a missing, empty, changed, reordered,
 truncated or extended text export and accepted LF and CRLF. Direct browser
 readers still need this generated file. Removing their dependency on the
 checked-in export remains separate work.
+
+## 2026-12-24 — Keep source locations when Fast runs a graph with type values
+
+On 3d412ca59 the new imported-function regression failed. Calling a function
+that reached integer_type printed 3 and then diagnosed the opening brace at
+driver_policy.tower:2:17 in Graph. Fast attributed it to types.tower:27:112,
+inside an unrelated conversion. In the earlier single-file reduction, the
+driver_report breakpoint showed offset 12754 for both Fast on the original
+86-byte input and both engines on the 1303-byte emitted Foundation. It
+located byte 1211 in two different files. This was a generated location
+being resolved against the original modules.
+
+The driver still lowers and optimizes IR and writes requested IR outputs.
+When type_object_program_result already requires canonical Foundation,
+source interpretation can prepare Fast on the checked graph itself.
+Formatting and reparsing that same graph lost source provenance. A driver
+change alone fixed the filename but left the opening brace. The capability
+failure now takes the constructor start in Graph, Fast and the independent
+Foundation evaluator. Fast changes the instruction source only around the
+trap. Earlier operand failures still win. The test in driver_compilation.tower
+requires the imported name, line 4, column 24, message and stdout in both
+modes. The reference example in docs/type-values.md reports 3:24.
+This does not add source maps to bytecode or change LLVM reconstruction
+for programs whose reachable graph does not require type identity.
+
+LLVM 19 Release via playground/scripts/build-native.sh --configure-only,
+ninja -j8 towerc tower-driver-tests tower-execution-tests runtime_bind,
+ctest -R '^tower-driver$' and tower-execution-tests scaffolding with
+types, functions and semantics passed. Across 19 CLI entries, x86_64
+Linux and wasm32-wasi, jobs 1 and 4, default and --no-optimize, all 304
+candidate runs agreed in stdout, diagnostic, location and status. The
+76 parent runs agreed after excluding location. One test copy named
+types.tower initially shadowed the prelude. The matrix used the fixture's
+original name type_object_values.tower.
+
+Using distinct resource paths made depfiles name different directories.
+After verifying that difference, I repeated both compilers under identical
+paths. All 100 comparisons matched byte for byte across raw and optimized
+LLVM, dependency lists, Foundation and bytecode. Both textual output modes
+also matched when combined with --interpret-fast. The candidate read the
+20 parent packages with the expected results. Nine scene-plane comparisons,
+22 Vulkan and WebGPU reconstruction hashes and both shader modules matched
+the previous run. The first-edit probe grew by 41 bytes to 4,455,369.
+
+On an idle Ryzen 5 9600X with the same paths, towerc --interpret-fast
+--timings, one warm-up and six measured rounds alternating compiler order,
+the type_object_values median total moved from 312.26 to 261.29 ms at
+one worker and 332.68 to 280.84 ms at four. The runtime failure moved from
+291.54 to 258.15 ms and 320.03 to 275.83 ms. The staged policy control
+still uses LLVM reconstruction and moved from 292.77 to 297.82 ms and
+317.74 to 318.34 ms. These results describe these three CLI inputs only.

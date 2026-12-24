@@ -130,8 +130,23 @@ available.
 
 Construction currently requires compile-stage capability. Reaching one at runtime
 evaluates its operands in order, preserving earlier effects and operand failures,
-then reports the missing capability. It is not silently constant-folded. Static
-signature and nominal identity forms retain their existing preparation, with
+then reports the missing capability at the constructor. When running Tower
+source, both `--interpret` and `--interpret-fast` use its original location,
+including inside an imported function. For example, calling `make` at runtime
+reports the error at `integer_type` on line 3, column 24.
+
+```tower
+import tower;
+fn make(): void {
+    var result: type = integer_type(32, 1);
+}
+make();
+```
+
+To construct the type during staging, return it from a type function and
+use it in a type binding, as in the `step_type` example below.
+
+Static signature and nominal identity forms retain their existing preparation, with
 ordinary callee bindings taking precedence. The frozen `6aa8ffb` successor passes
 the complete type suite. Later matched capture integration closes the historical
 aggregate failures: compiler `30fd58bd` passes aggregate stages and the defined

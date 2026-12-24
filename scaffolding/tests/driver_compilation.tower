@@ -17,9 +17,18 @@ fn driver_test_interpreter_transport(compiler: u8*, fast: bool): void {
     status = driver_test_compile(compiler, "driver foreign.tower", "object", "unused.o", mode, null);
     driver_check(status == 1, "missing foreign diagnostic");
     driver_test_read("driver stderr.txt", "No native interpreter binding for 'unavailable'", false);
+
+    status = driver_test_compile(compiler, "driver policy.tower", "object", "unused.o", mode, null);
+    driver_check(status == 1, "runtime type construction must fail");
+    driver_test_read("driver stdout.txt", "3\n", true);
+    driver_test_read("driver stderr.txt", "driver_policy.tower:4:24: Type construction requires compile-stage capability\n", false);
 }
 
 fn driver_test_compilation(compiler: u8*): void {
+    var module = "import tower;\nfn make(): void {\n    print(3);\n    var result: type = integer_type(32, 1);\n}\n";
+    var client = "import tower;\nimport driver_policy;\nmake();\n";
+    driver_check(driver_write_file("driver_policy.tower", module, strlen(module))
+        && driver_write_file("driver policy.tower", client, strlen(client)), "imported constructor fixture");
     driver_test_interpreter_transport(compiler, false);
     driver_test_interpreter_transport(compiler, true);
     var status = driver_test_compile(compiler, "driver fixture with spaces.tower", "foundation",

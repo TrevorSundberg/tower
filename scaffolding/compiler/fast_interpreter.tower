@@ -483,7 +483,10 @@ fn fm_value(f: FMState*, node: void*): usize {
         if n.right != null { fm_value(f, n.right); }
         if n.third != null { fm_value(f, n.third); }
         var result = fm_register(f);
+        var statement = f.current_offset;
+        f.current_offset = n.start;
         fm_emit(f, FMTypeConstruction, result, 0, 0);
+        f.current_offset = statement;
         return result;
     }
     if n.kind == KFunctionReference {
