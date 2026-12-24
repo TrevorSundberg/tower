@@ -260713,3 +260713,43 @@ pairs on an idle Ryzen 5 9600X measured one-worker whole-compile medians of
 constructor arguments and 289.10 to 288.90 ms for the refusal. These do
 not establish a speedup. The nine scene outputs, 22 device results and
 two shader modules matched the prior release. No syntax or grammar changed.
+
+### Borrowed NUL text prefixes in tools and the backend
+
+At 6483ce706, driver link flags and compiler project packaging had the
+same prefix loop. The backend and Draw's editor source tool (79011207)
+had equivalent loops. Keep the counted lexer checks separate. Their input
+may end without a terminator.
+
+`library.byte_span.text_starts_with` borrows two NUL-terminated strings,
+compares bytes until the prefix ends or a mismatch occurs and never
+allocates. The driver and compiler project tools use it directly. Preserve
+`backend_prefix` for existing importers by forwarding to the library.
+Include the library in the browser's backend text source list. The byte
+library checks empty, exact, shorter, extended, separator, high-byte and
+embedded-NUL cases. The existing allocator fixture tests a moved buffer
+and checks the allocation counter.
+
+On Linux x64 with the checked-in bootstrap, `--library --emit object
+--jobs 1 --target x86_64-pc-linux-gnu --cc clang-19` and LLD 19, an
+entry exercising driver_native_link_option, compiler_project_test_source
+and backend_prefix produced byte-identical objects and executables on
+both trees. A second fixture checked 16 alternating matches and misses
+from argv, rotating by seven pairs, 33,554,432 comparisons per run,
+six rounds in alternating order pinned to CPU 2. All four Tower forms
+(old driver loop, old backend loop, shared and forwarding) produced
+identical executable bytes, 16,777,216 matches and 3,474 bytes of
+text, data and BSS. Median CPU times ranged from 100.53 to 101.12 ms.
+
+An alternative for the macOS and Vulkan transition observers' 13 fixed
+keys ran faster on this Linux fixture, but combined text, data and BSS
+grew from 3,711 to 7,555 bytes. Leave their existing libc calls in place.
+This comparison did not run the native window observers.
+
+Both `--test library/bytes.tower` and the core allocator fixture passed
+with one and four jobs. The tests rejected five deliberate faults in the
+stop condition, last-byte comparison, high bytes, empty prefix and
+exact-match handling. The initial focused Node launch lacked its Wasm
+path. Pointing the test at the last verified reactor passed all 16 cases
+in platform, output syntax and data-driven scanners. Full qualification
+uses rebuilt compilers.

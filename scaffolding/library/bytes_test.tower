@@ -12,6 +12,15 @@ test() {
     assert(bytes_compare(&left[0], 2, &left[0], 3) < 0, "A matching prefix sorts before its extension");
     assert(bytes_equal(null, null, 0) && bytes_equal(&left[0], &right[0], 2), "Equality reads only the supplied count");
     assert(!bytes_equal(&left[0], &right[0], 3), "Equality includes the final byte");
+    assert(text_starts_with("", "") && text_starts_with("tower", ""), "Empty prefixes always match");
+    assert(text_starts_with("-Wl,-rpath=", "-Wl,-rpath=") && text_starts_with("-Wl,-rpath=lib", "-Wl,-rpath="),
+        "A link option can end at its prefix or carry a value");
+    assert(!text_starts_with("-Wl,-rpath", "-Wl,-rpath=") && !text_starts_with("-Wl,-rpath,", "-Wl,-rpath="),
+        "A missing or different separator must not match");
+    var key: u8[4] = {255, 128, 0, 7};
+    var text: u8[4] = {255, 128, 0, 8};
+    assert(text_starts_with(&text[0], &key[0]) && !text_starts_with(&text[1], &key[0]),
+        "Compare high bytes exactly and ignore storage after the terminator");
     assert(bytes_compare(null, 0, null, 0) == 0, "Empty null spans compare equal");
     assert(bytes_compare(null, 0, &left[0], 1) < 0, "An empty span sorts before a nonempty span");
 }

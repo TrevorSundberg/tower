@@ -9,6 +9,7 @@ import .tools.compiler_project_files;
 import .tools.compiler_support;
 import .backend.wasm_bytes;
 import .backend.wasm_archive;
+import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
@@ -28,7 +29,7 @@ fn project_compare_members(directory: u8*, reactor: u8*, hashes: vector(u8*)*, p
         && tool_tree_files(directory, ".", 0, &names), "enumerate support products");
     var archives: usize = 0;
     foreach(var name in &names) {
-        if !compiler_project_prefix(name, prefix.data) || !compiler_project_suffix(name, ".a.gz") { continue; }
+        if !text_starts_with(name, prefix.data) || !compiler_project_suffix(name, ".a.gz") { continue; }
         archives++; args.length = 0;
         utility_check(tool_join(&path, directory, name) && tool_process_argument(&args, "/usr/bin/gzip")
             && tool_process_argument(&args, "-dc") && tool_process_argument(&args, path.data)

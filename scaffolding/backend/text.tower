@@ -1,4 +1,5 @@
 import tower;
+import .library.byte_span;
 import .library.vector;
 import .library.decimal_text;
 
@@ -29,16 +30,7 @@ fn backend_equal(a: u8*, b: u8*): bool {
 }
 
 fn backend_prefix(a: u8*, b: u8*): bool {
-    var i: usize = 0;
-    loop {
-        if b[i] == 0 {
-            return true;
-        }
-        if a[i] != b[i] {
-            return false;
-        }
-        i++;
-    }
+    return text_starts_with(a, b);
 }
 
 fn backend_text_append(out: vector(u8)*, text: u8*, count: usize): bool {

@@ -221,6 +221,8 @@ linker tests cover the moved call sites.
 
 Import `library.byte_span` to call `bytes_equal(left, right, count)` on borrowed bytes. The count may be zero with null pointers. The SHA-256 and fixture helpers use this operation. Intgine event identity checks the size tag and all 16 payload bytes, including bytes beyond the tagged size.
 
+Use `text_starts_with(text, prefix)` from the same module for two borrowed NUL-terminated byte strings. It compares bytes case-sensitively, stops at the first mismatch or the prefix terminator and allocates nothing. An empty prefix always matches. For example, `text_starts_with("-Wl,-rpath=lib", "-Wl,-rpath=")` succeeds while a missing or different separator fails.
+
 ### Aggregate initialization
 
 Run `towerc --test scaffolding/compiler/semantic_aggregates.tower --test-details`

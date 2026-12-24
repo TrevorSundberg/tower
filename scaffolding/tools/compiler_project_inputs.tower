@@ -18,10 +18,6 @@ fn compiler_project_basename(path: u8*): u8* {
     for(var at: usize = 0; path[at] != 0; at++) { if path[at] == *"/" { begin = path + at + 1; } }
     return begin;
 }
-fn compiler_project_prefix(text: u8*, prefix: u8*): bool {
-    for(var at: usize = 0; prefix[at] != 0; at++) { if text[at] != prefix[at] { return false; } }
-    return true;
-}
 
 // Process cwd belongs to the child. env -C is the existing Linux host boundary;
 // generated commands are decoded into argv and never run as shell programs.

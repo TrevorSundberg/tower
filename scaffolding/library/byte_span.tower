@@ -7,3 +7,12 @@ fn bytes_equal(left: u8*, right: u8*, count: usize): bool {
     }
     return true;
 }
+
+// Borrow two NUL-terminated byte strings. Stop at the first mismatch or
+// the prefix terminator, without scanning the rest of either string.
+fn text_starts_with(text: u8*, prefix: u8*): bool {
+    for (var at: usize = 0; prefix[at] != 0; ++at) {
+        if text[at] != prefix[at] { return false; }
+    }
+    return true;
+}

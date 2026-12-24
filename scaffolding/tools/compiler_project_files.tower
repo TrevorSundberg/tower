@@ -8,6 +8,7 @@ import tool_words;
 import .backend.wasm_bytes;
 import .backend.wasm_names;
 import .backend.wasm_object_types;
+import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
@@ -89,9 +90,9 @@ fn compiler_project_tree(project: CompilerProjectFiles*, directory: u8*): bool {
     return true;
 }
 fn compiler_project_test_source(path: u8*): bool {
-    if compiler_project_prefix(path, "compiler/syntax_session_format_inputs/") { return compiler_project_suffix(path, ".expected"); }
-    if compiler_project_prefix(path, "library/") { return builtin_module_namespace(path); }
-    return (compiler_project_prefix(path, "tests/") || compiler_project_prefix(path, "examples/"))
+    if text_starts_with(path, "compiler/syntax_session_format_inputs/") { return compiler_project_suffix(path, ".expected"); }
+    if text_starts_with(path, "library/") { return builtin_module_namespace(path); }
+    return (text_starts_with(path, "tests/") || text_starts_with(path, "examples/"))
         && compiler_project_suffix(path, ".tower");
 }
 
@@ -142,7 +143,7 @@ fn compiler_project_unit_source(name: u8*): u8* {
 }
 fn compiler_project_tower_object(name: u8*): bool {
     return compiler_project_unit_source(name) != null || (compiler_project_suffix(name, ".o")
-        && (compiler_project_prefix(name, "tower-compiler-") || compiler_project_prefix(name, "tower-backend-")));
+        && (text_starts_with(name, "tower-compiler-") || text_starts_with(name, "tower-backend-")));
 }
 fn compiler_project_dependencies(project: CompilerProjectFiles*, build: u8*, object: u8*): bool {
     var path: ByteBuffer = default; var input: ByteBuffer = default; var words: vector(ByteBuffer) = default;
@@ -223,7 +224,7 @@ fn compiler_project_generated_path(out: ByteBuffer*, object: u8*, suffix: u8*): 
 fn compiler_project_unit(project: CompilerProjectFiles*, build: u8*, object: u8*): CompilerProjectUnit* {
     if !compiler_project_suffix(object, ".o") || !compiler_project_dependencies(project, build, object) { return null; }
     var name = compiler_project_basename(object); var key_name = name;
-    if compiler_project_prefix(name, "tower-") { key_name += strlen("tower-"); }
+    if text_starts_with(name, "tower-") { key_name += strlen("tower-"); }
     var suffix_bytes = strlen(".o"); var key_length = strlen(key_name) - suffix_bytes;
     var key: WasmBytes = { data: key_name, length: key_length };
     var existing = wasm_names_get(&project.unit_names, key);

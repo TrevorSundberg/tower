@@ -1,7 +1,6 @@
 import tower;
 import driver_types;
 import driver_support;
-import driver_link_flags;
 import driver_platform;
 import driver_paths;
 import driver_linux_libraries;
@@ -10,6 +9,7 @@ import driver_mapped_file;
 import .backend.link_types;
 import .backend.link_inputs;
 import .backend.linker_wasi;
+import .library.byte_span;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .library.vector;
@@ -49,11 +49,11 @@ fn driver_link_objects(options: DriverOptions*): i32 {
     var runpath: ByteBuffer = default; defer bytes_dispose(&runpath);
     for (var index: usize = 0; index < options.link_count; index++) {
         var input = options.links[index];
-        if driver_option_prefix(input, "-Wl,-rpath,") || driver_option_prefix(input, "-Wl,-rpath=") {
+        if text_starts_with(input, "-Wl,-rpath,") || text_starts_with(input, "-Wl,-rpath=") {
             if runpath.length != 0 && !driver_text(&runpath, ":") { return 1; }
             if !driver_text(&runpath, input + strlen("-Wl,-rpath,")) { return 1; } continue;
         }
-        if driver_option_prefix(input, "-Wl,--export-dynamic") { driver_argument(&arguments, "", input + strlen("-Wl,")); continue; }
+        if text_starts_with(input, "-Wl,--export-dynamic") { driver_argument(&arguments, "", input + strlen("-Wl,")); continue; }
         if driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread") {
             var name = driver_same(input, "-ldl") ? "libdl.so.2" : (driver_same(input, "-lm") ? "libm.so.6" : "libpthread.so.0");
             if !driver_linux_library(options.target, options.sysroot, name, &path) { return 1; } input = path.data;

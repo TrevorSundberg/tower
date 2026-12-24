@@ -1,5 +1,6 @@
 import library.testing;
 import bytes;
+import .library.byte_span;
 import .library.bytes_types;
 import utility_checks;
 import bytes_oracle;
@@ -189,6 +190,14 @@ fn byte_buffer_tests(): void {
     var old_pointer = actual.data;
     assert(bytes_assign_text(&actual, actual.data, 16), "Byte buffer terminator growth");
     assert(actual.data != old_pointer && actual.length == 16 && actual.data[16] == 0, "Byte buffer moving self-assign");
+    var calls = byte_test_calls;
+    var key: u8[3] = {14, 0, 15};
+    assert(text_starts_with(actual.data + 14, &key[0]) && text_starts_with(actual.data + 16, actual.data),
+        "Borrowed prefixes stop at the first NUL after a buffer move");
+    key[1] = 15;
+    key[2] = 0;
+    assert(text_starts_with(actual.data + 14, &key[0]) && !text_starts_with(actual.data + 15, &key[0])
+        && byte_test_calls == calls, "Prefix checks use the current bytes without allocating");
     assert(utility_equal(actual.data, &full[0], 16), "Byte buffer self-assign bytes");
     bytes_dispose(&actual);
     assert(bytes_append(&actual, "abc", 3), "Byte buffer overflow fixture");

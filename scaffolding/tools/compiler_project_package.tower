@@ -11,6 +11,7 @@ import .backend.wasm_archive;
 import .backend.wasm_object;
 import .backend.wasm_object_types;
 import .backend.wasm_names;
+import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
@@ -132,10 +133,10 @@ fn compiler_project_collect(project: CompilerProjectFiles*, inputs: CompilerProj
                 } else { if !compiler_project_support_input(inputs, support, path.data) { return false; } }
             }
         } else {
-            if compiler_project_prefix(argument, "-L") {
+            if text_starts_with(argument, "-L") {
                 if !compiler_project_path(&path, build, argument + strlen("-L")) || !compiler_project_word(&directories, path.data) { return false; }
             } else {
-                if compiler_project_prefix(argument, "-l") && !compiler_project_word(&libraries, argument + strlen("-l")) { return false; }
+                if text_starts_with(argument, "-l") && !compiler_project_word(&libraries, argument + strlen("-l")) { return false; }
             }
         }
     }
@@ -240,7 +241,7 @@ fn compiler_project_reactor(whole: CompilerProjectPackage*, name: u8*, build: u8
                 || !tool_shell_words(data.data, data.length, &response) { return false; }
             foreach(var & item in &response) { if !compiler_project_word(&arguments, item.data) { return false; } }
         } else {
-            if (compiler_project_prefix(argument.data, "--wrap=") || compiler_project_prefix(argument.data, "--undefined="))
+            if (text_starts_with(argument.data, "--wrap=") || text_starts_with(argument.data, "--undefined="))
                 && !compiler_project_word(&arguments, argument.data) { return false; }
         }
     }
@@ -254,7 +255,7 @@ fn compiler_project_reactor(whole: CompilerProjectPackage*, name: u8*, build: u8
     var allow_prefix = "--allow-undefined-file=";
     for(var at: usize = 0; at < linker.length; at++) {
         var argument = linker.data[at].data;
-        if !compiler_project_prefix(argument, allow_prefix) { continue; }
+        if !text_starts_with(argument, allow_prefix) { continue; }
         if !compiler_project_path(&path, build, argument + strlen(allow_prefix)) || !tool_read_file(path.data, CompilerProjectFileBytes, &data) { return false; }
         file.length = 0;
         if !compiler_project_text(&file, "imports-") || !compiler_project_text(&file, name)
