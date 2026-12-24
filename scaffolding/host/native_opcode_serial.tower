@@ -2041,12 +2041,16 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             reuse = saved.site == v.site;
         }
         var args: u64[3] = default;
+        // During the initial recording the guest supplied the comparison
+        // bit. Keep each edge, but read its value only during repair.
+        var observed_pair = pair && s.accepted == 0;
         for (var i: usize = 0; i < count; ++i) {
             var from = source_id(s,sources.inputs[i],false);
             if from == 0 { return 0; }
             v.inputs[i] = from;
-            args[i] = draft_word(t,from);
             ++t.stats.edges;
+            if observed_pair { continue; }
+            args[i] = draft_word(t,from);
             if reuse && (saved.inputs[i] == 0 || saved_word(&s.old,saved.inputs[i]) != args[i]) { reuse = false; }
         }
         if reuse { v.value = saved.value; }

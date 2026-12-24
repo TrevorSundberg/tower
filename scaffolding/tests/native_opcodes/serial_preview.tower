@@ -832,11 +832,16 @@ fn check_branch_operand(): void {
         defer vector_dispose(&s.order);
         defer clear_plan(&s.plan);
         require(open_lane(&s,&w),"Missing comparison lane");
+        // Change the right operand from 3 to 5 in case 2. This takes
+        // the false edge on capture and the true edge after repair.
+        var initially_false = which == 2;
+        var initial = initially_false ? targets.on_false : targets.on_true;
         append(&s,{site:1,value:4,..default},site_binding(&w,1));
-        append(&s,{site:2,value:5,..default},site_binding(&w,2));
+        append(&s,{site:2,value:initially_false ? 3 : 5,..default},site_binding(&w,2));
         w.pc = convert(usize,id-1);
-        require(tower_native_serial_step_v1(&w,convert(u64,id),NativeOpcode.Conditional,null,1,0) == targets.on_true &&
-            s.problem == null && w.pc == targets.on_true && w.pred == id && w.control == 3 && w.phi == 3 &&
+        predicate_calls = 0;
+        require(tower_native_serial_step_v1(&w,convert(u64,id),NativeOpcode.Conditional,null,initially_false ? 0 : 1,0) == initial &&
+            predicate_calls == 0 && s.problem == null && w.pc == initial && w.pred == id && w.control == 3 && w.phi == 3 &&
             s.draft.visits.length == 3 && s.draft.stats.edges == (single ? 1 : 2),"Missing initial predicate");
         var first = read_visit(&s.draft,3);
         require(first.inputs[0] == 1 && first.inputs[1] == (single ? 0 : 2) && first.site == id,"Untracked comparison");
@@ -848,12 +853,12 @@ fn check_branch_operand(): void {
         w.pc = convert(usize,id-1);
         predicate_calls = 0;
         var head: u64 = which == 1 ? (convert(u64,1)<<42)+4 : (which == 4 ? 0 : 4);
-        var dest = unchanged ? targets.on_true : targets.on_false;
+        var dest = unchanged || initially_false ? targets.on_true : targets.on_false;
         require(vector_push(&s.order,init(Boundary){lane:&w,site:convert(usize,dest),kind:NativeOpcode.Return,..default}),
             "Missing return");
         append(&s,{value:11,..default},null);
         append(&s,{site:1,value:head,..default},site_binding(&w,1));
-        append(&s,{site:2,value:which == 2 || single ? 3 : 5,..default},site_binding(&w,2));
+        append(&s,{site:2,value:single ? 3 : 5,..default},site_binding(&w,2));
         require(validate_order(&s) && s.problem == null && w.returned && s.draft.visits.length == 5,
             "Missing corrected predicate");
         require(predicate_calls == (unchanged ? 0 : 1),"Unexpected predicate dispatch");

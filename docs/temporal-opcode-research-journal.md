@@ -259276,3 +259276,49 @@ and 255.1 for the guide, 255.4 and 255.9 for implicit conversions, 424.6
 and 424.7 for neighborhood and 810.4 and 805.2 for pack. No speedup claim.
 No tests were removed. A separate follow-up is to look for other ambiguous
 lookups that report only the shared name.
+
+### 2026-12-24 — Avoid reading folded comparison inputs twice
+
+When initially recording a serial branch paired with a comparison, the
+guest supplies the comparison bit. Resolving the operand IDs is still
+necessary for later corrections. Loading their values from the draft
+again had no effect on this decision. Skip the value reads on this path
+only. Plain branches and repair still read the required words. The preview
+test now also takes the false edge first and corrects the right operand
+to select the true edge. The initial observation must never dispatch the
+comparison callback.
+
+For the private 195-frame fixture the site counts predict 474,704
+one-input visits and 443,820 two-input visits, eliminating 1,362,344
+draft word reads. An earlier dense binding lookup experiment gave a
+similar small improvement in two direct pairs but enlarged the generated
+lookup and duplicated validation. Keep the existing lookup.
+
+On the i7-12700KF, the Linux x64 baseline rebuilt on e1e00dc4e matched
+the binaries measured on 8f9c5e553. The private C# reference remains
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. With four accepted alternating
+pairs of nine windows each, C# and that Tower baseline respectively took
+1.721 and 2.758 seconds for direct batches, 1.935 and 2.821 seconds for
+separate edits. Correction alone took 12.662 and 7.664 ms for a batch,
+37.597 and 14.510 ms for separate edits. The FSI reference driver and
+native Tower program have different startup and reporting costs. These
+results show a remaining total cost gap and do not establish Unity parity.
+
+Link the same verified LLVM 19 guest and driver objects with each serial
+host compiled by the Linux bootstrap using `--library --emit object
+--target x86_64-pc-linux-gnu --cc clang-19 --jobs 1`. Use CPU 2 for
+direct runs and 0,2,4,6 for scheduled work under the same idle gates as
+the preceding recording study. Exclude both sides of a busy pair. In
+four accepted pairs per mode, median wall seconds changed from 2.765
+to 2.738 for direct batches, 2.822 to 2.796 for separate edits and
+3.780 to 3.753 for scheduled batches. Eleven of twelve pairs improved.
+Correction-only medians and peak process RSS varied in both directions
+within 0.6%. Both versions produced the same set of four distinct
+per-frame statistics traces in eight additional launches each.
+
+The focused serial preview rejected forcing a true edge, forgetting the
+producers, calling the callback during capture or skipping reads during
+repair. The 12 detailed outputs matched. Sixty short scenarios and ten
+through the end of a match matched prior receipts and visit streams.
+These use temporal input edits. History creation and disposal still
+need separate measurements to localize the remaining cost.
