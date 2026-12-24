@@ -10932,3 +10932,209 @@ Only a complete rerun can qualify the combined tree.
 the array. The saved word must keep its old value without extending
 the original loan. Reading through an invalidated reference must
 still fail.
+
+### 2026-12-24 · Keeping a value after its array element changes
+
+**Question.** Can I keep a number and still change the element that
+supplied it? [Previous price](../../scaffolding/examples/proofs/stronghold_access/previous_price.tower)
+saves `prices[0]`, assigns `prices[1]` to it, and prints the saved,
+current and saved numbers. Successful allocation gives 16, 24, 16.
+The caller writes no proof, lifetime or explicit end of borrow.
+
+**Decision.** [Array checking](../../scaffolding/stronghold/array_owner.tower)
+now distinguishes the saved word from a reference to its storage.
+An initialized in-bounds read by index or through a live name can
+initialize one fresh local. Mark that declaration in the existing
+frame table. Check both the operand that supplied the word and each
+later print's temporary against the corresponding declarations.
+Other temporaries, constants and stale pointers cannot supply a
+saved number. A write to the array still invalidates earlier
+references to the destination. Reassigning the saved local currently
+gives a diagnostic suggesting a fresh name. No change to pointer
+grammar, ordinary Tower, or generated runtime operations.
+
+**Proof.** The [saved word proof](../../scaffolding/tests/proof_lean_saved_word.tower)
+reconstructs the physical operand rows including captures, both
+print operands and the final release. It checks the full local
+count, freshness, bounds and header. A second projection retains
+the same physical identifiers for memory operations, omitting
+scalar-only slots. The count in the memory projection must equal
+its list length. The bound is the original frame capacity, since
+the surviving identifiers may have gaps. Ordinary projections still
+use their own length as the bound. The earlier heap, helper,
+permission and caller checks run on the reconstructed memory plan.
+
+`render` consumes the actual load stream. It only reads a saved
+slot after initialization. `printed` and `agree` prove correspondence
+with the inductive print rules in both directions. `retained` proves
+a saved number persists at every later prefix, even across further
+captures. `remainingDisplay` and `uniqueOutput` give a unique
+remaining output at each reachable print prefix. `connected`
+relates the two projections to the recorded guest and to every
+matching successful allocation layout. `exported` discharges the
+premises for both target widths. A failed allocation bypasses the
+body. The display theorem concerns successful allocation.
+
+**Trust and limits.** These results apply to checked records for
+a single scoped, initialized array of words. The producer of the
+typed Foundation rows, primitive and layout model, reconstruction
+of guest events, applicable guard and callee contracts, and kernels
+remain assumptions. A profile build alone does not replay this
+proof. The memory and scalar interpreters share a plan and the
+ordered load values. They do not yet establish one combined
+invariant at every physical instruction. General aliasing, mutable
+saved numbers, arithmetic on them, concurrency and backend
+correctness remain open.
+
+**Replay.** Lean 4.37.0 reported no axiom dependencies for 488
+requested roots per program, including ten new roots. Its default
+kernel and Tower with one and four workers accepted 4,980
+declarations each for the example, two saved values across a
+private call, a skipped then taken guard, and a single unused save.
+Replacing each new proof body in the example individually gave
+20 rejections at the edited declarations. A separate 492-declaration
+proof checked 17 altered row, layout or plan cases and four altered
+outputs per width. Cases included a reused slot with the plan and
+operands changed together and a print redirected to an earlier
+temporary holding the same value.
+
+**Behavior.** Both driver tests passed in 266.47 s. Ten invalid
+source and Foundation inputs exited 1 with no output, including
+an expired reference, out-of-range read, reassignment and four
+substituted operands. On the four successful examples, Tower and
+Stronghold matched the expected outputs in 64 Graph and Fast runs
+on 32- and 64-bit targets and 16 Linux x86-64 executable runs,
+including emitted Foundation. Object text and relocations matched
+for all eight pairs. Optimized LLVM matched after normalizing the
+guard's exported symbol. Text sizes were 137, 157, 183 and 60 bytes
+respectively. This comparison tests these builds only.
+
+**Reproduce.** Use the proof build with Lean replay enabled as
+above, and the native driver build from the same sources.
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -j4 -V -R '^tower-proof-(lean-)?(bindings|element-call|element-store|index-read|saved-read|previous-price)$'
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+program=scaffolding/examples/proofs/stronghold_access/previous_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Previous.lean &&
+  lean -o Previous.olean Previous.lean
+```
+
+**Build follow-up.** On base `eccdbaf08`, tree
+`5ca9b59b311a6776680cf5e5c6b73955a90f2edd` timed out locally
+during deployment verification after 900 s. The three slowest
+browser checkpoints took 390, 288 and 192 s. Retained the distinct
+editor and graphics coverage and reran the complete recipe with
+verified build inputs. It passed in 777.339 s including 139 native
+tests, both sanitizers, bootstrap, packaging, 227 browser passes
+and one skip, and 298 matching deployed assets. Verified 22 example
+files before publishing `00cc76cb3`. Jenkins 1041 selected that
+revision after 2 ms in the queue.
+
+The 12 registered proof checks above passed in 553.50 s. The new
+Lean replay took 89.30 s. Its proof source and both checker reports
+matched the standalone run byte for byte. Exported terms matched
+after substituting the module name.
+
+**Next check.** Execute the numeric saves and later displays in
+order with the memory operations, using only the actual operands.
+At each reachable prefix prove the next step is possible or cleanup
+has been reached, each saved number agrees with the load that
+initialized it, and outstanding loans still permit the next access.
+
+### 2026-12-24 · Proving progress through physical saves and prints
+
+**Issue.** The preceding proof used an ordered list of loads to
+relate two executions. A printed word should also have a specific
+source in the execution that performs the later write. For example,
+reading a temporary that happens to hold 16 is a different operation
+from reading the saved price.
+
+**Decision.** [Interpret the original rows](../../scaffolding/tests/proof_lean_word_progress.tower)
+starting with the checked initialization stores. Resolve each
+address from the current caller frame. A capture substitutes the
+consumer of an ordinary load and checks the exact source operand
+using the ordinary load rule. A saved print checks both the source
+and the temporary used by the print. Copying or displaying a number
+does not acquire a loan. Memory access still requires the existing
+permission proof. A proof about the remaining instructions is never
+a premise of the operational transition `Reached.later`.
+
+**Proved.** `inspect` computes memory actions and uses directly from
+the rows, owner, helper target and copy kinds. Require these to
+match both checked projections. `progressAt` supplies a legal next
+operation with its memory effect, printed words and successor
+invariant, or establishes release through the owner with the
+correct final trace, output and no outstanding loans. `invariantAt`
+covers every reachable prefix. `realStep` identifies each observed
+transition with the permitted one. `savedOrigin` locates, in that
+same execution, the exact earlier load and declaration of every
+initialized number. It proves that the word came from an in-bounds
+element containing those bytes at that step, the slot was fresh
+and the remainder of the path leads to the inspected state.
+`preservesWords` proves the word survives every continuation.
+
+`safeAt` also gives a path from every prefix to cleanup. Every
+retained address is in range, aligned and points to the latest
+value for its element. Access to that address is a separate
+permission obligation. `combined` requires both the earlier checked
+record and the independent traversal of the physical rows.
+`recorded` establishes the result for the two actual guest records
+and for every matching successful allocation layout.
+
+**Boundary.** The proof starts with one initialized, scoped array.
+The model distinguishes words from pointers and interprets a load
+and its consumer together. It treats the body of a private copy
+or guarded arm as one transition, retaining the earlier callee
+obligations. The typed row and event exporters, semantics of the
+primitives, layout and kernels remain trusted. The theorem is
+about records that pass these checks. It does not yet follow
+automatically for every profile build.
+
+**Checks.** Lean 4.37.0 reported no axiom dependencies for all
+17 new roots on the previous price, private call, guarded and
+silent programs. Lean's default kernel and Tower with one and
+four workers replayed the standalone export of 2,728 declarations.
+Replacing each of 17 proof bodies individually gave 34 rejections
+at the changed line. The 22 controls cover reference and indexed
+loads, stale or uninitialized operands, distinct saved slots,
+duplicate captures, display order, altered consumers, pointer
+use of a word, bounds and missing or premature cleanup.
+
+**Qualification follow-up.** Jenkins 1041 selected `00cc76cb3`
+after 2 ms queued and passed in 1,053.133 s. All 139 native tests
+passed. Core including sanitizers took 397 s, bootstrap 535 s,
+platform handoffs 759 s and Playwright 793 s with 227 passes and
+one skip. Deployment verification matched 298 assets. The artifact
+gateway returned HTTP 404 twice for both listed downloads and
+the public receipt still named `d9eec2ad2`. Publication of this
+revision remains unverified.
+
+The first local recipe for the saved number on base `00cc76cb3`,
+tree `c8d9c2717f1eb65a5eee447279c95bca0c482029`, reached 900 s
+during deployment verification. All 298 assets matched before the
+interruption. Core including both sanitizers took 503 s, opcode
+suites 418 and 270 s, bootstrap 449 s and Playwright 669 s with
+227 passes and one skip. The three slowest browser checks took
+390, 288 and 192 s. They cover separate shader rebuild, missing
+manifest and missing index behavior, with separate desktop and
+mobile transports. The shader test already shares its editor and
+runs the fresh link control alongside later edits. Retained all
+cases. No passing receipt or commit. Integrated `96f0a848c` and
+both journal entries before qualifying the combined change.
+
+**Reproduce.** In the Lean build from the previous entry run
+`ctest --test-dir build/proofs -V --no-tests=error -j4 -R '^tower-proof-(lean-)?(previous-price|element-call)$'`.
+The four checks passed in 199.36 s on the integrated compiler
+sources. The new replay took 91.10 s. The full export passed
+505 axiom checks. Lean and both Tower worker counts accepted
+5,075 declarations. Standalone and registered source and reports
+matched byte for byte. Terms matched after module name substitution.
+
+**Next check.** Let the owner put a previously copied number back
+into the array. Check that the source is initialized, the destination
+is in bounds, all earlier loans to that element have ended, and
+subsequent reads get the saved number even after the source element
+has changed. A temporary should suffice to swap two prices.

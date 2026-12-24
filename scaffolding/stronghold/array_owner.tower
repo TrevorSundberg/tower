@@ -55,11 +55,14 @@ struct ArrayOwner {
     // order only when an observer requests a proof projection.
     references: usize;
     reads: usize;
+    saved_words: usize;
+    printed_words: usize;
     after_read: bool;
     late_binding: bool;
     observe: function(bool, void*, bool, u64, usize);
     indexed: bool;
     observe_index: function(bool, void*, u64);
+    observe_word: function(bool, void*, bool, usize);
     // Only the proof exporter retains the checked values. The driver
     // needs no second copy and makes no observer calls.
     context: void*;
@@ -560,7 +563,7 @@ fn array_saved_access(nodes: void**, operand: void*, w: u32, layout: ArrayLayout
 
 // Generated declarations often inherit a block's source range.
 // The operand identifies the expression the programmer should edit.
-fn check_array_read(via: void*, value: void*, print_node: void*, owner: void*, w: u32,
+fn check_array_read(via: void*, value: void*, owner: void*, w: u32,
                     layout: ArrayLayout*, index: u64*, at: usize*): u8* {
     var base = sem_get(via).value;
     if base != null && sem_get(base) != null { *at = sem_get(base).start; }
@@ -571,12 +574,39 @@ fn check_array_read(via: void*, value: void*, print_node: void*, owner: void*, w
         || !array_index(sem_get(value).value, via, w, index) {
         return "Stronghold needs a constant index on this array. Read an initialized element such as prices[0].";
     }
-    if print_node != null && sem_get(print_node) != null { *at = sem_get(print_node).start; }
-    if !array_typed(print_node, KPrint, w, SVoid, 0)
-        || !array_refers(sem_get(print_node).value, value, w, SUSize, 0) {
-        return "Stronghold needs the print to use the element just read. Print that array access directly.";
+    return null;
+}
+
+// A copied word is independent of the element that supplied it. Mark
+// only its named declaration. A load temporary, pointer or result of
+// an earlier print must never supply a later print by accident.
+var ArraySavedWord: u8 = 2;
+
+fn consume_array_word(use: void*, value: void*, w: u32, layout: ArrayLayout*,
+                      result: ArrayOwner*, at: usize*): u8* {
+    if use != null && sem_get(use) != null { *at = sem_get(use).start; }
+    if array_typed(use, KPrint, w, SVoid, 0) && array_refers(sem_get(use).value, value, w, SUSize, 0) { return null; }
+    if !array_local(use, w, SUSize, 0, false, layout) || !array_refers(sem_get(use).value, value, w, SUSize, 0) {
+        return "Stronghold needs the value just read. Print it directly or save it in a new local number.";
+    }
+    var slot = sem_get(use).index;
+    layout.seen.data[slot] = ArraySavedWord;
+    result.saved_words++;
+    if result.observe_word != null && !result.observe_word(result.context, true, slot) {
+        return "Stronghold ran out of space while checking this array.";
     }
     return null;
+}
+
+fn saved_word_slot(operand: void*, w: u32, layout: ArrayLayout*, slot: usize*): bool {
+    if !array_typed(operand, KOperand, w, SUSize, 0) || sem_get(operand).constant { return false; }
+    var decl = sem_get(operand).binding;
+    if decl == null || sem_get(decl) == null { return false; }
+    var id = sem_get(decl).index;
+    if id >= layout.seen.length || layout.seen.data[id] != ArraySavedWord
+        || layout.frame.locals.data[id] != decl { return false; }
+    *slot = id;
+    return true;
 }
 
 fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard: void*, w: u32,
@@ -602,9 +632,21 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
     while length-i > 2 {
         var row = nodes[i];
         if row != null && sem_get(row) != null { *at = sem_get(row).start; }
-        // Explain unsupported uses at the offending operand. These
-        // diagnostics never authorize a load, store or call.
         var named: usize = 0;
+        if array_typed(row, KDeclare, w, SUSize, 0)
+            && array_typed(sem_get(row).value, KOperand, w, SUSize, 0) {
+            if length-i < 4 || !saved_word_slot(sem_get(row).value, w, layout, &named)
+                || !array_local(row, w, SUSize, 0, false, layout)
+                || !array_typed(nodes[i+1], KPrint, w, SVoid, 0)
+                || !array_refers(sem_get(nodes[i+1]).value, row, w, SUSize, 0) {
+                return "Stronghold needs a saved number for this print. Save the array value in a local before printing it.";
+            }
+            result.printed_words++;
+            if result.observe_word != null && !result.observe_word(result.context, false, named) { return full; }
+            i += 2;
+            continue;
+        }
+        // Diagnose a change to a saved reference at the operand.
         if array_typed(row, KDeclare, w, SUSize, 2) {
             var address = sem_get(row).value;
             if array_typed(address, KAddress, w, SUSize, 2)
@@ -616,6 +658,12 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             }
         }
         if array_typed(row, KDeclare, w, SUSize, 1) {
+            var address = sem_get(row).value;
+            if array_typed(address, KAddress, w, SUSize, 1)
+                && saved_word_slot(sem_get(address).value, w, layout, &named) {
+                *at = sem_get(sem_get(address).value).start;
+                return "Stronghold needs the saved number to stay unchanged. Save the new value in a different local.";
+            }
             if array_typed(nodes[i+1], KFree, w, SVoid, 0) { return array_copy_issue(nodes, i, length, at); }
             if length-i < 5 { return stale; }
             if array_typed(nodes[i+1], KDeclare, w, SUSize, 1) {
@@ -694,11 +742,11 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 continue;
             }
             // Reading through the owner borrows just this element for
-            // the print. It cannot renew or consume a saved name.
+            // the load. Keeping the number does not keep the reference.
             if array_typed(nodes[i+1], KDeclare, w, SUSize, 0)
                 && array_typed(sem_get(nodes[i+1]).value, KIndex, w, SUSize, 0) {
                 var index: u64 = 0;
-                var invalid = check_array_read(row, nodes[i+1], nodes[i+2], owner, w, layout, &index, at);
+                var invalid = check_array_read(row, nodes[i+1], owner, w, layout, &index, at);
                 if invalid != null { return invalid; }
                 if index >= result.count {
                     return "Stronghold cannot read past the array. Choose an index smaller than the allocated length.";
@@ -707,6 +755,8 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 result.reads++;
                 result.indexed = true;
                 if result.observe_index != null && !result.observe_index(result.context, index) { return full; }
+                invalid = consume_array_word(nodes[i+2], nodes[i+1], w, layout, result, at);
+                if invalid != null { return invalid; }
                 started = true;
                 i += 3;
                 continue;
@@ -714,14 +764,14 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             var slot: usize = 0;
             var issue = array_saved_access(nodes, sem_get(row).value, w, layout, refs, writes.data, false, &slot, at);
             if issue != null { return issue; }
-            if !saved_array_read(&nodes[i], layout.frame.locals.data[slot], w, layout)
-                || !array_typed(nodes[i+2], KPrint, w, SVoid, 0)
-                || !array_refers(sem_get(nodes[i+2]).value, nodes[i+1], w, SUSize, 0) { return stale; }
+            if !saved_array_read(&nodes[i], layout.frame.locals.data[slot], w, layout) { return stale; }
             // Resolve the immutable address through the actual declaration,
             // including when several bindings name the very same element.
             var saved = refs[slot];
             result.output = convert(u64, saved.index);
             if result.observe != null && !result.observe(result.context, false, convert(u64, saved.ordinal - 1), slot) { return full; }
+            issue = consume_array_word(nodes[i+2], nodes[i+1], w, layout, result, at);
+            if issue != null { return issue; }
             result.reads++;
             i += 3;
         } else {
@@ -835,7 +885,7 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         return "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.";
     }
     var initialized = i;
-    while length-i > tail {
+    while length-i > tail || (top && length-i == tail && array_typed(nodes[i+2], KDeclare, w, SUSize, 0)) {
         if top && array_typed(nodes[i], KDeclare, w, SUSize, 1)
             && (array_typed(nodes[i+1], KDeclare, w, SUSize, 1)
                 || (array_typed(nodes[i+1], KDeclare, w, SUSize, 0)

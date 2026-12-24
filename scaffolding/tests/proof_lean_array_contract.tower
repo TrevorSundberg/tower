@@ -158,6 +158,7 @@ struct ArrayProjection {
     references: vector(u64);
     order: vector(u64);
     interleaved: bool;
+    words: bool;
     slots: vector(u64);
 }
 
@@ -186,15 +187,38 @@ fn record_index_read(data: void*, index: u64): bool {
     return d.interleaved && d.order.push(3) && d.slots.push(index);
 }
 
+// A capture follows exactly one read. A later display reads only the
+// caller's local. Retain its physical source even for equal-valued words.
+fn record_word_use(data: void*, save: bool, slot: usize): bool {
+    var d = bits(ArrayProjection*, data);
+    d.words = true;
+    if !d.interleaved || !d.slots.push(convert(u64, slot)) { return false; }
+    if !save { return d.order.push(4); }
+    if d.order.length == 0 { return false; }
+    var last = &d.order.data[d.order.length-1];
+    if *last != 2 && *last != 3 { return false; }
+    *last += 3;
+    return true;
+}
+
 fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*): bool {
     // Emit physical slots. Lean resolves the current lifetime of each
     // name and derives fresh permission identifiers from actual call
     // temporaries. The exporter cannot choose what becomes current.
-    lean_text("def "); lean_text(name); lean_text("Plan : List Statement := [");
+    lean_text("def "); lean_text(name);
+    lean_text(d.words ? "Steps : List SavedWord.Step := [" : "Plan : List Statement := [");
     var copies: usize = 0;
     var saves: usize = 0;
     var refs: usize = 0;
     foreach (var use in &d.order) {
+        if use == 4 {
+            if !d.words || refs >= d.slots.length { return false; }
+            lean_text(".emit "); lean_decimal(d.slots.data[refs]); lean_text(",");
+            refs++;
+            continue;
+        }
+        var capture = use == 5 || use == 6;
+        if d.words { lean_text(capture ? ".capture (" : ".access ("); }
         if use == 0 {
             if copies >= d.sites.length { return false; }
             var site = &d.sites.data[copies];
@@ -211,19 +235,25 @@ fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*)
             copies++;
         } else {
             if refs >= d.slots.length { return false; }
-            lean_text(use == 1 ? ".save " : (use == 3 ? ".index " : ".read "));
+            lean_text(use == 1 ? ".save " : (use == 3 || use == 6 ? ".index " : ".read "));
             lean_decimal(d.slots.data[refs]);
             refs++;
             if use == 1 {
                 if saves >= d.references.length { return false; }
                 lean_text(" "); lean_decimal(d.references.data[saves]);
                 saves++;
-            } else if use != 2 && use != 3 { return false; }
+            } else if use != 2 && use != 3 && !capture { return false; }
+        }
+        if d.words { lean_text(")"); }
+        if capture {
+            if !d.words || refs >= d.slots.length { return false; }
+            lean_text(" "); lean_decimal(d.slots.data[refs]); refs++;
         }
         lean_text(",");
     }
     puts("]");
-    lean_text("def "); lean_text(name); lean_text("Answers : List Nat := [");
+    lean_text("def "); lean_text(name);
+    lean_text(d.words ? "PrintedWords : List Nat := [" : "Answers : List Nat := [");
     foreach (var x in output) { lean_decimal(x); lean_text(","); }
     puts("]");
     return copies == d.sites.length && refs == d.slots.length && saves == d.references.length;

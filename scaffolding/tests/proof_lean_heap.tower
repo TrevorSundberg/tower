@@ -1311,12 +1311,18 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         var observed: ArrayOwner = {context:bits(void*, owner), record:record_array, ..default};
         owner.interleaved = interleaved;
         if last_use { observed.observe = record_reference; }
-        if interleaved { observed.observe_index = record_index_read; }
+        if interleaved {
+            observed.observe_index = record_index_read;
+            observed.observe_word = record_word_use;
+        }
         var issue = check_array_owner(program, budget, &at, &observed);
         if issue != null { return heap_problem(issue); }
         owner.count = observed.count;
         owner.output = observed.output;
-        expected_reads = observed.reads;
+        if observed.saved_words != 0 && !interleaved {
+            return heap_problem("Use --record-bindings to check saved numbers.");
+        }
+        expected_reads = observed.reads - observed.saved_words + observed.printed_words;
         assignment = observed.assigned;
         if observed.indexed && !interleaved {
             return heap_problem("Use --record-bindings to check the indexed reads.");
@@ -1573,8 +1579,8 @@ fn emit_heap_pair(audit: HeapAudit, example: HeapExample, narrow: HeapProof*, wi
         puts("namespace OwnerInput");
         emit_array_projection(&narrow.owner, "input32", narrow.owner.references.length == 0);
         emit_array_projection(&wide.owner, "input64", wide.owner.references.length == 0);
-        emit_owner_code(&narrow.code, "input32");
-        emit_owner_code(&wide.code, "input64");
+        emit_owner_code(&narrow.code, narrow.owner.words ? "physical32" : "input32");
+        emit_owner_code(&wide.code, wide.owner.words ? "physical64" : "input64");
         puts("end OwnerInput");
         puts("namespace Guest");
         puts("open Cells");

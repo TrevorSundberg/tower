@@ -495,6 +495,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       set(module "recorded_element_call")
                     elseif(ELEMENT_STORE)
                       set(module "recorded_element_store")
+                    elseif(PREVIOUS_PRICE)
+                      set(module "recorded_previous_price")
                     elseif(SAVED_READ)
                       set(module "recorded_saved_read")
                     elseif(INDEX_READ)
@@ -596,6 +598,36 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.CallerFlow.atAllocation
                       OwnerInput.Runtime.BindingTime.CallerFlow.recordedHeaps
                       OwnerInput.Runtime.BindingTime.CallerFlow.loanCases)
+                    if(PREVIOUS_PRICE)
+                      list(APPEND THEOREM
+                        OwnerInput.Runtime.BindingTime.SavedWord.printed
+                        OwnerInput.Runtime.BindingTime.SavedWord.physicalSlots
+                        OwnerInput.Runtime.BindingTime.SavedWord.agree
+                        OwnerInput.Runtime.BindingTime.SavedWord.uniqueOutput
+                        OwnerInput.Runtime.BindingTime.SavedWord.stable
+                        OwnerInput.Runtime.BindingTime.SavedWord.retained
+                        OwnerInput.Runtime.BindingTime.SavedWord.remainingDisplay
+                        OwnerInput.Runtime.BindingTime.SavedWord.connected
+                        OwnerInput.Runtime.BindingTime.SavedWord.exported
+                        OwnerInput.Runtime.BindingTime.SavedWord.controls
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.classified
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.decoded
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.scheduling
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.supplied
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.deliverable
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.preservesWords
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.progressAt
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.invariantAt
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.reachesEnd
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.safeAt
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.realStep
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.savedOrigin
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.operands
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.progressFor
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.combined
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.recorded
+                        OwnerInput.Runtime.BindingTime.SavedWord.Physical.controls)
+                    endif()
                   else()
                     set(module "recorded_last_use")
                     set(inputs --record-last-use "${RECORD_ENTRY}")

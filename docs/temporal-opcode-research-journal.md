@@ -260070,3 +260070,20 @@ cycle prevents the unmodified Draw module from checking with the
 standalone compiler and Draw's scene graphics library. The reduced
 case has an unrelated record attribute on a function taking f32_4*.
 No renderer or Draw SDK change is included.
+
+### 2026-12-24 · Keeping a number after a write
+
+[Previous price](../scaffolding/examples/proofs/stronghold_access/previous_price.tower)
+now keeps a copy of a word while its array element changes. A stale
+reference to that element remains invalid. The
+[Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--keeping-a-value-after-its-array-element-changes)
+records the physical slot checks, two independent proof replays,
+altered records, ordinary Tower comparisons, limits and qualification.
+
+### 2026-12-24 · Physical array and scalar operations
+
+The [combined proof](../scaffolding/tests/proof_lean_word_progress.tower)
+finds the earlier load that supplied each saved local and proves
+progress to cleanup in the execution that updates the array.
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--proving-progress-through-physical-saves-and-prints)
+records the scope, controls, trusted assumptions and Jenkins 1041.

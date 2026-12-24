@@ -193,6 +193,16 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; print(a[0]); print(a[2]);}", "read past the array");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; print(p[0]);}", "indexing that reference");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=1; a[1]=24; print(a[1]); print(a[a[0]]);}", "constant index");
+    // Copying out a word ends its read. Keep two different values
+    // across a private call, then print the first one twice.
+    driver_units_fixture("before.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var first=*p; put(&a[0],&a[1]); var second=a[0]; print(first); print(second); print(a[0]); print(first);}");
+    profile_build(compiler, "before.tower", "4", true, "before.foundation", null);
+    profile_output(compiler, "before.tower", "--interpret", null, "16\n24\n24\n16\n");
+    profile_output(compiler, "before.foundation", "--interpret-fast", null, "16\n24\n24\n16\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var old=*p; a[0]=a[1]; print(old); var again=*p; print(again);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var old=a[0]; old=24; print(old);}", "saved number to stay unchanged");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var old=a[1]; print(old);}", "read past the array");
     // No print is needed to make a helper read count.
     driver_units_fixture("silent.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],p); var q=&a[1]; put(&a[0],q);}");
     profile_build(compiler, "silent.tower", "4", true, "silent.foundation", null);

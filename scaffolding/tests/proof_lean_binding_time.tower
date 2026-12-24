@@ -5,6 +5,7 @@ import proof_lean_element_invocations;
 import proof_lean_caller_flow;
 import proof_lean_frame_progress;
 import proof_lean_current_heap;
+import proof_lean_saved_word;
 
 // Reconstruct the permissions needed at each new binding. The forward
 // scan needs no count of future uses. The proof supplies one claim
@@ -890,7 +891,7 @@ fn lean_binding_time(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.interleaved");
 }
 
-fn lean_binding_program(direct: bool): void {
+fn lean_binding_program(direct: bool, words: bool): void {
     puts("namespace OwnerInput.Runtime.LastUse");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement");
     lean_last_use_indices();
@@ -1091,9 +1092,6 @@ fn lean_binding_program(direct: bool): void {
     puts("def programCode (p : Program) (ids : List Nat) (plan : List Statement) :=");
     puts("  lower (get ids) (nextCopy p) (fun _ => none) plan");
     puts("");
-    puts("def input32Code := programCode input32 input32Ids input32Plan");
-    puts("def input64Code := programCode input64 input64Ids input64Plan");
-    puts("");
     puts("-- A synthetic permission never introduces a new declaration. Even if a");
     puts("-- guessed temporary has a valid permission it cannot be named by a user.");
     puts("def known (names : Names) : Option Nat → Bool");
@@ -1189,6 +1187,11 @@ fn lean_binding_program(direct: bool): void {
     puts("  let s := get ids");
     puts("  let (n,xs) ← body s target (nextCopy p) (fun _ => none) p.sites plan");
     puts("  return (n,p.count :: (writesFor s 4 0 p.values ++ xs))");
+    puts("");
+    if words { lean_word_plan(); }
+    puts("def input32Code := programCode input32 input32Ids input32Plan");
+    puts("def input64Code := programCode input64 input64Ids input64Plan");
+    if words { lean_word_results(); }
     puts("");
     puts("-- Re-run the driver's version scan using only physical declaration slots.");
     puts("-- The permission plan below uses different identifiers after each write.");
@@ -1564,8 +1567,8 @@ fn lean_binding_program(direct: bool): void {
     puts("");
     puts("-- The two representations agree without any witness from the exporter.");
     puts("-- Physical is the actual row scan. The proof plan is derived independently.");
-    puts("theorem scanAgreement {p statements ids h slots rows n row}");
-    puts("    (separate : Separate slots ids) (size : slots = ids.length)");
+    puts("theorem scanAgreement {p statements ids h capacity slots rows n row}");
+    puts("    (separate : Separate capacity ids) (size : slots = ids.length)");
     puts("    (built : expected p statements ids h = some (slots,rows)) :");
     puts("    physical n row initial zero statements = true ↔");
     puts("      inRange n statements = true ∧ fromFirst n row (programCode p ids statements) = true := by");
@@ -1994,8 +1997,8 @@ fn lean_binding_program(direct: bool): void {
     puts("      rw [interpret unique first fits names unused dest source (repr i (of_decide_eq_true pair).1)]");
     puts("      exact ElementCall.safe (size := 5) (ids := [2,3,4]) live repr (bothChecks rfl (bothChecks pair clear))");
     puts("");
-    puts("theorem projectedStores {p statements ids target slots rows row}");
-    puts("    (separate : Separate slots ids) (size : slots = ids.length)");
+    puts("theorem projectedStores {p statements ids target capacity slots rows row}");
+    puts("    (separate : Separate capacity ids) (size : slots = ids.length)");
     puts("    (built : expected p statements ids target = some (slots,rows))");
     puts("    (pass : physical p.count row initial zero statements = true) :");
     puts("    Every (get ids) p.count (nextCopy p) row initial zero statements := by");
@@ -2144,9 +2147,9 @@ fn lean_binding_program(direct: bool): void {
     puts("    exact .inr ⟨rfl,of_decide_eq_true zero,call,fun m a => (silent last m a).2⟩");
     puts("");
     puts("def accepts (k : Nat) (b : Branch) (p : Program) (statements : List Statement) (h : Helper)");
-    puts("    (slots : Nat) (ids rows : List Nat) :=");
+    puts("    (slots : Nat) (ids rows : List Nat) (capacity : Nat := slots) :=");
     puts("  let code := programCode p ids statements");
-    puts("  checkBranch b && (OwnerInput.check k p && (fresh slots ids && (header b ids &&");
+    puts("  checkBranch b && (OwnerInput.check k p && (fresh capacity ids && (header b ids &&");
     puts("    (decide (slots = ids.length ∧ expected p statements ids h.target = some (slots,rows) ∧");
     puts("      queryMatches p code = true ∧");
     puts("      LastUse.copies (actions p.count code) = OwnerInput.requests p) &&");
@@ -2289,9 +2292,9 @@ fn lean_binding_program(direct: bool): void {
     puts("");
     puts("def Proven (r : Reconstruction) (hs : List PublicDecl) (k : Nat) (b : Branch)");
     puts("    (p : Program) (statements : List Statement) (helper : Helper)");
-    puts("    (slots : Nat) (ids rows : List Nat) : Prop :=");
+    puts("    (slots : Nat) (ids rows : List Nat) (capacity : Nat := slots) : Prop :=");
     puts("  let code := programCode p ids statements");
-    puts("  Separate slots ids ∧ header b ids = true ∧ slots = ids.length ∧ declared helper code (callsHelper statements) ∧");
+    puts("  Separate capacity ids ∧ header b ids = true ∧ slots = ids.length ∧ declared helper code (callsHelper statements) ∧");
     puts("    CallerFlow.derive b p helper.target (flags code) rows = some (actions p.count code) ∧");
     puts("    DirectStore.Every (get ids) p.count (nextCopy p) (3*p.count) initial zero statements ∧");
     puts("    expected p statements ids helper.target = some (slots,rows) ∧");
@@ -2307,10 +2310,10 @@ fn lean_binding_program(direct: bool): void {
     puts("      e.elementPointerBytes = r.width → e.elementScalar = 8 →");
     puts("      Ran r hs k b e t p code helper ∧ fromRows b p helper rows code e t = some (trace e t p code)");
     puts("");
-    puts("theorem acceptedProgram {r hs k b p statements helper slots ids rows} (law : GuardFor r hs k helper (programCode p ids statements))");
-    puts("    (ok : accepts k b p statements helper slots ids rows = true)");
+    puts("theorem acceptedProgram {r hs k b p statements helper slots ids rows capacity} (law : GuardFor r hs k helper (programCode p ids statements))");
+    puts("    (ok : accepts k b p statements helper slots ids rows capacity = true)");
     puts("    (fit : literals r.width p.values = true) :");
-    puts("    Proven r hs k b p statements helper slots ids rows := by");
+    puts("    Proven r hs k b p statements helper slots ids rows capacity := by");
     puts("  let code := programCode p ids statements");
     puts("  obtain ⟨branch,rest⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨program,more⟩ := heapSplitBool _ _ rest");
@@ -2351,11 +2354,15 @@ fn lean_binding_program(direct: bool): void {
         puts("def public32 := flow32Decls");
         puts("def public64 := flow64Decls");
     }
+    if !words {
+        puts("def input32Capacity := input32Slots");
+        puts("def input64Capacity := input64Slots");
+    }
     puts("theorem projected :");
     puts("    Proven scalar32 public32 32 input32Branch input32 input32Plan helper32");
-    puts("      input32Slots input32Ids input32Rows ∧");
+    puts("      input32Slots input32Ids input32Rows input32Capacity ∧");
     puts("    Proven scalar64 public64 64 input64Branch input64 input64Plan helper64");
-    puts("      input64Slots input64Ids input64Rows :=");
+    puts("      input64Slots input64Ids input64Rows input64Capacity :=");
     if direct {
         puts("  ⟨acceptedProgram ⟨rfl,rfl⟩ (by decide +kernel) (by decide +kernel),");
         puts("   acceptedProgram ⟨rfl,rfl⟩ (by decide +kernel) (by decide +kernel)⟩");
@@ -2376,8 +2383,8 @@ fn lean_binding_program(direct: bool): void {
     puts("    WithPermissions initialMachine observed run.2.2.1 ∧");
     puts("    printed = observes p.count initial (inputs p) code ∧ ClosedForever run.1 e.identity");
     puts("");
-    puts("theorem connect {c r hs k b p statements helper slots ids rows e t printed}");
-    puts("    (proved : Proven r hs k b p statements helper slots ids rows)");
+    puts("theorem connect {c r hs k b p statements helper slots ids rows capacity e t printed}");
+    puts("    (proved : Proven r hs k b p statements helper slots ids rows capacity)");
     puts("    (width : Certificate.width c = r.width) (valid : audit c = true)");
     puts("    (step : eventStep initialHeap e = some t) (layout : Layout e p.count)");
     puts("    (target : e.elementPointerBytes = r.width) (ty : e.elementScalar = 8)");
@@ -2460,4 +2467,5 @@ fn lean_binding_program(direct: bool): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.observed");
     lean_frame_progress();
     lean_current_heap();
+    if words { lean_word_soundness(); }
 }

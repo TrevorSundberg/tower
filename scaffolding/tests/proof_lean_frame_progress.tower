@@ -402,8 +402,8 @@ fn lean_frame_progress(): void {
     puts("    intro m a live init size s i ptr");
     puts("    exact addresses live init (size.symm ▸ inside) ptr");
     puts("");
-    puts("theorem acceptedFrames {r hs k b p statements helper slots ids rows}");
-    puts("    (proved : Proven r hs k b p statements helper slots ids rows) :");
+    puts("theorem acceptedFrames {r hs k b p statements helper slots ids rows capacity}");
+    puts("    (proved : Proven r hs k b p statements helper slots ids rows capacity) :");
     puts("    SafeFrames b p helper.target ids rows (programCode p ids statements) := by");
     puts("  obtain ⟨_,_,_,_,decoded,_,structureOk,_⟩ := proved");
     puts("  exact fromProgram structureOk decoded");
