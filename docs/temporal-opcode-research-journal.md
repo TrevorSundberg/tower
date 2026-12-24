@@ -259232,3 +259232,47 @@ matched. The direct proof replayed independently with an empty
 guard table. Both worker counts rejected all 19 altered terms.
 This result covers one private copy helper and a sequential array
 owner. The next check is passing an existing shared reference.
+
+### 2026-12-24 · Identify conflicting implicit conversions
+
+Two open imports both converted `f64` to `Meters`. The error pointed to
+`half`, but the type pair alone did not tell the caller which functions
+were in scope. Keep the original message and use site. On the second
+visible match, show the two written names and their declaration positions.
+Include the defining file for a declaration outside the caller's module.
+A re-export still names the original file. The search stops at the first
+conflicting pair as before. Aliasing one import leaves that function
+available for explicit calls.
+
+The first helper name collided with a body scheduling function. After
+renaming it, a probe with an escaped function name exposed that using the
+decoded identifier drops the backticks. Read the name's source tokens
+instead. The browser module test now renames one provider to the other's
+name and checks both files, spellings and positions. The operator test
+checks a prelude widening against a local one and keeps the operand offset.
+
+The first full recipe stopped at site packaging. The 25 first-edit objects
+exceeded 4,456,448 bytes by 536. In a separate copy of the failed package,
+reran collectFirstEdit with the same browser worker and just the candidate
+Tower module replaced. A wider rewrite of the boundary walk yielded
+4,455,457 bytes. Reusing each syntax label in the original boundary and
+probe predicates gave 4,456,189. Kept those predicates and also folded
+the two marker checks into one loop, giving 4,455,713. This leaves 735
+bytes of headroom without changing the size limit. The single loop checks
+both Tower and Foundation spellings, with marker resolution still deferred.
+
+Compared with `8f9c5e553`, 875 inputs produced identical Foundation or
+diagnostics (576 accepted and 299 rejected). Separately, 17 focused errors
+on x86-64 Linux and WASI with one and four workers preserved every previous
+line after removing the new details. Seven successful programs, including
+the manual and both repairs, kept identical Foundation on both targets,
+passed both interpreters and replay, formatted twice identically and ran
+as native executables. The focused WASI editor compiler tests passed.
+
+On an idle Ryzen 5 9600X, alternate the two binaries at one path with the
+same resources and run `--emit foundation --timings --jobs 1`. After one
+warm-up, seven-run median total milliseconds before and after were 255.1
+and 255.1 for the guide, 255.4 and 255.9 for implicit conversions, 424.6
+and 424.7 for neighborhood and 810.4 and 805.2 for pack. No speedup claim.
+No tests were removed. A separate follow-up is to look for other ambiguous
+lookups that report only the shared name.

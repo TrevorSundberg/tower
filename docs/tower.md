@@ -1446,18 +1446,26 @@ var alpha: f32 = convert(f32, Coverage.Opaque);
 print(index == 255 && alpha == 255.0);
 ```
 
-A module marks its own conversions the same way, and they apply where it is
-imported without an alias, directly or through other unaliased imports, as
-the prelude's types are reached. Two visible conversions between the same
-pair of types are reported as `Ambiguous implicit conversion from f64 to
-Meters`, and a marked function must take one value and return one.
+A module can mark a function that takes one value and returns one as
+`[implicit]`. The conversion is visible through direct and transitive
+imports without an alias.
 
 ```tower
+import tower;
 struct Meters { value: f64; }
 [implicit] fn meters(value: f64): Meters { return { value: value }; }
 var half: f64 = 0.5;
 var span: Meters = half;
+print(span.value == 0.5);
 ```
+
+If two visible functions convert the same pair of types, Tower reports the
+ambiguity at the value being converted. In the [two-module example](../scaffolding/compiler/semantic_module_cases/conversions/ambiguous.tower),
+`Ambiguous implicit conversion from f64 to Meters` points to `half` and
+lists the names and declaration sites of `meters` and `also_meters`.
+Call the intended function directly or change `import units.extra;` to
+`import units.extra as extra;`. The latter keeps `meters` implicit and
+leaves `extra.also_meters(half)` available explicitly.
 
 A conversion is an ordinary call of the marked function, so canonical
 Foundation spells it as a call, such as `implicit_u8_u64(...)`, and a

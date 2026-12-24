@@ -153,7 +153,8 @@ test() {
     "Expected f64, got u64; use an explicit conversion");
     // A second widening for u16 is ambiguous for u16 itself. Neither it
     // nor a narrowing for u32 changes an enum's integer conversions.
-    expect_rejection("operator_inputs/implicit_ambiguous", "Ambiguous implicit conversion from u16 to u32");
+    expect_rejection("operator_inputs/implicit_ambiguous",
+    "Ambiguous implicit conversion from u16 to u32\n  implicit_u16_u32 in .tower/types.tower at line 30, column 51\n  also_widen at line 3, column 15");
     expect_error_offset("137");
     expect_rejection("operator_inputs/enum_narrow", "Expected u8, got Kind; use an explicit conversion");
     expect_error_offset("144");

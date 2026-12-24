@@ -129,14 +129,17 @@ fn sem_metadata_literal(c: SemanticContext*, node: void*, expected_type: Foundat
 // declarations are checked, the coordinator records each function with such
 // an attribute; a lookup resolves the spelled type for a candidate whose
 // types match, so module initializers and bodies see the same set.
-fn sem_implicit_spelling(c: SemanticContext*, attribute: void*): void* {
-    var value = sem_surface_unwrap(sem_member(attribute, "value"));
-    var marker = sem_is(value, "CoreMetadataValue") || sem_is(value, "TowerInitializer");
-    while !marker && sem_child_count(value) >= 1 {
-        value = sem_surface_unwrap(sem_child(value, 0));
-        marker = sem_is(value, "CoreMetadataValue") || sem_is(value, "TowerInitializer");
+fn sem_implicit_spelling(attribute: void*): void* {
+    var value = sem_member(attribute, "value");
+    loop {
+        value = sem_surface_unwrap(value);
+        var label = sem_label(value);
+        if sem_equal(label, "CoreMetadataValue") || sem_equal(label, "TowerInitializer") {
+            return sem_member(value, "type") != null ? value : null;
+        }
+        if sem_child_count(value) == 0 { return null; }
+        value = sem_child(value, 0);
     }
-    return marker && sem_member(value, "type") != null ? value : null;
 }
 
 // The marker type is the ImplicitConversion struct of the type prelude, the
@@ -186,7 +189,7 @@ fn sem_implicit_collect(c: SemanticContext*): void {
         var attributes = sem_collect(c, sem_member(wrapper, "attributes"), "Attribute");
         if !sem_ok(c) { return; }
         foreach(var attribute in attributes) {
-            var call = sem_implicit_spelling(c, attribute);
+            var call = sem_implicit_spelling(attribute);
             if call == null { continue; }
             if c.implicit_conversions == null { c.implicit_conversions = sem_list(c); }
             if !sem_push_checked(c, c.implicit_conversions, declaration) || !sem_push_checked(c, c.implicit_conversions, call) { return; }
@@ -224,6 +227,20 @@ fn sem_implicit_check(c: SemanticContext*, attribute: void*, target: FoundationN
     return shaped;
 }
 
+// Use the written function name and its defining file, even when two
+// imports expose the same name or a third module re-exports a conversion.
+fn sem_implicit_candidate_text(c: SemanticContext*, caller: void*, function: void*): u8* {
+    var name = sem_member(function, "name");
+    var text = sem_cat(c, "\n  ", sem_tokens(c, name));
+    if !sem_ok(c) { return null; }
+    var owner = sem_owner(c, function);
+    if owner != null && owner != caller {
+        text = sem_cat(c, text, sem_cat(c, " in ", sem_module_path(c, owner)));
+        if !sem_ok(c) { return null; }
+    }
+    return sem_cat(c, text, sem_cat(c, " at ", sem_position_text(c, name)));
+}
+
 // The conversion from one exact type to another that the use site reaches
 // through imports without an alias, as it reaches the prelude's types.
 fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to: FoundationType*): void* {
@@ -238,8 +255,12 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
         if !sem_implicit_marked(c, c.implicit_conversions.data[i + 1]) { continue; }
         if !sem_suggestion_reaches(c, owner, sem_owner(c, function), true) { continue; }
         if found != null {
-            sem_fail(c, use, sem_cat(c, "Ambiguous implicit conversion from ", sem_cat(c, sem_type_name(c, from),
-                sem_cat(c, " to ", sem_type_name(c, to)))));
+            var message = sem_cat(c, "Ambiguous implicit conversion from ", sem_cat(c, sem_type_name(c, from),
+                sem_cat(c, " to ", sem_type_name(c, to))));
+            if !sem_ok(c) { return null; }
+            message = sem_cat(c, message, sem_implicit_candidate_text(c, owner, found));
+            if !sem_ok(c) { return null; }
+            sem_fail(c, use, sem_cat(c, message, sem_implicit_candidate_text(c, owner, function)));
             return null;
         }
         found = function;
@@ -252,18 +273,20 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
 fn sem_implicit_boundary(c: SemanticContext*, node: void*): bool {
     var child = node;
     var parent = entity_parent(node);
+    var label: u8*;
     loop {
         if parent == null { return true; }
-        var wrapper = sem_is(parent, "CoreOperand") || sem_is(parent, "CoreValue") || sem_is(parent, "CoreCallArgument")
-            || (sem_is(parent, "TowerExpression") || sem_is(parent, "TowerComma")) && sem_member(parent, "left") == null
+        label = sem_label(parent);
+        var wrapper = sem_equal(label, "CoreOperand") || sem_equal(label, "CoreValue") || sem_equal(label, "CoreCallArgument")
+            || (sem_equal(label, "TowerExpression") || sem_equal(label, "TowerComma")) && sem_member(parent, "left") == null
                 && sem_member(parent, "right") == null && (sem_child_count(parent) == 1 || sem_member(parent, "value") == child);
         if !wrapper { break; }
         child = parent;
         parent = entity_parent(parent);
     }
     // A Foundation binary operation's operands never narrow either.
-    if sem_is(parent, "CoreBinary") { return false; }
-    if !sem_is(parent, "TowerExpression") { return true; }
+    if sem_equal(label, "CoreBinary") { return false; }
+    if !sem_equal(label, "TowerExpression") { return true; }
     var left = sem_member(parent, "left");
     var right = sem_member(parent, "right");
     if left == null && right == null { return true; }
@@ -337,8 +360,8 @@ fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: Foundat
 // context cannot change is checked first: a name, field, element, call or
 // load. Literals inside arithmetic still take their type from the left.
 fn sem_implicit_probe(node: void*): bool {
-    node = sem_surface_unwrap(node);
-    return sem_is(node, "CoreLocation") || sem_is(node, "CoreCall") || sem_is(node, "TowerInvoke") || sem_is(node, "CoreLoad");
+    var label = sem_label(sem_surface_unwrap(node));
+    return sem_equal(label, "CoreLocation") || sem_equal(label, "CoreCall") || sem_equal(label, "TowerInvoke") || sem_equal(label, "CoreLoad");
 }
 
 fn sem_implicit_narrowed_operation(c: SemanticContext*, left: void*, expected_type: FoundationType*): bool {
