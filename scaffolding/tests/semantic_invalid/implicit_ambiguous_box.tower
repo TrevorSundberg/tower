@@ -1,0 +1,10 @@
+import tower;
+fn box(T: type): type {
+    struct Box { value: T; }
+    return Box;
+}
+fn payload(T: type): type { return box(T); }
+var Packet: type = payload(i32);
+[implicit] fn unpack(p: Packet): i32 { return p.value; }
+[implicit] fn count(p: Packet): i32 { return 1; }
+fn read(packet: Packet): i32 { return packet; }

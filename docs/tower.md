@@ -1601,6 +1601,36 @@ print(comptime(check_row()));
 
 Both calls print `33`.
 
+An implicit conversion can take or return a type built by another
+type function. Here `payload` can call `box` before `unpack` has a
+parameter type. Once `Packet` is known, returning `packet` from
+`read` calls `unpack`. Both calls to `example` return `42`.
+
+```tower
+import tower;
+fn box(T: type): type {
+    struct Box { value: T; }
+    return Box;
+}
+fn payload(T: type): type { return box(T); }
+var Packet: type = payload(i32);
+[implicit] fn unpack(p: Packet): i32 { return p.value; }
+fn read(packet: Packet): i32 { return packet; }
+
+fn example(): i32 {
+    var packet: Packet = {42};
+    return read(packet);
+}
+print(example());
+print(comptime(example()));
+```
+
+The [array example](../scaffolding/tests/implicit_conversions.tower)
+uses one conversion to determine a length and two more to construct and
+read the resulting value. A constructor that [explicitly calls a function
+that needs its own result](../scaffolding/tests/semantic_invalid/implicit_recursive_size.tower)
+still has a dependency cycle.
+
 ## Ambiguous imports
 
 When two open imports supply the same name, Tower points to the use and

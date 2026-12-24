@@ -4,6 +4,7 @@ import foundation_tags;
 import foundation_types;
 import semantic_context;
 import semantic_control;
+import semantic_declarations;
 import semantic_types;
 import semantic_values;
 import semantic_support;
@@ -229,6 +230,9 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
     var owner = sem_owner(c, use);
     var found: void* = null;
     foreach(var function in c.implicit_conversions) {
+        // A signature that needs the current constructor is still incomplete.
+        // Its placeholder result can otherwise look like an i32 conversion.
+        if sem_signature_pending(c, function) != 0 { continue; }
         var signature = sem_get(function);
         if signature == null || signature.kind != KFunction || signature.parameters.length != 1 { continue; }
         if !semantic_type_equal(&signature.type, to) || !semantic_type_equal(&sem_get(signature.parameters.data[0]).type, from) { continue; }

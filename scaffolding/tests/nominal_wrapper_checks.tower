@@ -10,7 +10,10 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[35] = {
+    var cases: WrapperFailure[38] = {
+        {"/tests/semantic_invalid/implicit_ambiguous_box.tower", "Ambiguous implicit conversion from box(i32) to i32", "packet;"},
+        {"/tests/semantic_invalid/implicit_missing_size.tower", "Expected i32, got Size", "size);"},
+        {"/tests/semantic_invalid/implicit_recursive_size.tower", "row(pack(size)[0]) -> pack -> Samples", "var Samples"},
         {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "binding is mutable, escaped or lacks an initializer", null},
         {"/tests/semantic_invalid/nominal_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/nominal_wrapper_order.tower", "before its initialization", null},
@@ -48,7 +51,7 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/operator_inputs/stride_large.tower", "Stride padding exceeds 1048576 array elements", "strided(u32, 4194312)"}
     };
     nominal_wrapper_failures(root, &cases[0], countof(cases));
-    puts("Nominal wrappers: 140 runtime, identity, signature, initializer-order and effect failures passed.");
+    puts("Nominal wrapper and conversion diagnostics passed at both target widths with one and four workers.");
 }
 
 fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): void {

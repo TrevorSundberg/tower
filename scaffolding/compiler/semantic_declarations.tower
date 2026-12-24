@@ -335,9 +335,14 @@ fn sem_declaration_layout_ready(c: SemanticContext*, record: void*, waiting: usi
     return true;
 }
 
-fn sem_signature_ready(c: SemanticContext*, declaration: void*, waiting: usize*): bool {
+fn sem_signature_pending(c: SemanticContext*, declaration: void*): usize {
     var query = sem_declaration_query(c, declaration);
-    if query == 0 || work_task(&c.queries, query).state == WorkState.Succeeded { return true; }
+    return query == 0 || work_task(&c.queries, query).state == WorkState.Succeeded ? 0 : query;
+}
+
+fn sem_signature_ready(c: SemanticContext*, declaration: void*, waiting: usize*): bool {
+    var query = sem_signature_pending(c, declaration);
+    if query == 0 { return true; }
     *waiting = query;
     return false;
 }
@@ -541,19 +546,49 @@ fn sem_declaration_named_type(node: void*): bool {
         && (sem_member(node, "base") == null || sem_member(node, "field") != null);
 }
 
-// A value may convert through any implicit conversion it reaches, so a value
-// declaration is checked after each conversion's signature is published.
-// Type bindings are excluded: conversion signatures read them. A conversion
-// that is used records its own read, so a published signature needs no edge.
+// Wait for possible conversions before checking a value. Type bindings
+// supply those signatures. A selected conversion records its own read.
 fn sem_declaration_converts(c: SemanticContext*, result: SemanticDeclaration*): bool {
     return c.implicit_conversions != null && (result.expression || sem_is(result.subject, "CoreDeclare"))
         && !sem_type_binding(c, result.subject);
 }
 
 fn sem_declaration_conversion_pending(c: SemanticContext*, result: SemanticDeclaration*, function: void*): usize {
-    var query = sem_declaration_query(c, function);
-    if query == 0 || query == result.query || work_task(&c.queries, query).state == WorkState.Succeeded { return 0; }
+    var query = sem_signature_pending(c, function);
+    if query == 0 || query == result.query { return 0; }
+    if result.current != null && work_task(&c.queries, query).state == WorkState.Waiting
+        && sem_conversion_needs_body(c, query, result.current) { return 0; }
     return query;
+}
+
+// A conversion can take or return a type that this very body constructs.
+// Only omit the speculative wait that leads back to this body. Explicit
+// calls and type references still register their own dependencies.
+fn sem_conversion_needs_body(c: SemanticContext*, query: usize, body: void*): bool {
+    var pending: vector(usize) = default;
+    defer pending.dispose();
+    if !sem_work_push(c, body, &pending, query) { return false; }
+    for (var i = 0 .. pending.length) {
+        var task = work_task(&c.queries, pending.data[i]);
+        if task.query == BodyQuery && task.subject == body { return true; }
+        if !sem_declaration_follow(c, body, task, &pending) { return false; }
+    }
+    return false;
+}
+
+// Follow waiting or failed inputs without marking the shared graph. A
+// dependency can be reachable along several paths, including real cycles.
+fn sem_declaration_follow(c: SemanticContext*, owner: void*, task: WorkTask*, pending: vector(usize)*): bool {
+    var edge = task.dependencies;
+    while edge != 0 {
+        var input = c.queries.edges.data[edge - 1].dependency;
+        edge = c.queries.edges.data[edge - 1].next_dependency;
+        if work_task(&c.queries, input).state != task.state { continue; }
+        var seen = false;
+        foreach(var prior in pending) { seen ||= prior == input; }
+        if !seen && !sem_work_push(c, owner, pending, input) { return false; }
+    }
+    return true;
 }
 
 fn sem_declaration_conversions_waiting(c: SemanticContext*, result: SemanticDeclaration*): usize {
@@ -1534,14 +1569,7 @@ fn sem_declaration_failure(c: SemanticContext*, id: usize): bool {
                 return true;
             }
         }
-        var edge = task.dependencies;
-        while edge != 0 {
-            var dependency = c.queries.edges.data[edge - 1].dependency;
-            var seen = false;
-            foreach(var prior in &pending) { seen ||= prior == dependency; }
-            if !seen && !sem_work_push(c, owner, &pending, dependency) { work_cancel(&c.queries); return true; }
-            edge = c.queries.edges.data[edge - 1].next_dependency;
-        }
+        if !sem_declaration_follow(c, owner, task, &pending) { work_cancel(&c.queries); return true; }
     }
     return false;
 }

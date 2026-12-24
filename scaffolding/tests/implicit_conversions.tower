@@ -101,3 +101,28 @@ fn check_row(): i32 {
 }
 print(check_row());
 print(comptime(check_row()));
+
+// While samples constructs Samples, only length can convert Size to i32.
+// Both pack and sum_samples need the result of that construction.
+struct Size { count: i32; }
+fn block(T: type, n: i32): type {
+    struct Block { data: T[n]; }
+    return Block;
+}
+fn samples(T: type): type {
+    var size: Size = {3};
+    return block(T, size);
+}
+var Samples: type = samples(i32);
+
+[implicit] fn pack(size: Size): Samples { return {{size.count, 20, 22}}; }
+[implicit] fn length(size: Size): i32 { return size.count; }
+[implicit] fn sum_samples(values: Samples): i32 { return values.data[0] + values.data[1] + values.data[2]; }
+
+fn test_samples(): i32 {
+    var size: Size = {3};
+    var values: Samples = size;
+    return values;
+}
+print(test_samples());
+print(comptime(test_samples()));

@@ -1,0 +1,9 @@
+import tower;
+struct Size { count: i32; }
+fn row(n: i32): type { return i32[n]; }
+fn samples(): type {
+    var size: Size = {3};
+    return row(pack(size)[0]);
+}
+var Samples: type = samples();
+[implicit] fn pack(size: Size): Samples { return {size.count, 20, 22}; }

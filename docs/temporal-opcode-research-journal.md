@@ -260319,3 +260319,46 @@ is faster and smaller, full Tower imports still exceed practical
 capacity and the mixed refusals remain failures. The next shared host
 work is to reduce processing of unchanged writers and visits. See
 temporal-counts.tar.gz for inputs, commands, checks and measurements.
+
+## 2026-12-24 — Conversions involving nested type constructors
+
+The [preceding fix](tower.md#implicit-conversions) excluded ordinary
+metadata from conversion lookup. A function genuinely marked implicit
+could still prevent the construction of its own parameter or result type.
+For example, `Packet = payload(i32)` needs a body that calls `box(T)`.
+That body waited for `unpack(Packet)`, which was waiting for `Packet`.
+
+* While inspecting a pending signature, follow only waiting inputs in the
+  frozen work graph. Skip the speculative wait if it already reaches the
+  enclosing body. The traversal has a private worklist and shares its
+  input walk with failed declaration reporting. Explicit calls and type
+  references keep their ordinary dependencies. An earlier experiment
+  that skipped all type-valued expressions changed 26 Foundation outputs.
+* Consult only published signatures. Without this guard an unfinished
+  `Size -> Samples` declaration looked like a second `Size -> i32`
+  conversion. In the [execution test](../scaffolding/tests/implicit_conversions.tower)
+  one conversion now supplies the length, a second builds the wrapper
+  and a third reads it. The sum is 45 at runtime and under `comptime`.
+* Completion initially offered no field inside an unused conversion.
+  The editor now requests the body containing its cursor. The same
+  invalid field in ordinary compilation stays dormant until a use.
+* On 55b4d837c with Release Clang and LLVM 19, run
+  `tower-lr-work-tests scaffolding type-errors`, the WASI IDE reactor
+  with `node playground/scripts/test-ide.mjs` and the operator tests.
+  These passed. The three new rejection cases preserve the use site,
+  missing argument conversion and actual explicit cycle across two target
+  widths and one and four workers. Thirteen positive probes passed both
+  interpreters on Linux x64 and WASI, Foundation replay, formatting twice
+  and native execution. Thirteen negative probes agreed across the same
+  layouts and worker counts. A first scratch import used a project path
+  inside its own subdirectory. Correcting it to a sibling import exposed
+  the intended two-site ambiguity.
+* All 937 preflighted sources gave the same Foundation or diagnostics
+  as the base (615 accepted and 322 rejected). All 23 previous conversion-provider probes agreed.
+  Nine scene plane cases and 22 Vulkan and WebGPU reconstruction readbacks
+  matched f0620c720. The first-edit size preflight used 4,456,332 bytes.
+* Five alternating runs after warm-up at an identical executable path
+  with one and four workers and `--emit foundation --timings` on an idle
+  Ryzen 5 9600X produced byte-identical output for five fixtures. Medians
+  ranged from 1.1 percent lower to 0.43 percent higher. Statement forms
+  took 2090 vs 2095 ms with one worker and 2280 vs 2284 ms with four.
