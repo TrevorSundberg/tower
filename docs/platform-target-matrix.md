@@ -26,6 +26,44 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Windows x64 | Seven emitted PE executables, including raw and optimized CLI links | Debian 12, Wine 8.0 x64 | Pass on tree `0a68d61df8a113ee3409e98a5896a780d448ac85` (`b1e14199d`). Covers memory, foreign-library linking, browser exports, callbacks and the 64 KiB stack probe. |
 | macOS x64 / arm64 | Installed compiler, Mach-O execution and Cocoa examples | Native Intel / Apple silicon | Not run here |
 
+## Floating-point conversion modes
+
+On base `e0af72383`, compiled the [width checks](../scaffolding/tests/float_width_conversion_test.tower)
+with a fresh Release Linux x64 compiler and LLVM 19.1.7. Each cell ran
+the linked executable and checked that it printed `42` and exited normally.
+On all five targets the default and explicit native executables also
+matched byte for byte.
+
+| Target | Runner | Default | Native | Deterministic |
+| --- | --- | --- | --- | --- |
+| `x86_64-pc-linux-gnu` | Debian 12 | Pass | Pass | Pass |
+| `aarch64-unknown-linux-gnu` | QEMU user 7.2.22 | Pass | Pass | Pass |
+| `x86_64-pc-windows-msvc` | Wine 8.0 | Pass | Pass | Pass |
+| `wasm32-unknown-unknown` | Chromium 159, Playground `executeWasm` | Pass | Pass | Pass |
+| `wasm32-wasi` | Node 22.23.5, `scaffolding/tests/host-wasi.mjs` | Pass | Pass | Pass |
+| macOS x64 and ARM64 | Native hardware | Not run | Not run | Not run |
+
+To reproduce, copy `float_width_conversion.tower` and
+`float_width_conversion_test.tower` from `scaffolding/tests` to a new
+directory. Save this entry beside them.
+
+```tower
+import tower;
+import float_width_conversion_test;
+
+check_float_widening();
+check_float_narrowing();
+check_nan_conversions(false);
+print(42);
+```
+
+Build with `towerc entry.tower --target TARGET -o OUTPUT`, then add
+`--numeric-semantics native`. For `--numeric-semantics deterministic`,
+change the argument to `true` to require canonical NaNs. Use
+`--sysroot /usr/aarch64-linux-gnu` for ARM64. The [execution commands](#example-execution-by-target)
+below also apply here. Both modes require staged conversions to
+canonicalize and negation to toggle only the sign bit.
+
 ## Example execution by target
 
 The relocated Linux x64 package from `76657819d549a0897b4129ca5f793ebaa14c8d28` compiled each of these sources from `scaffolding/examples/` with an empty directory as its tool search path. Each Pass records a successful run of the emitted program and an exact stdout match, including the final newline. The values in the second column each occupy one line.

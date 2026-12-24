@@ -258976,3 +258976,32 @@ to syntax or the location policy for explicit `comptime`.
   50.13 ms. The eight outputs matched. This small difference does not
   isolate an interpreter cost. Further checks can cover other generated
   operations when they have a distinct source location.
+
+## 2026-12-24 — Check native and deterministic NaN conversions separately
+
+On `e0af72383`, linking `floating_point.tower` in the default mode exposed
+a difference from its deterministic NaN assertion. The native backend and
+[width suite](../scaffolding/tests/float_width_conversion_test.tower) have
+agreed since `452379f75`. Same-width native conversion preserves the bits.
+Staging and deterministic conversion canonicalize the result. The
+[documentation](floating-point.md#nan-conversions) had assigned the older
+automatic lowering to native mode. Kept both the compiler and the original
+strict fixture intact. Linking that fixture with
+`--numeric-semantics deterministic --target wasm32-wasi` printed zero.
+
+A clean Release build using `bash playground/scripts/build-native.sh
+--configure-only -DTOWER_DRIVER_TESTS=ON -DTOWER_EXECUTION_TESTS=ON` and
+`cmake --build "$TOWER_NATIVE_BUILD" --target towerc tower-selected-test-count
+tower-guest-native-test --parallel 8` reproduced a second failure.
+The native suite ran all three declarations and CTest expected two.
+Corrected the count and selected both existing width checks in the Jenkins
+driver list. The two checks took 1.35 seconds together on this machine.
+The environment control and both profiles passed together with three
+workers in 0.85 seconds. No test or failure mode was removed.
+
+Extended the shared checks with exact sign-bit negation on signed quiet and
+signaling NaNs and same-width conversion during staging. All fifteen
+[platform and mode runs](platform-target-matrix.md#floating-point-conversion-modes)
+passed. Six negative controls on Linux x64 each trapped at the expected
+assertion. These exchanged the requested modes in both directions, bypassed
+each staged conversion and omitted each sign change.

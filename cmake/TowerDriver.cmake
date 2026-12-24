@@ -440,7 +440,7 @@ function(tower_driver_integrate)
         tower_driver_float_tests(scalar-products scalar_products 2 deterministic)
         tower_driver_float_tests(float-width float_width_conversion 3 deterministic)
         set(native_values "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_width_conversion_native_test.tower")
-        add_test(NAME tower-driver-native-values-native COMMAND tower-selected-test-count "2 tests passed for ${native_values}"
+        add_test(NAME tower-driver-native-values-native COMMAND tower-selected-test-count "3 tests passed for ${native_values}"
           "$<TARGET_FILE:towerc>" --test "${native_values}" --test-suffix _native_test.tower --jobs 1 --test-details
           --test-native-runtime "${test_runtime}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
         set_tests_properties(tower-driver-native-values-native PROPERTIES LABELS "native;focused")

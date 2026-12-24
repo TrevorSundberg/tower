@@ -54,6 +54,7 @@ fn check_nan_conversions(canonical: bool): void {
     foreach (var &word in &singles) {
         var value = bits(f32, *word);
         assert(bits(u32, value) == *word, "Bit representation of f32 NaN");
+        assert(bits(u32, -value) == (*word ^ Sign32), "Negation changes only the f32 sign");
         assert(bits(u32, convert_f32(value)) == (canonical ? Quiet32 : *word), "Same-width f32 NaN");
         var widened = bits(u64, widen_f32(value));
         assert(canonical ? widened == Quiet64 : (widened & ~Sign64) > Float64Infinity, "Widened NaN");
@@ -64,10 +65,15 @@ fn check_nan_conversions(canonical: bool): void {
     foreach (var &word in &doubles) {
         var value = bits(f64, *word);
         assert(bits(u64, value) == *word, "Bit representation of f64 NaN");
+        assert(bits(u64, -value) == (*word ^ Sign64), "Negation changes only the f64 sign");
         assert(bits(u64, convert_f64(value)) == (canonical ? Quiet64 : *word), "Same-width f64 NaN");
         var narrowed = bits(u32, narrow_f64(value));
         assert(canonical ? narrowed == Quiet32 : convert(u64, narrowed & ~Sign32) > Float32Infinity, "Narrowed NaN");
     }
+    // Staging uses deterministic conversions even in an ordinary native build.
+    var staged32 = comptime(bits(u32, convert_f32(bits(f32, 4290773058))));
+    var staged64 = comptime(bits(u64, convert_f64(bits(f64, 18444492273895871028))));
+    assert(staged32 == Quiet32 && staged64 == Quiet64, "Staged same-width NaN conversions");
     var staged = comptime(bits(u32, narrow_f64(bits(f64, 18442240474082181121))));
     assert(staged == Quiet32, "Staged signaling NaN conversion");
 }

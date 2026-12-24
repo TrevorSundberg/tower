@@ -38,9 +38,10 @@ canonical positive quiet encoding. Unary minus toggles the sign bit, including
 zero and NaNs; copying and `bits` preserve all bits and payloads. There are no
 implicit exception flags, rounding-mode state, contraction or reassociation.
 
-`convert` between floating widths rounds once and canonicalizes NaNs, including
-same-width numeric conversion. Integer-to-float conversion rounds normally;
-float-to-integer conversion truncates toward zero and traps for NaN, infinity or
+Under deterministic semantics, `convert` between floating widths rounds once
+and canonicalizes NaNs, including same-width numeric conversion. For ordinary
+native output, see [NaN conversions](#nan-conversions). Integer-to-float
+conversion rounds normally. Float-to-integer conversion truncates toward zero and traps for NaN, infinity or
 an unrepresentable result. A negative fraction truncating to zero is valid for
 an unsigned destination. Float-to-float overflow produces infinity. `bits`
 requires equal storage widths and is not a numeric conversion. For example,
@@ -81,15 +82,17 @@ journal for the vector direction and validation/publication receipts.
 The source-built driver accepts `--numeric-semantics native|deterministic`.
 The default is `native`. The target triple, provider, execution profile and
 output format remain separate request fields. Use `deterministic` for the
-integer reference implementation of scalar floating-point arithmetic and
-numeric conversions in emitted ordinary code. Both choices retain checked
-float-to-integer conversion. Staging, selector evaluation, interpretation
+reference results of scalar floating-point arithmetic and numeric conversions.
+Both choices retain checked float-to-integer conversion. Staging, selector evaluation, interpretation
 and bytecode execution use the deterministic evaluator for both requests.
 Foundation normalization also uses the reference path.
 
-The native request uses the qualified instructions below for ordinary GNU x64
-and Wasm32 and the existing reference implementation for other CPU targets and
-Temporal profiles. The affected-test receipt includes the requested semantics.
+For ordinary programs the [native backend](../scaffolding/backend/lowering.tower)
+uses LLVM arithmetic and conversions directly. It does not insert a canonical
+NaN after each arithmetic operation. The [deterministic backend](#qualified-scalar-instructions)
+uses qualified instructions or reference helpers. Temporal scalar and frame
+profiles use strict helpers. Opcode recording uses automatic deterministic
+lowering. The affected-test receipt includes the requested semantics.
 Omission and explicit `native` share the same receipt. An external object cache
 must include both the effective object target and the requested semantics in
 its key, including for `--symbol` selection. The driver emits a fresh selected
@@ -101,6 +104,31 @@ before the shader is written. The provider identifies the shader interface
 and format. Its ABI supplies no bitwise arithmetic guarantee. This scalar
 contract does not qualify vector arithmetic, foreign calls, shared memory,
 compiler self-targeting or a deterministic GPU profile.
+
+### NaN conversions
+
+| Operation | Ordinary native output (default) | Deterministic output and `comptime` |
+| --- | --- | --- |
+| Copy or reinterpret with `bits` | Preserve all bits | Preserve all bits |
+| Unary minus | Toggle the sign bit | Toggle the sign bit |
+| `convert` to the same float type | Preserve sign and payload | Produce the positive quiet NaN |
+| `convert` between `f32` and `f64` | Result is a NaN. Its payload can depend on the target. | Produce the destination's positive quiet NaN |
+
+The deterministic encodings are `0x7fc00000` for `f32` and
+`0x7ff8000000000000` for `f64`. For example, converting an `f64` with bits
+`0xfff8000000000042` to `f64` retains that word in ordinary native code.
+Evaluating the very same expression at compile time returns
+`0x7ff8000000000000`, including when building with native semantics.
+
+The [floating language fixture](../scaffolding/tests/floating_point.tower)
+requires deterministic conversions. When linking it directly, pass
+`--numeric-semantics deterministic`. The [shared width checks](../scaffolding/tests/float_width_conversion_test.tower)
+test both contracts. With a Linux x64 build configured for driver tests, run
+
+```sh
+ctest --test-dir "$TOWER_NATIVE_BUILD" --output-on-failure \
+  -R '^tower-driver-(float-width-deterministic|native-values-native)$'
+```
 
 ### Archived development SDK
 
@@ -123,8 +151,9 @@ for reproducing the baseline. [Baseline SDK at 08668176](../distributions/tower-
 
 ### Qualified scalar instructions
 
-For native objects, executables, LLVM output and native test executables,
-the current source selects these operations independently of the compiler host.
+For deterministic objects, executables, LLVM output and test executables,
+the [target](../scaffolding/backend/target.tower) selects these operations
+independently of the compiler host.
 
 | Ordinary Tower operation | x86-64 Linux GNU | Wasm32 |
 | --- | --- | --- |
@@ -140,8 +169,9 @@ The exact conversions added since the archived compiler include all 8- and 16-bi
 width, `i32` to `f64`, and 32-bit `usize` to `f64`. They produce the same
 bits under every rounding mode.
 
-The accepted native triples are `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`
-and `x86_64-unknown-linux-gnu`. For constrained operations, generated code saves the calling thread's
+The x64 scope covers `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`,
+`x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc` and
+`x86_64-w64-windows-gnu`. For constrained operations, generated code saves the calling thread's
 MXCSR, selects nearest-even rounding with gradual underflow and masked
 exceptions, and restores the saved value, including status flags. Adjacent
 qualified operations in one basic block share the save and restore. Calls
