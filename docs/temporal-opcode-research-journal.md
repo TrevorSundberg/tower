@@ -259870,3 +259870,41 @@ Nine scene-plane comparisons, 22 reconstruction readbacks and WGSL
 and SPIR-V hashes matched the previous run. Focused checks used
 `e7464912e`. Integrated the subsequent Stronghold examples and package
 catalog change before the full release checks.
+
+### 2026-12-24 — Resolve ordinary dense inputs without decoding call frames
+
+In a 195-frame Intgine window, 11,674,206 of 11,909,124 lookups
+used dense bindings and the rest used literals. A separate 911 Hz
+profile limited to the guest and its callbacks attributed 1,078 of
+8,572 samples to `source_id`. This workload did not exercise sparse
+lookup or local call frames.
+
+For non-phi operands, read a populated dense slot directly when the
+site is valid and the lane has no active calls. A completed call
+keeps the call's visit in `latest` for forward links and the newer
+return in `prior`. Read the newer ID without changing either field.
+Incoming phis still resolve on the incoming edge. Literals, call
+frames, sparse repairs and missing definitions keep the general
+lookup. The local resize fixture covers a nested local binding, a
+completed call, worker isolation, missing and invalid sites, sparse
+growth and the prior phi edge. Eight deliberately faulty builds
+failed these checks.
+
+Compared with `e7464912e` on the i7-12700KF, using the same LLVM 19
+instrumented guest and the preceding study's idle gate, CPU masks
+and nine-window timing driver, all 12 accepted alternating process
+pairs improved. The idle gate excluded batch pair four and scheduled
+pairs one and four. Each cell shows medians from four accepted pairs.
+
+| Mode | Process, seconds | Corrections only, ms | Peak RSS, KiB |
+| --- | ---: | ---: | ---: |
+| Direct batch | 2.657 → 2.524 | 7.615 → 7.632 | 378038 → 378146 |
+| Separate edits | 2.712 → 2.586 | 14.539 → 14.558 | 377054 → 376954 |
+| Four scheduled workers | 3.686 → 3.554 | 8.003 → 7.847 | 396676 → 397154 |
+
+Whole-process time fell 3.58% to 4.98%. Correction time and peak
+RSS moved in both directions. Both timed binaries were Tower hosts.
+The private reference remains `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+All 12 detailed comparisons matched the earlier outputs and operation
+counts. The guest bitcode and shared object were byte-identical to
+the previous study.

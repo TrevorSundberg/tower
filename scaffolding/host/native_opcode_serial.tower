@@ -1744,6 +1744,32 @@ fn local_source(s: Serial*, source: u32, phi: bool): u32 {
     return phi && slot.latest > lane.phi ? slot.prior : slot.latest;
 }
 
+// A completed call is the only binding whose result follows its
+// latest visit. Preserve that visit for the forward call chain.
+fn current_id(link: Binding*): u32 {
+    return link.prior > link.latest ? link.prior : link.latest;
+}
+
+fn dense_binding(lane: Lane*, site: usize): Binding* {
+    var block = lane.map[site/BindingCount];
+    return block == null ? null : &block[site%BindingCount];
+}
+
+// Read ordinary dense operands directly. Leave literals, call frames,
+// sparse repairs and diagnostics to the full incoming-edge lookup.
+fn input_id(s: Serial*, source: u32): u32 {
+    var lane = s.lane;
+    if source != 0 && source < s.sites && source < CompiledLiteralSite &&
+        lane.calls.length == 0 && lane.map != null {
+        var link = dense_binding(lane,source);
+        if link != null {
+            var id = current_id(link);
+            if id != 0 { return id; }
+        }
+    }
+    return source_id(s,source,false);
+}
+
 fn source_id(s: Serial*, source: u32, phi: bool): u32 {
     var site = convert(usize,source);
     if (site&CompiledLiteralSite) != 0 { return literal_id(s,site & ~CompiledLiteralSite); }
@@ -1760,13 +1786,10 @@ fn source_id(s: Serial*, source: u32, phi: bool): u32 {
     if table.capacity != 0 {
         link = &sparse_slot(table.data,table.capacity,source).value;
     } else {
-        var block = s.lane.map[site/BindingCount];
-        if block == null { fail(s,"Missing reaching definition"); return 0; }
-        link = &block[site%BindingCount];
+        link = dense_binding(s.lane,site);
+        if link == null { fail(s,"Missing reaching definition"); return 0; }
     }
-    // A completed call is the only binding whose result follows its
-    // latest visit. Preserve that visit for the forward call chain.
-    var id = link.prior > link.latest || (phi && link.latest > s.lane.phi) ? link.prior : link.latest;
+    var id = phi && link.latest > s.lane.phi ? link.prior : current_id(link);
     if id == 0 { fail(s,"Missing reaching definition"); }
     return id;
 }
@@ -2093,7 +2116,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         // bit. Keep each edge, but read its value only during repair.
         var observed_pair = pair && s.accepted == 0;
         for (var i: usize = 0; i < count; ++i) {
-            var from = source_id(s,sources.inputs[i],false);
+            var from = input_id(s,sources.inputs[i]);
             if from == 0 { return 0; }
             v.inputs[i] = from;
             ++t.stats.edges;
@@ -2145,7 +2168,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[2] == 0)) {
         for (var i: usize = 0; i < 3; ++i) {
             if d.inputs[i] == 0 { continue; }
-            var from = source_id(s,d.inputs[i],false);
+            var from = input_id(s,d.inputs[i]);
             if from == 0 { return 0; }
             v.inputs[i] = from;
             t.stats.edges++;
@@ -2200,12 +2223,12 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
             if (convert(usize,src)&CompiledLiteralSite) != 0 {
                 alternate = literal_id(s,convert(usize,src) & ~CompiledLiteralSite);
             } else if cold && s.eligible && src < s.sites {
-                var group = s.lane.map[src/BindingCount];
-                if group != null { alternate = group[src%BindingCount].latest; }
+                var link = dense_binding(s.lane,src);
+                if link != null { alternate = link.latest; }
             }
             continue;
         }
-        var from = source_id(s,src,false);
+        var from = input_id(s,src);
         if from == 0 { return 0; }
         v.inputs[i] = from;
         args[i] = draft_word(t,from);
@@ -2223,7 +2246,7 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
         }
         v.value = convert(u64,first)<<32;
         for (var i: usize = 0; i < count; ++i) {
-            var from = source_id(s,extra[i+1],false);
+            var from = input_id(s,extra[i+1]);
             if from == 0 { return 0; }
             t.arguments.data[t.arguments.length++] = from;
             ++t.stats.edges;
@@ -3405,7 +3428,7 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
     if kind == NativeOpcode.ThreadStart { count = 2; }
     else if kind == NativeOpcode.ThreadJoin || (native_is_signal(kind) && kind != NativeOpcode.SignalOpen) { count = 1; }
     for (var i: usize = 0; i < count; ++i) {
-        var id = source_id(s,step.sources[i],false);
+        var id = input_id(s,step.sources[i]);
         if id == 0 { return 0; }
         v.inputs[i] = id;
         var word = draft_word(&s.draft,id);
@@ -3482,7 +3505,7 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
     for (var i: usize = 0; i < 2; ++i) {
         var src = d.inputs[i];
         if src == 0 { continue; }
-        var from = source_id(s,src,false);
+        var from = input_id(s,src);
         if from == 0 { return; }
         v.inputs[i] = from;
         args[i] = draft_word(t,from);

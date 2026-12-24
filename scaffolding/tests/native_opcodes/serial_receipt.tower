@@ -269,16 +269,33 @@ fn check_sparse_bindings(): void {
     var repeat = append(&s,{site:last,..default},site_binding(main_lane,last));
     var low = append(&s,{site:1,..default},site_binding(main_lane,1));
     require(s.problem == null && first == 1 && second == 2 && repeat == 3 && low == 4,"Lost site visit");
-    require(source_id(&s,last,false) == repeat && source_id(&s,last,true) == first,"Lost earlier phi");
+    require(input_id(&s,last) == repeat && source_id(&s,last,true) == first,"Lost earlier phi");
+    // Model a completed call. Its return supplies the value, but the
+    // forward chain must still end at the call's visit.
+    var caller = site_binding(main_lane,last);
+    caller.prior = low;
+    require(input_id(&s,last) == low && caller.latest == repeat,"Lost call return or changed call chain");
+    // A nested invocation can bind the same site independently.
+    require(vector_push(&main_lane.calls,init(Invocation){low,last,0,0}) &&
+        bind_local(&s,last,first) && input_id(&s,last) == first,"Dense binding escaped into call frame");
+    --main_lane.calls.length;
+    require(input_id(&s,last) == low && s.problem == null,"Return hid caller binding");
     s.lane = &worker;
-    require(source_id(&s,last,false) == second,"Worker read coordinator binding");
+    require(input_id(&s,last) == second,"Worker read coordinator binding");
+    require(input_id(&s,0) == 0 && s.problem != null,"Accepted site zero");
+    s.problem = null;
+    require(input_id(&s,last+1) == 0 && s.problem != null,"Read beyond final binding block");
+    s.problem = null;
+    s.lane = main_lane;
+    require(input_id(&s,2) == 0 && s.problem != null,"Accepted empty slot in allocated block");
+    s.problem = null;
     release_work(&s);
     s.old = s.draft;
     s.draft = default;
     require(open_lane(&s,main_lane) && open_lane(&s,&worker) && validate_order(&s),"Cannot reopen bindings");
     require(site_binding(main_lane,last).first == first && s.old.visits.data[first-1].next == repeat &&
         site_binding(&worker,last).first == second && site_binding(main_lane,1).first == low,"Broken visit chain");
-    require(source_id(&s,convert(u32,BindingCount),false) == 0 && s.problem != null,"Accepted unseen site");
+    require(input_id(&s,convert(u32,BindingCount)) == 0 && s.problem != null,"Accepted unseen site");
 }
 
 // One instruction per block models a large inlined module with a short
@@ -327,11 +344,11 @@ fn check_binding_growth(): void {
         "Missing transient binding storage");
     for (var i: usize = 1; i <= BindingCount; ++i) {
         require(site_binding(lane,i*BindingCount).first == convert(u32,i) &&
-            source_id(&s,convert(u32,1+(i-1)*BindingCount),false) == convert(u32,i+2),"Lost occurrence during growth");
+            input_id(&s,convert(u32,1+(i-1)*BindingCount)) == convert(u32,i+2),"Lost occurrence during growth");
     }
     require(source_id(&s,last,false) == 2 && source_id(&s,last,true) == 1 &&
         s.draft.visits.data[0].next == 2,"Sparse phi lost its incoming edge");
-    require(source_id(&s,2,false) == 0 && s.problem != null && lane.sparse.length == 2*BindingCount,
+    require(input_id(&s,2) == 0 && s.problem != null && lane.sparse.length == 2*BindingCount,
         "Unseen operand inserted a binding");
     release_work(&s);
     require(workspace_storage(&s) == 0 && lane.sparse.data == null && lane.sparse.length == 0,
