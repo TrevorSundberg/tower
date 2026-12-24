@@ -260602,3 +260602,49 @@ Against 7edf00602, 666 accepted programs retained canonical Foundation and
 saved 26 bytes. Six alternating pairs after warm-up on a Ryzen 5 9600X gave
 one-worker median whole-compile changes between −0.14% and +0.60%. The upper
 end used the last of 36 grammar alternatives 144 times.
+
+### December 24 · Reusing the lane map across serial instruction inputs
+
+A scalar, eligible load or predicate can have several operands. During
+operand resolution an instruction stays on one lane in one invocation.
+Select the lane's dense map once for that loop. A sparse repair or call
+frame supplies no map. Resolve each input separately, including literal
+tags, bounds, missing blocks and the newer of a call and its result.
+Keep the incoming-edge rule for phis.
+
+The reference was Tower `461f4f7030e78432f86d21865fe3c156530461cb`.
+Of 7,785 CPU samples during recording, 443 were in the first dense input
+lookup for scalars and loads. A diagnostic build counted 3,499,082 of
+5,048,748 first operands in the destination's block. Explicitly checking
+for this slowed both pilot pairs. So did indexing the block directly
+without sharing map selection. I discarded both variants.
+
+The private read-only reference was `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+On this Linux x64 host, I ran `instrument_recovery` with `--serial`,
+verified the bitcode with `opt-19 -passes=verify` and compiled with
+`llc-19 -O1`. Rebuilding after integrating `7edf00602` produced identical
+verified bitcode. Two unprofiled hosts used the same guest. Each process
+recorded and corrected nine fresh 195-frame windows. The order alternated
+for four accepted pairs per mode, on CPU 2 or CPUs 0, 2, 4 and 6 for
+scheduled work. Idle checks excluded two batch pairs and one scheduled
+pair. The table gives process medians and the median of per-process
+correction medians.
+
+| Mode | Seconds before → after | Correction ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Batch | 2.4102 → 2.3608 | 7.597 → 7.535 | 378,044 → 378,014 |
+| Separate edits | 2.4669 → 2.4206 | 14.507 → 14.624 | 377,058 → 376,948 |
+| Four scheduled workers | 3.3781 → 3.3765 | 7.796 → 7.800 | 404,182 → 395,976 |
+
+Both direct modes improved in all four pairs. Four workers split two
+wins each. Separate corrections alone got slightly slower. Allocation
+counts varied even between runs of the same binary. Initial recording
+still needs comparison with C# after further work.
+
+The `local_resize` fixture uses the existing scalar chain to distinguish
+the caller's live inputs from an invocation's bindings for both a scalar
+and a folded predicate. It passed on x64 and Wasm and rejected seven
+deliberate faults on x64. All 12 detailed configurations matched the
+previous outputs and 7,020 rows of operation and edit counts. Sixty
+short and ten extended cases matched every receipt and visit stream
+across 8,390 corrections. No tests or platforms were removed.

@@ -506,12 +506,12 @@ fn check_serial_dispatch(gated: bool): void {
 // Equal results from different loop iterations must still identify the
 // current producers, even across a growth of the visit buffer.
 fn check_scalar_visits(): void {
-    var steps: CompiledEntryStep[4] = default;
+    var steps: CompiledEntryStep[6] = default;
     for (var i: usize = 1; i < countof(steps); ++i) {
         steps[i] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,..default};
     }
     steps[3].inputs = {1,2,1};
-    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:9,..default};
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:11,..default};
     var lane = &s.coordinator;
     lane.owner = &s;
     s.lane = lane;
@@ -546,7 +546,24 @@ fn check_scalar_visits(): void {
     var b = site_binding(lane,3);
     require(t.visits.data[2].next == 6 && t.visits.data[5].next == 9 &&
         b.latest == 9 && b.prior == 6,"Broken scalar chain");
-    lane.pc = 1;
+    // The outer lane still maps sites 1 and 2 to rows 7 and 8. Both
+    // consumers must use the invocation's definitions for every input.
+    require(vector_push(&lane.calls,init(Invocation){entry:1,call:9,..default}) &&
+        bind_local(&s,1,1) && bind_local(&s,2,2),"Cannot set up local operands");
+    lane.pc = 3;
+    require(tower_native_serial_scalar_v1(lane,3,value) == value && s.problem == null,
+        "Cannot record local scalar");
+    var local = read_visit(t,10);
+    require(local.inputs[0] == 1 && local.inputs[1] == 2 && local.inputs[2] == 1,
+        "Scalar used outer operands");
+    var targets: NativeConditionalTargets = {1,2,0};
+    steps[4] = {tag:CompiledPredicate,inputs:{2,1,0},..default};
+    steps[5] = {tag:convert(u32,NativeOpcode.Conditional)+1,inputs:{4,0,0},callback:&targets,..default};
+    tower_native_serial_step_v1(lane,5,NativeOpcode.Conditional,null,0,0);
+    require(s.problem == null && lane.pc == 1 && t.stats.edges == 14,"Cannot record local branch");
+    var branch = read_visit(t,11);
+    require(branch.inputs[0] == 2 && branch.inputs[1] == 1,"Predicate used outer operands");
+    --lane.calls.length;
     require(vector_reserve(&t.visits,s.limit+1),"No spare visit for limit check");
     tower_native_serial_step_v1(lane,1,NativeOpcode.Scalar,null,value,0);
     var compact = site_binding(lane,1);

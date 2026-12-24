@@ -1789,12 +1789,18 @@ fn dense_binding(lane: Lane*, site: usize): Binding* {
 // Read ordinary dense operands directly. Leave literals, call frames,
 // sparse repairs and diagnostics to the full incoming-edge lookup.
 fn input_id(s: Serial*, source: u32): u32 {
-    var lane = s.lane;
-    if source != 0 && source < s.sites && source < CompiledLiteralSite &&
-        lane.calls.length == 0 && lane.map != null {
-        var link = dense_binding(lane,source);
-        if link != null {
-            var id = current_id(link);
+    return bound_input(s,source,operand_map(s.lane));
+}
+
+fn operand_map(lane: Lane*): Binding** {
+    return lane.calls.length == 0 ? lane.map : null;
+}
+
+fn bound_input(s: Serial*, source: u32, map: Binding**): u32 {
+    if map != null && source != 0 && source < s.sites && source < CompiledLiteralSite {
+        var block = map[source/BindingCount];
+        if block != null {
+            var id = current_id(&block[source%BindingCount]);
             if id != 0 { return id; }
         }
     }
@@ -2213,8 +2219,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         // During the initial recording the guest supplied the comparison
         // bit. Keep each edge, but read its value only during repair.
         var observed_pair = pair && s.accepted == 0;
+        var operands = operand_map(s.lane);
         for (var i: usize = 0; i < count; ++i) {
-            var from = input_id(s,sources.inputs[i]);
+            var from = bound_input(s,sources.inputs[i],operands);
             if from == 0 { return 0; }
             v.inputs[i] = from;
             ++t.stats.edges;
@@ -2268,9 +2275,10 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     // the recorded bytes and keep each reaching store as a dependency.
     if s.accepted == 0 && d.width <= 64 && (kind == NativeOpcode.Scalar ||
         (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[2] == 0)) {
+        var operands = operand_map(s.lane);
         for (var i: usize = 0; i < 3; ++i) {
             if d.inputs[i] == 0 { continue; }
-            var from = input_id(s,d.inputs[i]);
+            var from = bound_input(s,d.inputs[i],operands);
             if from == 0 { return 0; }
             v.inputs[i] = from;
             t.stats.edges++;
