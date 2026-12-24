@@ -259170,3 +259170,47 @@ integer destinations and 255.4 to 256.1 ms for the previous conversion
 fixture. All six benchmark outputs were identical. Next check whether
 a duplicate direct conversion keeps both declarations discoverable
 from the use site. This change adds no implicit conversion chain.
+
+## 2026-12-24 — Record a literal comparison with its serial branch
+
+The Intgine replay spent a visit recording a comparison even when the only
+consumer was the next conditional branch. The serial pass required two
+producers. The compiled repair callback already preserves an integer or
+null pointer literal on the right. Accept a single live left producer in
+that case, checking the LLVM operand itself. Missing dynamic values and
+undefined operands remain ineligible. Keep the existing use, lane and
+ordering checks. The recorder follows the live inputs and retains the
+selected control edge. No guest ABI or input format change is needed.
+
+On Linux x64 with LLVM 19, build the private 195-frame fixture with
+`instrument_recovery.tower --serial`, verify the bitcode with `opt-19`,
+and use `llc-19 -O1` for both variants. Against Tower 468bc84de, the
+570,219-entry site tables differed only in 44,273 comparison tags. Both
+targets of all 65,604 conditionals agreed. Recorded occurrences fell from
+9,857,914 to 9,383,210. The histories for those predictions used
+345,016,472 and 332,945,584 bytes respectively. Repair executed the same
+41,495 operations for a batch of three late inputs.
+
+The detailed outputs matched across one, two and four workers, direct
+and scheduled calls, and batch and separate edits. The 60 shorter cases
+and ten through the end of a match also agreed with saved receipts and
+visits. These checks used the existing private reference at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. Repairs used temporal input
+edits. No new managed or Unity timing was taken.
+
+On an i7-12700KF, four accepted alternating pairs per mode each ran nine
+windows per process. With the machine idle on the measured cores, median
+wall seconds including history preparation and release changed from
+2.827 to 2.762 for direct batches, 2.881 to 2.814 for separate submissions
+and 3.797 to 3.691 for scheduled batches with four workers. Every pair
+reduced total time and peak RSS. Correction alone was faster in only
+eight of twelve pairs. The original whole-host idle check admitted no
+runs. Before sampling, we switched to monitoring both threads of the
+measured cores while retaining cgroup load and I/O checks. We excluded one
+batch pair that exceeded the idle limit.
+
+The focused serial source and preview tests rejected eight variants
+including untracked operands, accepting undef and miscounted live inputs.
+Run `bash scaffolding/tests/native_opcodes/run.sh` with the built compiler
+and output directory for the differential suite. Remaining work includes
+reducing the cost of preparing history and measuring against C# again.

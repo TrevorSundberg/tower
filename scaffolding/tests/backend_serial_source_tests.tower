@@ -122,7 +122,7 @@ fn check_serial_sources(): bool {
             LLVMGetOperand(call, 4) != dynamic || LLVMGetOperand(call, 5) != literal { return false; }
     }
     if !check_phi_storage(b) || !check_serial_fields(false) || !check_serial_fields(true) { return false; }
-    for (var n: usize = 0; n < 9; ++n) {
+    for (var n: usize = 0; n < 14; ++n) {
         if !check_branch_pair(n) { return false; }
     }
     return true;
@@ -305,10 +305,22 @@ fn check_branch_pair(n: usize): bool {
     operand[1] = two;
     operand[2] = right;
     var c = LLVMBuildCall2(b.builder, signature, hook, &operand[0], 3, "");
-    var test = LLVMBuildICmp(b.builder, 40, left, right, "");
+    // One producer suffices for zero, a nonzero integer or null. Neither
+    // an undefined value nor an untracked dynamic pointer is a literal.
+    var lhs = left;
+    var rhs = right;
+    if n == 9 { rhs = zero; }
+    if n == 10 { rhs = two; }
+    if n == 11 || n == 13 {
+        lhs = LLVMBuildIntToPtr(b.builder, left, b.pointer_type, "");
+        rhs = n == 11 ? LLVMConstNull(b.pointer_type) : lane;
+    }
+    if n == 12 { rhs = LLVMGetUndef(b.i64); }
+    var test = LLVMBuildICmp(b.builder, lhs == left ? 40 : 32, lhs, rhs, "");
     var word = LLVMBuildZExt(b.builder, test, b.i64, "");
     // Different lane, missing second operand and wrong producer.
-    var call: void*[9] = {n == 1 ? target : lane, site, scalar, one, hook, word, a, n == 2 ? zero : c, zero};
+    var single = n == 2 || n >= 9;
+    var call: void*[9] = {n == 1 ? target : lane, site, scalar, one, hook, word, a, single ? zero : c, zero};
     var result = LLVMBuildCall2(b.builder, full, step, &call[0], 9, "");
     operand[1] = n == 3 ? two : site;
     operand[2] = LLVMBuildZExt(b.builder, test, b.i64, "");
@@ -334,11 +346,12 @@ fn check_branch_pair(n: usize): bool {
     var before = LLVMGetAggregateElement(data, 3);
     var after = LLVMGetAggregateElement(data, 4);
     var actual = LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 0));
-    var wanted = n == 0 ? convert(u64, CompiledPredicate) : convert(u64, NativeOpcode.Scalar)+1;
+    var paired = n == 0 || (n >= 9 && n <= 11);
+    var wanted = paired ? convert(u64, CompiledPredicate) : convert(u64, NativeOpcode.Scalar)+1;
     var short = LLVMGetNamedFunction(b.module, "tower_native_serial_scalar_v1");
-    return actual == wanted && (LLVMGetFirstUse(short) == null) == (n == 0) &&
+    return actual == wanted && (LLVMGetFirstUse(short) == null) == paired &&
         LLVMGetAggregateElement(before, 5) == hook && LLVMGetAggregateElement(after, 5) == target &&
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 2)) == 1 &&
-        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 3)) == (n == 2 ? 0 : 2) &&
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 3)) == (single ? 0 : 2) &&
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(after, 2)) == (n == 3 ? 2 : 3);
 }

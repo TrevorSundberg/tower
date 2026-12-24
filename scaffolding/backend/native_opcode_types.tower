@@ -16,7 +16,8 @@ extern fn tower_native_entry_count_v1(): u32;
 extern fn tower_native_replay_v1(site:u32, selector:u64, requested:u64, remaining:u64): u64;
 var NativeReplayInvalid: u64 = ~convert(u64,0);
 // Loads and stores retain the base and a fixed or tracked byte offset.
-// Serial branches consume both producers and the comparison callback.
+// Serial branches consume the comparison's live producers. Its callback
+// retains a fixed integer or null right operand when the second site is zero.
 var CompiledLoadOffset: u32 = 0xffffffff;
 var CompiledPredicate: u32 = ~convert(u32,1);
 var CompiledStoreOffset: u32 = ~convert(u32,2);

@@ -176,6 +176,8 @@ fn serial_field(ctx: void*, prior: void*, entries: vector(void*)*, store: void*)
 
 extern fn LLVMIsAICmpInst(value:void*):void*;
 extern fn LLVMIsABranchInst(value:void*):void*;
+extern fn LLVMIsAConstantPointerNull(value:void*):void*;
+extern fn LLVMIsConstant(value:void*):i32;
 
 // Only pair a comparison with the branch consuming its one-bit result.
 // The operand and observed-word conversions can leave unused extensions.
@@ -222,10 +224,16 @@ fn take_comparison(ctx: void*, step: void*, scalar: void*, entries: vector(void*
     var index = convert(usize,at);
     var before = entries.data[index];
     var after = entries.data[index+1];
+    // native_site_block keeps a constant operand in the cloned comparison.
+    // A missing producer alone does not prove that the operand is fixed.
+    if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,3)) == 0 {
+        var right = LLVMGetOperand(cmp,1);
+        if LLVMIsConstant(LLVMGetOperand(cmp,0)) != 0 ||
+            (LLVMIsAConstantInt(right) == null && LLVMIsAConstantPointerNull(right) == null) { return null; }
+    }
     if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,0)) != convert(u64,NativeOpcode.Scalar)+1 ||
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,1)) != 1 ||
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,2)) == 0 ||
-        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,3)) == 0 ||
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before,4)) != 0 ||
         LLVMIsNull(LLVMGetAggregateElement(before,5)) != 0 ||
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(after,0)) != convert(u64,NativeOpcode.Conditional)+1 ||

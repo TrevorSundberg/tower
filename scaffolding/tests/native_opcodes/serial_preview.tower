@@ -783,8 +783,15 @@ fn less_than(site: u32, slots: void**, context: void*, size: usize, written: usi
     *written = 1;
 }
 
+fn nonnull_operand(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    ++predicate_calls;
+    require(site == predicate_site && size == sizeof(u64),"Wrong null comparison entry");
+    *bits(u8*,slots[0]) = *bits(u64*,slots[1]) != 0 ? 1 : 0;
+    *written = 1;
+}
+
 // Use a real branch from this guest for its generated replay decision.
-// The two inputs to its comparison come from the synthetic worker lane.
+// Compare two live words or one live word against a fixed null.
 fn check_branch_operand(): void {
     var length = tower_native_entry_count_v1();
     var live = tower_native_entries_v1();
@@ -809,9 +816,12 @@ fn check_branch_operand(): void {
     var test: function(void,u32,void**,void*,usize,usize*) = less_than;
     var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
     steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:8,callback:bits(void*,read),..default};
-    steps[id-1] = {tag:CompiledPredicate,width:1,inputs:{1,2,0},callback:bits(void*,test)};
     steps[id] = {tag:tag,inputs:{id-1,0,0},callback:live[id].callback,..default};
-    for (var which: u32 = 0; which < 3; ++which) {
+    for (var which: u32 = 0; which < 5; ++which) {
+        var single = which >= 3;
+        var unchanged = which == 0 || which == 3;
+        if single { test = nonnull_operand; }
+        steps[id-1] = {tag:CompiledPredicate,width:1,inputs:{1,single ? 0 : 2,0},callback:bits(void*,test)};
         var s: Serial = {sites:convert(usize,length),steps:steps,limit:8,..default};
         var w: Lane = {owner:&s,..default};
         s.coordinator.next = &w;
@@ -827,9 +837,9 @@ fn check_branch_operand(): void {
         w.pc = convert(usize,id-1);
         require(tower_native_serial_step_v1(&w,convert(u64,id),NativeOpcode.Conditional,null,1,0) == targets.on_true &&
             s.problem == null && w.pc == targets.on_true && w.pred == id && w.control == 3 && w.phi == 3 &&
-            s.draft.visits.length == 3 && s.draft.stats.edges == 2,"Missing initial predicate");
+            s.draft.visits.length == 3 && s.draft.stats.edges == (single ? 1 : 2),"Missing initial predicate");
         var first = read_visit(&s.draft,3);
-        require(first.inputs[0] == 1 && first.inputs[1] == 2 && first.site == id,"Untracked comparison");
+        require(first.inputs[0] == 1 && first.inputs[1] == (single ? 0 : 2) && first.site == id,"Untracked comparison");
         s.old = s.draft;
         s.draft = default;
         s.accepted = 1;
@@ -837,27 +847,27 @@ fn check_branch_operand(): void {
         require(open_lane(&s,&w),"Missing corrected lane");
         w.pc = convert(usize,id-1);
         predicate_calls = 0;
-        var head: u64 = which == 1 ? (convert(u64,1)<<42)+4 : 4;
-        var dest = which == 0 ? targets.on_true : targets.on_false;
+        var head: u64 = which == 1 ? (convert(u64,1)<<42)+4 : (which == 4 ? 0 : 4);
+        var dest = unchanged ? targets.on_true : targets.on_false;
         require(vector_push(&s.order,init(Boundary){lane:&w,site:convert(usize,dest),kind:NativeOpcode.Return,..default}),
             "Missing return");
         append(&s,{value:11,..default},null);
         append(&s,{site:1,value:head,..default},site_binding(&w,1));
-        append(&s,{site:2,value:which == 2 ? 3 : 5,..default},site_binding(&w,2));
+        append(&s,{site:2,value:which == 2 || single ? 3 : 5,..default},site_binding(&w,2));
         require(validate_order(&s) && s.problem == null && w.returned && s.draft.visits.length == 5,
             "Missing corrected predicate");
-        require(predicate_calls == (which == 0 ? 0 : 1),"Unexpected predicate dispatch");
+        require(predicate_calls == (unchanged ? 0 : 1),"Unexpected predicate dispatch");
         var current = read_visit(&s.draft,4);
-        require(current.value == dest && current.site == id && current.inputs[0] == 2 && current.inputs[1] == 3 &&
-            w.control == 4 && w.phi == 4 && w.pred == id && s.draft.stats.executed == (which == 0 ? 0 : 1),
+        require(current.value == dest && current.site == id && current.inputs[0] == 2 && current.inputs[1] == (single ? 0 : 3) &&
+            w.control == 4 && w.phi == 4 && w.pred == id && s.draft.stats.executed == (unchanged ? 0 : 1),
             "Lost a changed input or retained a stale source");
-        if which == 0 {
-            require(vector_push(&s.plan.items,init(Item){tag:steps[1].tag,site:1,value:5,width:1,..default}) &&
-                vector_push(&s.plan.items,init(Item){tag:tag,site:id,arguments:{0,1,0},values:{4,5,0},
+        if unchanged {
+            require(vector_push(&s.plan.items,init(Item){tag:steps[1].tag,site:1,value:single ? 4 : 5,width:1,..default}) &&
+                vector_push(&s.plan.items,init(Item){tag:tag,site:id,arguments:{single ? 1 : 0,single ? 0 : 1,0},values:{4,single ? 0 : 5,0},
                     value:targets.on_true,..default}),"Missing comparison plan");
             var input: u8 = 6;
             require(evaluate(&s,&input) && s.problem == null,"Same branch changed");
-            input = 3;
+            input = single ? 0 : 3;
             require(!evaluate(&s,&input) && s.problem == null,"Preview crossed a changed branch");
         }
     }

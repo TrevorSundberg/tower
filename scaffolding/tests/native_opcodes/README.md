@@ -10,6 +10,15 @@ versions through aligned scratch. A store publishes its own version even
 when the stored bits equal an earlier value. Branches and platform calls have
 explicit control and effect operations.
 
+In the serial recorder, an integer comparison used only by the following
+conditional branch can share the branch's visit. The visit tracks both
+producers when both operands vary. For a live left operand and a literal
+integer or null pointer on the right, the compiled comparison keeps that
+literal and the visit tracks just the left producer. A missing producer
+alone cannot establish that the right operand is constant. The compiler
+tests cover the eligibility rules. The serial preview checks that editing
+a tracked operand can change the selected edge and invalidate the preview.
+
 From the repository root, build the documented native compiler and run the
 differential checks. Put LLVM 19 tools on PATH. An unpacked SDK can set
 `TOWER_LLVM_ROOT` and `TOWER_SYSROOT`.
