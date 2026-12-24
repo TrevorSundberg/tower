@@ -260573,3 +260573,32 @@ uses the same element pointer after a helper updates the price.
 [The proof journal](research/stronghold-proofs-proposal.md#2026-12-24--returning-from-a-private-helper-that-writes-an-array-element)
 records the two independent argument checks, private frame evaluation,
 last-use and cleanup results, altered records and qualification limits.
+
+### 2026-12-24 · Resolving grammar checks through their function entities
+
+The default iteration and defer test owners reached 512 template instances
+when their companions were compiled together. Each function selected by
+[the checker](../scaffolding/compiler/semantic_checks.tower) already owns a
+`CompilerSyntaxCheck` component. The [syntax session](../scaffolding/compiler/syntax_provenance.tower)
+retains its check body and grammar alternative. The semantic pass keeps the
+functions until traversal ends. Collect their handles in declaration order,
+read the component for each candidate and compare both entities. No borrowed
+component address is cached across calls.
+
+Removing the duplicate record also removed nine specializations of vector
+storage and traversal. A trace at the generic registry's cache miss recorded
+460 instances for the iteration owner alone before and 451 after. Each
+combined entry used 508 and passed the same 90 test locations at one and four
+workers. The 512-instance and 65,536-node limits and discovery are unchanged.
+
+The [capture fixture](../scaffolding/tests/check_hooks_cases/report_syntax.tower)
+uses two alternatives with identical replacements and opposite requirements
+on the first character. Choosing the first definition unconditionally rejected
+`xok` on line 21. Matching the right alternative accepts that alias and reports
+`xbad` at line 22, column 7. The other five rejection cases still pass.
+
+Against 7edf00602, 666 accepted programs retained canonical Foundation and
+371 rejections retained their first diagnostic. The first-edit package trial
+saved 26 bytes. Six alternating pairs after warm-up on a Ryzen 5 9600X gave
+one-worker median whole-compile changes between −0.14% and +0.60%. The upper
+end used the last of 36 grammar alternatives 144 times.

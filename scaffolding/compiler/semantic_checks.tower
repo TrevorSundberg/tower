@@ -25,12 +25,6 @@ import .library.work_budget_types;
 extern fn interpreter_checked_begin(invocation: IMInvocation*, root: void*, site: usize, capture_kind: void*): u64;
 extern fn interpreter_invocation_step(invocation: IMInvocation*, budget: usize): void;
 
-struct SemCheckDefinition {
-    function: void*;
-    check_body: void*;
-    alternative: void*;
-}
-
 fn sem_check_root_is_definition(root: void*): bool {
     if root == null { return false; }
     var node = sem_child(root, 0);
@@ -110,17 +104,13 @@ fn sem_check_register_capture(c: SemanticContext*, cap_entity: void*, root_base:
 
 fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usize): void {
     if !sem_ok(c) { return; }
-    var defs: vector(SemCheckDefinition) = default;
+    // The program owns these functions until the checks finish. Their
+    // syntax components retain both the body and the grammar alternative.
+    var defs: vector(void*) = default;
     defer defs.dispose();
     foreach (var fn_entity in &c.program.functions) {
-        var data = bits(SyntaxCheckData*, compiler_node_get(fn_entity, CompilerSyntaxCheck));
-        if data != null && data.is_definition {
-            var entry: SemCheckDefinition = {
-                function: fn_entity,
-                check_body: data.check_body,
-                alternative: data.alternative
-            };
-            if !defs.push(entry) {
+        if sem_check_is_definition(fn_entity) {
+            if !defs.push(fn_entity) {
                 sem_resource_record(c.program, WorkBudgetError.Memory, 0);
                 return;
             }
@@ -159,9 +149,10 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                     if !sem_ok(c) { break; }
                     if sem_run_body(entry.check_body) { continue; }
                     var def_fn: void* = null;
-                    foreach (var &def in &defs) {
+                    foreach (var candidate in &defs) {
+                        var def = bits(SyntaxCheckData*, compiler_node_get(candidate, CompilerSyntaxCheck));
                         if def.check_body == entry.check_body && def.alternative == entry.alternative {
-                            def_fn = def.function;
+                            def_fn = candidate;
                             break;
                         }
                     }
