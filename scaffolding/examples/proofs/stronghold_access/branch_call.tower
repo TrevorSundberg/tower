@@ -16,7 +16,11 @@ if prices != null {
     var sale = *second;
     // Try a limit of 20 to take the other path.
     if sale < 40 {
-        copy_price(first, second);
+        var offer = &prices[1];
+        print(*offer);
+        copy_price(first, offer);
+        // The helper only changed the first price.
+        print(*offer);
     } else {
         print(*same);
     }

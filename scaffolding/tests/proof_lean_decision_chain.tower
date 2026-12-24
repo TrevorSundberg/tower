@@ -165,7 +165,13 @@ fn lean_decision_chain(): void {
     puts("theorem callsJoin (xs ys) : invokes (xs ++ ys) = (invokes xs || invokes ys) := by");
     puts("  induction xs with");
     puts("  | nil => rfl");
-    puts("  | cons op xs ih => cases op <;> first | rfl | exact ih");
+    puts("  | cons op xs ih =>");
+    puts("    cases op with");
+    puts("    | localRead _ _ k =>");
+    puts("      rw [List.cons_append,invokes,invokes,ih]");
+    puts("      cases (bodyCalls k).isEmpty <;> rfl");
+    puts("    | invoke _ _ _ _ => rfl");
+    puts("    | _ => exact ih");
     puts("");
     puts("theorem scopeJoin {n h ns ds xs ys} (x : inScope n h ns ds xs = true)");
     puts("    (y : inScope n h (labels ns (visits xs)) (definitions ds (words xs)) ys = true) :");
@@ -192,7 +198,7 @@ fn lean_decision_chain(): void {
     puts("    definitions ds (moreWords k tail) = definitions ds tail := by");
     puts("  induction k with");
     puts("  | nil => rfl");
-    puts("  | cons r k ih => exact ih");
+    puts("  | cons r k ih => cases r <;> exact ih");
     puts("");
     puts("theorem scopeArm {xs} (ok : simpleArm xs = true) (ds) :");
     puts("    definitions ds (words xs) = ds := by");
@@ -398,6 +404,7 @@ fn lean_decision_chain(): void {
     puts("  ∃ out, let done := finish e t p (words path) out");
     puts("         Ran w e t p (words path) out ∧");
     puts("         Protects h (array e p.count) (prepared e t p).1 emptyWords empty path (passed path) out ∧");
+    puts("         Preserves (array e p.count) (prepared e t p).1 path out ∧");
     puts("         output = out.2.2 ∧ observed = Guest.number (array e p.count).stride 0 done.2.1 ∧");
     puts("         Segment w initialMachine observed done.1 ∧ WithPermissions initialMachine observed done.2.2");
     puts("");
@@ -425,7 +432,8 @@ fn lean_decision_chain(): void {
     puts("  have safe := (auditSafe valid).1");
     puts("  rw [width] at safe");
     puts("  have answer : output = out.2.2 := (congrArg Prod.fst rest).symm");
-    puts("  refine ⟨select,count,address,out,ran,kept,answer,exactRows,⟨safe,?_⟩,?_⟩");
+    puts("  refine ⟨select,count,address,out,ran,kept,");
+    puts("    address.2.1 rfl len fit step layout target ty ran,answer,exactRows,⟨safe,?_⟩,?_⟩");
     puts("  · dsimp only at exactRows");
     puts("    rw [exactRows]");
     puts("    exact Guest.sameRun ran.2.2.1.2 _ _");
@@ -522,7 +530,13 @@ fn lean_decision_chain(): void {
     puts("  | nil => rfl");
     puts("  | cons op xs ih =>");
     puts("    rw [List.cons_append,passed,passed,ih]");
-    puts("    cases op <;> rfl");
+    puts("    cases op with");
+    puts("    | localRead _ _ k =>");
+    puts("      rw [passing,passing]");
+    puts("      induction bodyCalls k with");
+    puts("      | nil => rfl");
+    puts("      | cons x t tail => exact congrArg (List.cons x) tail");
+    puts("    | _ => rfl");
     puts("");
     puts("theorem onEachRoute (chain choices tail) :");
     puts("    chosenCalls (allCalls chain) choices (passed tail) = passed (route chain choices tail) := by");

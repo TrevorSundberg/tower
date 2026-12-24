@@ -2908,14 +2908,52 @@ through `first`, so the older reference `same` cannot be used there.
 Keep using `first` or take a new address after the branch. If both
 paths write through different names, take a new address.
 
-[Copy in a helper](stronghold_access/branch_call.tower) makes the
-same change using `copy_price(first, second);`. Stronghold checks the
-private function and both arguments. The two elements must differ.
-The destination stays usable after the call.
+[Copy in a helper](stronghold_access/branch_call.tower) lends the
+helper a writable destination and a shared source. You can still
+read the source when the helper returns.
+
+```tower
+var offer = &prices[1];
+print(*offer);
+copy_price(first, offer);
+print(*offer);
+```
+
+The helper copies 31 from the second element to the first. Both
+reads of `offer` print 31. After the branch, the reads of `first`
+and `second` also print 31. Lower the limit to 20 and the other
+branch prints 16, followed by 16 and 31. These examples assume
+allocation succeeds.
+
+Try `copy_price(first, first);` instead. Stronghold rejects reading
+and writing the same element through the two arguments. To see
+how a stale read is caught, change `&prices[1]` in the declaration
+of `offer` to `&prices[0]` and use `copy_price(first, second);`.
+The later read of `offer` is invalid because the helper wrote
+element zero. Read through `first` to get its new value.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/branch_call.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Offer.lean &&
+  lean Offer.lean
+```
 
 [Check the new price](stronghold_access/price_changes.tower) saves the
 old number, makes the conditional copy, then tests the price it reads
-back. If the new price is at least 25 it restores the saved number.
+back. A helper can be the first and only user of a reference.
+
+```tower
+var offer = &prices[1];
+copy_price(first, offer);
+```
+
+The helper reads the offer directly. You can still use `*offer`
+after this call inside the same branch because the helper writes
+a different element. Passing `second` in place of `offer` leaves
+the new reference unused. Remove the declaration in that case.
+
+If the new price is at least 25 the program restores the saved number.
 With the original limits the final prints are 31, 16, 31. Try changing
 the second limit to 40. The program keeps 31 and prints it four times.
 
@@ -2937,35 +2975,44 @@ private copy helper.
 
 ### How long can I use a reference created inside a branch?
 
-[Read a local price](stronghold_access/local_price.tower) takes the
-address after changing the first price. Here is the sale path.
+[Swap two prices](stronghold_access/local_price.tower) saves both
+numbers before the branch. The sale path writes the second price
+into the first slot, then takes a reference to that new price.
 
 ```tower
 *first = sale;
 var updated = &prices[0];
 print(*updated);
 print(*second);
+*second = old;
 print(*updated);
+print(*second);
 ```
 
-You can read through `second` between the two uses of `updated`.
-The print after the branch uses `first`. On successful allocation
-all four prints show 31. Change 40 to 20 to try the other path,
-which prints 16 twice.
+The first two prints show 31 and 31. Writing through `second`
+changes only element 1, so `updated` still points to the same
+31 in element 0. The next two prints show 31 and 16. After the
+branch, `print(*first);` prints 31. Change 40 to 20 to try the
+other path, which prints 16 twice.
 
-Try moving `*first = sale;` below all three prints in the sale
-path. You now see 16, 31, 16 and 31. Move that write just above
-the last print inside the branch. Stronghold points to the use of
-`updated` after the write. To read the new price there, use
-`first` or take a fresh address.
+Try changing `*second = old;` to `*first = old;`. The two names
+`first` and `updated` refer to the same element. Stronghold points
+to the later read through `updated`. Use `first` for that read,
+or move the assignment past the last use of `updated`. Writing
+`sale` instead of `old` does not avoid the conflict, even though
+the number stays the same.
 
 For now, read the new reference immediately. You can then mix
 prints through that name and live references you took before
-the branch. A write, call or new declaration ends this group.
-The optional proof checks each read against the Foundation
-instructions, including which name each print uses. Both
-branches must keep their new names local. An earlier write
-through another name can still invalidate a reader.
+the branch. You can also assign a saved number to a different
+element through an existing reference. A checked copy helper
+can read the new reference or another live source and write a
+different element through an existing reference. A write to the
+borrowed element or a new declaration ends this group. Both
+branches must keep their new names local. The optional proof
+checks the Foundation instructions and shows that the borrowed
+element keeps its bytes across intervening assignments and
+calls while another use remains.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/local_price.tower

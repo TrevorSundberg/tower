@@ -8,6 +8,7 @@ if prices != null {
 
     var first = &prices[0];
     var second = &prices[1];
+    var old = *first;
     var sale = *second;
     // Try 20 instead of 40 to keep the first price.
     if sale < 40 {
@@ -15,7 +16,11 @@ if prices != null {
         var updated = &prices[0];
         print(*updated);
         print(*second);
+
+        // Finish swapping the prices. The first price stays put.
+        *second = old;
         print(*updated);
+        print(*second);
     } else {
         var original = &prices[0];
         print(*original);

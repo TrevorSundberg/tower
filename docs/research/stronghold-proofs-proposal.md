@@ -12205,3 +12205,363 @@ profile build or validate machine code. A local reference still
 cannot survive a write to a different element. Next distinguish
 that disjoint case from a conflicting write. Keep both arms
 checked and use the original writer when a later read requires it.
+
+### 2026-12-24 · Keeping a shared array reference across a disjoint write
+
+[Local price](../../scaffolding/examples/proofs/stronghold_access/local_price.tower)
+now swaps 16 and 31. It reads through a new reference to element 0,
+assigns a saved number through an earlier reference to element 1,
+then reads both again. The change to element 1 is visible. The
+reference to element 0 still works without any annotation. Changing
+the assignment to go through `first` instead rejects the later use
+of `updated`, even for a write of 31 back to 31. The
+[walkthrough](../../scaffolding/examples/proofs/README.md#how-long-can-i-use-a-reference-created-inside-a-branch)
+shows both fixes. Using the writer printed 31, 31, 16, 31, 16.
+Delaying the assignment printed 31, 31, 31, 31, 16.
+
+**Why the old check failed.** A write used to close the local
+read group regardless of the destination. The
+[array checker](../../scaffolding/stronghold/array_owner.tower)
+now checks the incoming reference and the earlier writer on this
+path. It compares array indices, never the contents of the two
+words. For a different index it checks the whole typed assignment,
+including the saved number's declaration, then updates the same
+writer table used at the join. A write to the borrowed element
+closes the group before the assignment. A later read must use
+the writer or a fresh address. This works for either branch,
+including a branch that will never execute in the example.
+A call or new declaration still closes the group.
+
+**Which bytes the proof protects.** The
+[projection](../../scaffolding/tests/proof_lean_array_contract.tower)
+keeps an ordered list of loads and stores. Each store records
+the destination pointer slot, the saved scalar slot and the
+element index. [Reconstruction](../../scaffolding/tests/proof_lean_last_write.tower)
+checks the declarations and operands. A load accounts for eight
+encoded entries and a store for ten. Both occupy three Foundation
+rows and two temporary slots. Given the name table, starting
+position, frame map and count, `decodeBody` and `uniqueBody`
+recover each operation and the exact unconsumed suffix.
+`expandedVisits` and `throughout` retain the incoming readers and
+each writer's exclusive permission in execution order.
+
+The [version proof](../../scaffolding/tests/proof_lean_conditional.tower)
+shows when a shared name survives each access and a whole sequence.
+`acrossExact` relates the full scan with the fresh name to the
+outer scan plus a check that uses precede an invalidating write.
+It holds for every valid incoming state and continuation.
+The [execution proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower)
+derives that state from the checked prefix. For each store with
+a later use of the local reader, `liveStore` puts the borrowed
+element in the protected set, proves the indices differ and
+establishes containment, disjoint permissions and byte preservation.
+`reachWrite` locates that store, its initialized source and the
+rest of the computation within the same run. `storeInRun` and
+`throughRelease` tie this property to the initialized allocation
+and the run that closes it. Both the single branch and the
+[decision chain](../../scaffolding/tests/proof_lean_decision_chain.tower)
+carry this property on all checked paths and the recorded outcome.
+
+**Evidence.** Lean 4.37.0 reported no axioms for all 470 roots in
+the swap export and 508 roots in a two-decision variant. Lean's
+export checker and Tower with one and four workers accepted
+4,955 and 5,134 declarations respectively. The variant reads the
+new second price into `now`. If `now < 20` it takes a fresh address
+of element 1, prints through it before and after `*first = old;`,
+then prints both prices after the join. The other path does the
+same with element 0 and `*second = old;`. Lowering the first
+limit to 20 exercises that path. Both variants matched on both
+interpreters, profiles and widths in 16 runs.
+
+Changing each encoded entry and slot ID separately failed the
+original checks on each target. The swap has 167 entries and 45
+IDs. The two-decision example has 269 and 70. Changing a writer
+and its evidence together to conflict with a later read failed
+even on the unselected path. A legal different source or reader
+needed matching new evidence. Earlier attempts to derive
+`throughout` from an unexpanded tail and to reuse a prefix
+equality after case analysis failed in Lean. Rewriting the
+visits of the expanded tail and using the reduced equality fixed
+those applications. A manual export with short names failed.
+Using the fully qualified names from Lean's axiom audit fixed
+the replay. The registered audit requires each new result.
+Replacing 22 individual proof terms in the swap and 10 in the
+chain led to 64 rejections at the changed declaration across
+the two worker counts.
+
+**Compiler tests.** Thirteen source programs matched across
+208 executions through source and raw Foundation, Graph and
+Fast, ordinary Tower and Stronghold, x86-64 and wasm32. One
+alternated 24 stores between uses of a live reference. All 13
+pairs of x86-64 executables matched byte for byte. Fifteen
+conflicting or unsupported programs failed all 60 checked
+builds without objects. Thirty-four additional Foundation
+edits compiled in ordinary Tower. Stronghold rejected 32 on
+each target. The two legal edits matched the ordinary objects
+and outputs in 16 more runs. Both driver suites passed in
+182.11 s. The positive driver still exercises mixed and
+consecutive reads, a same-element write after last use and
+a fresh borrow. It now also changes a different element.
+A negative case checks that the grouped store invalidates
+another alias at the join from both source and Foundation.
+
+**Reproduction.** Use the build and proof commands in the
+[preceding entry](#2026-12-24--reading-through-two-names-inside-a-branch).
+With a native build, run the editable example as follows.
+
+```sh
+sample=scaffolding/examples/proofs/stronghold_access/local_price.tower
+build/native/towerc "$sample" --profile stronghold --interpret
+build/native/towerc "$sample" --profile stronghold --interpret-fast
+build/proofs/tower-proof-check scaffolding --record-bindings "$sample" > LocalPrice.lean &&
+  lean LocalPrice.lean
+```
+
+The preceding increment `6c7751202` passed the complete local
+recipe in 774.149 s on tree `d0f91ad40` and Jenkins #1064 in
+1,049.091 s after a 6 ms queue wait. Its separate 18 proof
+checks passed in 778.41 s. Jenkins listed the artifacts but
+the download gateway returned HTTP 404 twice and the public
+receipt still named `d9eec2ad2`. Publication remains unverified.
+
+**Boundary and next step.** The new result covers exported
+Foundation for initialized word arrays with known indices.
+It trusts the typed extraction, layout, primitive model and
+proof kernels. Ordinary profile builds still trust the checker.
+The optional proof does not verify the backend or arbitrary
+admitted programs. Next keep a reader across a call whose
+checked write affects a different element, with the same
+protection against an alias used after the join.
+
+### 2026-12-24 · Keeping a reference across a private copy call
+
+[Borrow two prices](../../scaffolding/examples/proofs/stronghold_access/branch_call.tower)
+now passes a reference created inside the branch to the helper.
+The program still uses ordinary Tower syntax. The caller reads the
+offer before and after the helper writes a different price. The
+[walkthrough](../../scaffolding/examples/proofs/README.md#how-long-can-i-use-a-reference-created-inside-a-branch)
+also shows how to resolve a conflicting borrow.
+
+```tower
+var offer = &prices[1];
+print(*offer);
+copy_price(first, offer);
+print(*offer);
+```
+
+**Decision.** Reuse the existing checked two-pointer private helper
+and infer the two arguments' permissions from the typed Foundation
+rows. The helper must read the source, write the destination and
+return without retaining a pointer. The caller cannot assert these
+effects. The same [arm check](../../scaffolding/stronghold/array_owner.tower)
+now handles calls with and without a local reader. It verifies both
+argument declarations, their order, the callee and the live source
+before updating the writer table. A local can supply the shared
+source. The destination must be an existing writer to a distinct
+element. A write to the borrowed element ends that local borrow.
+Another use through the old name then fails, even on an untaken
+path. A write through an incoming name still affects permissions
+after the join. The helper adds no runtime borrow checks.
+
+**Proof.** The [exporter](../../scaffolding/tests/proof_lean_array_contract.tower)
+records both physical argument slots and both indices. In
+[the permission scan](../../scaffolding/tests/proof_lean_last_write.tower)
+a call contributes a source read followed by a destination write.
+The first visit consumes zero rows and the second consumes all
+three Foundation rows. `decodeBody` recovers both slots from the
+caller using the actual slot map and rejects mismatched operands
+or a different call target. `expandedVisits` relates the remaining
+readers and permissions of the outer scan to the expanded steps.
+The inner scan still checks the local name. The expansion is used
+for the permission proof only. The physical row count and the
+arguments passed to the callee are checked separately.
+
+In [the execution proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower),
+`callInRun` finds the intervening call in the execution of the
+chosen path. It recovers its input and output machines, the value
+copied, the execution of the helper body, and the continuation
+with the caller's original word bindings. When the reference has
+a later use, the destination excludes the live element. Its bytes
+are unchanged and the intervening actions preserve its read
+permission. A later use as a helper argument alone counts. The
+store theorem now covers such a later use, too. `throughRelease`
+carries both conclusions into the one-decision and
+[multiple-decision](../../scaffolding/tests/proof_lean_decision_chain.tower)
+results. The recorded path includes cleanup. The proof holds
+under the model's allocation, layout and execution premises.
+
+**Checks.** The previous checker rejected the three safe cases
+along with five unsafe ones on both widths from source and
+Foundation. In the trial all 24 safe runs across both interpreters
+matched ordinary Tower. The 40 unsafe runs stopped without output.
+Ordinary Tower accepted 25 edited Foundation inputs on each width.
+The profile blocked 22 on each width, including altered helper
+bodies, stale arguments and missing or duplicate cleanup. The
+three legal changes produced identical Foundation and passed all
+24 interpreter runs. The [driver cases](../../scaffolding/tests/driver_stronghold.tower)
+include a call-only final use after a disjoint assignment, a
+same-element conflict on an untaken path, and a stale argument
+passed after the join. The two driver tests passed after the
+compiler-resource update in 214.25 s. On source and Foundation
+the four walkthrough variants matched their expected output in
+64 runs, and the two conflicting variants failed in all 16 runs.
+
+| Program | Lean axiom-free roots | Exported declarations |
+| --- | ---: | ---: |
+| Offer and conditional copy | 479 | 4,978 |
+| Calls through two different names for one element | 479 | 4,978 |
+| Two decisions with two calls and a direct restoration | 517 | 5,158 |
+
+Lean's default kernel and Tower's independent checker accepted all
+three exported streams. Tower's one- and four-worker reports agreed.
+Replacing each of 23 theorems in the two-call stream with the
+natural number zero gave 46 rejections at the changed declarations.
+For each width I changed each of 148 caller entries, 39 physical
+IDs, 13 callee entries and three callee IDs separately. The
+unchanged claim failed in every case. Three coordinated source or
+read changes between two live names for the same element passed.
+The corresponding one-sided edits failed. The
+[registered controls](../../scaffolding/tests/proof_lean_conditional.tower)
+include stale references, wrong slots, missing helper bodies and
+a changed target.
+
+**Reproduction.** In the native and Lean-enabled builds used
+above, run the following. The optional registered test checks
+the axiom list and replays the export in both worker settings.
+
+```sh
+sample=scaffolding/examples/proofs/stronghold_access/branch_call.tower
+build/native/towerc "$sample" --profile stronghold --interpret
+build/native/towerc "$sample" --profile stronghold --interpret-fast
+ctest --test-dir build/native --output-on-failure -R '^tower-driver-stronghold(-units)?$'
+ctest --test-dir build/proofs --output-on-failure -R '^tower-proof-(lean-)?(local-price|branch-call|price-changes)$'
+```
+
+**Qualification history.** The store-only trial on `6c7751202`
+timed out locally after 900 s. With `18e0abd8d` the first run
+reached deployment verification at the limit. Reusing verified
+inputs on that exact tree (`3250f3fed`) completed the full recipe
+in 813.082 s, with 227 browser passes, one browser skip and all
+298 site assets verified. The hook's final index check encountered
+a concurrent Git lock. The index matched afterward, but main had
+already advanced again. I kept the work uncommitted, combined
+the store and call changes on `3d412ca59` and disabled optional
+Git locks for read-only status checks. Neither partial run nor
+the earlier passing result qualifies this new tree. The slowest
+browser tests exercised distinct first edits. All remain in place.
+
+**Limits.** The whole-profile safety claim is open. The normal
+build still trusts the compiler's typed checker. Replay assumes
+faithful extraction, target layout, primitive operations and the
+proof kernels. It does not establish backend correctness. The
+new rule handles initialized word elements at known indices and
+one verified helper shape. A local borrow must still begin with
+a read. Next allow a helper argument as the first use of a fresh
+shared reference, preserving its exact source identity, last
+use and the same post-branch checks.
+
+### 2026-12-24 · A helper can be the first and only reader
+
+[Check the new price](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+now passes a fresh branch-local reference straight to the existing
+private copy helper. The helper reads it once. The next decision
+reads the price written through `first` and restores the old price
+if necessary. There is no extra print, copy, lifetime annotation
+or programmer proof.
+
+```tower
+var offer = &prices[1];
+copy_price(first, offer);
+```
+
+**What changed.** The [checker](../../scaffolding/stronghold/array_owner.tower)
+still requires the new name to supply the first read. A helper call
+must pass it in the source position to a checked private body. An
+older name for the same element is insufficient evidence. The
+[projection](../../scaffolding/tests/proof_lean_array_contract.tower)
+separates the three declaration rows from the list of accesses and
+records only actual prints. The list must start with a load or call
+using that name and index. The previous model implicitly prepended
+a read, which would change the trace of a call-only borrower.
+
+**Mechanized.** In [the scan](../../scaffolding/tests/proof_lean_conditional.tower),
+`firstBound` obtains the new reference's bound from the real first
+instruction. `acrossExact` opens the slot at the end of its three
+declaration rows. The proof checks the whole body in the extended
+environment before hiding the local name from the caller.
+[The execution theorem](../../scaffolding/tests/proof_lean_borrowed_writes.tower)
+`callInRun` now covers every call in such a body. It no longer needs
+a later read as a premise. For a first call it identifies the exact
+local source. It proves that the destination is compatible with
+the source and the caller's live permissions together, the source
+bytes survive the copy, and the checked helper returns to the same
+caller bindings. The separate guarantee for a local name needed
+again after a disjoint write remains in force. These statements
+are about executions of the modeled instructions in `KeptInRun`.
+
+**Failure caught by replay.** A trial with the old
+[arm decoder](../../scaffolding/tests/proof_lean_branch_arguments.tower)
+failed `forkCheck` and `verifyChain` on both target widths. The
+decoder had coupled the declaration to a following print. It now
+parses the declaration alone, then consumes the next three rows as
+their own operation. Row reconstruction, source identity, argument
+order, callee checks and scope checks still apply. The previous
+tests for a print preceding the call are retained.
+
+**Tested behavior.** Five valid programs used a helper as the
+first reader. With the earlier rule, all 20 combinations of
+source or Foundation and native or wasm32 layout were rejected.
+With the new checker, 40 runs across both interpreters matched
+ordinary Tower. All 56 negative runs stopped before printing.
+They cover an older alias substituted for the first use, a stale
+alias after the join, a later invalidated reader on either a taken
+or untaken path, an overlapping destination, a reversed helper
+body and a local reference passed as a writer. The registered
+driver also checks a fresh helper-only read in one arm and a
+second use in the other. A first driver run lacked the test
+executable. After building `tower-driver-tests`, both registered
+drivers passed in 191.84 s on `088eaa640` plus these changes.
+
+**Replay.** For the helper-first and helper-only callers, Lean
+4.37 reported 480 axiom-free roots per export. The Lean kernel
+accepted each exported stream. Tower checked all 4,983 declarations
+in each with one and four workers. For the first caller, the two
+layouts each checked a 122-number row stream and 33 identifiers.
+Changing each number individually, redirecting the first source
+in both the proposal and the rows to a same-element alias,
+swapping arguments, or removing the call failed reconstruction.
+Changing a later read to a valid alias in both records succeeded.
+The test also altered each of the helper's 13 row entries and
+three identifiers. Replacing each of 11 proof terms with an
+unrelated proof yielded 22 rejections at the changed declaration
+across the two worker counts. The six registered export and replay
+tests passed in 277.83 s. The two-decision example reproduced the
+focused export exactly, with 518 axiom-free roots and 5,163
+declarations checked by Tower.
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --output-on-failure -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --output-on-failure -R '^tower-proof-(lean-)?(price-changes|local-price|branch-call)$'
+```
+
+**Qualification.** The previous combined trial on `3d412ca59`
+passed 18 optional proof tests in 1,117.65 s. Its required local
+recipe reached the 900 s deadline after 214 browser passes,
+148 native language passes and a passing bootstrap comparison.
+No commit or receipt. The longest browser cases covered shader
+emitter, comment and operation first edits. Preserve all three
+and share setup wherever the initial state permits. Main advanced
+to `088eaa640` before retry. Rebuilt both proof and native tools
+on the new base and checked that the three trial exports remained
+byte-identical before correcting the decoder.
+
+**Scope.** The compiler's admission check is still trusted by
+ordinary builds. Replay additionally depends on extraction from
+typed Foundation, target layout and the proof kernels. The new
+theorem covers a private copy helper and one scoped allocation
+of initialized words. It does not prove arbitrary callees,
+escaping references, concurrency or the backend. The next gap
+is inferring the first use when an independent operation or a
+second declaration comes between a borrow and its first read.

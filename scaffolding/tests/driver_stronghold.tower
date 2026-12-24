@@ -258,17 +258,41 @@ fn profile_array(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {print(*p);} else {var x=&a[1]; print(*x);} print(*p);}", "past the array");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {var x=&a[0]; print(*p);} else {print(*p);} print(*p);}", "branch-local reference");
-    // End a shared borrow at its last load. Another write may
-    // follow, but the old borrow cannot cross it, even off path.
-    driver_units_fixture("repeat.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; print(*x); print(*q); print(*x); *p=v; var y=&a[0]; print(*y); print(*y);} else {print(*p);} print(*p);}");
+    // Reuse the first borrow after changing the other element, then
+    // end it before changing its own element and taking a new address.
+    driver_units_fixture("repeat.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[0]; print(*x); print(*q); print(*x); *q=old; print(*x); print(*q); *p=v; var y=&a[0]; print(*y); print(*y);} else {print(*p);} print(*p);}");
     profile_build(compiler, "repeat.tower", "4", true, "repeat.foundation", null);
-    profile_output(compiler, "repeat.foundation", "--interpret-fast", null, "16\n31\n16\n31\n31\n31\n");
+    profile_output(compiler, "repeat.foundation", "--interpret-fast", null, "16\n31\n16\n16\n16\n31\n31\n31\n");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<12 {var x=&a[0]; print(*x); print(*x); *p=v; print(*x);} else {print(*p);} print(*p);}", "ended this branch-local borrow");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
     // Even off path, a new local cannot revive a stale incoming
     // alias in the middle of a group of shared reads.
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var v=a[1]; if v<12 {*p=v; var x=&a[0]; print(*x); print(*q); print(*x);} else {print(*p);} print(*p);}", "earlier write through another reference");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "earlier write through another reference");
+    // The store inside the group must invalidate the incoming alias
+    // after the join, even when this path is untaken.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[1]; var q=&a[1]; var v=*p; if v<12 {var x=&a[0]; print(*x); *p=v; print(*x);} else {print(*p);} print(*q);}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    // Keep the local live through both sorts of argument, including
+    // a read performed only by the callee after a disjoint store.
+    driver_units_fixture("offer.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; print(*x); put(q,p); print(*x); *q=v; print(*q); put(q,x);} else {print(*p);} print(*q);}");
+    profile_build(compiler, "offer.tower", "4", true, "offer.foundation", null);
+    profile_output(compiler, "offer.foundation", "--interpret-fast", null, "16\n16\n31\n16\n");
+    // A fresh reference can supply a helper's only read. The first arm
+    // keeps it alive for a second read, the second arm drops it immediately.
+    driver_units_fixture("direct.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; put(q,x); print(*x);} else {var y=&a[1]; put(p,y);} print(*q);}");
+    profile_build(compiler, "direct.tower", "4", true, "direct.foundation", null);
+    profile_output(compiler, "direct.foundation", "--interpret-fast", null, "16\n16\n");
+    // The incoming pointer has the same index. It cannot be substituted
+    // for the required first use of the fresh reference.
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<12 {var x=&a[0]; put(q,p); print(*x);} else {print(*q);} print(*q);}", "branch-local reference");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "branch-local reference");
+    // The helper invalidates a same-element reader even on an untaken path.
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<20 {var x=&a[0]; print(*x); put(p,q); print(*x);} else {print(*p);} print(*q);}", "ended this branch-local borrow");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
+    // A later call cannot read through an alias invalidated by the branch.
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var r=&a[1]; var v=*q; if v<20 {var x=&a[0]; print(*x); put(q,x); print(*x);} else {print(*p);} put(p,r);}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
     // No print is needed to make a helper read count.
     driver_units_fixture("silent.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],p); var q=&a[1]; put(&a[0],q);}");
     profile_build(compiler, "silent.tower", "4", true, "silent.foundation", null);

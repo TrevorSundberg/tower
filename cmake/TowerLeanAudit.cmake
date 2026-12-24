@@ -535,11 +535,16 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterOp
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.returns
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterReaders
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterSource
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.moreWordsJoin
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.moreChecked
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.extraCount
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readSourcesExact
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.uniqueSources
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.decodeBody
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.uniqueBody
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.expandedVisits
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.expandedGrant
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughout
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.onLoans
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.link
@@ -565,16 +570,41 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.extraJoin
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.interleave
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closeMixed
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepReader
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allWrites
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.blockExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.acrossExact
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.mixedConflict
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scanReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closeRead
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterWord
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstBound
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.shortLoan
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.actualTargets
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterVisits
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.enteredBefore
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.priorBinding
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.laterUse
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.fullScan
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.inspectedBody
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.unchangedBody
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitJoin
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterPut
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.demanded
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writerOutside
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.liveStore
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reachWrite
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.splitWords
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.instrJoin
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.storeInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.usedByCall
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callSlots
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callGrant
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reachCall
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.splitCall
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCallControls
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughRelease
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.protectedNames
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkProtection
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkReachable
@@ -599,6 +629,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noEscape
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedConflict
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopedControls
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.storeControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eitherPath
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.slotsInArms
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.insideEither

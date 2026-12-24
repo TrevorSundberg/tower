@@ -12,11 +12,13 @@ fn lean_branch_arguments(): void {
     puts("  | .localRead _ _ k :: xs => readSpan k + armLength xs");
     puts("  | _ :: xs => 3 + armLength xs");
     puts("");
+    puts("-- A declaration occupies three rows. Decode its first use as");
+    puts("-- an independent load or call. The full row check binds its source.");
     puts("def takeArm : Nat → List Nat → Option (List Nat × List Nat)");
     puts("  | 0, rows => some ([],rows)");
-    puts("  | d+6, 5::u::s::7::v::a::i::5::slot::b::5::t::c::8::p::r::17::q::xs => do");
+    puts("  | d+3, 5::u::s::7::v::a::i::5::slot::b::xs => do");
     puts("    let (more,rest) ← takeArm d xs");
-    puts("    return ([5,u,s,7,v,a,i,5,slot,b,5,t,c,8,p,r,17,q] ++ more,rest)");
+    puts("    return ([5,u,s,7,v,a,i,5,slot,b] ++ more,rest)");
     puts("  | d+3, 5::u::s::8::v::a::17::b::xs => do");
     puts("    let (more,rest) ← takeArm d xs");
     puts("    return ([5,u,s,8,v,a,17,b] ++ more,rest)");

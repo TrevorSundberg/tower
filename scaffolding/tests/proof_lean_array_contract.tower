@@ -232,21 +232,45 @@ fn record_choice(data: void*, part: u32, slot: usize, limit: u64): bool {
     return d.interleaved && d.order.push(convert(u64, 9+part));
 }
 
-// Keep each source and index. A local address has no ordinal among
-// the incoming names. Counts refer to the following slot/index pairs.
-fn record_local_price(data: void*, slot: usize, index: u64, first: bool): bool {
+// Record the declaration separately so the first access can be a
+// load or a call. Only actual prints contribute to the output count.
+fn record_local_binding(data: void*, slot: usize, index: u64): bool {
+    var d = bits(ArrayProjection*, data);
+    if !d.interleaved || d.arm == 0 || d.comparisons.length == 0 { return false; }
+    if !d.order.push(12) || !d.slots.push(convert(u64, slot)) || !d.slots.push(index) { return false; }
+    d.group_count = d.slots.length;
+    return d.slots.push(0);
+}
+
+fn record_local_price(data: void*, slot: usize, index: u64): bool {
     var d = bits(ArrayProjection*, data);
     if !d.interleaved || d.arm == 0 || d.comparisons.length == 0 { return false; }
     var test = &d.comparisons.data[d.comparisons.length-1];
     if d.arm == 1 { test.left_prints++; } else { test.right_prints++; }
-    if first {
-        if !d.order.push(12) || !d.slots.push(convert(u64, slot)) || !d.slots.push(index) { return false; }
-        d.group_count = d.slots.length;
-        return d.slots.push(0);
-    }
     if d.order.length == 0 || d.order.data[d.order.length-1] != 12 || d.group_count >= d.slots.length { return false; }
     d.slots.data[d.group_count]++;
-    return d.slots.push(convert(u64, slot)) && d.slots.push(index);
+    return d.slots.push(0) && d.slots.push(convert(u64, slot)) && d.slots.push(index);
+}
+
+fn record_local_store(data: void*, dest: usize, index: u64, value: usize): bool {
+    var d = bits(ArrayProjection*, data);
+    if !d.interleaved || d.arm == 0 || d.comparisons.length == 0 || d.order.length == 0
+        || d.order.data[d.order.length-1] != 12 || d.group_count >= d.slots.length { return false; }
+    d.restored = true;
+    d.slots.data[d.group_count]++;
+    return d.slots.push(1) && d.slots.push(convert(u64, dest))
+        && d.slots.push(convert(u64, value)) && d.slots.push(index);
+}
+
+// The source can be the fresh name or another incoming reference.
+// Keep its physical slot even when both names denote the same price.
+fn record_local_call(data: void*, site: ArrayCopySite*): bool {
+    var d = bits(ArrayProjection*, data);
+    if !d.interleaved || d.arm == 0 || d.comparisons.length == 0 || d.order.length == 0
+        || d.order.data[d.order.length-1] != 12 || d.group_count >= d.slots.length
+        || !site.via_call || !site.saved_destination || !site.saved_source { return false; }
+    d.slots.data[d.group_count]++;
+    return d.sites.push(*site) && d.slots.push(2);
 }
 
 fn record_restore(data: void*, slot: usize, index: u64, retained: bool, destination: usize): bool {
@@ -316,15 +340,36 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
             if use == 12 {
                 if stage == 9 || d.slots.length-pos < 2 { return false; }
                 lean_text(".localRead "); lean_decimal(slot); lean_text(" "); lean_decimal(d.slots.data[pos]);
-                var extra = d.slots.data[pos+1];
+                var access_count = d.slots.data[pos+1];
+                if access_count == 0 { return false; }
                 pos += 2;
-                if extra > convert(u64, (d.slots.length-pos)/2) { return false; }
                 lean_text(" [");
-                while extra != 0 {
-                    lean_text("("); lean_decimal(d.slots.data[pos]); lean_text(",");
-                    lean_decimal(d.slots.data[pos+1]); lean_text("),");
+                while access_count != 0 {
+                    if pos >= d.slots.length { return false; }
+                    var tag = d.slots.data[pos];
+                    pos++;
+                    if tag == 2 {
+                        if copies >= d.sites.length { return false; }
+                        var call = &d.sites.data[copies];
+                        if !call.via_call || !call.saved_destination || !call.saved_source { return false; }
+                        lean_text(".call "); lean_index(call.destination_slot); lean_text(" ");
+                        lean_index(call.source_slot); lean_text(" ");
+                        lean_decimal(call.read); lean_text(" "); lean_decimal(call.write); lean_text(",");
+                        copies++;
+                        access_count--;
+                        continue;
+                    }
+                    if d.slots.length-pos < 2 { return false; }
+                    if tag == 1 {
+                        if d.slots.length-pos < 3 { return false; }
+                        lean_text(".put "); lean_decimal(d.slots.data[pos]); lean_text(" ");
+                        pos++;
+                    } else if tag == 0 { lean_text(".load "); }
+                    else { return false; }
+                    lean_decimal(d.slots.data[pos]); lean_text(" ");
+                    lean_decimal(d.slots.data[pos+1]); lean_text(",");
                     pos += 2;
-                    extra--;
+                    access_count--;
                 }
                 lean_text("]");
             } else if use == 1 {

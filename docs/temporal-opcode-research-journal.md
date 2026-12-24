@@ -261250,3 +261250,37 @@ one worker and 332.68 to 280.84 ms at four. The runtime failure moved from
 291.54 to 258.15 ms and 320.03 to 275.83 ms. The staged policy control
 still uses LLVM reconstruction and moved from 292.77 to 297.82 ms and
 317.74 to 318.34 ms. These results describe these three CLI inputs only.
+
+### 2026-12-24 · Stronghold keeps a reader across writes to other elements
+
+The [editable example](../scaffolding/examples/proofs/stronghold_access/local_price.tower)
+now swaps two prices. A write to the second element leaves the
+branch-local reference to the first element usable. Reusing that
+reference after writing the first element through another name
+fails, including on an untaken path. The
+[proof journal](research/stronghold-proofs-proposal.md#2026-12-24--keeping-a-shared-array-reference-across-a-disjoint-write)
+records the exact Foundation property, trusted inputs, failed
+trials, replay commands and scope. The two interpreters matched
+across 208 executions. The 13 native executable pairs matched
+byte for byte. There is no new runtime borrow bookkeeping.
+
+### 2026-12-24 · Stronghold checks private helper calls during a local borrow
+
+[Copy in a helper](../scaffolding/examples/proofs/stronghold_access/branch_call.tower)
+reads through a new reference before and after lending it to a
+private helper. The checker infers a shared source and a distinct
+writer. The optional proof relates the caller's live bytes and
+permissions to the helper execution, including a final use made
+only through an argument. See the [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--keeping-a-reference-across-a-private-copy-call)
+for the three exports, changed-proof controls, assumptions,
+qualification attempts and remaining restrictions.
+
+### 2026-12-24 · Stronghold accepts a helper as the first reader
+
+The [two-decision example](../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+uses a new reference just once as the source of a private copy.
+The earlier proof decoder still expected an extra print. The
+[revised proof](research/stronghold-proofs-proposal.md#2026-12-24--a-helper-can-be-the-first-and-only-reader)
+checks the first source against the declared slot, proves source
+preservation through return even on the last use and keeps the
+separate caller guarantee for any later use.

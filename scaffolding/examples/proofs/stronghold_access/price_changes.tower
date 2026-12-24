@@ -17,7 +17,9 @@ if prices != null {
     var sale = *second;
     // Lower 40 to 20 to keep the old price.
     if sale < 40 {
-        copy_price(first, second);
+        // The helper is the only reader of this reference.
+        var offer = &prices[1];
+        copy_price(first, offer);
     } else {
         print(*same);
     }
