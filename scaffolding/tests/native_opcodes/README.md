@@ -205,6 +205,19 @@ byte at depth zero executes only the read. An identical edit executes
 zero operations. The isolated serial host derives each constant-sized
 local's address and lifetime from the allocation and call occurrences.
 
+The isolated serial host keeps active guest stack slots in a separate
+ordered table. A return retires the callee's slots together. A marked
+slot can start or end between two older live slots. The `local_resize`
+checks keep 4,096 heap allocations live across those transitions. They
+also check collisions with globals and constants, a caller local, a
+low-address host root and an equal-valued store with a new producer.
+
+Large isolated recordings with calls or stack slots can grow beyond the
+first million contiguous visits in 256-row blocks. Each block stores high
+value and producer bits only when needed. The next repair reserves the
+contiguous part separately. `local_resize` checks a forward link into the
+first block, full-width values, operand identity and the recording limit.
+
 The same guest uses a second recursive function when six bytes arrive.
 Five byte arguments rotate across the three inline operand fields.
 The seventh argument starts as a literal and becomes a computed value

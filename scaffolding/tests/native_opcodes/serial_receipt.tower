@@ -173,9 +173,11 @@ fn check_stack_reuse(): void {
     require(child >= base && child%8 == 0,"Unaligned caller local");
     transfer(&s,child,1,&b,4);
     pop_slots(&s,base);
-    require(s.draft.live.length == 1 && lookup(&s.draft,child) == null,"Leaked child range");
+    require(s.stack_spans.length == 1 && s.stack_spans.data[0].start == caller &&
+        lookup(&s.draft,child) == null,"Leaked child range");
     var reused = convert(usize,isolated_slot(&s,layout | NativeSlotMarked,5));
-    require(reused == child && lookup(&s.draft,reused) == null,"Activated a marked slot early");
+    require(reused == child && s.stack_spans.length == 1 && lookup(&s.draft,reused) == null,
+        "Activated a marked slot early");
     claim(&s,reused,3,Area.Stack,6);
     b = 0;
     transfer(&s,caller,1,&b,0);
@@ -189,9 +191,62 @@ fn check_stack_reuse(): void {
     require(s.problem == null && s.draft.uses.length == 1 && s.draft.uses.data[0].writer == 7,
         "Equal store failed to replace the producer");
     pop_slots(&s,InterpreterRootBase);
-    require(s.draft.live.length == 0 && isolated_slot(&s,convert(u32,InterpreterStackBytes),8) == 0 &&
+    require(s.stack_spans.length == 0 && s.draft.live.length == 0 &&
+        isolated_slot(&s,convert(u32,InterpreterStackBytes),8) == 0 &&
         s.problem != null && s.lane.stack == InterpreterRootBase,"Oversized local wrapped");
 }
+
+fn check_stack_intervals(): void {
+    var s: Serial = {isolated:true,..default};
+    s.lane = &s.coordinator;
+    s.lane.stack = InterpreterRootBase;
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    var n: usize = 4096;
+    for (var i: usize = 0; i < n; ++i) {
+        claim(&s,InterpreterStackBytes+16*i,16,Area.Fresh,convert(u32,i+1));
+    }
+    var caller = convert(usize,isolated_slot(&s,8,1));
+    var base = s.lane.stack;
+    var marked = convert(usize,isolated_slot(&s,8 | NativeSlotMarked,2));
+    var last = convert(usize,isolated_slot(&s,8,3));
+    claim(&s,marked,8,Area.Stack,4);
+    require(s.problem == null && s.stack_spans.length == 3 && locate(&s,marked+1,7).generation == 4,
+        "Lost an out-of-order lifetime start");
+    require(locate(&s,marked+1,8) == null && s.problem != null,"Read across adjacent stack lifetimes");
+    s.problem = null;
+    claim(&s,marked,1,Area.Constant,0);
+    require(s.problem != null && s.stack_spans.length == 3 && s.draft.live.length == n,
+        "Accepted an overlapping constant");
+    s.problem = null;
+    drop_span(&s,marked,true,8);
+    claim(&s,marked,8,Area.Global,0);
+    require(s.problem == null && locate(&s,marked,8).kind == Area.Global,"Lost a global between slots");
+    claim(&s,marked,8,Area.Stack,5);
+    require(s.problem != null && s.stack_spans.length == 2,"Accepted a local over a global");
+    s.problem = null;
+    require(locate(&s,last,8).generation == 3 && locate(&s,caller,8).generation == 1,
+        "Lifetime end disturbed a neighbor");
+    pop_slots(&s,base);
+    require(s.stack_spans.length == 1 && locate(&s,marked,8).kind == Area.Global &&
+        locate(&s,caller,8).generation == 1 && locate(&s,last,1) == null && s.problem != null,
+        "Return disturbed an unrelated span or retained a callee");
+    s.problem = null;
+    pop_slots(&s,InterpreterRootBase);
+    require(s.stack_spans.length == 0 && s.draft.live.length == n+1,"Incorrect live span count");
+    // A native root on Wasm can lie in the low address range. Its
+    // lifetime ends explicitly, independently of the virtual frame.
+    claim(&s,caller,8,Area.Stack,6);
+    require(s.problem == null && s.stack_spans.length == 0 && s.draft.live.length == n+2,
+        "Classified a host root as a virtual slot");
+    drop_span(&s,caller,true,8);
+    require(s.problem == null && s.draft.live.length == n+1,"Lost a host root lifetime end");
+    for (var i: usize = 0; i < n; ++i) {
+        var span = locate(&s,InterpreterStackBytes+16*i,16);
+        require(span != null && span.generation == convert(u32,i+1) && span.kind == Area.Fresh,"Moved a heap lifetime");
+    }
+}
+
 // The same site on two workers has two reaching definitions. A repeat
 // on the first worker also has a previous definition for an incoming phi.
 fn check_sparse_bindings(): void {
@@ -559,6 +614,37 @@ fn check_repair_links(): void {
 
 // Exercise the layout directly so both upper halves of a producer pair
 // can differ without allocating a trace with millions of instructions.
+fn check_initial_columns(): void {
+    var s: Serial = {isolated:true,limit:InitialVisitRows+2,..default};
+    var t = &s.draft;
+    s.lane = &s.coordinator;
+    defer dispose(t);
+    // Only the final prefix row and two new visits participate. Leave
+    // the rest of this allocation untouched.
+    require(vector_reserve(&t.visits,InitialVisitRows),"Cannot allocate the initial visit prefix");
+    t.visits.length = InitialVisitRows-1;
+    var first = convert(u32,InitialVisitRows);
+    var chain: Binding = default;
+    var full: u64 = 0x7ff8000000000017;
+    require(append(&s,{site:1,value:full,..default},&chain) == first,"Lost the prefix tail");
+    var before = trace_storage(t);
+    require(append(&s,{site:1,inputs:{first,0,0},value:7,..default},&chain) == first+1 &&
+        append(&s,{site:1,inputs:{first+1,0,0},value:full,..default},&chain) == first+2,
+        "Cannot extend the initial recording");
+    var tail = read_visit(t,first);
+    var middle = read_visit(t,first+1);
+    var last = read_visit(t,first+2);
+    require(t.visits.capacity == InitialVisitRows && t.block_rows == 2 && t.blocks.length == 1 &&
+        tail.next == first+1 && middle.next == first+2 && last.next == 0 &&
+        middle.inputs[0] == first && last.inputs[0] == first+1 &&
+        tail.value == full && middle.value == 7 && last.value == full,
+        "Initial column storage changed a producer or a value");
+    require(trace_storage(t)-before == t.blocks.capacity*sizeof(VisitBlock*)+sizeof(VisitBlock)+t.column_bytes,
+        "Initial recording charged for an extra full prefix");
+    require(append(&s,{site:1,..default},&chain) == 0 && s.problem != null &&
+        visit_count(t) == s.limit && chain.latest == first+2,"Column growth changed the recording limit");
+}
+
 fn check_visit_blocks(): void {
     var t: Trace = default;
     defer dispose(&t);
@@ -1345,6 +1431,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var resize = strcmp(argv[1],"local_resize") == 0;
     if resize {
         check_stack_reuse();
+        check_stack_intervals();
+        check_initial_columns();
         check_recycled_storage(); check_sparse_bindings(); check_binding_growth(); check_scalar_visits();
         check_serial_dispatch(false); check_serial_dispatch(true);
         check_serial_groups(false); check_serial_groups(true); check_packed_visits();

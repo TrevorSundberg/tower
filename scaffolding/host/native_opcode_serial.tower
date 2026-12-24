@@ -81,6 +81,9 @@ struct StackByte { writer: u32; value: u8; }
 var BindingCount: usize = 256;
 var SparseVisitGrowth: usize = 1024;
 var CallVisitGrowth: usize = 1024/sizeof(SavedVisit);
+// Keep small initial recordings contiguous. Above 24 MiB, doubling
+// this array moves millions of rows in a long compiler execution.
+var InitialVisitRows: usize = 1024*1024;
 
 // The coordinator and each recorded thread have independent stacks, SSA
 // bindings and control predecessors. The heap and its byte writers are shared.
@@ -295,6 +298,7 @@ struct Serial {
     following: u32;
     literals: vector(u32);
     locals: PageMap;
+    stack_spans: vector(Span);
     stack_bytes: vector(StackByte);
     temp: ByteBuffer;
     scratch: vector(u8*);
@@ -426,25 +430,49 @@ fn indexed_line(p: PageMap*, base: usize, owner: usize, generation: u32, recent:
     return line;
 }
 
-fn span_index(t: Trace*, ptr: usize): usize {
+fn span_index(ranges: vector(Span)*, ptr: usize): usize {
     var lo: usize = 0;
-    var hi = t.live.length;
+    var hi = ranges.length;
     while lo < hi {
         var mid = (lo+hi)/2;
-        if t.live.data[mid].start <= ptr { lo = mid+1; } else { hi = mid; }
+        if ranges.data[mid].start <= ptr { lo = mid+1; } else { hi = mid; }
     }
     return lo;
 }
 
-fn vacant(t: Trace*, at: usize, start: usize, n: usize): bool {
-    return start != 0 && start+n > start && (at == 0 || t.live.data[at-1].end <= start)
-        && (at == t.live.length || t.live.data[at].start >= start+n);
+fn vacant(ranges: vector(Span)*, at: usize, start: usize, n: usize): bool {
+    return start != 0 && start+n > start && (at == 0 || ranges.data[at-1].end <= start)
+        && (at == ranges.length || ranges.data[at].start >= start+n);
+}
+
+fn insert_span(s: Serial*, ranges: vector(Span)*, at: usize, span: Span): void {
+    if !vector_reserve(ranges,ranges.length+1) { fail(s,"Cannot retain live ranges"); return; }
+    if at < ranges.length {
+        copy(ranges.data+at+1,ranges.data+at,(ranges.length-at)*sizeof(Span));
+    }
+    ranges.data[at] = span;
+    ++ranges.length;
 }
 
 fn claim(s: Serial*, start: usize, n: usize, kind: Area, generation: u32): void {
     var t = &s.draft;
-    var at = span_index(t,start);
-    if !vacant(t,at,start,n) {
+    var at = span_index(&t.live,start);
+    // Isolated frames use the low guest address range. Keep them ordered
+    // separately so a local does not shift every heap and constant span.
+    // A host binding inside this range must still participate in validation.
+    if s.isolated && start < InterpreterStackBytes {
+        var slots = &s.stack_spans;
+        var index = span_index(slots,start);
+        if !vacant(slots,index,start,n) { fail(s,"Empty or overlapping allocation"); return; }
+        // Raw host roots can also have small addresses on Wasm.
+        if kind == Area.Stack && start >= InterpreterRootBase && s.lane != null &&
+            start < s.lane.stack && n <= s.lane.stack-start {
+            if !vacant(&t.live,at,start,n) { fail(s,"Empty or overlapping allocation"); return; }
+            insert_span(s,slots,index,{start,start+n,kind,generation});
+            return;
+        }
+    }
+    if !vacant(&t.live,at,start,n) {
         // Linkers can share bytes between immutable module constants.
         // Keep their addresses and cover the union of overlapping bytes.
         // Adjacent objects and mutable allocations stay distinct.
@@ -471,14 +499,11 @@ fn claim(s: Serial*, start: usize, n: usize, kind: Area, generation: u32): void 
         }
         fail(s,"Empty or overlapping allocation"); return;
     }
-    if !vector_reserve(&t.live,t.live.length+1) { fail(s,"Cannot retain live ranges"); return; }
-    for (var i = t.live.length; i > at; --i) { t.live.data[i] = t.live.data[i-1]; }
-    t.live.data[at] = {start,start+n,kind,generation};
-    t.live.length++;
+    insert_span(s,&t.live,at,{start,start+n,kind,generation});
 }
 
 fn lookup(t: Trace*, ptr: usize): Span* {
-    var at = span_index(t,ptr);
+    var at = span_index(&t.live,ptr);
     if at == 0 || t.live.data[at-1].end <= ptr { return null; }
     return &t.live.data[at-1];
 }
@@ -493,7 +518,14 @@ fn locate(s: Serial*, ptr: usize, size: usize): Span* {
         var hit = &live.data[last];
         if hit.start <= ptr && ptr < hit.end && size <= hit.end-ptr { return hit; }
     }
-    var upper = span_index(&s.draft,ptr);
+    if ptr < InterpreterStackBytes && s.stack_spans.length != 0 {
+        var index = span_index(&s.stack_spans,ptr);
+        if index != 0 {
+            var hit = &s.stack_spans.data[index-1];
+            if ptr < hit.end && size <= hit.end-ptr { return hit; }
+        }
+    }
+    var upper = span_index(live,ptr);
     if upper != 0 {
         var area = &live.data[upper-1];
         if ptr < area.end && size <= area.end-ptr {
@@ -512,9 +544,14 @@ fn drop_span(s: Serial*, ptr: usize, stack: bool, size: usize): void {
                                     : (area.kind != Area.Fresh && area.kind != Area.Loan)) {
         fail(s,"Release does not match its allocation"); return;
     }
-    var t = &s.draft;
-    for (var j = span_index(t,ptr); j < t.live.length; ++j) { t.live.data[j-1] = t.live.data[j]; }
-    t.live.length--;
+    var ranges = &s.draft.live;
+    if stack && s.stack_spans.length != 0 {
+        var end = span_index(&s.stack_spans,ptr);
+        if end != 0 && area == &s.stack_spans.data[end-1] { ranges = &s.stack_spans; }
+    }
+    var at = span_index(ranges,ptr);
+    if at < ranges.length { copy(ranges.data+at-1,ranges.data+at,(ranges.length-at)*sizeof(Span)); }
+    --ranges.length;
 }
 
 fn survives(t: Trace*, owner: usize, generation: u32): bool {
@@ -761,7 +798,8 @@ fn moved_prefix(s: Serial*, area: Span*, addr: usize, n: usize): void {
 // in the recording, or one that a later site will reuse. Keep rejected
 // candidates until release_work so the allocator cannot hand them back.
 fn reserved(s: Serial*, start: usize, n: usize): bool {
-    if !vacant(&s.draft,span_index(&s.draft,start),start,n) { return true; }
+    if !vacant(&s.draft.live,span_index(&s.draft.live,start),start,n) { return true; }
+    if !vacant(&s.stack_spans,span_index(&s.stack_spans,start),start,n) { return true; }
     foreach (var &r in &s.old.births) {
         if start < r.start+r.size && r.start < start+n { return true; }
     }
@@ -1504,8 +1542,11 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
     // Call storage survives return until release_work. Limit slack
     // when the draft needs to grow alongside those definitions.
     var capacity = t.visits.capacity+t.repair.capacity;
-    var overflow = t.block_rows != 0 || (s.accepted != 0 && s.coordinator.next == null &&
-        capacity >= SparseVisitGrowth && prefix_count(t) == capacity);
+    // An active preview plan needs mutable contiguous rows. An isolated
+    // recording with calls or stack slots already ruled out that plan.
+    var overflow = t.block_rows != 0 || (s.coordinator.next == null &&
+        capacity >= SparseVisitGrowth && prefix_count(t) == capacity &&
+        (s.accepted != 0 || (s.isolated && !s.eligible && capacity >= InitialVisitRows)));
     if !overflow && prefix_count(t) == capacity && capacity != 0 {
         var bounded = (s.coordinator.sparse.capacity != 0 && capacity >= SparseVisitGrowth)
             || (s.accepted != 0 && s.lane.calls.capacity != 0 && capacity >= CallVisitGrowth);
@@ -2015,16 +2056,9 @@ fn isolated_slot(s: Serial*, layout: u32, id: u32): u64 {
 
 fn pop_slots(s: Serial*, base: usize): void {
     if s.lane.stack == base { return; }
-    var live = &s.draft.live;
-    var at = span_index(&s.draft,base-1);
-    var keep = at;
-    while at < live.length {
-        var area = &live.data[at++];
-        if area.kind == Area.Stack && area.start < s.lane.stack { continue; }
-        if keep+1 != at { live.data[keep] = *area; }
-        ++keep;
-    }
-    live.length = keep;
+    // Slots can begin out of order. All live callee slots are at or
+    // above the frame base, even after individual lifetime ends.
+    s.stack_spans.length = span_index(&s.stack_spans,base-1);
     s.lane.stack = base;
 }
 
@@ -2555,6 +2589,7 @@ fn release_work(s: Serial*): void {
     free(s.global_writers);
     s.global_writers = null;
     vector_dispose(&s.stack_bytes);
+    vector_dispose(&s.stack_spans);
     vector_dispose(&s.different_spans);
     bytes_dispose(&s.temp);
     vector_dispose(&s.literals);
@@ -3050,14 +3085,20 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     }
     // A shorter input can retire an entire call tree before the first
     // return. Grow on demand instead of charging for those old visits.
+    // Reserve only the previous contiguous part when the rest already
+    // fit in columns. Reserving one full row per occurrence here loses
+    // the memory saving on the next edit.
     var previous = visit_count(&s.old);
+    if s.isolated && s.coordinator.next == null && s.old.block_rows != 0 {
+        previous = prefix_count(&s.old);
+    }
     if s.isolated && length < old.length { previous = 0; }
     var extra = previous/32;
     if s.coordinator.sparse.capacity != 0 && previous >= SparseVisitGrowth {
         previous -= previous/10;
         extra = 0;
     }
-    if extra > s.limit-previous { extra = 0; }
+    if extra > s.limit-previous || (s.isolated && previous >= InitialVisitRows) { extra = 0; }
     // Large prefixes and threaded recordings keep full links. Overflow
     // blocks can follow either representation, including on a long undo.
     if s.coordinator.next == null && previous <= maxof(u16) && s.sites <= WideVisit {
@@ -3543,6 +3584,7 @@ fn workspace_storage(s: Serial*): usize {
         +s.scratch.capacity*sizeof(u8*)+s.scratch_bytes;
     n += s.coordinator.sparse.capacity*sizeof(SiteBinding);
     n += s.stack_bytes.capacity*sizeof(StackByte);
+    n += s.stack_spans.capacity*sizeof(Span);
     if s.global_writers != null { n += s.global_size*(sizeof(u32)+sizeof(u8)); }
     n += s.different_spans.capacity*sizeof(Region);
     n += s.coordinator.calls.capacity*sizeof(Invocation)+s.coordinator.definitions.capacity*sizeof(DefinitionBlock*);

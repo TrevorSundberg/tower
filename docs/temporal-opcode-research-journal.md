@@ -259682,3 +259682,125 @@ vector module at fixed paths. Median whole compile times in ms were
 398.65 to 393.40 for array mip, 423.10 to 420.65 for neighborhood and
 2042.08 to 2012.77 for the original statement fixture. Across six
 examples only comments, internal names and source offsets differed.
+
+### December 24 · Stack lifetimes and long recordings on the shared LLVM host
+
+The retained compiler spends time in millions of calls with a large
+heap. The serial host inserted every local into the sorted table that
+also held the heap and globals. Adding a local shifted the heap. Returning
+walked the heap again. Keep active isolated stack slots in serial scratch
+ordered by address. The allocation and lifetime operations still supply
+their generations. An explicit lifetime can begin between older slots.
+At return the frame base bounds the live slots to retire. Verify both
+tables when claiming storage, including for a low address on Wasm. An
+explicit end removes only the matching owner. No stack image survives
+the revision.
+
+For an initial isolated single-lane recording too large for the
+contiguous prefix, grow in the existing 256-row columns once the
+preview plan is ineligible. Keep the first 1,048,576 rows contiguous
+to avoid changing small recordings. Size the next reservation from
+the existing contiguous part. The former full-history reservation
+alone requested roughly 15 GB on the compiler fixture. The new
+`local_resize` assertions cover a full-width value and producer at
+the boundary, a cross-block link, the limit, out-of-order lifetime
+starts, adjacent slots, overlap, address reuse, the surviving parent,
+a low-address host root and 4,096 live heap spans. The same tests link
+against x64 and Wasm.
+
+Linux x64 Xeon Gold 6130, LLVM 19, one worker on CPU 26, frozen
+`recursive_slots.o` and `runtime.o` with the same Tower measurement
+driver before and after. After a warmup of 16 frames, the median of
+three 4,096-frame samples with 16,384 live allocations fell from
+171.203 ms to 0.120 ms. With one live allocation it fell from
+0.259 ms to 0.192 ms. Each checksum was 8,394,752. For 16,384 live
+allocations the range table fell from 786,432 to 393,216 bytes with
+192 bytes of new workspace. The complete measurement took 0.67 and
+0.01 s wall, 0.67 and 0.01 s user plus system, with 2,456 and
+1,984 KiB peak RSS. This measures stack maintenance only.
+
+Using the normal 16–31 CPU set, the two serial hosts each accepted
+4,932 edits including 504 identical and 504 broad revisions. They
+also discarded 1,119 candidates each. Wrong results, refusals, fresh
+recording fallbacks, history failures, time and peak violations were
+each zero. These runs used `local_resize`, both recursive sweeps,
+`bulk_expression.serial`, `driver-sweep` and `source_scan`. A separate
+probe pinning Node 22.23.5 to CPU 26 missed the time bound on Wasm
+source scan revision 6. Both the previous and changed host reproduced
+it in three of three paired runs. Both passed all three runs with the
+normal CPU set. The one-core timing failure remains open. No acceptance
+threshold, scheduling flag or fixture was changed to compensate.
+
+### December 24 · Returning to a compiler call by occurrence
+
+A separate private experiment indexed the first readers of input bytes
+on the same compiler frontend as the earlier body test. A return before
+the earliest changed observation can share the preceding visit blocks.
+The runtime recovers producers from the recorded writes, outer bindings
+and allocation operations. There is no saved machine state. In the
+single-read experiment a changed byte count still requires ordinary
+serial dependency validation. The range index remains experimental.
+
+The first body edit inspected 77,873,463 of 623,664,878 guest occurrences,
+executed exactly the same 209,652 operations across 525 sites as the
+earlier run, and took 17.937 s versus 99.458 s. The index still examined
+16,069,544 writer records and 468,273 heap events. A fresh instrumented
+run took 87.859 s, ordinary compilation 0.16–0.19 s. Retained bytes
+rose from 14,916,541,555 to 15,247,499,823. Sparse dispatch is insufficient
+for a fast compiler rebuild.
+
+In a second single-worker x64 session a cancelled candidate and late
+acknowledgement preserved the parent's digest, storage and ownership.
+Changing 2 to 8 and undo took 17.777 and 18.194 s. Changing 2 to 23 and
+undo took 103.114 and 98.910 s. Every accepted edit matched an independent
+fresh history and ordinary output. Wrong results, refusals, fallbacks,
+history and storage violations were each zero. No edit reached 90%
+execution. The second experiment including the fresh oracles took
+781.12 s wall, 712.99 s user, 68.02 s system and 31,230,580 KiB peak RSS.
+The compiler guest, the range index and these measurements are separate
+from the stack and storage changes. The full language and mixed sweep
+remain open. Next track the consumers of a changed read count so an
+unaffected call can be reused even after a length change. The frozen
+sources, commands, diagnostics, counters and timings are in
+`build/temporal-foreign/evidence/frontend/{large,ranges,sparse}`.
+
+### December 24 · Compiler edits that change the read count
+
+In a private experiment on the same x64 guest, increasing `x + 2` to
+`x + 23` increased the bulk read from 41,164 to 41,165 bytes. The old
+index inspected all 623,665,130 guest operations on any length change.
+Index the first reader of each byte in the request, including the bytes
+beyond the previous short read. Validate the leading operations in order.
+The changed count reached 27 operations before a large call. Its bounds
+checks converged. Before sharing a range check the earlier dependencies,
+allocation effects, operand IDs, aggregate bytes and live inputs to that
+range, including extra call arguments. Keep the updated scalar results.
+A mismatch leaves ordinary validation at the current instruction.
+
+The growth and undo matched all 689 and 670 per-site dispatch counts
+from the earlier session. The same recorded compiler object and one
+worker on CPU 26 were used for both. Live storage, the semantic digest,
+guest occurrence counts and canonical Foundation were checked against
+a new recording and ordinary output at both revisions.
+
+| Edit | Executed | Inspected | Previous seconds | Indexed seconds | Fresh seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 → 23 | 377,915 | 78,367,771 | 103.114 | 19.117 | 85.317 |
+| 23 → 2 | 377,731 | 78,367,587 | 98.910 | 20.291 | 89.329 |
+
+Wrong results, refusals, fallbacks, digest mismatches and excess live
+history were each zero. Neither repair was broad. The whole experiment
+including two independent recordings took 339.76 s wall, 297.09 s
+user and 42.60 s system, with 31,230,740 KiB peak RSS. See
+`build/temporal-foreign/evidence/frontend/counts/retained-12.log`.
+Only this private guest with one bulk read has been measured here.
+Generalize the dependency index and measure how much work remains in
+reconstructing visible byte producers. This still costs far more than
+an ordinary compile. Neither the range index nor the private compiler
+guest is part of this stack and history change.
+
+The full local recipe passed on tree `853c9b3e3c` in 894 s with zero
+queue time. Main advanced before publication. Reconciled the new
+full-row link and its regression from `997a0fd42`. The comparison
+above uses the frozen experimental host. Run the full recipe again
+on the combined sources before publishing.
