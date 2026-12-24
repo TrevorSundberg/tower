@@ -2,7 +2,32 @@
 
 This inventory starts at `be4a656fb` and includes a second pass over the build recipes and manifests at `577b176da` and the live edit migration below. The tables identify which file owns each choice and where a caller can override it.
 
-The built-in library list and the editable compiler project's test source list still live in text manifests. Scalar and frame fixtures retain their sidecar execution profiles for direct compiler tests. The native-opcode check now selects its ordinary and retained profiles through Tower imports and module properties. The retained Linux driver configures its platform object and frame ABI bindings through CMake. [Built-in modules](../scaffolding/builtin_modules.txt) · [Compiler test sources](../scaffolding/compiler_project_test_sources.txt) · [Opcode](../scaffolding/tests/native_opcodes/configured/project.tower) · [Scalar](../scaffolding/tests/temporal_scalar/execution.profile) · [Frame](../scaffolding/tests/temporal_frame/execution.profile) · [Driver](../cmake/TowerDriver.cmake)
+The built-in library list still lives in a text manifest. Scalar and frame fixtures retain their sidecar execution profiles for direct compiler tests. The native-opcode check now selects its ordinary and retained profiles through Tower imports and module properties. The retained Linux driver configures its platform object and frame ABI bindings through CMake. [Built-in modules](../scaffolding/builtin_modules.txt) · [Opcode](../scaffolding/tests/native_opcodes/configured/project.tower) · [Scalar](../scaffolding/tests/temporal_scalar/execution.profile) · [Frame](../scaffolding/tests/temporal_frame/execution.profile) · [Driver](../cmake/TowerDriver.cmake)
+
+The [compiler project entry](../scaffolding/tools/package_compiler_project.tower)
+imports the [test source selection](../scaffolding/tools/compiler_project_test_sources.tower)
+through its packager. It shares [formatter inputs](../scaffolding/host/ide_format_inputs.tower)
+with the IDE. These are file paths because test grammars and invalid examples
+need to be available as editable data. They must stay outside the built-in
+module set. Run this [example](../scaffolding/tests/compiler_project_sources.tower)
+from the repository root on Linux x64 to load the real project without linking
+the browser reactors.
+
+```sh
+mkdir -p build
+bootstrap/linux-x64/towerc scaffolding/tests/compiler_project_sources.tower -o build/check-project-sources
+build/check-project-sources
+```
+
+An audit from `c619402e2` through `f035e7060` found changes to six external
+recipes since the previous inventory.
+
+| Recipe | Choices still outside Tower |
+| --- | --- |
+| [Driver tests](../cmake/TowerDriver.cmake) and [storage tests](../cmake/TowerStorageTests.cmake) | Expected counts for native values and generic result storage, including the separate direct test. |
+| [Core lane](../playground/scripts/check-core-lane.sh) | Selection of deterministic width and native value checks for the driver suite. |
+| [Proof tests](../cmake/TowerProofTests.cmake) and [Lean audit](../cmake/TowerLeanAudit.cmake) | Fixture names, export paths, expected results and mutations for 17 additional array, loan, call, branch and saved read cases. |
+| [Opcode checks](../scaffolding/tests/native_opcodes/run.sh) | Selection of the `driver_arguments` input, isolated heap profile and serial host. |
 
 Eight WebIDL projects now select their guest and compiler options in executable Tower entries. For example, from the repository root an existing Linux Tower compiler can build and run the linked WebGPU fixture directly.
 

@@ -1,0 +1,41 @@
+import tower;
+import utility_checks;
+import .tools.compiler_project_files;
+import .tools.compiler_project_test_sources;
+import .backend.wasm_bytes;
+import .backend.wasm_names;
+import .backend.wasm_object_types;
+
+extern fn exit(status: i32): void;
+
+fn check_project_fixture(project: CompilerProjectFiles*, name: u8*): void {
+    var index = wasm_names_get(&project.names, wasm_text_bytes(name));
+    utility_check(index != WasmNoIndex && index >= project.builtin_count, name);
+}
+
+// Run at the repository root. No built reactor is needed.
+fn check_project_sources(): i32 {
+    var project: CompilerProjectFiles = default;
+    defer compiler_project_files_close(&project);
+    if !compiler_project_sources(&project, ".") { return 1; }
+
+    var tests = compiler_project_test_sources();
+    foreach (var name in &tests.formatter.paths) { check_project_fixture(&project, name); }
+    foreach (var name in &tests.companions) { check_project_fixture(&project, name); }
+    check_project_fixture(&project, "compiler/syntax_session_format_inputs/range_for.expected");
+    check_project_fixture(&project, "examples/increment.tower");
+    check_project_fixture(&project, "tests/increment_builtin.tower");
+    check_project_fixture(&project, "library/bytes_test.tower");
+    utility_check(wasm_names_get(&project.names, wasm_text_bytes("library/bytes.tower")) < project.builtin_count,
+        "Library sources must retain their builtin identity");
+    utility_check(wasm_names_get(&project.names, wasm_text_bytes("tests/compiler_project_sources.tower")) == WasmNoIndex,
+        "An unselected host test must stay out of the editable project");
+    utility_check(!compiler_project_test_source("tests/../tower.tower")
+        && !compiler_project_test_source("library/graphics/bytes.tower")
+        && !compiler_project_test_source("compiler/other.expected")
+        && !compiler_project_test_source("tests/bytes.expected"), "Invalid fixture path accepted");
+    puts("Compiler project fixtures and builtin boundary verified");
+    return 0;
+}
+
+exit(check_project_sources());

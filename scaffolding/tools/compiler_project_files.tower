@@ -1,5 +1,6 @@
 import tower;
 import compiler_project_inputs;
+import compiler_project_test_sources;
 import builtin_module_inventory;
 import tool_files_posix;
 import tool_files_linux;
@@ -90,35 +91,59 @@ fn compiler_project_tree(project: CompilerProjectFiles*, directory: u8*): bool {
     return true;
 }
 fn compiler_project_test_source(path: u8*): bool {
-    if text_starts_with(path, "compiler/syntax_session_format_inputs/") { return compiler_project_suffix(path, ".expected"); }
+    if path == null || !package_member_name(path, strlen(path)) { return false; }
+    if text_starts_with(path, "compiler/syntax_session_format_inputs/") {
+        return compiler_project_suffix(path, ".expected") || compiler_project_suffix(path, ".tower");
+    }
     if text_starts_with(path, "library/") { return builtin_module_namespace(path); }
     return (text_starts_with(path, "tests/") || text_starts_with(path, "examples/"))
         && compiler_project_suffix(path, ".tower");
 }
 
-fn compiler_project_inventory(project: CompilerProjectFiles*, repository: u8*, inventory_name: u8*,
-    accepts: function(bool, u8*)): bool {
-    var inventory: ByteBuffer = default; var modules: vector(u8*) = default; var path: ByteBuffer = default;
-    defer bytes_dispose(&path); defer bytes_dispose(&inventory); defer vector_dispose(&modules);
-    if !package_inventory_read(repository, inventory_name, &inventory, &modules, accepts) {
-        puts("Invalid compiler project inventory:"); puts(inventory_name); return false;
-    }
-    foreach(var name in &modules) {
-        if !tool_join(&path, project.source.data, name) || !compiler_project_read_source(project, name, path.data) {
-            puts("Cannot package compiler project source:"); puts(name); return false;
-        }
+fn compiler_project_include(project: CompilerProjectFiles*, path: ByteBuffer*, name: u8*): bool {
+    if !tool_join(path, project.source.data, name) || !compiler_project_read_source(project, name, path.data) {
+        puts("Cannot package compiler project source:"); puts(name); return false;
     }
     return true;
 }
 
-fn compiler_project_sources(project: CompilerProjectFiles*, repository: u8*): bool {
+fn compiler_project_include_test(project: CompilerProjectFiles*, path: ByteBuffer*, name: u8*): bool {
+    if !compiler_project_test_source(name) {
+        puts("Invalid compiler project test source:"); if name != null { puts(name); }
+        return false;
+    }
+    // The compiler tree already contributes the formatter's .tower inputs.
+    return wasm_names_get(&project.names, wasm_text_bytes(name)) != WasmNoIndex
+        || compiler_project_include(project, path, name);
+}
+
+fn compiler_project_builtins(project: CompilerProjectFiles*, repository: u8*): bool {
+    var inventory: ByteBuffer = default; var modules: vector(u8*) = default; var path: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&inventory); defer vector_dispose(&modules);
     if !tool_join(&project.source, repository, "scaffolding")
-        || !compiler_project_inventory(project, repository, "scaffolding/builtin_modules.txt", builtin_inventory_member) { return false; }
+        || !builtin_modules_read(repository, "scaffolding/builtin_modules.txt", &inventory, &modules) {
+        puts("Invalid compiler project inventory: scaffolding/builtin_modules.txt"); return false;
+    }
+    foreach (var name in &modules) {
+        if !compiler_project_include(project, &path, name) { return false; }
+    }
     // Only this prefix of the append-only file table can satisfy a builtin dependency.
     project.builtin_count = convert(u32, project.files.length);
-    return compiler_project_tree(project, "compiler") && compiler_project_tree(project, "host")
-        && compiler_project_tree(project, "backend")
-        && compiler_project_inventory(project, repository, "scaffolding/compiler_project_test_sources.txt", compiler_project_test_source);
+    return true;
+}
+
+fn compiler_project_sources(project: CompilerProjectFiles*, repository: u8*): bool {
+    if !compiler_project_builtins(project, repository) || !compiler_project_tree(project, "compiler")
+        || !compiler_project_tree(project, "host") || !compiler_project_tree(project, "backend") { return false; }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var tests = compiler_project_test_sources();
+    foreach (var name in &tests.formatter.paths) {
+        if !compiler_project_include_test(project, &path, name) { return false; }
+    }
+    foreach (var name in &tests.companions) {
+        if !compiler_project_include_test(project, &path, name) { return false; }
+    }
+    return true;
 }
 
 fn compiler_project_unit_source(name: u8*): u8* {

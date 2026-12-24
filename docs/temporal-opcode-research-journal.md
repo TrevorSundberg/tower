@@ -260940,3 +260940,46 @@ scripts matched nine scene hashes, 22 Vulkan and WebGPU results and
 both shader modules on the RTX 4060 Ti. The first-edit collector measured
 4,454,766 bytes for 25 objects. Only the semantic object grew, by 983
 bytes. The 4,456,448-byte cap is unchanged.
+
+### 2026-12-24 · Editable compiler test inputs in Tower
+
+On `4cfebe2a0`, the packager read 74 paths from a separate file. Nine
+were also listed by the IDE. The earlier omission of `range_for.expected`
+from both lists showed how the declarations could drift. The packager now
+imports `tools/compiler_project_test_sources.tower`. It selects 65 other
+inputs and uses the same 16 formatter paths as the IDE. Seven of those are
+already present in the compiler source tree. Importing fixture contents as
+code would parse intentionally invalid examples. Path validation still runs
+before opening a selected file. Only the initial built-in inventory supplies
+built-in dependencies.
+
+The bootstrap rejected an executable global initializer in a library and
+direct array returns. Both declarations instead return ordinary structures.
+The example in [the build inventory](project-build-inventory.md) compiles
+from its entry alone. Its first version defined a second main, so it now
+uses ordinary top-level execution. Verified with both the Linux bootstrap
+and a locally built compiler. The depfile included both declarations.
+An invalid old manifest had no effect. Removing any of four selected inputs
+failed with the missing path. A traversal path failed without publication.
+Replacing `tests/world_budget.tower` with `tests/compound_operators.tower`
+in a private copy changed only those two entries in the project.
+
+Used Linux x64, LLVM 19, WASI SDK 34, Release and the checked-in bootstrap.
+Built the packager as a library object with one job and linked the guest
+host runtime. Ran it against the parser and both LLVM reactors in isolated
+builds. Reused 64 verified static LLVM libraries. The source edit rebuilt
+the IDE object and relinked in 5.80 s. All 74 inputs survived. Of 1,179
+packaged files, only the formatter host changed and its new declaration
+was added. The other eleven package products matched exactly.
+`tests/compiler_project_compare.tower` verified all three support archives.
+The clean rebuild and edited build agreed on all 12 products and the IDE
+Wasm. The native packager differed in two checkout-qualified symbol names.
+Stripped binaries matched.
+
+Repeated at `f035e7060` after incoming compiler edits. The first replay
+preserved archive timestamps older than the existing semantics object and
+Ninja missed its change. Copying the same inputs as ordinary edits rebuilt
+the object and relinked. The next invocation had no work. All three reactor
+binaries and all 12 packaged products matched a clean build. All five Node
+formatter cases passed. This moves test selection into Tower. The built-in
+module inventory and the external bootstrap stages remain separate.

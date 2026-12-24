@@ -1573,12 +1573,15 @@ never concatenated. Ordinary projects likewise compile their first Tower file's
 import closure, including an entry containing only imports, and recompile when
 an imported file changes.
 
-The project packager reads test inputs from
-`scaffolding/compiler_project_test_sources.txt`. When a companion gains an
-import under `scaffolding/tests/`, run
+The project packager imports
+[`compiler_project_test_sources.tower`](../scaffolding/tools/compiler_project_test_sources.tower).
+When a companion gains an import under `scaffolding/tests/`, run
 `towerc --list-test-files COMPANION -o selected.txt --depfile selected.d` and
-include the required test source paths from the depfile, relative to
-`scaffolding/`. The compiler's build units keep their own import closures.
+add the required paths from the depfile to `companions`, relative to
+`scaffolding/`. Update the array length as well. Declare formatter inputs
+once in [`ide_format_inputs.tower`](../scaffolding/host/ide_format_inputs.tower)
+so the IDE and packager read the same files. The [source check](../docs/project-build-inventory.md)
+loads the selection without a browser build. Compiler build units keep their own import closures.
 The native harness calls some helper modules explicitly.
 
 **Build workers** applies to the next manual or automatic compiler rebuild.
