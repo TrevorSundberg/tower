@@ -259482,3 +259482,43 @@ of compiler sources separate from optimizations to the test harness.
 The frozen commands, sources, differential logs and counters are under
 `build/temporal-foreign/evidence/{frontend,oracles}` in the experiment
 checkout. See the frontend report for instrumenter and verifier limits.
+
+### 2026-12-24 · Add a scalar to a vector pair without changing component types
+
+An integer pixel coordinate such as 16777217 rounds to 16777216 through
+`f32`. Writing a triple by hand also risks evaluating the expression for
+the pair twice. [vector_lanes.tower](../scaffolding/library/vector_lanes.tower)
+now provides `append_lane(pair, last)` and `prepend_lane(first, pair)`.
+Both are ordinary functions. A prototype that inferred the type from
+both arguments rejected a byte with an i32 pair. Deriving the scalar
+parameter type from the nominal pair lets normal widening and literal
+checking work in either position. The existing `f32_3(uv, z)` and
+`f32_4(rgb, alpha)` constructors and the grammar are unchanged.
+
+[statement_forms.tower](../scaffolding/tests/statement_forms.tower)
+checks exact coordinates, single evaluation and argument order through
+both runtime and `comptime`, plus Boolean lanes, negative zero and byte
+widening. The [guide](tower.md#adding-a-lane-to-a-pair) prints true twice.
+The native `tower-lr-work-tests scaffolding type-errors` suite checked
+100 nominal failures including the record, width and scalar sites.
+The IDE reactor passed `node playground/scripts/test-ide.mjs` including
+open and qualified completion. The focused operator suite passed native
+width and Wasm width Foundation round trips. No checks were removed.
+
+Local probes used `towerc --interpret`, `--interpret-fast`, `--emit foundation`,
+`--emit source` and `--emit exe`. Sixteen successes passed both Linux x64
+and wasm32-wasi interpreter paths including replay, two formatting passes
+and native execution. Thirteen rejections kept their diagnostics at one
+and four workers across both targets. Staged coefficients in the compute
+example emitted the same Vulkan and WebGPU SPIR-V as direct constants.
+The RTX 4060 Ti matched all 304 reference bytes. Dynamic triples in that
+compute entry remain unsupported by both emitters.
+
+On a Ryzen 5 9600X, seven alternating measured `--jobs 1 --emit foundation
+--timings` runs per library after warmup used the same executable and
+resource paths. Median whole compile times in ms were 392.16 to 392.38
+for the array example, 415.79 to 416.56 for the neighborhood module and
+2016.39 to 2015.56 for the original statement fixture. Each added 76
+bytes of comment text. After excluding the comment and accounting for
+generated names, all six control outputs matched. These are compatibility
+measurements, with no speedup claimed.

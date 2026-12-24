@@ -1,0 +1,7 @@
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var pair: vec(i32, 2) = {1, 2};
+var channel: f64 = 3.5;
+var bad = append_lane(pair, channel);

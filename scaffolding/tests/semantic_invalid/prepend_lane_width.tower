@@ -1,0 +1,7 @@
+import tower;
+import library.float_vectors;
+import library.vector_lanes as lanes;
+
+var pair: vec(u32, 2) = {1, 2};
+var triple = lanes.prepend_lane(0, pair);
+var bad = lanes.prepend_lane(1, triple);

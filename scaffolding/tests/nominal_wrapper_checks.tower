@@ -10,7 +10,7 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[22] = {
+    var cases: WrapperFailure[25] = {
         {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "binding is mutable, escaped or lacks an initializer", null},
         {"/tests/semantic_invalid/nominal_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/nominal_wrapper_order.tower", "before its initialization", null},
@@ -32,10 +32,13 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/select_record.tower", "select_lanes expects f32", "select_lanes(pair, pair, true)"},
         {"/tests/semantic_invalid/select_mask.tower", "a bool or a vector of bool", "select_lanes(a, a, mask)"},
         {"/tests/semantic_invalid/select_width.tower", "one Boolean per value lane", "lanes.select_lanes(x, x, wrong)"},
+        {"/tests/semantic_invalid/append_lane_record.tower", "Expected a two-lane vector", "append_lane(point, 0)"},
+        {"/tests/semantic_invalid/prepend_lane_width.tower", "Expected a two-lane vector", "lanes.prepend_lane(1, triple)"},
+        {"/tests/semantic_invalid/append_lane_scalar.tower", "Expected i32, got f64", "channel)"},
         {"/tests/operator_inputs/stride_large.tower", "Stride padding exceeds 1048576 array elements", "strided(u32, 4194312)"}
     };
     nominal_wrapper_failures(root, &cases[0], countof(cases));
-    puts("Nominal wrappers: 88 runtime, identity, signature, initializer-order and effect failures passed.");
+    puts("Nominal wrappers: 100 runtime, identity, signature, initializer-order and effect failures passed.");
 }
 
 fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): void {

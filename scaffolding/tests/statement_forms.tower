@@ -61,6 +61,16 @@ fn tile_pair(cursor: u32*): vec(u32, 2) {
     *cursor += 1;
     return {x, x + 1};
 }
+// Keep coordinates above 2^24 exact and evaluate both arguments once in order.
+fn tile_triples(): bool {
+    var cursor: u32 = 16777217;
+    var a = prepend_lane(cursor++, tile_pair(&cursor));
+    var b = append_lane(tile_pair(&cursor), cursor++ + 3);
+    return cursor == 16777221
+        && a.x == 16777217 && a.y == 16777218 && a.z == 16777219
+        && b.x == 16777219 && b.y == 16777220 && b.z == 16777223;
+}
+if !tile_triples() || !comptime(tile_triples()) { trap("Tile coordinate assembly", 0); }
 fn tile_pixel(): vec(u32, 2) {
     var cursor: u32 = 1;
     var result = tile_pair(&cursor) * 8 + tile_pair(&cursor);
@@ -155,7 +165,9 @@ fn mask(V: type, sample: V): vec(bool, lanesof(V)) {
 var counts: u8[lanesof(vec(u32, 3))] = default;
 require_layout(type_value(inspect_operand(u8).resolved_type) == type_value(u8)
     && type_value(inspect_operand(u8).static_type) == type_value(type));
-var signs: vec(i32, 3) = {-1, 0, 1};
+var nonpositive: vec(i32, 2) = {-1, 0};
+var one: u8 = 1;
+var signs: vec(i32, 3) = append_lane(nonpositive, one);
 var position = 0;
 var resolved_type: inspect_operand(signs).resolved_type = signs;
 var positive = mask(signs);
@@ -165,6 +177,10 @@ fn next_mask(calls: i32*): vec(bool, 4) {
 }
 var mask_calls = 0;
 var off: vec(bool, 2) = {false, false};
+var enabled = prepend_lane(true, off);
+if !enabled.x || enabled.y || enabled.z || bits(u32, append_lane(uv, -0.0).z) != 0x80000000 {
+    trap("Boolean or floating-point lane assembly", 0);
+}
 var on: vec(bool, 4) = {true, true, true, true};
 if !any(positive) || all(positive) || any(off) || !all(on)
     || !any(next_mask(&mask_calls)) || all(next_mask(&mask_calls)) || mask_calls != 2

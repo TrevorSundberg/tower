@@ -1,0 +1,6 @@
+import tower;
+import library.vector_lanes;
+
+struct Point { x: i32; y: i32; }
+var point: Point = {1, 2};
+var bad = append_lane(point, 0);

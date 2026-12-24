@@ -135,3 +135,19 @@ fn select_lanes(A: type, B: type, Mask: type, a: A, b: B, mask: Mask): selection
         return {mask.r ? b.r : a.r, mask.g ? b.g : a.g, mask.b ? b.b : a.b, mask.a ? b.a : a.a};
     }
 }
+
+// Infer V from the pair alone so the scalar gets the expected lane type.
+fn pair_lane_type(V: type): type {
+    if supported_lanes(V) != 2 {
+        trap("Expected a two-lane vector of i32, u32, f32 or bool", 0);
+    }
+    return lane_type(V);
+}
+
+fn prepend_lane(V: type, first: pair_lane_type(V), pair: V): lanes3(pair_lane_type(V)) {
+    return {first, pair.x, pair.y};
+}
+
+fn append_lane(V: type, pair: V, last: pair_lane_type(V)): lanes3(pair_lane_type(V)) {
+    return {pair.x, pair.y, last};
+}

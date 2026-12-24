@@ -440,8 +440,32 @@ print(weights.z == 1.0);   // true
 Both types can be `f32`, `i32`, `u32`, `bool` or a two-, three- or
 four-lane `vec` of those types. A scalar input can also be `f64`, so a
 decimal literal such as `0.5` works directly. A vector cannot be reduced
-to a scalar or silently padded. To append a component, use a constructor
-such as `f32_3(uv, z)` from the next section.
+to a scalar or silently padded.
+
+### Adding a lane to a pair
+
+Use `append_lane(pair, last)` or `prepend_lane(first, pair)` to build a
+three-lane vector with the same element type as the pair. Both functions
+evaluate their arguments once, from left to right. The pair supplies the
+expected type for the scalar. Here the byte widens to `i32` and the large
+coordinate stays exact.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var offset: vec(i32, 2) = {16777217, -2};
+var layer: u8 = 7;
+var xyz = append_lane(offset, layer);
+var zxy = prepend_lane(layer, offset);
+print(xyz.x == 16777217 && xyz.y == -2 && xyz.z == 7);
+print(zxy.x == 7 && zxy.y == 16777217 && zxy.z == -2);
+```
+
+The pair must be a `vec(T, 2)` with `T` equal to `i32`, `u32`, `f32` or
+`bool`. Use `convert_lanes` first to change its element type. For an
+`f32_2` pair you can also use `f32_3(uv, z)` from the next section.
 
 ### Constructing float vectors
 
