@@ -259120,3 +259120,17 @@ Added `library/range.tower` to the existing built-in inventory. A separate
 then packaged all 298 assets with the same range source hash, and
 `node --test playground/tests/operators.test.mjs` passed all 20 cases.
 No test was removed.
+
+### 2026-12-24 · Borrowing an updated array element
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--taking-a-fresh-reference-after-a-write)
+records the design, checks and reproduction commands.
+[The new example](../scaffolding/examples/proofs/stronghold_access/fresh_price.tower)
+reads an element after a write through a new reference. An old
+reference to the same element would conflict even if both programs
+print identical words. The proof relates the compiler's write
+positions to per-element versions, outstanding readers and the
+values at binding time. The compiler and exporter agreed on all 42
+inputs. All 80 executions matched, and both replay configurations
+rejected all 42 altered proofs. The proof covers this sequential
+array rule. General admission soundness remains open.

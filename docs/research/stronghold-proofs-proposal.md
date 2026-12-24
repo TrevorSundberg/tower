@@ -9786,3 +9786,146 @@ emitting a partial proof.
 value from that store. The proof must still reject any read using a
 binding created before the conflicting store. This requires tracking
 which value a borrow observes as well as which addresses it protects.
+
+### 2026-12-24 · Taking a fresh reference after a write
+
+[Read a price after it changes](../../scaffolding/examples/proofs/stronghold_access/fresh_price.tower)
+starts with 16 and 24. Read the first price, copy the second onto
+it, take a new reference to the first, read the second through its
+original reference and read the replacement twice. On success this
+prints 16, 24, 24, 24. A null allocation skips the body. Replacing
+just the last `print(*updated)` with `print(*first)` produces the
+same output in ordinary Tower. The old reader would now span the
+write. Stronghold diagnoses the assignment. Taking a new reference
+never refreshes an old one.
+
+**Decision.** Keep common lifetime inference automatic. Use a
+proof about all allowed schedules to justify the inference rule.
+A programmer should be able to borrow again after a write with no
+annotations, runtime versions, reader counts or copied payloads.
+The same design lets a library prove a fact like disjointness
+of two ranges once and callers pay only for any remaining bounds
+checks. General range borrowing remains open.
+
+**Compiler.** In 544a75064 both versions failed because the rule
+required a prefix of saved references. The [updated scan](../../scaffolding/stronghold/array_owner.tower)
+accepts references between guarded copies and reads. A declaration
+records the current write position of its element. A read resolves
+the exact Foundation slot, checks the declaration identity and
+compares that position to the latest taken write. Even an equal
+store or a pair of writes restoring the old bits invalidates an
+earlier reference. A skipped copy changes no position. A conflict
+points to the latest conflicting store. Every address is checked
+even if never read. Copies before the first save are still checked.
+
+A new generic vector type exceeded the bootstrap's 512 template
+specializations. The table uses the existing work buffer with
+checked size, alignment and budget reservation. The table and the
+per-element write positions are disposed on every exit. Space is
+linear in local slots and array elements. A single forward scan
+uses constant time for each saved slot or write. This is an
+algorithmic bound for the scan, excluding other compiler work.
+No compiler limit changed.
+
+**Proved in the model.** The [Tower proof exporter](../../scaffolding/tests/proof_lean_binding_time.tower)
+emits a general theorem and the two independently checked projections.
+
+* `BindingTime.rowCheck` proves that strictly advancing branch
+  positions give the same accept or reject decision as counting
+  writes per element. `initialCopies` permits starting that table
+  at the first save. `exactValues` identifies the value of each
+  successful read with the value at its own binding, including
+  changes made before that binding.
+* `BindingTime.valid` turns a successful check into shared
+  permissions. At each save the specification opens one claim for
+  every future read of that slot. A read consumes one claim. Two
+  aliases keep separate claims. A taken write requires every older
+  reader of that element to have finished. `Fresh.continuation`
+  relates these claims to the byte permission checker. `safe`
+  connects them to memory operations through the final release.
+  Counting future reads occurs only in the proof.
+* `BindingTime.acceptedProgram` combines checked initialization,
+  the actual guard, slot separation, instruction reconstruction,
+  memory safety, read results and release for arbitrary valid
+  allocation results. A null result takes the empty arm. After
+  release the old identity remains inaccessible. `projected`
+  instantiates both widths. `observed` checks each recorded trace
+  and its answers. Reconstruction checks the slot of each save and
+  each load, the guard arguments, the source and destination of
+  each copy and the cleanup through the original owner.
+
+**Trust and scope.** The profile checks expanded typed Foundation.
+The additional export uses the same checker and a separate row
+projection. The imperative implementation, projection of nodes
+and frame layout, primitive contracts and checking kernels remain
+trusted. The version equivalence above is proved for the modeled
+scan. Translation from arbitrary compiler executions to those
+inputs remains open. This is one sequential, fully initialized
+top-level array of words, constant indices, local immutable
+references and the checked copy guard. The additional observer
+has a 12,000-step limit. This does not establish safety of other
+admitted programs, concurrent access or generated machine code.
+The older proof commands retain their restricted input forms.
+
+**Checks.** On Linux x86-64 with LLVM 19 and Lean 4.37.0 the two
+driver suites passed in 193.42 s. The two registered binding tests
+passed in 78.04 s. Lean reported no axioms for all 393 named results
+and its default kernel accepted the export. Tower checked 1,223,884
+records and 4,466 declarations with one worker and four workers.
+Replacing each of the 42 new terms separately with a sort produced
+84 rejections at the expected declarations. An extra four theorems
+checked the positive cases, 19 changes per target and two wrong
+outputs. This includes a stale operand with matching regenerated
+instruction rows.
+
+On 21 programs the compiler and proof exporter agreed for both source
+and emitted Foundation. Seven passed and fourteen failed per form.
+The negatives include an unused out-of-bounds binding, an alias
+that survives a write, an old value restored by a subsequent write,
+a mismatched guard and early release. The first batch replay used
+unqualified theorem names and failed. Using the complete names from
+the registered axiom report, all fourteen accepted projections
+passed the Lean and Tower kernels with the two Tower worker counts.
+
+All 80 executions matched the expected output across ordinary Tower
+and Stronghold, Graph and Fast at both widths and native x86-64.
+The eight comparisons covered the seven sources and one emitted
+Foundation program. Each pair had identical optimized LLVM after
+normalizing the export prefix and comment spacing, identical
+`.text` and identical `.rela.text` in objects generated by LLVM 19.
+The new example had 215 bytes of text in either build. Those
+comparisons test the examples only.
+
+**Reproduce** in the native and proof builds described above.
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native --no-tests=error -V -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error -V -R '^tower-proof-(lean-)?(bindings|last-use|saved-element)$'
+program=scaffolding/examples/proofs/stronghold_access/fresh_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Bindings.lean &&
+  lean Bindings.lean
+```
+
+**Previous qualification.** The first local recipe for the last-use
+change expired at 900 s during local deployment verification. With
+verified build inputs the complete recipe passed in 767.685 s for
+tree `52b5a4876c63ec17707c95025f58c72c8bec3f70` on db38dfe52.
+The archive matched SHA-256
+`94a9faa424bb3944ad46babe3bd339e0afb428d3d3e618a3f841e895756d90aa`
+and the sixteen files of eight examples matched. Commit 544a75064
+passed Jenkins #1019. Queue wait was 0.002 s. Total build time of
+1,030.593 s bounds executor time. All 134 native tests passed.
+Core with sanitizers took 391 s, bootstrap comparison 521 s,
+Playwright 790 s (227 passes and one skip) and deployment verification
+47 s. Two attempts to retrieve the listed digest and site archive
+through the gateway returned HTTP 404. The public receipt still
+named d9eec2ad2. Public delivery remains unverified.
+
+**Next check.** Prove that an owner can lend a single element for
+a write while local references to other elements remain live.
+Check the call against the callee's actual memory effects, keep
+the old bindings invalid across a conflicting call, and restore
+the owner's access after return.

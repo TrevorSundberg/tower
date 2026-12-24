@@ -455,7 +455,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
               OwnerInput.Runtime.Unified.answers OwnerInput.Runtime.Unified.controls
               OwnerInput.Runtime.Concrete.controls OwnerInput.Runtime.ReadOrigin.stale
               OwnerInput.Runtime.ReadOrigin.controls)
-            if(PRIVATE_COPY OR SAVED_ELEMENT OR LAST_USE)
+            if(PRIVATE_COPY OR SAVED_ELEMENT OR LAST_USE OR BINDINGS)
               # Neither form supplies the direct parameterized caller.
               # Each form below proves its own bindings and accesses.
               set(module "recorded_copy")
@@ -471,13 +471,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                 OwnerInput.Runtime.Sequence.bothWidths OwnerInput.Runtime.CallerLoans.scopedAtBothWidths
                 OwnerInput.Runtime.Acquire.both OwnerInput.Runtime.SliceCalls.both
                 OwnerInput.Runtime.ReturnedLoan.targets)
-              if(SAVED_ELEMENT OR LAST_USE)
+              if(SAVED_ELEMENT OR LAST_USE OR BINDINGS)
                 # Top-level programs have no private helper or exported caller.
                 list(FIND THEOREM OwnerInput.Runtime.Lent.index first_helper)
                 list(SUBLIST THEOREM 0 ${first_helper} THEOREM)
-                if(LAST_USE)
-                  set(module "recorded_last_use")
-                  set(inputs --record-last-use "${RECORD_ENTRY}")
+                if(LAST_USE OR BINDINGS)
                   list(APPEND THEOREM
                     OwnerInput.Runtime.Many.split OwnerInput.Runtime.Many.pairs
                     OwnerInput.Runtime.Many.cons OwnerInput.Runtime.Many.grants
@@ -490,13 +488,45 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.continuation OwnerInput.Runtime.LastUse.exactCheck
                     OwnerInput.Runtime.LastUse.different OwnerInput.Runtime.LastUse.readValues
                     OwnerInput.Runtime.LastUse.memory OwnerInput.Runtime.LastUse.sound
-                    OwnerInput.Runtime.LastUse.controls OwnerInput.Runtime.LastUse.commuteIndex
-                    OwnerInput.Runtime.LastUse.recordWrite OwnerInput.Runtime.LastUse.scanCorrect
-                    OwnerInput.Runtime.LastUse.empty OwnerInput.Runtime.LastUse.forward
-                    OwnerInput.Runtime.LastUse.pointsInside OwnerInput.Runtime.LastUse.differentCode
-                    OwnerInput.Runtime.LastUse.ordered OwnerInput.Runtime.LastUse.allocated
-                    OwnerInput.Runtime.LastUse.acceptedProgram OwnerInput.Runtime.LastUse.projected
-                    OwnerInput.Runtime.LastUse.connect OwnerInput.Runtime.LastUse.observed)
+                    OwnerInput.Runtime.LastUse.controls)
+                  if(BINDINGS)
+                    set(module "recorded_bindings")
+                    set(inputs --record-bindings "${RECORD_ENTRY}")
+                    list(APPEND THEOREM
+                      OwnerInput.Runtime.Fresh.sameIndex OwnerInput.Runtime.Fresh.drop
+                      OwnerInput.Runtime.Fresh.controls OwnerInput.Runtime.Fresh.close
+                      OwnerInput.Runtime.Fresh.openRead OwnerInput.Runtime.Fresh.continuation
+                      OwnerInput.Runtime.Fresh.removed OwnerInput.Runtime.Fresh.run
+                      OwnerInput.Runtime.Fresh.sound OwnerInput.Runtime.Fresh.renewed
+                      OwnerInput.Runtime.BindingTime.updated OwnerInput.Runtime.BindingTime.controls
+                      OwnerInput.Runtime.BindingTime.agreeSave OwnerInput.Runtime.BindingTime.exactValues
+                      OwnerInput.Runtime.BindingTime.answers OwnerInput.Runtime.BindingTime.replaced
+                      OwnerInput.Runtime.BindingTime.increased OwnerInput.Runtime.BindingTime.newUses
+                      OwnerInput.Runtime.BindingTime.pop OwnerInput.Runtime.BindingTime.clear
+                      OwnerInput.Runtime.BindingTime.inactive OwnerInput.Runtime.BindingTime.permitSave
+                      OwnerInput.Runtime.BindingTime.valid OwnerInput.Runtime.BindingTime.eraseOpens
+                      OwnerInput.Runtime.BindingTime.sameExecution OwnerInput.Runtime.BindingTime.sameAnswers
+                      OwnerInput.Runtime.BindingTime.empty OwnerInput.Runtime.BindingTime.safe
+                      OwnerInput.Runtime.BindingTime.interleaved OwnerInput.Runtime.LastUse.pointsInside
+                      OwnerInput.Runtime.BindingTime.skipRows OwnerInput.Runtime.BindingTime.newSlot
+                      OwnerInput.Runtime.BindingTime.stored OwnerInput.Runtime.BindingTime.rowCheck
+                      OwnerInput.Runtime.BindingTime.startAt OwnerInput.Runtime.BindingTime.initialCopies
+                      OwnerInput.Runtime.BindingTime.differentCode OwnerInput.Runtime.BindingTime.stillLive
+                      OwnerInput.Runtime.BindingTime.allocated OwnerInput.Runtime.BindingTime.acceptedProgram
+                      OwnerInput.Runtime.BindingTime.projected OwnerInput.Runtime.BindingTime.connect
+                      OwnerInput.Runtime.BindingTime.observed)
+                  else()
+                    set(module "recorded_last_use")
+                    set(inputs --record-last-use "${RECORD_ENTRY}")
+                    list(APPEND THEOREM
+                      OwnerInput.Runtime.LastUse.commuteIndex
+                      OwnerInput.Runtime.LastUse.recordWrite OwnerInput.Runtime.LastUse.scanCorrect
+                      OwnerInput.Runtime.LastUse.empty OwnerInput.Runtime.LastUse.forward
+                      OwnerInput.Runtime.LastUse.pointsInside OwnerInput.Runtime.LastUse.differentCode
+                      OwnerInput.Runtime.LastUse.ordered OwnerInput.Runtime.LastUse.allocated
+                      OwnerInput.Runtime.LastUse.acceptedProgram OwnerInput.Runtime.LastUse.projected
+                      OwnerInput.Runtime.LastUse.connect OwnerInput.Runtime.LastUse.observed)
+                  endif()
                 else()
                   set(module "recorded_saved")
                   set(inputs --record-saved-element "${RECORD_ENTRY}")

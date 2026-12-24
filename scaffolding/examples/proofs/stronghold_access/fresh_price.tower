@@ -1,0 +1,18 @@
+import tower;
+import can_transfer as access;
+
+// Each reference sees the price in effect when it was taken.
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 24;
+    var first = &prices[0];
+    var second = &prices[1];
+    print(*first);
+    if access.can_transfer(2, 1, 0) { prices[0] = prices[1]; }
+    var updated = &prices[0];
+    print(*second);
+    print(*updated);
+    print(*updated);
+}

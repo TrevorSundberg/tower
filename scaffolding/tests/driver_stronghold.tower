@@ -129,6 +129,14 @@ fn profile_array(compiler: u8*): void {
     profile_output(compiler, "last.foundation", "--interpret-fast", null, "16\n16\n24\n");
     profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var q=&a[0]; print(*p); if can_transfer(2,1,0){a[0]=a[1];} print(*q);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    // A new reference can see a replacement. Taking it cannot renew
+    // the old one, even though both versions would print 24 twice.
+    driver_units_fixture("updated.tower", "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; if can_transfer(2,1,0){a[0]=a[1];} var p=&a[0]; print(*p); if can_transfer(2,1,0){a[0]=a[1];} var q=&a[0]; print(*q);}");
+    profile_build(compiler, "updated.tower", "4", true, "updated.foundation", null);
+    profile_output(compiler, "updated.tower", "--interpret", null, "24\n24\n");
+    profile_output(compiler, "updated.foundation", "--interpret-fast", null, "24\n24\n");
+    profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; if can_transfer(2,1,0){a[0]=a[1];} var p=&a[0]; print(*p); if can_transfer(2,1,0){a[0]=a[1];} var q=&a[0]; print(*p);}", conflict);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     var mismatch = "to match the guarded copy";
     profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,1); if a!=null {a[0]=42; if can_transfer(1,1,0){a[0]=a[0];} print(a[0]); free(a);}", mismatch);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", mismatch);

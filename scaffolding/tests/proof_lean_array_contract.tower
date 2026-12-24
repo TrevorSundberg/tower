@@ -157,22 +157,58 @@ struct ArrayProjection {
     branch: u64[10];
     references: vector(u64);
     order: vector(u64);
+    interleaved: bool;
+    slots: vector(u64);
 }
 
 fn record_array(data: void*, value: u64, site: ArrayCopySite*): bool {
     var projection = bits(ArrayProjection*, data);
     if site == null { return projection.values.push(value); }
-    if projection.references.length != 0 && !projection.order.push(0) { return false; }
+    if (projection.interleaved || projection.references.length != 0) && !projection.order.push(0) { return false; }
     return projection.sites.push(*site);
 }
 
-// Record saved bindings in declaration order, then reads interleaved
-// with copies. The independent row projection below the admission pass
-// must agree with every binding, operand and guard in this schedule.
-fn record_reference(data: void*, binding: bool, value: u64): bool {
+// In a binding-time proof, saves and reads use the actual Foundation
+// declaration slot. The same element may have several different slots.
+// The earlier last-use format records a binding prefix and read ordinals.
+fn record_reference(data: void*, binding: bool, value: u64, slot: usize): bool {
     var d = bits(ArrayProjection*, data);
+    if d.interleaved {
+        if !d.slots.push(convert(u64, slot)) || !d.order.push(convert(u64, binding ? 1 : 2)) { return false; }
+        return !binding || d.references.push(value);
+    }
     if binding { return d.references.push(value); }
     return d.order.push(value + 1);
+}
+
+fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*): bool {
+    lean_text("def "); lean_text(name); lean_text("Code : List Instruction := [");
+    var copies: usize = 0;
+    var saves: usize = 0;
+    var refs: usize = 0;
+    foreach (var use in &d.order) {
+        if use == 0 {
+            if copies >= d.sites.length { return false; }
+            var site = &d.sites.data[copies];
+            lean_text(".copy "); lean_decimal(site.read); lean_text(" "); lean_decimal(site.write);
+            copies++;
+        } else {
+            if refs >= d.slots.length { return false; }
+            lean_text(use == 1 ? ".save " : ".load "); lean_decimal(d.slots.data[refs]);
+            refs++;
+            if use == 1 {
+                if saves >= d.references.length { return false; }
+                lean_text(" "); lean_decimal(d.references.data[saves]);
+                saves++;
+            } else if use != 2 { return false; }
+        }
+        lean_text(",");
+    }
+    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Answers : List Nat := [");
+    foreach (var x in output) { lean_decimal(x); lean_text(","); }
+    puts("]");
+    return copies == d.sites.length && refs == d.slots.length && saves == d.references.length;
 }
 
 fn emit_reference_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*): void {

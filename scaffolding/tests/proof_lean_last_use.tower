@@ -1,7 +1,7 @@
 import tower;
 import utility_checks;
 
-// The compiler tracks the first write to each element. The proof
+// The compiler tracks the latest write to each element. The proof
 // checks the same condition from the other direction, using remaining
 // reads to keep each permission active through its final use.
 fn lean_reference_groups(): void {
@@ -428,6 +428,41 @@ fn lean_last_use(): void {
     puts("#print axioms OwnerInput.Runtime.LastUse.controls");
 }
 
+fn lean_last_use_indices(): void {
+    puts("def bounds (n : Nat) : List Nat → Bool");
+    puts("  | [] => true");
+    puts("  | i :: rest => decide (i < n) && bounds n rest");
+    puts("");
+    puts("theorem pointsInside {m a refs} (live : Cells.ElementCopy.Ready m a)");
+    puts("    (init : Initialized m a) (ok : bounds a.count refs = true) :");
+    puts("    ∀ i ∈ refs, borrowInside a.block (request a i false) = true ∧");
+    puts("      place a i % a.stride = 0 ∧ ∃ x, contains m a i x := by");
+    puts("  induction refs with");
+    puts("  | nil => intro i mem; cases mem");
+    puts("  | cons j rest ih =>");
+    puts("    obtain ⟨first,tail⟩ := heapSplitBool _ _ ok");
+    puts("    intro i mem");
+    puts("    cases mem with");
+    puts("    | head =>");
+    puts("      have pos := live.2.2.2.2.2.2.2.2.1");
+    puts("      have align := live.2.2.2.2.2.1");
+    puts("      have inside := of_decide_eq_true first");
+    puts("      exact ⟨(Cells.ElementCopy.index live j false).mpr inside,");
+    puts("        (Cells.ElementCopy.alignedStep pos (j*a.stride) j rfl a.block.start).trans align,");
+    puts("        init j inside⟩");
+    puts("    | tail _ used => exact ih tail i used");
+    puts("");
+    puts("def lastIndex (acc : Option Nat) : List Action → Option Nat");
+    puts("  | [] => acc");
+    puts("  | .read i :: rest => lastIndex (some i) rest");
+    puts("  | .copy _ _ :: rest => lastIndex acc rest");
+    puts("");
+    puts("def copies : List Action → List (Nat × Nat)");
+    puts("  | [] => []");
+    puts("  | .read _ :: rest => copies rest");
+    puts("  | .copy i j :: rest => (i,j) :: copies rest");
+}
+
 fn lean_last_use_program(): void {
     puts("namespace OwnerInput.Runtime.LastUse");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement");
@@ -437,7 +472,7 @@ fn lean_last_use_program(): void {
     puts("");
     puts("-- Compiler order. A taken store adds one destination to the set of");
     puts("-- indices changed since the references were saved. The implementation");
-    puts("-- keeps a table with the first store's source position for diagnostics.");
+    puts("-- keeps the most recent write to each element for diagnostics.");
     puts("def scan (n : Nat) (changed : List Nat) : List Action → Bool");
     puts("  | [] => true");
     puts("  | .read i :: rest =>");
@@ -521,33 +556,7 @@ fn lean_last_use_program(): void {
     puts("  let (n,xs) := body s first (first+3*refs.length) p.sites order");
     puts("  (n,p.count :: (writesFor s 4 0 p.values ++ addresses s first refs ++ xs))");
     puts("");
-    puts("def bounds (n : Nat) : List Nat → Bool");
-    puts("  | [] => true");
-    puts("  | i :: rest => decide (i < n) && bounds n rest");
-    puts("");
-    puts("theorem pointsInside {m a refs} (live : Cells.ElementCopy.Ready m a)");
-    puts("    (init : Initialized m a) (ok : bounds a.count refs = true) :");
-    puts("    ∀ i ∈ refs, borrowInside a.block (request a i false) = true ∧");
-    puts("      place a i % a.stride = 0 ∧ ∃ x, contains m a i x := by");
-    puts("  induction refs with");
-    puts("  | nil => intro i mem; cases mem");
-    puts("  | cons j rest ih =>");
-    puts("    obtain ⟨first,tail⟩ := heapSplitBool _ _ ok");
-    puts("    intro i mem");
-    puts("    cases mem with");
-    puts("    | head =>");
-    puts("      have pos := live.2.2.2.2.2.2.2.2.1");
-    puts("      have align := live.2.2.2.2.2.1");
-    puts("      have inside := of_decide_eq_true first");
-    puts("      exact ⟨(Cells.ElementCopy.index live j false).mpr inside,");
-    puts("        (Cells.ElementCopy.alignedStep pos (j*a.stride) j rfl a.block.start).trans align,");
-    puts("        init j inside⟩");
-    puts("    | tail _ used => exact ih tail i used");
-    puts("");
-    puts("def lastIndex (acc : Option Nat) : List Action → Option Nat");
-    puts("  | [] => acc");
-    puts("  | .read i :: rest => lastIndex (some i) rest");
-    puts("  | .copy _ _ :: rest => lastIndex acc rest");
+    lean_last_use_indices();
     puts("");
     puts("def accepts (k : Nat) (b : Branch) (p : Program) (refs : List Nat) (order : List SavedUse)");
     puts("    (slots : Nat) (ids rows : List Nat) :=");
@@ -574,11 +583,6 @@ fn lean_last_use_program(): void {
     puts("    rcases changed with size | edited");
     puts("    · exact False.elim (size (congrArg Prod.fst same))");
     puts("    · exact False.elim (edited (congrArg Prod.snd same))");
-    puts("");
-    puts("def copies : List Action → List (Nat × Nat)");
-    puts("  | [] => []");
-    puts("  | .read _ :: rest => copies rest");
-    puts("  | .copy i j :: rest => (i,j) :: copies rest");
     puts("");
     puts("theorem ordered {sites refs order} (ok : shape (List.length refs) sites order = true) :");
     puts("    copies (instructions refs sites order) = sites.map fun s => (s.read,s.write) := by");

@@ -2670,7 +2670,7 @@ build/proofs/tower-proof-check scaffolding --record-last-use "$program" > LastUs
   lean LastUse.lean
 ```
 
-This form accepts shared local references taken after all the
+The `--record-last-use` proof accepts references taken after all the
 initialization stores and before the first read or guarded copy.
 Use constant indices, unchanged references and a single deferred
 release in the successful allocation arm. The proof command checks
@@ -2678,6 +2678,35 @@ the imported guard and both target widths. The compiler infers
 the last use without lifetime annotations. Changing the pointer
 bindings or returning a borrowed pointer from a helper is outside
 this rule.
+
+### Read a price after it changes
+
+In [fresh_price.tower](stronghold_access/fresh_price.tower), read
+the price at index zero, replace it with the price at index one,
+then take a new reference to index zero. The new reference sees
+24. The reference to index one still works throughout. On success
+the program prints 16, 24, 24 and 24. A failed allocation prints
+nothing and needs no cleanup.
+
+Try replacing the final `print(*updated);` with `print(*first);`.
+The output would be identical. The old reference would now be
+live across the write, so Stronghold points to the conflicting
+assignment. Read through `updated` to see the replacement or copy
+the old price before changing it.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/fresh_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Bindings.lean &&
+  lean Bindings.lean
+```
+
+The profile infers when each reference is needed. The optional
+proof checks the order of saves, copies and reads against the
+compiler's slot numbers on both layouts. It covers one fully
+initialized array of `usize` values, constant indices, immutable
+local references and copies guarded by the checked `can_transfer`.
+The original owner releases the array after all uses.
 
 ### Select separate inputs for the array proof
 

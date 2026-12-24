@@ -809,7 +809,7 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse, BindingTime }
 
 fn recorded_array_audit(audit: HeapAudit): bool {
     return audit == HeapAudit.RecordedEntry || audit == HeapAudit.ScoreEntry;
@@ -1037,6 +1037,7 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.owner.sites.dispose();
     proof.owner.references.dispose();
     proof.owner.order.dispose();
+    proof.owner.slots.dispose();
     proof.projection.code.dispose();
     meaning_close(&proof.meaning);
     proof.borrows.steps.dispose();
@@ -1202,7 +1203,8 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, proje
 
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
-    var last_use = audit == HeapAudit.LastUse;
+    var interleaved = audit == HeapAudit.BindingTime;
+    var last_use = audit == HeapAudit.LastUse || interleaved;
     var saved = audit == HeapAudit.SavedOwner || last_use;
     if saved { audit = HeapAudit.Owner; }
     var denied = example != HeapExample.Valid && example != HeapExample.Conflict;
@@ -1304,6 +1306,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if profile != null { return heap_problem(profile); }
         var owner = &proof.owner;
         var observed: ArrayOwner = {context:bits(void*, owner), record:record_array, ..default};
+        owner.interleaved = interleaved;
         if last_use { observed.observe = record_reference; }
         var issue = check_array_owner(program, budget, &at, &observed);
         if issue != null { return heap_problem(issue); }
@@ -1312,6 +1315,9 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if saved {
             if observed.references == 0 || program.functions.length != ArrayGuardIndex + 1 {
                 return heap_problem("This proof needs a saved array element and the checked can_transfer definition.");
+            }
+            if !interleaved && observed.late_binding {
+                return heap_problem("Use --record-bindings to check a reference taken after a copy or read.");
             }
             if !last_use && (observed.references != 1 || observed.reads != 1 || observed.after_read) {
                 return heap_problem("Use --record-last-use to check several reads or a write after a read.");
