@@ -1,0 +1,4 @@
+import tower;
+import library.vector;
+var values: vector(i32) = default;
+var added = values.push();

@@ -24,7 +24,8 @@ test() {
     reject("invalid/conflicting", 83, "Conflicting inferred types for 'T'");
     reject("invalid/return_only", 59, cannot_infer);
     reject("invalid/null_only", 45, cannot_infer);
-    reject("invalid/arity", 45, "Wrong argument count for template 'id'");
+    reject("invalid/arity", 45, "Wrong argument count for template 'id': expected 2 with explicit types or 1 if types can be inferred, got 0");
+    reject("invalid/method_arity", 91, "Wrong argument count for method 'push': expected 1, got 0");
     reject("invalid/range", 76, "Integer literal out of range for u8");
     reject("invalid/nominal", 155, cannot_infer);
     reject("invalid/fixed_count", 155, "Expected buffer(i32, 2)*, got buffer(i32, 3)*");

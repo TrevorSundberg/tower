@@ -260888,3 +260888,55 @@ with the same assertions. Preserve the failure and all limits. The
 the stale base because main advanced to `4bf189299`. Timings are in
 `build/temporal-intervals/qualification/80f2283baa-*.checkpoints`.
 Requalify after integrating upstream. No failure mode or test was removed.
+
+### Check written method arguments before inferring types
+
+On 4bf189299, a call to `values.push()` on a `vector(i32)` could crash
+the compiler. I reproduced it on Linux x64 with four workers both in a
+module initializer and in a function. A user-defined method with one
+missing argument also crashed with one worker. The inference passes
+index one operand per value parameter. Direct calls checked this count
+first. Method planning prepended the receiver and left the count check
+until after inference.
+
+`sem_method_plan` now checks the generic definition before either
+inference pass. A method requires a receiver parameter. Its diagnostic
+names the written method, points to its field and excludes the receiver
+from both counts. Ordinary methods keep their resolved signature check.
+Functions, function values, builtins, direct templates and named user
+type constructors share count formatting. For `keep(T: type, value: T)`,
+both `keep(5)` and `keep(i32, 5)` work. The message includes both counts
+when there are value operands from which to infer types. A matching
+count can still fail type inference. No syntax or editor grammar changed.
+
+The native execution suite checks exact errors, offsets and absence of
+effects at both widths. The browser compiler uses the actual vector
+module and checks the missing element at byte 91. The first local
+compiler build used the reserved word `expected` for a parameter.
+Renaming it to `arity` fixed the bootstrap build. After adding the missing
+`tower-storage-tests` executable to the focused build, all 20 selected
+CTests passed. The Release LLVM 19 `tower-lr-work-tests` type-smoke and
+`tower-execution-tests` semantics, types and functions suites passed.
+
+With `towerc --interpret` and `--interpret-fast` on Linux x64 and WASI,
+one and four workers, all 296 checks of 37 examples agreed. An earlier
+repair read a field of a record with no initializer. On both compilers
+that example returned 8 in ordinary mode and 0 in fast mode. Explicit
+`default` gave 8 in both. Initializing the field to 4 gave 12 in both
+and tests the receiver's contribution. Track the uninitialized case
+separately. Across 1,037 existing inputs, 666 canonical Foundation outputs
+and 370 first errors matched. Only `missing_argument.tower` gained the
+intended expected and supplied counts.
+
+On an idle Ryzen 5 9600X, six alternating pairs after warmup measured
+one-worker whole-compile medians of 251.89 to 252.61 ms for `keep()`,
+256.08 to 257.70 ms for a valid vector push and 341.12 to 347.60 ms
+for repeated template keys. The four-worker medians changed by at most
+1.2%. These samples do not establish a speed improvement.
+
+The GPU pass needed the generated host runtime from the install tree.
+With that resource directory, the scene planes and reconstruction
+scripts matched nine scene hashes, 22 Vulkan and WebGPU results and
+both shader modules on the RTX 4060 Ti. The first-edit collector measured
+4,454,766 bytes for 25 objects. Only the semantic object grew, by 983
+bytes. The 4,456,448-byte cap is unchanged.

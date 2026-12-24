@@ -514,6 +514,25 @@ fn sem_type_declaration_context(c: SemanticContext*, node: void*): bool {
     return sem_declaration_query(c, parent) != 0;
 }
 
+// Only a direct template call can omit type arguments. With no value
+// arguments there is nothing from which to infer the omitted types.
+fn sem_argument_count_error(c: SemanticContext*, node: void*, kind: u8*, name: u8*,
+    arity: usize, supplied: usize, inferred: usize): void {
+    var subject = kind;
+    if name != null {
+        var quoted = sem_cat(c, "'", sem_cat(c, name, "'"));
+        subject = kind == null ? quoted : sem_cat(c, kind, sem_cat(c, " ", quoted));
+    }
+    var counts = sem_decimal(c, convert(u64, arity));
+    if inferred != 0 && inferred != arity {
+        counts = sem_cat(c, counts, sem_cat(c, " with explicit types or ", sem_decimal(c, convert(u64, inferred))));
+        counts = sem_cat(c, counts, " if types can be inferred");
+    }
+    var message = sem_cat(c, "Wrong argument count for ", sem_cat(c, subject, ": expected "));
+    var actual = sem_cat(c, ", got ", sem_decimal(c, convert(u64, supplied)));
+    sem_fail(c, node, sem_cat(c, message, sem_cat(c, counts, actual)));
+}
+
 fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): vector(void*)* {
     var name = sem_identifier(c, sem_member(n, "name"));
     if definition == null {
@@ -536,13 +555,9 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): 
         args = sem_collect(c, step15, "CoreType");
         if !sem_ok(c) { return default; }
     }
-    var step17 = generic_parameter_count(c.generics, definition);
-    if args.length != step17 {
-        var step19 = sem_cat(c, "Wrong argument count for type constructor '", name);
-        if !sem_ok(c) { return default; }
-        var step20 = sem_cat(c, step19, "'");
-        if !sem_ok(c) { return default; }
-        sem_fail(c, n, step20);
+    var arity = generic_parameter_count(c.generics, definition);
+    if args.length != arity {
+        sem_argument_count_error(c, n, "type constructor", name, arity, args.length, 0);
         return null;
     }
     var arguments: vector(void*)* = sem_list(c);

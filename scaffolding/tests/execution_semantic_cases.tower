@@ -86,6 +86,15 @@ fn execution_semantic_invalid(index: usize): u8* {
     if index == 59 { return "import tower; var h: syntax(Expression) = 42; print(syntax_info(h).size[0]);"; }
     if index == 60 { return "import tower; parse Leaf = Identifier; parse Entry = '{' $item:Leaf '}' | '[' $item:Leaf* ']'; fn pick(v: syntax(Entry)): syntax() { return v.item; }"; }
     if index == 61 { return "import tower; parse Leaf = Identifier; parse Entry = '{' $item:Leaf* '}' | '[' $item:Leaf ']'; fn pick(v: syntax(Entry)): syntax() { return v.item; }"; }
+    // Declaration preparation and body checking both infer method arguments.
+    if index == 62 { return "import tower; struct A { x:i32; } fn A_keep(T:type,a:A*,x:T):T{return x;} var a:A; var n=a.keep();"; }
+    if index == 63 { return "import tower; struct A { x:i32; } fn A_keep(T:type,a:A*,x:T):T{return x;} fn f(a:A*):i32 { return a.keep(); }"; }
+    if index == 64 { return "import tower; struct A { x:i32; } fn A_keep(T:type,a:A*,x:T):T{return x;} var a:A; a.keep(1, 2);"; }
+    if index == 65 { return "import tower; struct A { x:i32; } fn A_add(a:A*,x:i32):i32{return x;} var a:A; a.add();"; }
+    if index == 66 { return "import tower; struct A { x:i32; } fn A_read(T:type):T{return default;} var a:A; a.read();"; }
+    if index == 67 { return "import tower; fn f(x:i32):i32{return x;} var p=f; p();"; }
+    if index == 68 { return "import tower; fn pair(L:type,a:L,R:type,b:R):L{return a;} pair(i32, 1, 2);"; }
+    if index == 69 { return "import tower; fn empty(T:type):T{return default;} empty(i32, 1);"; }
     return null;
 }
 
@@ -101,9 +110,9 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 7 { return "CoreBreak requires an enclosing loop"; }
     if index == 8 { return "CoreContinue requires an enclosing loop"; }
     if index == 9 { return "Expected i32, got bool; use an explicit conversion"; }
-    if index == 10 { return "Wrong argument count for 'f'"; }
+    if index == 10 { return "Wrong argument count for 'f': expected 0, got 1"; }
     if index == 11 { return "Unknown function 'unknown'"; }
-    if index == 12 { return "Wrong argument count for 'print': expected 1"; }
+    if index == 12 { return "Wrong argument count for 'print': expected 1, got 0"; }
     if index == 13 { return "A field cannot have void type"; }
     if index == 14 { return "Array length must be between 1 and 1,048,576"; }
     if index == 15 { return "Array length must be between 1 and 1,048,576"; }
@@ -139,12 +148,12 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 45 { return "Function name 'print' already names a foundation builtin"; }
     if index == 46 { return "Missing or duplicate function 'f'"; }
     if index == 47 { return "Duplicate template parameter 'T'"; }
-    if index == 48 { return "Wrong argument count for template 'f'"; }
+    if index == 48 { return "Wrong argument count for template 'f': expected 2 with explicit types or 1 if types can be inferred, got 0"; }
     if index == 49 { return "Type values have opaque identity and cannot be printed as numbers"; }
     if index == convert(usize, SemanticInvalidCase.RecursiveType) { return "Tower call stack limit exceeded"; }
     if index == 51 { return "Expected i32, got bool; use an explicit conversion\nInstantiated by bad(i32) at line 1, column 57."; }
     if index == 52 { return "Compile-time value parameters require an integer or floating-point type"; }
-    if index == 53 { return "Wrong argument count for template 'f'"; }
+    if index == 53 { return "Wrong argument count for template 'f': expected 2 with explicit types or 1 if types can be inferred, got 3"; }
     if index == 54 { return "Unknown field or method 'grow' in 'Box'; a method is a function 'Box_grow' in the type's module or in scope"; }
     if index == 55 { return "Syntax rule 'Word' has no member 'speling'"; }
     if index == 56 { return "Initialize the syntax handle with an existing handle or syntax(Identifier, operand)"; }
@@ -153,6 +162,13 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 59 { return "Indexing requires a pointer or an array"; }
     if index == 60 { return "Syntax member 'item' captures Leaf and Leaf* in different productions of 'Entry'. Widen the receiver to syntax() to read this member"; }
     if index == 61 { return "Syntax member 'item' captures Leaf* and Leaf in different productions of 'Entry'. Widen the receiver to syntax() to read this member"; }
+    if index == 62 || index == 63 { return "Wrong argument count for method 'keep': expected 1, got 0"; }
+    if index == 64 { return "Wrong argument count for method 'keep': expected 1, got 2"; }
+    if index == 65 { return "Wrong argument count for method 'add': expected 1, got 0"; }
+    if index == 66 { return "Method 'read' requires a receiver parameter"; }
+    if index == 67 { return "Wrong argument count for function value: expected 1, got 0"; }
+    if index == 68 { return "Wrong argument count for template 'pair': expected 4 with explicit types or 2 if types can be inferred, got 3"; }
+    if index == 69 { return "Wrong argument count for template 'empty': expected 1, got 2"; }
     return null;
 }
 fn execution_semantic_offset(index: usize): usize {
@@ -218,6 +234,13 @@ fn execution_semantic_offset(index: usize): usize {
     if index == 59 { return 38; }
     if index == 60 { return 128; }
     if index == 61 { return 128; }
+    if index == 62 { return 77; }
+    if index == 63 { return 86; }
+    if index == 64 { return 71; }
+    if index == 65 { return 67; }
+    if index == 66 { return 68; }
+    if index == 67 || index == 69 { return 36; }
+    if index == 68 { return 44; }
     return 0;
 }
 

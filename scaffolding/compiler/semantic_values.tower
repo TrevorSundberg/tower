@@ -883,12 +883,7 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
     }
     var count: usize = semantic_builtin_arity(kind);
     if args.length != count {
-        var step5 = semantic_builtin_name(kind);
-        var step7 = sem_cat(c, sem_cat(c, "Wrong argument count for '", step5), "': expected ");
-        if !sem_ok(c) { return default; }
-        var step9 = sem_decimal(c, convert(u64, count));
-        if !sem_ok(c) { return default; }
-        sem_fail(c, n, sem_cat(c, step7, step9));
+        sem_argument_count_error(c, n, null, semantic_builtin_name(kind), count, args.length, 0);
         return n;
     }
     var step11 = sem_type_new(c, SUSize, 0, null);
@@ -1083,13 +1078,14 @@ fn sem_call_arguments(c: SemanticContext*, definition: void*, use: void*, args: 
             } else { sem_push_checked(c, values, args.data[i]); }
         }
     } else {
-        if args.length == generic_value_count(c.generics, definition) {
+        var inferred = generic_value_count(c.generics, definition);
+        if args.length == inferred {
             foreach(var argument in args) { sem_push_checked(c, values, argument); }
             arguments = sem_infer_arguments(c, definition, use, values);
         } else {
             var name = sem_identifier(c, sem_member(use, "name"));
             if !sem_ok(c) { return default; }
-            sem_fail(c, use, sem_cat(c, "Wrong argument count for template '", sem_cat(c, name, "'")));
+            sem_argument_count_error(c, use, "template", name, count, args.length, inferred);
         }
     }
     return arguments;
@@ -1282,11 +1278,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
         step54 = args.length > callee.parameters.length;
     }
     if step54 {
-        var step55 = sem_cat(c, "Wrong argument count for '", name);
-        if !sem_ok(c) { return default; }
-        var step56 = sem_cat(c, step55, "'");
-        if !sem_ok(c) { return default; }
-        sem_fail(c, n, step56);
+        sem_argument_count_error(c, n, null, name, callee.parameters.length, args.length, 0);
         return n;
     }
     var i: usize = 0;
@@ -1320,9 +1312,18 @@ struct SemanticMethodPlan {
     values: vector(void*)*;
 }
 
-// False when the call is not a method call: Foundation source, a receiver
-// that is not a struct, or a field of that name, which keeps its meaning.
-// True with a plan, or after reporting why the method cannot be called.
+fn sem_method_count_error(c: SemanticContext*, node: void*, parameters: usize, written: usize): void {
+    var field = sem_member(sem_member(node, "name"), "field");
+    var name = sem_identifier(c, field);
+    if parameters == 0 {
+        sem_fail(c, field, sem_cat(c, "Method '", sem_cat(c, name, "' requires a receiver parameter")));
+        return;
+    }
+    sem_argument_count_error(c, field, "method", name, parameters - 1, written, 0);
+}
+
+// A non-method call or a function-valued field keeps its ordinary meaning.
+// Return true after planning the method or reporting an invalid call.
 export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, plan: SemanticMethodPlan*): bool {
     *plan = default;
     if !sem_method_shape(c, n) { return false; }
@@ -1368,6 +1369,15 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
         sem_fail(c, field, sem_cat(c, sem_cat(c, "Unknown field or method '", name), sem_cat(c, sem_cat(c, "' in '",
             sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function ", sem_cat(c, wanted, " in the type's module or in scope")))));
         return true;
+    }
+    // Both declaration and body inference read one operand per value
+    // parameter. Check the written arguments before adding the receiver.
+    if plan.definition != null {
+        var parameters = generic_value_count(c.generics, plan.definition);
+        if parameters == 0 || parameters - 1 != args.length {
+            sem_method_count_error(c, n, parameters, args.length);
+            return true;
+        }
     }
     // An explicit receiver pattern like Pair(T) takes the value. Keep the
     // address convention for Pair(T)* and unconstrained receiver parameters.
@@ -1734,7 +1744,7 @@ fn sem_method_call(c: SemanticContext*, n: void*, args: vector(void*)*): bool {
     sem_query_input(c, instance, SemanticQuery.Declaration);
     sem_set_type(&call.type, &signature.type);
     if plan.values.length != signature.parameters.length {
-        sem_fail(c, n, sem_cat(c, "Wrong argument count for '", sem_cat(c, plan.method, "'")));
+        sem_method_count_error(c, n, signature.parameters.length, args.length);
         return true;
     }
     if !semantic_type_equal(&sem_get(plan.first).type, &sem_get(signature.parameters.data[0]).type) {
@@ -1763,7 +1773,7 @@ fn sem_indirect_call(c: SemanticContext*, n: void*, callee: void*, args: vector(
     call.value = target;
     sem_set_type(&call.type, &signature.element);
     if args.length != signature.parameters.length {
-        sem_fail(c, n, "Wrong argument count for function value");
+        sem_argument_count_error(c, n, "function value", null, signature.parameters.length, args.length, 0);
         return n;
     }
     for(var i: usize = 0; i < args.length && sem_ok(c); i++) {
