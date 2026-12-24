@@ -28,6 +28,7 @@ extern fn LLVMGetBasicBlockParent(block: void*): void*;
 extern fn LLVMIsTailCall(call: void*): i32;
 extern fn LLVMGetOperandUse(value: void*, index: u32): void*;
 extern fn LLVMSetOperand(inst: void*, index: u32, value: void*): void;
+extern fn LLVMRemoveCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void;
 extern fn LLVMInsertIntoBuilder(builder: void*, inst: void*): void;
 extern fn LLVMRemoveBasicBlockFromParent(block: void*): void;
 extern fn LLVMAppendExistingBasicBlock(func: void*, block: void*): void;
@@ -279,17 +280,19 @@ fn native_integer(type: void*): bool {
     return LLVMGetTypeKind(type) == TemporalIntegerType && LLVMGetIntTypeWidth(type) <= 64;
 }
 
-fn native_integer_intrinsic(callee: void*): bool {
-    if LLVMIsAFunction(callee) == null || LLVMGetIntrinsicID(callee) == 0 { return false; }
-    var size: usize = 0;
-    var name = LLVMGetValueName2(callee,&size);
-    var prefixes: u8*[13] = {
-        "llvm.umin.", "llvm.umax.", "llvm.smin.", "llvm.smax.", "llvm.fshl.", "llvm.fshr.",
-        "llvm.umul.with.overflow.", "llvm.smul.with.overflow.",
-        "llvm.uadd.with.overflow.", "llvm.sadd.with.overflow.",
-        "llvm.usub.with.overflow.", "llvm.ssub.with.overflow.", "llvm.abs."
-    };
-    foreach (var prefix in &prefixes) { if backend_prefix(name,prefix) { return true; } }
+// Space-separated overload prefixes avoid a pointer relocation per name
+// in the browser compiler. The trailing dot separates the type suffix.
+fn native_intrinsic_prefix(name: u8*, prefixes: u8*): bool {
+    while *prefixes != 0 {
+        var p = name;
+        while *prefixes != 0 && *prefixes != b' ' && *prefixes == *p {
+            ++p;
+            ++prefixes;
+        }
+        if *prefixes == 0 || *prefixes == b' ' { return true; }
+        while *prefixes != 0 && *prefixes != b' ' { ++prefixes; }
+        if *prefixes != 0 { ++prefixes; }
+    }
     return false;
 }
 
@@ -576,7 +579,7 @@ fn native_memory_intrinsic(t: NativeLowering*, inst: void*): NativeOpcode {
 
 // Cloning the original call keeps the strict runtime controls or the LLVM
 // rounding, exception and comparison metadata. Only values need bindings.
-fn native_float_arity(b: Backend*, inst: void*): u32 {
+fn native_call_arity(b: Backend*, inst: void*): u32 {
     var callee = LLVMGetCalledValue(inst);
     if LLVMIsAFunction(callee) == null { return 0; }
     var length: usize = 0;
@@ -591,25 +594,28 @@ fn native_float_arity(b: Backend*, inst: void*): u32 {
         }
         return helper.values;
     }
-    var prefix = "llvm.experimental.constrained.";
-    if !backend_prefix(name,prefix) { return 0; }
-    name += strlen(prefix);
-    var binary: u8*[5] = {"fadd.", "fsub.", "fmul.", "fdiv.", "fcmp."};
-    var unary: u8*[4] = {"sitofp.", "uitofp.", "fptrunc.", "fpext."};
-    foreach (var op in &binary) { if backend_prefix(name,op) { return 2; } }
-    foreach (var op in &unary) { if backend_prefix(name,op) { return 1; } }
+    name += strlen("llvm.");
+    var prefix = "experimental.constrained.";
+    if backend_prefix(name,prefix) {
+        name += strlen(prefix);
+        if native_intrinsic_prefix(name,"fadd. fsub. fmul. fdiv. fcmp.") { return 2; }
+        if native_intrinsic_prefix(name,"sitofp. uitofp. fptrunc. fpext.") { return 1; }
+    } else if native_intrinsic_prefix(name,"umin. umax. smin. smax. fshl. fshr. abs. ctpop. ctlz. cttz.") ||
+        native_intrinsic_prefix(name,"uadd.sat. usub.sat. sadd.sat. ssub.sat.") ||
+        native_intrinsic_prefix(name,"umul.with.overflow. smul.with.overflow. uadd.with.overflow. sadd.with.overflow. usub.with.overflow. ssub.with.overflow.") {
+        return LLVMGetNumArgOperands(inst);
+    }
     return 0;
 }
 
 fn native_scalar_operands(b: Backend*, inst: void*, op: u32): u32 {
     if op != TemporalCall { return convert(u32,LLVMGetNumOperands(inst)); }
-    var numeric = native_float_arity(b,inst);
-    return numeric != 0 ? numeric : LLVMGetNumArgOperands(inst);
+    return native_call_arity(b,inst);
 }
 
 fn native_scalar_opcode(b: Backend*, inst: void*, op: u32): bool {
     if LLVMIsAExtractValueInst(inst) != null { return true; }
-    if op == TemporalCall { return native_integer_intrinsic(LLVMGetCalledValue(inst)) || native_float_arity(b,inst) != 0; }
+    if op == TemporalCall { return native_call_arity(b,inst) != 0; }
     return (op >= TemporalAdd && op <= TemporalXor) || op == TemporalGEP || (op >= TemporalTrunc && op <= 38)
         || (op >= 41 && op <= 43) || op == TemporalFNeg || op == NativeLLVMFreeze
         || (op == NativeLLVMIntToPtr && LLVMTypeOf(inst) == b.pointer_type)
@@ -935,8 +941,8 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
             width = LLVMConstIntGetZExtValue(native_index_get(&t.sites,callee));
         } else if LLVMIsDeclaration(callee) == 0 { return native_refuse(b,inst); }
         if kind == NativeOpcode.Scalar {
-            if !native_scalar_opcode(b,inst,op) { return native_refuse(b,inst); }
-            count = native_scalar_operands(b,inst,op);
+            count = native_call_arity(b,inst);
+            if count == 0 { return native_refuse(b,inst); }
         }
         var param_types: void*[3] = {b.i32, b.pointer_type, b.size_type};
         var result_type = b.i64;
@@ -992,7 +998,7 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
         width = native_value_encoding(b,LLVMTypeOf(inst));
         if width == 0 { return native_refuse(b,inst); }
     }
-    if kind == NativeOpcode.Scalar && !native_scalar_opcode(b,inst,op) { return native_refuse(b, inst); }
+    if kind == NativeOpcode.Scalar && op != TemporalCall && !native_scalar_opcode(b,inst,op) { return native_refuse(b, inst); }
     var extra = count > NativeOpcodeOperands;
     if extra && kind != NativeOpcode.Call { return native_refuse(b, inst); }
     LLVMPositionBuilderBefore(b.builder, inst);
@@ -1760,9 +1766,22 @@ fn native_expand_local_move(t: NativeLowering*, call: void*, key: u32): void {
     LLVMInstructionEraseFromParent(call);
 }
 
-// LLVM can combine adjacent literal stores into one fixed vector store.
-// Expose the same target bytes as an immutable source of one memory transfer.
-fn native_recorded_memory(t: NativeLowering*, entry: void*): void {
+// A select can discard a speculative count on zero. Recording still
+// observes it. Define zero as the bit width before cloning the repair case
+// and drop any return range inferred from the nonzero assumption.
+fn native_define_zero_count(inst: void*): void {
+    var callee = LLVMGetCalledValue(inst);
+    if LLVMIsAFunction(callee) == null || LLVMGetIntrinsicID(callee) == 0 { return; }
+    var size: usize = 0;
+    var name = LLVMGetValueName2(callee,&size);
+    if !backend_prefix(name,"llvm.ctlz.") && !backend_prefix(name,"llvm.cttz.") { return; }
+    var flag = LLVMGetOperand(inst,1);
+    if LLVMIsNull(flag) != 0 { return; }
+    LLVMSetOperand(inst,1,LLVMConstNull(LLVMTypeOf(flag)));
+    LLVMRemoveCallSiteEnumAttribute(inst,0,LLVMGetEnumAttributeKindForName("range",5));
+}
+
+fn native_prepare_recording(t: NativeLowering*, entry: void*): void {
     var b = t.b;
     var key = temporal_source_key(b);
     var assume = LLVMGetNamedFunction(b.module,"llvm.assume");
@@ -1774,10 +1793,14 @@ fn native_recorded_memory(t: NativeLowering*, entry: void*): void {
                 // Keep its producers. A bundle can carry additional semantics.
                 if assume != null && LLVMGetCalledValue(inst) == assume && LLVMGetIntrinsicID(assume) != 0
                     && LLVMGetNumOperandBundles(inst) == 0 { LLVMInstructionEraseFromParent(inst); }
-                else { native_expand_local_move(t,inst,key); }
+                else {
+                    native_define_zero_count(inst);
+                    native_expand_local_move(t,inst,key);
+                }
             }
             else if LLVMGetInstructionOpcode(inst) == TemporalStore && LLVMGetVolatile(inst) == 0 && LLVMGetOrdering(inst) == 0 {
                 var value = LLVMGetOperand(inst,0);
+                // Expose a combined literal store as a transfer of the same target bytes.
                 if LLVMIsAConstantDataVector(value) != null {
                     var type = LLVMTypeOf(value);
                     var source = native_constant(b.module,value,"tower.store.literal");
@@ -2641,7 +2664,7 @@ fn native_emit_recording(t: NativeLowering*, blocks: vector(NativeControlBlock)*
             }
         }
         var input = index == 0 ? original : body_fn;
-        native_recorded_memory(t,input);
+        native_prepare_recording(t,input);
         var block = LLVMGetFirstBasicBlock(input);
         while block != null {
             var next = LLVMGetNextBasicBlock(block);

@@ -8,12 +8,77 @@ import {NativeOpcode} from .backend.native_opcode_types;
 import {BackendExecutionProfile} from .backend.codegen_types;
 import .backend.temporal_scalar;
 import .backend.pipeline;
+import {LLVMGetCallSiteEnumAttribute} from .backend.native_worker_calls;
+import {LLVMGetIntrinsicDeclaration} from .backend.signed_saturation;
+
+extern fn LLVMCreateConstantRangeAttribute(context: void*, kind: u32, bits_count: u32, low: u64*, high: u64*): void*;
 
 enum RecordedStore: u8 { Separate, Unknown, Same }
 
+struct IntegerCall { name: u8*; zero_poison: bool; }
+
 fn check_recorded_loads(): bool {
     return recorded_load(RecordedStore.Separate) && recorded_load(RecordedStore.Unknown)
-        && recorded_load(RecordedStore.Same) && recorded_calls() && recorded_string_calls();
+        && recorded_load(RecordedStore.Same) && recorded_calls() && recorded_string_calls()
+        && recorded_integer_calls();
+}
+
+// The compiler's grammar builder speculates a bit count and selects away
+// the zero case. Both the recorder and repair still observe that count.
+fn recorded_integer_calls(): bool {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null { return false; }
+    defer backend_close(b);
+    if !backend_enable_temporal_profile(b,BackendExecutionProfile.TemporalIsolatedV1) { return false; }
+    var cases: IntegerCall[7] = {
+        {"llvm.ctlz",true}, {"llvm.cttz",true}, {"llvm.ctpop",false},
+        {"llvm.uadd.sat",false}, {"llvm.usub.sat",false}, {"llvm.sadd.sat",false}, {"llvm.ssub.sat",false}
+    };
+    var intrinsics: void*[countof(cases)];
+    var root = LLVMAddFunction(b.module,"tower_main",LLVMFunctionType(LLVMVoidTypeInContext(b.context),null,0,0));
+    LLVMPositionBuilderAtEnd(b.builder,LLVMAppendBasicBlockInContext(b.context,root,""));
+    var cell = LLVMAddGlobal(b.module,b.i32,"input");
+    var input = LLVMBuildLoad2(b.builder,b.i32,cell,"");
+    var flag = LLVMConstInt(LLVMIntTypeInContext(b.context,1),1,0);
+    var low: u64 = 0;
+    var high = convert(u64,LLVMGetIntTypeWidth(b.i32));
+    var kind = LLVMGetEnumAttributeKindForName("range",5);
+    var range = LLVMCreateConstantRangeAttribute(b.context,kind,convert(u32,high),&low,&high);
+    var value = input;
+    for (var i: usize = 0; i < countof(intrinsics); ++i) {
+        var name = cases[i].name;
+        var id = LLVMLookupIntrinsicID(name,strlen(name));
+        if id == 0 { return false; }
+        intrinsics[i] = LLVMGetIntrinsicDeclaration(b.module,id,&b.i32,1);
+        var args: void*[2] = {value,input};
+        if cases[i].zero_poison { args[1] = flag; }
+        var call = native_call(b.builder,intrinsics[i],&args[0],LLVMCountParams(intrinsics[i]));
+        if cases[i].zero_poison {
+            LLVMAddCallSiteAttribute(call,0,range);
+            var nonzero = LLVMBuildICmp(b.builder,NativeLLVMIntNE,value,LLVMConstNull(b.i32),"");
+            value = LLVMBuildSelect(b.builder,nonzero,call,input,"");
+        } else { value = call; }
+    }
+    LLVMBuildStore(b.builder,value,cell);
+    LLVMBuildRetVoid(b.builder);
+    if !backend_verify(b) || !native_opcode_lower(b) || !backend_verify(b) { return false; }
+    var record = LLVMGetNamedFunction(b.module,"tower_native_record_v1");
+    var repair = LLVMGetNamedFunction(b.module,"tower.repair");
+    for (var i: usize = 0; i < countof(intrinsics); ++i) {
+        var recorded = false;
+        var repaired = false;
+        for (var use = LLVMGetFirstUse(intrinsics[i]); use != null; use = LLVMGetNextUse(use)) {
+            var call = LLVMGetUser(use);
+            if LLVMIsACallInst(call) == null { return false; }
+            if cases[i].zero_poison && (LLVMIsNull(LLVMGetOperand(call,1)) == 0 ||
+                LLVMGetCallSiteEnumAttribute(call,0,kind) != null) { return false; }
+            var owner = LLVMGetBasicBlockParent(LLVMGetInstructionParent(call));
+            if owner == record { recorded = true; }
+            if owner == repair { repaired = true; }
+        }
+        if !recorded || !repaired { return false; }
+    }
+    return true;
 }
 
 // Only equality with zero is independent of libc's mismatch magnitude.

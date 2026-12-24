@@ -260190,3 +260190,132 @@ operations and executed 41,495 on correction, reusing 9,341,715.
 The 60 short and ten longer cases reproduced the saved receipts
 and visit streams for 8,390 corrections. The next question is how
 much of initial recording is spent appending the visit after lookup.
+
+### December 24 · Deterministic compiler bit counts and an imported edit
+
+Two recordings of the same compiler input differed at 68 visits despite
+identical output. The first difference was a speculative i64 leading-zero
+count in lr_states_create_parallel_result, at visit 56,869,634. LLVM
+permitted poison on zero because a select discarded the answer. Recording
+observes that answer and the following subtraction. Make zero return the
+bit width in the recording copy before cloning its typed repair case.
+Remove the call-site range inferred under the old assumption. Admit leading,
+trailing and population counts and signed and unsigned saturating add and
+subtract through the existing scalar path. The ordinary export keeps its
+own semantics. In the private compiler IR three original calls kept their
+flags, while all three recorded calls and three repair cases defined zero.
+
+The [backend check](../scaffolding/tests/backend_recorded_load_tests.tower)
+constructs a range excluding 32, tests both zero counts behind selects,
+and checks all seven operations in both generated functions. Before
+admission the added test failed with exit 120. Linux x64, LLVM 19,
+checked-in bootstrap, address sanitizer at O1, taskset CPU 26,
+`/usr/bin/time -v tower-backend-tests` in three fresh processes.
+Prior API suite elapsed 0.35, 0.29 and 0.29 s, CPU 0.31, 0.28 and
+0.28 s, maximum RSS 190,856 KiB. Expanded suite elapsed 0.29, 0.28
+and 0.28 s, CPU 0.28, 0.27 and 0.28 s, maximum RSS 191,388 KiB.
+These are test costs. The change adds no history columns or workers.
+
+The following measurements are a separate, unpublished compiler experiment
+using the earlier frozen frontend and LLVM 19 object. Run the actual
+compiler world and execution_session_compile_sources_world inside the
+isolated host. Capture accepted Foundation and diagnostics from recorded
+writes. Compare each edit to fresh execution after timing. Rebuild the
+materialized Foundation externally and compare object, executable and
+stdout with a clean build. The external backend still runs in full.
+The entry calls an imported function through an alias. Changing its
+operand 2 → 8 → 23 produced 132 → 138 → 153. Removing a semicolon
+gave the same diagnostic at byte 42 and no Foundation. Restoring the
+semicolon and undoing to 2 gave 153 and 132. A discarded candidate
+could not replace the accepted history through a late acknowledgement.
+
+The changed file was read before grammar setup and copied into a new
+allocation. Following the copy's actual readers let the host reuse
+through a return before the next dependent read. In a second run of
+2 → 8 the same 63,595 of 625,013,305 compiler operations ran across
+all 824 dispatched sites. Recorder inspections fell from 625,013,305
+to 29,172,371 and elapsed time from 97.095 s to 9.690 s. Direct undo
+took 9.847 s. The new search still walked 113,857,990 memory links.
+This fails the lookup cost goal. The later independent function still
+had 7 discovery and 23 semantic dispatches. The session retained
+15,288,381,539 bytes after replacement. Wall 348.01 s, user 314.80 s,
+system 33.11 s and peak 30,800,308 KiB including the fresh verifier.
+Ordinary frontend execution on these packets took 0.15–0.16 s and at
+most 14,764 KiB in three trials per packet. All runs used one worker on
+CPU 26. Wrong, refused, fallback, history mismatch and storage excess
+counts were each zero on these edits. None triggered the broad edit
+limits. Length changes through the new reader index, the 31 mixed
+refusals and the full Tower language remain open. The archived local
+evidence is temporal-compiler-acceptance.tar.gz under temporal-foreign.
+
+The first qualification of e222477064 stopped at the first-edit object
+limit. Packaging reported 4,457,102 bytes across 25 objects, 654 over
+the cap. The other active lanes drained by 394 s. Its partial timings
+are in temporal-counts/qualification/e222477064-105945.checkpoints.
+Repacked a separate copy of that site with the previous backend and
+then with the corrected backend. Use one arity check for scalar calls
+and share the prefix walk across the integer and constrained floating
+intrinsics. This removes the pointer relocation per prefix. Only
+backend-wasi-common.o changed, from 616,123 to 615,766 bytes. The
+full package fell from 4,455,881 to 4,455,524 bytes relative to the
+previous backend. Node 22.23.5 and package-first-edit.mjs took 53.08
+and 59.86 s wall, 2.99 and 2.73 s CPU and 144,632 and 143,452 KiB
+peak RSS excluding detached browser work. The revised sanitizer test
+processes took 0.33, 0.33 and 0.32 s wall, 0.32, 0.33 and 0.31 s CPU
+and up to 193,024 KiB. The suite includes the new test. These timings
+establish no speedup. No checks or budgets changed.
+
+### December 24 · Editing files with Tower's retained frontend
+
+The separate Linux x64 research executable retained_frontend now takes
+actual dependency and entry files and emits accepted Foundation and
+diagnostics. No expected output goes into the driver. With verification
+disabled it recorded the compiler once in 89.595 s, repaired an imported
+operand in 9.510 s, accepted identical bytes in 28,191 ns and undid the
+edit in 9.155 s. The no-op inspected and executed zero guest operations.
+Wall 110.17 s, CPU 110.15 s, peak RSS 17,012,332 KiB. Same frozen guest,
+Xeon Gold 6130 and single worker pinned to CPU 26 as above. The input is
+one bulk read containing the language resources, producer and main file.
+All changed bytes enter the same temporal splice API.
+
+A derived index now finds the earliest reader of the changed writer
+and observed input byte with three probes in the import test. Validate
+the prefix first. Retain only index entries whose readers are within
+shared calls, and rebuild later entries from memory edges in execution
+order. A shorter read removes the missing slots. A longer one creates
+unread slots before indexing new uses. The lookup no longer inspects
+113,857,990 links, but maintaining the index still examined 4,000,962
+links on the edit. The measured end-to-end speedup from this change
+alone is inconclusive.
+
+With --check, compare each accepted edit with a separate fresh recording
+after timing. Also discard one candidate per session and attempt late
+publication. The five edits below had zero wrong outputs, refusals, full
+recording fallbacks, history mismatches, unequal reader slots or retained
+byte overruns. All 3,601 per-site counts matched the earlier traces.
+No edit reached the broad repair threshold.
+
+| Edit | Guest operations executed | Inspected | Repair s | Fresh recorded s | Live bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Imported 2 → 8 | 63,595 | 29,172,371 | 9.987 | 90.118 | 15,290,523,339 |
+| Imported 8 → 2 | 63,541 | 29,172,317 | 10.177 | 86.309 | 15,290,409,211 |
+| Body 2 → 23 | 32,921 | 78,367,771 | 17.264 | 86.490 | 15,227,975,089 |
+| Body 23 → 2 | 32,737 | 78,367,587 | 19.872 | 87.148 | 15,191,536,955 |
+| Body 2 → 8 | 22,944 | 77,873,463 | 18.383 | 83.571 | 15,227,915,595 |
+
+The checked alias and body processes took 347.64 and 489.63 s wall,
+347.54 and 489.55 s CPU and peaked at 30,803,324 and 31,234,856 KiB
+with their verifiers. The ordinary backend produced byte-identical
+objects and executables from source and accepted Foundation at all
+seven revisions including both initial recordings. Outputs were
+132 → 138 → 132 and 132 → 153 → 132 → 138.
+
+The later independent function still saw two context copies for the
+body replacement, each transferring one changed byte at offset 1,448
+in body_seen. The import edit also changed scratch lookup addresses.
+Keep these dispatches visible. The research driver, index and private
+host remain outside the production compiler. The ordinary compiler
+is faster and smaller, full Tower imports still exceed practical
+capacity and the mixed refusals remain failures. The next shared host
+work is to reduce processing of unchanged writers and visits. See
+temporal-counts.tar.gz for inputs, commands, checks and measurements.
