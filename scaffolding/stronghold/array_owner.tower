@@ -58,6 +58,7 @@ struct ArrayOwner {
     saved_words: usize;
     printed_words: usize;
     restored: bool;
+    observe_local_read: function(bool, void*, usize, u64, bool);
     observe_choice: function(bool, void*, u32, usize, u64);
     after_read: bool;
     late_binding: bool;
@@ -593,6 +594,7 @@ fn check_array_read(via: void*, value: void*, owner: void*, w: u32,
 // only its named declaration. A load temporary, pointer or result of
 // an earlier print must never supply a later print by accident.
 var ArraySavedWord: u8 = 2;
+var ArrayClosedRead: u8 = 3;
 
 fn consume_array_word(use: void*, value: void*, w: u32, layout: ArrayLayout*,
                       result: ArrayOwner*, at: usize*): u8* {
@@ -621,9 +623,8 @@ fn saved_word_slot(operand: void*, w: u32, layout: ArrayLayout*, slot: usize*): 
     return true;
 }
 
-// Each arm begins at the same incoming version. Saving a pointer in
-// an arm would also require proving the declaration reaches the join.
-// Only pre-existing references and saved words are visible here.
+// Each arm begins at the same incoming version. Only a write
+// through an incoming reference can change the outgoing version.
 struct ArmWriters {
     // Zero means no write in this arm. Other values are slot plus one.
     left: usize;
@@ -632,7 +633,19 @@ struct ArmWriters {
 
 fn arm_access(operand: void*, writing: bool, right: bool, nodes: void**, w: u32, layout: ArrayLayout*,
               refs: SavedElement*, writes: usize*, writers: ArmWriters*, slot: usize*, at: usize*): u8* {
-    if !array_typed(operand, KOperand, w, SUSize, 1) || !array_saved_slot(operand, w, layout, refs, slot) {
+    if !array_saved_slot(operand, w, layout, refs, slot) {
+        if !array_typed(operand, KOperand, w, SUSize, 1) || sem_get(operand).constant {
+            return "Stronghold needs an element reference here. Use a name declared before this branch.";
+        }
+        *at = sem_get(operand).start;
+        var name = sem_get(operand).binding;
+        if name != null && sem_get(name) != null {
+            var id = sem_get(name).index;
+            if id < layout.seen.length && layout.seen.data[id] == ArrayClosedRead
+                && layout.frame.locals.data[id] == name {
+                return "Stronghold ended this branch-local borrow at the end of its shared reads. Use the writing reference or take a fresh address here.";
+            }
+        }
         return "Stronghold needs existing references in this branch. Take the element address before the if and use that name here.";
     }
     *at = sem_get(operand).start;
@@ -646,10 +659,55 @@ fn arm_access(operand: void*, writing: bool, right: bool, nodes: void**, w: u32,
     return null;
 }
 
-fn check_price_arm(item: void*, right: bool, nodes: void**, w: u32, layout: ArrayLayout*, refs: SavedElement*,
+// Keep a local address through a group of shared reads. Check each
+// incoming reference against the same versions as an ordinary print.
+// Stop before a different declaration, a write or a call.
+fn local_price_read(rows: void**, length: usize, owner: void*, w: u32, layout: ArrayLayout*, result: ArrayOwner*,
+                    nodes: void**, refs: SavedElement*, writes: usize*, writers: ArmWriters*, right: bool,
+                    used: usize*, at: usize*): u8* {
+    var invalid = "Stronghold needs a branch-local reference to be read immediately. Read it first, then group shared reads before the next write.";
+    var index: u64 = 0;
+    if length < 6 || !array_alias(rows[0], owner, w, layout)
+        || !array_address(rows[1], rows[0], w, layout, &index)
+        || !array_alias(rows[2], rows[1], w, layout) { return invalid; }
+    *at = sem_get(rows[1]).start;
+    if index >= result.count {
+        return "Stronghold cannot take the address of an element past the array. Choose an index smaller than its length.";
+    }
+    var full = "Stronghold ran out of space while checking this array.";
+    var name = rows[2];
+    var slot = sem_get(name).index;
+    var next: usize = 3;
+    while length-next >= 3 {
+        if !array_typed(rows[next], KDeclare, w, SUSize, 1)
+            || !array_typed(rows[next+2], KPrint, w, SVoid, 0) { break; }
+        var via = sem_get(rows[next]).value;
+        var ref = slot;
+        var element = index;
+        if !array_refers(via, name, w, SUSize, 1) {
+            if next == 3 { return invalid; }
+            var issue = arm_access(via, false, right, nodes, w, layout, refs, writes, writers, &ref, at);
+            if issue != null { return issue; }
+            element = convert(u64, refs[ref].index);
+        }
+        *at = sem_get(rows[next]).start;
+        if !saved_array_read(&rows[next], layout.frame.locals.data[ref], w, layout)
+            || !array_refers(sem_get(rows[next+2]).value, rows[next+1], w, SUSize, 0) { return invalid; }
+        if result.observe_local_read != null
+            && !result.observe_local_read(result.context, ref, element, next == 3) { return full; }
+        next += 3;
+    }
+    if next == 3 { return invalid; }
+    // Keep a diagnostic marker only. This slot is never a saved reference.
+    layout.seen.data[slot] = ArrayClosedRead;
+    *used = next;
+    return null;
+}
+
+fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32, layout: ArrayLayout*, refs: SavedElement*,
                    writes: usize*, writers: ArmWriters*, touched: work_vector(usize)*, budget: WorkBudget*,
                    result: ArrayOwner*, at: usize*): u8* {
-    var invalid = "Stronghold needs reads or writes through existing references in this branch. Print a price or write a saved number through its reference.";
+    var invalid = "Stronghold needs reads or writes through existing references in this branch. Print a price through a fresh reference here or write through a name declared before the branch.";
     var full = "Stronghold ran out of space while checking this array.";
     if item == null || !array_shape(sem_get(item), KBlock) { return invalid; }
     var arm = sem_get(item);
@@ -660,6 +718,15 @@ fn check_price_arm(item: void*, right: bool, nodes: void**, w: u32, layout: Arra
         if arm.items.length-i < 3 || !array_typed(via, KDeclare, w, SUSize, 1) { return invalid; }
         var operand = sem_get(via).value;
         if !array_typed(operand, KOperand, w, SUSize, 1) { return invalid; }
+        if array_refers(operand, owner, w, SUSize, 1) {
+            *at = sem_get(operand).start;
+            var used: usize = 0;
+            var problem = local_price_read(&rows[i], arm.items.length-i, owner, w, layout, result,
+                                          nodes, refs, writes, writers, right, &used, at);
+            if problem != null { return problem; }
+            i += used;
+            continue;
+        }
         var temp = rows[i+1];
         var end = rows[i+2];
         var calling = end != null && result.element_helper != null && array_edges(sem_get(end), KCall, false, 2);
@@ -706,7 +773,7 @@ fn check_price_arm(item: void*, right: bool, nodes: void**, w: u32, layout: Arra
     return null;
 }
 
-fn check_price_choice(nodes: void**, i: usize, w: u32, layout: ArrayLayout*, refs: SavedElement*,
+fn check_price_choice(nodes: void**, i: usize, owner: void*, w: u32, layout: ArrayLayout*, refs: SavedElement*,
                       storage: WorkBuffer*, touched: work_vector(usize)*,
                       writes: usize*, budget: WorkBudget*, result: ArrayOwner*, at: usize*): u8* {
     var invalid = "Stronghold needs a comparison of a saved number with a limit. Use if price < limit with a constant limit and an else block.";
@@ -738,10 +805,10 @@ fn check_price_choice(nodes: void**, i: usize, w: u32, layout: ArrayLayout*, ref
         return "Use --record-bindings to prove both paths of the array comparison.";
     }
     if result.observe_choice != null && !result.observe_choice(result.context, 0, source, sem_get(compare.right).bits) { return full; }
-    var issue = check_price_arm(branch.body, false, nodes, w, layout, refs, writes, writers, touched, budget, result, at);
+    var issue = check_price_arm(branch.body, owner, false, nodes, w, layout, refs, writes, writers, touched, budget, result, at);
     if issue != null { return issue; }
     if result.observe_choice != null && !result.observe_choice(result.context, 1, 0, 0) { return full; }
-    issue = check_price_arm(branch.otherwise, true, nodes, w, layout, refs, writes, writers, touched, budget, result, at);
+    issue = check_price_arm(branch.otherwise, owner, true, nodes, w, layout, refs, writes, writers, touched, budget, result, at);
     if issue != null { return issue; }
     if result.observe_choice != null && !result.observe_choice(result.context, 2, 0, 0) { return full; }
     // A reference survives only if every arm that wrote this element
@@ -790,7 +857,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
         if array_typed(row, KDeclare, w, SUSize, 0)
             && array_typed(sem_get(row).value, KOperand, w, SUSize, 0) {
             if length-i >= 5 && array_typed(nodes[i+1], KDeclare, w, SBool, 0) {
-                var issue = check_price_choice(nodes, i, w, layout, refs, &storage, &touched,
+                var issue = check_price_choice(nodes, i, owner, w, layout, refs, &storage, &touched,
                     writes.data, budget, result, at);
                 if issue != null { return issue; }
                 started = true;

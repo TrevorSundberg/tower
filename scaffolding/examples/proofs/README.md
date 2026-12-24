@@ -2933,7 +2933,46 @@ compares the recorded decisions, prints and memory events with the
 model. These examples use one scoped array of initialized machine
 words and successive comparisons of saved numbers against constants.
 Branches can read and write through existing names and call the
-private copy helper. Take any new addresses between decisions.
+private copy helper.
+
+### How long can I use a reference created inside a branch?
+
+[Read a local price](stronghold_access/local_price.tower) takes the
+address after changing the first price. Here is the sale path.
+
+```tower
+*first = sale;
+var updated = &prices[0];
+print(*updated);
+print(*second);
+print(*updated);
+```
+
+You can read through `second` between the two uses of `updated`.
+The print after the branch uses `first`. On successful allocation
+all four prints show 31. Change 40 to 20 to try the other path,
+which prints 16 twice.
+
+Try moving `*first = sale;` below all three prints in the sale
+path. You now see 16, 31, 16 and 31. Move that write just above
+the last print inside the branch. Stronghold points to the use of
+`updated` after the write. To read the new price there, use
+`first` or take a fresh address.
+
+For now, read the new reference immediately. You can then mix
+prints through that name and live references you took before
+the branch. A write, call or new declaration ends this group.
+The optional proof checks each read against the Foundation
+instructions, including which name each print uses. Both
+branches must keep their new names local. An earlier write
+through another name can still invalidate a reader.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/local_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > LocalPrice.lean &&
+  lean LocalPrice.lean
+```
 
 ### Select separate inputs for the array proof
 

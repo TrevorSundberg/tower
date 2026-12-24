@@ -1,0 +1,24 @@
+import tower;
+
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 31;
+
+    var first = &prices[0];
+    var second = &prices[1];
+    var sale = *second;
+    // Try 20 instead of 40 to keep the first price.
+    if sale < 40 {
+        *first = sale;
+        var updated = &prices[0];
+        print(*updated);
+        print(*second);
+        print(*updated);
+    } else {
+        var original = &prices[0];
+        print(*original);
+    }
+    print(*first);
+}

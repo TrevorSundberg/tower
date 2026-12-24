@@ -171,6 +171,7 @@ struct ArrayProjection {
     restored: bool;
     comparisons: vector(ArrayComparison);
     arm: u32;
+    group_count: usize;
     slots: vector(u64);
 }
 
@@ -231,6 +232,23 @@ fn record_choice(data: void*, part: u32, slot: usize, limit: u64): bool {
     return d.interleaved && d.order.push(convert(u64, 9+part));
 }
 
+// Keep each source and index. A local address has no ordinal among
+// the incoming names. Counts refer to the following slot/index pairs.
+fn record_local_price(data: void*, slot: usize, index: u64, first: bool): bool {
+    var d = bits(ArrayProjection*, data);
+    if !d.interleaved || d.arm == 0 || d.comparisons.length == 0 { return false; }
+    var test = &d.comparisons.data[d.comparisons.length-1];
+    if d.arm == 1 { test.left_prints++; } else { test.right_prints++; }
+    if first {
+        if !d.order.push(12) || !d.slots.push(convert(u64, slot)) || !d.slots.push(index) { return false; }
+        d.group_count = d.slots.length;
+        return d.slots.push(0);
+    }
+    if d.order.length == 0 || d.order.data[d.order.length-1] != 12 || d.group_count >= d.slots.length { return false; }
+    d.slots.data[d.group_count]++;
+    return d.slots.push(convert(u64, slot)) && d.slots.push(index);
+}
+
 fn record_restore(data: void*, slot: usize, index: u64, retained: bool, destination: usize): bool {
     var d = bits(ArrayProjection*, data);
     d.restored = true;
@@ -256,7 +274,7 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
     var used: usize = 0;
     var stage: u64 = 9;
     foreach (var use in &d.order) {
-        if use >= 9 {
+        if use >= 9 && use <= 11 {
             if completed >= count || use != stage { return false; }
             stage++;
             if stage == 12 {
@@ -295,7 +313,21 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
             if pos >= d.slots.length { return false; }
             var slot = d.slots.data[pos];
             pos++;
-            if use == 1 {
+            if use == 12 {
+                if stage == 9 || d.slots.length-pos < 2 { return false; }
+                lean_text(".localRead "); lean_decimal(slot); lean_text(" "); lean_decimal(d.slots.data[pos]);
+                var extra = d.slots.data[pos+1];
+                pos += 2;
+                if extra > convert(u64, (d.slots.length-pos)/2) { return false; }
+                lean_text(" [");
+                while extra != 0 {
+                    lean_text("("); lean_decimal(d.slots.data[pos]); lean_text(",");
+                    lean_decimal(d.slots.data[pos+1]); lean_text("),");
+                    pos += 2;
+                    extra--;
+                }
+                lean_text("]");
+            } else if use == 1 {
                 if saved >= d.references.length { return false; }
                 lean_text(".bind "); lean_decimal(slot); lean_text(" "); lean_decimal(d.references.data[saved]);
                 saved++;

@@ -249,6 +249,26 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<17 {*p=v;} else {*q=v;} *p=v;}", "path to this use");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<17 {print(*p);} else {*q=v; print(*p);}}", "earlier write");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {print(*p);} else {free(a);}}", "existing references");
+    // A new borrow inside one arm can read the new value. Neither
+    // arm may bring a stale alias back to life, even if never taken.
+    driver_units_fixture("local.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var v=a[1]; if v<40 {*p=v; var x=&a[0]; print(*x);} else {var y=&a[0]; print(*y);} print(*p);}");
+    profile_build(compiler, "local.tower", "4", true, "local.foundation", null);
+    profile_output(compiler, "local.foundation", "--interpret-fast", null, "31\n31\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<17 {print(*q);} else {*p=v; var x=&a[0]; print(*x);} print(*q);}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {print(*p);} else {var x=&a[1]; print(*x);} print(*p);}", "past the array");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {var x=&a[0]; print(*p);} else {print(*p);} print(*p);}", "branch-local reference");
+    // End a shared borrow at its last load. Another write may
+    // follow, but the old borrow cannot cross it, even off path.
+    driver_units_fixture("repeat.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; print(*x); print(*q); print(*x); *p=v; var y=&a[0]; print(*y); print(*y);} else {print(*p);} print(*p);}");
+    profile_build(compiler, "repeat.tower", "4", true, "repeat.foundation", null);
+    profile_output(compiler, "repeat.foundation", "--interpret-fast", null, "16\n31\n16\n31\n31\n31\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<12 {var x=&a[0]; print(*x); print(*x); *p=v; print(*x);} else {print(*p);} print(*p);}", "ended this branch-local borrow");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
+    // Even off path, a new local cannot revive a stale incoming
+    // alias in the middle of a group of shared reads.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var v=a[1]; if v<12 {*p=v; var x=&a[0]; print(*x); print(*q); print(*x);} else {print(*p);} print(*p);}", "earlier write through another reference");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "earlier write through another reference");
     // No print is needed to make a helper read count.
     driver_units_fixture("silent.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],p); var q=&a[1]; put(&a[0],q);}");
     profile_build(compiler, "silent.tower", "4", true, "silent.foundation", null);

@@ -494,6 +494,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     if(BRANCH_PRICE)
                       if(PRICE_CHANGES)
                         set(module "recorded_price_changes")
+                      elseif(LOCAL_PRICE)
+                        set(module "recorded_local_price")
                       elseif(BRANCH_CALL)
                         set(module "recorded_branch_call")
                       else()
@@ -532,6 +534,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.available
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterOp
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.returns
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterReaders
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.moreWordsJoin
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.moreChecked
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.extraCount
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readSourcesExact
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.uniqueSources
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughout
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.onLoans
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.link
@@ -551,7 +559,23 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitsAppend
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chosen
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.labelsAppend
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.unstamp
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedLabels
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedBind
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.extraJoin
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.interleave
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closeMixed
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.mixedConflict
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scanReads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closeRead
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterWord
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.shortLoan
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.actualTargets
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterVisits
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.enteredBefore
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.priorBinding
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.laterUse
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.protectedNames
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkProtection
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkReachable
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkConditionalCall
@@ -572,8 +596,20 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.unchangedDirect
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableExact
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.certifiedTable
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noEscape
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedConflict
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopedControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eitherPath
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.slotsInArms
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.insideEither
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.apartAppend
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.oneRow
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.rowSlots
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitSource
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedReads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armSlots
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkSlots
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedFork
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.linkFork)
                       if(PRICE_CHANGES)
                         list(APPEND THEOREM
@@ -585,6 +621,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.wordJoin
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callsJoin
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopeJoin
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.moreDefinitions
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopeArm
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughScopes
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.defsJoin
@@ -609,6 +646,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.advanceLog
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allJoins
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedJoins
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.encodedSlots
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.routeSlots
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedChain
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.linkChain
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.severalChoices)
                       endif()

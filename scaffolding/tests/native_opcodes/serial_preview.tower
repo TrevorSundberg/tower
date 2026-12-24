@@ -594,8 +594,7 @@ fn check_isolated_lines(count: usize, heap: bool): void {
         require(vector_push(&s.old.heap,init(HeapEffect){row:1,claimed:1,..default}) &&
             get_line(&s.old.pages,addr,addr,1) != null,"Missing previous heap line");
     }
-    reserve_dependencies(s,&s.old);
-    require(seed(s,null,0),"Cannot seed isolated globals");
+    require(prepare_dependencies(s,null,0),"Cannot seed isolated globals");
     var pages = &s.draft.pages;
     var first = find_line(pages,base,base,0);
     require(pages.lines.capacity == count+1 && pages.lines.length == count+1 &&
@@ -1269,7 +1268,7 @@ fn check_private_inputs(size: usize, dense: bool): void {
     for (var ticket: u32 = 2; ticket <= 4; ++ticket) {
         s.lane.pc = 1;
         claim_globals(s);
-        require(seed(s,null,0) && (s.global_writers != null) == dense,"Wrong global layout");
+        require(prepare_dependencies(s,null,0) && (s.global_writers != null) == dense,"Wrong global layout");
         var a: u8 = 0;
         var b: u8 = 0;
         var c: u8 = 0;
@@ -1294,7 +1293,33 @@ fn check_private_inputs(size: usize, dense: bool): void {
     }
 }
 
+fn check_small_columns(): void {
+    var s: Serial = default;
+    defer dispose(&s.draft);
+    // Only counts inform the reservation hints. No saved rows are read.
+    s.old.first.length = 8;
+    s.old.use_count = 8;
+    s.old.tails.length = 8;
+    var draft = &s.draft;
+    require(prepare_dependencies(&s,null,0) && draft.first.capacity == 0 &&
+        draft.uses.capacity == 0 && draft.tails.capacity == 0,"Reserved short columns before use");
+    s.old.first.length++;
+    require(prepare_dependencies(&s,null,0) && draft.first.capacity >= 9,"Missing larger visit reservation");
+    s.old = default;
+    // No old page implies nothing about an incoming byte edit.
+    s.lane = &s.coordinator;
+    var byte: u8 = 7;
+    var address = bits(usize,&byte);
+    claim(&s,address,1,Area.Loan,0);
+    var change: Edit = {address,7,19};
+    require(prepare_dependencies(&s,&change,1) && s.problem == null,"Cannot seed first byte edit");
+    var line = find_line(&draft.pages,address-address%LineSize,address,0);
+    require(line != null && line.before[address%LineSize] == 19 && line.after[address%LineSize] == 19,
+        "Lost first incoming byte edit");
+}
+
 fn check_serial_preview(): i32 {
+    check_small_columns();
     check_private_inputs(16,true);
     check_private_inputs(1073,false);
     check_writer_masks();

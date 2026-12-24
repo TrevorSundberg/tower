@@ -69,6 +69,11 @@ keep the name used for the write. Stronghold checks both branches.
 After a helper writes through one name, take a new address if you
 need a different reference to the same element. You can test a price,
 change it and test the updated price without a lifetime annotation.
+You can also [take a fresh address inside a branch](../examples/proofs/stronghold_access/local_price.tower)
+and print through it immediately. Between prints you can read
+through other live references declared before the branch. After
+the last print the writer can change the price again. Take a new
+address to read the changed value through another name.
 
 [Lend a local to a function](../examples/proofs/README.md#lend-a-local-to-a-function)
 shows how to pass the address of an initialized local `i32`. A private

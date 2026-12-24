@@ -64,6 +64,7 @@ fn lean_branch_writers(): void {
     puts("        exact r.atName t i cell");
     puts("");
     puts("def tableStep (n : Nat) (names : Names) (v : Versions) (m : Writers) : Visit → Option Writers");
+    puts("  | .skip _ => some m");
     puts("  | .read s _ => match names s with");
     puts("    | none => none");
     puts("    | some i => if decide (v.since s = v.writes i) && permits s (m i) then some m else none");
@@ -87,7 +88,7 @@ fn lean_branch_writers(): void {
     puts("");
     puts("def direct : List Visit → Bool");
     puts("  | [] => true");
-    puts("  | .read _ _ :: xs | .renew _ _ :: xs => direct xs");
+    puts("  | .skip _ :: xs | .read _ _ :: xs | .renew _ _ :: xs => direct xs");
     puts("  | _ => false");
     puts("");
     puts("theorem tableArm {names v m a} (r : Represents names v m a) {xs}");
@@ -97,7 +98,8 @@ fn lean_branch_writers(): void {
     puts("  | nil => exact r");
     puts("  | cons op xs ih =>");
     puts("    cases op with");
-    puts("    | bind _ _ | skip _ | store _ => cases ok");
+    puts("    | bind _ _ | store _ => cases ok");
+    puts("    | skip d => exact ih ⟨later r.valid d,r.entered,r.atName⟩ ok");
     puts("    | read s d =>");
     puts("      rw [arm,tableStep,scanned,tick,liveAt]");
     puts("      cases named : names s with");
@@ -304,8 +306,8 @@ fn lean_branch_writers(): void {
     puts("  | nil => rfl");
     puts("  | cons op xs ih =>");
     puts("    cases op with");
-    puts("    | read _ _ | renew _ _ => exact ih ok");
-    puts("    | skip _ | bind _ _ | store _ => cases ok");
+    puts("    | skip _ | read _ _ | renew _ _ => exact ih ok");
+    puts("    | bind _ _ | store _ => cases ok");
     puts("");
     puts("theorem tableExact (n first pre l r tail) :");
     puts("    tabulate n first pre l r tail =");

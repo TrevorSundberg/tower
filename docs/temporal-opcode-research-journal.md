@@ -261030,3 +261030,70 @@ and 344.89 to 344.49 for the repeated-call fixture with one worker.
 With four workers the respective pairs were 273.05 to 276.61, 273.52 to
 276.74 and 356.40 to 361.41. These are whole compilations. The four-worker
 medians rose by 1.2 to 1.4 percent. The sample does not establish a cause.
+
+### 2026-12-24 · Multiple reads through a short Stronghold borrow
+
+[Local price](../scaffolding/examples/proofs/stronghold_access/local_price.tower)
+takes a fresh address in each branch. One branch prints through that
+address twice. The existing writer can change the price again after
+the last local read. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-24--ending-a-local-borrow-at-its-last-consecutive-read)
+records the frame and permission proofs, evidence checks, limits and
+the qualification retry after the concurrent byte-span change.
+
+### 2026-12-24 · Mixing shared reads inside a branch
+
+[Local price](../scaffolding/examples/proofs/stronghold_access/local_price.tower)
+reads another price between two uses of a fresh address. Both
+reads remain legal. A stale alias inside the group still fails.
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-24--reading-through-two-names-inside-a-branch)
+records how the kernels recover readers from the Foundation
+instructions and check their lifetimes on both paths.
+
+### 2026-12-24 · Avoid empty work on the first Wasm repair
+
+The Stronghold qualification on `f035e7060` twice failed the
+unchanged broad-edit limit on the Wasm callback. Revision 2
+goes from empty input to `Laa` and executes 36 of 37 operations.
+Repair and fresh recording took 861569 and 217367 ns on one
+run and 837843 and 205076 ns on the other. Nine of ten isolated
+repeats failed. The initial history had five first visits, one
+tail, no uses, no retained page lines and 266 global bytes.
+Node's `--trace-wasm-compilation-times` showed compilation of
+both reservation and seeding during the first repair.
+
+`prepare_dependencies` leaves short columns to the initial
+eight-element growth of `vector_push`. It keeps page reservation
+at the existing eight-line or eight-writer threshold. It skips
+seeding only for an empty page map without edits or dense
+global storage. In that case the seeding loop has no iterations
+and its final condition is true. Tests cover eight and nine
+entries, the first loan edit with no prior page, shared page
+boundaries, and both representations of private globals.
+No timing gate, repair logic or guest workload changed.
+
+On a Xeon E5-2697A v4, LLVM 19.1.7 and Node 24.22.3, rebuilt
+`serial_receipt.tower` with the release compiler, one job,
+`--target wasm32-unknown-unknown --emit object --foundation
+scaffolding/foundation.tower`. Linked the same callback, fresh
+oracle and runtime objects using the flags in
+`scaffolding/tests/native_opcodes/run.sh`. Ran
+`node scaffolding/tests/native_opcodes/wasm_host.mjs callback.wasm callback`
+in fresh processes, alternating order. A first version that
+skipped small reservations passed 20/20 against 7/20. An inline
+guard for empty seeding still missed one bound in 64 runs.
+
+In 80 final pairs, 22 old and 80 new runs met every limit.
+Median worst broad repair per process fell from 817704 to
+683520 ns. Mean process wall/CPU with GNU time went from
+77/101 to 75/100 ms, peak RSS from 57448 to 57520 KiB.
+All runs accepted 48 edits with eight cancellations, 688
+operations executed, 1532 inspected, 1680 fresh operations
+and 5446 bytes peak live history. This measures a serial
+first edit including lazy compilation. It says nothing about
+thread scaling. Three isolated runs of the timing driver
+with both targets passed in 1.78, 1.76 and 1.70 s. Each had
+1886 accepted edits and 244 broad edits across 40 reports,
+zero wrong, refused, fallback, history, time and peak failures.
+Both target preview checks passed. Reproduce all guests with
+the two differential stages and the final isolated
+`TOWER_SPLICE_TESTS` invocation in `internal.sh`.

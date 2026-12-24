@@ -1328,6 +1328,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
             observed.observe_word = record_word_use;
             observed.observe_restore = record_restore;
             observed.observe_choice = record_choice;
+            observed.observe_local_read = record_local_price;
         }
         var issue = check_array_owner(program, budget, &at, &observed);
         if issue != null { return heap_problem(issue); }

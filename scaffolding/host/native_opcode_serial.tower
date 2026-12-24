@@ -1144,14 +1144,19 @@ fn same_regions(s: Serial*): bool {
     return j == b.live.length;
 }
 
+fn dense_globals(s: Serial*): bool {
+    // For many tiny globals a writer and value per byte take less space
+    // than a line per owner. Larger objects use the ordinary lazy lines.
+    var size = s.global_size;
+    return size != 0 && size <= 1024 && size*(sizeof(u32)+sizeof(u8)) < s.globals.length*sizeof(Line);
+}
+
 // Seed just the byte lanes touched in previous revisions. This also
 // exposes the incoming byte when a conditional store disappears.
 fn seed(s: Serial*, delta: Edit*, count: usize): bool {
     var t = &s.draft;
-    // For many tiny globals a writer and value per byte take less space
-    // than a line per owner. Larger objects use the ordinary lazy lines.
-    var size = s.global_size;
-    if size != 0 && size <= 1024 && size*(sizeof(u32)+sizeof(u8)) < s.globals.length*sizeof(Line) {
+    if dense_globals(s) {
+        var size = s.global_size;
         s.global_writers = bits(u32*,alloc(u8,size*(sizeof(u32)+sizeof(u8))));
         if s.global_writers != null {
             fill(s.global_writers,0,size*sizeof(u32));
@@ -2958,6 +2963,19 @@ fn reserve_dependencies(s: Serial*, old: Trace*): void {
     }
 }
 
+// A short history fits the first allocation made by vector_push.
+// Reserve larger columns ahead of time. Pages have separate growth
+// rules and may need previous byte versions even without new edits.
+fn prepare_dependencies(s: Serial*, delta: Edit*, count: usize): bool {
+    var pages = &s.old.pages;
+    if s.old.first.length > 8 || s.old.use_count > 8 || s.old.tails.length > 8 ||
+        pages.lines.length >= 8 || pages.sources.length >= 8 {
+        reserve_dependencies(s,&s.old);
+    }
+    if pages.lines.length == 0 && count == 0 && !dense_globals(s) { return true; }
+    return seed(s,delta,count);
+}
+
 // A long frame can leave the next recording with an oversized reservation.
 // Once all lanes have returned, only indices refer to these records. Avoid
 // moving small buffers or trimming normal growth and preview allowances.
@@ -3439,8 +3457,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
             (count <= previous || !vector_reserve(&t.repair,previous)) { return false; }
     } else if !vector_reserve(&t.visits,previous+extra) &&
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
-    reserve_dependencies(s,&s.old);
-    if !seed(s,delta,n) { return false; }
+    if !prepare_dependencies(s,delta,n) { return false; }
     var task: VisitJob = default;
     start_visit_job(&task,s.prior);
     defer finish_visit_job(&task);
