@@ -1,0 +1,10 @@
+import tower;
+fn resolve(T: type): type {
+    var values: i32[2] = {6, 9};
+    var index = 0;
+    var divisor = 0;
+    values[index++] /= divisor;
+    return T;
+}
+fn choose(T: type, value: T): resolve(T) { return value; }
+print(choose(22));

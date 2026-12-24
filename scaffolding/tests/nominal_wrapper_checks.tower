@@ -10,7 +10,7 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[20] = {
+    var cases: WrapperFailure[22] = {
         {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "binding is mutable, escaped or lacks an initializer", null},
         {"/tests/semantic_invalid/nominal_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/nominal_wrapper_order.tower", "before its initialization", null},
@@ -22,6 +22,8 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/generic_type_load.tower", "Strict evaluation reads an uninitialized local", "*address"},
         {"/tests/semantic_invalid/generic_type_divide.tower", "Division by zero", "3 / divisor"},
         {"/tests/semantic_invalid/generic_type_reference.tower", "relocatable typed references", "bits(usize, value)"},
+        {"/tests/semantic_invalid/generic_type_increment.tower", "Strict evaluation reads an uninitialized local", "second =="},
+        {"/tests/semantic_invalid/generic_type_update.tower", "Division by zero", "values[index++] /="},
         {"/tests/template_inputs/invalid/constructor_effect.tower", "Compile-time output requires", "print(9)"},
         {"/tests/template_inputs/invalid/recursive_call.tower", "Tower call stack limit exceeded", "f(T)"},
         {"/tests/semantic_invalid/mask_record.tower", "any and all expect", "masks.any(bad)"},
@@ -33,7 +35,7 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/operator_inputs/stride_large.tower", "Stride padding exceeds 1048576 array elements", "strided(u32, 4194312)"}
     };
     nominal_wrapper_failures(root, &cases[0], countof(cases));
-    puts("Nominal wrappers: 80 runtime, identity, signature, initializer-order and effect failures passed.");
+    puts("Nominal wrappers: 88 runtime, identity, signature, initializer-order and effect failures passed.");
 }
 
 fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): void {

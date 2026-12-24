@@ -360,8 +360,12 @@ If the interpreter encounters an error while computing a type, such as an
 uninitialized read or division by zero, the diagnostic points to the failing
 expression when it has a source span. For example, the checker points to
 the read of [`ready`](../scaffolding/tests/semantic_invalid/generic_type_read.tower#L5)
-inside `result_type`. An explicit `comptime(e)` keeps its stage location
-for interpreter errors.
+inside `result_type`. If an update reads an uninitialized value, the
+diagnostic points to the target, as in
+[`++second`](../scaffolding/tests/semantic_invalid/generic_type_increment.tower#L5).
+If the arithmetic fails, it points to the start of the
+[compound assignment](../scaffolding/tests/semantic_invalid/generic_type_update.tower#L6).
+An explicit `comptime(e)` keeps its stage location for interpreter errors.
 
 ### Reducing Boolean masks
 

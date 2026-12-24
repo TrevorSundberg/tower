@@ -1,0 +1,9 @@
+import tower;
+fn resolve(T: type): type {
+    var first = 1;
+    var second: i32;
+    if first++ + ++second == 3 { return T; }
+    return bool;
+}
+fn choose(T: type, value: T): resolve(T) { return value; }
+print(choose(22));

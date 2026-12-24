@@ -452,8 +452,8 @@ fn sem_lift_coalesce_exit(c: SemanticContext*, block: void*, left: void*, right:
     return sem_control_read(c, block, result);
 }
 
-// Preserve the source interval at a control edge while its surface operand
-// is still known. Only annotate a synthetic result without its own range.
+// Preserve the source interval while the surface operand is still known.
+// Only annotate a synthetic result without its own range.
 fn sem_lift_span(result: void*, source: void*): void {
     var target = sem_get(result);
     var original = sem_get(source);
@@ -743,6 +743,8 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
             }
             var address = sem_control_read(c, block, saved);
             var read = sem_aggregate_load(c, block, address, &place.type);
+            if read == null { return default; }
+            sem_lift_span(read, value.target);
             previous = sem_lift_snapshot(c, block, read);
             if !sem_ok(c) { return default; }
         }
@@ -775,7 +777,12 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
                 if !sem_ok(c) { return default; }
             }
             else {
-                next = sem_lift_binary(c, block, value.op, previous, next, &value.type);
+                // The old value belongs to the target. Arithmetic failures
+                // belong to the update, before its result is saved in a local.
+                var operation = sem_control_binary(c, block, KBinary, value.op, previous, next, &value.type);
+                if operation == null { return default; }
+                sem_lift_span(operation, n);
+                next = sem_lift_snapshot(c, block, operation);
                 if !sem_ok(c) { return default; }
             }
         }

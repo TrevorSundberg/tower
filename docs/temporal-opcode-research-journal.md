@@ -258935,3 +258935,44 @@ fresh arguments at each transition and the proof composes the
 memory effects in order. Both worker counts rejected all seven
 altered proofs. The compiler and proof exporter agreed on all
 15 edited Foundation programs. Temporal repair is unchanged.
+### 2026-12-24 · Keep the source of a staged update
+
+An ordinary type function reading an uninitialized variable pointed to
+the read, but `count++`, `++count` and `count += 1` diagnosed the opening
+brace at 2:27. A zero divisor in `/=` or `%=` did the same. The interpreter
+had already learned to prefer a source expression. In
+`compiler/semantic_expression_lowering.tower` the generated load of the
+previous value and the arithmetic feeding the temporary had empty ranges.
+
+Copy the existing target span to that load. Give the generated arithmetic
+the span of the whole update before saving its result. Use the same
+synthetic-only range helper as control flow. This keeps the target address
+captured once and preserves the right operand's own range. A nested
+`first++ + ++second` now identifies the read of `second` at 5:20. Division
+by zero in `values[index++] /= divisor` points to the update at 6:5. An
+uninitialized right operand still names that operand. There is no change
+to syntax or the location policy for explicit `comptime`.
+
+- Built Linux x64 Release binaries with LLVM 19 and
+  `bash playground/scripts/build-native.sh`. Ran
+  `tower-lr-work-tests scaffolding type-errors` with two new cases in
+  the shared wrapper suite (88 checks), receipt-smoke, staging-extents,
+  editor and eight semantic failure and module cache CTests.
+- Verified 16 locations on x86-64 Linux and wasm32-wasi at one and four
+  workers. The first field probe declared a local struct, so it tested a
+  declaration error. Moving the struct to module scope isolated the field
+  read. A repaired array update checked the index, both modified operands
+  and both elements. It and the short-circuit control printed 22 in both
+  interpreters, Foundation replay and native execution. Formatting was
+  stable on reparse.
+- Compared 875 preflighted inputs with the control at c619402e2. All 576
+  accepted Foundation outputs and 299 rejections agreed. On RTX 4060 Ti
+  nine scene planes, 22 reconstruction hashes and neighborhood WGSL and
+  SPIR-V matched b50bd19e7.
+- Idle Ryzen 5 9600X, same path and resources, one warmup and seven
+  alternating `--jobs 1 --emit foundation --timings` runs. Whole-compile
+  medians for 20,000 staged updates were 300.79 to 302.64 ms. Subtracting
+  a zero-iteration compile in each round gave median deltas of 49.28 to
+  50.13 ms. The eight outputs matched. This small difference does not
+  isolate an interpreter cost. Further checks can cover other generated
+  operations when they have a distinct source location.
