@@ -259573,3 +259573,57 @@ both kernels. All 46 negatives and 14 further edits to raw Foundation
 failed before output. All 320 execution comparisons matched. The
 result covers one initialized array of words and constant indices.
 The general profile safety theorem remains open.
+
+### 2026-12-24 — Link repeated visits in the full row array
+
+A 195-frame recording spent about 259 ms inside the instrumented guest
+and recorder callbacks, 25 ms building the edit plan and less than
+0.03 ms publishing. The medians come from four accepted alternating
+process pairs per direct mode on the i7-12700KF. Measurements with
+seven monotonic timestamps per frame ran separately from sampling and
+the unchanged timing driver. Of 8,774 CPU samples filtered to the guest
+call, 7,846 landed in the host, 820 in the guest and 108 elsewhere.
+Appending compact rows accounted for 683 host samples. The instruction
+addresses were resolved against each process's own mapping.
+
+When a repeated site appends a full row in spare capacity there are
+no blocks and no short repair rows. The prior row must also be in the
+full array. Link it directly, preserving the old-trace cursor, prior
+producer and latest visit. The general path shares that operation for
+a previous full row even when the new visit is in a block. Block and
+repair linking keep their existing encodings. Moving just the format
+test into a separate function split the two screening pairs.
+
+The source scan fixture now links two nonadjacent full rows and then
+crosses into an overflow block. Six deliberate errors were rejected,
+covering the forward link, prior and latest definitions, old cursor,
+intervening row and the link into the block.
+
+The initial profiling and screening used a cached native backend
+archive. Rebuilding it from 7478996de reproduced that archive. The
+compiler on bc9ff94f8 uses the native backend from c925dbb81. The
+new archive changed the instrumented guest. Rebuild it with
+`instrument_recovery.tower --serial`, verify with `opt-19` and
+compile with `llc-19 -O1`. Both hosts used the new guest for the
+comparison below. The two host objects, replay drivers and timing
+harness matched the earlier builds byte for byte. Use the earlier
+study's Linux bootstrap flags, CPU masks and idle checks.
+
+The private reference remains `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+Only the two Tower hosts were timed. Each process built nine fresh
+windows. Each row gives medians of four accepted alternating pairs.
+The idle check excluded the third pair in batch and scheduled modes.
+
+| Mode | Whole process, seconds | Corrections only, ms | Peak RSS, KiB |
+| --- | ---: | ---: | ---: |
+| Direct batch | 2.733 → 2.645 | 7.580 → 7.495 | 378272 → 378092 |
+| Separate edits | 2.783 → 2.709 | 14.499 → 14.529 | 377064 → 377276 |
+| Four scheduled workers | 3.760 → 3.623 | 7.955 → 7.797 | 402670 → 395976 |
+
+All twelve pairs improved whole-process time. Correction-only
+medians fell 1.12% for batches and 1.98% for scheduled work, and
+rose 0.21% for separate edits. Peak RSS moved in both directions.
+All 12 detailed replays matched the earlier outputs and operation
+counts. History layout and temporal input correction are unchanged.
+The 60 shorter runs and ten through the end of a match reproduced
+the receipts and visit streams for all 8,390 corrections.

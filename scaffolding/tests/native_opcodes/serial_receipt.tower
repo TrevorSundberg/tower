@@ -474,6 +474,29 @@ fn check_scalar_visits(): void {
         compact.latest == 7 && compact.prior == 4,"Trace limit changed the last compact binding");
 }
 
+// A full row can point into a later block. Keep the old-trace cursor
+// separate from the two most recent definitions on either side.
+fn check_full_links(): void {
+    var s: Serial = {limit:5,..default};
+    s.lane = &s.coordinator;
+    var t = &s.draft;
+    defer dispose(t);
+    var chain: Binding = {first:17,..default};
+    require(vector_reserve(&t.visits,4) &&
+        append(&s,{site:7,value:11,..default},&chain) == 1 &&
+        append(&s,{value:12,..default},null) == 2 &&
+        append(&s,{site:7,value:13,..default},&chain) == 3,"Missing full visits");
+    require(chain.first == 17 && chain.prior == 1 && chain.latest == 3 &&
+        t.visits.data[0].next == 3 && t.visits.data[1].next == 0 && t.visits.data[2].next == 0,
+        "Full link changed the wrong visit");
+    require(add_block_row(t,{14,7,0,0,0}) && link_visit(t,&chain,4) &&
+        append(&s,{site:7,value:15,..default},&chain) == 5,"Missing overflow visits");
+    require(chain.first == 17 && chain.prior == 4 && chain.latest == 5 &&
+        saved_row(t,3).next == 4 && saved_row(t,4).next == 5 && saved_row(t,5).next == 0 &&
+        saved_word(t,3) == 13 && saved_word(t,4) == 14 && saved_word(t,5) == 15,
+        "Visit chain lost the full row or its successors");
+}
+
 // Cross both encoding boundaries on the same visit chain. After the
 // tables grow, the old entries must still name the original producers.
 fn check_visit_storage(): void {
@@ -1281,6 +1304,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if strcmp(argv[1],"compiler-sweep") == 0 { return check_compiler_splices(s,200); }
     if strcmp(argv[1],"source_scan") == 0 || strcmp(argv[1],"import_scan") == 0 {
         check_visit_blocks();
+        check_full_links();
         check_repair_links();
         var long_scan = tw_native_open();
         var growing = tw_native_open();

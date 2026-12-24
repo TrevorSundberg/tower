@@ -1321,6 +1321,15 @@ fn promote_link(t: Trace*, row: RepairVisit*, prior: u32, id: u32): bool {
     return wide_links(t,row,init(VisitLinks){v.header,v.first,v.second,id});
 }
 
+// The caller has a previous visit in the full row array. A later
+// occurrence can still be in an overflow block.
+fn link_full(t: Trace*, b: Binding*, id: u32): void {
+    var prior = b.latest;
+    t.visits.data[prior-1].next = id;
+    b.prior = prior;
+    b.latest = id;
+}
+
 fn link_visit(t: Trace*, b: Binding*, id: u32): bool {
     var prior = b.latest;
     if prior > prefix_count(t) {
@@ -1331,7 +1340,10 @@ fn link_visit(t: Trace*, b: Binding*, id: u32): bool {
         if row.site == WideVisit { t.links.data[link_index(row)].next = id; }
         else if id-prior <= maxof(u8) { row.gap = convert(u8,id-prior); }
         else if !promote_link(t,row,prior,id) { return false; }
-    } else if prior != 0 { t.visits.data[prior-1].next = id; }
+    } else if prior != 0 {
+        link_full(t,b,id);
+        return true;
+    }
     b.prior = b.latest;
     b.latest = id;
     return true;
@@ -1572,6 +1584,8 @@ fn append_compact(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
     } else {
         t.visits.data[n] = entry;
         t.visits.length = n+1;
+        link_full(t,b,id);
+        return id;
     }
     if !link_visit(t,b,id) { fail(s,"Cannot store visit link"); return 0; }
     return id;
