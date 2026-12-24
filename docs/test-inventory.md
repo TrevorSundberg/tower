@@ -185,7 +185,7 @@ for `base64_value` against the literal alphabet, `encode_group` parity,
 binary round-trips with whitespace across and inside quads, malformed lengths,
 padding and high-byte rejections, exact wrapped buffer sizes, and encoded
 length overflow at the target pointer width.
-`library/base64.tower` is shipped in `scaffolding/builtin_modules.txt` and
+`library/base64.tower` belongs to the [built-in module selection](../scaffolding/tools/builtin_module_sources.tower) and
 replaces the local Base64 decoder and chunking loops in
 `benchmarks/intgine/crude_port/replay_json.tower`,
 `library/intgine/navigation_source.tower` and `tests/temporal_filter_edits.tower`.

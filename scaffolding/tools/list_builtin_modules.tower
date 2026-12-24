@@ -1,0 +1,33 @@
+import tower;
+import builtin_module_inventory;
+import tool_streams_posix;
+import tool_words;
+import .library.bytes;
+import .library.bytes_types;
+import .library.vector;
+import .library.libc;
+
+extern fn fflush(file: void*): i32;
+
+// The configure step runs before Ninja can load the executable depfile.
+// Keep the actual imported sources, startup objects and runtime as inputs.
+fn list_builtin_inputs(path: u8*): i32 {
+    var text: ByteBuffer = default; var inputs: vector(ByteBuffer) = default;
+    defer bytes_dispose(&text); defer tool_words_close(&inputs);
+    if !tool_read_file(path, BuiltinInventoryLimit, &text)
+        || !tool_depfile_words(text.data, text.length, &inputs) || inputs.length == 0 { return 1; }
+    foreach (var &input in &inputs) { if puts(input.data) < 0 { return 1; } }
+    return fflush(null) == 0 ? 0 : 1;
+}
+
+fn list_builtin_modules(): i32 {
+    var depfile = getenv("TOWER_BUILTIN_DEPFILE");
+    if depfile != null { return list_builtin_inputs(depfile); }
+    var modules: vector(u8*) = default;
+    defer vector_dispose(&modules);
+    if !builtin_modules(&modules) { return 1; }
+    foreach (var name in &modules) { if puts(name) < 0 { return 1; } }
+    return fflush(null) == 0 ? 0 : 1;
+}
+
+exit(list_builtin_modules());

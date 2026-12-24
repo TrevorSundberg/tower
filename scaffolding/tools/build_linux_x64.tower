@@ -1,4 +1,5 @@
 import tower;
+import builtin_module_inventory;
 import tool_process_linux;
 import tool_files_posix;
 import tool_files_linux;
@@ -96,17 +97,9 @@ fn copy_member(root: u8*, destination: u8*, name: u8*): bool {
 
 fn install(b: Build*): bool {
     var output = "package/share/tower";
-    var manifest: ByteBuffer = default; defer bytes_dispose(&manifest);
-    var list: ByteBuffer = default; defer bytes_dispose(&list);
-    if !tool_join(&manifest, b.src, "builtin_modules.txt") || !driver_read_file(manifest.data, &list) { return false; }
-    var start: usize = 0;
-    for (var at: usize = 0; at <= list.length; at++) {
-        if at == list.length || list.data[at] == *"\n" {
-            list.data[at] = 0;
-            if start < at && !copy_member(b.src, output, list.data + start) { return false; }
-            start = at + 1;
-        }
-    }
+    var modules: vector(u8*) = default; defer vector_dispose(&modules);
+    if !builtin_modules(&modules) { message("Invalid built-in module selection\n"); return false; }
+    foreach (var name in &modules) { if !copy_member(b.src, output, name) { return false; } }
     return build_guest_resources(b, output);
 }
 

@@ -87,9 +87,19 @@ if(TOWER_NATIVE)
   endif()
   # Relocatable resources include the generated Tower runtime target artifacts.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
-  # Production resource ownership is independent of the caller's test file rule.
-  set(builtin_inventory "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/builtin_modules.txt")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${builtin_inventory}")
+  # The host entry selects the resources for both configure_file and the SCC kit.
+  set(builtin_tools "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tools")
+  set(builtin_entry "${builtin_tools}/list_builtin_modules.tower")
+  set(builtin_host "${CMAKE_CURRENT_BINARY_DIR}/list_builtin_modules")
+  set(builtin_inventory "${CMAKE_CURRENT_BINARY_DIR}/builtin_modules.txt")
+  execute_process(COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${builtin_entry}" --jobs "${TOWER_COMPILER_JOBS}"
+    -o "${builtin_host}" --depfile "${builtin_host}.d" COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env "TOWER_BUILTIN_DEPFILE=${builtin_host}.d" "${builtin_host}"
+    OUTPUT_FILE "${builtin_host}.inputs" COMMAND_ERROR_IS_FATAL ANY)
+  file(STRINGS "${builtin_host}.inputs" builtin_inputs)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TOWER_BOOTSTRAP_COMPILER}" ${builtin_inputs})
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env --unset=TOWER_BUILTIN_DEPFILE "${builtin_host}"
+    OUTPUT_FILE "${builtin_inventory}" COMMAND_ERROR_IS_FATAL ANY)
   file(STRINGS "${builtin_inventory}" builtin_modules)
   foreach(resource IN LISTS builtin_modules)
     configure_file("scaffolding/${resource}" "share/tower/${resource}" COPYONLY)

@@ -1,11 +1,12 @@
 import tower;
+import builtin_module_sources;
 import tool_files_posix;
 import tool_streams_posix;
 import .library.bytes;
+import .library.libc;
 import .library.bytes_types;
 import .library.vector;
 import .library.zip_archive;
-import .compiler.host_text;
 import .compiler.utf8;
 
 extern fn strchr(text: u8*, character: i32): u8*;
@@ -45,22 +46,41 @@ fn builtin_module_namespace(path: u8*): bool {
         || strchr(path + strlen(library), convert(i32, ToolPathByte.Slash)) == null);
 }
 
-// Returned paths borrow text until the consumer finishes copying its modules.
-fn builtin_modules_read(repository: u8*, inventory_name: u8*, text: ByteBuffer*, modules: vector(u8*)*): bool {
-    var path: ByteBuffer = default; defer bytes_dispose(&path);
-    if !tool_join(&path, repository, inventory_name)
-        || !tool_read_file(path.data, BuiltinInventoryLimit, text) || !host_text_terminate(text) { return false; }
-    var at: usize = 0;
-    while at < text.length {
-        var start = at;
-        while at < text.length && text.data[at] != *"\n" { at++; }
-        var end = at;
-        if end > start && text.data[end - 1] == *"\r" { end--; }
-        var name = text.data + start;
-        text.data[end] = 0;
-        if !package_member_name(name, end - start)
-            || !builtin_inventory_member(name) || !vector_push(modules, name) { return false; }
-        at++;
+// Individual names are literals. A consumer can mark its own entries as
+// accounted for without changing the declaration or a second consumer's list.
+fn builtin_modules(modules: vector(u8*)*): bool {
+    var sources = builtin_module_sources();
+    foreach (var name in &sources.paths) {
+        if name == null || !package_member_name(name, strlen(name)) || !builtin_inventory_member(name)
+            || strchr(name, convert(i32, *";")) != null { return false; }
+        foreach (var previous in modules) { if strcmp(previous, name) == 0 { return false; } }
+        if !vector_push(modules, name) { return false; }
     }
     return modules.length != 0;
+}
+
+// Browser examples consume the line-oriented export. Check its contents
+// and order before publishing. A checkout may use CRLF instead of LF.
+fn builtin_export_matches(text: ByteBuffer*, modules: vector(u8*)*): bool {
+    var at: usize = 0;
+    foreach (var name in modules) {
+        var length = strlen(name);
+        if text.length - at < length || memcmp(text.data + at, name, length) != 0 { return false; }
+        at += length;
+        if at < text.length && text.data[at] == *"\r" { at++; }
+        if at == text.length || text.data[at] != *"\n" { return false; }
+        at++;
+    }
+    return at == text.length;
+}
+
+fn builtin_modules_checked(repository: u8*, inventory_name: u8*, modules: vector(u8*)*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !builtin_modules(modules) || !tool_join(&path, repository, inventory_name)
+        || !tool_read_file(path.data, BuiltinInventoryLimit, &text) || !builtin_export_matches(&text, modules) {
+        puts("Regenerate the built-in list with tools/list_builtin_modules.tower");
+        return false;
+    }
+    return true;
 }

@@ -2425,9 +2425,10 @@ their count expectations under `share/tower/library`. It installs the shared
 `graph_components_checks_test.tower` oracle and `utility_checks.tower` under
 `share/tower/tests`, and the five native link inputs under `providers`. The
 wrong companion imports the shared fixed cases. The frontend standalone
-calls both families through the positive companion. The ordinary native and
-browser compilers select their modules from `scaffolding/builtin_modules.txt`.
-Add production modules there when introducing them. A helper used only by
+calls both families through the positive companion. Add production modules
+to [the Tower selection](../tools/builtin_module_sources.tower) and
+[regenerate the browser export](../../docs/project-build-inventory.md#built-in-compiler-resources).
+A helper used only by
 companions belongs to the optional installation even if its name matches
 the ordinary source suffix.
 The legacy graph-components registration remains active.

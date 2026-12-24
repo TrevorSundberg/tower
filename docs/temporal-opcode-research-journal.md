@@ -261155,3 +261155,47 @@ post-warm-up runs per compiler was 67.42 ms then 66.95 ms for the graph.
 The normalized fast path took about 0.03 ms in both builds, too short
 to measure per-operation effects. All printed 2812462500. No speedup
 claim.
+
+### 2026-12-24 · Native built-in resources selected by a Tower entry
+
+The earlier compiler fixture migration left production modules in
+`scaffolding/builtin_modules.txt`. At `6c7751202` the self-build split lines
+itself, native CMake read the list independently, and packaging had separate
+path checks. The [Tower declaration](../scaffolding/tools/builtin_module_sources.tower)
+now selects the ordered modules. The installer, compiler project and packaging
+tools share validation and get independent mutable slots. Native CMake runs the
+[entry](../scaffolding/tools/list_builtin_modules.tower) with the host bootstrap
+to obtain its copy and SCC install list. Its configure dependencies come from
+the compiler's actual depfile using the existing Tower Make-word reader.
+CMake still copies resources and rejects stale flat library files.
+Browser examples retain a generated text export. Bootstrap and Playground
+packagers reject drift. The [inventory](project-build-inventory.md#built-in-compiler-resources)
+has the export command and executable source check.
+
+Linux x64, LLVM 19, Release, Ninja, checked-in bootstrap and eight build jobs.
+In an isolated export without the text list, both
+`bash playground/scripts/build-native.sh` and
+`bash playground/scripts/build_linux_x64.sh` built the compiler.
+The self-build took 35.63 seconds and its 152 module files matched source.
+The final clean native build took 24.03 seconds. Running the host entry adds
+about 0.8 seconds to an explicit configure on this machine. An unchanged
+Ninja build did no work. Touching each of 30 inputs independently produced
+one regeneration and a clean next invocation. The startup object and libc
+checks used a private sysroot. The runtime-only edit also regenerated the list.
+
+Adding one path in a private declaration installed just that extra module.
+A clean comparison initially exposed a stale driver object. Exporting
+`6c7751202` over the earlier build had preserved the incoming source timestamp
+before that object. Writing the same `stronghold/array_owner.tower` bytes as an
+ordinary edit rebuilt the driver and relinked. All objects, the compiler and
+165 resource files then matched at the same build path. Relocating the build
+changed just the ModuleID comments in ten runtime IR files. Removing the extra
+entry triggered the stale-file checks in the build and distribution directories.
+An independently installed nested resource survived.
+
+A duplicate, parent traversal, list separator or path outside the resource
+namespace stopped the export before output. Missing source stopped native
+configuration. The source check rejected a missing, empty, changed, reordered,
+truncated or extended text export and accepted LF and CRLF. Direct browser
+readers still need this generated file. Removing their dependency on the
+checked-in export remains separate work.

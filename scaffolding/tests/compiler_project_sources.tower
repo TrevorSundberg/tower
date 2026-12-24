@@ -1,12 +1,42 @@
 import tower;
 import utility_checks;
+import .tools.builtin_module_inventory;
 import .tools.compiler_project_files;
 import .tools.compiler_project_test_sources;
+import .library.bytes_types;
+import .library.vector;
 import .backend.wasm_bytes;
 import .backend.wasm_names;
 import .backend.wasm_object_types;
 
 extern fn exit(status: i32): void;
+
+fn check_builtin_sources(project: CompilerProjectFiles*): void {
+    var modules: vector(u8*) = default;
+    defer vector_dispose(&modules);
+    utility_check(builtin_modules_checked("scaffolding", "builtin_modules.txt", &modules)
+        && modules.length == convert(usize, project.builtin_count), "Built-in export differs from the compiler");
+    for (var i: usize = 0 .. modules.length) {
+        var name = modules.data[i];
+        utility_check(wasm_names_get(&project.names, wasm_text_bytes(name)) == convert(u32, i), name);
+    }
+
+    // Bootstrap marks entries as it verifies them. Each consumer owns its slots.
+    modules.data[0] = null;
+    var again: vector(u8*) = default;
+    defer vector_dispose(&again);
+    utility_check(builtin_modules(&again) && again.data[0] != null, "Shared mutable built-in list");
+    again.length = 2;
+    again.data[0] = "a"; again.data[1] = "b";
+    var text: ByteBuffer = {data: "a\r\nb\r\n", length: 6, ..default};
+    utility_check(builtin_export_matches(&text, &again), "CRLF export rejected");
+    text.length = 4;
+    utility_check(!builtin_export_matches(&text, &again), "Truncated export accepted");
+    text.data = "b\na\n";
+    utility_check(!builtin_export_matches(&text, &again), "Reordered export accepted");
+    text.data = "a\nb\nc\n"; text.length = 6;
+    utility_check(!builtin_export_matches(&text, &again), "Extra export accepted");
+}
 
 fn check_project_fixture(project: CompilerProjectFiles*, name: u8*): void {
     var index = wasm_names_get(&project.names, wasm_text_bytes(name));
@@ -18,6 +48,7 @@ fn check_project_sources(): i32 {
     var project: CompilerProjectFiles = default;
     defer compiler_project_files_close(&project);
     if !compiler_project_sources(&project, ".") { return 1; }
+    check_builtin_sources(&project);
 
     var tests = compiler_project_test_sources();
     foreach (var name in &tests.formatter.paths) { check_project_fixture(&project, name); }

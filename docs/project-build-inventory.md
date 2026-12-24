@@ -2,7 +2,35 @@
 
 This inventory starts at `be4a656fb` and includes a second pass over the build recipes and manifests at `577b176da` and the live edit migration below. The tables identify which file owns each choice and where a caller can override it.
 
-The built-in library list still lives in a text manifest. Scalar and frame fixtures retain their sidecar execution profiles for direct compiler tests. The native-opcode check now selects its ordinary and retained profiles through Tower imports and module properties. The retained Linux driver configures its platform object and frame ABI bindings through CMake. [Built-in modules](../scaffolding/builtin_modules.txt) · [Opcode](../scaffolding/tests/native_opcodes/configured/project.tower) · [Scalar](../scaffolding/tests/temporal_scalar/execution.profile) · [Frame](../scaffolding/tests/temporal_frame/execution.profile) · [Driver](../cmake/TowerDriver.cmake)
+Scalar and frame fixtures retain their sidecar execution profiles for direct compiler tests. The native-opcode check now selects its ordinary and retained profiles through Tower imports and module properties. The retained Linux driver configures its platform object and frame ABI bindings through CMake. [Opcode](../scaffolding/tests/native_opcodes/configured/project.tower) · [Scalar](../scaffolding/tests/temporal_scalar/execution.profile) · [Frame](../scaffolding/tests/temporal_frame/execution.profile) · [Driver](../cmake/TowerDriver.cmake)
+
+### Built-in compiler resources
+
+Edit the ordered [Tower declaration](../scaffolding/tools/builtin_module_sources.tower)
+and its array length together. The Linux self-build and editable compiler
+project import it through [the inventory API](../scaffolding/tools/builtin_module_inventory.tower).
+Native CMake runs the [host entry](../scaffolding/tools/list_builtin_modules.tower)
+at configure time. It uses the resulting build-directory list to copy resources
+and install the optional SCC test kit. A flat library file left over from an
+earlier selection still stops configuration. Remove the obsolete build copy or
+configure a fresh directory. Nested project resources can coexist with the kit.
+
+The Playground, Pong and standalone shader examples include readers that run
+without a host compiler. Regenerate their [text export](../scaffolding/builtin_modules.txt)
+from the repository root after changing the declaration. The temporary file
+keeps a failed export from truncating the tracked copy.
+
+```sh
+mkdir -p build
+bootstrap/linux-x64/towerc scaffolding/tools/list_builtin_modules.tower -o build/list-builtin-modules
+build/list-builtin-modules > build/builtin_modules.txt && cp build/builtin_modules.txt scaffolding/builtin_modules.txt
+```
+
+Bootstrap and Playground packaging check every exported name and its position.
+The executable check below also checks the built-in prefix of the editable
+project. The export accepts LF or CRLF and requires a final line ending.
+
+### Editable compiler tests
 
 The [compiler project entry](../scaffolding/tools/package_compiler_project.tower)
 imports the [test source selection](../scaffolding/tools/compiler_project_test_sources.tower)
@@ -19,8 +47,9 @@ bootstrap/linux-x64/towerc scaffolding/tests/compiler_project_sources.tower -o b
 build/check-project-sources
 ```
 
-An audit from `c619402e2` through `f035e7060` found changes to six external
-recipes since the previous inventory.
+An audit from `c619402e2` through `6c7751202` found changes to six external
+recipes since the previous inventory. This includes the later branch-local
+borrow and Lean last-write checks in the proof recipes.
 
 | Recipe | Choices still outside Tower |
 | --- | --- |

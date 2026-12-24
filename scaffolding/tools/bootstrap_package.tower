@@ -185,15 +185,15 @@ fn bootstrap_verify_copy(modules: vector(u8*)*, files: vector(BootstrapFile*)*, 
 }
 
 fn bootstrap_source_hashes(input: BootstrapInputs*, files: vector(BootstrapFile*)*, out: ByteBuffer*): bool {
-    var inventory: ByteBuffer = default; var modules: vector(u8*) = default;
-    defer bytes_dispose(&inventory); defer vector_dispose(&modules);
+    var modules: vector(u8*) = default; defer vector_dispose(&modules);
     var inventory_name = "scaffolding/builtin_modules.txt";
-    if !builtin_modules_read(input.repository, inventory_name, &inventory, &modules) { puts("Invalid builtin module inventory"); return false; }
+    if !builtin_modules_checked(input.repository, inventory_name, &modules) { return false; }
     var names: ByteBuffer = default; var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&names); defer bytes_dispose(&path); defer bytes_dispose(&source);
     if !bootstrap_git(input, "inputs", &names) || names.length == 0 || names.data[names.length - 1] != 0
         || !bootstrap_text(out, "{") { return false; }
     var tracked_inventory = false;
+    var tracked_sources = false;
     var start: usize = 0;
     while start < names.length {
         var end = start;
@@ -202,12 +202,13 @@ fn bootstrap_source_hashes(input: BootstrapInputs*, files: vector(BootstrapFile*
             || !tool_read_file(path.data, BootstrapInputLimit, &source)
             || !bootstrap_verify_copy(&modules, files, names.data + start, &source) { return false; }
         if strcmp(names.data + start, inventory_name) == 0 { tracked_inventory = true; }
+        if strcmp(names.data + start, "scaffolding/tools/builtin_module_sources.tower") == 0 { tracked_sources = true; }
         if start != 0 && !bootstrap_text(out, ",") { return false; }
         if !bootstrap_string(out, names.data + start, end - start) || !bootstrap_text(out, ":")
             || !bootstrap_hash(out, source.data, source.length) { return false; }
         start = end + 1;
     }
-    if !tracked_inventory { puts("Builtin module inventory is untracked"); return false; }
+    if !tracked_inventory || !tracked_sources { puts("Builtin module inventory is untracked"); return false; }
     foreach (var missing in &modules) {
         if missing != null { puts("Missing or duplicate tracked builtin module:"); puts(missing); return false; }
     }

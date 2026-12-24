@@ -656,8 +656,10 @@ hosted ELF linker links the compiler against LLVM and the explicit SDK.
 processes. Each compiler runs with one worker. Use `TOWER_BUILD_JOBS=1` for a
 serial build.
 
-The package contains the compiler, the checkout's `scaffolding/builtin_modules.txt`
-members and ten guest runtimes built from the checkout. The
+The package contains the compiler, the [built-in modules](../scaffolding/tools/builtin_module_sources.tower)
+and ten guest runtimes built from the checkout. The self-build reads the
+selection directly from Tower. [Regenerate the browser export](../docs/project-build-inventory.md#built-in-compiler-resources)
+after changing that selection. The
 [Tower builder](../scaffolding/tools/linux_guest_resources.tower) compiles
 the browser and WASI runtimes from the same memory and byte operations.
 The browser supplies print and trap and calls `tower_main`. The WASI
