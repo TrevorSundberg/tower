@@ -14514,3 +14514,125 @@ tests passed in 3,328.72 s while sharing the machine. Jenkins
 the replay when the value being assigned is a saved number.
 Keep rejecting any combination until the proof accounts for
 the corresponding Foundation rows.
+
+
+### 2026-12-25 · Restoring a saved number through a copied reference
+
+[Restore a price](../../scaffolding/examples/proofs/README.md#restore-a-price-through-a-copied-reference)
+uses two different kinds of copy. A saved number remains usable when
+the array changes. An earlier address of the same element can expire.
+The example saves 55, writes 37 through a second name, copies that
+name and restores 55. A reference to the second price survives both
+writes. On a successful allocation it prints 37, 55 and 37. No
+lifetime annotations or changes to the ordinary Tower grammar.
+
+**What changed.** The [profile](../../scaffolding/stronghold/array_owner.tower)
+already checked the physical copy and the destination's latest write.
+It used to reject combining a pointer copy with a saved-number write
+because the proof could not represent that copy. Keep the separate
+branch restriction and support this combination on the straight-line
+path. The [exporter](../../scaffolding/tests/proof_lean_array_contract.tower)
+retains the destination, source and index in a new operation, consuming
+one source slot and one reference entry. The write names both the
+reference and the precise saved word. The two layouts have to check
+independently.
+
+**What is proved.** In [Lifetime](../../scaffolding/tests/proof_lean_last_write.tower),
+`forward` checks the source's element and current write version, checks
+bounds and requires a fresh destination. It advances by two physical
+rows. `exact` proves equality to an independent live-use rule plus the
+currency of incoming references needed by the continuation. The new
+source occurrence counts as a use, even if the destination is never
+read. `Exclusive` at a write quantifies over future uses, including
+these copies. `Protects.copyRef` records that both names designate the
+same element, with unchanged heap, words and helper arguments. Six new
+decisions in `checks` cover renewal, staleness after a write, a later
+use through the original, a different index, overwriting a binding
+and an unbound source.
+
+`executesCopy` interprets the exact two alias rows for every compatible
+source frame and continuation. Both rows leave the heap untouched and
+preserve all slots except the temporary and new local. `executesWrite`
+takes a successful saved-word step and proves that the two operand
+declarations and assignment produce the same heap and single scalar
+action for every compatible frame with distinct temporaries and an
+unclobbered word source. Reuse the same row definition for straight-line
+and branch-local saved-word stores. Include the result in `guarded`
+at every such reference write and the two-row result at every
+reference copy. Both go through `throughout` into the `Connected`
+theorem for each width. `keepsWord` continues to preserve the held
+elements and the permission check on the remaining actions.
+
+**Limits.** These statements apply to this executable element model.
+Frame compatibility is explicit in the two local row theorems. The
+program theorem also checks physical row construction, fresh slot
+identifiers, the separate row interpreter for outgoing calls, the
+permission scan and the heap history. A full simulation from all
+typed Foundation frames to the model remains open. Trust the
+projection, model and proof kernels. Build admission does not run
+the external proof tools. The scoped owner requires initialized
+constant-index elements, a null guard and deferred release. Branch
+local bindings still use their own proof language. Keep rejecting
+copied references there until both arms and their join are covered.
+
+**Audit.** The first proof of scan equivalence used a simplification
+that introduced `propext` into six named results. Replaced it with
+Boolean equalities. Lean then reported no axiom dependencies on all
+446 results. The first isolated write proof had to unfold both
+temporary updates to identify the operand slots. With these two
+execution lemmas, Lean audited 448 results without axiom dependencies.
+The two registered restore-price tests passed in 161.52 s on a shared
+machine. Tower checked 4,770 declarations with one and four workers.
+The reports matched byte for byte. Lean's standalone checker accepted
+the same export.
+
+
+**Controls.** Replaced each of eleven proof bodies with expression
+1523 and separately changed each of the three operands of the two
+copies and two writes. The source, destination and index as well as
+the saved number matter. Both worker counts rejected all 22 body
+and 24 operand replays. The latter failed at line 1305615. One
+changed the later source to the stale original and two exchanged
+the saved words individually.
+
+With LLVM 19 and Lean 4.37.0 on Linux x86-64, run
+
+```sh
+ctest --test-dir build/native -V -R '^tower-driver-stronghold-units$'
+LEAN_NUM_THREADS=2 TOWER_LEAN_JOBS=4 ctest --test-dir build/proofs -V -j2 -R '^tower-proof-(lean-)?(restore-price|update-prices|write-through|return-price|branch-price|local-price|branch-call|price-changes|sale-label|trial-price|capped-price)$'
+```
+
+The isolated driver passed in 300.36 s. For fourteen programs, the
+separate exporter and the profile agreed on seven acceptances, six
+conflicting uses and the unsupported branch. All 224 interpreter
+runs matched. Both interpreters, source and re-emitted Foundation,
+one and four jobs produced 112 successful ordinary runs, 56
+successful profile runs and 56 expected refusals without output.
+Controls include expired and unused copies, equal prices, a stale
+writer, a competing read through a sibling, an owner update, two
+copied addresses, repeated restoration and a chain of three names.
+Of 24 native builds on six cases, 20 ran with the expected output.
+Four stale inputs produced no executable or IR. All eight accepted
+pairs had byte-identical optimized LLVM and x86-64 `.text`. These
+are code comparisons on this machine. Timings with concurrent
+qualification are functional checks only.
+
+**Previous qualification.** Jenkins 1119 passed on `816e3c240` in
+1,150.556 s with 0.001 s in the queue. For the copied-reference
+change the first local run lost its base after 812.26 s. On the
+updated base a full run reached 900 s with all browser tests
+finished. Kept the distinct first-edit checks and used verified
+inputs for the repeat. With both hooks enabled, `git commit` on
+tree `09fe39944` over `4e49f950a` passed the complete recipe in
+854.196 s. All 153 native language tests and 27 drivers passed,
+as did ASan, TSan, bootstrap, packaging and deployment verification.
+Node had 556 passes and two skips. Playwright had 227 passes and
+one skip. Verified the archive hash and all 37 files in 28 examples
+before pushing `a90663eb4`. Jenkins 1121 selected that revision.
+The earlier published receipt still named `d9eec2ad2`. Local
+package checks alone cannot establish public availability.
+
+**Next check.** Keep both arms of a conditional and their continuation
+in the proof when the caller copied a reference before the decision.
+An old name must remain unusable after a write in either reachable
+arm even when both arms happen to return the same value.

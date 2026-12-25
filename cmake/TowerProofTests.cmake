@@ -86,6 +86,8 @@ add_test(NAME tower-proof-update-prices COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/update_prices.tower")
 add_test(NAME tower-proof-write-through COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/write_through.tower")
+add_test(NAME tower-proof-restore-price COMMAND tower-proof-check
+  "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/restore_price.tower")
 add_test(NAME tower-proof-return-price COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/return_price.tower")
 add_test(NAME tower-proof-branch-price COMMAND tower-proof-check
@@ -369,6 +371,11 @@ if(TOWER_LEAN_EXECUTABLE)
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DWRITE_THROUGH=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/write_through.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-restore-price
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DBINDINGS=ON" "-DRESTORE_PRICE=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/restore_price.tower"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-return-price
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

@@ -2901,9 +2901,47 @@ build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Refere
 This rule covers new names for constant-index elements of one
 initialized, null-checked `usize` array with deferred release.
 You can pass the names to a checked transfer helper for distinct
-elements. For a block with price comparisons or a write from a
-saved number, use a direct address. The separate proof for those
-operations cannot yet represent a copied reference.
+elements. In a block with price comparisons, use a direct address
+for each reference. The separate branch proof still needs it.
+
+### Restore a price through a copied reference
+
+[Restore a price](stronghold_access/restore_price.tower) puts the
+first price on sale and then puts it back. On allocation success
+it prints 37, 55 and 37.
+
+```tower
+var previous = *original;
+var sale = *second;
+*handle = sale;
+print(*handle);
+
+var current = handle;
+*current = previous;
+print(*current);
+print(*second);
+```
+
+The number in `previous` stays 55 when the first price changes.
+The name `original` can no longer supply a reference after the write
+through `handle`. Try changing `var current = handle;` to
+`var current = original;`. Stronghold rejects the copy. Even setting
+both initial prices to 55 leaves the old reference stale.
+
+You can run the example in the ordinary Playground. With a rebuilt
+compiler, run the profile and then inspect the separate proof.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/restore_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Restore.lean &&
+  lean Restore.lean
+```
+
+The proof checks which address and saved number each assignment
+uses, including the two rows that create each copied reference.
+A later read of the second element keeps its own permission
+through both writes to the first.
 
 ### Read prices by index
 

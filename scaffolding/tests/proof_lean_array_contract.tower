@@ -359,7 +359,13 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
             if pos >= d.slots.length { return false; }
             var slot = d.slots.data[pos];
             pos++;
-            if use == 12 {
+            if use == 13 {
+                if count != 0 || saved >= d.references.length || pos >= d.slots.length { return false; }
+                lean_text(".reborrow "); lean_decimal(slot); lean_text(" ");
+                lean_decimal(d.slots.data[pos]); lean_text(" "); lean_decimal(d.references.data[saved]);
+                pos++;
+                saved++;
+            } else if use == 12 {
                 if stage == 9 || d.slots.length-pos < 2 { return false; }
                 lean_text(".localRead "); lean_decimal(slot); lean_text(" "); lean_decimal(d.slots.data[pos]);
                 var access_count = d.slots.data[pos+1];

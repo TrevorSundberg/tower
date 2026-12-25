@@ -182,6 +182,14 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=55; var p=&a[0]; var q=p; *q=a[1]; print(*q); var r=p;}", stale_copy);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", stale_copy);
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=37; var p=&a[0]; var q=p; var r=p; *q=a[1]; print(*r);}", conflict);
+    // The saved number survives both writes. Only the writing name can
+    // supply a fresh reference after the first write.
+    driver_units_fixture("restore_price.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=37; var p=&a[0]; var q=p; var s=&a[1]; var old=*p; var sale=*s; *q=sale; print(*q); var current=q; *current=old; print(*current); print(*s);}");
+    profile_build(compiler, "restore_price.tower", "4", true, "restore_price.foundation", null);
+    profile_output(compiler, "restore_price.foundation", "--interpret-fast", null, "37\n55\n37\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=55; var p=&a[0]; var q=p; var sale=a[1]; *q=sale; var stale=p;}", stale_copy);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", stale_copy);
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=37; var p=&a[0]; var q=p; var old=*p; *q=old; print(*p);}", conflict);
     // One program covers the four ways an assignment can take the
     // address of its destination and read its source.
     driver_units_fixture("assign.tower", "import tower; var a=alloc(usize,4); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; a[3]=40; var p=&a[0]; var q=&a[1]; print(*p); *p=*q; print(*p); *p=a[2]; print(*p); a[3]=*p; var r=&a[3]; print(*r); a[2]=a[1]; var s=&a[2]; print(*s); print(*q);}");

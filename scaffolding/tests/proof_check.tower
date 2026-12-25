@@ -490,7 +490,7 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
                         emit_private_pair(&narrow, &wide);
                         lean_helper_record();
                         puts("end OwnerInput.Runtime.BindingTime");
-                        lean_loan_rules();
+                        lean_loan_rules(!conditional);
                         if conditional { lean_conditional_rules(); }
                         if multiple { lean_decision_chain(); }
                         if !emit_pointer_words(&narrow.owner, &narrow.observed.values, "input32")

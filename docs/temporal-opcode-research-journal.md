@@ -263997,3 +263997,12 @@ scalar control and passed spirv-val. The native Vulkan example's Makefile
 check on a GeForce RTX 4060 Ti returned all 304 expected bytes with zero
 validation messages. A separate dynamic vector call still fails u32
 compute lowering on both targets. No shader lowering or grammar changed.
+
+
+### 2026-12-25 · Restoring a saved price through a second name
+
+See the [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-25--restoring-a-saved-number-through-a-copied-reference)
+for the new check on a saved scalar, a copied address and the exact
+assignment in both Foundation layouts. The proof keeps the two
+operand slots distinct and verifies that using an expired name to
+make another copy counts as a use. No temporal repair rule changed.

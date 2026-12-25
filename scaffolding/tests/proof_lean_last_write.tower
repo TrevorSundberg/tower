@@ -3,7 +3,9 @@ import utility_checks;
 
 // Check last use on the same physical declarations that supply the numeric
 // program. Include assignments and calls with indexed or saved addresses.
-fn lean_loan_rules(): void {
+// Branch-local bindings have their own scan. Generate the extra
+// operation only for the straight-line permission language.
+fn lean_loan_rules(copies: bool): void {
     puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement ElementCall CallerFlow");
     puts("set_option maxHeartbeats 8000000");
@@ -14,6 +16,9 @@ fn lean_loan_rules(): void {
     puts("-- carries a row count so that the store's stamp is its assignment row.");
     puts("inductive Visit where");
     puts("  | bind (slot index : Nat)");
+    if copies {
+        puts("  | reborrow (slot source index : Nat)");
+    }
     puts("  | read (slot rows : Nat)");
     puts("  | store (index : Nat)");
     puts("  | renew (slot index : Nat)");
@@ -32,6 +37,9 @@ fn lean_loan_rules(): void {
     puts("");
     puts("def reads : List Visit → List Nat");
     puts("  | [] => []");
+    if copies {
+        puts("  | .reborrow _ src _ :: tail => src :: reads tail");
+    }
     puts("  | .read s _ :: tail => s :: reads tail");
     puts("  | .renew s _ :: tail => s :: without s (reads tail)");
     puts("  | .bind _ _ :: tail | .skip _ :: tail | .store _ :: tail => reads tail");
@@ -55,6 +63,12 @@ fn lean_loan_rules(): void {
     puts("  | .bind s i :: tail =>");
     puts("    decide (i < n) && ((names s).isNone &&");
     puts("      forward n (row+3) (nameAt names s i) (stamp since s (writes i)) writes tail)");
+    if copies {
+        puts("  | .reborrow s src i :: tail =>");
+        puts("    decide (names src = some i) && (decide (since src = writes i) &&");
+        puts("      (decide (i < n) && ((names s).isNone &&");
+        puts("        forward n (row+2) (nameAt names s i) (stamp since s (writes i)) writes tail)))");
+    }
     puts("  | .read s d :: tail => match names s with");
     puts("    | none => false");
     puts("    | some i => decide (since s = writes i) && forward n (row+d) names since writes tail");
@@ -70,6 +84,11 @@ fn lean_loan_rules(): void {
     puts("  | [] => true");
     puts("  | .bind s i :: tail =>");
     puts("    decide (i < n) && ((names s).isNone && allowed n (nameAt names s i) tail)");
+    if copies {
+        puts("  | .reborrow s src i :: tail =>");
+        puts("    decide (names src = some i) && (decide (i < n) &&");
+        puts("      ((names s).isNone && allowed n (nameAt names s i) tail))");
+    }
     puts("  | .read s _ :: tail => match names s with");
     puts("    | none => false");
     puts("    | some _ => allowed n names tail");
@@ -127,14 +146,14 @@ fn lean_loan_rules(): void {
     puts("   fun k => Nat.lt_of_lt_of_le (ok.2 k) (Nat.le_add_right _ _)⟩");
     puts("");
     puts("");
-    puts("theorem opened {row since writes} (ok : Earlier row since writes) (s i : Nat) :");
-    puts("    Earlier (row+3) (stamp since s (writes i)) writes := by");
-    puts("  refine ⟨?_,(later ok 3).2⟩");
+    puts("theorem opened {row since writes} (ok : Earlier row since writes) (s i : Nat) (rows : Nat := 3) :");
+    puts("    Earlier (row+rows) (stamp since s (writes i)) writes := by");
+    puts("  refine ⟨?_,(later ok rows).2⟩");
     puts("  intro k");
     puts("  unfold stamp");
     puts("  split");
-    puts("  · exact (later ok 3).2 i");
-    puts("  · exact (later ok 3).1 k");
+    puts("  · exact (later ok rows).2 i");
+    puts("  · exact (later ok rows).1 k");
     puts("");
     puts("theorem advanced {row since writes} (ok : Earlier row since writes) (j : Nat) :");
     puts("    Earlier (row+4) since (stamp writes j (row+3)) := by");
@@ -196,6 +215,23 @@ fn lean_loan_rules(): void {
     puts("      | some r =>");
     puts("        change (_ && (false && _)) = (_ && (_ && (false && _)))");
     puts("        rw [Bool.false_and,Bool.and_false,Bool.false_and,Bool.and_false,Bool.and_false]");
+    if copies {
+        puts("    | reborrow s src i =>");
+        puts("      rw [forward,allowed,reads,current]");
+        puts("      by_cases same : names src = some i");
+        puts("      · rw [decide_eq_true same,Bool.true_and,Bool.true_and,same]");
+        puts("        dsimp only");
+        puts("        cases h : names s with");
+        puts("        | none =>");
+        puts("          rw [ih (opened ok s i 2),newName h]");
+        puts("          change (_ && (_ && (true && _))) = (_ && (_ && (true && _)))");
+        puts("          rw [Bool.true_and,Bool.true_and,Bool.and_assoc (decide (since src = writes i)),");
+        puts("            swapAnd (decide (i < n))]");
+        puts("        | some r =>");
+        puts("          change (_ && (_ && (false && _))) = (_ && (_ && (false && _)))");
+        puts("          rw [Bool.false_and,Bool.and_false,Bool.and_false,Bool.false_and,Bool.and_false,Bool.and_false]");
+        puts("      · rw [decide_eq_false same,Bool.false_and,Bool.false_and,Bool.and_false]");
+    }
     puts("    | read s d =>");
     puts("      rw [forward,allowed,reads,current]");
     puts("      cases h : names s with");
@@ -269,6 +305,14 @@ fn lean_loan_rules(): void {
     puts("    forward 2 7 empty zero zero [.renew 3 0] = false ∧");
     puts("    forward 2 7 empty zero zero [.store 2] = false ∧");
     puts("    forward 2 7 empty zero zero [.bind 3 2] = false ∧");
+    if copies {
+        puts("    forward 2 7 empty zero zero [.bind 3 0,.reborrow 4 3 0,.renew 4 0,.reborrow 5 4 0,.read 5 3] = true ∧");
+        puts("    forward 2 7 empty zero zero [.bind 3 0,.reborrow 4 3 0,.renew 4 0,.reborrow 5 3 0] = false ∧");
+        puts("    forward 2 7 empty zero zero [.bind 3 0,.reborrow 4 3 0,.renew 4 0,.read 3 3] = false ∧");
+        puts("    forward 2 7 empty zero zero [.bind 3 0,.reborrow 4 3 1] = false ∧");
+        puts("    forward 2 7 empty zero zero [.bind 3 0,.reborrow 3 3 0] = false ∧");
+        puts("    forward 2 7 empty zero zero [.reborrow 3 1 0] = false ∧");
+    }
     puts("    forward 2 7 empty zero zero [.read 3 3] = false := by decide +kernel");
     puts("");
     puts("-- An operation has either a direct index or a real operand slot.");
@@ -283,6 +327,9 @@ fn lean_loan_rules(): void {
     puts("");
     puts("inductive Op where");
     puts("  | bind (slot index : Nat)");
+    if copies {
+        puts("  | reborrow (slot source index : Nat)");
+    }
     puts("  | localRead (slot index : Nat) (body : List Access)");
     puts("  | read (via : Option Nat) (index : Nat) (save : Option Nat)");
     puts("  | write (slot index : Nat)");
@@ -320,6 +367,61 @@ fn lean_loan_rules(): void {
     puts("  | .load src _ => [5,id d,src,8,id (d+1),id d,17,id (d+1)]");
     puts("  | .put dst value _ => [5,id d,dst,5,id (d+1),value,4,id d,0,id (d+1)]");
     puts("  | .call dst src _ _ => [5,id d,dst,5,id (d+1),src,11,3,id d,id (d+1)]");
+    puts("");
+    puts("-- Check the copy with the row interpreter for every continuation.");
+    puts("-- A word with matching bits cannot act as the source address.");
+    puts("def relayRows (tmp slot src : Nat) := [5,tmp,src,5,slot,tmp]");
+    puts("");
+    puts("def Relays (slot src i : Nat) :=");
+    puts("  ∀ (tmp : Nat) (f : ElementCall.Frame), f src = some (.address i) →");
+    puts("    let installed := ElementCall.set (ElementCall.set f tmp (.address i)) slot (.address i)");
+    puts("    installed slot = some (.address i) ∧");
+    puts("    (∀ t, t ≠ slot → t ≠ tmp → installed t = f t) ∧");
+    puts("    ∀ a m tail, ElementCall.run a f m (relayRows tmp slot src ++ tail) =");
+    puts("      ElementCall.run a installed m tail");
+    puts("");
+    puts("theorem executesCopy (slot src i : Nat) : Relays slot src i := by");
+    puts("  intro tmp f addr");
+    puts("  refine ⟨ite_eq_left rfl,?_,?_⟩");
+    puts("  · intro t other keep");
+    puts("    rw [ElementCall.set,ite_eq_right other,ElementCall.set,ite_eq_right keep]");
+    puts("  · intro a m tail");
+    puts("    change ElementCall.run a f m (5 :: tmp :: src :: 5 :: slot :: tmp :: tail) = _");
+    puts("    rw [ElementCall.run,addr]");
+    puts("    dsimp only [Bind.bind,Option.bind]");
+    puts("    rw [ElementCall.run,ElementCall.set,ite_eq_left rfl]");
+    puts("    rfl");
+    puts("");
+    puts("-- Both original and copied references use this pair of declarations.");
+    puts("-- The saved scalar can outlive its source element's previous value.");
+    puts("def Restored (m : Machine) (a : ArrayRef) (before after : Words)");
+    puts("    (dest slot j : Nat) (out : Outcome) :=");
+    puts("  after = before ∧ out.2.2 = [] ∧");
+    puts("    ∃ x, before slot = some x ∧ out.1 = Cells.ElementCopy.put m a j x ∧");
+    puts("      out.2.1 = [.scalar (op m a j x true)] ∧");
+    puts("      ∀ (id : Nat → Nat) d (f : ElementCall.Frame),");
+    puts("        slot ≠ id d → id d ≠ id (d+1) →");
+    puts("        f dest = some (.address j) → f slot = some (.word x) →");
+    puts("        ElementCall.run a f m (Access.rows id d (.put dest slot j)) = some (out.1,out.2.1)");
+    puts("");
+    puts("theorem executesWrite {m a before after slot j out}");
+    puts("    (ran : perOp m a before (.write slot j) = some (out,after)) (dest : Nat) :");
+    puts("    Restored m a before after dest slot j out := by");
+    puts("  rw [perOp,takeWord] at ran");
+    puts("  cases got : before slot with");
+    puts("  | none => rw [got] at ran; cases ran");
+    puts("  | some x =>");
+    puts("    rw [got] at ran");
+    puts("    cases ran");
+    puts("    refine ⟨rfl,rfl,x,got,rfl,rfl,?_⟩");
+    puts("    intro id d f avoid apart addr word");
+    puts("    rw [Access.rows,ElementCall.run,addr]");
+    puts("    dsimp only [Bind.bind,Option.bind]");
+    puts("    rw [ElementCall.run,ElementCall.set,ite_eq_right avoid,word]");
+    puts("    dsimp only [Bind.bind,Option.bind]");
+    puts("    rw [ElementCall.run,ElementCall.set,ite_eq_right apart,ElementCall.set,ite_eq_left rfl,");
+    puts("      ElementCall.set,ite_eq_left rfl]");
+    puts("    rfl");
     puts("");
     puts("def Access.bound (ns : Names) : Access → Bool");
     puts("  | .load s i | .put s _ i => decide (ns s = some i)");
@@ -478,6 +580,9 @@ fn lean_loan_rules(): void {
     puts("def visits : List Op → List Visit");
     puts("  | [] => []");
     puts("  | .bind s i :: tail => .bind s i :: visits tail");
+    if copies {
+        puts("  | .reborrow s src i :: tail => .reborrow s src i :: visits tail");
+    }
     puts("  | .localRead s _ k :: tail => .skip 3 :: (extraUses s k ++ visits tail)");
     puts("  | .read none _ _ :: tail => .skip 3 :: visits tail");
     puts("  | .read (some s) _ _ :: tail => .read s 3 :: visits tail");
@@ -494,6 +599,9 @@ fn lean_loan_rules(): void {
     puts("def words : List Op → List Instr");
     puts("  | [] => []");
     puts("  | .bind _ _ :: tail => words tail");
+    if copies {
+        puts("  | .reborrow _ _ _ :: tail => words tail");
+    }
     puts("  | .localRead _ _ k :: tail => moreWords k (words tail)");
     puts("  | .read _ i none :: tail => .read i :: words tail");
     puts("  | .read _ i (some s) :: tail => .save i s :: words tail");
@@ -569,6 +677,12 @@ fn lean_loan_rules(): void {
     puts("    guard (slot = s (d+2))");
     puts("    let (tail,last) ← physicalPart s release direct (d+3) (nameAt env slot i) rest");
     puts("    return ([5,s d,s 1,7,s (d+1),s d,i,5,slot,s (d+1)] ++ tail,last)");
+    if copies {
+        puts("  | d,env,.reborrow slot src i :: rest => do");
+        puts("    guard (slot = s (d+1) ∧ env src = some i ∧ env slot = none)");
+        puts("    let (tail,last) ← physicalPart s release direct (d+2) (nameAt env slot i) rest");
+        puts("    return (relayRows (s d) slot src ++ tail,last)");
+    }
     puts("  | d,env,.localRead slot i k :: rest => do");
     puts("    guard (slot = s (d+2) ∧ env slot = none ∧ matchesBody env slot i k = true)");
     puts("    let (tail,last) ← physicalPart s release direct (d+3+2*k.length) env rest");
@@ -592,7 +706,7 @@ fn lean_loan_rules(): void {
     puts("  | d,env,.writeTo dest slot j :: rest => do");
     puts("    guard (env dest = some j)");
     puts("    let (tail,last) ← physicalPart s release direct (d+2) env rest");
-    puts("    return ([5,s d,dest,5,s (d+1),slot,4,s d,0,s (d+1)] ++ tail,last)");
+    puts("    return (Access.rows s d (.put dest slot j) ++ tail,last)");
     puts("  | d,env,.invoke dest via i j :: rest => do");
     puts("    guard (agrees env j dest)");
     puts("    guard (agrees env i via)");
@@ -800,6 +914,9 @@ fn lean_loan_rules(): void {
     puts("-- computing the live set. Bindings must be fresh, so an existing");
     puts("-- slot always denotes its original binding.");
     puts("inductive Uses (s : Nat) : List Visit → Prop where");
+    if copies {
+        puts("  | copy {slot i tail} : Uses s (.reborrow slot s i :: tail)");
+    }
     puts("  | read {d tail} : Uses s (.read s d :: tail)");
     puts("  | write {j tail} : Uses s (.renew s j :: tail)");
     puts("  | later {op tail} : Uses s tail → Uses s (op :: tail)");
@@ -822,11 +939,17 @@ fn lean_loan_rules(): void {
     puts("");
     puts("theorem usedName {s trace} (use : Uses s trace) : s ∈ reads trace := by");
     puts("  induction use with");
+    if copies {
+        puts("  | copy => exact .head _");
+    }
     puts("  | read => exact .head _");
     puts("  | write => exact .head _");
     puts("  | @later op tail _ ih =>");
     puts("    cases op with");
     puts("    | bind _ _ | skip _ | store _ => exact ih");
+    if copies {
+        puts("    | reborrow _ _ _ => exact .tail _ ih");
+    }
     puts("    | read _ _ => exact .tail _ ih");
     puts("    | renew t _ =>");
     puts("      by_cases eq : s = t");
@@ -913,7 +1036,8 @@ fn lean_loan_rules(): void {
     puts("      (match dest with | none => True | some s => Exclusive names s j (visits tail)) ∧");
     puts("      Carried m a held out (pairSteps a i j)");
     puts("  | .copy _ i j => Carried m a held out (pairSteps a i j)");
-    puts("  | .writeTo s _ j => Exclusive names s j (visits tail) ∧");
+    puts("  | .writeTo s slot j => Exclusive names s j (visits tail) ∧");
+    puts("      Restored m a before after s slot j out ∧");
     puts("      Carried m a held out (fun ss => .advance :: ss)");
     puts("  | .copyTo s _ i j => Exclusive names s j (visits tail) ∧");
     puts("      Carried m a held out (pairSteps a i j)");
@@ -921,6 +1045,9 @@ fn lean_loan_rules(): void {
     puts("");
     puts("def atOp : Op → Option Instr");
     puts("  | .bind _ _ => none");
+    if copies {
+        puts("  | .reborrow _ _ _ => none");
+    }
     puts("  | .read _ i (some s) => some (.save i s)");
     puts("  | .localRead _ _ _ => none");
     puts("  | .read _ i none => some (.read i)");
@@ -992,6 +1119,12 @@ fn lean_loan_rules(): void {
     puts("  | bindRef {m env names slot i tail args out} :");
     puts("      Protects h a m env (nameAt names slot i) tail args out →");
     puts("      Protects h a m env names (.bind slot i :: tail) args out");
+    if copies {
+        puts("  | copyRef {m env names slot src i tail args out} :");
+        puts("      names src = some i → names slot = none → i < a.count → Relays slot src i →");
+        puts("      Protects h a m env (nameAt names slot i) tail args out →");
+        puts("      Protects h a m env names (.reborrow slot src i :: tail) args out");
+    }
     puts("  | step {m env names op rest args out w tail act} :");
     puts("      atOp op = some act → perOp m a env act = some (out,w) →");
     puts("      guarded h a m names rest out op env w → Protects h a out.1 w names rest args tail →");
@@ -1018,6 +1151,17 @@ fn lean_loan_rules(): void {
     puts("    cases op with");
     puts("    | bind s i =>");
     puts("      exact .bindRef (ih later live repr valid check (heapSplitBool _ _ (heapSplitBool _ _ loans).2).2 actual)");
+    if copies {
+        puts("    | reborrow s src i =>");
+        puts("      have pass := heapSplitBool _ _ loans");
+        puts("      obtain ⟨inside,next⟩ := heapSplitBool _ _ pass.2");
+        puts("      obtain ⟨fresh,accepted⟩ := heapSplitBool _ _ next");
+        puts("      refine .copyRef (of_decide_eq_true pass.1) ?_ (of_decide_eq_true inside) (executesCopy s src i)");
+        puts("        (ih later live repr valid check accepted actual)");
+        puts("      cases h : names s with");
+        puts("      | none => rfl");
+        puts("      | some _ => rw [h] at fresh; cases fresh");
+    }
     puts("    | localRead slot i k =>");
     puts("      change allowed a.count names (extraUses slot k ++ visits rest) = true at loans");
     puts("      change checkAll a.count ds (moreWords k (words rest)) = true at check");
@@ -1053,7 +1197,7 @@ fn lean_loan_rules(): void {
     puts("              have one : allowed a.count names (.renew d j :: visits (expand slot xs rest)) = true := by");
     puts("                exact expandedGrant loans");
     puts("              have bound := (heapSplitBool _ _ (heapSplitBool _ _ one).2).1");
-    puts("              exact .step rfl ran ⟨exclusive one,keepsWord live repr bound valid yes ran⟩");
+    puts("              exact .step rfl ran ⟨exclusive one,executesWrite ran d,keepsWord live repr bound valid yes ran⟩");
     puts("                (inner _ _ _ _ helper ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future rem more)");
     puts("          | call d t fromIndex j =>");
     puts("            rw [moreWords] at actual");
@@ -1123,7 +1267,7 @@ fn lean_loan_rules(): void {
     puts("        obtain ⟨_,grant⟩ := heapSplitBool _ _ loans");
     puts("        obtain ⟨bound,remaining⟩ := heapSplitBool _ _ grant");
     puts("        obtain ⟨yes,future⟩ := heapSplitBool _ _ check");
-    puts("        exact .step rfl ran ⟨exclusive loans,keepsWord live repr bound valid yes ran⟩");
+    puts("        exact .step rfl ran ⟨exclusive loans,executesWrite ran dest,keepsWord live repr bound valid yes ran⟩");
     puts("          (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
     puts("    | invoke dest via i j =>");
     puts("      have good : allowed a.count names (writeUse j dest :: visits rest) = true := by");
@@ -1254,6 +1398,8 @@ fn lean_loan_recorded(): void {
 
 fn lean_loan_end(): void {
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.executesCopy");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.executesWrite");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.newName");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.written");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.later");

@@ -1,0 +1,22 @@
+import tower;
+
+// Keep the first price as a number so we can put it back later.
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+
+    var original = &prices[0];
+    var handle = original;
+    var second = &prices[1];
+    var previous = *original;
+    var sale = *second;
+    *handle = sale;
+    print(*handle);
+
+    var current = handle;
+    *current = previous;
+    print(*current);
+    print(*second);
+}

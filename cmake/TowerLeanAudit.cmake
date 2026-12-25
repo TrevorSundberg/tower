@@ -522,7 +522,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.different OwnerInput.Runtime.LastUse.readValues
                     OwnerInput.Runtime.LastUse.memory OwnerInput.Runtime.LastUse.sound
                     OwnerInput.Runtime.LastUse.controls)
-                  if(UPDATE_PRICES OR WRITE_THROUGH OR RETURN_PRICE OR BRANCH_PRICE)
+                  if(UPDATE_PRICES OR WRITE_THROUGH OR RETURN_PRICE OR RESTORE_PRICE OR BRANCH_PRICE)
                     if(BRANCH_PRICE)
                       if(CAPPED_PRICE)
                         set(module "recorded_capped_price")
@@ -541,6 +541,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       endif()
                     elseif(RETURN_PRICE)
                       set(module "recorded_return_price")
+                    elseif(RESTORE_PRICE)
+                      set(module "recorded_restore_price")
                     elseif(WRITE_THROUGH)
                       set(module "recorded_write_through")
                     else()
@@ -548,6 +550,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     endif()
                     set(inputs --record-bindings "${RECORD_ENTRY}")
                     list(APPEND THEOREM
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.executesCopy
+                      OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.executesWrite
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.newName
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.written
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.later

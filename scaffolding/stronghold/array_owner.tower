@@ -1581,11 +1581,11 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
         }
         started = true;
     }
-    // Conditional owners and stores of saved scalars use another
+    // Conditional owners still use a separate branch-local
     // proof language. Do not erase a copy to fit that representation.
-    if copied_reference != null && (result.restored || storage.data != null) {
+    if copied_reference != null && storage.data != null {
         *at = sem_get(copied_reference).start;
-        return "Stronghold needs a direct element address here because this block branches or writes a saved number. Use the original reference, or take a fresh address such as &prices[0].";
+        return "Stronghold needs a direct element address here because this block branches. Use the original reference, or take a fresh address such as &prices[0].";
     }
     // A transfer consumes a read even if the caller prints nothing.
     if length-i != 2 || (result.reads == 0 && !result.assigned && result.invocation == null) { return stale; }
