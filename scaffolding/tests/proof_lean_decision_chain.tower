@@ -339,7 +339,7 @@ fn lean_decision_chain(): void {
     puts("    · exact (Bool.and_true _).trans yes");
     puts("");
     puts("def armNames (ns : Names) (body later : List Op) :=");
-    puts("  incomingWriters ns (visits body) && (required ns (visits body) &&");
+    puts("  incomingWriters ns (visits body) && (required (visits body) &&");
     puts("    agreesLater (labels ns (visits body)) ns later)");
     puts("");
     puts("def Decision.supported (d : Decision) (names : Names) (later : List Op) :=");

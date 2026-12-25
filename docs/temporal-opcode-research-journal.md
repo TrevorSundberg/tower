@@ -262138,3 +262138,13 @@ and 2.21 seconds in single runs and matched all 34 files including two
 executables, 30 inputs, references and captures, and two retained traces.
 The `f7be51a29` update to unrelated source edit tests merged cleanly.
 Full qualification details are recorded separately against the staged tree.
+
+### 2026-12-25 · Stronghold shared reads through incoming aliases
+
+The [implementation and proof log](research/stronghold-proofs-proposal.md#2026-12-25--reading-through-either-current-name-first)
+records why a fresh reader may wait while another current name reads
+the same element. The proof handles prints and the checked copy.
+Both driver tests and all six proof tests passed. On two layouts
+and two interpreters, 72 valid runs matched ordinary Tower and 120
+invalid runs stopped before output. This is a restricted array
+result. General pointer programs remain outside the theorem.

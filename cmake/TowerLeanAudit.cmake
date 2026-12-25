@@ -569,6 +569,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.cleanPrefix
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.observedRows
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.observedSource
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.earlierOps
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sharedInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.everyReader
@@ -633,6 +634,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keptUntil
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessSplit
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstEffect
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.earlierSource
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.earlierInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.waitingInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCallControls

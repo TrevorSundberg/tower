@@ -2948,26 +2948,28 @@ build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Offer.
 
 [Check the new price](stronghold_access/price_changes.tower) saves the
 old number, makes the conditional copy, then tests the price it reads
-back. The first comparison borrows two prices as above. The second
-one takes fresh references before it decides which reads can finish
-after a write.
+back. The helper reads through `second` while `offer` points at that
+same price. The second comparison takes fresh references. Before
+restoring the first price you can read through either `first` or
+`listed` in any order.
 
 ```tower
 var listed = &prices[0];
 var other = &prices[1];
+print(*first);
 print(*listed);
 *first = previous;
 print(*other);
 ```
 
 The restore can happen as soon as the last read of `listed` finishes.
-It doesn't touch the price that `other` will read. Move the first
-print below the assignment and Stronghold will explain why you
-need a fresh reference. It checks this even if the comparison
+It doesn't touch the price that `other` will read. Move
+`print(*listed);` below the assignment and Stronghold will explain
+why you need a fresh reference. It checks this even if the comparison
 chooses the other branch.
 
 With the original limits the first branch prints 16 and 31. The
-restore prints 31 twice. The last three numbers are 31, 16, 31.
+restore branch prints 31 three times. The last three numbers are 31, 16, 31.
 Change 25 to 40 to keep the new price. Or lower the first limit
 to 20 to skip the copy and see 16, 16, 16, 16, 31.
 
@@ -2996,6 +2998,7 @@ into the first slot, then takes a reference to that new price.
 ```tower
 *first = sale;
 var updated = &prices[0];
+print(*first);
 print(*second);
 *second = old;
 print(*updated);
@@ -3004,7 +3007,7 @@ print(*updated);
 ```
 
 You can finish the swap before reading through `updated`. The first
-print shows 31. Writing through `second` changes element 1 to 16,
+two prints show 31. Writing through `second` changes element 1 to 16,
 while `updated` still points to 31 in element 0. The next three
 prints show 31, 16 and 31. After the branch, `print(*first);` prints
 31. Change 40 to 20 to try the other path, which prints 16 twice.
@@ -3015,17 +3018,17 @@ past the last use of `updated`, or take the address after the write
 if you want the new value. Even writing the same number back would
 require exclusive access.
 
-The first read of the borrowed element must use the new name. While
-you wait, you can read other elements, assign saved numbers to them,
-or call the checked copy helper on two other elements. Pass the new
-name as the source if the helper should do the first read. A write
-to the borrowed element ends the borrow. Keep each new name inside
-its branch.
+You can read through `first` or `updated` in either order. Each new
+name needs its own read before a write to that element or the end
+of the branch. A helper can read through either name if it writes
+to a different element. Keep each new name inside its branch.
 
 The optional proof checks the Foundation instructions. On the
 executed path it follows the stored bytes from the declaration to
-the first read, including any intervening copies. It also checks
-that later uses keep their permission across unrelated writes.
+the first read through the new name. Earlier prints and copies
+through other names for that element must see the same bytes.
+The proof also checks that later uses keep their permission
+across unrelated writes.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/local_price.tower

@@ -684,8 +684,8 @@ fn arm_access(operand: void*, writing: bool, right: bool, nodes: void**, w: u32,
         }
         return null;
     }
-    if readers != null && readers[saved.index].pending != 0 {
-        return "Stronghold needs each new branch-local reference to read the element before you use an older name. Read through the new name first.";
+    if writing && readers != null && readers[saved.index].pending != 0 {
+        return "Stronghold needs each new branch-local reference to read the element before this write. Move the write past its last read or take a fresh address afterward.";
     }
     var issue = array_saved_access(nodes, operand, w, layout, refs, writes, writing, slot, at);
     if issue != null { return issue; }
@@ -751,9 +751,6 @@ fn arm_copy(rows: void**, w: u32, layout: ArrayLayout*, result: ArrayOwner*,
         var issue = arm_access(operand, false, right, nodes, w, layout, refs, writes, writers, readers, &source, at);
         if issue != null { return issue; }
         index = convert(u64, refs[source].index);
-        if local != null && !local.used && index == local.index {
-            return "Stronghold needs the new branch-local reference for the first read of this element. Pass it as the source.";
-        }
     }
     var site: ArrayCopySite = {saved_destination:true, destination_slot:dest,
         saved_source:true, source_slot:source, read:index, write:convert(u64, refs[dest].index), ..default};
@@ -789,9 +786,9 @@ fn local_price_read(rows: void**, length: usize, owner: void*, w: u32, layout: A
     var slot = sem_get(name).index;
     if result.record != null
         && (result.observe_local_binding == null || !result.observe_local_binding(result.context, slot, index)) { return full; }
-    // Delay the first read while earlier operations are independent.
-    // Compare elements as well as names. A loaded alias may have
-    // identical contents without using this declaration.
+    // Any current alias can read the same word first. Only a read
+    // through this name discharges its pending use. The first
+    // write to the element still ends every local reader.
     var reader: ArmReader = {name:name, index:index, used:false};
     var next: usize = 3;
     while length-next >= 3 {
@@ -828,9 +825,6 @@ fn local_price_read(rows: void**, length: usize, owner: void*, w: u32, layout: A
             var issue = arm_access(via, false, right, nodes, w, layout, refs, writes, writers, null, &ref, at);
             if issue != null { return issue; }
             element = convert(u64, refs[ref].index);
-            if !reader.used && element == index {
-                return "Stronghold needs the new branch-local reference for the first read of this element. Read through the new name.";
-            }
         } else { reader.used = true; }
         *at = sem_get(rows[next]).start;
         if !saved_array_read(&rows[next], layout.frame.locals.data[ref], w, layout)

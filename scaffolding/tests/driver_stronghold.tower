@@ -315,9 +315,13 @@ fn profile_array(compiler: u8*): void {
     // reader. Check both paths even with a constant false decision.
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*p; if v<12 {var x=&a[0]; print(*q); *p=v; print(*x);} else {print(*q);} print(*p);}", "before writing its element");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "before writing its element");
-    // The incoming pointer has the same index. It cannot be substituted
-    // for the required first use of the fresh reference.
-    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<12 {var x=&a[0]; put(q,p); print(*x);} else {print(*q);} print(*q);}", "branch-local reference");
+    // The helper can read through an older name while the new
+    // reader waits. Also check ordinary aliases in a later arm.
+    driver_units_fixture("earlier.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<12 {var x=&a[0]; put(q,p); print(*x);} else {var x=&a[0]; put(q,p); print(*x);} var now=*q; if now<30 {var y=&a[0]; var z=&a[1]; print(*p); print(*q); print(*z); put(q,y);} else {print(*p);} print(*q);}");
+    profile_build(compiler, "earlier.tower", "4", true, "earlier.foundation", null);
+    profile_output(compiler, "earlier.foundation", "--interpret-fast", null, "16\n16\n16\n16\n16\n");
+    // A helper read through p does not count as a read through x.
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<12 {var x=&a[0]; put(q,p);} else {print(*q);} print(*q);}", "branch-local reference");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "branch-local reference");
     // The helper invalidates a same-element reader even on an untaken path.
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<20 {var x=&a[0]; print(*x); put(p,q); print(*x);} else {print(*p);} print(*q);}", "ended this branch-local borrow");

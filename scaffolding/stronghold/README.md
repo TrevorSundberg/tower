@@ -70,11 +70,11 @@ After a helper writes through one name, take a new address if you
 need a different reference to the same element. You can test a price,
 change it and test the updated price without a lifetime annotation.
 You can also [take a fresh address inside a branch](../examples/proofs/stronghold_access/local_price.tower)
-and finish working on other elements before you read through it.
-Use that new name for the first read of its element, either in a
-print or as the source of a checked copy. After the last read the
-writer can change the price again. Take a new address to read
-the changed value through another name.
+and read the same price through either name first. Read each new
+reference at least once, in a print or as the source of a checked
+copy. A write ends the other references to that price, even when
+the value stays the same. Take a fresh address after the write if
+you need another name for the new price.
 
 You can [keep several readers](../examples/proofs/stronghold_access/branch_call.tower)
 inside either branch. A write needs to wait for the last read of

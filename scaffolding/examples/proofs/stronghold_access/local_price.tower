@@ -14,7 +14,8 @@ if prices != null {
     if sale < 40 {
         *first = sale;
         var updated = &prices[0];
-        // Finish the swap before reading through updated.
+        // Both names see the new price. Either can read first.
+        print(*first);
         print(*second);
         *second = old;
         print(*updated);

@@ -342,7 +342,7 @@ fn lean_branch_writers(): void {
     puts("    | none => rfl");
     puts("    | some s => exact decide_eq_true rfl");
     puts("");
-    puts("theorem directRequired {xs} (ok : direct xs = true) (ns) : required ns xs = true := by");
+    puts("theorem directRequired {xs} (ok : direct xs = true) : required xs = true := by");
     puts("  induction xs with");
     puts("  | nil => rfl");
     puts("  | cons op xs ih =>");

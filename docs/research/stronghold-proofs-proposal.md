@@ -12921,3 +12921,91 @@ deletion, mode change or edit to array_owner.tower,
 vector_lanes.tower or driver_stronghold.tower stopped all reuse.
 These tests concern build inputs only. They confer no proof of
 safety or passing qualification.
+
+### 2026-12-25 · Reading through either current name first
+
+Take a fresh reference to an element and use the old pointer to read
+it before the first read through the new name. This is a shared
+read. Rejecting it made callers reorder correct code. The
+[swap](../../scaffolding/examples/proofs/stronghold_access/local_price.tower)
+now prints the updated price through `first`, finishes swapping the
+other price and reads the new price again through `updated`. With
+successful allocation it prints 31, 31, 31, 16, 31, 31. The
+[two decisions](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+use an incoming pointer as a helper argument and later print through
+the new name. The output is 16, 31, 31, 31, 31, 31, 16, 31.
+
+**Implementation.** In [the profile](../../scaffolding/stronghold/array_owner.tower)
+a pending local read blocks writes to that word. A read through
+another name must still pass the checks for previous writes and for
+scope. Only a read through the local name discharges its own use.
+This applies to the helper source too. The check needs no new table,
+program annotation or runtime operation. The
+[driver](../../scaffolding/tests/driver_stronghold.tower) now accepts
+the earlier helper read followed by a local read and still rejects
+the same program with the local read omitted.
+
+**Proved for the model.** The [first use check](../../scaffolding/tests/proof_lean_last_write.tower)
+follows the slot of the new binding. An intervening print or copy
+can read through a different slot, but cannot write that element.
+`earlierSource` shows that the other source really is a different
+slot before the first use. In the
+[execution proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower),
+`earlierInRun` relates every such read of the same element to the
+bytes at the binding. Printing emits the same word and the checked
+helper stores it at a different destination. `earlierOps` gives
+the corresponding guarantee between a binding and a read among
+interleaved operations. The shared read and branch theorems now
+include these conclusions. The chain proof covers permission checks
+on all choices. Replay checks the concrete path and output of each
+export for both 32-bit and 64-bit layouts.
+
+**Reproduction.** Use the native and proof builds in the
+[proof examples guide](../../scaffolding/examples/proofs/README.md).
+
+```sh
+ctest --test-dir build/native -j2 -R '^tower-driver-stronghold(-units)?$' --output-on-failure
+ctest --test-dir build/proofs -V -R '^tower-proof-(lean-)?(local-price|branch-call|price-changes)$'
+program=scaffolding/examples/proofs/stronghold_access/price_changes.tower
+build/native/towerc "$program" --profile stronghold --interpret-fast
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Prices.lean
+lean Prices.lean
+```
+
+Two driver tests and six proof tests passed. Lean 4.37.0 reported
+575 axiom-free roots on the two-decision program and 515 each on
+the other two. Tower replay with one and four workers agreed on
+5,312 declarations and 5,071 respectively. Both configurations
+rejected 20 individual proof replacements at the changed declaration.
+The two-decision projection rejected changes to each of 248 caller
+entries, 66 caller IDs, 13 helper entries and three helper IDs per
+width. The swap rejected edits to all 175 entries and 47 IDs.
+Coordinated changes to the Foundation rows and logical accesses
+also tested missing local uses, stale aliases and escaped names.
+Three valid alternatives per example passed.
+
+**Tested behavior.** The previous compiler rejected nine valid
+fixtures through source and emitted Foundation on x86-64 and wasm32.
+The new compiler agreed with ordinary Tower in 72 runs on both
+interpreters. All 120 invalid runs failed before output, including
+a stale name after an equal write, an alias from the opposite arm,
+a helper reading and writing one element and a write before a
+pending read in a group.
+
+**Limits.** The proof assumes the initialized array and the
+projected instruction semantics. It trusts the extraction from
+typed Foundation, the layout and the kernels. It does not verify
+the native compiler, the entire admission pass or every program
+that passes it. This fragment still requires each new local reader
+to be used and each writing reference to come from outside the
+branch. The next useful check is to allow fresh exclusive access
+inside a branch after the last shared use, preserving the writer
+identity across the join.
+
+**Previous qualification.** On base `f7be51a29`, tree
+`2683f33b5` passed the complete local recipe in 832.090 s with 148
+native tests, ASan, TSan, 556 Node passes and two skips, 227 browser
+passes and one skip, bootstrap, all target packages and 298 local
+assets verified. Checked all 31 files in 22 editable examples.
+Pushed `def39e8cb` after the pre-push check. Jenkins #1076 selected
+that revision and was waiting for an executor at 02:12 UTC.
