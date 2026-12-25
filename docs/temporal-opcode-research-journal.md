@@ -262453,3 +262453,24 @@ every exit. Chromium first-edit preflight then measured 4,437,412 bytes
 for the same 25 objects. No budget or test removals. The exact-tree
 release gate runs the full `bash internal.sh` recipe. Whole-vector
 materialization and diagnostics for other statement kinds remain separate.
+
+### 2026-12-25 · Stronghold checks direct reads on both paths
+
+[Sale label](../scaffolding/examples/proofs/stronghold_access/sale_label.tower)
+now prints the initial word and its replacement inside one branch.
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-25--printing-an-element-before-and-after-a-branch-write)
+records the arbitrary-prefix read theorem, trust limits, both driver
+suites, 144 matching positive and 136 rejected negative executions,
+eight passing proof tests and 29 altered proofs rejected at each
+worker count. No temporal engine behavior changed.
+
+### 2026-12-25 · Stronghold checks direct writes on both paths
+
+[Trial price](../scaffolding/examples/proofs/stronghold_access/trial_price.tower)
+writes an indexed element from a saved word, an indexed source or
+a reference. Older references to that destination end on the write.
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-25--writing-by-index-on-either-branch)
+records the version and memory proofs, assumptions, 144 matching
+executions, 200 rejections, direct Foundation edits, twelve proof
+tests and 90 rejected proof substitutions. Both native driver
+suites passed. No temporal engine behavior changed.

@@ -2916,12 +2916,13 @@ var offer = &prices[1];
 var amount = *offer;
 if amount < 20 {
     var label = &prices[0];
+    print(prices[0]);
     *label = *offer;
-    print(*label);
+    print(prices[0]);
 } else {
     var backup = &prices[0];
     *backup = prices[2];
-    print(*backup);
+    print(prices[0]);
 }
 ```
 
@@ -2929,8 +2930,10 @@ The first branch reads through a name. The second reads by index.
 Each reads a different element from the one it writes. Both leave
 the offer available. After the branch the example takes the address
 of the first element again and prints the new price and the offer.
-With a successful allocation you see 16 three times. Change the
-limit to 15 to see 12, 12 and 16.
+With a successful allocation you see 24 before the write and 16
+three times after it. Change the limit to 15 to see 12, 12 and 16.
+Reading an element directly works on either path. Each read ends at
+its print, so the first print can use the same index as the write.
 
 Try `*backup = prices[0];`. Even at the original limit, Stronghold
 catches the overlapping read and write. Choose a different source
@@ -2941,6 +2944,44 @@ program=scaffolding/examples/proofs/stronghold_access/sale_label.tower
 build/native/towerc "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Label.lean &&
   lean Label.lean
+```
+
+[Try a proposed price](stronghold_access/trial_price.tower)
+writes by index. The shop keeps the original price as a number
+and borrows the proposed price from a different element.
+
+```tower
+var display = &prices[0];
+var offer = &prices[1];
+var original = *display;
+var proposed = *offer;
+if proposed < 40 {
+    prices[0] = *offer;
+    print(prices[0]);
+    prices[1] = original;
+} else {
+    prices[0] = prices[2];
+    print(prices[0]);
+}
+var current = &prices[0];
+```
+
+Use `current` to read the new price. The indexed write ended
+`display`, even if the price stayed the same. The saved number
+`original` is still yours. No path writes the third element, so
+the example keeps a reference to it across both comparisons.
+
+After a successful allocation the example prints 31 during the
+trial, then 16 three times and 45. Change 31 to 41 and it prints
+45 five times. Try replacing `*current` with `*display` to see
+Stronghold catch the stale reference. Restore the fresh read to
+run the proof.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/trial_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Trial.lean &&
+  lean Trial.lean
 ```
 
 [Copy in a helper](stronghold_access/branch_call.tower) takes two

@@ -1490,7 +1490,8 @@ fn lean_conditional_rules(): void {
     puts("-- incoming addresses, but allocate distinct temporary declarations.");
     puts("def simpleArm : List Op → Bool");
     puts("  | [] => true");
-    puts("  | .bind _ _ :: rest | .localRead _ _ _ :: rest | .read (some _) _ none :: rest | .writeTo _ _ _ :: rest");
+    puts("  | .bind _ _ :: rest | .localRead _ _ _ :: rest | .read _ _ none :: rest | .writeTo _ _ _ :: rest");
+    puts("  | .write _ _ :: rest | .copy _ _ _ :: rest");
     puts("  | .copyTo _ _ _ _ :: rest | .invoke (some _) (some _) _ _ :: rest => simpleArm rest");
     puts("  | _ => false");
     puts("");
@@ -2034,6 +2035,10 @@ fn lean_conditional_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.currentInRun");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copyWriter");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copiesInRun");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indicesInRun");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.endsAliases");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indexedWritesInRun");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indexedCopiesInRun");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.waitingInRun");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callInRun");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCallControls");
@@ -2049,6 +2054,10 @@ fn lean_conditional_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.emptyTable");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableWrite");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableLocal");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableIndex");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tagWithin");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readTag");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedTag");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableArm");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepSlot");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedEarlier");

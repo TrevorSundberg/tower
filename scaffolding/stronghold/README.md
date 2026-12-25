@@ -81,6 +81,15 @@ To [choose a sale price](../examples/proofs/stronghold_access/sale_label.tower)
 inside a branch, write `*label = *offer;` or `*label = prices[2];`.
 Use a different element for the source. After the copy you can
 read both the source and the new value through their original names.
+You can also print `prices[0]` before and after the write without
+naming a second reference. The index must be in bounds on both paths.
+
+You can also [write directly to an element](../examples/proofs/stronghold_access/trial_price.tower).
+Use `prices[0] = *offer;`, `prices[0] = prices[2];` or
+`prices[0] = original;` with a number saved before the branch.
+Finish using any references to that destination first. Take a
+fresh address afterward, even if the write kept the same price.
+You can still use references to untouched elements.
 
 At the [next comparison](../examples/proofs/stronghold_access/price_changes.tower),
 a local writer can restore a saved price. When that writer goes

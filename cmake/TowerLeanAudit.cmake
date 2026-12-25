@@ -492,7 +492,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.controls)
                   if(UPDATE_PRICES OR WRITE_THROUGH OR RETURN_PRICE OR BRANCH_PRICE)
                     if(BRANCH_PRICE)
-                      if(PRICE_CHANGES)
+                      if(TRIAL_PRICE)
+                        set(module "recorded_trial_price")
+                      elseif(PRICE_CHANGES)
                         set(module "recorded_price_changes")
                       elseif(LOCAL_PRICE)
                         set(module "recorded_local_price")
@@ -644,6 +646,10 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.currentInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copyWriter
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copiesInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indicesInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.endsAliases
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indexedWritesInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indexedCopiesInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.waitingInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCallControls
@@ -659,6 +665,10 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.emptyTable
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableWrite
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableLocal
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableIndex
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tagWithin
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readTag
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedTag
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableArm
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepSlot
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedEarlier
@@ -687,7 +697,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkSlots
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedFork
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.linkFork)
-                      if(PRICE_CHANGES)
+                      if(PRICE_CHANGES OR TRIAL_PRICE)
                         list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader

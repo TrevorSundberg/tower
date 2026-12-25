@@ -182,16 +182,21 @@ fn record_array(data: void*, value: u64, site: ArrayCopySite*): bool {
     return projection.sites.push(*site);
 }
 
+// A print on just one path contributes to that arm alone. A
+// binding records a location, even when the same word is later read.
+fn record_arm_print(d: ArrayProjection*): void {
+    if d.arm == 0 { return; }
+    var test = &d.comparisons.data[d.comparisons.length-1];
+    if d.arm == 1 { test.left_prints++; } else { test.right_prints++; }
+}
+
 // In a binding-time proof, saves and reads use the actual Foundation
 // declaration slot. The same element may have several different slots.
 // The earlier last-use format records a binding prefix and read ordinals.
 fn record_reference(data: void*, binding: bool, value: u64, slot: usize): bool {
     var d = bits(ArrayProjection*, data);
     if d.interleaved {
-        if d.arm != 0 && !binding {
-            var test = &d.comparisons.data[d.comparisons.length-1];
-            if d.arm == 1 { test.left_prints++; } else { test.right_prints++; }
-        }
+        if !binding { record_arm_print(d); }
         if !d.slots.push(convert(u64, slot)) || !d.order.push(convert(u64, binding ? 1 : 2)) { return false; }
         if binding { return d.references.push(value); }
         return d.sources.push(value);
@@ -202,6 +207,7 @@ fn record_reference(data: void*, binding: bool, value: u64, slot: usize): bool {
 
 fn record_index_read(data: void*, index: u64): bool {
     var d = bits(ArrayProjection*, data);
+    record_arm_print(d);
     return d.interleaved && d.order.push(3) && d.slots.push(index);
 }
 
@@ -245,8 +251,7 @@ fn record_local_binding(data: void*, slot: usize, index: u64): bool {
 fn record_local_price(data: void*, slot: usize, index: u64): bool {
     var d = bits(ArrayProjection*, data);
     if !d.interleaved || d.arm == 0 || d.comparisons.length == 0 { return false; }
-    var test = &d.comparisons.data[d.comparisons.length-1];
-    if d.arm == 1 { test.left_prints++; } else { test.right_prints++; }
+    record_arm_print(d);
     if d.order.length == 0 || d.order.data[d.order.length-1] != 12 || d.group_count >= d.slots.length { return false; }
     d.slots.data[d.group_count]++;
     return d.slots.push(0) && d.slots.push(convert(u64, slot)) && d.slots.push(index);

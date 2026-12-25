@@ -12,12 +12,13 @@ if prices != null {
     // Try a limit of 15 to use the backup price.
     if amount < 20 {
         var label = &prices[0];
+        print(prices[0]);
         *label = *offer;
-        print(*label);
+        print(prices[0]);
     } else {
         var backup = &prices[0];
         *backup = prices[2];
-        print(*backup);
+        print(prices[0]);
     }
 
     // Both paths leave an initialized price here.

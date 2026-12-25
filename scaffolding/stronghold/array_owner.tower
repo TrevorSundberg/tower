@@ -506,6 +506,10 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
     return issue;
 }
 
+fn early_array_release(): u8* {
+    return "Stronghold needs one scoped array. Remove this early free and keep one defer free(array) in the owner after the null check.";
+}
+
 // A misplaced release shifts all later rows. Look for it only on the
 // failure path so a correct program needs no extra walk of the body.
 fn array_copy_issue(nodes: void**, start: usize, length: usize, at: usize*): u8* {
@@ -514,7 +518,7 @@ fn array_copy_issue(nodes: void**, start: usize, length: usize, at: usize*): u8*
         var n = sem_get(nodes[i]);
         if n != null && n.kind == KFree {
             *at = n.start;
-            return "Stronghold needs one scoped array. Remove this early free and keep one defer free(array) in the owner after the null check.";
+            return early_array_release();
         }
     }
     return "Stronghold needs the array length, source and destination passed to can_transfer to match the guarded copy.";
@@ -581,10 +585,14 @@ fn array_saved_access(nodes: void**, operand: void*, w: u32, layout: ArrayLayout
     return null;
 }
 
+fn array_read_constant(): u8* {
+    return "Stronghold needs a constant index on this array. Read an initialized element such as prices[0].";
+}
+
 // Generated declarations often inherit a block's source range.
 // The operand identifies the expression the programmer should edit.
 fn check_array_read(via: void*, value: void*, owner: void*, w: u32,
-                    layout: ArrayLayout*, index: u64*, at: usize*): u8* {
+                    layout: ArrayLayout*, count: u64, index: u64*, at: usize*): u8* {
     var base = sem_get(via).value;
     if base != null && sem_get(base) != null { *at = sem_get(base).start; }
     if !array_alias(via, owner, w, layout) {
@@ -592,7 +600,10 @@ fn check_array_read(via: void*, value: void*, owner: void*, w: u32,
     }
     if !array_local(value, w, SUSize, 0, false, layout)
         || !array_index(sem_get(value).value, via, w, index) {
-        return "Stronghold needs a constant index on this array. Read an initialized element such as prices[0].";
+        return array_read_constant();
+    }
+    if *index >= count {
+        return "Stronghold cannot read past the array. Choose an index smaller than the allocated length.";
     }
     return null;
 }
@@ -635,7 +646,9 @@ fn saved_word_slot(operand: void*, w: u32, layout: ArrayLayout*, slot: usize*): 
 // Record the last writer in each arm, including a name that
 // expires at the join. A local writer invalidates all old names.
 struct ArmWriters {
-    // Zero means no write in this arm. Other values are slot plus one.
+    // Zero means untouched, one is an indexed write. Every named
+    // writer is its declaration slot plus two. Each slot is bounded
+    // by the allocated SavedElement table, so the tag fits as well.
     left: usize;
     right: usize;
 }
@@ -693,7 +706,10 @@ fn arm_access(operand: void*, writing: bool, right: bool, nodes: void**, w: u32,
     var issue = array_saved_access(nodes, operand, w, layout, refs, writes, writing, slot, at);
     if issue != null { return issue; }
     var previous = right ? state.right : state.left;
-    if previous != 0 && previous != *slot+1 {
+    if previous == 1 {
+        return "Stronghold ended this reference at an indexed write in this branch. Take a fresh address after that write.";
+    }
+    if previous != 0 && previous != *slot+2 {
         return "Stronghold found an earlier write through another reference in this branch. Use the writing reference for the rest of the branch.";
     }
     return null;
@@ -719,11 +735,11 @@ fn arm_restore(rows: void**, w: u32, layout: ArrayLayout*, result: ArrayOwner*, 
     return null;
 }
 
-fn mark_writer(writers: ArmWriters*, index: usize, slot: usize, right: bool, touched: work_vector(usize)*,
+fn mark_writer(writers: ArmWriters*, index: usize, tag: usize, right: bool, touched: work_vector(usize)*,
                budget: WorkBudget*): bool {
     var state = &writers[index];
     if state.left == 0 && state.right == 0 && !touched.push(budget, index) { return false; }
-    if right { state.right = slot+1; } else { state.left = slot+1; }
+    if right { state.right = tag; } else { state.left = tag; }
     return true;
 }
 
@@ -820,7 +836,7 @@ fn local_price_read(rows: void**, length: usize, owner: void*, w: u32, layout: A
                 issue = arm_restore(&rows[next], w, layout, result, dest, other, true, invalid);
             }
             if issue != null { return issue; }
-            if !mark_writer(writers, other, dest, right, touched, budget) { return full; }
+            if !mark_writer(writers, other, dest+2, right, touched, budget) { return full; }
             next += 3;
             continue;
         }
@@ -855,6 +871,86 @@ fn arm_assignment(rows: void**, length: usize, w: u32): bool {
         && rows[3] != null && array_shape(sem_get(rows[3]), KAssign);
 }
 
+// Select the span only. A declaration has a pointer in row three,
+// a restore has a scalar there, and a copy ends with a loaded word.
+// Validate all bindings and the final target before changing any loan.
+fn arm_index_store(rows: void**, length: usize, w: u32): usize {
+    if length < 4 || !array_typed(rows[0], KDeclare, w, SUSize, 1)
+        || !array_typed(rows[1], KDeclare, w, SUSize, 1)
+        || !array_typed(sem_get(rows[1]).value, KAddress, w, SUSize, 1) { return 0; }
+    if arm_assignment(rows, length, w) { return 4; }
+    if arm_assignment(&rows[1], length-1, w) { return 5; }
+    return 0;
+}
+
+fn arm_write_constant(): u8* {
+    return "Stronghold needs a constant index on this array. Write to an initialized element such as prices[0].";
+}
+
+fn arm_write_index(rows: void**, span: usize, owner: void*, w: u32, layout: ArrayLayout*, result: ArrayOwner*,
+                   nodes: void**, refs: SavedElement*, writes: usize*, writers: ArmWriters*, right: bool,
+                   readers: ArmReaders*, touched: work_vector(usize)*, budget: WorkBudget*, at: usize*): u8* {
+    var full = "Stronghold ran out of space while checking this array.";
+    var index: u64 = 0;
+    var destination = sem_get(sem_get(rows[0]).value).start;
+    *at = destination;
+    var cell = sem_get(sem_get(rows[1]).value).value;
+    if span == 4 {
+        var temp = rows[2];
+        var source: usize = 0;
+        if !array_alias(rows[0], owner, w, layout) || !array_address(rows[1], rows[0], w, layout, &index)
+            || !array_local(temp, w, SUSize, 0, false, layout) || !array_store(rows[3], rows[1], w)
+            || !array_refers(sem_get(rows[3]).value, temp, w, SUSize, 0) {
+            if !array_index(cell, rows[0], w, &index) { return arm_write_constant(); }
+            return "Stronghold needs the saved number written to the indexed destination. Use prices[0] = amount.";
+        }
+        if index >= result.count {
+            return "Stronghold cannot write past the array. Choose an index smaller than its length.";
+        }
+        if !saved_word_slot(sem_get(temp).value, w, layout, &source) {
+            return "Stronghold needs a saved number for this write. Save an initialized array value in a local first.";
+        }
+        result.restored = true;
+        if result.observe_restore != null && !result.observe_restore(result.context, source, index, false, 0) { return full; }
+    } else {
+        var site: ArrayCopySite = {assignment:true, ..default};
+        var operand = sem_get(rows[2]).value;
+        if !array_refers(operand, owner, w, SUSize, 1) {
+            if array_typed(sem_get(rows[3]).value, KIndex, w, SUSize, 0) {
+                if operand != null && sem_get(operand) != null { *at = sem_get(operand).start; }
+                return "Stronghold needs an index on the original array. Use *name to read a saved element without indexing that reference.";
+            }
+            var problem = arm_access(operand, false, right, nodes, w, layout, refs, writes,
+                writers, readers, &site.source_slot, at);
+            if problem != null { return problem; }
+            site.saved_source = true;
+            site.read = convert(u64, refs[site.source_slot].index);
+        }
+        *at = destination;
+        var issue = array_element_transfer(rows, owner, w, layout, result, &site, 4);
+        if issue != null {
+            if !array_index(cell, rows[0], w, &index) { return arm_write_constant(); }
+            if !site.saved_source && !array_index(sem_get(rows[3]).value, rows[2], w, &index) {
+                *at = sem_get(operand).start;
+                return array_read_constant();
+            }
+            if site.write < result.count && site.read >= result.count { *at = sem_get(operand).start; }
+            return issue;
+        }
+        index = site.write;
+        if result.record != null && !result.record(result.context, 0, &site) { return full; }
+    }
+    var dest = convert(usize, index);
+    if readers != null {
+        if readers[dest].pending != 0 {
+            return "Stronghold needs the other branch-local references to finish before this write. Move the write after their last use or take a fresh address afterward.";
+        }
+        readers[dest].last++;
+    }
+    if !mark_writer(writers, dest, 1, right, touched, budget) { return full; }
+    return null;
+}
+
 // Keep a single read-only loan compact. Multiple names,
 // direct copies and local writers use ordinary slots. This
 // is a representation choice. Both scans validate every row.
@@ -862,7 +958,7 @@ fn arm_needs_slots(rows: void**, length: usize, owner: void*, w: u32): bool {
     var found: void* = null;
     var i: usize = 0;
     while length-i >= 3 {
-        if arm_assignment(&rows[i], length-i, w) { return true; }
+        if arm_assignment(&rows[i], length-i, w) || arm_index_store(&rows[i], length-i, w) != 0 { return true; }
         if array_typed(rows[i], KDeclare, w, SUSize, 1)
             && array_refers(sem_get(rows[i]).value, owner, w, SUSize, 1) {
             if found != null { return true; }
@@ -914,11 +1010,69 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
     var i: usize = 0;
     while i < arm.items.length {
         var via = rows[i];
+        if arm.items.length-i >= 2 && array_typed(rows[i+1], KFree, w, SVoid, 0) {
+            *at = sem_get(rows[i+1]).start;
+            return early_array_release();
+        }
         if arm.items.length-i < 3 || !array_typed(via, KDeclare, w, SUSize, 1) { return invalid; }
         var operand = sem_get(via).value;
         if !array_typed(operand, KOperand, w, SUSize, 1) { return invalid; }
-        if array_refers(operand, owner, w, SUSize, 1) {
+        // The index is a temporary read. It neither uses a pending
+        // name nor renews a reference to an earlier version.
+        var from_owner = array_refers(operand, owner, w, SUSize, 1);
+        if array_typed(rows[i+1], KDeclare, w, SUSize, 0)
+            && (from_owner || array_typed(sem_get(rows[i+1]).value, KIndex, w, SUSize, 0)) {
+            var index: u64 = 0;
+            var problem = check_array_read(via, rows[i+1], owner, w, layout, result.count, &index, at);
+            if problem != null {
+                // A computed destination index introduces a word before
+                // the address. Locate the operand inside that word.
+                if from_owner && array_typed(rows[i+2], KDeclare, w, SUSize, 1)
+                    && array_typed(sem_get(rows[i+2]).value, KAddress, w, SUSize, 1) {
+                    var offset = sem_get(rows[i+1]).value;
+                    if offset != null && sem_get(offset) != null { *at = sem_get(offset).start; }
+                    return arm_write_constant();
+                }
+                return problem;
+            }
+            if !array_typed(rows[i+2], KPrint, w, SVoid, 0)
+                || !array_refers(sem_get(rows[i+2]).value, rows[i+1], w, SUSize, 0) {
+                return "Stronghold needs this branch to print the element just read. Use print(prices[0]).";
+            }
+            result.indexed = true;
+            if result.observe_index != null && !result.observe_index(result.context, index) { return full; }
+            i += 3;
+            continue;
+        }
+        var span = arm_index_store(&rows[i], arm.items.length-i, w);
+        if span != 0 {
+            if !from_owner {
+                *at = sem_get(operand).start;
+                return "Stronghold needs an index on the original array. Use *name to write a saved element without indexing that reference.";
+            }
+            var problem = arm_write_index(&rows[i], span, owner, w, layout, result, nodes, refs, writes,
+                writers, right, readers, touched, budget, at);
+            if problem != null { return problem; }
+            i += span;
+            continue;
+        }
+        if from_owner {
             *at = sem_get(operand).start;
+            // A computed source index adds a word to the five-row
+            // copy. Explain the index before treating it as a borrow.
+            if arm.items.length-i >= 6 && array_typed(rows[i+1], KDeclare, w, SUSize, 1)
+                && array_typed(sem_get(rows[i+1]).value, KAddress, w, SUSize, 1)
+                && array_typed(rows[i+2], KDeclare, w, SUSize, 1)
+                && array_refers(sem_get(rows[i+2]).value, owner, w, SUSize, 1)
+                && array_typed(rows[i+3], KDeclare, w, SUSize, 0)
+                && array_typed(rows[i+4], KDeclare, w, SUSize, 0)
+                && array_typed(sem_get(rows[i+4]).value, KIndex, w, SUSize, 0)
+                && array_refers(sem_get(sem_get(rows[i+4]).value).right, rows[i+3], w, SUSize, 0)
+                && array_store(rows[i+5], rows[i+1], w) {
+                var offset = sem_get(rows[i+3]).value;
+                if offset != null && sem_get(offset) != null { *at = sem_get(offset).start; }
+                return array_read_constant();
+            }
             if readers == null && arm_needs_slots(&rows[i], arm.items.length-i, owner, w) {
                 // Reuse storage for the entire owner. All pending uses
                 // finish before an arm can close. Sibling arms share
@@ -975,7 +1129,7 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
                 issue = arm_restore(&rows[i], w, layout, result, slot, saved.index, false, invalid);
                 if issue != null { return issue; }
             }
-            if !mark_writer(writers, saved.index, slot, right, touched, budget) { return full; }
+            if !mark_writer(writers, saved.index, slot+2, right, touched, budget) { return full; }
             if readers != null {
                 readers[saved.index].last++;
                 // Only this name stays current. Keep the incoming
@@ -996,7 +1150,10 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
         // in this arm. The next arm starts with the incoming readers.
         i = 0;
         while i < arm.items.length {
-            if array_refers(sem_get(rows[i]).value, owner, w, SUSize, 1) {
+            var span = arm_index_store(&rows[i], arm.items.length-i, w);
+            if span != 0 { i += span; continue; }
+            if array_typed(rows[i+2], KDeclare, w, SUSize, 1)
+                && array_refers(sem_get(rows[i]).value, owner, w, SUSize, 1) {
                 var slot = sem_get(rows[i+2]).index;
                 if layout.seen.data[slot] == ArrayPendingUse {
                     *at = sem_get(rows[i+1]).start;
@@ -1062,7 +1219,7 @@ fn check_price_choice(nodes: void**, i: usize, owner: void*, w: u32, layout: Arr
         if state.left == 0 || state.right == 0 || state.left == state.right {
             var writer = state.left == 0 ? state.right : state.left;
             // A branch-local writer has no binding in the continuation.
-            if refs[writer-1].ordinal != 0 { refs[writer-1].write = i+2; }
+            if writer >= 2 && refs[writer-2].ordinal != 0 { refs[writer-2].write = i+2; }
         }
     }
     touched.length = 0;
@@ -1234,7 +1391,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                     && array_typed(sem_get(nodes[i+2]).value, KIndex, w, SUSize, 0) {
                     var base = sem_get(row).value;
                     if base != null && sem_get(base) != null { *at = sem_get(base).start; }
-                    return "Stronghold needs a constant index on this array. Read an initialized element such as prices[0].";
+                    return array_read_constant();
                 }
                 var index: u64 = 0;
                 if !array_alias(row, owner, w, layout)
@@ -1263,11 +1420,8 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             if array_typed(nodes[i+1], KDeclare, w, SUSize, 0)
                 && array_typed(sem_get(nodes[i+1]).value, KIndex, w, SUSize, 0) {
                 var index: u64 = 0;
-                var invalid = check_array_read(row, nodes[i+1], owner, w, layout, &index, at);
+                var invalid = check_array_read(row, nodes[i+1], owner, w, layout, result.count, &index, at);
                 if invalid != null { return invalid; }
-                if index >= result.count {
-                    return "Stronghold cannot read past the array. Choose an index smaller than the allocated length.";
-                }
                 result.output = index;
                 result.reads++;
                 result.indexed = true;

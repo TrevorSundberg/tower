@@ -13228,3 +13228,188 @@ rejections. All matched. The commands were identical after
 normalizing paths. The other 86 tests retained their properties.
 No tests removed. The serial run took 196.87 s under tracing.
 These are verification timings. Tracing prevents a fair speed comparison.
+
+### 2026-12-25 · Printing an element before and after a branch write
+
+[Sale label](../../scaffolding/examples/proofs/stronghold_access/sale_label.tower)
+can now print `prices[0]` on either path. The first print shows
+24 before `*label = *offer;`, the next shows 16. A fresh borrow
+after the branch sees 16 and the source remains 16. Changing the
+limit to 15 takes the other path and prints 12, 12, 16, assuming
+allocation succeeds. No lifetime annotation or proof appears in
+the example.
+
+**Decision.** The [array checker](../../scaffolding/stronghold/array_owner.tower)
+checks the pointer temporary against the original owner, the load
+against that temporary, a constant index against the allocation
+length and the print against the exact word loaded. This consumes
+three Foundation instructions. No name is created or renewed. A
+read by index cannot satisfy an outstanding use of a different
+reference. Only pointer bindings are closed when leaving the arm.
+[The exporter](../../scaffolding/tests/proof_lean_array_contract.tower)
+counts each print in its own arm. Counting both would give the
+wrong output length for branches with different numbers of reads.
+
+**Proof.** [The physical decoder](../../scaffolding/tests/proof_lean_branch_arguments.tower)
+uses the base, load and print operands when reconstructing each
+arm. In the [borrow proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower),
+`indicesInRun` traces the word at an arbitrary direct print back to
+the initialized array through all prior updates. The index is in
+bounds, the current bytes contain the printed word and the rest
+of the path executes on the same machine with the same live words
+and local slots. The result is included in `throughRelease` for
+both single and successive decisions.
+
+**Reproduction.** Use the same native and proof builds as above.
+
+```sh
+ctest --test-dir build/native -j2 --output-on-failure -R '^tower-driver-stronghold(-units)?$'
+ctest --test-dir build/proofs -V --output-on-failure -R '^tower-proof-(lean-)?(sale-label|price-changes|local-price|branch-call)$'
+```
+
+All eight proof tests passed in 708.61 s under load. Lean 4.37.0
+reported 524 axiom-free roots for each single decision, 585 for
+the chain. The Tower kernel replayed 5,097 and 5,345 declarations
+respectively with one and four workers. Both configurations
+rejected all 29 substituted theorem bodies at their altered
+declarations. On both target widths the sale label check rejected
+each single increment to its 171 row entries and 44 slot IDs,
+thirteen targeted inconsistencies and a truncated or extended
+record. Three paired changes of the actual index and the matching
+operation passed.
+
+**Compiler evidence.** In an isolated build over `9ad2a3f1c`
+with the branch copy and scheduling changes, ordinary Tower and
+Stronghold matched on 144 runs of 18 newly admitted programs in
+Graph and Fast, as source and emitted Foundation, on x86-64 and
+wasm32. All 136 runs of 17 invalid programs stopped before output.
+Of twelve additional typed Foundation edits, ten failed all 40
+executions and ten exports before output. The two valid changes
+selected the other branch or another in-bounds element. One driver
+test initially expected a generic reference diagnostic for an
+early free. Kept the case and required the specific instruction
+to remove that free and keep the deferred release. Both suites
+then passed in 293.92 s. These times include concurrent builds.
+
+The model assumes the typed projection, layout, primitive
+semantics and proof kernels. No result here makes all Stronghold
+builds proof carrying. This covers one initialized array of machine
+words with constant indices. General pointers, concurrent writes
+and compiler correctness remain open. Direct writes by index inside
+an arm need to invalidate every older alias on that path.
+
+**Previous qualification.** Jenkins #1082 passed `64334a4ee`.
+The workflow queued for 712.953 s then waited about 45 to 73 s
+for an executor. The observed upper bound through artifact listing
+was 1,056 s. All 148 language and 26 driver tests, ASan and TSan
+passed. Node passed 556 and skipped two. Playwright passed 227
+and skipped one. Deployment verification matched all 298 assets.
+Both listed artifacts returned HTTP 404 on two download attempts
+and the receipt still named `d9eec2ad2`. Publication is unverified.
+
+For the preceding copy change, after integrating `c5c4d0459` the
+first full recipe hit 900 s with 226 browser passes after core had
+passed in 571 s. Kept all test cases. Reusing verified build inputs
+for the identical tree `920eeea36` reduced the x86 comparison from
+443 to 44 s and Windows and Apple packaging from 585 to 11 s.
+The full recipe passed in 853.541 s. Core passed in 415 s, including
+149 native and 26 driver tests and both sanitizers. Bootstrap took
+461 s and Wasm differential tests 336 s. Node passed 556 and skipped
+two in 513 s. Playwright passed 227 and skipped one in 654 s.
+Deployment verification checked all 298 assets in 59 s. Verified
+the archive checksum and 32 files across 23 editable examples before
+pushing `72e32611b`.
+
+### 2026-12-25 · Writing by index on either branch
+
+[Trial price](../../scaffolding/examples/proofs/stronghold_access/trial_price.tower)
+tries an offer and restores the original price. With successful
+allocation it prints 31, 16, 16, 16, 45. Change the offer to 41
+to get 45 five times. Try using the original `display` reference
+in place of `current`. The write through the owner ended that
+reference. The saved number and a reference to the untouched
+third price remain usable.
+
+**Decision.** [The array checker](../../scaffolding/stronghold/array_owner.tower)
+accepts an indexed destination with a previously saved number,
+a borrowed source or another indexed word. It verifies both arms
+of each decision, matching the original owner, index, address, load,
+stored value, temporary bindings and target. A pending local
+reference must finish its first use before another name writes
+its word. Each indexed store ends all previous references to the
+destination, including when the value stays the same. A fresh
+address is valid immediately. A reference survives the join only
+when every arm that changed its word wrote through that reference.
+No counter or writer tag is added to the compiled program.
+
+**Proof.** [The writer model](../../scaffolding/tests/proof_lean_branch_writers.tower)
+represents no write with zero, an indexed write with one, and a
+named writer with its declaration slot plus two. `tagWithin`
+assumes a valid slot and an allocated table whose byte size fits,
+with at least two bytes per entry. `readTag` and `joinedTag` prove
+the tag tests implement reader selection and the join. `tableIndex`
+relates the indexed store to the instruction-based version model.
+[The memory proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower)
+establishes `endsAliases`, `indexedWritesInRun` and `indexedCopiesInRun`.
+At an arbitrary such store in a checked path it establishes exclusive
+access, the value from the saved slot or distinct source element,
+the initialized destination bytes, preservation of the source and
+the continuation through release. The chain proof checks the touched
+elements at each join, including writes in the untaken arm.
+
+**Reproduction.** From the same builds as the preceding entry, run
+
+```sh
+ctest --test-dir build/native -j2 --output-on-failure -R '^tower-driver-stronghold(-units)?$'
+ctest --test-dir build/proofs -V --output-on-failure -R '^tower-proof-(lean-)?(trial-price|sale-label|price-changes|local-price|branch-call|branch-price)$'
+```
+
+On an isolated tree over `c5c4d0459` with the copy and indexed-read
+changes, both driver suites passed in 357.78 s and all twelve
+proof tests in 726.79 s under load. Lean 4.37.0 reported 531
+axiom-free roots per single decision and 592 per chain. The
+Tower checker accepted 5,116 and 5,365 declarations respectively
+with one and four workers. Each configuration rejected all 45
+substituted proof bodies at their altered declarations. On both
+target layouts Lean rejected single increments to any of 288
+row fields or 72 slot IDs, truncation, extension, stale aliases
+and inconsistent untaken writes. Two coordinated edits to operands
+and their corresponding operations passed.
+
+**Compiler evidence.** On x86-64 and wasm32, Graph and Fast
+matched ordinary Tower for 18 valid programs in 144 runs of source
+and emitted Foundation. All 200 runs of 25 negative programs
+stopped before output. All 17 direct Foundation edits typechecked
+in ordinary Tower. Fourteen failed all 56 Stronghold runs and
+14 proof exports before output. Three valid controls ran and
+exported. The first diagnostic pass misidentified a computed
+source index in eight cases. Corrected that error and the computed
+destination wording. Checked exact locations for six bad operands
+in 24 source runs. Kept both computed-index cases in the driver.
+
+**Scope.** Trust remains in the typed projection, target layout,
+primitive semantics and kernels. The theorem concerns the projected
+operations on a single scoped array of initialized machine words
+with constant indices. Proof replay is separate from admission.
+The compiler's branch-local write counters and pending-use checks
+need their own connection to the logical permission scan. General
+pointers, concurrency, lowering and coverage of every accepted
+program remain open.
+
+**Build history.** Indexed reads first exceeded the core limit
+then ran out of time in deployment verification. Main advanced
+during a subsequent run. After integrating `19f9ed385`, native
+artifact verification again reached the 595 s core limit. On the
+identical tree, retaining verified inputs reduced core to 400 s,
+x86 and Wasm comparisons to 39 and 48 s and platform packaging to
+10 s. Main advanced after 182 browser passes. Combined the two
+related changes for a full rerun on `e59023961`. No test removed.
+
+**Earlier publication.** Jenkins #1085 passed `72e32611b`.
+Workflow queue wait was 1,492.166 s. The 1,091.524 s workflow
+included the additional wait for an executor. All 149 language
+and 26 driver tests and both sanitizers passed. Node passed 556
+and skipped two. Playwright passed 227 and skipped one. Deployment
+verification checked 298 assets. The gateway returned HTTP 404
+twice for each listed artifact. The public receipt still named
+`d9eec2ad2`, so publication remains unverified.

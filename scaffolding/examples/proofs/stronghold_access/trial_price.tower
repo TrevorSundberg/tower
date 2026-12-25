@@ -1,0 +1,41 @@
+import tower;
+
+// Try a proposed price and keep a backup. Change 31 to 41 to see the limit.
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 31;
+    prices[2] = 45;
+
+    var display = &prices[0];
+    var offer = &prices[1];
+    var limit = &prices[2];
+    var original = *display;
+    var proposed = *offer;
+    if proposed < 40 {
+        prices[0] = *offer;
+        print(prices[0]);
+        prices[1] = original;
+    } else {
+        prices[0] = prices[2];
+        print(prices[0]);
+    }
+
+    // The first write ended the old display reference.
+    var current = &prices[0];
+    var listed = *current;
+    // Restore the backup after the trial, or apply the limit to both prices.
+    if listed < 40 {
+        var backup = &prices[1];
+        prices[0] = *backup;
+        print(prices[0]);
+    } else {
+        prices[1] = prices[2];
+        print(prices[1]);
+    }
+    print(prices[0]);
+    print(prices[1]);
+    // Neither decision changed the limit.
+    print(*limit);
+}
