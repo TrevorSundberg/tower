@@ -1,53 +1,5 @@
 import tower;
-import worker_scene;
-import trace_io;
-import scene;
-import ...host.memory;
+import ...host.work_linux;
+import worker_check;
 
-fn check_tick(scenes: WorkerScene*, widths: usize, oracle: Body*, command: Command): void {
-    advance(oracle, scenes[0].count, convert(usize, command.target), command.x, command.y);
-    for (var i: usize = 0; i < widths; ++i) {
-        advance_worker_scene(&scenes[i], command);
-        if !same_state(&scenes[i], oracle) { trap("worker tick differs from serial state", 1); }
-    }
-}
-
-var header: u8[3];
-if !record(&header[0], sizeof(decltype(header))) { trap("Missing worker header", 0); }
-var count = index16(&header[0]);
-if count == 0 || header[2] > 1 { trap("Invalid worker header", 0); }
-var oracle = alloc(Body, count);
-if oracle == null { trap("serial scene allocation failed", 1); }
-defer free(oracle);
-initialize(oracle, count);
-
-var scenes: WorkerScene[3];
-var widths: usize[3] = {1, 2, 4};
-for (var i: usize = 0; i < countof(widths); ++i) {
-    open_worker_scene(&scenes[i], count, widths[i]);
-    if !same_state(&scenes[i], oracle) { trap("worker initialization differs from serial state", 1); }
-}
-var bytes: u8[4];
-while record(&bytes[0], sizeof(decltype(bytes))) {
-    var command: Command = {target: convert(i32, index16(&bytes[0])),
-        x: convert(i32, bits(i8, bytes[2])), y: convert(i32, bits(i8, bytes[3]))};
-    if command.target >= convert(i32, count) { trap("Unknown body", 1); }
-    check_tick(&scenes[0], countof(scenes), oracle, command);
-    var hash: u64 = 14695981039346656037;
-    for (var i: usize = 0; i < count; ++i) {
-        var body = scenes[2].rows[i];
-        hash = state_vector(hash, body.position, header[2] == 1);
-        hash = state_vector(hash, body.velocity, header[2] == 1);
-    }
-    emit_word(hash);
-}
-// The managed fixture probes both neighbors of each partition, then the tail.
-for (var i: usize = 0; i < countof(scenes); ++i) {
-    for (var j: usize = 1; j < scenes[i].range_count; ++j) {
-        var boundary = convert(i32, scenes[i].ranges[j].offset);
-        check_tick(&scenes[0], countof(scenes), oracle, {target: boundary - 1, x: 127, y: -128});
-        check_tick(&scenes[0], countof(scenes), oracle, {target: boundary, x: -128, y: 127});
-    }
-}
-check_tick(&scenes[0], countof(scenes), oracle, {target: convert(i32, count - 1), x: 127, y: 127});
-for (var i: usize = 0; i < countof(scenes); ++i) { close_worker_scene(&scenes[i]); }
+check_workers();

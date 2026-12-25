@@ -1,0 +1,5 @@
+import tower;
+import ...host.work_windows;
+import worker_check;
+
+check_workers();

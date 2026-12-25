@@ -63,6 +63,26 @@ compare state internally. The x64 streams must match the frozen .NET
 results for [the six sizes](expected.sha256), the clamped frame,
 [six more revisions and seven worker sizes](linux.sha256).
 
+The `platforms` target adds Windows x64 to that same run. It always links
+the four PE executables. The [Windows module](windows_checks.tower)
+builds the thread and allocation import libraries with Tower's COFF
+writer. The [Linux](worker_comparison.tower) and [Windows](worker_windows.tower)
+entries select the host binding for the [shared worker test](worker_check.tower).
+
+On Debian with Wine 8, require the Windows checks with
+
+```sh
+WINE64=/usr/lib/wine/wine64 TOWER_PROJECT_TARGET=platforms \
+    TOWER_PROJECT_OUTPUT="$work/platforms" "$work/project"
+```
+
+Without an explicit `WINE64`, the driver looks for `wine64` and then
+`wine` on `PATH`. If neither is installed, it reports Windows execution
+as skipped. A missing requested runner, failed link, nonzero guest exit
+or output mismatch fails the run. The PE files and captured bytes are
+under `windows/` in the output directory. This target runs the ABI
+contract against a linked object. The DLL check belongs to `package`.
+
 With the .NET 8 SDK and LLD 19 installed, `all` compares x64 against the
 live managed oracle. To audit the extra digests, hash the six corresponding
 `.ref` files and the seven `workers-*.out` files from this run. The digest
@@ -103,8 +123,8 @@ scaffolding/benchmarks/intgine/standalone/check.sh "$out"
 ```
 
 This compatibility command runs the same entry with `all` by default.
-Pass `--linux` as the second argument for Jenkins coverage or `--native`
-for the short x64 check.
+Pass `--platforms` for Jenkins coverage, `--linux` for both Linux targets
+or `--native` for the short x64 check.
 The full check builds Release C#, optimized Tower executables and a shared
 library. It compares 4,921 individual arithmetic results (225 edge pairs
 and 1,024 seeded pairs), including signed minima, overflowing quotients,
@@ -175,7 +195,7 @@ tick hashes as `generate BODY_COUNT 128 0` followed by the serial executable.
 It also sends explicit commands to both sides of each partition boundary and
 to the tail. The full standalone check runs all seven sizes from 1 to 65,535.
 
-In `worker_comparison.tower`, each requested worker count owns an ECS scene
+In `worker_check.tower`, each requested worker count owns an ECS scene
 and a persistent work pool. Workers borrow dense-query payloads for disjoint
 groups of whole islands. The driver streams commands to all three scenes and
 compares every position and velocity lane against the separate serial array
@@ -222,7 +242,7 @@ agree byte for byte, and body 16 retains all six words across the later 17
 frames. Inspect the recorded producers and dispatches for this independent
 body when qualifying repair. The clean files establish its observable state.
 
-Jenkins runs `check.sh NEW_DIRECTORY --linux` with the compiler under test.
+Jenkins runs `check.sh NEW_DIRECTORY --platforms` with the compiler under test.
 The [platform matrix](../../../../docs/platform-target-matrix.md#standalone-intgine)
 records which checks run under emulation.
 

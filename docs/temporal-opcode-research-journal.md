@@ -263719,3 +263719,40 @@ All six passed in 124.76 s. One sample of the Chromium processes summed
 to 11,745,352 KiB RSS including shared pages. The scheduler launched
 on time during the replay. This isolated run did not include the other
 build lanes.
+
+### 2026-12-25 · Windows x64 standalone worker checks
+
+On base `5b649af5c` the standalone worker scene pulled in Linux semaphores.
+The Windows link failed at `sem_init`. Selecting the Windows binding exposed
+missing KERNEL32 imports including `GetActiveProcessorCount`. The two
+executable entries now choose the binding and call one comparison function.
+The timing entry keeps its Linux clock and threading. The
+[project](../scaffolding/benchmarks/intgine/standalone/project.tower)
+creates short COFF imports for the Windows pool and ECS allocations with
+the existing target-pack writer. The default compiler imports stay unchanged.
+
+From the root, set `TOWERC` to the Linux x64 release compiler and run
+`WINE64=/usr/lib/wine/wine64 bash scaffolding/benchmarks/intgine/standalone/check.sh NEW_DIR --platforms`.
+On Debian x64 with Clang 19, QEMU 7.2.22 and Wine 8 the edited checkout
+took 13.10 s and a fresh source export took 13.28 s. The four PE programs,
+ABI object and two import libraries matched byte for byte with the same
+compiler. All three ABI contracts ran. A separate `--all` run on the base
+with .NET SDK 8.0.428 supplied 20 inputs, 20 reference streams and 4,921
+math lines. All inputs, 120 serial and worker outputs and three math outputs
+matched. The packaged host check passed with eight files verified.
+
+In a separate probe on Wine, each range recorded its executing thread ID.
+After joining each update the coordinator counted distinct IDs. All three
+65,535-body runs saw four IDs at width four in all 128 ticks and nine
+boundary probes. At 1,025 bodies all widths used one ID. The probe checked
+participation only. All nine runs including 16,385 bodies matched the
+managed tick hashes. This is the synthetic spring scene. Native Windows,
+physical ARM64, Unity, gameplay parity and temporal repair remain separate.
+
+A symlink could print Wine's version but failed to load the PE. Resolving
+the executable before changing directory fixed that run. Missing requested
+Wine, a failed guest, empty math output and an altered worker hash all
+failed the check. Without Wine on PATH, the language lane still requires
+all PE links and reports a Windows execution skip. Removing a thread
+import failed even in that configuration. The next unrun worker cells in
+the [matrix](platform-target-matrix.md#standalone-intgine) are WebAssembly.

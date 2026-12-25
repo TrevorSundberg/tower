@@ -1,5 +1,6 @@
 import tower;
 import worker_scene;
+import ...host.work_linux;
 import trace_io;
 import scene;
 import ...host.memory;

@@ -1,0 +1,63 @@
+import tower;
+import .fixture_files;
+import ...tools.target_pack_imports;
+import ...tools.linux_build_commands as commands;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc;
+import ...host.driver_files;
+import ...host.driver_tool_path as tools;
+import ...host.package_paths_posix;
+
+var target = "x86_64-pc-windows-msvc";
+
+// Resolve before changing directories. Leave the path empty only when no
+// runner was requested and neither executable is on PATH.
+fn find_wine(path: ByteBuffer*): bool {
+    var requested = getenv("WINE64");
+    var file: ByteBuffer = default;
+    defer bytes_dispose(&file);
+    if requested != null && *requested != 0 {
+        if !tools.find_executable(&file, requested) {
+            commands.message("Cannot execute WINE64 "); commands.message(requested); commands.message("\n");
+            return false;
+        }
+    } else if !tools.find_executable(&file, "wine64") && !tools.find_executable(&file, "wine") {
+        return true;
+    }
+    // Wine locates its loader relative to the actual executable.
+    return tool_path_identity(path, file.data);
+}
+
+// Use the same short COFF import objects as the Windows target pack.
+// Only this fixture needs the additional thread and ECS allocation symbols.
+fn library_file(path: ByteBuffer*, out: u8*, name: u8*, symbols: u8*): bool {
+    var source: ByteBuffer = default; var archive: ByteBuffer = default;
+    var imports: TargetImports = default;
+    defer { target_imports_close(&imports); bytes_dispose(&source); bytes_dispose(&archive); }
+    if tool_join(path, out, name) && bytes_append(&source, symbols, strlen(symbols))
+        && target_imports_read(&source, &imports) && target_imports_archive(&imports, &archive)
+        && driver_write_file(path.data, archive.data, archive.length) { return true; }
+    commands.message("Cannot write Windows import library "); commands.message(name); commands.message("\n");
+    return false;
+}
+
+fn libraries(out: u8*, threads: ByteBuffer*, memory: ByteBuffer*): bool {
+    var kernel = "LIBRARY KERNEL32.dll\nEXPORTS\nAcquireSRWLockExclusive\nCloseHandle\nCreateThread\nGetActiveProcessorCount\nGetModuleHandleW\nGetProcAddress\nInitializeConditionVariable\nInitializeSRWLock\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nWaitForSingleObject\nWakeConditionVariable\n";
+    var crt = "LIBRARY ucrtbase.dll\nEXPORTS\nabort\nfree\nmalloc\nmemmove\nmemset\nrealloc\n";
+    return library_file(threads, out, "threads.lib", kernel) && library_file(memory, out, "memory.lib", crt);
+}
+
+fn run(wine: u8*, program: u8*, input: u8*, output: u8*): bool {
+    var args: u8*[3] = {wine, program, null};
+    if capture_status(&args[0], input, output, null, false) == 0 { return true; }
+    commands.message("Windows execution failed for "); commands.message(program); commands.message("\n");
+    return false;
+}
+
+fn compare(wine: u8*, program: u8*, input: u8*, output: u8*, reference: u8*): bool {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    return suffix(&path, "windows/", output) && run(wine, program, input, path.data)
+        && same_output(reference, path.data);
+}
