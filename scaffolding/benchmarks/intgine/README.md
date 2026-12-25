@@ -13,6 +13,38 @@ the pinned Editor, package lock, Windows checksums and native samples.
 Other reference fixtures cover the [packet codec](packet_codec/README.md)
 and [prefab hierarchy](prefab/README.md).
 
+## Run the native checks from Tower
+
+On Linux x64, start in the repository root. Use Clang 19 and a private
+output directory. The [entry](project.tower) selects the Linux x64 target
+and deterministic numeric profile used for byte comparisons.
+
+```sh
+export TOWERC="$PWD/bootstrap/linux-x64/towerc" CC=clang-19
+out=$(mktemp -d)
+"$TOWERC" scaffolding/benchmarks/intgine/project.tower --cc "$CC" -o "$out/project"
+TOWER_BUILD_JOBS=8 TOWER_PROJECT_OUTPUT="$out" "$out/project"
+```
+
+Set `TOWER_SYSROOT` for a separate Linux sysroot. The default job limit
+is two. The entry compiles every immediate `crude_port/*_check.tower`
+in parallel, then runs the programs in bytewise filename order followed
+by `fixed_point/check_sqrt.tower`, `prediction/buffer_check.tower` and
+`prediction/stream_check.tower`. It prints each source path before
+launching its executable. Compiler failures stop new work and drain
+outstanding compilers. A test failure returns its exit status. Only
+after all checks pass does the entry move the staged executables into
+the output directory.
+
+The direct command rebuilds on every invocation. For repeated builds
+the [language checks](../../../playground/scripts/check-language-ci.sh)
+compile this same entry. The [CMake adapter](CMakeLists.txt) obtains
+the ordered sources and compiler arguments via `TOWER_PROJECT_TARGET=sources`
+and `TOWER_PROJECT_TARGET=flags`. These modes emit CMake lists. The adapter
+retains the existing Ninja depfiles, module inventory and completion
+markers. The [runner](../../tools/check_intgine.tower) executes every
+selected program even when no compilation is needed.
+
 ## Measured against Unity Burst
 The [Q16.16 spring dispatch comparison](physics/README.md) checks two Tower scheduling strategies against the same native Burst job and records every wall sample at seven sizes.
 

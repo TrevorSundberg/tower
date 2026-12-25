@@ -23,6 +23,14 @@ checksums and trace comparisons between the [latency and phase targets](../scaff
 Jenkins supplies the compiler and retained runner. The optional .NET
 adapter builds the C# oracle and passes its path to the same entry.
 
+### Intgine native checks
+
+The [entry](../scaffolding/benchmarks/intgine/project.tower) selects the
+crude-port, fixed-point and prediction programs, their order, Linux x64
+target, compiler and deterministic arithmetic. The [direct example](../scaffolding/benchmarks/intgine/README.md#run-the-native-checks-from-tower)
+builds and runs them without a build generator. Jenkins queries the same
+entry when configuring its existing dependency tracker.
+
 ### Compiled-object verification
 
 The [compiled-object entry](../scaffolding/examples/compiled_object/project.tower)
@@ -250,7 +258,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 
 | File | Choices and definition sites |
 | --- | --- |
-| [Intgine native fixtures](../scaffolding/benchmarks/intgine/CMakeLists.txt) | Selects Linux x86-64, the C compiler and optional sysroot. Builds the crude-port check entries and fixed-point square-root check, records their depfiles and passes the completed executables to the Tower runner. |
+| [Intgine native fixtures](../scaffolding/benchmarks/intgine/CMakeLists.txt) | Reads sources and flags from the Tower entry. Retains the existing module inventory, compiler depfiles, completion markers and parallel scheduling. Passes the completed executables to the Tower runner. |
 | [scaffolding/benchmarks/intgine/code_export/check.ps1](../scaffolding/benchmarks/intgine/code_export/check.ps1) | Arguments `--target` |
 | [scaffolding/benchmarks/intgine/code_export/export-burst.ps1](../scaffolding/benchmarks/intgine/code_export/export-burst.ps1) | Settings `LASTEXITCODE` |
 | [scaffolding/benchmarks/intgine/code_export/export-tower.sh](../scaffolding/benchmarks/intgine/code_export/export-tower.sh) | Arguments `--emit`, `--foundation`, `--target` |

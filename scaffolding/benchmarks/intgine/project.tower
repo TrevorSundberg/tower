@@ -1,0 +1,175 @@
+import tower;
+import ..tools.tool_process_linux;
+import ..tools.tool_files_posix as paths;
+import ..tools.tool_files_linux;
+import ..tools.linux_build_commands as commands;
+import ..host.module_path_linux;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..library.vector;
+import ..library.libc;
+
+extern fn strpbrk(text: u8*, set: u8*): u8*;
+extern fn rename(source: u8*, destination: u8*): i32;
+extern fn strrchr(text: u8*, character: i32): u8*;
+extern fn strtol(text: u8*, end: u8**, base: i32): i64;
+extern fn execvp(file: u8*, args: u8**): i32;
+extern fn fflush(stream: void*): i32;
+extern fn perror(text: u8*): void;
+
+var Port = "scaffolding/benchmarks/intgine/crude_port";
+
+// Only immediate children are programs. Preserve the sorted order of the
+// port checks, followed by the fixed-point and prediction regressions.
+fn sources(files: vector(u8*)*): bool {
+    var dir = paths.opendir(Port);
+    if dir == null { perror(Port); return false; }
+    defer paths.closedir(dir);
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    var suffix = "_check.tower";
+    loop {
+        *__errno_location() = 0;
+        var entry = readdir(dir);
+        if entry == null {
+            if *__errno_location() != 0 { perror(Port); return false; }
+            break;
+        }
+        var name = module_dirent_name(entry);
+        var n = strlen(name);
+        if n < strlen(suffix) || strcmp(name + n - strlen(suffix), suffix) != 0 { continue; }
+        if !paths.tool_join(&path, Port, name) || tool_file_kind(path.data, true) != ToolFileKind.Regular
+            || !tool_path_keep(files, path.data) { return false; }
+    }
+    if files.length == 0 { commands.message("Missing native Intgine fixtures\n"); return false; }
+    tool_paths_sort(files);
+    return tool_path_keep(files, "scaffolding/benchmarks/intgine/fixed_point/check_sqrt.tower")
+        && tool_path_keep(files, "scaffolding/benchmarks/intgine/prediction/buffer_check.tower")
+        && tool_path_keep(files, "scaffolding/benchmarks/intgine/prediction/stream_check.tower");
+}
+
+// These programs compare reference bytes, including deterministic arithmetic.
+fn options(args: vector(u8*)*): bool {
+    var flags: u8*[7] = {"--target", "x86_64-pc-linux-gnu", "--cc", getenv("CC") ?? "clang-19",
+        "--numeric-semantics", "deterministic", null};
+    var sdk = getenv("TOWER_SYSROOT");
+    return commands.arguments(args, &flags[0]) && (sdk == null || *sdk == 0
+        || (tool_process_argument(args, "--sysroot") && tool_process_argument(args, sdk)));
+}
+
+// CMake consumes lists. Reject a value that cannot cross this boundary
+// unchanged instead of silently compiling a different argument or entry.
+fn emit_list(values: vector(u8*)*): bool {
+    var list: ByteBuffer = default;
+    defer bytes_dispose(&list);
+    foreach (var value in values) {
+        if *value == 0 || strpbrk(value, ";\r\n\\[]$") != null {
+            commands.message("Unsupported character or empty argument in CMake list\n"); return false;
+        }
+        if (list.length > 0 && !bytes_push(&list, 59)) || !bytes_append(&list, value, strlen(value)) { return false; }
+    }
+    return list.length != 0 && write(1, list.data, list.length) == convert(i64, list.length);
+}
+
+fn output_paths(files: vector(u8*)*, directory: u8*, outputs: vector(u8*)*): bool {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    foreach (var file in files) {
+        var name = strrchr(file, 47) + 1;
+        if !paths.tool_join(&path, directory, name) { return false; }
+        path.data[strlen(path.data) - strlen(".tower")] = 0;
+        foreach (var previous in outputs) {
+            if strcmp(path.data, previous) == 0 { commands.message("Duplicate fixture output\n"); return false; }
+        }
+        if !tool_path_keep(outputs, path.data) { return false; }
+    }
+    return true;
+}
+
+// A direct invocation owns its compiler children. Stop launching on failure
+// and drain every outstanding compiler before returning or running a test.
+fn build(files: vector(u8*)*, outputs: vector(u8*)*, flags: vector(u8*)*, jobs: usize): bool {
+    var compiler = getenv("TOWERC") ?? "towerc";
+    var args: vector(u8*) = default;
+    defer vector_dispose(&args);
+    if !tool_process_argument(&args, compiler) || !tool_process_argument(&args, null) { return false; }
+    foreach (var flag in flags) { if !tool_process_argument(&args, flag) { return false; } }
+    if !tool_process_argument(&args, "-o") || !tool_process_argument(&args, null)
+        || !tool_process_argument(&args, null) { return false; }
+    var next: usize = 0; var active: usize = 0;
+    var ok = true;
+    while active > 0 || (ok && next < files.length) {
+        while ok && next < files.length && active < jobs {
+            args.data[1] = files.data[next];
+            args.data[args.length - 2] = outputs.data[next];
+            var pid = fork();
+            if pid == 0 { execvp(compiler, args.data); perror(compiler); _exit(127); }
+            if pid < 0 { perror("fork"); ok = false; break; }
+            ++active;
+            ++next;
+        }
+        if active == 0 { break; }
+        var status: i32 = 0;
+        if waitpid(-1, &status, 0) < 0 {
+            var interrupted: i32 = 4;
+            if *__errno_location() == interrupted { continue; }
+            perror("waitpid"); return false;
+        }
+        --active;
+        if status != 0 { ok = false; }
+    }
+    return ok;
+}
+
+fn check(): i32 {
+    var target = getenv("TOWER_PROJECT_TARGET") ?? "check";
+    var flags: vector(u8*) = default;
+    var files: vector(u8*) = default;
+    var outputs: vector(u8*) = default;
+    defer { vector_dispose(&flags); tool_paths_dispose(&files); tool_paths_dispose(&outputs); }
+    if !options(&flags) { return 1; }
+    if strcmp(target, "flags") == 0 { return emit_list(&flags) ? 0 : 1; }
+    if !sources(&files) { return 1; }
+    if strcmp(target, "sources") == 0 { return emit_list(&files) ? 0 : 1; }
+    if strcmp(target, "check") != 0 { commands.message("Unknown Intgine target\n"); return 2; }
+    var text = getenv("TOWER_BUILD_JOBS") ?? "2";
+    var end: u8* = null;
+    var jobs = strtol(text, &end, 10);
+    if jobs <= 0 || jobs > 2147483647 || *end != 0 { commands.message("Invalid job count\n"); return 2; }
+    var directory = getenv("TOWER_PROJECT_OUTPUT");
+    if directory == null || !paths.tool_directory(directory) {
+        commands.message("Set TOWER_PROJECT_OUTPUT to a private build directory\n"); return 2;
+    }
+    // Every compiler writes to a private staging directory. Keep the
+    // previous binaries intact until every new program has run successfully.
+    var stage: ByteBuffer = default;
+    defer bytes_dispose(&stage);
+    if !paths.tool_join(&stage, directory, ".fixtures-XXXXXX") || mkdtemp(stage.data) == null {
+        perror(directory); return 1;
+    }
+    defer {
+        foreach (var path in &outputs) { remove(path); }
+        rmdir(stage.data);
+    }
+    if !output_paths(&files, stage.data, &outputs)
+        || !build(&files, &outputs, &flags, convert(usize, jobs)) { return 1; }
+    for (var i: usize = 0; i < files.length; ++i) {
+        if puts(files.data[i]) < 0 || fflush(null) != 0 { return 1; }
+        var run: u8*[2] = {outputs.data[i], null};
+        var result = tool_process(run[0], &run[0]);
+        if result.kind != ToolProcessKind.Exited {
+            commands.message("Could not execute fixture "); commands.message(run[0]); commands.message("\n");
+        }
+        var code = tool_process_status(result);
+        if code != 0 { return code; }
+    }
+    var published: ByteBuffer = default;
+    defer bytes_dispose(&published);
+    foreach (var path in &outputs) {
+        if !paths.tool_join(&published, directory, strrchr(path, 47) + 1)
+            || rename(path, published.data) != 0 { perror(path); return 1; }
+    }
+    return 0;
+}
+
+exit(check());

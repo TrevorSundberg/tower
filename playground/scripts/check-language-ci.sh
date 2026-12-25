@@ -47,6 +47,7 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
   "$native/towerc" "$fixture/project.tower" "${flags[@]}" -o "$stage/prediction-project"
   (cd "$stage" && TOWERC="$native/towerc" CC="${CLANG:-clang-19}" TOWER_PROJECT_DIR="$fixture" \
     TOWER_PROJECT_TARGET=check TOWER_PREDICTION_RUNNER="$native/tower-execution-tests" ./prediction-project)
+  "$native/towerc" scaffolding/benchmarks/intgine/project.tower "${flags[@]}" -o "$stage/intgine-project"
   "$native/towerc" scaffolding/tools/check_intgine.tower "${flags[@]}" --library --emit object -o "$stage/check-intgine.o"
   "$native/towerc" --link-executable "$stage/check-intgine.o" "$native/guest-host-library.o" -o "$stage/check-intgine"
   fixture_build="$native/intgine-fixtures"
@@ -54,6 +55,7 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
   exec {fixture_lock}<"$fixture_build"
   flock -x "$fixture_lock"
   cmake -S scaffolding/benchmarks/intgine -B "$fixture_build" -G Ninja \
+    -DTOWER_FIXTURE_PROJECT:FILEPATH="$stage/intgine-project" \
     -DTOWER_FIXTURE_COMPILER:FILEPATH="$native/towerc" \
     -DTOWER_FIXTURE_CC:FILEPATH="$(command -v "${CLANG:-clang-19}")" \
     -DTOWER_FIXTURE_SYSROOT:PATH="${TOWER_SYSROOT:-}" -DTOWER_FIXTURE_RUNNER:FILEPATH="$stage/check-intgine"

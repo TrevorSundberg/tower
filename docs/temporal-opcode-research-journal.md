@@ -263009,3 +263009,43 @@ The updated driver matched the scalar shader. Native CPU, RTX 4060 Ti
 Vulkan and Dawn WebGPU matched independent packet references for blue
 or alpha plus green. Weighting the second word by three distinguished
 blue-green from green-blue at exactly six output words.
+
+## 2026-12-25 — Select and build the native Intgine checks from Tower
+
+The [entry](../scaffolding/benchmarks/intgine/project.tower) selects
+the immediate crude-port checks in sorted order, the fixed-point square
+root and both prediction checks. It supplies the Linux x64 target,
+C compiler, optional sysroot and deterministic numeric profile. The
+[standalone command](../scaffolding/benchmarks/intgine/README.md#run-the-native-checks-from-tower)
+builds all 128 programs directly. It stages each invocation privately
+and runs the programs only after all compilers exit successfully.
+
+The existing CMake adapter queries this entry for the two lists on each
+configure. Ninja still consumes the original compiler depfiles, module
+inventory and success markers. There is no new reuse rule. The existing
+runner executes all programs on both fresh and unchanged builds.
+
+I compared the scripts at `ba3eda9da` and the new entry using the same
+Release compiler, Clang 19 and eight jobs. The old build took 41.77 s
+clean and 0.66 s unchanged. The direct entry took 42.42 s. The adapter
+took 42.86 s clean and 0.86 s unchanged. These are single runs of the
+build and execution step with the drivers already compiled. All 128
+executable hashes and all 252 lines of output matched. I used the
+checked-in bootstrap for a separate comparison. Holding the compiler
+and source root fixed again gave 128 identical executables. Changing
+the root alone can change embedded path names in the symbol table.
+
+In an isolated source tree I edited the allocator import to print a
+marker. Only `allocator_check` rebuilt. All programs ran in 1.48 s,
+and the output and executable bytes matched a clean build. In a small
+fixture I also swapped the two prediction entries. Rebuilding the
+project executable changed the execution order without recompiling
+the programs. The new order matched both the standalone and clean builds.
+
+The same small fixture exercised discovery after adding and removing
+a program, an ignored nested file, spaces and dots in names, serial and
+parallel builds, a missing completion marker and a failed compile
+followed by a retry. Invalid job counts, duplicate outputs, an empty
+port directory and an unrepresentable CMake list failed. The direct
+path preserved the previous binaries on a failed compilation, missing
+compiler output and a program returning 17. No tests were removed.
