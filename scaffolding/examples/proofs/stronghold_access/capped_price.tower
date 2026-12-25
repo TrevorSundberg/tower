@@ -1,0 +1,25 @@
+import tower;
+
+// The regular price is 31, the offer is 16 and the cap is 25.
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 31;
+    prices[1] = 16;
+    prices[2] = 25;
+
+    // Try changing the offer to 22. The regular price then needs the cap.
+    if prices[1] < 20 {
+        prices[0] = prices[1];
+    } else {
+        print(prices[0]);
+    }
+
+    // Read the price after the first decision.
+    if prices[0] < 25 {
+        print(prices[0]);
+    } else {
+        prices[0] = prices[2];
+        print(prices[0]);
+    }
+}

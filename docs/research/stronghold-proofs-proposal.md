@@ -13586,3 +13586,358 @@ in 885.867 s. All 150 language and 26 driver tests passed. Node
 passed 556 with two skips and Playwright 227 with one skip. The
 package matched all 33 files of 24 examples. Jenkins queued this
 revision as item 4822.
+
+### 2026-12-25 · Saving an array value inside a branch
+
+[Sale label](../../scaffolding/examples/proofs/stronghold_access/sale_label.tower)
+reads the label before a write and prints the old and new prices.
+[Price changes](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+does this through two different branch-local references. No proof
+annotation or lifetime appears in either program.
+
+**Decision.** A read through the owner or a live reference copies
+a number. The copied number can supply a later store or print in
+that branch. Its source reference still expires at a conflicting
+write. Both arms start with the same incoming names. The checker
+retires the local declarations at the join. The proof recorder
+keeps the source load and destination declaration, subtracts the
+provisional print and checks the physical rows on both paths.
+The swap and stale-reference examples are regression cases in
+`tower-driver-stronghold`.
+
+**What the kernels check.** For a chain of decisions, check the
+visible definitions at each branch and separately check freshness
+in the full declaration order. For every selection of arms, the
+actual definitions include the visible ones and are contained in
+the complete set. This lets `routesInScope` establish that the
+chosen path has defined operands, even if earlier choices saved
+different numbers. `closedForkCopies` and `closedCopies` prove
+that a value created in either arm cannot affect execution after
+the join. Given any common machine and array, two tables of numbers
+that agree outside that slot produce the same remaining decisions
+and the same execution for every remaining path. This includes
+missing values, failures, output and final machine state.
+`ForkLinked` and `VerifiedChain` now require these properties.
+
+This is a proof about the scoped array fragment in the executable
+semantics. It relies on the projection of fully typed Foundation,
+the semantics and the kernels. The result does not establish
+physical erasure, correctness of code generation or memory safety
+of all admitted Stronghold programs. General owners, references
+across calls and concurrent execution remain open.
+
+**Checks.** With Lean 4.37 and the optional proof configuration,
+run `ctest -V -R '^tower-proof-(lean-)?(trial-price|sale-label|price-changes|local-price|branch-call|branch-price)$'`.
+The twelve tests passed in 1,085.06 s. The two native Stronghold
+driver tests passed in 616.65 s. These were separate low-priority
+runs during release qualification. Single decisions checked 543
+named results and 5,142 declarations each. The two chains checked
+669 and 5,557 each. The axiom audits passed. One and four workers
+agreed and rejected all 36 individual proof substitutions at their
+edited declarations, including the new results.
+
+Across x86-64 and wasm32 in Graph and Fast, 56 runs on source and
+emitted Foundation matched ordinary Tower. Another 48 failed the
+profile before output. Seven edits made directly in Foundation
+added eight matches and 20 rejections. They included substituting
+a different producer with the same value. Export passed for 16
+inputs with 10,200 audited names. The other 17 inputs emitted no
+proof text. These are tests of translation and enforcement.
+
+**Earlier qualification.** Jenkins #1090 passed for `a4d68618f` in
+1,058.358 s including final checks, after 748.014 s in queue.
+Both artifact downloads returned HTTP 404 twice and the public
+receipt still named `d9eec2ad2`. Publication remains unverified.
+For `7ee362105`, concurrent updates invalidated three staged
+runs. Two runs exhausted their budgets after native artifacts
+exceeded 595 s. On the next base, Wasm recursive revision 2 took
+802,260 ns against a 797,249 ns limit. After isolating the timing
+checks from the extra proof suite, the complete hook passed on
+the same tree `d38351a6b` over `190e2334c` in 777.800 s. No tests
+or thresholds changed. All 150 language and 26 driver tests passed.
+Node passed 556 with two skips and Playwright 227 with one skip.
+The archive matched all 33 files of 24 examples. Jenkins queued
+this revision as item 4834.
+
+### 2026-12-25 · Comparing an array element in place
+
+[Sale label](../../scaffolding/examples/proofs/stronghold_access/sale_label.tower)
+now uses `if prices[1] < 20`. [Price changes](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+uses `if *second < 40`. Previously both needed a local number even
+if nothing else used it. A direct comparison checks the same
+bounds, initialization and reference version as a normal read.
+The typed Foundation comparison must consume that very load and the
+branch must consume that comparison. The implicit value has no
+source name. Save the number explicitly to reuse it after a write.
+
+**Decision.** A direct load occupies its own physical result slot.
+The extra copy into a named local exists only for an explicit save.
+The verifier reconstructs both layouts and requires the emitted rows
+and slot identities. The [exporter](../../scaffolding/tests/proof_check.tower)
+now chooses conditional verification even for [a price cap](../../scaffolding/examples/proofs/stronghold_access/capped_price.tower)
+that never names a pointer. A development check caught the old
+straight-line exporter returning an error partway through that proof
+on both source and raw Foundation. No additional user proof is needed.
+
+**What the kernels check.** For initialized storage represented by
+the heap and matching locals, a direct test ends its prefix with
+an in-bounds read whose bytes encode the compared value. The
+destination was empty, and the next scalar event reads exactly this
+element. `ForkLinked` connects the test to either arm and to the
+observed execution. For every compatible successful allocation,
+`VerifiedChain` supplies a route, the corresponding execution and
+`TakenTests` for it. Each decision uses the state after earlier
+writes. Both arms still need valid accesses irrespective of values.
+Changing just the temporary after choosing the arm cannot affect
+its execution or later choices. The recorded execution also agrees
+with the observed event sequence and output.
+
+The claim assumes faithful projection of fully typed Foundation,
+the modeled primitives and layout, and the proof kernels. The
+build enforces the access rules. Kernel replay is a separate check.
+This fragment uses one scoped allocation of initialized machine
+words, constant indices, and a less-than comparison with a constant
+and an else branch. Dynamic indexing, general references across
+calls, concurrent use and compiler correctness remain open.
+
+**Changing the data.** Neither the access proof nor the choice of
+references requires knowing the starting prices. `initialSlots`
+keeps the live addresses and the remaining code fixed when a
+well-sized initializer changes. `initialWordsUnique` gives the
+converse for the physical records. Two encodings of the same
+caller rows agree on the count, initialized words and remaining
+body, even with different slot lists. An old initialization cannot
+be substituted merely because it prints the same output.
+
+`EveryForkInitialization` and `EveryInitialization` quantify
+over **all** lists of the required length that fit `usize`, as
+well as all matching allocation choices. The executable checks
+succeed with the replacement literals and the same control flow,
+indices, comparison limits, helper and release. The null arm has
+no heap operations. On success the chosen path executes with
+valid permissions and closes the object identity. It can select
+different branches on different inputs. No claim about the
+changed trace is taken from the original recording. The exported
+`recorded` declaration now requires these properties as well
+as the original trace checks.
+
+The development boundary checks cover zero and the maximum word,
+the comparison thresholds and the prices immediately below them,
+three bad lengths, overflow at each position, stale physical
+records, missing or extra cleanup, branch selections and outputs.
+All 46 concrete checks on 32 and 64 bits passed Lean's axiom
+audit. The quantifiers above rely on general proofs. The 46
+cases are regression evidence.
+
+**What survives a call.** The [caller proof](../../scaffolding/tests/proof_lean_caller_scope.tower)
+starts with any valid heap at rest and any admissible list of
+loans. It permits shared readers of the same bytes and exclusive
+access to separate ranges. On success the callee allocates,
+initializes, runs the branch or sequence and frees its array.
+A null allocation skips the work. Both outcomes preserve every
+other live allocation, including its identity and all bytes of
+capacity. The reverse direction uses the single fresh identity
+and its retirement. No new live block remains on return. These
+claims hold on the original and all replacement initializations.
+
+This lets a caller keep using its own objects. For any list of
+scalar actions and permission steps, the scalar checks before and
+after the call agree. The full permission check including the call
+agrees with the one that starts from the original loans and just
+checks the continuation. This includes rejected checks. On success
+`runCaller` constructs both executions and proves the same property
+about their final live objects. Permission checking alone does
+not validate the type, bounds or value of a scalar operation.
+`unchangedCaller` requires both checks to build the safe execution.
+Further allocator events can observe new identities or a different
+free list. Their permission check uses the actual returned heap.
+
+`CallerFork` and `CallerDecisions` are required parts of the
+exported proofs. The caller here is a context in the memory model.
+Allowing programmers to compose arbitrary nested owner scopes
+and inferring all the surrounding loans still require work.
+
+**Evidence.** Used the same x86-64 and wasm32 targets for
+`--interpret` and `--interpret-fast` with ordinary Tower and
+`--profile stronghold` on source and emitted Foundation. The
+diagnostic revision passed 180 checks (96 ordinary matches, 84
+rejections before output). The index-only examples added 96
+(60 matches, 36 rejections). One hostile edit feeds the second
+comparison from the first load. Another keeps its old Boolean.
+Even though both print 16 in ordinary Tower, the profile rejects
+each stale use. The first revision exported 14 valid programs
+and rejected 16 before proof output. The index-only revision
+exported 12 source or Foundation programs plus three valid raw
+controls and rejected nine inputs before proof output.
+Individually changing 172 and 272 fields and 44 and 73 slot IDs
+on both targets failed the relevant recorded checks in the
+single and consecutive examples. All ten x86-64 Clang 19 pairs
+had matching output, optimized LLVM and `.text` (147 to 291 bytes).
+These comparisons establish neither general performance nor a
+compiler correctness theorem.
+
+**Replay.** On Linux x86-64 with LLVM 19, Lean 4.37.0 and the
+optional proof build, run
+`ctest -V -R '^tower-proof-(lean-)?(price-changes|trial-price|sale-label|local-price|branch-price|branch-call|capped-price)$'`.
+The first caller proof passed all 14 tests. Four single decisions
+audited 573 results and replayed 5,203 declarations each. Three
+sequences audited 715 and replayed 5,651 each. One and four
+workers rejected 16 substitutions apiece at the edited declaration.
+The stronger version compares entire sequences of scalar actions.
+The two price cap tests passed in 106.73 s with 728 results audited
+without axioms and 5,672 declarations replayed at both worker counts.
+The controls include misaligned, stale, mistyped and out-of-bounds
+accesses, two identical readers, a disjoint writer, the last
+return before a store, a fresh reader of that write and reuse
+of the allocation's address under a different identity.
+
+**Driver checks.** A native artifact timeout during packaging
+followed 355.51 s in the Stronghold profile test. Run the indexed
+write and branch-local reference cases as one independent group
+with a private working directory. Keep the combined
+`--stronghold` command. Selecting only the Linux unit test for
+these cases would lose coverage. The release selection keeps
+all 26 previous names and adds the reference group wherever the
+profile ran. Comparing the driver invocations as multisets kept
+all 437 and added two negative cases. All three Stronghold tests
+passed together in 193.74 s on the LLVM 19 build. Other tests were
+running during these checks, so they give no speedup estimate.
+
+**Earlier qualification.** Jenkins #1094 passed for `7ee362105`.
+Queue item 4834 waited 16.406 s. The 1,146.887 s pipeline includes
+the wait for its executor. It verified 298 assets, 150 language and
+26 driver tests, 556 Node passes and 227 Playwright passes. Two
+Node and one browser case skipped. Both artifact downloads returned
+HTTP 404 twice. The public receipt still named `d9eec2ad2`.
+
+Concurrent pushes invalidated local checks of the saved values
+work, including complete runs on two earlier bases. Five runs hit
+the native artifact time limit. Three missed the Wasm recursive
+edit timing bound. The same benchmark passed twelve isolated runs
+and five runs of the full splice suite. Kept all limits and
+coverage. The most recent run finished core in 448 s before a
+shader update changed the base. Combined the saved values, direct
+comparisons and caller proof for fresh qualification.
+
+### 2026-12-25 · A price result for every legal initializer
+
+For the checked conditional array fragment, the exporter now proves
+`inputResults` and `bothInputs`. A user can change the three prices in
+[the cap example](../../scaffolding/examples/proofs/stronghold_access/capped_price.tower)
+without writing a proof or explaining which arm will run. The first
+decision can write a new value for the second decision to read.
+
+**Construction.** Keep the element type, target width and layout
+witness when checking a decision or decision sequence. For any
+representable list of the right length, construct a successful run
+with that witness. Recover the selected arms and printed numbers
+from its reads, saved copies and writes. Prove that the calculation
+on numbers alone agrees with every such execution. In particular a
+valid idle caller with different live objects or admissible loans
+and any compatible successful allocation gives the same answer.
+The null allocation path skips the scope and preserves the caller.
+For equal projected programs and inputs fitting 32 bits, unsigned
+comparisons and outputs agree across 32 and 64 bits. Each target
+also has its own proof for all its representable inputs.
+
+**Checks.** Lean 4.37.0 audited 23 results without axioms in the
+standalone calculation proof. Tower checked 1,580 declarations with
+one and four workers. Both rejected all 23 individual proof
+substitutions. In the integrated exports the price cap passed with
+755 audited names and 5,726 declarations and the sale label with
+605 names and 5,265 declarations. Both worker counts agreed.
+Changing a threshold from 20 to 21 on both targets kept the proofs
+valid. Changing only the 64-bit threshold in the projection and
+its physical rows left the example output for 16 unchanged. Lean
+still accepted the individual target results, but rejected both
+cross-target claims. The two programs can disagree on 20.
+
+**Scope.** This uses the existing Foundation projection, layout
+witness and permission semantics. The projection and lowering still
+need independent justification. This establishes neither general
+alias safety nor concurrent or backend safety. Keep arbitrary
+ownership transfer and borrowed calls outside this theorem.
+
+**Qualification.** A cold build ran out of time after 223 browser
+passes. Two more runs failed the recursive Wasm timing check, with
+an intervening upstream change. On the new guest ten of twelve
+isolated runs missed the bound. The
+[measurement and change](../temporal-opcode-research-journal.md#2026-12-25--private-input-bytes-before-the-first-page)
+keep the original cases and limits. Requalify the combined tree.
+
+### 2026-12-25 · Inferring which loans end when an owner is freed
+
+Consider a caller holding two readers of one object during a call
+that allocates and frees another array. It should be able to free
+a third object immediately. It may release the first object only
+when **both** readers have finished. The helper's own cleanup must
+never revoke either caller loan.
+
+**Decision.** Extend [the caller proof](../../scaffolding/tests/proof_lean_caller_scope.tower)
+from scalar operations to sequences that can also release any
+caller object. Each trace supplies its own current heap and count
+of scalar operations to `releaseFor`. The counter of allocated
+identities, free space and scalar counts may change during a call.
+Replaying a recorded release with a stale counter would test a
+different claim. Match the requested object by its identity,
+address, capacity, length and element type. Require a unique live
+match. Use the existing `eventStep`, including merging free ranges.
+Keep the original scalar theorems as consequences of the general
+case.
+
+**Result.** For either allocation outcome, the same scalar and
+release checks and the same loan schedules pass before and after
+the call. This equality includes rejected schedules. If both checks
+pass there are safe executions in both states. Surviving live
+blocks and their bytes agree, including padding. Every identity
+released by the caller stays inaccessible after any later prefix,
+even on reuse of the same address. This extends `CallerObservations`
+for the checked single decision and decision sequence, including
+all their legal initializations.
+
+**Automatic cleanup.** For callers that retain existing loans until
+object cleanup, `planEnds` inserts a return for each loan on the
+object, preserving all other loans in order. It returns the rest
+at the end. `finishExactly` proves the inserted operations have
+precisely that effect, including duplicate shared loans. For
+valid initial loans, `automaticReturns` proves that the plan with
+the call succeeds exactly when the original accesses and releases
+are valid and each scalar operation respects the retained loans.
+The proof constructs the safe execution for a passing plan.
+This inference works at the Foundation model boundary. It does
+not authorize returning a reference into the freed object or
+identify a last use before cleanup to enable an earlier write.
+
+**Evidence.** Lean 4.37.0 checked 16 cleanup results without axioms.
+Tower replayed 2,654 declarations with one and four workers. A
+library proof of list concatenation associativity introduced
+`propext` during development. The existing inductive proof
+`regroup` removed the dependency. All 12 subsequent inference
+results passed the audit and both replays of 2,686 declarations.
+Kernel checks at both widths cover two live objects, six interleaved
+loans, a missing return, release in either order, release before
+the final reader returns, retained conflicting loans, stale
+accesses, double release, wrong identity, type and length.
+
+The cleanup integration passed both exports and both independent
+replays for the cap and the label. The two exports audited 769
+and 619 named results. The previous all-input version passed the
+14 registered tests for the seven conditional examples. The cap
+and label took 110.31 s and 134.14 s per pair and the other ten
+took 804.27 s on a shared machine. These are optional proof
+runs. The build profile itself does not run Lean.
+
+**Limits.** This still trusts the projection, the primitive and
+layout contracts, and the checkers. The inference starts from an
+admissible loan list. Caller allocation or resize after the call
+can observe the changed allocator, so it needs a different theorem.
+General nested owners are still outside source admission.
+
+**Build history.** Upstream changed the serial host during the
+first attempt with the page fix. Kept both independent edits.
+All 227 browser cases that ran on the integrated tree passed with
+one skip. That attempt reached 900 s before the language and Wasm
+stages finished. The retry with verified inputs passed both stages
+and the 151 language and 27 driver tests before the base changed
+again. Reconciled the shader diagnostics change and retained all
+checks for fresh qualification.

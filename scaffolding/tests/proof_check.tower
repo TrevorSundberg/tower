@@ -476,7 +476,9 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
                         return heap_problem("A saved number proof requires direct array operations on both widths.");
                     }
                     lean_restore_rules();
-                    if narrow.owner.references.length != 0 || wide.owner.references.length != 0 || narrow.helper.target != 0 {
+                    // Even with only indices, both arms and the comparison
+                    // must reach the kernel. Straight-line words omit those rows.
+                    if conditional || narrow.owner.references.length != 0 || wide.owner.references.length != 0 || narrow.helper.target != 0 {
                         puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore");
                         lean_element_frame();
                         puts("end OwnerInput.Runtime.ElementCall");

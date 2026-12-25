@@ -84,6 +84,13 @@ read both the source and the new value through their original names.
 You can also print `prices[0]` before and after the write without
 naming a second reference. The index must be in bounds on both paths.
 
+For a single comparison, write `if prices[1] < 20 {` or
+`if *offer < 20 {`. The read ends at the test. Save the number
+first if you want to use that value again after a write. In these
+examples the index and the limit are constants. Stronghold checks
+the index and whether the reference is still valid even on a path
+your current data never takes.
+
 You can also [write directly to an element](../examples/proofs/stronghold_access/trial_price.tower).
 Use `prices[0] = *offer;`, `prices[0] = prices[2];` or
 `prices[0] = original;` with a number saved before the branch.
@@ -96,6 +103,18 @@ To display the old price after the write, copy it first with
 either branch or after the comparison. Printing that number does
 not read the array again. If you need the new price too, use
 `print(prices[0]);` or take a fresh reference.
+
+If only one branch needs the old price, save it there. Both
+`var old_label = prices[0];` and `var old_label = *label;` copy a
+number. You can print the copy or write it to another element
+after changing the original. The name goes out of scope at the
+end of the branch. A later branch can use the same name for a
+new number.
+
+[Cap a price](../examples/proofs/stronghold_access/capped_price.tower)
+uses only indices. When one decision changes `prices[0]`, the next
+`if prices[0] < 25` reads the updated price. No reference or local
+copy is necessary.
 
 At the [next comparison](../examples/proofs/stronghold_access/price_changes.tower),
 a local writer can restore a saved price. When that writer goes

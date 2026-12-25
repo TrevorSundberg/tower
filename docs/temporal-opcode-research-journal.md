@@ -263323,3 +263323,65 @@ Thirteen simulation traces, seven worker sizes through 65,535 bodies and
 4,921 arithmetic lines matched Linux after normalizing text line endings.
 This covers the synthetic fixture under Wine. Native Windows, private
 gameplay captures and Unity were outside this comparison.
+
+### 2026-12-25 · Stronghold expires numbers saved inside an array branch
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-25--saving-an-array-value-inside-a-branch)
+records the scope and freshness checks. For this array fragment,
+later decisions and execution are independent of a branch-local
+copy once the paths join. Both proof checkers accepted the six
+exports and rejected all 36 altered proofs. The ordinary Tower
+comparison covered source, emitted Foundation and seven direct
+edits. Temporal execution is unchanged.
+
+### 2026-12-25 · Stronghold preserves the caller's live array references
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-25--comparing-an-array-element-in-place)
+records the new direct comparison, its load and the caller's
+permissions after cleanup. The proof covers arbitrary starting
+prices of a fixed length in this fragment. The reference cases
+now run together in a separate driver directory. No temporal
+repair rules or timing bounds changed.
+
+### 2026-12-25 · Private input bytes before the first page
+
+Two local runs on the new guest missed the Wasm recursive timing
+limit on revision 2. It executed 61 of 62 operations. In the second
+run repair took 829,800 ns and fresh recording took 204,523 ns,
+giving a limit of 806,784 ns. Wrong results, refusals, fallbacks,
+history failures and excess peak were all zero.
+
+**Decision.** In `prepare_dependencies` restore the private global
+writer table and its registered bytes before checking for an empty
+page list. Skip the call to `seed` only when there are also no loan
+edits. That call had pulled the 1,924-byte Wasm page and loan walk
+into the first repair even when neither had work. A compilation
+trace confirmed the difference. The old loop order, incoming checks,
+decision handling and limits stay the same. The serial preview now
+checks the first loan edit with and without private globals, including
+a registered byte different from its physical value. Passed on Linux
+x86-64 and Wasm32.
+
+**Measurement.** Relinked the three fixtures with the qualification
+objects and verified byte equality before changing the host. Ran
+`node scaffolding/tests/native_opcodes/wasm_host.mjs FILE.wasm FIXTURE`
+with Node v24.22.3 in 32 alternating pairs of new processes per
+fixture on the idle machine. Median worst repair in ns before / after
+was 843,538 / 759,190 for recursive, 146,662 / 147,310 for
+recursive_slots and 726,384 / 734,996 for callback. Recursive
+timing violations fell from 30 to one. The outlier took 1,289,006 ns
+against 335,334 ns fresh. Both controls had zero timing violations
+in both groups. All 192 runs matched counts within each pair, with
+zero wrong results, refusals, fallbacks, history failures and excess
+peak. One earlier 32-pair run before adding the test had zero
+recursive failures on the new host. This reduces the measured cost
+but does not prove a time bound. Kept the full timing gate.
+
+### 2026-12-25 · Returning only the caller loans that end at cleanup
+
+Extended the [Stronghold proof](research/stronghold-proofs-proposal.md#2026-12-25--inferring-which-loans-end-when-an-owner-is-freed)
+to caller releases and inferred loan returns. Check the actual
+allocation identity at every release. Ending loans on one object
+leaves other objects' loans in order, including duplicate readers.
+The kernel controls cover both widths. This concerns the Foundation
+model and does not change temporal execution or repair decisions.

@@ -14,15 +14,16 @@ if prices != null {
     var same = &prices[0];
     var second = &prices[1];
     var previous = *first;
-    var sale = *second;
     // Lower 40 to 20 to keep the old price.
-    if sale < 40 {
+    if *second < 40 {
         var offer = &prices[1];
         var original = &prices[0];
-        print(*original);
+        var old_price = *original;
         // The copy can change the first price after its last reader.
         // Both second and offer still refer to the sale price.
         copy_price(first, second);
+        // The copy changed the array. We kept the number.
+        print(old_price);
         print(*offer);
     } else {
         print(*same);
@@ -36,8 +37,9 @@ if prices != null {
         var listed = &prices[0];
         var other = &prices[1];
         print(*first);
-        print(*listed);
+        var displayed = *listed;
         *listed = previous;
+        print(displayed);
         print(*listed);
         // The other price stayed readable across the restore.
         print(*other);

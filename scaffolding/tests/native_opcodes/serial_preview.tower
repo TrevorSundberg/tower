@@ -1306,16 +1306,41 @@ fn check_small_columns(): void {
     s.old.first.length++;
     require(prepare_dependencies(&s,null,0) && draft.first.capacity >= 9,"Missing larger visit reservation");
     s.old = default;
-    // No old page implies nothing about an incoming byte edit.
+    check_first_input(false);
+    check_first_input(true);
+}
+
+// The first incoming loan edit still needs validation when an array of
+// private global writers can be restored without visiting a single page.
+fn check_first_input(globals: bool): void {
+    var s: Serial = default;
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    defer vector_dispose(&s.globals);
     s.lane = &s.coordinator;
+    var registered: u8 = 33;
+    var physical: u8 = 91;
+    var location = bits(usize,&physical);
+    if globals {
+        s.global_input = &registered;
+        s.global_size = 1;
+        require(vector_push(&s.globals,init(Region){location,1}),"Cannot register private byte");
+        claim_globals(&s);
+    }
     var byte: u8 = 7;
     var address = bits(usize,&byte);
     claim(&s,address,1,Area.Loan,0);
     var change: Edit = {address,7,19};
     require(prepare_dependencies(&s,&change,1) && s.problem == null,"Cannot seed first byte edit");
-    var line = find_line(&draft.pages,address-address%LineSize,address,0);
+    var line = find_line(&s.draft.pages,address-address%LineSize,address,0);
     require(line != null && line.before[address%LineSize] == 19 && line.after[address%LineSize] == 19,
         "Lost first incoming byte edit");
+    if globals {
+        var value: u8 = 0;
+        transfer(&s,location,1,&value,0);
+        require(s.problem == null && s.global_writers != null && s.global_writers[0] == 0 &&
+            value == registered && physical == 91,"Incoming edit lost private global bytes");
+    }
 }
 
 fn check_serial_preview(): i32 {

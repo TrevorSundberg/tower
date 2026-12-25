@@ -530,7 +530,13 @@ fn driver_test_cli(compiler: u8*): void {
 }
 
 fn driver_test_run(argc: i32, argv: u8**): i32 {
-    if argc == 3 && driver_same(argv[1], "--stronghold") { driver_test_stronghold(argv[2]); return 0; }
+    if argc == 3 && driver_same(argv[1], "--stronghold") {
+        driver_test_stronghold(argv[2]);
+        driver_test_stronghold_references(argv[2]);
+        return 0;
+    }
+    if argc == 3 && driver_same(argv[1], "--stronghold-profile") { driver_test_stronghold(argv[2]); return 0; }
+    if argc == 3 && driver_same(argv[1], "--stronghold-references") { driver_test_stronghold_references(argv[2]); return 0; }
     if argc == 3 && driver_same(argv[1], "--stronghold-units") { driver_test_stronghold_units(argv[2]); return 0; }
     if argc > 1 {
         if driver_same(argv[1], "--providers") {

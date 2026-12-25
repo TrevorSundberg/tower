@@ -1194,14 +1194,6 @@ fn dense_globals(s: Serial*): bool {
 // exposes the incoming byte when a conditional store disappears.
 fn seed(s: Serial*, delta: Edit*, count: usize): bool {
     var t = &s.draft;
-    if dense_globals(s) {
-        var size = s.global_size;
-        s.global_writers = bits(u32*,alloc(u8,size*(sizeof(u32)+sizeof(u8))));
-        if s.global_writers != null {
-            fill(s.global_writers,0,size*sizeof(u32));
-            copy(s.global_writers+size,s.global_input,size);
-        }
-    }
     foreach (var &item in &s.old.pages.lines) {
         if item.generation != 0 && (s.isolated || !survives(&s.old,item.owner,item.generation)) { continue; }
         var line = get_line(&t.pages,item.base,item.owner,item.generation);
@@ -3143,7 +3135,18 @@ fn prepare_dependencies(s: Serial*, delta: Edit*, count: usize): bool {
         pages.lines.length >= 8 || pages.sources.length >= 8 {
         reserve_dependencies(s,&s.old);
     }
-    if pages.lines.length == 0 && count == 0 && !dense_globals(s) { return true; }
+    // A private global can have registered input bytes without a page.
+    // Rebuild its writers even on that path. The page walk and incoming
+    // loan checks are needed only for previous lines or supplied edits.
+    if dense_globals(s) {
+        var size = s.global_size;
+        s.global_writers = bits(u32*,alloc(u8,size*(sizeof(u32)+sizeof(u8))));
+        if s.global_writers != null {
+            fill(s.global_writers,0,size*sizeof(u32));
+            copy(s.global_writers+size,s.global_input,size);
+        }
+    }
+    if pages.lines.length == 0 && count == 0 { return true; }
     return seed(s,delta,count);
 }
 

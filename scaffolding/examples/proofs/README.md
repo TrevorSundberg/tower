@@ -2884,6 +2884,43 @@ The proof follows the address from the original array through
 the two temporaries to the saved name. Each successful read must
 use its own load result. The null arm has no memory accesses.
 
+### Compare an array element where you use it
+
+[Cap a price](stronghold_access/capped_price.tower) starts with a
+regular price of 31, an offer of 16 and a cap of 25. The comparison
+reads one element. You can write to the array immediately afterward.
+
+```tower
+if prices[1] < 20 {
+    prices[0] = prices[1];
+} else {
+    print(prices[0]);
+}
+```
+
+The next decision reads `prices[0]`. With the original offer, it
+sees the new price and prints 16. Change the offer to 22. The first
+decision prints 31 and the second applies the cap and prints 25.
+Try reading `prices[3]` in that second test. The compiler points to
+the invalid access before either branch can print.
+
+The proof exporter follows the actual load into each comparison,
+even when you never take a reference by name. With the proof
+build enabled, run `ctest -R 'tower-proof-(lean-)?capped-price$'`
+in the build directory. The first test exports both widths. The
+second checks the proof, including the effect of the first decision
+on the bytes read at the second.
+
+The replay proves more than the result for 31, 16 and 25. For any
+three starting numbers that fit in a `usize`, the same comparisons,
+assignments and cleanup are safe in the model. This includes values
+that change which branch runs. The proof checks the exact numbers
+in the initialization instructions. A record for 31 cannot be used
+for 32, even if the offer would overwrite either value. To replay
+a different run, edit the numbers in the program and export it
+again. The threshold, indices and array length stay fixed in this
+theorem.
+
 ### Use a reference after a conditional write
 
 [Change a price](stronghold_access/branch_price.tower) starts with
@@ -2909,15 +2946,15 @@ Keep using `first` or take a new address after the branch. If both
 paths write through different names, take a new address.
 
 [Choose the sale price for a label](stronghold_access/sale_label.tower)
-shows both ways to copy a price inside a branch.
+compares the price right where you need it.
 
 ```tower
 var offer = &prices[1];
-var amount = *offer;
-if amount < 20 {
+if prices[1] < 20 {
     var label = &prices[0];
-    print(prices[0]);
+    var old_label = prices[0];
     *label = *offer;
+    print(old_label);
     print(prices[0]);
 } else {
     var backup = &prices[0];
@@ -2926,14 +2963,20 @@ if amount < 20 {
 }
 ```
 
-The first branch reads through a name. The second reads by index.
+Try `if *offer < 20 {` to read through the reference instead. The
+comparison reads the price once. You can change that price in the
+branch. If you need the old number later, save it in a variable
+before the test.
+
+The first branch copies through a name. The second copies by index.
 Each reads a different element from the one it writes. Both leave
 the offer available. After the branch the example takes the address
 of the first element again and prints the new price and the offer.
-With a successful allocation you see 24 before the write and 16
-three times after it. Change the limit to 15 to see 12, 12 and 16.
-Reading an element directly works on either path. Each read ends at
-its print, so the first print can use the same index as the write.
+The first branch saves 24 in `old_label`. The read ends at that
+assignment. After the write, you see 24 from the copy and 16 from
+the updated element. The last two prints both show 16. Change the
+limit to 15 to see 12, 12 and 16. The copy belongs to its branch.
+To use the old price after either path, save it before the comparison.
 
 Try `*backup = prices[0];`. Even at the original limit, Stronghold
 catches the overlapping read and write. Choose a different source
@@ -3031,23 +3074,26 @@ build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Offer.
 
 [Check the new price](stronghold_access/price_changes.tower) saves the
 old number, makes the conditional copy, then tests the price it reads
-back. The helper reads through `second` while `offer` points at that
-same price. The second comparison takes fresh references. Before
-restoring the first price you can read through either `first` or
-`listed` in any order.
+back. The condition `if *second < 40 {` reads the offer directly.
+The helper reads through `second` while `offer` points at that same
+price. In the first branch, `old_price` keeps the number read
+through `original` before the call. The second comparison takes fresh
+references. Its restore branch saves the number about to change.
 
 ```tower
 var listed = &prices[0];
 var other = &prices[1];
 print(*first);
-print(*listed);
+var displayed = *listed;
 *listed = previous;
+print(displayed);
 print(*listed);
 print(*other);
 ```
 
 The restore changes what you read through `listed` from 31 to 16.
-Writing through it ends the borrow through `first`. Try moving
+The saved `displayed` stays 31. Writing through `listed` ends the
+borrow through `first`. Try moving
 `print(*first);` below the assignment. The compiler will report the
 conflict even when the other branch runs. The second element still
 holds 31, so you can use `other` after the write.

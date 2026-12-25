@@ -313,6 +313,43 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {a[0]=42; free(a); print(a[0]);}", "one scoped array");
 }
 
+fn profile_index_writes(compiler: u8*): void {
+    // Direct writes have no surviving name. A saved number remains
+    // usable and a reference to an untouched third element stays live.
+    driver_units_fixture("trial.tower", "import tower; var a = alloc(usize, 3); if a != null { defer free(a); a[0] = 16; a[1] = 31; a[2] = 45; var p = &a[0]; var q = &a[1]; var other = &a[2]; var old = *p; var v = *q; if v < 40 { a[0] = *q; print(old); print(a[0]); a[1] = old; } else { a[0] = a[2]; print(old); print(a[0]); } var now = &a[0]; var chosen = *now; if chosen < 40 { var fresh = &a[1]; print(chosen); a[0] = *fresh; print(a[0]); } else { a[1] = a[2]; print(a[1]); } print(a[0]); print(a[1]); print(*other); }");
+    profile_build(compiler, "trial.tower", "4", true, "trial.foundation", null);
+    profile_output(compiler, "trial.tower", "--interpret", null, "16\n31\n31\n16\n16\n16\n45\n");
+    profile_output(compiler, "trial.foundation", "--interpret-fast", null, "16\n31\n31\n16\n16\n16\n45\n");
+    // Only the initialized copy can supply a print. It cannot be reassigned.
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var old=*p; if old<20 {print(old);} else {old=24; print(old);} print(a[0]);}", "saved number to stay unchanged");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "saved number to stay unchanged");
+    // A print of a number cannot discharge a pending reference,
+    // even if it was copied from the same element. Check the untaken arm.
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var old=*p; if old<20 {print(old);} else {var x=&a[0]; print(old); a[0]=old; print(*x);} print(a[0]);}", "other branch-local references");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "other branch-local references");
+    // The original reference stays stale after displaying the copy.
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var old=*p; if old<20 {a[0]=old; print(old); print(*p);} else {print(old);} print(a[0]);}", "at an indexed write");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "at an indexed write");
+    // An indexed write in either arm prevents even the other arm's
+    // writer from renewing a pre-existing pointer at the join.
+    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { *p=v; } else { a[0]=a[1]; } print(*p); }", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { a[0]=v; print(*alias); } else { print(a[1]); } print(a[0]); }", "at an indexed write");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "at an indexed write");
+    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { var x=&a[0]; print(*x); a[0]=v; print(*x); } else { print(a[1]); } print(a[0]); }", "ended this branch-local borrow");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
+    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { var x=&a[0]; a[0]=v; print(*x); } else { print(a[1]); } print(a[0]); }", "other branch-local references");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "other branch-local references");
+    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { print(*p); } else { a[2]=old; } print(a[0]); }", "write past the array");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "write past the array");
+    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { p[0]=v; } else { print(a[1]); } print(a[0]); }", "indexing that reference");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "indexing that reference");
+    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { a[old]=v; } else { print(a[1]); } print(a[0]); }", "constant index on this array. Write");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "constant index on this array. Write");
+    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { a[0]=a[old]; } else { print(a[1]); } print(a[0]); }", "constant index on this array. Read");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "constant index on this array. Read");
+}
+
 fn driver_test_stronghold_units(compiler: u8*): void {
     profile_array(compiler);
     var provider = "import tower; export fn advance(x:i32):i32 {return x+1;}";
@@ -430,40 +467,33 @@ fn profile_local_references(compiler: u8*): void {
     // A later call cannot read through an alias invalidated by the branch.
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var r=&a[1]; var v=*q; if v<20 {var x=&a[0]; print(*x); put(q,x); print(*x);} else {print(*p);} put(p,r);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
-    // Direct writes have no surviving name. A saved number remains
-    // usable and a reference to an untouched third element stays live.
-    driver_units_fixture("trial.tower", "import tower; var a = alloc(usize, 3); if a != null { defer free(a); a[0] = 16; a[1] = 31; a[2] = 45; var p = &a[0]; var q = &a[1]; var other = &a[2]; var old = *p; var v = *q; if v < 40 { a[0] = *q; print(old); print(a[0]); a[1] = old; } else { a[0] = a[2]; print(old); print(a[0]); } var now = &a[0]; var chosen = *now; if chosen < 40 { var fresh = &a[1]; print(chosen); a[0] = *fresh; print(a[0]); } else { a[1] = a[2]; print(a[1]); } print(a[0]); print(a[1]); print(*other); }");
-    profile_build(compiler, "trial.tower", "4", true, "trial.foundation", null);
-    profile_output(compiler, "trial.tower", "--interpret", null, "16\n31\n31\n16\n16\n16\n45\n");
-    profile_output(compiler, "trial.foundation", "--interpret-fast", null, "16\n31\n31\n16\n16\n16\n45\n");
-    // Only the initialized copy can supply a print. It cannot be reassigned.
-    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var old=*p; if old<20 {print(old);} else {old=24; print(old);} print(a[0]);}", "saved number to stay unchanged");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "saved number to stay unchanged");
-    // A print of a number cannot discharge a pending reference,
-    // even if it was copied from the same element. Check the untaken arm.
-    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var old=*p; if old<20 {print(old);} else {var x=&a[0]; print(old); a[0]=old; print(*x);} print(a[0]);}", "other branch-local references");
+    // A branch can swap using a local number, then hide that name at
+    // the join. The next comparison reads the new value from the array.
+    driver_units_fixture("swap-local.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var offer=a[1]; if offer<40 {var p=&a[0]; var old=*p; a[0]=offer; a[1]=old; print(old);} else {var old=a[0]; print(old);} var now=a[0]; if now<21 {var keep=a[1]; print(keep);} else {var keep=a[0]; a[0]=a[1]; print(keep);} print(a[0]); print(a[1]);}");
+    profile_build(compiler, "swap-local.tower", "4", true, "swap-local.foundation", null);
+    profile_output(compiler, "swap-local.tower", "--interpret", null, "16\n31\n16\n16\n");
+    profile_output(compiler, "swap-local.foundation", "--interpret-fast", null, "16\n31\n16\n16\n");
+    // Saving a number through the wrong reader cannot discharge p.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var v=a[1]; if v<20 {var p=&a[0]; var old=a[0]; a[0]=v; print(old);} else {print(v);} print(a[0]);}", "other branch-local references");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "other branch-local references");
-    // The original reference stays stale after displaying the copy.
-    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var old=*p; if old<20 {a[0]=old; print(old); print(*p);} else {print(old);} print(a[0]);}", "at an indexed write");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "at an indexed write");
-    // An indexed write in either arm prevents even the other arm's
-    // writer from renewing a pre-existing pointer at the join.
-    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { *p=v; } else { a[0]=a[1]; } print(*p); }", "path to this use");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
-    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { a[0]=v; print(*alias); } else { print(a[1]); } print(a[0]); }", "at an indexed write");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "at an indexed write");
-    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { var x=&a[0]; print(*x); a[0]=v; print(*x); } else { print(a[1]); } print(a[0]); }", "ended this branch-local borrow");
+    // Reading a copy through an expired name still needs a live source.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var v=a[1]; if v<20 {var p=&a[0]; var old=*p; a[0]=v; var stale=*p; print(stale);} else {print(v);} print(a[0]);}", "ended this branch-local borrow");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
-    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { var x=&a[0]; a[0]=v; print(*x); } else { print(a[1]); } print(a[0]); }", "other branch-local references");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "other branch-local references");
-    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { print(*p); } else { a[2]=old; } print(a[0]); }", "write past the array");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "write past the array");
-    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { p[0]=v; } else { print(a[1]); } print(a[0]); }", "indexing that reference");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "indexing that reference");
-    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { a[old]=v; } else { print(a[1]); } print(a[0]); }", "constant index on this array. Write");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "constant index on this array. Write");
-    profile_reject(compiler, "import tower; var a = alloc(usize, 2); if a != null { defer free(a); a[0] = 16; a[1] = 31; var p = &a[0]; var alias = &a[0]; var q = &a[1]; var old = *p; var v = *q; if v < 40 { a[0]=a[old]; } else { print(a[1]); } print(a[0]); }", "constant index on this array. Read");
-    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "constant index on this array. Read");
+    // The result of a direct comparison load has no surviving name.
+    // The second comparison must read the first write through the array.
+    driver_units_fixture("direct-test.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var q=&a[1]; if *q<40 {a[0]=*q;} else {print(a[0]);} if a[0]<25 {print(a[0]);} else {var price=a[0]; print(price); print(*q);} print(a[1]);}");
+    profile_build(compiler, "direct-test.tower", "4", true, "direct-test.foundation", null);
+    profile_output(compiler, "direct-test.tower", "--interpret-fast", null, "31\n31\n31\n");
+    profile_output(compiler, "direct-test.foundation", "--interpret", null, "31\n31\n31\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; if a[2]<25 {print(a[0]);} else {print(a[1]);}}", "read past the array");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "read past the array");
+    // Point to the expression that needs a constant, even when
+    // lowering the index or limit inserts extra temporaries.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=0; a[1]=31; var p=&a[0]; var i=*p; if a[i]<25 {print(a[0]);} else {print(a[1]);}}", "constant index on this array. Read");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; if *p<a[1] {print(a[0]);} else {print(a[1]);}}", "a number and a constant limit");
+    // Only the untaken branch replaces the price. It still retires p.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; if a[1]<20 {a[0]=a[1];} else {print(*p);} if *p<25 {print(a[0]);} else {print(a[1]);}}", "on a path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "on a path to this use");
     // An indexed read borrows only for its load. Compare the word
     // before and after the copy through the same branch-local writer.
     driver_units_fixture("label.tower", "import tower; var prices=alloc(usize, 3); if prices!=null {defer free(prices); prices[0]=24; prices[1]=16; prices[2]=12; var offer=&prices[1]; var amount=*offer; if amount<20 {var label=&prices[0]; print(prices[0]); *label=*offer; print(prices[0]);} else {var backup=&prices[0]; *backup=prices[2]; print(prices[0]);} var current=&prices[0]; print(*current); print(*offer);}");
@@ -501,6 +531,13 @@ fn profile_local_references(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[0]; *x=a[1];} else {print(*p);} print(*alias);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+}
+
+// These cases write ordinary.foundation and denied.foundation in their
+// working directory. Keep all reads after each compile in this group.
+fn driver_test_stronghold_references(compiler: u8*): void {
+    profile_index_writes(compiler);
+    profile_local_references(compiler);
 }
 
 fn driver_test_stronghold(compiler: u8*): void {
@@ -669,5 +706,4 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_reject(compiler, "import tower; var f:function(i32)=null; print(f());", "Stronghold needs a named, checked function");
     profile_reject(compiler, "import tower; fn get():i32{return 21;} var action:function(i32)=get; action=null; print(action());", "Stronghold needs the callback to stay fixed");
     profile_reject(compiler, "import tower; var a:usize=0; var p=bits(u32*,a);", "Stronghold cannot verify the type");
-    profile_local_references(compiler);
 }

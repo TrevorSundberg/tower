@@ -8,12 +8,12 @@ if prices != null {
     prices[2] = 12;
 
     var offer = &prices[1];
-    var amount = *offer;
     // Try a limit of 15 to use the backup price.
-    if amount < 20 {
+    if prices[1] < 20 {
         var label = &prices[0];
-        print(prices[0]);
+        var old_label = prices[0];
         *label = *offer;
+        print(old_label);
         print(prices[0]);
     } else {
         var backup = &prices[0];
