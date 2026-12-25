@@ -59,8 +59,10 @@ function releaseWorkers() {
     }
   }
   if (cpuLimit < 9) return 2;
+  // Compiler edits can occupy several GiB per browser even on a wide CPU mask.
+  if (memoryLimit < 2 * memoryFloor) return 3;
   if (affinity < 12 || cpuLimit < 11.5) {
-    if (Number(process.env.TOWER_BUILD_JOBS) < 8 || memoryLimit < 2 * memoryFloor) return 3;
+    if (Number(process.env.TOWER_BUILD_JOBS) < 8) return 3;
     return memoryLimit >= 40 * 1024 ** 3 ? 5 : 4;
   }
   return Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 12 ? 6 : 4;

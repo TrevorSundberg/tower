@@ -263689,3 +263689,33 @@ after 227 browser passes and one skip. I discarded the alternative
 after upstream 20daeb198 balanced those same drivers. The sorted
 compiler invocations matched. No tests were removed. The interrupted
 run's elapsed checkpoints are in `evidence/lane/qualification`.
+
+### 2026-12-25 · Browser capacity on shared Linux hosts
+
+On a Linux x64 host with 20 logical CPUs, a quota of 19.2 CPUs and
+31,941,722,112 bytes of cgroup memory, the release runner selected six
+workers. The branch for at least 12 CPUs bypassed the existing 32 GiB
+check. During qualification of tree `1397ded7a`, six browser cases
+ran for 24–26 minutes while local services stopped making progress.
+The host showed severe memory and I/O pressure without an OOM kill.
+There were no per-process samples inside the stall.
+
+Apply the existing three-worker ceiling below 32 GiB before selecting
+by CPU width. Keep the two-worker cases, seed, deadlines, devices and
+assertions. On this host with Node 22.23.5, the following regression
+check rejected the original six-worker selection and accepted three.
+The plain listings matched byte for byte across all 228 cases in 44 files.
+
+```sh
+TOWER_BUILD_JOBS=13 bash playground/scripts/check-release-browser.sh --list --reporter=json |
+  jq -e '.config.workers == 3 and (.errors | length == 0)'
+```
+
+I replayed the six affected cases against the same packaged site with
+`bash playground/scripts/check-release-browser.sh --workers=3 --test-list failed-tests.txt`.
+The list covered both first compiler edits, the shader emitter edit,
+desktop compiler rebuild, desktop vertex colors and mobile perspective.
+All six passed in 124.76 s. One sample of the Chromium processes summed
+to 11,745,352 KiB RSS including shared pages. The scheduler launched
+on time during the replay. This isolated run did not include the other
+build lanes.
