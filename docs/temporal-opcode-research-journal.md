@@ -262207,3 +262207,41 @@ sees the current price. Both driver groups and six proof tests
 passed, with 96 interpreter matches and 160 expected rejections.
 Both replay configurations rejected all 33 altered proof terms.
 The result concerns the projected array fragment.
+
+
+## Avoid heap growth in the prediction effects probe
+
+On 2026-12-25 I compared the [effects guest](../scaffolding/benchmarks/intgine/prediction/effects.tower)
+at `3941acf4f` with a version that keeps its uppercase byte in a local
+before reading stdin. Both produce AA, B and Aa in the same order and on
+the same streams. I checked all 30 Linux files on x64 and QEMU ARM64 and
+ran the [other targets](platform-target-matrix.md#intgine-prediction-effects)
+with identical expected bytes. Both modes of the prediction check passed
+with `SAMPLES=1` and .NET 9.0.321.
+
+The string literal was this guest's first heap allocation. In separate
+debugger runs of the Release runner, the reserve in
+[`ix_allocate_block`](../scaffolding/compiler/interpreter.tower) requested
+4,194,320 bytes with a length and capacity of 4,194,304. The
+[work buffer](../scaffolding/library/work_buffer.tower) doubled capacity
+to 8,388,608, copied 4,194,304 bytes and the interpreter zeroed 16.
+Both backends took that path for the literal. Neither took it for the local.
+
+I used the same Linux x64 Release execution runner, LLVM 19, CPU 8 on an
+i7-12700KF and one guest path. Each invocation ran
+`tower-execution-tests scaffolding intgine-prediction BACKEND SOURCE TRACE`
+with the input and reference pairs for A, a, a, B, a, A. After a warmup
+per variant I alternated order over 61 pairs per backend. All traces
+within each variant matched. Median sums of the six reported `wall_ns`
+values exclude process startup, checking and trace output.
+
+| Backend | Literal | Local | First index bytes, literal → local | Restore dispatches, literal → local |
+| --- | ---: | ---: | ---: | ---: |
+| graph-effects | 1,540,587 ns | 195,108 ns | 14,880 → 16,288 | 18 → 23 |
+| fast-effects | 1,440,937 ns | 202,511 ns | 17,400 → 17,936 | 21 → 24 |
+
+Retirement still dispatched 11 operations and identical input dispatched
+zero. The extra local increases the history index and restore work.
+It avoids the much larger buffer growth. These numbers measure this
+stream probe only. Simulation performance and interpreter allocation
+policy remain separate work.

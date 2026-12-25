@@ -28,9 +28,9 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 
 ## Intgine prediction effects
 
-On Linux x64 with the Release driver built from `e0990f703` and LLVM 19,
+On Linux x64 with the Release driver built from `3941acf4f` and LLVM 19,
 I compiled [effects.tower](../scaffolding/benchmarks/intgine/prediction/effects.tower)
-with SHA-256 `5d41b24c94dfb73c4c39ce1200a906753464e8d0b63e002ae3f824471edab616`.
+with SHA-256 `be883fb8bfe7d1561e3fcb8a5c8035822c6f9bf116752c8cf9a4121ba40535b8`.
 Each pass covers all three [inputs and expected outputs](../scaffolding/benchmarks/intgine/prediction/README.md#check-effect-order-and-destinations),
 once merged and once with stdout and stderr captured separately.
 

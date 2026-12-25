@@ -83,6 +83,13 @@ modes apply `A → a → a → B → a → A` in one request per backend. They c
 merged bytes and the stream, offset and one-byte length of each write
 before publication. The repeated input must dispatch no guest operations
 and change no writes. See `graph-effects.trace` and `fast-effects.trace`.
+
+Keep the uppercase output in a local byte. The interpreter allocates
+a string literal on its first use. In this small guest, even a one-byte
+literal grows the interpreter buffer from 4 to 8 MiB and copies the first
+4 MiB. The [paired measurements](../../../../docs/temporal-opcode-research-journal.md#avoid-heap-growth-in-the-prediction-effects-probe)
+include the cost of the extra local in the opcode index.
+
 The older measurements below predate the lowercase probe and used a
 different guest instruction sequence.
 
