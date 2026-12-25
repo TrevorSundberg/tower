@@ -9,12 +9,39 @@ fn shader_check_contains(list: vector(checked_node)*, target: checked_node): boo
     return false;
 }
 
+fn shader_check_walk_items(node: checked_node, active: vector(checked_node)*, completed: vector(checked_node)*): bool {
+    var count = checked_info(node).item_count;
+    for (var i: usize = 0; i < count; ++i) {
+        if !shader_check_walk_calls(checked_item(node, i), active, completed) { return false; }
+    }
+    return true;
+}
+
 // Depth-first cycle check over direct calls reachable from a shader entry or helper.
 // Reports "recursive shader helper" at the first call edge closing a cycle.
 fn shader_check_walk_calls(node: checked_node, active: vector(checked_node)*, completed: vector(checked_node)*): bool {
     if !checked_info(node).valid { return true; }
-    var kind = checked_info(node).kind;
-    if kind == convert(u32, CheckedKind.Call) {
+    var kind = convert(CheckedKind, checked_info(node).kind);
+    // Expanded expressions contain many simple nodes. Follow their actual
+    // children in the same order as the general walk below. Each checked
+    // property query costs evaluation steps, even for an absent child.
+    if kind == CheckedKind.Operand { return true; }
+    if kind == CheckedKind.Declare || kind == CheckedKind.Load {
+        return shader_check_walk_calls(checked_info(node).value, active, completed);
+    }
+    if kind == CheckedKind.Assign {
+        return shader_check_walk_calls(checked_info(node).value, active, completed)
+            && shader_check_walk_calls(checked_info(node).target, active, completed);
+    }
+    if kind == CheckedKind.Field {
+        return shader_check_walk_calls(checked_info(node).left, active, completed);
+    }
+    if kind == CheckedKind.Binary || kind == CheckedKind.Index {
+        return shader_check_walk_calls(checked_info(node).left, active, completed)
+            && shader_check_walk_calls(checked_info(node).right, active, completed);
+    }
+    if kind == CheckedKind.Block { return shader_check_walk_items(node, active, completed); }
+    if kind == CheckedKind.Call {
         var callee = checked_info(node).binding;
         if checked_info(callee).valid
             && checked_info(callee).kind == convert(u32, CheckedKind.Function)
@@ -38,9 +65,13 @@ fn shader_check_walk_calls(node: checked_node, active: vector(checked_node)*, co
                 }
             }
         }
+        // An indirect call also has an expression selecting the function.
+        var reference = checked_info(node).value;
+        if checked_info(reference).valid && !shader_check_walk_calls(reference, active, completed) { return false; }
+        return shader_check_walk_items(node, active, completed);
     }
-    if kind == convert(u32, CheckedKind.Label) || kind == convert(u32, CheckedKind.Jump)
-        || kind == convert(u32, CheckedKind.Type) || kind == convert(u32, CheckedKind.MetadataValue) {
+    if kind == CheckedKind.Label || kind == CheckedKind.Jump
+        || kind == CheckedKind.Type || kind == CheckedKind.MetadataValue {
         return true;
     }
     var left = checked_info(node).left;
@@ -53,20 +84,15 @@ fn shader_check_walk_calls(node: checked_node, active: vector(checked_node)*, co
     if checked_info(val).valid && !shader_check_walk_calls(val, active, completed) { return false; }
     var target = checked_info(node).target;
     if checked_info(target).valid && !shader_check_walk_calls(target, active, completed) { return false; }
-    if kind == convert(u32, CheckedKind.If) || kind == convert(u32, CheckedKind.Loop) {
+    if kind == CheckedKind.If || kind == CheckedKind.Loop {
         var body = checked_info(node).body;
         if checked_info(body).valid && !shader_check_walk_calls(body, active, completed) { return false; }
     }
-    if kind == convert(u32, CheckedKind.If) {
+    if kind == CheckedKind.If {
         var otherwise = checked_info(node).otherwise;
         if checked_info(otherwise).valid && !shader_check_walk_calls(otherwise, active, completed) { return false; }
     }
-    var count = checked_info(node).item_count;
-    for (var i: usize = 0; i < count; ++i) {
-        var item = checked_item(node, i);
-        if checked_info(item).valid && !shader_check_walk_calls(item, active, completed) { return false; }
-    }
-    return true;
+    return shader_check_walk_items(node, active, completed);
 }
 
 fn check_shader_no_recursion(entry: checked_node): void {

@@ -261673,3 +261673,47 @@ Counts and reported peak history matched between versions. These are
 serial fixtures with repeated inputs. They do not establish a speedup
 for the compiler service. Integrated `cb3b8cbeb` for the scalar project
 test. Its changes are outside the recorder and both retained guest inputs.
+
+## 2026-12-25 — Visit the expression children used by shader recursion checks
+
+The expanded smooth_band companion reached the compile-time limit on
+cb3b8cbeb with one and four workers. Two shadow-cascade inputs from Draw
+d80db025b (the original and a version using f32_4 for the last assignment)
+also spent all 1,000,000 steps in the check hook. Probing every possible
+child of a checked operand charged for each absent field.
+
+The Tower checker now follows the relevant children of common expressions
+in the same order. A declaration or load reads its value, an assignment
+visits its value before its target, a field follows its base and a binary
+operation or index visits both operands. Blocks visit statements. Calls
+keep the active and completed function lists, check the indirect selector
+if present and visit ordered arguments. Other node shapes retain the
+general walk. The compiler's evaluation limit and reflection API are
+unchanged. No GPU instructions or rendering code changed.
+
+The first variant cost 4,518 steps for eight empty calls versus 4,258 on
+the parent. Walking the call and block item lists directly brought that to
+3,252. With LLVM 19 Release and one worker, the final smooth_band reduction
+used 304,789 steps. The two shadow inputs used 736,902 and 774,703. These
+are IMState.steps at invocation disposal in sem_checks_run. Both companion
+runs passed. Seventeen separate recursion probes kept their exact message
+and location at both worker counts, including calls used in target indexes,
+arguments and indirect selectors.
+
+On a Ryzen 5 9600X the unchanged compiler ran at the same path with only
+shader_checks.tower swapped. One warmup and six alternating measurements
+per configuration checked native objects byte for byte. On a shorter curve
+that both versions accepted, median total times in ms went from 380.23 to
+372.74 at one worker and 415.27 to 405.67 at four. The empty-call control
+went from 324.70 to 327.35 and 353.90 to 357.94. With indexed and particle
+shaders included, median peak RSS stayed below 129 MiB. The main benefit
+is the reduction in evaluation steps.
+
+Both shadow inputs matched Draw's 48 native reference lanes, frame and
+guard words. Vulkan's u32 parameter-array restriction and the WebGPU
+export limitation still apply to this shader. The separate indexed-frame
+example passed its Vulkan and Dawn WebGPU checks on the RTX 4060 Ti.
+
+The measurements used cb3b8cbeb. After main advanced, I stopped that
+qualification and integrated b3b595a79. The checker and fixture diff
+remained identical. The full recipe started again on the integrated tree.

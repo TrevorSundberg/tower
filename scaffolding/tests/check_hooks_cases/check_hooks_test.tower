@@ -10,6 +10,11 @@ fn report(value: i32): i32 {
 test() {
     // 5 + 5 + 7 = 17, cpu_factorial(5) = 120, alt_valid_stage(3) = 8, doubled_param(4) = 8 -> 153; report(10) = 11.
     assert(run_check_hooks_smoke() + report(10) == 164, "check hooks pass and preserve runtime execution");
+    var input: Band = {{0.0, 0.5, 1.0, 0.25}};
+    var output: Band = default;
+    smooth_band(&input, &output);
+    assert(output.samples[0] == 0.0 && output.samples[1] == 0.5 && output.samples[2] == 1.0
+        && output.samples[3] > 0.0 && output.samples[3] < 0.0001, "expanded shader preserves the curve");
     check_fixture_rejection("tests/check_hooks_cases/report_node.tower", "report_node.expected", 383, 14, 12);
     check_fixture_rejection("tests/check_hooks_cases/report_syntax.tower", "report_syntax.expected", 588, 22, 7);
     check_fixture_rejection("tests/check_hooks_cases/report_offset.tower", "report_offset.expected", 310, 12, 1);

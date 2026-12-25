@@ -54,6 +54,21 @@ Both targets use the same checked Foundation function, workgroup profile
 and set-zero, binding-zero storage layout. The [browser example](webgpu/README.md)
 packages the editable Tower application and stage for the Playground. It also supplies guarded native reference bytes and a headless Vulkan replay.
 
+### Checking shader helpers
+
+The [compute parameter module](../../library/graphics/compute_parameters.tower)
+checks direct calls reachable from a function marked with `ComputeParameters`
+or `WordStoragePair`. Several branches may call the same helper. A call back
+to a function already on the active path reports `recursive shader helper`
+at the call that closes the cycle. A recursive CPU function outside the
+shader's call graph can live in the same module.
+
+A grammar can use [the same check](../../library/graphics/shader_checks.tower)
+from its own `check` block. The [kernel_entry example](../../tests/check_hooks_cases/alt_stage.tower)
+passes `checked_output()` to `check_shader_no_recursion`. The
+[smooth_band example](../../tests/check_hooks_cases/check_hooks.tower)
+shows how the check sees expressions after a rule expands its input.
+
 ### Editing the shader in Tower
 
 Edit `mix_word` in [transforms.tower](transforms.tower). For example, changing

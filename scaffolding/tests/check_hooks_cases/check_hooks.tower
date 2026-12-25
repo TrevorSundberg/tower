@@ -78,6 +78,18 @@ kernel_entry fn alt_valid_stage(x: u32): u32 {
     return shader_double_inc(x);
 }
 
+// Each expansion uses its input three times. The recursion check must fit
+// the expanded field and index expressions in the ordinary check budget.
+parse CoreCall |= 'smooth_unit' '(' $x:TowerExpression ')'
+    => replace { ($x) * ($x) * (3.0 - 2.0 * ($x)) };
+
+struct Band { samples: f32[4]; }
+kernel_entry fn smooth_band(input: Band*, output: Band*): void {
+    for (var i: usize = 0 .. 4) {
+        output.samples[i] = smooth_unit(smooth_unit(smooth_unit(smooth_unit(smooth_unit(input.samples[i])))));
+    }
+}
+
 checked_fn fn doubled_param(x: i32): i32 {
     return x * 2;
 }
