@@ -29,10 +29,10 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 ## Standalone Intgine
 
 The [platforms target](../scaffolding/benchmarks/intgine/standalone/README.md#run-from-the-tower-entry)
-ran locally on base `a90663eb4`. Each tested target matched 4,921 arithmetic
+ran locally on base `20358daeb`. Each tested target matched 4,921 arithmetic
 lines. Serial and partitioned programs ran the same 13 spring scenes and
-seven additional 128-tick inputs. All 20 inputs, 200 streams of frames
-or per-tick hashes and five arithmetic outputs matched the .NET 8 fixture.
+seven additional 128-tick inputs. All 20 inputs, 240 streams of frames
+or per-tick hashes and six arithmetic outputs matched the .NET 8 fixture.
 
 | Target | Runner | ABI contract | Serial scenes | Worker widths 1, 2 and 4 |
 | --- | --- | --- | --- | --- |
@@ -42,14 +42,19 @@ or per-tick hashes and five arithmetic outputs matched the .NET 8 fixture.
 | Wasm browser | Chromium 159.0.8154.6 | Pass | 20 passed | 20 portable and 1 threaded passed |
 | Wasm WASI | TowerWASI on Node 22.23.5 | Pass | 20 passed | 20 portable and 1 threaded passed |
 | Wasm WASI | Wasmtime 52.0.1 on base `f00e94ccd` | Pass | 20 passed | 20 portable passed, threads not run |
-| macOS x64 and ARM64 | No runner | Not run | Not run | Not run |
+| macOS x64 | Darling v0.1.20260608 in a four-vCPU Linux x64 guest | Pass | 20 passed | 20 passed |
+| macOS ARM64 | Linked all four programs. Installed Darling loader has no ARM64 slice | Not run | Not run | Not run |
+| Native macOS x64 and ARM64 | Apple hardware | Not run | Not run | Not run |
 
 Jenkins requires all four Windows PE links and reports an execution skip
 on hosts without Wine. Jenkins runs both Wasm targets with the Playground
 hosts. Wasmtime was a separate local check. The portable pool dispatches
 all ranges on the caller. Chromium and Node also ran the same shared-memory
 WASI reactor on 65,535 bodies. Both matched all 128 tick hashes and passed
-the [four-thread state check](../scaffolding/benchmarks/intgine/standalone/worker_threaded.tower).
+the [four-thread state check](../scaffolding/benchmarks/intgine/standalone/worker_handoff.tower).
+Jenkins also requires all eight Mach-O links. The separate Darling run
+checked four distinct workers on the 16,385 and 65,535 body inputs and
+compared 61 files with the host, including the 20 shared inputs.
 The separate Windows
 .NET P/Invoke check used `e7c23a182`. Native Windows and physical ARM64 remain
 untested here. These fixtures cover the standalone spring scene only.

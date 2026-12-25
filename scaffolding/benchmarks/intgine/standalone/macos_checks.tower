@@ -1,0 +1,30 @@
+import tower;
+import .fixture_files;
+import ...tools.linux_build_commands as commands;
+import ...host.driver_files;
+import ...host.package_paths_posix;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc;
+
+// Supplement the driver's freestanding libSystem imports only for the ECS
+// executable. The installed library supplies pthreads and dispatch semaphores.
+fn work_imports(out: u8*, path: ByteBuffer*): bool {
+    var stub = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1\ncompatibility-version: 1\nexports:\n  - targets: [ x86_64-macos, arm64-macos ]\n    symbols: [ _abort, _dispatch_release, _dispatch_semaphore_create, _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dlsym, _os_unfair_lock_lock, _os_unfair_lock_unlock, _pthread_create, _pthread_join, _pthread_self, _sysctlbyname ]\n...\n";
+    return tool_join(path, out, "work.tbd") && driver_write_file(path.data, stub, strlen(stub));
+}
+
+// The ordinary Linux runner owns the files. Only the executable path crosses
+// the Darling mount boundary. Never run a Linux substitute on a missing guest.
+fn run(directory: u8*, program: u8*, input: u8*, output: u8*): bool {
+    var root: ByteBuffer = default; var path: ByteBuffer = default;
+    defer { bytes_dispose(&root); bytes_dispose(&path); }
+    if !suffix(&root, "/Volumes/SystemRoot", directory) || !tool_join(&path, root.data, program) { return false; }
+    var args: u8*[4] = {"/usr/bin/darling", "shell", path.data, null};
+    if capture_status(&args[0], input, output, null, false) != 0 {
+        commands.message("Darling failed running "); commands.message(path.data);
+        commands.message(" on "); commands.message(input); commands.message("\n");
+        return false;
+    }
+    return true;
+}

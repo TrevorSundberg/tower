@@ -26,12 +26,15 @@ adapter builds the C# oracle and passes its path to the same entry.
 ### Standalone Intgine comparison
 
 The [standalone entry](../scaffolding/benchmarks/intgine/standalone/project.tower)
-selects the Linux x64, Linux ARM64, Windows x64, WASI and browser Wasm programs, ABI objects and link steps,
+selects the Linux and macOS x64 and ARM64, Windows x64, WASI and browser Wasm programs, ABI objects and link steps,
 arithmetic checks, managed oracle, worker sizes and input revisions.
 The [Linux module](../scaffolding/benchmarks/intgine/standalone/linux_checks.tower)
 selects the ARM64 sysroot and QEMU runner and generates inputs without .NET.
 The [Windows module](../scaffolding/benchmarks/intgine/standalone/windows_checks.tower)
 builds the additional COFF imports and selects Wine for PE execution.
+The [macOS module](../scaffolding/benchmarks/intgine/standalone/macos_checks.tower)
+supplies libSystem imports for the worker and runs prepared Mach-O programs
+under Darling in a separate execution step.
 The [Wasm module](../scaffolding/benchmarks/intgine/standalone/wasm_checks.tower)
 batches the same scenarios for both hosts and compares raw output. It
 also selects the WASI SDK thread target, shared memory limits, allocator
@@ -42,7 +45,7 @@ bytes through TowerWASI and Chromium. The
 selects the Windows DLL link and ABI checks, host files, sample inputs
 and manifest contents. The
 [executable example](../scaffolding/benchmarks/intgine/standalone/README.md#run-from-the-tower-entry)
-uses the same project for all five targets, the .NET comparison and the relocatable package.
+uses the same project for all seven targets, the .NET comparison and the relocatable package.
 
 ### Intgine native checks
 

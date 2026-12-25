@@ -1,0 +1,13 @@
+import tower;
+import ...host.work_macos;
+import worker_check;
+import worker_handoff;
+import worker_scene;
+import scene;
+
+fn check_large_scene(scene: WorkerScene*, oracle: Body*): void {
+    // The fixture's two largest worker inputs require four logical CPUs.
+    if scene.count >= 16385 { check_handoff(scene, oracle); }
+}
+
+check_workers_with(check_large_scene);

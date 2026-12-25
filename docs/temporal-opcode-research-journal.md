@@ -264006,3 +264006,37 @@ for the new check on a saved scalar, a copied address and the exact
 assignment in both Foundation layouts. The proof keeps the two
 operand slots distinct and verifies that using an expired name to
 make another copy counts as a use. No temporal repair rule changed.
+
+### 2026-12-25 · Standalone Intgine on Mach-O
+
+On base `20358daeb`, the standalone entry covered five execution targets
+and left both macOS rows open. Cross-linking the ECS worker with the
+existing macOS pool first failed on `_dispatch_semaphore_wait`. The
+driver's default libSystem imports cover the smaller programs. The entry
+now writes additional TAPI declarations for the worker link alone. The
+runtime still resolves dispatch, pthread and lock functions in libSystem.
+The macOS and threaded WASI entries share one four-pthread state check.
+
+Compiled `scaffolding/benchmarks/intgine/standalone/project.tower` with
+`--cc clang-19` and ran `TOWER_PROJECT_TARGET=platforms` with a new output
+directory, Wine 8, QEMU user, Node 22 and Chromium. All eight Mach-O
+links completed alongside the original five targets. The local Release
+driver run took 20.40 s and the bootstrap driver run took 20.44 s.
+Each matched all 225 input and output files and both threaded Wasm
+streams. These are fixture timings, not a simulation speed comparison.
+
+Ran the Release driver's x64 programs using `TOWER_PROJECT_TARGET=darling`
+and `TOWER_PROJECT_MACOS` pointing at the copied programs and digest lists.
+Used Darling v0.1.20260608 as a regular user in an offline four-vCPU
+QEMU TCG guest with Linux 6.1.0-59-cloud-amd64 and Ubuntu 24.04.5.
+The ABI contract exited zero with empty stdout. All 61 files matched the
+host, covering 20 inputs, 40 serial and ECS captures and 4,921 arithmetic
+lines. Replacing the scene or the ABI contract with the math program
+failed the respective byte checks. With two virtual CPUs the 16,385-body
+worker still emitted the expected 128 hashes but exited 1 on the four-slot
+assertion. This exercises a failure that matching stdout alone would miss.
+
+Jenkins links both architectures. Darling execution is a separate check.
+The installed dyld has i386 and x86_64 slices only. It rejected the ARM64
+contract before entry. ARM64 execution and native Apple hardware remain
+untested. This covers the standalone synthetic spring fixture only.

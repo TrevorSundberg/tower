@@ -63,8 +63,8 @@ compare state internally. The x64 streams must match the frozen .NET
 results for [the six sizes](expected.sha256), the clamped frame,
 [six more revisions and seven worker sizes](linux.sha256).
 
-The `platforms` target adds Windows x64, WASI and browser Wasm to that
-same run. It always links the four PE executables. The [Windows module](windows_checks.tower)
+The `platforms` target adds Windows x64, macOS x64 and ARM64, WASI and browser
+Wasm. It always links four PE and eight Mach-O executables. The [Windows module](windows_checks.tower)
 builds the thread and allocation import libraries with Tower's COFF
 writer. The [Linux](worker_comparison.tower) and [Windows](worker_windows.tower)
 entries select the host binding for the [shared worker test](worker_check.tower).
@@ -108,11 +108,37 @@ provides six worker slots. The shared test checks every body against the
 serial simulation after each tick and boundary probe. Each host's
 `workers-65535.threaded` must match all 128 serial hashes byte for byte.
 
-For one extra tick the test submits all four ranges before collecting any
+For one extra tick the [handoff test](worker_handoff.tower) submits all four ranges before collecting any
 completion. It checks four distinct pthread identities, all different from
 the coordinator, and compares the resulting positions and velocities with
 serial execution. This verifies real worker participation independently of
 scheduling. It does not measure simultaneous execution or throughput.
+
+The [macOS checks](macos_checks.tower) put `math`, `scene`, `workers`, the
+separately linked `abi_contract` and three digest lists in each of
+`macos-x64/` and `macos-arm64/`. The [worker entry](worker_macos.tower)
+uses the macOS work pool. Only that executable needs the additional
+libSystem imports in `work.tbd`. Jenkins checks the links. Execution is
+separate and requires a loader for the chosen architecture.
+
+To check x64 under Darling, copy the Linux `$work/project` executable and
+`$work/platforms/macos-x64` directory to the same directory on an x64 Linux
+host with Darling installed at `/usr/bin/darling`. Preserve execute permissions.
+Use a fresh output directory and at least four logical CPUs. From that directory
+run the following commands as an ordinary user.
+
+```sh
+darling shell /usr/bin/uname -smr
+TOWER_PROJECT_TARGET=darling TOWER_PROJECT_MACOS="$PWD/macos-x64" \
+    TOWER_PROJECT_OUTPUT="$PWD/results" ./project
+darling shutdown
+```
+
+The Linux runner generates the 20 inputs, launches the Mach-O programs
+through Darling's `/Volumes/SystemRoot` mount and checks serial bytes against
+the frozen .NET digests. Each ECS run must match its serial output. Inputs
+with at least 16,385 bodies also require the four-thread handoff. The ABI
+contract must exit successfully with empty stdout.
 
 With the .NET 8 SDK and LLD 19 installed, `all` compares x64 against the
 live managed oracle. To audit the extra digests, hash the six corresponding
