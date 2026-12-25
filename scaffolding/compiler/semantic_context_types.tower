@@ -190,7 +190,6 @@ struct SemanticContext {
     source_binding_pipeline: void*;
     source_binding_proof: usize;
     capture_inputs: void*;
-    body_seen: SemanticTable*;
     generic_copies: void*;
     type_constructors: void*;
     type_executions: void*;

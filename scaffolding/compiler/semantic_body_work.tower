@@ -58,6 +58,8 @@ extern fn entity_stage_discard(stage: void*): void;
 struct SemanticBodyPipeline {
     capture_sequence: usize;
     kind: void*;
+    // Shared only by the coordinator's root and evaluation traversals.
+    body_seen: SemanticTable*;
     next: usize;
     evaluation: usize;
     complete: bool;
@@ -88,7 +90,7 @@ fn sem_bodies_begin(c: SemanticContext*): SemanticBodyPipeline* {
     if !sem_ok(c) { return null; }
     c.body_demands = sem_kind_result(c.program.root, sizeof(SemanticBodyDemand), alignof(SemanticBodyDemand), &error);
     if c.body_demands == null { sem_work_resource(c, c.current ?? c.program.root, error); return null; }
-    c.body_seen = sem_table(c);
+    state.body_seen = sem_table(c);
     if !sem_ok(c) { return null; }
     sem_evaluation_begin(c);
     return sem_ok(c) ? state : null;
@@ -122,7 +124,7 @@ fn sem_body_needed(c: SemanticContext*, subject: void*): bool {
 
 // Collect only canonical call references. Workers own the traversal scratch;
 // attaching cross-function demand components belongs to publication after joins.
-fn sem_body_collect(c: SemanticContext*, root: void*, calls: vector(void*)*): void {
+fn sem_body_collect(c: SemanticContext*, visited: SemanticTable*, root: void*, calls: vector(void*)*): void {
     var pending: vector(void*) = default;
     defer pending.dispose();
     if !sem_push_checked(c, &pending, root) { return; }
@@ -137,7 +139,7 @@ fn sem_body_collect(c: SemanticContext*, root: void*, calls: vector(void*)*): vo
         || value.kind == KLabel {
             continue;
         }
-        var seen = sem_state(c, c.body_seen, node);
+        var seen = sem_state(c, visited, node);
         if !sem_ok(c) { return; }
         if seen.number != 0 {
             continue;
@@ -174,10 +176,10 @@ fn sem_body_demand(c: SemanticContext*, calls: vector(void*)*): void {
     }
 }
 
-fn sem_body_calls(c: SemanticContext*, root: void*): void {
+fn sem_body_calls(c: SemanticContext*, state: SemanticBodyPipeline*, root: void*): void {
     var calls: vector(void*) = default;
     defer calls.dispose();
-    sem_body_collect(c, root, &calls);
+    sem_body_collect(c, state.body_seen, root, &calls);
     sem_body_demand(c, &calls);
 }
 
@@ -1743,8 +1745,6 @@ fn semantic_body_kernel(result: SemanticBodyWork*): void {
     vector_init(u8, &context.token_text);
     fill(&context.scan, 0, sizeof(stack(void*)));
     vector_init(u8, &program.error);
-    // Never mutate the coordinator's derived traversal index through this copy.
-    context.body_seen = null;
     if result.resumed {
         sem_body_restore(&context, &result.lexical);
     } else {
@@ -1770,8 +1770,10 @@ fn semantic_body_kernel(result: SemanticBodyWork*): void {
         sem_body_save(&context, &result.lexical);
     }
     if result.done && sem_ok(&context) {
-        context.body_seen = sem_table(&context);
-        sem_body_collect(&context, sem_get(result.subject).body, &result.calls);
+        var visited = sem_table(&context);
+        if visited != null {
+            sem_body_collect(&context, visited, sem_get(result.subject).body, &result.calls);
+        }
     }
     result.count = context.count;
     result.surface = context.surface_expressions;
@@ -2224,7 +2226,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     // are checked. Publish ordinary root calls only after that graph is final;
     // an early traversal would cache incomplete ancestors in body_seen.
     if c.body_roots && !state.root_calls {
-        sem_body_calls(c, c.program.root);
+        sem_body_calls(c, state, c.program.root);
         state.root_calls = true;
     }
     var saved_subjects = c.declaration_subjects;
@@ -2232,7 +2234,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     defer { c.declaration_subjects = saved_subjects; }
     var progress = false;
     while state.evaluation < c.evaluation_jobs.length && sem_ok(c) {
-        sem_body_calls(c, bits(SemanticEvaluation*, c.evaluation_jobs.data[state.evaluation++]).expression);
+        sem_body_calls(c, state, bits(SemanticEvaluation*, c.evaluation_jobs.data[state.evaluation++]).expression);
     }
     var suffix_start = state.next;
     var inside_suffix = suffix_start > 1 && suffix_start < c.program.functions.length;

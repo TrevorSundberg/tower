@@ -263385,3 +263385,74 @@ allocation identity at every release. Ending loans on one object
 leaves other objects' loans in order, including duplicate readers.
 The kernel controls cover both widths. This concerns the Foundation
 model and does not change temporal execution or repair decisions.
+
+### December 25 · Keep the coordinator's traversal table out of body workers
+
+The serial LLVM guest calls the actual Tower frontend through
+`execution_session_compile_sources_world`. On 58852dae4 I ran the short
+[import sweep](../scaffolding/tests/native_opcodes/retained_frontend.md#reproduce-a-compiler-sweep)
+with one recording, six accepted updates and one cancelled draft. This
+included a replacement, repeat after a rejected late acknowledgement,
+growth to 23, a missing semicolon at byte 52, recovery and undo. Each
+accepted update matched the ordinary streams and the fresh recording's
+occurrences, input producers and semantic digest. Wrong, refused,
+fallback, history and storage failures each totaled zero. No broad
+edit qualified for the cost check. The repeat inspected and executed
+zero operations. Separate ordinary x64 builds from source and retained
+Foundation gave identical objects, executables and output (132, 138,
+153). The diagnostic matched the clean compiler at line 3, column 14.
+This checks four candidates. The 320-candidate sweeps remain open.
+
+I also counted dispatches inside both semantic kernels by declaration.
+A private Tower observer read the compiler job's subject from the guest
+and associated the declaration and output-name calls with the dynamic
+kernel entries and returns. The site directory emitter produced the
+same recorded bitcode as the regular instrumenter. The observer added
+112 bytes of host state and a separate counter array. It never decided
+reuse. Changing a local additive constant from 20 to 21 dispatched 28
+operations inside that body and zero in each pass of the later function.
+The whole edit ran 1,094 operations and inspected 79,463,966. Both x64
+builds changed from 153 to 154. Its history and storage checks passed.
+With the observer, repair took 14.904 s against 1.698 s ordinary.
+
+For the imported 2 to 8 edit, the strict later-function check failed
+on that revision. The two dispatches in `independent` were context
+copies at sites 425921 and 423689. Only byte 1,448 changed in either
+2,416-byte copy. A Tower layout probe identified that byte as the
+start of `SemanticContext.body_seen`. Ignoring the byte would have lost
+a real dependency. The coordinator uses its traversal table for root
+calls and pending evaluations. The body worker overwrote that pointer
+before collecting calls into its own private table.
+
+The [body pipeline](../scaffolding/compiler/semantic_body_work.tower)
+now owns the coordinator's table reference on the compilation entity.
+Only the coordinator supplies it to root and evaluation traversal.
+A completed worker passes its own scratch table to the same traversal.
+The coordinator drains workers and disposes the pipeline before releasing
+the arena in [semantic disposal](../scaffolding/compiler/semantic_lifecycle.tower).
+No reuse decision, input format or recorded operation was special-cased.
+
+I rebuilt the guest with that change alone on 58852dae4 using the
+documented LLVM 19 pipeline, one compiler worker and CPU 26 on Linux
+x64. The optimized copies are now 2,408 bytes. On the same import edit
+the producer dispatched 10 source and 138 body operations. Both passes
+of the later function dispatched zero out of 53,723 and 86,212.
+Across the entire guest, dispatches went from 15,561 to 15,537 and
+inspections from 28,703,358 to 28,693,876. The Foundation and diagnostic
+streams matched the earlier pair. The new accepted and fresh histories
+agreed at 624,536,885 rows including literals and digest
+10296887424000957080. Wrong, refused, fallback, history and storage
+violations each totaled zero for this one sparse edit.
+
+The two observed repairs took 8.423 and 8.298 seconds, one sample each.
+Live history including the observer changed from 12,901,843,146 to
+12,901,693,078 bytes. The new fresh recording used 12,955,953,196.
+The new process took 226.45 s wall, 200.34 s user and 26.07 s system,
+peaking at 26,458,152 KiB including the separate reference. The earlier
+probe alone took 92.53 s wall, 80.23 s user and 12.29 s system with
+14,802,620 KiB peak. Only the new probe ran its own fresh recording
+in that process. The regular driver verified the original pair separately.
+This establishes narrower dependencies. Repair still takes longer than
+the ordinary 1.714 s frontend. Saving recorder visits across multiple
+independent intervals and reducing history storage remain open. The CLI
+backend and linker still run in full.
