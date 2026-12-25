@@ -531,9 +531,28 @@ print(xyz.x == 16777217 && xyz.y == -2 && xyz.z == 7);
 print(zxy.x == 7 && zxy.y == 16777217 && zxy.z == -2);
 ```
 
-The pair must be a `vec(T, 2)` with `T` equal to `i32`, `u32`, `f32` or
-`bool`. Use `convert_lanes` first to change its element type. For an
-`f32_2` pair you can also use `f32_3(uv, z)` from the next section.
+### Adding a lane to a triple
+
+The same functions take a three-lane vector and produce four lanes.
+You can chain the calls without copying individual fields. Each call
+keeps the element type and uses it to check the new component.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var xy: vec(u32, 2) = {16777217, 4294967295};
+var layer: u8 = 7;
+var xyz = append_lane(xy, 3);
+var point = prepend_lane(layer, xyz);
+print(point.r == 7 && point.g == 16777217 && point.b == 4294967295 && point.a == 3);
+```
+
+Use a `vec(T, 2)` or `vec(T, 3)` with `T` equal to `i32`, `u32`, `f32` or
+`bool`. A four-lane vector is already full. Use `convert_lanes` first to
+change the element type. For floats you can also use `f32_3(uv, z)` and
+`f32_4(rgb, alpha)` from the next section.
 
 ### Constructing float vectors
 

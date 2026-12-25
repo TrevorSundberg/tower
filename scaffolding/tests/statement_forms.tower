@@ -71,7 +71,10 @@ fn tile_triples(): bool {
     var tail: vec(u32, 2) = pointer.yz;
     var packed = tile_pair(&cursor).yxyx;
     var lanes = packed.bgr;
-    return cursor == 16777222
+    if cursor != 16777222 { return false; }
+    var row: vec(u32, 4) = append_lane(prepend_lane(cursor++, tile_pair(&cursor)), cursor++ + 1);
+    return cursor == 16777225
+        && row.r == 16777222 && row.g == 16777223 && row.b == 16777224 && row.a == 16777225
         && tail.x == 16777218 && tail.y == 16777219
         && lanes.x == 16777222 && lanes.y == 16777221 && lanes.z == 16777222
         && a.x == 16777217 && a.y == 16777218 && a.z == 16777219
@@ -212,6 +215,8 @@ require_layout(type_value(inspect_operand(u8).resolved_type) == type_value(u8)
 var nonpositive: vec(i32, 2) = {-1, 0};
 var one: u8 = 1;
 var signs: vec(i32, 3) = append_lane(nonpositive, one);
+var signed = prepend_lane(one, signs);
+if signed.r != 1 || signed.g != -1 || signed.b != 0 || signed.a != 1 { trap("Signed lane order", 0); }
 // An ordinary module can supply generic swizzles for its own vector-like record.
 struct Cell { x: i32; y: i32; }
 fn Cell_swizzle2(T: type, point: T, first: usize, second: usize): T {
@@ -250,7 +255,10 @@ fn next_mask(calls: i32*): vec(bool, 4) {
 var mask_calls = 0;
 var off: vec(bool, 2) = {false, false};
 var enabled = prepend_lane(true, off);
-if !enabled.x || enabled.y || enabled.z || !all(enabled.xxx) || bits(u32, append_lane(uv, -0.0).z) != 0x80000000 {
+var toggles: vec(bool, 4) = append_lane(enabled, true);
+var extended: f32_4 = prepend_lane(-0.0, append_lane(uv, -0.0));
+if !enabled.x || enabled.y || enabled.z || !all(enabled.xxx) || !toggles.r || toggles.g || toggles.b || !toggles.a
+    || bits(u32, extended.r) != 0x80000000 || bits(u32, extended.a) != 0x80000000 {
     trap("Boolean or floating-point lane assembly", 0);
 }
 enabled.gb = {true, false};

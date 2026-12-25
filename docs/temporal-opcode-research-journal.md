@@ -261756,3 +261756,43 @@ After each change a second make -j3 check ran only verification.
 
 The subsequent 8b16f38b5 shader update applied without overlap. Full recipe
 results and timing evidence are recorded separately for the final staged tree.
+
+### 2026-12-25 · Add a lane to a typed triple
+
+On 8b16f38b5 the two pair helpers rejected a triple at the call. Appending
+an alpha byte to three unsigned channels required spelling out all three
+fields. The [guide](tower.md#adding-a-lane-to-a-triple) now chains both
+helpers and keeps 16777217 and 4294967295 exact.
+
+[vector_lanes.tower](../scaffolding/library/vector_lanes.tower) infers the
+scalar parameter from a two- or three-lane vector and returns a vector one
+lane wider. The original pair_lane_type query stays pair-only. The ordinary
+call grammar, formatter and existing f32_3 and f32_4 constructors still
+apply. I tried delegating the float constructors to these functions. Adding
+the dependency raised median compilation time for a small named constructor
+example from 798 to 985 ms, so I kept them independent.
+
+I ran the same LLVM 19 Release towerc at one path with --jobs 1 --timings
+--emit object on a Ryzen 5 9600X. After a warmup, six alternating rounds
+per version gave medians of 395.90 and 396.14 ms for the unchanged pair
+program. Building the fourth lane by fields took 396.97 ms and append_lane
+took 401.16 ms. The emitted objects matched for each comparison.
+
+[statement_forms.tower](../scaffolding/tests/statement_forms.tower)
+checks nested argument order once per operand at runtime and comptime,
+signed widening, Boolean positions and negative zero. The formerly
+rejected qualified prepend now succeeds. The same negative fixture
+extends the full result again to check the fifth lane error. The native
+tower-lr-work-tests type-errors suite passed and seven negative probes
+agreed at one and four workers for Linux x64 and WASI32. Eight positive
+inputs passed --interpret, --interpret-fast, Foundation replay at both
+widths, two formatting passes and native execution. The IDE reactor
+offered the fourth field on the inferred result. Focused statement tests
+passed the Foundation and LLVM/Wasm paths.
+
+A staged four-lane coefficient probe matched the original mix_word SPIR-V
+for both Vulkan and WebGPU. The native Vulkan example on an RTX 4060 Ti
+matched all 304 packet bytes with zero validation errors. A separate
+dynamic vector expression still fails shader lowering. No backend or
+Draw SDK change. Integrated the ARM64 project check from 914b0f5d4
+before running the complete recipe.

@@ -71,6 +71,7 @@ fn ide_completion_checks(): void {
     q_labels(&f, "import tower; import library.vector_lanes as v; var x = v.select_lan|", "select_lanes");
     q_labels(&f, "import tower; import library.vector_lanes; var x = append_lan|", "append_lane");
     q_labels(&f, "import tower; import library.vector_lanes as v; var x = v.prepend_lan|", "prepend_lane");
+    q_offer(&f, "import tower; import library.float_vectors; import library.vector_lanes as v; var p: vec(u32, 3) = default; var q = v.append_lane(p, 7); q.|", "a", true);
     q_offer(&f, "import tower; import library.float_vectors; var p: vec(i32, 3); var pair = p.yz; pair.|", "y", true);
     q_offer(&f, "import tower; import library.float_vectors; var p: vec(i32, 3); var pair = p.yz; pair.|", "z", false);
     q_offer(&f, "import tower; import library.float_vectors; var p: vec(bool, 3) = default; p.xy = {true, false}; p.|", "z", true);
