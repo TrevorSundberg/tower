@@ -262474,3 +262474,45 @@ records the version and memory proofs, assumptions, 144 matching
 executions, 200 rejections, direct Foundation edits, twelve proof
 tests and 90 rejected proof substitutions. Both native driver
 suites passed. No temporal engine behavior changed.
+
+## 2026-12-25 — Build and verify prediction states from the Tower entry
+
+At `19f9ed385`, [check.sh](../scaffolding/benchmarks/intgine/prediction/check.sh)
+selected two more guests than the [Tower entry](../scaffolding/benchmarks/intgine/prediction/project.tower).
+It wrote their inputs and four boundary references. I moved both builds,
+the byte arrays and their checks into the entry. Both Linux targets now
+run seven scene cases and four boundary cases during the existing language
+check. Scene references use explicit first-body velocities for the two
+eight-tick patterns, the correction's known displacement and constant
+velocities for the other bodies. The entry checks complete binary stdout.
+Only the separate effects probe also merges stdout and stderr.
+
+I followed the [bootstrap example](../scaffolding/benchmarks/intgine/prediction/README.md#run-the-three-guests-from-tower)
+and ran it again with the Release compiler and execution runner. On both
+Linux targets the 96 files matched the old native harness, including all
+seven .NET scene references. See the [platform results](platform-target-matrix.md#intgine-prediction-scene-and-boundary)
+for Wine, Wasmtime and Chromium. I ran
+`SAMPLES=1 bash scaffolding/benchmarks/intgine/prediction/check.sh BUILD OUT stable`
+and `all` before and after, with .NET 9.0.321 and Clang 19. All four stable
+and 16 full-mode backend invocations passed. The three native guests and
+all retained traces, inputs, captures, references and status rows matched.
+No existing test was removed. The adapter still builds the C# oracle,
+compares its output and owns sample timing and the longer edit sequences.
+
+An initial draft merged diagnostics into the scene and boundary captures.
+That could accept state written to stderr. After restoring stdout-only
+comparison I seeded errors in disposable Tower sources with old outputs
+present. The checks rejected both misdirected guests, a wrong later-body
+speed, unsigned input, stopping at a zero byte, omitting the last stress
+tick, ignoring a correction, shortening the short scene, two wrong cap
+rules, a missing or extra boundary byte and reversed effect order.
+
+I changed the cap to 15 in a disposable boundary guest. The previous
+entry rejected `two.clean`. After changing the expected cap, I rebuilt and
+ran the entry over those artifacts and again in a fresh directory. All
+96 files, six guest executables and the entry executable matched. On an
+idle i7-12700KF I pinned the stable command above to CPU 8, warmed each
+version once and alternated the launch order for five pairs. Median total
+time went from 6.83 to 6.88 seconds, with median peak RSS from 157,668
+to 158,384 KiB. These measurements include compilation, the new state
+checks, .NET and both retained backends. Guest binaries were unchanged.

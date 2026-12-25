@@ -48,11 +48,13 @@ of differing lanes in that write. An absent write has occurrence ID zero.
 The raw results preserve the diagnostic and its source offset for rejected
 candidates.
 
-## Check effect order and destinations
+## Run the three guests from Tower
 
-The [Tower entry](project.tower) builds [effects.tower](effects.tower) and
-checks three one-byte commands. Run it from the repository root on Linux
-x64 with Clang 19, the Debian ARM64 cross sysroot and QEMU user installed.
+The [Tower entry](project.tower) builds and checks the scene, boundary
+and effects guests without CMake or .NET. Run it from the repository root
+on Linux x64 with Clang 19, the Debian ARM64 cross sysroot and QEMU user
+installed. Use a dedicated output directory. Each invocation rebuilds
+the selected guests and replaces their outputs.
 
 ```sh
 export TOWERC="$PWD/bootstrap/linux-x64/towerc"
@@ -61,6 +63,26 @@ out=$(mktemp -d)
 "$TOWERC" "$TOWER_PROJECT_DIR/project.tower" --cc clang-19 -o "$out/project"
 (cd "$out" && TOWER_PROJECT_TARGET=check ./project)
 ```
+
+Select `TOWER_PROJECT_TARGET=native` for Linux x64 alone. The default
+`check` target also runs Linux ARM64 under QEMU. ARM64 files use an
+`arm64-` prefix. Compare each command stream (`.in`), reference (`.ref`)
+and capture (`.clean`) as binary data.
+
+* [scene.tower](scene.tower) emits 17 position and velocity pairs per
+  tick. The entry checks every byte against known first-body velocities
+  and constant speeds for the other bodies. The seven inputs cover the
+  initial prediction, correction, repeated correction, equal saturation
+  with different commands, undo, a seven-tick prefix and 64 ticks.
+  The .NET harness replaces the scene references with the independent
+  C# outputs and compares those against the same captures before timing.
+* [boundary.tower](boundary.tower) caps the first byte at 16. Both
+  `20,42` and `21,42` become `16,42`. Both `8,42` and `8` pass through
+  unchanged. These checks and the scene checks require stdout.
+
+## Check effect order and destinations
+
+[effects.tower](effects.tower) uses three one-byte commands.
 
 | Input | stdout | stderr | Merged in write order |
 | --- | --- | --- | --- |
@@ -72,8 +94,7 @@ Each case runs twice. One run captures both writes through the same open
 file, so reversing the writes for `a` produces `aA` and fails. The other
 keeps the streams separate, so writing both bytes to stdout also fails.
 Compare the `.clean`, `.clean.stdout` and `.clean.stderr` files in the output
-directory. ARM64 files use an `arm64-` prefix. Select `TOWER_PROJECT_TARGET=native`
-for just the Linux x64 executable. Each invocation rebuilds the selected targets.
+directory.
 
 For retained edits, set `TOWER_PREDICTION_RUNNER` to the absolute path of
 the matching `tower-execution-tests` executable. Keep the fixture in its

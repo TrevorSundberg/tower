@@ -1,4 +1,5 @@
 import tower;
+import {BodyState} from scene_body;
 import ...tools.linux_build_commands as commands;
 import ...tools.tool_process_linux;
 import ...tools.tool_streams_posix;
@@ -11,7 +12,7 @@ import ...library.libc;
 extern fn fileno(file: void*): i32;
 extern fn perror(path: u8*): void;
 
-fn capture(args: u8**, input: u8*, output: u8*, error_output: u8*): bool {
+fn capture(args: u8**, input: u8*, output: u8*, error_output: u8*, merge: bool): bool {
     var source = fopen(input, "rb");
     if source == null { perror(input); return false; }
     defer fclose(source);
@@ -25,6 +26,9 @@ fn capture(args: u8**, input: u8*, output: u8*, error_output: u8*): bool {
     var ok = false;
     var stdin_fd = fileno(source); var stdout_fd = fileno(out); var stderr_fd = fileno(err);
     if stdin_fd >= 0 && stdout_fd >= 0 && stderr_fd >= 0 {
+        // The scene and boundary contracts require stdout. Inherit stderr
+        // for diagnostics so sending a state to the wrong stream cannot pass.
+        if error_output == null && !merge { stderr_fd = -1; }
         var result = tool_process_stdio(*args, args, stdin_fd, stdout_fd, stderr_fd);
         ok = tool_process_status(result) == 0;
         if result.error != 0 { commands.message(commands.strerror(result.error)); commands.message("\n"); }
@@ -35,48 +39,112 @@ fn capture(args: u8**, input: u8*, output: u8*, error_output: u8*): bool {
     return ok;
 }
 
-fn expect_bytes(path: u8*, wanted: u8*): bool {
+fn expect_bytes(path: u8*, wanted: u8*, count: usize): bool {
     var data: ByteBuffer = default;
     defer bytes_dispose(&data);
-    var count = strlen(wanted);
     if tool_read_file(path, count + 1, &data) && data.length == count
         && (count == 0 || memcmp(data.data, wanted, count) == 0) { return true; }
     commands.message("Unexpected bytes in "); commands.message(path); commands.message("\n");
     return false;
 }
 
-// Keep the input, wanted merged bytes and both captures for the prediction harness.
-fn probe(args: u8**, prefix: u8*, name: u8*, command: u8*, merged: u8*, out: u8*, err: u8*): bool {
+// Inputs and states can contain NUL. Only the effects guest needs a second,
+// split-stream capture in addition to the merged byte comparison.
+fn probe(args: u8**, prefix: u8*, name: u8*, input: u8*, length: usize,
+         wanted: u8*, size: usize, out: u8*, err: u8*): bool {
     var suffixes: u8*[5] = {".in", ".ref", ".clean", ".clean.stdout", ".clean.stderr"};
     var files: ByteBuffer[5] = default;
     defer { for (var i = 0; i < 5; ++i) { bytes_dispose(&files[i]); } }
-    for (var i = 0; i < 5; ++i) {
+    var paths = out == null ? 3 : 5;
+    for (var i = 0; i < paths; ++i) {
         if !bytes_append(&files[i], prefix, strlen(prefix)) || !bytes_append(&files[i], name, strlen(name))
             || !bytes_append(&files[i], suffixes[i], strlen(suffixes[i])) || !bytes_push(&files[i], 0) { return false; }
     }
-    if !driver_write_file(files[0].data, command, strlen(command)) { perror(files[0].data); return false; }
-    if !driver_write_file(files[1].data, merged, strlen(merged)) { perror(files[1].data); return false; }
-    return capture(args, files[0].data, files[2].data, null) && expect_bytes(files[2].data, merged)
-        && capture(args, files[0].data, files[3].data, files[4].data)
-        && expect_bytes(files[3].data, out) && expect_bytes(files[4].data, err);
+    if !driver_write_file(files[0].data, input, length) { perror(files[0].data); return false; }
+    if !driver_write_file(files[1].data, wanted, size) { perror(files[1].data); return false; }
+    if !capture(args, files[0].data, files[2].data, null, out != null)
+        || !expect_bytes(files[2].data, wanted, size) { return false; }
+    if out == null { return true; }
+    return capture(args, files[0].data, files[3].data, files[4].data, false)
+        && expect_bytes(files[3].data, out, strlen(out)) && expect_bytes(files[4].data, err, strlen(err));
 }
 
-fn check_target(source: u8*, arm: bool): bool {
-    var target = arm ? "aarch64-unknown-linux-gnu" : "x86_64-pc-linux-gnu";
-    var program = arm ? "./effects-arm64" : "./effects";
-    var sdk = arm ? "/usr/aarch64-linux-gnu" : getenv("TOWER_SYSROOT");
+fn boundary_cases(args: u8**, prefix: u8*): bool {
+    var two: u8[2] = {20, 42};
+    var capped: u8[2] = {21, 42};
+    var wanted: u8[2] = {16, 42};
+    var changed: u8[2] = {8, 42};
+    return probe(args, prefix, "two", &two[0], 2, &wanted[0], 2, null, null)
+        && probe(args, prefix, "capped", &capped[0], 2, &wanted[0], 2, null, null)
+        && probe(args, prefix, "changed", &changed[0], 2, &changed[0], 2, null, null)
+        && probe(args, prefix, "one", &changed[0], 1, &changed[0], 1, null, null);
+}
+
+fn scene_cases(args: u8**, prefix: u8*): bool {
+    // Signed impulses. Tick four corrects +2 to -2. Both fifth impulses saturate.
+    var predicted: u8[8] = {4, 0, 254, 2, 100, 255, 6, 0};
+    var corrected: u8[8] = {4, 0, 254, 254, 100, 255, 6, 0};
+    var clamped: u8[8] = {4, 0, 254, 254, 110, 255, 6, 0};
+    var stress: u8[64];
+    // Known first-body velocities, independent of the guest's integrator.
+    // All later groups of eight stress ticks start at maximum speed.
+    var initial: i32[8] = {64, 64, 32, 64, 256, 240, 256, 256};
+    var repeat: i32[8] = {256, 256, 224, 256, 256, 240, 256, 256};
+    var states: BodyState[64 * 17];
+    var position: i32 = 0;
+    for (var tick: usize = 0; tick < countof(stress); ++tick) {
+        stress[tick] = predicted[tick % 8];
+        var velocity = tick < 8 ? initial[tick] : repeat[tick % 8];
+        position += velocity;
+        var first = tick * 17;
+        states[first] = {position: position, velocity: velocity};
+        for (var body: usize = 1; body < 17; ++body) {
+            var speed = convert(i32, body) - 9;
+            states[first + body] = {position: speed * convert(i32, tick + 1), velocity: speed};
+        }
+    }
+    var bytes = bits(u8*, &states[0]);
+    var stride = 17 * sizeof(BodyState);
+    if !probe(args, prefix, "predicted", &predicted[0], 8, bytes, 8 * stride, null, null)
+        || !probe(args, prefix, "undo", &predicted[0], 8, bytes, 8 * stride, null, null)
+        || !probe(args, prefix, "stress", &stress[0], 64, bytes, 64 * stride, null, null) { return false; }
+    // Correcting tick four removes 64 position units from that tick onward.
+    states[3 * 17].velocity = 0;
+    for (var tick = 3; tick < 8; ++tick) { states[tick * 17].position -= 64; }
+    return probe(args, prefix, "corrected", &corrected[0], 8, bytes, 8 * stride, null, null)
+        && probe(args, prefix, "same", &corrected[0], 8, bytes, 8 * stride, null, null)
+        && probe(args, prefix, "clamped", &clamped[0], 8, bytes, 8 * stride, null, null)
+        && probe(args, prefix, "short", &corrected[0], 7, bytes, 7 * stride, null, null);
+}
+
+fn build_guest(source: u8*, program: u8*, target: u8*, sdk: u8*): bool {
     var build: u8*[14] = {"/usr/bin/env", getenv("TOWERC") ?? "towerc", source, "--target", target,
         "--cc", getenv("CC") ?? "clang-19", "--emit", "exe", "-o", program, null, null, null};
     if sdk != null && *sdk != 0 { build[11] = "--sysroot"; build[12] = sdk; }
     var end: u8*[1] = {null};
-    if !commands.run(&build[0], &end[0]) { return false; }
+    return commands.run(&build[0], &end[0]);
+}
 
-    var guest: u8*[6] = {"/usr/bin/env", "qemu-aarch64", "-L", sdk, program, null};
+fn check_target(directory: u8*, effects: u8*, arm: bool): bool {
+    var target = arm ? "aarch64-unknown-linux-gnu" : "x86_64-pc-linux-gnu";
+    var sdk = arm ? "/usr/aarch64-linux-gnu" : getenv("TOWER_SYSROOT");
+    var guest: u8*[6] = {"/usr/bin/env", "qemu-aarch64", "-L", sdk, null, null};
     var args = arm ? &guest[0] : &guest[4];
     var prefix = arm ? "arm64-" : "";
-    if !probe(args, prefix, "active", "A", "AA", "A", "A")
-        || !probe(args, prefix, "retired", "B", "B", "", "B")
-        || !probe(args, prefix, "ordered", "a", "Aa", "A", "a") { return false; }
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    guest[4] = arm ? "./scene-arm64" : "./scene";
+    if !tool_join(&source, directory, "scene.tower") || !build_guest(source.data, guest[4], target, sdk)
+        || !scene_cases(args, prefix) { return false; }
+    guest[4] = arm ? "./boundary-arm64" : "./boundary";
+    if !tool_join(&source, directory, "boundary.tower") || !build_guest(source.data, guest[4], target, sdk)
+        || !boundary_cases(args, prefix) { return false; }
+    commands.message("Verified prediction scene and boundary on "); commands.message(target); commands.message("\n");
+    guest[4] = arm ? "./effects-arm64" : "./effects";
+    if !build_guest(effects, guest[4], target, sdk)
+        || !probe(args, prefix, "active", "A", 1, "AA", 2, "A", "A")
+        || !probe(args, prefix, "retired", "B", 1, "B", 1, "", "B")
+        || !probe(args, prefix, "ordered", "a", 1, "Aa", 2, "A", "a") { return false; }
     commands.message("Verified prediction stream order and destinations on "); commands.message(target); commands.message("\n");
     return true;
 }
@@ -100,7 +168,7 @@ fn check(): bool {
     var target = getenv("TOWER_PROJECT_TARGET") ?? "check";
     var cross = strcmp(target, "check") == 0;
     if !cross && strcmp(target, "native") != 0 { commands.message("Unknown prediction project target\n"); return false; }
-    if !check_target(source.data, false) || (cross && !check_target(source.data, true)) { return false; }
+    if !check_target(directory, source.data, false) || (cross && !check_target(directory, source.data, true)) { return false; }
     var runner = getenv("TOWER_PREDICTION_RUNNER");
     if runner == null { return true; }
     var root: ByteBuffer = default;
@@ -110,4 +178,4 @@ fn check(): bool {
         && repair(runner, root.data, source.data, "fast-effects", "fast-effects.trace");
 }
 
-if !check() { commands.message("Prediction effects check failed\n"); exit(1); }
+if !check() { commands.message("Prediction check failed\n"); exit(1); }

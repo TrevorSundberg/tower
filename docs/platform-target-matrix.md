@@ -26,6 +26,31 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Windows x64 | Seven emitted PE executables, including raw and optimized CLI links | Debian 12, Wine 8.0 x64 | Pass on tree `0a68d61df8a113ee3409e98a5896a780d448ac85` (`b1e14199d`). Covers memory, foreign-library linking, browser exports, callbacks and the 64 KiB stack probe. |
 | macOS x64 / arm64 | Installed compiler, Mach-O execution and Cocoa examples | Native Intel / Apple silicon | Not run here |
 
+## Intgine prediction scene and boundary
+
+The Release driver from `19f9ed385` and LLVM 19 compiled both guests.
+Each pass compares the complete binary stdout of every case with the
+existing [prediction harness](../scaffolding/benchmarks/intgine/prediction/README.md#run-the-three-guests-from-tower).
+The seven scene references came from .NET 9.0.321. The four boundary
+references check the cap and a missing second byte.
+
+| Target | Runner | Scene | Boundary |
+| --- | --- | --- | --- |
+| Linux x64 | Native ELF | 7 passed | 4 passed |
+| Linux ARM64 | QEMU user, Debian ARM64 sysroot | 7 passed | 4 passed |
+| Windows x64 | Wine 8.0, private 64-bit prefix | 7 passed | 4 passed |
+| Wasm browser | Chromium 159.0.8154.6, Playground `executeWasm` | 7 passed | 4 passed |
+| Wasm WASI | Wasmtime 52.0.1 | 7 passed | 4 passed |
+| macOS x64 and ARM64 | No run for these guests | Not run | Not run |
+
+The Jenkins language check runs the Tower entry on both Linux targets.
+The other runs used the [example compiler targets](#example-execution-by-target).
+Chromium supplied a synchronous byte reader to preserve negative impulses
+and embedded zeros. Its platform imports captured stdout and stderr
+separately. The largest comparison covered all 8,704 bytes of the 64-tick
+scene. These runs exercise fresh guest output. Retained edits are a
+separate check on the Linux x64 host.
+
 ## Intgine prediction effects
 
 On Linux x64 with the Release driver built from `3941acf4f` and LLVM 19,

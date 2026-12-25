@@ -20,31 +20,25 @@ git rev-parse HEAD > "$out/revision"
 sha256sum "$fixture"/*.tower "$fixture"/Program.cs "$build/towerc" "$build/tower-execution-tests" > "$out/sources.sha256"
 lscpu > "$out/hardware.log"
 cat /proc/loadavg > "$out/load-before"
-for source in scene boundary project; do
-    "$build/towerc" "$fixture/$source.tower" --target x86_64-pc-linux-gnu \
-        --cc "${CLANG:-clang-19}" --emit exe -o "$out/$source" > "$out/$source.build.log" 2>&1
-done
-
-# Signed commands. The fourth tick corrects +2 to -2. The fifth command
-# clamps with either +100 or +110. The shortened input removes the last tick.
-printf '\004\000\376\002\144\377\006\000' > "$out/predicted.in"
-printf '\004\000\376\376\144\377\006\000' > "$out/corrected.in"
-printf '\004\000\376\376\156\377\006\000' > "$out/clamped.in"
-printf '\004\000\376\376\144\377\006' > "$out/short.in"
-cp "$out/corrected.in" "$out/same.in"
-cp "$out/predicted.in" "$out/undo.in"
 mode=${3:-all}
 case "$mode" in all|stable) ;; *) exit 2 ;; esac
+"$build/towerc" "$fixture/project.tower" --target x86_64-pc-linux-gnu \
+    --cc "${CLANG:-clang-19}" --emit exe -o "$out/project" > "$out/project.build.log" 2>&1
+(
+    export TOWER_PROJECT_DIR="$PWD/$fixture"
+    cd "$out"
+    TOWERC="$build/towerc" CC="${CLANG:-clang-19}" TOWER_PROJECT_TARGET=native \
+        TOWER_PREDICTION_RUNNER="$build/tower-execution-tests" ./project
+) > "$out/effects.build.log" 2>&1
+
 scene=(predicted corrected same clamped corrected undo corrected undo)
 pair_paths() {
     pairs=()
     for name in "$@"; do pairs+=("$out/$name.in" "$out/$name.ref"); done
 }
 
-for ((i=0; i<8; i++)); do cat "$out/predicted.in"; done > "$out/stress.in"
 for name in predicted corrected same clamped short undo stress; do
     "$dotnet" "$oracle" < "$out/$name.in" > "$out/$name.ref"
-    "$out/scene" < "$out/$name.in" > "$out/$name.clean"
     cmp "$out/$name.ref" "$out/$name.clean"
 done
 cmp "$out/corrected.ref" "$out/clamped.ref"
@@ -53,26 +47,6 @@ for sample in $(seq "${SAMPLES:-5}"); do
         "$out/scene" < "$out/predicted.in" > "$out/scene-clean-$sample.out"
     cmp "$out/predicted.ref" "$out/scene-clean-$sample.out"
 done
-
-printf '\024\052' > "$out/two.in"
-printf '\025\052' > "$out/capped.in"
-printf '\010\052' > "$out/changed.in"
-printf '\010' > "$out/one.in"
-printf '\020\052' > "$out/two.ref"
-cp "$out/two.ref" "$out/capped.ref"
-printf '\010\052' > "$out/changed.ref"
-printf '\010' > "$out/one.ref"
-for name in two capped changed one; do
-    "$out/boundary" < "$out/$name.in" > "$out/$name.clean"
-    cmp "$out/$name.ref" "$out/$name.clean"
-done
-
-(
-    export TOWER_PROJECT_DIR="$PWD/$fixture"
-    cd "$out"
-    TOWERC="$build/towerc" CC="${CLANG:-clang-19}" TOWER_PROJECT_TARGET=native \
-        TOWER_PREDICTION_RUNNER="$build/tower-execution-tests" ./project
-) > "$out/effects.build.log" 2>&1
 
 printf 'fixture,backend,sample,exit\n' > "$out/status.csv"
 status=0

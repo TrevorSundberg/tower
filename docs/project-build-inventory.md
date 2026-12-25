@@ -12,11 +12,12 @@ platform object and frame ABI bindings through CMake.
 ### Intgine prediction effects
 
 The [prediction project](../scaffolding/benchmarks/intgine/prediction/project.tower)
-selects the guest, Linux targets, ARM64 sysroot, emulator, input bytes,
-stream checks and retained edit sequence. The [example](../scaffolding/benchmarks/intgine/prediction/README.md#check-effect-order-and-destinations)
+selects the scene, boundary and effects guests, Linux targets, ARM64 sysroot,
+emulator, input bytes, expected states, stream checks and retained effect
+sequence. The [example](../scaffolding/benchmarks/intgine/prediction/README.md#run-the-three-guests-from-tower)
 runs from a private directory. Jenkins supplies the compiler and retained
-runner. The comparison harness still selects the scene and boundary builds,
-the .NET oracle, the timing samples and the longer scenario sequences.
+runner. The comparison harness still selects the .NET oracle, timing
+samples and longer scenario sequences.
 
 ### Compiled-object verification
 
@@ -263,7 +264,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [scaffolding/benchmarks/intgine/physics/controls/export-spring.ps1](../scaffolding/benchmarks/intgine/physics/controls/export-spring.ps1) | Inputs and local selections `base`, `run`, `packages`, `code`, `anchor`, `arguments`, `process`. Selected sources, tools and products `manifest.json`, `packages-lock.json` |
 | [scaffolding/benchmarks/intgine/physics/launch.ps1](../scaffolding/benchmarks/intgine/physics/launch.ps1) | Inputs and local selections `project`, `previous`, `log`, `arguments`, `run`. Selected sources, tools and products `spring_pair.dll`, `spring_baseline.dll`, `spring_static.dll`, `manifest.json`, `packages-lock.json` |
 | [scaffolding/benchmarks/intgine/prediction/Prediction.csproj](../scaffolding/benchmarks/intgine/prediction/Prediction.csproj) | OutputType=Exe. TargetFramework=net9.0. ImplicitUsings=enable |
-| [scaffolding/benchmarks/intgine/prediction/check.sh](../scaffolding/benchmarks/intgine/prediction/check.sh) | Settings `CLANG`, `DOTNET`, `DOTNET_CLI_TELEMETRY_OPTOUT`, `DOTNET_NOLOGO`, `SAMPLES`. Builds the scene and boundary fixtures and invokes the native target of the prediction entry with the execution runner. |
+| [scaffolding/benchmarks/intgine/prediction/check.sh](../scaffolding/benchmarks/intgine/prediction/check.sh) | Settings `CLANG`, `DOTNET`, `DOTNET_CLI_TELEMETRY_OPTOUT`, `DOTNET_NOLOGO`, `SAMPLES`. Launches the prediction entry's native target, compares C# outputs and measures the selected retained scenarios. |
 | [scaffolding/benchmarks/intgine/prediction/latency.sh](../scaffolding/benchmarks/intgine/prediction/latency.sh) | Settings `CPU`, `DOTNET`, `SAMPLES`, `WSLENV` |
 | [scaffolding/benchmarks/intgine/prediction/phases.sh](../scaffolding/benchmarks/intgine/prediction/phases.sh) | Settings `CPU`, `SAMPLES` |
 | [scaffolding/benchmarks/intgine/standalone/Standalone.csproj](../scaffolding/benchmarks/intgine/standalone/Standalone.csproj) | OutputType=Exe. TargetFramework=net8.0. ImplicitUsings=enable. Nullable=enable. AllowUnsafeBlocks=true. InvariantGlobalization=true. TreatWarningsAsErrors=true |
