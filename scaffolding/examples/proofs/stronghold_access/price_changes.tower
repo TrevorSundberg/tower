@@ -17,9 +17,12 @@ if prices != null {
     var sale = *second;
     // Lower 40 to 20 to keep the old price.
     if sale < 40 {
-        // The helper is the only reader of this reference.
         var offer = &prices[1];
+        var original = &prices[0];
+        print(*original);
+        // The copy can change the first price after its last reader.
         copy_price(first, offer);
+        print(*offer);
     } else {
         print(*same);
     }
@@ -29,7 +32,12 @@ if prices != null {
     if current < 25 {
         print(*first);
     } else {
+        var listed = &prices[0];
+        var other = &prices[1];
+        print(*listed);
         *first = previous;
+        // The other price stayed readable across the restore.
+        print(*other);
     }
     print(current);
     print(*first);

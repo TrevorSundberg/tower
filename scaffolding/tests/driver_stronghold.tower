@@ -228,6 +228,15 @@ fn profile_array(compiler: u8*): void {
     profile_output(compiler, "prices.foundation", "--interpret-fast", null, "31\n16\n31\n");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<12 {*p=v;} else {print(*q);} if v<10 {print(*q);} else {print(*p);}}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    // Each choice ends its own local reads. Copy after the first
+    // reader finishes, then restore while another reader is waiting.
+    driver_units_fixture("offers.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[1]; var y=&a[0]; print(*y); put(p,x); print(*x);} else {print(*p);} var now=*p; if now<25 {print(*p);} else {var x=&a[0]; var y=&a[1]; print(*x); *p=old; print(*y);} print(*p);}");
+    profile_build(compiler, "offers.tower", "4", true, "offers.foundation", null);
+    profile_output(compiler, "offers.foundation", "--interpret-fast", null, "16\n31\n31\n31\n16\n");
+    // The first branch can invalidate an alias in the second, even
+    // if neither arm executes and the prices would be identical.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<10 {var x=&a[0]; var y=&a[1]; print(*x); *p=v; print(*y);} else {print(*p);} if v<12 {var x=&a[1]; var y=&a[0]; print(*x); print(*y); print(*q);} else {print(*p);}}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
     // A private transfer in one arm uses both permissions. Even an
     // untaken call must have distinct arguments and leave valid names.
     driver_units_fixture("change.tower", "import tower; fn copy_price(d:usize*, s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<40 {copy_price(p,r); copy_price(r,p);} else {print(*q);} print(*p); print(*r);}");
@@ -258,6 +267,20 @@ fn profile_array(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {print(*p);} else {var x=&a[1]; print(*x);} print(*p);}", "past the array");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {var x=&a[0]; print(*p);} else {print(*p);} print(*p);}", "branch-local reference");
+    // End each borrow at its own last use, even with a helper
+    // between reads of a different element. Test both paths.
+    driver_units_fixture("readers.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; var y=&a[1]; print(*y); put(q,x); print(*x); print(*q);} else {var u=&a[0]; var r=&a[0]; print(*r); print(*u); *p=v;} print(*p);}");
+    profile_build(compiler, "readers.tower", "4", true, "readers.foundation", null);
+    profile_output(compiler, "readers.foundation", "--interpret-fast", null, "31\n16\n16\n16\n");
+    // An unread source and its writer refer to the same element.
+    // Reading the source earlier cannot make this call safe.
+    profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; var y=&a[1]; print(*y); put(p,x);} else {print(*p);} print(*q);}", "cannot write and read the same element");
+    // Repeating the same assignment through the same writer still
+    // invalidates a reader declared between the two stores.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<12 {*p=v; var x=&a[0]; var y=&a[1]; print(*x); print(*y); *p=v; print(*x);} else {print(*p);} print(*p);}", "ended this branch-local borrow");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
+    // A read of the other name at the same address does not count.
+    profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<40 {var x=&a[0]; var y=&a[0]; print(*x); print(*x);} else {print(*p);} print(*p);}", "a read of each branch-local reference");
     // Reuse the first borrow after changing the other element, then
     // end it before changing its own element and taking a new address.
     driver_units_fixture("repeat.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[0]; print(*x); print(*q); print(*x); *q=old; print(*x); print(*q); *p=v; var y=&a[0]; print(*y); print(*y);} else {print(*p);} print(*p);}");
@@ -283,6 +306,15 @@ fn profile_array(compiler: u8*): void {
     driver_units_fixture("direct.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; put(q,x); print(*x);} else {var y=&a[1]; put(p,y);} print(*q);}");
     profile_build(compiler, "direct.tower", "4", true, "direct.foundation", null);
     profile_output(compiler, "direct.foundation", "--interpret-fast", null, "16\n16\n");
+    // An unrelated helper can run before the first use. Follow the
+    // value in q through both calls, then read it after the join.
+    driver_units_fixture("waiting.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=31; a[2]=22; var p=&a[0]; var q=&a[1]; var r=&a[2]; var v=*q; if v<40 {var x=&a[0]; put(q,r); print(*q); put(q,x); print(*x);} else {var y=&a[0]; *q=v; print(*y);} print(*q);}");
+    profile_build(compiler, "waiting.tower", "4", true, "waiting.foundation", null);
+    profile_output(compiler, "waiting.foundation", "--interpret-fast", null, "22\n16\n16\n");
+    // An equal-value write via an alias still invalidates a waiting
+    // reader. Check both paths even with a constant false decision.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*p; if v<12 {var x=&a[0]; print(*q); *p=v; print(*x);} else {print(*q);} print(*p);}", "before writing its element");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "before writing its element");
     // The incoming pointer has the same index. It cannot be substituted
     // for the required first use of the fresh reference.
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<12 {var x=&a[0]; put(q,p); print(*x);} else {print(*q);} print(*q);}", "branch-local reference");

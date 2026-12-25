@@ -2914,23 +2914,30 @@ read the source when the helper returns.
 
 ```tower
 var offer = &prices[1];
-print(*offer);
+var original = &prices[0];
+print(*original);
 copy_price(first, offer);
 print(*offer);
 ```
 
-The helper copies 31 from the second element to the first. Both
-reads of `offer` print 31. After the branch, the reads of `first`
-and `second` also print 31. Lower the limit to 20 and the other
-branch prints 16, followed by 16 and 31. These examples assume
-allocation succeeds.
+You can borrow both prices before reading either one. After
+`print(*original);` shows 16, the helper can write a new price
+through `first`. It reads 31 through `offer`. The next print still
+shows 31 because the helper changed only the first price. The
+last two prints show 31 and 31. Lower the limit to 20 to see 16,
+16 and 31. These examples assume allocation succeeds.
 
-Try `copy_price(first, first);` instead. Stronghold rejects reading
-and writing the same element through the two arguments. To see
-how a stale read is caught, change `&prices[1]` in the declaration
-of `offer` to `&prices[0]` and use `copy_price(first, second);`.
-The later read of `offer` is invalid because the helper wrote
-element zero. Read through `first` to get its new value.
+Try changing the print after the call to `print(*original);`.
+The write ended that borrow. Use `first` to read the new price,
+or copy the old number before the call. To see why two arguments
+must point to different elements, leave the original program
+intact and change just the destination to `second`.
+
+Several references can stay live in either branch of each comparison.
+Two readers of one element can be used in either order.
+Read each new name before using an older name from outside the
+branch for that element. The writer must come from before the
+branch. Each local reference ends inside the branch that created it.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/branch_call.tower
@@ -2941,21 +2948,28 @@ build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Offer.
 
 [Check the new price](stronghold_access/price_changes.tower) saves the
 old number, makes the conditional copy, then tests the price it reads
-back. A helper can be the first and only user of a reference.
+back. The first comparison borrows two prices as above. The second
+one takes fresh references before it decides which reads can finish
+after a write.
 
 ```tower
-var offer = &prices[1];
-copy_price(first, offer);
+var listed = &prices[0];
+var other = &prices[1];
+print(*listed);
+*first = previous;
+print(*other);
 ```
 
-The helper reads the offer directly. You can still use `*offer`
-after this call inside the same branch because the helper writes
-a different element. Passing `second` in place of `offer` leaves
-the new reference unused. Remove the declaration in that case.
+The restore can happen as soon as the last read of `listed` finishes.
+It doesn't touch the price that `other` will read. Move the first
+print below the assignment and Stronghold will explain why you
+need a fresh reference. It checks this even if the comparison
+chooses the other branch.
 
-If the new price is at least 25 the program restores the saved number.
-With the original limits the final prints are 31, 16, 31. Try changing
-the second limit to 40. The program keeps 31 and prints it four times.
+With the original limits the first branch prints 16 and 31. The
+restore prints 31 twice. The last three numbers are 31, 16, 31.
+Change 25 to 40 to keep the new price. Or lower the first limit
+to 20 to skip the copy and see 16, 16, 16, 16, 31.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/price_changes.tower
@@ -2982,37 +2996,36 @@ into the first slot, then takes a reference to that new price.
 ```tower
 *first = sale;
 var updated = &prices[0];
-print(*updated);
 print(*second);
 *second = old;
 print(*updated);
 print(*second);
+print(*updated);
 ```
 
-The first two prints show 31 and 31. Writing through `second`
-changes only element 1, so `updated` still points to the same
-31 in element 0. The next two prints show 31 and 16. After the
-branch, `print(*first);` prints 31. Change 40 to 20 to try the
-other path, which prints 16 twice.
+You can finish the swap before reading through `updated`. The first
+print shows 31. Writing through `second` changes element 1 to 16,
+while `updated` still points to 31 in element 0. The next three
+prints show 31, 16 and 31. After the branch, `print(*first);` prints
+31. Change 40 to 20 to try the other path, which prints 16 twice.
 
-Try changing `*second = old;` to `*first = old;`. The two names
-`first` and `updated` refer to the same element. Stronghold points
-to the later read through `updated`. Use `first` for that read,
-or move the assignment past the last use of `updated`. Writing
-`sale` instead of `old` does not avoid the conflict, even though
-the number stays the same.
+Try changing `*second = old;` to `*first = old;`. This overwrites
+the element that `updated` is waiting to read. Move the assignment
+past the last use of `updated`, or take the address after the write
+if you want the new value. Even writing the same number back would
+require exclusive access.
 
-For now, read the new reference immediately. You can then mix
-prints through that name and live references you took before
-the branch. You can also assign a saved number to a different
-element through an existing reference. A checked copy helper
-can read the new reference or another live source and write a
-different element through an existing reference. A write to the
-borrowed element or a new declaration ends this group. Both
-branches must keep their new names local. The optional proof
-checks the Foundation instructions and shows that the borrowed
-element keeps its bytes across intervening assignments and
-calls while another use remains.
+The first read of the borrowed element must use the new name. While
+you wait, you can read other elements, assign saved numbers to them,
+or call the checked copy helper on two other elements. Pass the new
+name as the source if the helper should do the first read. A write
+to the borrowed element ends the borrow. Keep each new name inside
+its branch.
+
+The optional proof checks the Foundation instructions. On the
+executed path it follows the stored bytes from the declaration to
+the first read, including any intervening copies. It also checks
+that later uses keep their permission across unrelated writes.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/local_price.tower

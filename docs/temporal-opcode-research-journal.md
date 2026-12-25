@@ -261906,3 +261906,39 @@ post-dominator, compare live-ins and all bytes either path wrote, then
 transfer readers even on equal bits. Measure individually inspected rows
 and index cost alongside guest dispatches. No file-specific shortcut,
 checkpoint or chronological replay is involved.
+
+### 2026-12-24 · Stronghold can finish the swap before reading the borrowed price
+
+The [swap](../scaffolding/examples/proofs/stronghold_access/local_price.tower)
+keeps a new address across a read and a write of the other element.
+The [project journal](research/stronghold-proofs-proposal.md#2026-12-24--keeping-a-borrowed-price-until-its-first-use)
+records the compiler change, what is proved about the first print
+or helper return, test commands, failures and remaining restrictions.
+
+### 2026-12-25 · Interleaving shared reads inside one comparison
+
+Two [borrowed prices](../scaffolding/examples/proofs/stronghold_access/branch_call.tower)
+can stay live together. The helper may write one after its last
+read while the other is still in use. The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-25--reading-two-borrowed-prices-in-either-order)
+records the mechanized statement, the checks for stale names,
+the diagnostic correction, reproduction commands and the remaining
+restriction on sequential comparisons.
+
+### 2026-12-25 · Shared readers at successive price checks
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-25--checking-several-readers-at-successive-decisions)
+records the removal of the single-decision limit, proof of local
+scope and preserved reads on every route, and remaining trust in
+the compiler and projection. Two driver tests and six proof tests
+passed. Both kernel worker counts rejected 33 altered proofs. All
+80 positive interpreter runs agreed with ordinary Tower and all
+120 negative runs rejected before output. Earlier qualifications
+were superseded by changes on main. The next run includes this
+change and the two preceding reader increments.
+
+### 2026-12-25 · Stronghold qualification after the compiler sweep update
+
+[Reader qualification and independent input checks](research/stronghold-proofs-proposal.md#2026-12-25--rechecking-shared-reads-after-a-standalone-test-edit)
+record the timeout on `3d36dcc80` and the verified source reuse rules
+for the two standalone compiler sweep drivers and their guides. No
+change to the sweep, accepted edits, test selection or deadline.

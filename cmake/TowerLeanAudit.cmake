@@ -562,6 +562,30 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.splitExact
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkExact
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitsAppend
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sharedWrites
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.boundUntilRead
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bodyWrites
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.wordWrites
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.cleanPrefix
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.observedRows
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.observedSource
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sharedInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armReads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.everyReader
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreedAt
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeBind
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeScan
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closeSplit
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopedExact
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.overlapControls
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readHereSplit
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readersOnly
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readerControls
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.nameRemains
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sealedArm
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sealFork
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedDirect
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directRequired
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chosen
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.labelsAppend
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.unstamp
@@ -578,6 +602,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scanReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closeRead
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.afterWord
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstTouch
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstRead
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstBound
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.shortLoan
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.actualTargets
@@ -602,6 +628,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callGrant
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reachCall
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.splitCall
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.enterBlock
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sameCell
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keptUntil
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessSplit
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstEffect
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.waitingInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCallControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughRelease
@@ -644,6 +676,28 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.linkFork)
                       if(PRICE_CHANGES)
                         list(APPEND THEOREM
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.storesRepresent
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armRepresents
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writerRepresents
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.atJoinExact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keptTable
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeParts
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeVisits
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeHidden
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.laterVisits
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.laterBind
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessesAgree
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.refersAgree
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.laterRefs
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeRoute
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chosenNext
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.samePermissions
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localsInRun
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allReaders
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armsOfChain
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopedChoices
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.advancedValid
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitAssoc
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.stepPaths

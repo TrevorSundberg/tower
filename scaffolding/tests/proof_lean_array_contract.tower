@@ -188,7 +188,7 @@ fn record_array(data: void*, value: u64, site: ArrayCopySite*): bool {
 fn record_reference(data: void*, binding: bool, value: u64, slot: usize): bool {
     var d = bits(ArrayProjection*, data);
     if d.interleaved {
-        if d.arm != 0 {
+        if d.arm != 0 && !binding {
             var test = &d.comparisons.data[d.comparisons.length-1];
             if d.arm == 1 { test.left_prints++; } else { test.right_prints++; }
         }

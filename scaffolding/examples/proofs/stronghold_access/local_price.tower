@@ -14,13 +14,12 @@ if prices != null {
     if sale < 40 {
         *first = sale;
         var updated = &prices[0];
-        print(*updated);
+        // Finish the swap before reading through updated.
         print(*second);
-
-        // Finish swapping the prices. The first price stays put.
         *second = old;
         print(*updated);
         print(*second);
+        print(*updated);
     } else {
         var original = &prices[0];
         print(*original);

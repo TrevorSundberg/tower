@@ -72,13 +72,17 @@ export fn main(argc: i32, argv: u8**): i32 {
     var scratch = argv[2];
     var rsync = argv[3];
     // The caller owns the source and target paths and holds the workspace lock.
-    var inputs: u8*[19] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
+    var inputs: u8*[23] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
         "cmake", "scaffolding", "third_party", ".gitmodules", "internal.sh", "playground/scripts",
         ":(exclude)scaffolding/benchmarks", ":(exclude)scaffolding/tools/qualification_inputs.tower",
         ":(exclude,glob)scaffolding/library/intgine/**/*.tower",
         ":(exclude,glob)scaffolding/tests/proof_lean_*.tower",
         ":(exclude,glob)scaffolding/examples/stronghold_*.tower",
-        ":(exclude)scaffolding/examples/proofs/README.md", null};
+        ":(exclude)scaffolding/examples/proofs/README.md",
+        ":(exclude)scaffolding/tests/native_opcodes/retained_frontend.tower",
+        ":(exclude)scaffolding/tests/native_opcodes/retained_frontend.md",
+        ":(exclude)scaffolding/tests/temporal_slice/generate.tower",
+        ":(exclude)scaffolding/tests/temporal_slice/README.md", null};
     if !same_snapshot(previous, scratch, &inputs[0]) { return 0; }
     // With identical module names there can be no new nearer import. Borrow
     // timestamps only for byte-identical sources, and reject symlinks and
@@ -86,11 +90,17 @@ export fn main(argc: i32, argv: u8**): i32 {
     // Changes to the proof exporter rebuild tower-proof-check via its depfile.
     // Tests and site packaging read the examples directly on every run.
     // Keep the compiler, admission policy and libraries in the exact input set.
-    var names: u8*[9] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
+    // The standalone retained-compiler sweep and corpus generator are
+    // built from source when invoked. Never carry a dependent reactor.
+    var names: u8*[13] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
         ":(glob)scaffolding/library/intgine/**/*.tower",
         ":(glob)scaffolding/tests/proof_lean_*.tower",
         ":(glob)scaffolding/examples/stronghold_*.tower",
-        "scaffolding/examples/proofs/README.md", null};
+        "scaffolding/examples/proofs/README.md",
+        "scaffolding/tests/native_opcodes/retained_frontend.tower",
+        "scaffolding/tests/native_opcodes/retained_frontend.md",
+        "scaffolding/tests/temporal_slice/generate.tower",
+        "scaffolding/tests/temporal_slice/README.md", null};
     if !same_snapshot(previous, scratch, &names[0]) { return 0; }
     var irregular: u8*[6] = {"grep", "-qvE", "^100(644|755) 0 ", "--", "previous-index", null};
     var modes = tool_process("/usr/bin/grep", &irregular[0]);
@@ -111,9 +121,10 @@ export fn main(argc: i32, argv: u8**): i32 {
         var prior = argv[4 + lane];
         if access(prior, 0) != 0 { continue; }
         // Ninja can absorb a depfile into its binary dependency log.
-        var dependencies: u8*[17] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
+        var dependencies: u8*[21] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
             "-e", "scaffolding/benchmarks/", "-e", "intgine/", "-e", "proof_lean_",
-            "-e", "stronghold_", "-e", "examples/proofs/README.md", "--", prior, null};
+            "-e", "stronghold_", "-e", "examples/proofs/README.md",
+            "-e", "retained_frontend.", "-e", "temporal_slice/", "--", prior, null};
         var referenced = tool_process("/usr/bin/grep", &dependencies[0]);
         if referenced.kind != ToolProcessKind.Exited || referenced.exit_code != 1 { continue; }
         var destination = lane == 0 ? "inputs/build/browser-wasi/" : "inputs/build/browser-wasi-threads/";
