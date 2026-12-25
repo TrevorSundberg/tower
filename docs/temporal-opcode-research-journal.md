@@ -263556,3 +263556,27 @@ These are scheduling estimates with fixed durations. They cannot predict
 CPU contention, core timeouts or actual release duration. The President
 kept the Tower fixture, checks, timings and full recipe results with
 incident d2ac0bba.
+
+## Shorten the longest native Stronghold driver check
+
+25 December 2026. On Jenkins 1107 the native artifacts lane hit the
+595-second core limit during packaging. All 27 driver checks had passed.
+The longest one, Stronghold units, took 349.86 seconds. The same lane
+on the parent timed out in build 1108 with 342.08 seconds in that test.
+
+The [three Stronghold groups](../scaffolding/tests/driver_stronghold.tower)
+already run in separate working directories. The unit group also links
+providers. Run the independent element reads, saved values, swaps and
+writes through an element pointer with the reference group. Keep each
+ordinary compilation, checked rejection, absence-of-output assertion
+and Foundation replay together in the same directory. No test, platform
+or timing limit changed.
+
+On an idle Linux x64 host I launched the three existing driver modes
+together in fresh directories with one compiler and resource path. The
+original, revised, revised and original runs took 53.616, 45.264, 45.319
+and 53.548 seconds respectively. All 59 final Tower source file hashes
+matched. These are group times. They do not predict a full release time.
+Separate process traces recorded the same 522 compiler argument lists
+with the same multiplicities. The unit group moved from 196 to 158 calls,
+references from 156 to 194, and the profile group kept 170.
