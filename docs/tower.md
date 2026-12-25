@@ -579,6 +579,28 @@ Use a `vec(T, 2)` or `vec(T, 3)` with `T` equal to `i32`, `u32`, `f32` or
 change the element type. For floats you can also use `f32_3(uv, z)` and
 `f32_4(rgb, alpha)` from the next section.
 
+### Joining two pairs
+
+Use `join_lanes` from `library.vector_lanes` to put two pairs of the same
+type into a four-lane vector. The first pair supplies `r, g` and the second
+supplies `b, a`. Each argument runs once, from left to right.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.float_constructors;
+import library.vector_lanes;
+
+var tail = convert_lanes(vec(u32, 2), f32_3(2.99, 3.01, 6.0).xy);
+var texel = join_lanes({4, 9}, tail);
+print(texel.r == 4 && texel.g == 9 && texel.b == 2 && texel.a == 3);
+```
+
+Either `vec(T, 2)` argument gives a braced initializer on the other side
+its type. Use `i32`, `u32`, `f32` or `bool` for `T`. If the element types
+differ, convert one pair explicitly before joining. The example selects
+two components with `.xy` and converts them to unsigned integers.
+
 ### Constructing float vectors
 
 An open import of `library.float_constructors` lets you call the existing

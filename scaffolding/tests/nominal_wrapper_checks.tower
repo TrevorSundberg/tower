@@ -10,7 +10,7 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[48] = {
+    var cases: WrapperFailure[51] = {
         {"/tests/semantic_invalid/implicit_ambiguous_box.tower", "Ambiguous implicit conversion from box(i32) to i32", "packet;"},
         {"/tests/semantic_invalid/implicit_missing_size.tower", "Expected i32, got Size", "size);"},
         {"/tests/semantic_invalid/implicit_recursive_size.tower", "row(pack(size)[0]) -> pack -> Samples", "var Samples"},
@@ -48,6 +48,9 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/append_lane_record.tower", "Expected a two- or three-lane vector", "append_lane(point, 0)"},
         {"/tests/semantic_invalid/prepend_lane_width.tower", "Expected a two- or three-lane vector", "prepend_lane(2, full)"},
         {"/tests/semantic_invalid/append_lane_scalar.tower", "Expected i32, got f64", "channel)"},
+        {"/tests/semantic_invalid/join_lanes_width.tower", "Expected a two-lane vector", "join_lanes(three, three)"},
+        {"/tests/semantic_invalid/join_lanes_record.tower", "Expected a two-lane vector", "join_lanes(pair, pair)"},
+        {"/tests/semantic_invalid/join_lanes_mismatch.tower", "Conflicting inferred types for 'V' from lanes2(i32) and lanes2(bool)", "flags)"},
         {"/tests/semantic_invalid/swizzle_generic.tower", "Pair_swizzle2 needs the vector and one usize per lane", "yx"},
         {"/tests/semantic_invalid/swizzle_index.tower", "Pair_swizzle2 requires usize lane indices", "yx"},
         {"/tests/semantic_invalid/swizzle_store_index.tower", "Pair_swizzle2_store requires usize lane indices", "yx"},

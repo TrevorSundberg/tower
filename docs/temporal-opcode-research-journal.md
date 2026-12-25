@@ -263949,3 +263949,51 @@ five-target check including Wine took 21.73 seconds with the built compiler
 and 21.99 seconds with the checked-in bootstrap. These times include
 compilation and host startup. They do not measure simulation speed or
 temporal repair. See the [matrix](platform-target-matrix.md#standalone-intgine).
+
+### 2026-12-25 · Joining two pairs in an ordinary Tower module
+
+The material texture constructor example in Draw takes two integer
+components and the first two lanes of a converted triple. The Tower port
+can now keep that pair intact. The [guide](tower.md#joining-two-pairs)
+uses `join_lanes({4, 9}, tail)` after explicit selection and conversion.
+[vector_lanes.tower](../scaffolding/library/vector_lanes.tower) uses one
+inferred parameter for both pairs. Giving either argument a dependent type
+instead made a braced initializer fail on the other side. The shared
+parameter allows either pair to supply the type. Existing float constructors
+such as `f32_3(uv, z)` still work independently.
+
+The [inference checker](../scaffolding/compiler/semantic_call_inference.tower)
+now retains the current typed argument through recursive matching.
+A conflict names both types and points to the argument introducing the
+conflict. For the signed and Boolean pairs in
+[join_lanes_mismatch.tower](../scaffolding/tests/semantic_invalid/join_lanes_mismatch.tower)
+this moves the diagnostic from 7:9 to 7:26. The scalar pick(a,b) test now
+pins the b at byte 90. A triple and a lookalike record still fail the
+existing nominal pair check at the call.
+
+I ran `ctest -R generic-call-inference` for one and four workers,
+`tower-lr-work-tests scaffolding type-errors` for both pointer widths,
+and `npm run test:ide --prefix playground -- PATH/TO/tower.wasm` on a
+test-enabled WASI reactor. The IDE found the imported name and offered
+the fourth component on a qualified result. I formatted the guide,
+material port, named constructor control, pair cases and
+[statement forms](../scaffolding/tests/statement_forms.tower) twice
+with `--emit source`, compared the second pass and ran the results.
+Both `--interpret` and `--interpret-fast` passed. Native x64, ARM64 under
+QEMU, Windows x64 under Wine and wasm32-wasi under Node agreed on all
+five compiled fixtures. They check argument order at runtime and comptime,
+large unsigned values, signed pairs, masks, negative zero and a NaN payload.
+
+On this Ryzen 5 9600X I built the same material port with LLVM 19 Release
+towerc at one pathname, using `--jobs 1 --timings --emit object`. After
+one warmup per case, eight rounds alternating order gave median total
+times of 1040.47 ms on the parent, 1035.32 ms for explicit fields on the
+candidate and 1039.30 ms with join_lanes. All 27 objects had SHA-256
+`4d8a15309cd5ae0c97a5f2190f7fce96aa2d6d4d55fb2b1f1ab5ac6e7f87a48d`.
+
+I also staged the four unsigned coefficients in shader_compute's mix_word
+with join_lanes. The Vulkan 1.1 and WebGPU SPIR-V outputs matched the
+scalar control and passed spirv-val. The native Vulkan example's Makefile
+check on a GeForce RTX 4060 Ti returned all 304 expected bytes with zero
+validation messages. A separate dynamic vector call still fails u32
+compute lowering on both targets. No shader lowering or grammar changed.

@@ -21,7 +21,7 @@ fn reject(name: u8*, offset: usize, message: u8*): void {
 
 test() {
     var cannot_infer = "Cannot infer type argument 'T'; pass explicit type arguments";
-    reject("invalid/conflicting", 83, "Conflicting inferred types for 'T'");
+    reject("invalid/conflicting", 90, "Conflicting inferred types for 'T' from i32 and u32");
     reject("invalid/return_only", 59, cannot_infer);
     reject("invalid/null_only", 45, cannot_infer);
     reject("invalid/arity", 45, "Wrong argument count for template 'id': expected 2 with explicit types or 1 if types can be inferred, got 0");

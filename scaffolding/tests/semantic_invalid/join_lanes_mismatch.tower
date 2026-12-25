@@ -1,0 +1,7 @@
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+var pair: vec(i32, 2) = {1, 2};
+var flags: vec(bool, 2) = {true, false};
+var p = join_lanes(pair, flags);

@@ -74,7 +74,10 @@ fn tile_triples(): bool {
     var lanes = packed.bgr;
     if cursor != 16777222 { return false; }
     var row: vec(u32, 4) = append_lane(prepend_lane(cursor++, tile_pair(&cursor)), cursor++ + 1);
-    return cursor == 16777225
+    if cursor != 16777225 { return false; }
+    var joined = join_lanes(tile_pair(&cursor), tile_pair(&cursor));
+    return cursor == 16777227
+        && joined.r == 16777225 && joined.g == 16777226 && joined.b == 16777226 && joined.a == 16777227
         && row.r == 16777222 && row.g == 16777223 && row.b == 16777224 && row.a == 16777225
         && tail.x == 16777218 && tail.y == 16777219
         && lanes.x == 16777222 && lanes.y == 16777221 && lanes.z == 16777222
@@ -82,6 +85,9 @@ fn tile_triples(): bool {
         && b.x == 16777219 && b.y == 16777220 && b.z == 16777223;
 }
 if !tile_triples() || !comptime(tile_triples()) { trap("Tile coordinate assembly", 0); }
+var tail = convert_lanes(vec(u32, 2), f32_3(2.99, 3.01, 6.0).xy);
+var texel = join_lanes({4, 9}, tail);
+if texel.r != 4 || texel.g != 9 || texel.b != 2 || texel.a != 3 { trap("Joined texel", 0); }
 fn tile_target(cursor: u32*, point: vec(u32, 4)*): vec(u32, 4)* {
     *cursor += 1;
     return point;
@@ -218,6 +224,8 @@ var one: u8 = 1;
 var signs: vec(i32, 3) = append_lane(nonpositive, one);
 var signed = prepend_lane(one, signs);
 if signed.r != 1 || signed.g != -1 || signed.b != 0 || signed.a != 1 { trap("Signed lane order", 0); }
+var range = join_lanes(nonpositive, {1, 2});
+if range.r != -1 || range.g != 0 || range.b != 1 || range.a != 2 { trap("Signed lane pairs", 0); }
 // An ordinary module can supply generic swizzles for its own vector-like record.
 struct Cell { x: i32; y: i32; }
 fn Cell_swizzle2(T: type, point: T, first: usize, second: usize): T {
@@ -257,6 +265,8 @@ var mask_calls = 0;
 var off: vec(bool, 2) = {false, false};
 var enabled = prepend_lane(true, off);
 var toggles: vec(bool, 4) = append_lane(enabled, true);
+var joined_flags = join_lanes(off, enabled.xy);
+if joined_flags.r || joined_flags.g || !joined_flags.b || joined_flags.a { trap("Boolean lane pairs", 0); }
 var extended: f32_4 = prepend_lane(-0.0, append_lane(uv, -0.0));
 if !enabled.x || enabled.y || enabled.z || !all(enabled.xxx) || !toggles.r || toggles.g || toggles.b || !toggles.a
     || bits(u32, extended.r) != 0x80000000 || bits(u32, extended.a) != 0x80000000 {
@@ -317,7 +327,7 @@ fn packed_words(): bool {
     var prefix: vec(u32, 3) = {0x80000000, 0x7fc00123, 1};
     var rgba = bits_lanes(f32_4, append_lane(prefix, 0xff800000));
     var signed = bits_lanes(vec(i32, 3), rgba.bgr);
-    var words = bits_lanes(vec(u32, 4), rgba);
+    var words = bits_lanes(vec(u32, 4), join_lanes(rgba.rg, rgba.ba));
     var same = bits_lanes(vec(u32, 4), words);
     return cursor == 2 && pair.x == 0x3f800000 && pair.y == 0x40000000
         && signed.x == 1 && signed.y == 0x7fc00123 && signed.z == bits(i32, prefix.x)

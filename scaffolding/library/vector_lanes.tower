@@ -143,6 +143,11 @@ fn pair_lane_type(V: type): type {
     return lane_type(V);
 }
 
+// Either pair can supply the type of a braced initializer on the other side.
+fn join_lanes(V: type, first: V, last: V): vec(pair_lane_type(V), 4) {
+    return {first.x, first.y, last.x, last.y};
+}
+
 // Infer V from the vector alone so the scalar gets the expected lane type.
 fn extension_lane_type(V: type): type {
     var width = supported_lanes(V);

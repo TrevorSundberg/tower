@@ -19,6 +19,7 @@ struct SemanticCallInference {
     context: SemanticContext*;
     definition: void*;
     use: void*;
+    argument: void*;
     parameters: vector(void*)*;
     bindings: vector(void*)*;
     intern: bool;
@@ -58,7 +59,9 @@ fn sem_infer_bind(inference: SemanticCallInference*, index: usize, actual: Found
     if old != null && !semantic_type_equal(bits(FoundationType*, old), actual) {
         var name = sem_identifier(c, sem_member(inference.parameters.data[index], "name"));
         if !sem_ok(c) { return; }
-        sem_fail(c, sem_call_site(inference.use), sem_cat(c, "Conflicting inferred types for '", sem_cat(c, name, "'")));
+        var types = sem_cat(c, sem_type_name(c, bits(FoundationType*, old)), sem_cat(c, " and ", sem_type_name(c, actual)));
+        sem_fail(c, inference.argument ?? sem_call_site(inference.use),
+            sem_cat(c, "Conflicting inferred types for '", sem_cat(c, name, sem_cat(c, "' from ", types))));
         return;
     }
     if old != null { return; }
@@ -256,7 +259,7 @@ fn sem_infer_begin(c: SemanticContext*, definition: void*, use: void*, intern: b
         if !sem_push_checked(c, bindings, null) { return default; }
     }
     return init(SemanticCallInference) {
-        context: c, definition: definition, use: use, parameters: parameters,
+        context: c, definition: definition, use: use, argument: null, parameters: parameters,
         bindings: bindings, intern: intern, order: order
     };
 }
@@ -312,6 +315,7 @@ fn sem_infer_types(c: SemanticContext*, definition: void*, use: void*, values: v
         if argument != null && !sem_infer_contextual(c, argument) && !sem_editor_contains(c, argument) {
             var value = sem_operand(c, argument, null);
             if sem_ok(c) {
+                inference.argument = argument;
                 sem_infer_match(&inference, sem_member(parameters.data[i], "type"), &sem_get(value).type, null, 0);
             }
         }
