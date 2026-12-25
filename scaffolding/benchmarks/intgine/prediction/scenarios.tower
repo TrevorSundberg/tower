@@ -9,17 +9,20 @@ import ...library.libc;
 
 extern fn fileno(file: void*): i32;
 extern fn perror(path: u8*): void;
-extern fn fprintf(file: void*, format: u8*, name: u8*, backend: u8*, sample: i32, status: i32): i32;
-extern fn snprintf(out: u8*, size: usize, format: u8*, name: u8*, backend: u8*, sample: i32): i32;
+extern fn fprintf(file: void*, format: u8*, ticks: u8*, name: u8*, backend: u8*, sample: i32, status: i32): i32;
+extern fn snprintf(out: u8*, size: usize, format: u8*, ticks: u8*, name: u8*, backend: u8*, sample: i32): i32;
 extern fn strtol(text: u8*, end: u8**, base: i32): i64;
 
 var MaxScenarioRevisions: usize = 8;
+
+enum Reading: u8 { Ordinary, Stable, Forward, Sequence, Changing, Clamped, Identical }
 
 struct Scenario {
     name: u8*;
     guest: u8*;
     inputs: u8**;
     count: usize;
+    reading: Reading;
 }
 
 fn suffix(path: ByteBuffer*, name: u8*, extension: u8*): bool {
@@ -28,41 +31,61 @@ fn suffix(path: ByteBuffer*, name: u8*, extension: u8*): bool {
         && bytes_push(path, 0);
 }
 
-// Input paths can contain spaces. Match the whole path before reading the
-// numeric fields. Only presence or absence of work matters for these checks.
-fn revision(line: u8*, end: usize, input: u8*, width: usize, stable: bool, row: usize): bool {
+// A row starts with the exact (possibly space-containing) input path.
+// Read decimal counters without wrapping corrupt values or phase totals.
+fn revision(line: u8*, end: usize, input: u8*, width: usize, reading: Reading, row: usize, phases: bool): bool {
     var comma: u8 = 44; var zero: u8 = 48; var nine: u8 = 57;
-    var length = strlen(input);
-    if length >= end || memcmp(line, input, length) != 0 { return false; }
+    var p = strlen(input);
+    if p >= end || memcmp(line, input, p) != 0 { return false; }
     var field: usize = 1;
     var dispatched = false; var reused = false; var later = false; var changed = false;
-    var p = length;
+    var remaining: u64 = 0;
     while p < end {
         if line[p] != comma { return false; }
         ++p;
         var start = p;
-        var work = false;
+        var value: u64 = 0;
         while p < end && line[p] >= zero && line[p] <= nine {
-            if line[p] != zero { work = true; }
+            var digit = convert(u64, line[p] - zero);
+            if value > (~convert(u64, 0) - digit) / 10 { return false; }
+            value = value * 10 + digit;
             ++p;
         }
         if p == start { return false; }
         ++field;
-        if field == 3 { dispatched = work; }
-        if field == 4 { reused = work; }
-        if field == 5 { later = work; }
-        if field == 11 { changed = work; }
+        if field == 2 { remaining = value; }
+        if field == 3 { dispatched = value != 0; }
+        if field == 4 { reused = value != 0; }
+        if field == 5 { later = value != 0; }
+        if field == 11 { changed = value != 0; }
+        if phases && field >= 14 && field <= 17 {
+            if value > remaining { return false; }
+            remaining -= value;
+        }
     }
     if field != width { return false; }
-    if !stable { return true; }
-    if row == 0 { return dispatched && later; }
-    if row == 1 { return dispatched && reused && !later && changed; }
-    if row == 2 { return !dispatched && !changed; }
-    if row == 3 { return dispatched && !changed; }
-    return true;
+    if reading == Reading.Forward || reading == Reading.Ordinary { return true; }
+    if phases && remaining != 0 { return false; }
+    if reading == Reading.Stable {
+        if row == 0 { return dispatched && later; }
+        if row == 1 { return dispatched && reused && !later && changed; }
+        if row == 2 { return !dispatched && !changed; }
+        if row == 3 { return dispatched && !changed; }
+        return true;
+    }
+    if row == 0 { return true; }
+    if later { return false; }
+    if reading == Reading.Sequence {
+        // predicted, corrected, same, clamped, corrected, predicted, corrected, predicted
+        if row == 2 { return !dispatched && !changed; }
+        if row == 3 || row == 4 { return dispatched && !changed; }
+    }
+    if reading == Reading.Identical { return !dispatched && !changed; }
+    if reading == Reading.Clamped { return dispatched && !changed; }
+    return dispatched && changed;
 }
 
-fn metrics(raw: u8*, csv: u8*, pairs: u8**, count: usize, stable: bool, accepted: bool): bool {
+fn metrics(raw: u8*, csv: u8*, pairs: u8**, count: usize, reading: Reading, accepted: bool, phases: bool): bool {
     var data: ByteBuffer = default;
     defer bytes_dispose(&data);
     if !driver_read_file(raw, &data) { return false; }
@@ -78,18 +101,25 @@ fn metrics(raw: u8*, csv: u8*, pairs: u8**, count: usize, stable: bool, accepted
         if end == limit { break; }
         if width == 0 {
             var columns = "input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes";
+            if reading == Reading.Forward { columns = "input,wall_ns,guest_steps,clock_min_delta_ns"; }
             var length = strlen(columns);
-            if line + length > end || memcmp(data.data + line, columns, length) != 0
-                || (line + length < end && data.data[line + length] != comma) { break; }
+            if length > end || memcmp(data.data, columns, length) != 0
+                || (length < end && data.data[length] != comma) { break; }
+            if phases && reading != Reading.Forward {
+                var timers = ",begin_ns,step_ns,prepare_ns,accept_ns";
+                var stop = length + strlen(timers);
+                if stop > end || memcmp(data.data + length, timers, strlen(timers)) != 0
+                    || (stop < end && data.data[stop] != comma) { break; }
+            }
             width = 1;
             for (var p = line; p < end; ++p) { if data.data[p] == comma { ++width; } }
         } else {
-            if rows >= count || !revision(data.data + line, end - line, pairs[2 * rows], width, stable, rows) { break; }
+            if rows >= count || !revision(data.data + line, end - line, pairs[2 * rows], width, reading, rows, phases) { break; }
             ++rows;
         }
         line = end + 1;
     }
-    if !driver_write_file(csv, data.data, line) { return false; }
+    if csv != null && !driver_write_file(csv, data.data, line) { return false; }
     if accepted && (line != limit || rows != count) {
         commands.message("Invalid prediction metrics in "); commands.message(raw); commands.message("\n");
         return false;
@@ -127,17 +157,19 @@ fn capture_status(args: u8**, input: u8*, output: u8*, error_output: u8*, merge:
 var SampleTimeFormat: u8* = "wall_s=%e user_s=%U sys_s=%S peak_rss_KiB=%M";
 var SampleLabelCapacity: usize = 96;
 
-fn sample_label(out: u8*, capacity: usize, name: u8*, backend: u8*, sample: i32): bool {
-    var length = snprintf(out, capacity, "%s-%s-%d", name, backend, sample);
+fn sample_label(out: u8*, capacity: usize, ticks: u8*, name: u8*, backend: u8*, sample: i32): bool {
+    var length = snprintf(out, capacity, ticks == null ? "%s%s-%s-%d" : "%s-%s-%s-%d", ticks ?? "", name, backend, sample);
     return length >= 0 && convert(usize, length) < capacity;
 }
 
-fn sample_count(): i32 {
+fn sample_count(fallback: i32, warmup: bool): i32 {
     var text = getenv("SAMPLES");
-    if text == null || *text == 0 { return 5; }
+    if text == null || *text == 0 { return fallback; }
     var end: u8* = null;
     var count = strtol(text, &end, 10);
-    if *end != 0 || count <= 0 || count > 2147483647 { commands.message("Invalid sample count\n"); return 0; }
+    if *end != 0 || count < 0 || (!warmup && count == 0) || count > 2147483647 {
+        commands.message("Invalid sample count\n"); return -1;
+    }
     return convert(i32, count);
 }
 
@@ -152,17 +184,16 @@ fn same_output(reference: u8*, captured: u8*): bool {
 
 // A fresh .NET process supplies each scene oracle. The retained runner
 // only reads these results. No oracle execution is inside a repair timer.
-fn compare_oracle(oracle: u8*): bool {
+fn compare_oracle(oracle: u8*, names: u8**, count: usize): bool {
     var args: u8*[4] = {"/usr/bin/env", getenv("DOTNET") ?? "dotnet", oracle, null};
-    var names: u8*[7] = {"predicted", "corrected", "same", "clamped", "short", "undo", "stress"};
     var input: ByteBuffer = default; var output: ByteBuffer = default; var clean: ByteBuffer = default;
     defer { bytes_dispose(&input); bytes_dispose(&output); bytes_dispose(&clean); }
-    for (var i: usize = 0; i < countof(names); ++i) {
+    for (var i: usize = 0; i < count; ++i) {
         if !suffix(&input, names[i], ".in") || !suffix(&output, names[i], ".ref") || !suffix(&clean, names[i], ".clean")
             || capture_status(&args[0], input.data, output.data, null, false) != 0
             || !same_output(output.data, clean.data) { return false; }
     }
-    return same_output("corrected.ref", "clamped.ref");
+    return true;
 }
 
 fn clean_samples(samples: i32): bool {
@@ -170,7 +201,7 @@ fn clean_samples(samples: i32): bool {
     defer { bytes_dispose(&time); bytes_dispose(&output); }
     for (var i: i32 = 0; i < samples; ++i) {
         var label: u8[SampleLabelCapacity];
-        if !sample_label(&label[0], countof(label), "scene", "clean", i + 1)
+        if !sample_label(&label[0], countof(label), null, "scene", "clean", i + 1)
             || !suffix(&time, &label[0], ".time")
             || !suffix(&output, &label[0], ".out") { return false; }
         var args: u8*[7] = {"/usr/bin/time", "-f", SampleTimeFormat, "-o", time.data, "./scene", null};
@@ -180,38 +211,67 @@ fn clean_samples(samples: i32): bool {
     return true;
 }
 
-fn run_case(spec: Scenario*, sample: i32, backend: u8*, runner: u8*, root: u8*, directory: u8*,
-            timed: bool, status: void*): bool {
+struct Batch {
+    runner: u8*;
+    root: u8*;
+    directory: u8*;
+    timed: bool;
+    status: void*;
+    // The phase comparison borrows accepted inputs and traces from another directory.
+    accepted: u8*;
+}
+
+fn run_case(batch: Batch*, spec: Scenario*, sample: i32, backend: u8*, ticks: u8*): bool {
+    var reading = spec.reading;
+    var latency = ticks != null;
+    var fresh = reading == Reading.Forward;
+    var phases = batch.accepted != null;
+    var name = latency ? backend : spec.name;
+    var mode = latency ? spec.name : backend;
     var label: u8[SampleLabelCapacity];
-    if !sample_label(&label[0], countof(label), spec.name, backend, sample) { return false; }
+    if !sample_label(&label[0], countof(label), ticks, name, mode, sample) { return false; }
     var trace: ByteBuffer = default; var raw: ByteBuffer = default; var log: ByteBuffer = default;
     var csv: ByteBuffer = default; var time: ByteBuffer = default; var source: ByteBuffer = default;
     defer { bytes_dispose(&trace); bytes_dispose(&raw); bytes_dispose(&log);
             bytes_dispose(&csv); bytes_dispose(&time); bytes_dispose(&source); }
-    if !suffix(&trace, &label[0], ".trace") || !suffix(&raw, &label[0], ".raw")
-        || !suffix(&log, &label[0], ".log") || !suffix(&csv, &label[0], ".csv")
-        || !suffix(&time, &label[0], ".time") || !tool_join(&source, directory, spec.guest) { return false; }
+    if !suffix(&trace, &label[0], fresh ? ".out" : ".trace") || !suffix(&raw, &label[0], ".raw")
+        || !suffix(&log, &label[0], ".log") || (!latency && !suffix(&csv, &label[0], ".csv"))
+        || !suffix(&time, &label[0], latency ? ".process" : ".time")
+        || !tool_join(&source, batch.directory, spec.guest) { return false; }
 
     // Keep each input and oracle path alive until both the runner and CSV
-    // verifier finish. All revisions go to one retained request per backend.
+    // verifier finish. All revisions go to one request per backend.
     var paths: ByteBuffer[MaxScenarioRevisions * 2] = default;
     defer { for (var i: usize = 0; i < countof(paths); ++i) { bytes_dispose(&paths[i]); } }
     if spec.count > countof(paths) / 2 { return false; }
-    var timer: u8*[5] = {"/usr/bin/time", "-f", SampleTimeFormat, "-o", time.data};
-    var command: u8*[6] = {runner, root, "intgine-prediction", backend, source.data, trace.data};
+    var timer: u8*[5] = {"/usr/bin/time", "-f", latency ? "%U,%S,%M" : SampleTimeFormat, "-o", time.data};
+    var command: u8*[6] = {batch.runner, batch.root, "intgine-prediction", backend, source.data, trace.data};
     var args: u8*[countof(timer) + countof(command) + countof(paths) + 1] = default;
     for (var i: usize = 0; i < countof(timer); ++i) { args[i] = timer[i]; }
     for (var i: usize = 0; i < countof(command); ++i) { args[countof(timer) + i] = command[i]; }
     var pairs = &args[countof(timer) + countof(command)];
     for (var i: usize = 0; i < spec.count * 2; ++i) {
-        if !suffix(&paths[i], spec.inputs[i / 2], i % 2 == 0 ? ".in" : ".ref")
-            || !tool_path_identity(&paths[i], paths[i].data) { return false; }
-        pairs[i] = paths[i].data;
+        var path = &paths[i];
+        if latency && (!bytes_append(path, ticks, strlen(ticks)) || !bytes_push(path, 45)) { return false; }
+        var input = spec.inputs[i / 2];
+        var extension = i % 2 == 0 ? ".in" : ".ref";
+        if !bytes_append(path, input, strlen(input)) || !bytes_append(path, extension, strlen(extension))
+            || !bytes_push(path, 0) || (phases && !tool_join(path, batch.accepted, path.data))
+            || !tool_path_identity(path, path.data) { return false; }
+        pairs[i] = path.data;
     }
-    var code = capture_status(timed ? &args[0] : &args[countof(timer)], "/dev/null", raw.data, log.data, false);
-    var ok = metrics(raw.data, csv.data, pairs, spec.count, strcmp(spec.name, "scene-stable") == 0, code == 0);
+    var code = capture_status(batch.timed ? &args[0] : &args[countof(timer)], "/dev/null", raw.data,
+                              phases ? null : log.data, false);
+    var ok = metrics(raw.data, csv.data, pairs, spec.count, reading, code == 0, phases || (latency && !batch.timed));
     if !ok && code == 0 { code = 1; }
-    return fprintf(status, "%s,%s,%d,%d\n", spec.name, backend, sample, code) > 0 && code == 0;
+    if phases && !fresh && code == 0 {
+        var prior_trace: ByteBuffer = default;
+        defer bytes_dispose(&prior_trace);
+        if !tool_join(&prior_trace, batch.accepted, trace.data) || !same_output(prior_trace.data, trace.data) { return false; }
+    }
+    if batch.status == null { return code == 0; }
+    var format = latency ? "%s,%s,%s,%d,%d\n" : "%s%s,%s,%d,%d\n";
+    return fprintf(batch.status, format, ticks ?? "", name, mode, sample, code) > 0 && code == 0;
 }
 
 fn retained(runner: u8*, root: u8*, directory: u8*, all: bool, timed: bool, samples: i32): bool {
@@ -224,26 +284,27 @@ fn retained(runner: u8*, root: u8*, directory: u8*, all: bool, timed: bool, samp
     var flip: u8*[2] = {"two", "changed"};
     var stress: u8*[2] = {"stress", "stress"};
     var cases: Scenario[8] = {
-        {name: "scene-stable", guest: "scene.tower", inputs: &scene[0], count: countof(scene)},
-        {name: "boundary-stable", guest: "boundary.tower", inputs: &boundary[0], count: countof(boundary)},
-        {name: "effects-retire", guest: "effects.tower", inputs: &retire[0], count: countof(retire)},
-        {name: "scene-delete", guest: "scene.tower", inputs: &shorten[0], count: countof(shorten)},
-        {name: "scene-insert", guest: "scene.tower", inputs: &extend[0], count: countof(extend)},
-        {name: "boundary-delete", guest: "boundary.tower", inputs: &remove[0], count: countof(remove)},
-        {name: "boundary-flip", guest: "boundary.tower", inputs: &flip[0], count: countof(flip)},
-        {name: "scene-stress", guest: "scene.tower", inputs: &stress[0], count: countof(stress)}
+        {name: "scene-stable", guest: "scene.tower", inputs: &scene[0], count: countof(scene), reading: Reading.Stable},
+        {name: "boundary-stable", guest: "boundary.tower", inputs: &boundary[0], count: countof(boundary), ..default},
+        {name: "effects-retire", guest: "effects.tower", inputs: &retire[0], count: countof(retire), ..default},
+        {name: "scene-delete", guest: "scene.tower", inputs: &shorten[0], count: countof(shorten), ..default},
+        {name: "scene-insert", guest: "scene.tower", inputs: &extend[0], count: countof(extend), ..default},
+        {name: "boundary-delete", guest: "boundary.tower", inputs: &remove[0], count: countof(remove), ..default},
+        {name: "boundary-flip", guest: "boundary.tower", inputs: &flip[0], count: countof(flip), ..default},
+        {name: "scene-stress", guest: "scene.tower", inputs: &stress[0], count: countof(stress), ..default}
     };
     var backends: u8*[2] = {"graph", "fast"};
     var status = fopen("status.csv", "wb");
     if status == null { return false; }
     var header = "fixture,backend,sample,exit\n";
     var ok = fwrite(header, 1, strlen(header), status) == strlen(header);
+    var batch: Batch = {runner: runner, root: root, directory: directory, timed: timed, status: status, ..default};
     var stable_count: usize = 2;
     var count = all ? countof(cases) : stable_count;
     for (var sample: i32 = 0; sample < samples; ++sample) {
         for (var i: usize = 0; i < count; ++i) {
             for (var b: usize = 0; b < countof(backends); ++b) {
-                if !run_case(&cases[i], sample + 1, backends[b], runner, root, directory, timed, status) { ok = false; }
+                if !run_case(&batch, &cases[i], sample + 1, backends[b], null) { ok = false; }
             }
         }
     }

@@ -122,6 +122,50 @@ on a repeated input and no changed writes on equal saturation. A rejected
 run keeps its raw output and exports the accepted prefix to CSV. The
 entry continues with the other cases and returns failure at the end.
 
+## Measure latency and verify phase traces
+
+Use the same entry, runner and environment as above. Pick a CPU in the
+process affinity mask and use separate directories on a local filesystem.
+The `latency` target builds the native scene and checks all 16 input and
+reference files against the [pinned checksums](evidence/06f23288/inputs.sha256).
+The `phases` target reads those files and compares each retained trace
+byte for byte with the matching latency run.
+
+```sh
+cpu=${CPU:-2}
+latency=$(mktemp -d)
+phases=$(mktemp -d)
+(cd "$latency" && TOWER_PROJECT_TARGET=latency SAMPLES=1 taskset -c "$cpu" "$out/project")
+(cd "$phases" && TOWER_PROJECT_TARGET=phases SAMPLES=1 \
+    TOWER_PREDICTION_INPUTS="$latency" taskset -c "$cpu" "$out/project")
+cat "$latency/status.csv"
+```
+
+[latency.tower](latency.tower) warms both backends at sample zero, then
+alternates which backend runs first. Defaults are seven measured latency
+samples and four phase samples. Request at most as many phase samples as
+the accepted run contains. Each backend runs a fresh forward comparison
+and opens a new history per retained sequence.
+
+| Ticks | Case | Expected behavior after the first revision |
+| --- | --- | --- |
+| 8 | sequence | A correction changes writes. Repeating it dispatches nothing. Switching to the other saturated impulse and back dispatches work without changing writes. The final three corrections change writes. |
+| 64 | changing | Each edit at tick 36 changes writes. |
+| 64 | clamped | Switching the impulse at tick 37 between 100 and 110 keeps the same saturated velocity. |
+| 64 | identical | Repeating the correction dispatches nothing and changes no writes. |
+
+Repairs must leave the later bodies untouched. The phase run also checks
+that begin, step, prepare and accept sum exactly to the reported wall
+time for every retained row. The default `check` target checks the
+fixtures on x64 and ARM64 and, with a runner, verifies one untimed pass
+through these sequences and phase totals.
+
+Use [latency.sh](latency.sh) for the independent .NET comparison and
+machine metadata. It supplies the verified scene and the C# oracle to
+the same entry. [phases.sh](phases.sh) accepts that output directory
+and an existing, separate destination. It builds the entry with
+`TOWERC` or the repository's Linux x64 bootstrap.
+
 ## Check effect order and destinations
 
 [effects.tower](effects.tower) uses three one-byte commands.

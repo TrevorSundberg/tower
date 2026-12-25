@@ -17,9 +17,11 @@ emulator, input bytes, expected states, stream checks and retained effect
 sequence. The [example](../scaffolding/benchmarks/intgine/prediction/README.md#run-the-three-guests-from-tower)
 runs from a private directory. The [scenario module](../scaffolding/benchmarks/intgine/prediction/scenarios.tower)
 selects the revision sequences, Graph and Fast backends, sample count,
-timing boundaries and metrics checks. Jenkins supplies the compiler and
-retained runner. The optional .NET adapter builds the C# oracle and
-passes its path to the same entry.
+timing boundaries and metrics checks. The [latency module](../scaffolding/benchmarks/intgine/prediction/latency.tower)
+shares the 8- and 64-tick sequences, warmup, backend order, fixture
+checksums and trace comparisons between the [latency and phase targets](../scaffolding/benchmarks/intgine/prediction/README.md#measure-latency-and-verify-phase-traces).
+Jenkins supplies the compiler and retained runner. The optional .NET
+adapter builds the C# oracle and passes its path to the same entry.
 
 ### Compiled-object verification
 
@@ -267,8 +269,8 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [scaffolding/benchmarks/intgine/physics/launch.ps1](../scaffolding/benchmarks/intgine/physics/launch.ps1) | Inputs and local selections `project`, `previous`, `log`, `arguments`, `run`. Selected sources, tools and products `spring_pair.dll`, `spring_baseline.dll`, `spring_static.dll`, `manifest.json`, `packages-lock.json` |
 | [scaffolding/benchmarks/intgine/prediction/Prediction.csproj](../scaffolding/benchmarks/intgine/prediction/Prediction.csproj) | OutputType=Exe. TargetFramework=net9.0. ImplicitUsings=enable |
 | [scaffolding/benchmarks/intgine/prediction/check.sh](../scaffolding/benchmarks/intgine/prediction/check.sh) | Builds the .NET oracle, translates WSL paths, selects `stable` or `all` and records source, hardware and fixture evidence. Passes `CLANG`, `DOTNET` and the oracle path to Tower. |
-| [scaffolding/benchmarks/intgine/prediction/latency.sh](../scaffolding/benchmarks/intgine/prediction/latency.sh) | Settings `CPU`, `DOTNET`, `SAMPLES`, `WSLENV` |
-| [scaffolding/benchmarks/intgine/prediction/phases.sh](../scaffolding/benchmarks/intgine/prediction/phases.sh) | Settings `CPU`, `SAMPLES` |
+| [scaffolding/benchmarks/intgine/prediction/latency.sh](../scaffolding/benchmarks/intgine/prediction/latency.sh) | Launches the stable .NET adapter and the Tower latency target, sets CPU affinity, records host metadata and invokes the .NET forward timer with WSL paths when needed. |
+| [scaffolding/benchmarks/intgine/prediction/phases.sh](../scaffolding/benchmarks/intgine/prediction/phases.sh) | Builds the Tower entry with `TOWERC` or the bootstrap and `CLANG`, records host metadata and pins the phase run to `CPU`. |
 | [scaffolding/benchmarks/intgine/standalone/Standalone.csproj](../scaffolding/benchmarks/intgine/standalone/Standalone.csproj) | OutputType=Exe. TargetFramework=net8.0. ImplicitUsings=enable. Nullable=enable. AllowUnsafeBlocks=true. InvariantGlobalization=true. TreatWarningsAsErrors=true |
 | [scaffolding/benchmarks/intgine/standalone/check.sh](../scaffolding/benchmarks/intgine/standalone/check.sh) | Settings `CLANG`, `DOTNET`, `DOTNET_CLI_TELEMETRY_OPTOUT`, `DOTNET_NOLOGO`, `LD_LIBRARY_PATH`, `LLD`, `OLDPWD`, `TOWERC`, `TOWER_SYSROOT`. Arguments `--emit`, `--library`, `--link` |
 | [scaffolding/benchmarks/intgine/standalone/evidence/48cd94a1_windows_temporal/reproduce.sh](../scaffolding/benchmarks/intgine/standalone/evidence/48cd94a1_windows_temporal/reproduce.sh) | Inputs and local selections `source_root`, `package`, `runner`, `dotnet`, `source_file`, `host`, `name`, `original`, `offset`, `byte`, `of`, `bs`, `seek`, `conv`, `label`, `expected`, `prefix`, `pairs`, `user_s`, `sys_s`, `peak_rss_KiB`, `writes`. Selected sources, tools and products `main.tower`, `Standalone.dll` |

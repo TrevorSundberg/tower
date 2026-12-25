@@ -1,5 +1,6 @@
 import tower;
 import scenarios;
+import latency;
 import {BodyState} from scene_body;
 import ...tools.linux_build_commands as commands;
 import ...tools.tool_process_linux;
@@ -57,7 +58,7 @@ fn boundary_cases(args: u8**, prefix: u8*): bool {
         && probe(args, prefix, "one", &changed[0], 1, &changed[0], 1, null, null);
 }
 
-fn scene_cases(args: u8**, prefix: u8*): bool {
+fn scene_cases(args: u8**, prefix: u8*, latency: bool): bool {
     // Signed impulses. Tick four corrects +2 to -2. Both fifth impulses saturate.
     var predicted: u8[8] = {4, 0, 254, 2, 100, 255, 6, 0};
     var corrected: u8[8] = {4, 0, 254, 254, 100, 255, 6, 0};
@@ -82,16 +83,30 @@ fn scene_cases(args: u8**, prefix: u8*): bool {
     }
     var bytes = bits(u8*, &states[0]);
     var stride = 17 * sizeof(BodyState);
-    if !probe(args, prefix, "predicted", &predicted[0], 8, bytes, 8 * stride, null, null)
+    if latency {
+        if !probe(args, prefix, "8-predicted", &predicted[0], countof(predicted), bytes, countof(predicted) * stride, null, null)
+            || !probe(args, prefix, "64-predicted", &stress[0], countof(stress), bytes, countof(stress) * stride, null, null) { return false; }
+
+        // Tick 36 changes +2 to -2. The first velocity falls from 256 to
+        // 192 for this tick only. Both next impulses restore maximum speed.
+        var edit: usize = 35;
+        stress[edit] = 254;
+        states[edit * 17].velocity = 192;
+        for (var tick = edit; tick < countof(stress); ++tick) { states[tick * 17].position -= 64; }
+        if !probe(args, prefix, "64-corrected", &stress[0], countof(stress), bytes, countof(stress) * stride, null, null)
+            || !probe(args, prefix, "64-same", &stress[0], countof(stress), bytes, countof(stress) * stride, null, null) { return false; }
+        stress[edit + 1] = 110;
+        if !probe(args, prefix, "64-clamped", &stress[0], countof(stress), bytes, countof(stress) * stride, null, null) { return false; }
+    } else if !probe(args, prefix, "predicted", &predicted[0], 8, bytes, 8 * stride, null, null)
         || !probe(args, prefix, "undo", &predicted[0], 8, bytes, 8 * stride, null, null)
         || !probe(args, prefix, "stress", &stress[0], 64, bytes, 64 * stride, null, null) { return false; }
     // Correcting tick four removes 64 position units from that tick onward.
     states[3 * 17].velocity = 0;
     for (var tick = 3; tick < 8; ++tick) { states[tick * 17].position -= 64; }
-    return probe(args, prefix, "corrected", &corrected[0], 8, bytes, 8 * stride, null, null)
-        && probe(args, prefix, "same", &corrected[0], 8, bytes, 8 * stride, null, null)
-        && probe(args, prefix, "clamped", &clamped[0], 8, bytes, 8 * stride, null, null)
-        && probe(args, prefix, "short", &corrected[0], 7, bytes, 7 * stride, null, null);
+    return probe(args, prefix, latency ? "8-corrected" : "corrected", &corrected[0], 8, bytes, 8 * stride, null, null)
+        && probe(args, prefix, latency ? "8-same" : "same", &corrected[0], 8, bytes, 8 * stride, null, null)
+        && probe(args, prefix, latency ? "8-clamped" : "clamped", &clamped[0], 8, bytes, 8 * stride, null, null)
+        && (latency || probe(args, prefix, "short", &corrected[0], 7, bytes, 7 * stride, null, null));
 }
 
 fn build_guest(source: u8*, program: u8*, target: u8*, sdk: u8*): bool {
@@ -102,7 +117,7 @@ fn build_guest(source: u8*, program: u8*, target: u8*, sdk: u8*): bool {
     return commands.run(&build[0], &end[0]);
 }
 
-fn check_target(directory: u8*, effects: u8*, arm: bool): bool {
+fn check_target(directory: u8*, effects: u8*, arm: bool, latency: bool): bool {
     var target = arm ? "aarch64-unknown-linux-gnu" : "x86_64-pc-linux-gnu";
     var sdk = arm ? "/usr/aarch64-linux-gnu" : getenv("TOWER_SYSROOT");
     var guest: u8*[6] = {"/usr/bin/env", "qemu-aarch64", "-L", sdk, null, null};
@@ -112,7 +127,7 @@ fn check_target(directory: u8*, effects: u8*, arm: bool): bool {
     defer bytes_dispose(&source);
     guest[4] = arm ? "./scene-arm64" : "./scene";
     if !tool_join(&source, directory, "scene.tower") || !build_guest(source.data, guest[4], target, sdk)
-        || !scene_cases(args, prefix) { return false; }
+        || !scene_cases(args, prefix, false) || (latency && !scene_cases(args, prefix, true)) { return false; }
     guest[4] = arm ? "./boundary-arm64" : "./boundary";
     if !tool_join(&source, directory, "boundary.tower") || !build_guest(source.data, guest[4], target, sdk)
         || !boundary_cases(args, prefix) { return false; }
@@ -137,6 +152,36 @@ fn repair(runner: u8*, root: u8*, source: u8*, backend: u8*, trace: u8*): bool {
     return true;
 }
 
+fn latency_target(directory: u8*, runner: u8*, phases: bool): bool {
+    var root: ByteBuffer = default; var inputs: ByteBuffer = default;
+    defer { bytes_dispose(&root); bytes_dispose(&inputs); }
+    if !tool_join(&root, directory, "../../..") { return false; }
+    var samples = sample_count(phases ? 4 : 7, true);
+    if samples < 0 { return false; }
+    if phases {
+        var accepted = getenv("TOWER_PREDICTION_INPUTS");
+        if accepted == null || !tool_path_identity(&inputs, accepted) {
+            commands.message("Set TOWER_PREDICTION_INPUTS to the accepted latency directory\n"); return false;
+        }
+    } else {
+        var scene = getenv("TOWER_PREDICTION_SCENE");
+        if scene == null {
+            var source: ByteBuffer = default;
+            defer bytes_dispose(&source);
+            scene = "./scene";
+            if !tool_join(&source, directory, "scene.tower")
+                || !build_guest(source.data, scene, "x86_64-pc-linux-gnu", getenv("TOWER_SYSROOT")) { return false; }
+        }
+        var args: u8*[2] = {scene, null};
+        if !scene_cases(&args[0], "", true) { return false; }
+        var oracle = getenv("TOWER_PREDICTION_ORACLE");
+        var names: u8*[8] = {"8-predicted", "8-corrected", "8-same", "8-clamped",
+                              "64-predicted", "64-corrected", "64-same", "64-clamped"};
+        if oracle != null && !compare_oracle(oracle, &names[0], countof(names)) { return false; }
+    }
+    return latency_check(runner, root.data, directory, samples, !phases, inputs.data);
+}
+
 fn check(): bool {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
@@ -146,12 +191,15 @@ fn check(): bool {
     var cross = strcmp(target, "check") == 0;
     var stable = strcmp(target, "stable") == 0;
     var timed = stable || strcmp(target, "all") == 0;
-    if !cross && !timed && strcmp(target, "native") != 0 { commands.message("Unknown prediction project target\n"); return false; }
     var runner = getenv("TOWER_PREDICTION_RUNNER");
-    if timed && (runner == null || *runner == 0) { commands.message("Set TOWER_PREDICTION_RUNNER for samples\n"); return false; }
-    var samples: i32 = timed ? sample_count() : 1;
-    if samples == 0 || !check_target(directory, source.data, false)
-        || (cross && !check_target(directory, source.data, true)) { return false; }
+    var phases = strcmp(target, "phases") == 0;
+    var measure = phases || strcmp(target, "latency") == 0;
+    if (timed || measure) && (runner == null || *runner == 0) { commands.message("Set TOWER_PREDICTION_RUNNER for samples\n"); return false; }
+    if measure { return latency_target(directory, runner, phases); }
+    if !cross && !timed && strcmp(target, "native") != 0 { commands.message("Unknown prediction project target\n"); return false; }
+    var samples: i32 = timed ? sample_count(5, false) : 1;
+    if samples <= 0 || !check_target(directory, source.data, false, cross)
+        || (cross && !check_target(directory, source.data, true, true)) { return false; }
     if runner == null { return true; }
     var root: ByteBuffer = default;
     defer bytes_dispose(&root);
@@ -161,9 +209,12 @@ fn check(): bool {
     if !cross && !timed { return true; }
     if timed {
         var oracle = getenv("TOWER_PREDICTION_ORACLE");
-        if (oracle != null && !compare_oracle(oracle)) || !clean_samples(samples) { return false; }
+        var names: u8*[7] = {"predicted", "corrected", "same", "clamped", "short", "undo", "stress"};
+        if (oracle != null && !compare_oracle(oracle, &names[0], countof(names)))
+            || !same_output("corrected.ref", "clamped.ref") || !clean_samples(samples) { return false; }
     }
-    return retained(runner, root.data, directory, !stable, timed, samples);
+    return retained(runner, root.data, directory, !stable, timed, samples)
+        && (!cross || latency_check(runner, root.data, directory, 0, false, null));
 }
 
 if !check() { commands.message("Prediction check failed\n"); exit(1); }

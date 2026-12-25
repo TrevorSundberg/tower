@@ -262800,3 +262800,53 @@ times of 549 ms before and after for one field and 549 ms before and
 551.5 ms. No clear compile-time change. A swizzle still snapshots all
 four components. Direct field access is cheaper when only one is needed.
 The editor preflight produced 25 objects and 4,446,761 bytes.
+
+## 2026-12-25 — Share the prediction latency and phase sequences
+
+The [prediction entry](../scaffolding/benchmarks/intgine/prediction/project.tower)
+now builds the 8- and 64-tick scene inputs and expected states in Tower.
+At tick 36 the correction reduces the first velocity from 256 to 192.
+At tick 37 both 100 and 110 restore the cap. The position stays 64 units
+behind the prediction. The other 16 bodies keep their original states.
+The default check covers these captures on Linux x64 and ARM64 under
+QEMU. The matching runner checks the retained revisions on the host.
+
+The [shared schedule](../scaffolding/benchmarks/intgine/prediction/latency.tower)
+warms both backends at sample zero and alternates the first backend.
+The phase target checks the original pinned inputs and references,
+compares retained traces and subtracts each phase from the remaining
+wall time with checked unsigned arithmetic. The [example](../scaffolding/benchmarks/intgine/prediction/README.md#measure-latency-and-verify-phase-traces)
+runs both targets from one entry. Each retained request still owns one
+history. Fresh runs supply forward comparisons only.
+
+I compared the previous scripts at `7ee362105` with the new adapters
+using the same Release compiler and runner, .NET 9, CPU 8 and
+`SAMPLES=1`. In three alternating pairs, each run matched all 16 file
+hashes, 24 status rows, 48 transport files across both targets and
+264 rows of metrics after removing directory prefixes and clocks.
+The independent C# comparison uses the synthetic scene in this
+repository. It establishes no full-game performance or parity claim.
+
+| Command including setup | Median seconds before | Median seconds after | Median peak KiB before | Median peak KiB after |
+| --- | ---: | ---: | ---: | ---: |
+| `latency.sh` | 18.46 | 18.27 | 274116 | 273632 |
+| `phases.sh` | 10.79 | 11.55 | 273984 | 273268 |
+
+The phase adapter now compiles the entry from the selected source tree
+before timing the runner. Calling the existing compiled entry directly
+avoids that build. The measurements above include setup. They do not
+measure a change to the simulation or repair algorithm.
+
+In a disposable copy I first reversed the alternating five inputs.
+Both backends reported the new input order, with the same write trace.
+I then substituted the clamped input for each correction in that
+sequence. Only the entry executable and the two 64-tick changing traces
+changed among 38 deterministic files. Each edited rebuild matched a
+clean build across all 38 files and every non-clock counter.
+
+The verifier rejected 18 malformed metrics files, including incorrect
+phase totals, unsigned overflow, missing and extra rows, wrong paths,
+later-body dispatch and incorrect write counts. A 13-column legacy
+recording still passes the latency check and fails the phase check.
+Separate edits to an input, a reference and a retained trace also failed
+as expected. No existing tests were removed.

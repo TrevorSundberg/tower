@@ -1,0 +1,80 @@
+import tower;
+import scenarios;
+import ...tools.linux_build_commands as commands;
+import ...host.driver_files;
+import ...host.package_paths_posix;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc;
+
+extern fn chdir(path: u8*): i32;
+
+// The pinned receipt uses relative paths. Resolve both directories before
+// switching to the input directory, and never overwrite an accepted trace.
+fn verify_inputs(directory: u8*, inputs: u8*): bool {
+    var receipt: ByteBuffer = default; var output: ByteBuffer = default;
+    defer { bytes_dispose(&receipt); bytes_dispose(&output); }
+    if !tool_join(&receipt, directory, "evidence/06f23288/inputs.sha256")
+        || !tool_path_identity(&receipt, receipt.data) || !tool_path_identity(&output, ".") { return false; }
+    if inputs != null {
+        if strcmp(output.data, inputs) == 0 { commands.message("Use a separate phase output directory\n"); return false; }
+        if chdir(inputs) != 0 { return false; }
+    }
+    var args: u8*[4] = {"/usr/bin/sha256sum", "--check", receipt.data, null};
+    var end: u8*[1] = {null};
+    var ok = commands.run(&args[0], &end[0]);
+    return (inputs == null || chdir(output.data) == 0) && ok;
+}
+
+// Sample zero warms both backends. Each invocation creates its own history.
+// Forward runs are independent clean executions used for comparison only.
+fn latency_runs(batch: Batch*, samples: i32): bool {
+    var forward: u8*[6] = {"predicted", "corrected", "clamped", "predicted", "corrected", "clamped"};
+    var sequence: u8*[8] = {"predicted", "corrected", "same", "clamped", "corrected", "predicted", "corrected", "predicted"};
+    var changing: u8*[5] = {"predicted", "corrected", "predicted", "corrected", "predicted"};
+    var clamped: u8*[4] = {"corrected", "clamped", "corrected", "clamped"};
+    var identical: u8*[4] = {"corrected", "same", "same", "same"};
+    var cases: Scenario[5] = {
+        {name: "forward", guest: "scene.tower", inputs: &forward[0], count: countof(forward), reading: Reading.Forward},
+        {name: "sequence", guest: "scene.tower", inputs: &sequence[0], count: countof(sequence), reading: Reading.Sequence},
+        {name: "changing", guest: "scene.tower", inputs: &changing[0], count: countof(changing), reading: Reading.Changing},
+        {name: "clamped", guest: "scene.tower", inputs: &clamped[0], count: countof(clamped), reading: Reading.Clamped},
+        {name: "identical", guest: "scene.tower", inputs: &identical[0], count: countof(identical), reading: Reading.Identical}
+    };
+    var ticks: u8*[2] = {"8", "64"};
+    var ok = true;
+    for (var sample: i32 = 0; ; ++sample) {
+        for (var t: usize = 0; t < countof(ticks); ++t) {
+            for (var b: i32 = 0; b < 2; ++b) {
+                var fast = b != sample % 2;
+                for (var i: usize = 0; i < countof(cases); ++i) {
+                    var check = cases[i].reading;
+                    if check != Reading.Forward && (check == Reading.Sequence) != (t == 0) { continue; }
+                    var backend = fast ? "fast" : "graph";
+                    if check == Reading.Forward { backend = fast ? "fresh-fast" : "fresh-graph"; }
+                    if !run_case(batch, &cases[i], sample, backend, ticks[t]) {
+                        if batch.accepted != null { return false; }
+                        ok = false;
+                    }
+                }
+            }
+        }
+        if sample == samples { break; }
+    }
+    return ok;
+}
+
+fn latency_check(runner: u8*, root: u8*, directory: u8*, samples: i32, timed: bool, inputs: u8*): bool {
+    if !verify_inputs(directory, inputs) { return false; }
+    var batch: Batch = {runner: runner, root: root, directory: directory, timed: timed, accepted: inputs, ..default};
+    if timed {
+        batch.status = fopen("status.csv", "wb");
+        if batch.status == null { return false; }
+        var header = "ticks,backend,case,sample,exit\n";
+        if fwrite(header, 1, strlen(header), batch.status) != strlen(header) { fclose(batch.status); return false; }
+    }
+    var ok = latency_runs(&batch, samples);
+    if batch.status != null && fclose(batch.status) != 0 { ok = false; }
+    if ok { commands.message("Verified prediction latency sequences at 8 and 64 ticks\n"); }
+    return ok;
+}
