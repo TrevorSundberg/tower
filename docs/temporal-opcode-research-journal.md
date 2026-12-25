@@ -264139,3 +264139,46 @@ the content in a fresh detached child. It passed in 0.11 s excluding the
 compiler. Substituting a no-op failed the child fetch. The first helper
 without --refetch and --no-filter also failed this fixture. The two failures
 exercise missing objects and incorrect negotiation respectively.
+
+### 2026-12-25 · Bounded binary input for the hosted linker drivers
+
+On `228ed5a73` the ELF, PE and Mach-O test drivers each measured a file
+with stdio, reserved a ByteBuffer and read directly into it. The hosted ELF
+fixtures had the same logic with a 512 MiB cap. The old code published
+the requested length before checking the transfer. The new POSIX library
+reader checks an inclusive limit before allocating, completes short reads,
+clears length on an incomplete transfer and closes the descriptor on
+every path after open. It assumes a stable, seekable file on a 64-bit host.
+The compiler's atomic stream reader and its terminating NUL remain separate.
+
+The standalone ELF and PE commands in scaffolding/tests/README.md originally
+failed to link four compiler_buffer symbols. I linked host/memory.tower
+separately for the baseline. Those two entries now import the same memory
+provider as Mach-O. The library is registered in builtin_module_sources.tower.
+Regenerated builtin_modules.txt with list_builtin_modules.tower. A trial
+of the documentation example initially mixed source and installed type
+declarations. A relocated kit with the new resource compiled the example
+outside the source tree and it recognized an ELF object and rejected both
+a text file and an over-limit file.
+
+Built the drivers with bootstrap/linux-x64/towerc --library and Clang 19
+against guest-host-library.o. Ran --checks with four workers on raw and
+optimized inputs. All ten ELF, PE and Mach-O images and four hosted ELF
+images matched the old outputs byte for byte. Executed the ELF programs
+locally and under QEMU user for ARM64, and the PE programs under Wine 8.
+Mach-O validation here covers linking only. The Mach-O test now also
+checks exact and undersized limits, a missing path, empty input and reuse
+against its first object. A separate Tower harness linked with Clang's
+--wrap for read, close and lseek checked short transfers, early EOF, read
+errors, both failed seeks and a sparse 536870913-byte file. All six
+deliberately broken versions failed. Memcheck found no errors, leaks or
+extra open descriptors.
+
+On CPU 8 with a warm page cache, compared the old ELF reader, a buffered
+fseeko variant and the final descriptor reader. Each of twelve rounds
+per policy and implementation read the raw program and runtime objects
+for all five target pairs 5000 times, with the six orders rotated twice.
+Median ns/file with new storage were 4286, 4291 and 2306 respectively.
+With reused storage they were 4267, 4266 and 2265. Massif peak heap bytes
+for the original and final readers were 23696 and 19128 with new storage,
+36952 and 36480 with reuse. This measures local file reads only.

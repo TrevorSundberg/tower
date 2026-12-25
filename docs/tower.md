@@ -1576,6 +1576,36 @@ C and a Tower declaration has a fixed parameter list, so each module still
 declares the shape it calls. These functions run in native programs; the
 interpreters bind none of them.
 
+## Reading a seekable binary file
+
+On a native POSIX host with 64-bit `off_t` and `ssize_t`, use
+[`file_read_bytes(path, limit, out)`](../scaffolding/library/file_posix.tower)
+for a stable file whose length is available by seeking to the end.
+The path is NUL-terminated. The byte limit is inclusive and checked
+before allocating. The result contains exactly the measured bytes,
+including embedded zeros, without an added terminator.
+
+```tower
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.file_posix;
+
+fn has_elf_magic(path: u8*): bool {
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    return file_read_bytes(path, 536870912, &data) && data.length >= 4
+        && data.data[0] == 127 && bytes_compare(data.data + 1, 3, "ELF", 3) == 0;
+}
+```
+
+The caller owns the buffer and can reuse its capacity across reads.
+Opening, seeking, size or allocation failures leave it unchanged. The
+reader completes short transfers in a loop. A read error or early EOF
+returns `false` and clears the length while retaining the allocation.
+An empty file succeeds even with a limit of zero. Use a streaming reader
+for pipes or files that generate their contents on demand.
+
 ## Hexadecimal, binary and grouped literals
 
 `0xff` and `0b1010` are integer literals in base 16 and base 2, and `_` may

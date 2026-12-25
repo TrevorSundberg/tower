@@ -515,6 +515,12 @@ access or native linker calls. Production Wasm backend dispatch and native CLI
 Wasm output use it; COFF/Mach-O still use upstream linkers. Linux downloads use
 the Tower ELF linker described below; dynamic native CLI linking is separate.
 
+The Linux-hosted ELF, PE and Mach-O drivers load inputs with
+[`file_read_bytes`](../../docs/tower.md#reading-a-seekable-binary-file).
+The hosted ELF fixtures retain their 512 MiB cap per file. The Mach-O
+`--checks` run uses its first object to [check the inclusive limit, missing
+file, empty read and buffer reuse](file_posix_checks.tower).
+
 `elf_link_driver.tower` is a native functional runner for `backend/elf_link.tower`.
 Compile with the public bootstrap, `--library --emit object`, then link with
 `guest-host-library.o -pthread -ldl -Wl,--export-dynamic`; its imports provide

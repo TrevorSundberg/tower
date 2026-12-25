@@ -1,0 +1,26 @@
+import tower;
+import utility_checks;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_posix;
+
+// Reuse the linker's real binary input, including its embedded zero bytes.
+fn check_file_read_bytes(path: u8*, reference: ByteBuffer*): void {
+    var scratch: ByteBuffer = default;
+    defer bytes_dispose(&scratch);
+    utility_check(reference.length > 0 && bytes_push(&scratch, 42), "file read fixture");
+    var storage = scratch.data;
+    var capacity = scratch.capacity;
+    utility_check(!file_read_bytes("", reference.length, &scratch)
+        && !file_read_bytes(path, reference.length - 1, &scratch)
+        && scratch.data == storage && scratch.capacity == capacity && scratch.length == 1 && scratch.data[0] == 42,
+        "missing and over-limit files preserve storage");
+    utility_check(file_read_bytes(path, reference.length, &scratch)
+        && bytes_compare(scratch.data, scratch.length, reference.data, reference.length) == 0,
+        "binary file at inclusive limit");
+    storage = scratch.data;
+    utility_check(file_read_bytes("/dev/null", 0, &scratch) && scratch.length == 0 && scratch.data == storage
+        && file_read_bytes(path, reference.length, &scratch) && scratch.data == storage
+        && bytes_compare(scratch.data, scratch.length, reference.data, reference.length) == 0,
+        "empty and repeated reads reuse storage");
+}
