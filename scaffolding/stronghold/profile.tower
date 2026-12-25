@@ -682,6 +682,13 @@ fn stronghold_roots(program: SemanticProgram*, visited: work_vector(u8)*, at: us
     foreach (var item in &root.items) {
         if item == null || sem_get(item) == null { return missing; }
         var f = sem_get(item);
+        // Library lowering can replace these statements with bytes and
+        // relocations. Checking their executable form cannot certify that
+        // second representation. A folded scalar has no retained storage.
+        if f.staged_initializer {
+            *at = f.start;
+            return "Stronghold cannot verify storage retained from compile-time evaluation. Return a value instead of a pointer, or allocate the object at runtime.";
+        }
         if !f.exported && !f.external { continue; }
         *at = f.start;
         if f.kind != KFunction || f.index == 0 || f.index >= visited.length

@@ -263580,3 +263580,20 @@ matched. These are group times. They do not predict a full release time.
 Separate process traces recorded the same 522 compiler argument lists
 with the same multiplicities. The unit group moved from 196 to 158 calls,
 references from 156 to 194, and the profile group kept 170.
+
+### 2026-12-25 · Last reads and compile-time storage in Stronghold
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-25--allowing-a-write-after-the-last-saved-read)
+records the inferred end of each caller read, the emitted loads,
+and the two-width kernel checks. The [library boundary](research/stronghold-proofs-proposal.md#2026-12-25--keeping-compile-time-storage-inside-the-checked-boundary)
+now distinguishes a folded value from a retained compile-time object.
+The driver checks both outcomes alongside the ordinary library link.
+This changes no temporal repair or scheduling rule.
+
+### 2026-12-25 · Identifying the source of an array read
+
+[Stronghold's proof journal](research/stronghold-proofs-proposal.md#2026-12-25--which-write-supplied-a-saved-read)
+records the two-width proof from a projected load to its permission,
+memory action and latest write. Equal stores remain distinct actions.
+This concerns Foundation evaluation. Temporal repair has no new
+reuse rule or edit restriction.

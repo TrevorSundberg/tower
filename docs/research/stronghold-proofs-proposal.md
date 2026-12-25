@@ -13941,3 +13941,215 @@ stages finished. The retry with verified inputs passed both stages
 and the 151 language and 27 driver tests before the base changed
 again. Reconciled the shader diagnostics change and retained all
 checks for fresh qualification.
+
+### 2026-12-25 · Allowing a write after the last saved read
+
+A caller can save a reference to a price, call a helper, print
+the saved price twice and then overwrite it. Moving that write
+between the prints must fail, even if it would store the same
+number. A later read through the owner should see the new price.
+Two different readers can still block one another's writes.
+
+**Decision.** Keep the cleanup rule for additional caller loans.
+For each future read through a saved reference, reserve a shared
+claim on its object identity, address and byte count. End one
+claim immediately after that read. These are proof steps. They
+add no reference counts or instructions to the user's program.
+The [caller model](../../scaffolding/tests/proof_lean_caller_scope.tower)
+distinguishes a saved read, a fresh owner access and a release.
+A saved access must be a read. Check its memory operation as well
+as the permission. Disjointness follows from the live object
+layout for different objects and the range checks within an object.
+
+**Proved.** For an idle valid heap, `checkAtUse` equates the
+caller check with replay of the inferred permissions including
+the call. This covers rejection too. When the check passes, every
+saved read observes initialized bytes from before the call,
+every successful release permanently retires that identity and
+the combined execution respects permissions. `callerReads` makes
+this a consequence of the caller result for both allocation
+outcomes, for any valid split of the incoming claims into future
+saved reads and additional loans. The controls exercise duplicate
+readers, two objects, a conflicting write, early release, a forged
+access and a missing return at both target widths.
+
+**Which pointer was read?** In the [sale label](../../scaffolding/examples/proofs/stronghold_access/sale_label.tower),
+exchanging the final two loads leaves the output at 24, 16, 16, 16.
+The altered encoding differs at exactly two source operands,
+offsets 153 and 161, on both widths. Comparing outputs cannot
+establish the source of a read.
+
+The [instruction proof](../../scaffolding/tests/proof_lean_conditional.tower)
+splits the physical rows at any ordinary read or copy source,
+including a read captured in a local or test. It reconstructs
+the temporary numbers and bindings at that position. The move
+and load then determine the exact saved slot or indexed owner,
+the element and the unconsumed rows. This still distinguishes
+two slots that name the same element. The [chain proof](../../scaffolding/tests/proof_lean_decision_chain.tower)
+carries the result through both arms of every decision and
+the common continuation. Arm bindings do not escape. The
+`recordedLoads` theorem takes the actual compiler projections
+at both widths. Helpers and nested local accesses have their
+own argument and body checks.
+
+**Evidence.** On `1f830b5c4` all 14 registered proof tests for
+the conditional array examples passed. Replacing one proof at
+a time gave 112 expected rejections for 56 altered terms with
+one and four workers. Local qualification passed in 845.552 s
+with 151 language and 27 driver passes, both sanitizers,
+556 Node passes and two skips, 227 browser passes and one skip,
+the bootstrap comparison and verification of 299 assets. The
+previous attempt finished the browser suite but timed out before
+the recipe completed. A base change invalidated the following
+run. Kept all checks in the successful retry.
+
+Lean 4.37.0 reported no axioms for the 16 last-read and 11 load
+results in isolated replays. Tower checked 2,721 and 2,319
+declarations respectively. Replacing each result in turn gave
+54 expected rejections across both worker settings. With both
+proofs integrated the four registered cap and label tests passed
+in 210.99 s. The cap checked 805 named results and 5,874
+declarations. The label checked 653 results and 5,406 declarations.
+One and four workers gave identical reports for each program.
+Replacing each of the 26 new proofs in the combined cap with
+`And.right` produced 52 type mismatches at the changed lines.
+
+**Limits.** This proves properties of the Foundation model and
+of load sites in the projected programs. It assumes the layout,
+primitive contracts, projection and proof kernels. The caller
+sequence still identifies its saved reads. Proving that arbitrary
+source calls supply that exact sequence remains open, as do new
+loans created across general loops, resizing and concurrency.
+The production profile does not invoke Lean.
+
+### 2026-12-25 · Keeping compile-time storage inside the checked boundary
+
+A function can allocate two integers at compile time and return a
+pointer to the second. Reading that integer during evaluation and
+returning **42** leaves no pointer in the library. Returning the
+pointer from evaluation and using it at runtime needs a live backing
+object, a valid offset and evidence for the stored references.
+
+**Decision.** Since `1ac9a9509`, the library backend can replace
+[generated initializers](../../scaffolding/compiler/semantic_evaluation_storage.tower)
+with [static bytes and relocations](../../scaffolding/backend/lowering.tower).
+The executable statements alone do not establish that both forms have
+the same meaning. Check the generated initializer flag in
+[`stronghold_roots`](../../scaffolding/stronghold/profile.tower)
+before filtering out private declarations. Reject a retained object
+until its alternative representation can be checked. Allow evaluation
+that returns a scalar with no retained storage. Ordinary Tower keeps
+the library feature. No user checker, runtime test or new proof
+assumption authorizes these references.
+
+**Tested.** Added two calls to the existing
+[driver library test](../../scaffolding/tests/driver.tower).
+A folded integer must produce an object. The same cyclic library that
+ordinary Tower links and calls must fail under Stronghold with a
+storage diagnostic and leave no object. Before this change the
+cycle already failed on an unrelated export and a simpler interior
+pointer failed ownership checking. These were not observed bypasses.
+
+On Linux x64 with LLVM 19, compared four sources in both profiles
+using `--jobs 1 --library --emit` with `object`, `llvm` and
+`foundation`. The eighteen successful outputs matched byte for
+byte before and after. All six refusals named retained storage.
+With four jobs the Wasm library and a separately compiled source
+unit also rejected the interior pointer. The folded unit printed
+42. Re-reading ordinary Foundation rejected the unchecked pointers
+without relying on the source's initializer flag. The separate
+cyclic unit failed earlier on its callback signature.
+
+In a fresh native build, pass
+`-DCMAKE_PROJECT_scaffolding_INCLUDE="$PWD/cmake/TowerBackend.cmake"`
+and `-DTOWER_DRIVER_TESTS=ON`. Omitting the backend include initially
+left `backend_static_bytes` undefined. Reconfigured, rebuilt
+`towerc` and `tower-driver-tests`, then ran
+`ctest -j4 -R '^tower-driver(-stronghold(-units|-references)?)?$'`.
+All four passed in 165.74 s. The previous full local recipe hit
+900 s after the browser suite, before hosted ELF and Wasm finished.
+The complete hook must run again on the new base.
+
+**Limits.** This is a tested admission rule. The kernel proofs
+above cover their stated Foundation operations. They do not
+prove storage relocation or machine code correctness. A future
+extension needs to check object identity, initialized bytes,
+alignment, offsets and every relocation, including shared cycles.
+
+### 2026-12-25 · Which write supplied a saved read?
+
+In the [price cap](../../scaffolding/examples/proofs/stronghold_access/capped_price.tower)
+the first decision can change the regular price. The next comparison
+must see the new number. If both prices happen to be 16, comparing
+the output with 16 cannot tell us which element the program read.
+A copy also has to read the right element before writing its target.
+
+**Decision.** Combine the [load decoder](../../scaffolding/tests/proof_lean_conditional.tower)
+with the [borrowed write proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower).
+A read is identified by the operations before it and those that follow
+it. Reconstruct the declaration numbers at that position from the
+physical instructions. Use the saved slot or owner index there, even
+when two slots point to the same element. Follow the checked branch,
+including shared code after the decision. No change to user syntax,
+generated instructions or runtime checks.
+
+**Proved.** For ordinary array reads, including a capture, a comparison
+operand and the source of a direct copy, `actualLoadEvents` connects
+the reconstructed instruction to the first scalar action of that
+operation. It exhibits the live initialized element, its index, its
+value and, for a saved pointer, its earlier binding and surviving
+permission. If this name has not written the element, every byte
+still matches its value at binding. Otherwise a write through this
+name can be observed by the next read.
+
+`latestSupply` identifies the last store or copy to this element
+or proves that its initial bytes survive. Even an equal write
+counts. All intervening operations leave the element unchanged.
+`backedByRead` strengthens the result for a checked path starting
+with empty saved slots. The stored number comes from the exact
+earlier load into the named slot, or the copy's own in-bounds
+read of a different element. The final result requires this
+stronger statement. Looking up a number in the slot alone cannot
+discharge the proof. Printing a saved number uses the same
+`savedBeforeUse` lemma.
+
+`recordedEvents` instantiates the result for both pointer widths
+using the exported instructions, every fitting list of initial
+values of the recorded length, all branch choices, and each
+allocation satisfying the layout premises. The [decision chain](../../scaffolding/tests/proof_lean_decision_chain.tower)
+keeps the same body across initializer changes. The preceding
+branch result proof specifies which choices the comparisons make.
+The new result also covers paths the comparisons do not select.
+
+**Evidence.** On the candidate from `bfe1db7ae` with the four
+export and audit files updated, Lean 4.37.0 found no axioms in
+841 named cap results and 684 label results. Tower checked
+5,933 and 5,460 declarations respectively with identical
+reports at one and four workers. The four registered checks
+took 258.34 s. Replacing 40 individual proof terms with
+expression 1523 gave 80 type mismatches at the altered declarations
+across the two worker settings. Use a Release parser-only build with
+`-DTOWER_LEAN_KERNEL=ON` and run
+
+```sh
+ctest -j2 -V -R '^tower-proof-(lean-)?(capped-price|sale-label|price-changes|trial-price|local-price|branch-price|branch-call)$'
+```
+
+For the smaller candidate the full hook reached 227 browser
+passes and one skip in 666 s but the overall recipe exceeded
+900 s. The rerun passed the core in 395 s before `4d165117f`
+changed the recipe. Preserved both journal additions, checked
+the combined proof sources against their hashes and started a
+new qualification. No checks removed. Jenkins #1105 for the
+preceding published Git revision `1f830b5c4` passed in 1,179.451 s
+after 145.994 s in queue. The public receipt still referred to
+`d9eec2ad2` and the archive gateway returned 404. Publication
+could not be verified.
+
+**Limits.** This proof depends on the typed projection, primitive
+semantics, layout and proof kernels. It covers ordinary load sites
+in the conditional array model. Helper calls and nested block
+accesses use separate effect proofs. A common statement for every
+scalar action and a proof connecting arbitrary accepted Foundation
+to these premises remain open. No backend or concurrency guarantee
+follows from this result.

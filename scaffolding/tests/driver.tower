@@ -353,6 +353,23 @@ fn driver_test_link_depfile(compiler: u8*): void {
         "import tower;\nstruct Pair { value: i32; next: Pair*; }\nfn make(): Pair* { var p = alloc(Pair, 2); p[0] = {41, p + 1}; p[1] = {1, p}; return p + 1;}\nexport fn answer(): i32 { var item = comptime(make()); if item.next.next != item { return -1; } var sum = item.value + item.next.value; item.value++; return sum;}\nexport fn invoke(callback: function(i32, i32), value: i32): i32 { return callback(value); }\nexport fn obtain(): function(i32) { return answer; }\n");
     driver_check(driver_test_compile(compiler, "driver library.tower", "object", "driver library.o", "--library", null) == 0,
         "library object");
+    // Compiling away the pointer is safe. Retaining the cycle would need
+    // checked evidence for the library's static bytes and relocations.
+    driver_units_fixture("driver folded.tower",
+        "import tower;\nfn make():i32* {var p=alloc(i32,2); p[1]=42; return p+1;}\nexport fn answer():i32 {return comptime(*make());}\n");
+    var inputs: u8*[2] = {"driver folded.tower", "driver library.tower"};
+    for (var i: usize = 0 .. 2) {
+        var checked: DriverArguments = default;
+        driver_arguments_init(&checked);
+        defer driver_arguments_dispose(&checked);
+        var out = "driver checked.o";
+        var words: u8*[11] = {compiler, inputs[i], "--jobs", "1", "--profile", "stronghold", "--library", "--emit", "object", "-o", out};
+        foreach (var word in &words) { driver_argument(&checked, "", word); }
+        driver_platform_remove(out);
+        driver_check(checked.ok && driver_test_capture_status(&checked) == convert(i64, i), inputs[i]);
+        driver_check(driver_platform_exists(out) == (i == 0), "Stronghold library storage output");
+        if i != 0 { driver_test_read("driver stderr.txt", "Stronghold cannot verify storage retained", false); }
+    }
     var program = "import tower;\nextern fn answer(): i32;\nextern fn invoke(callback:function(i32,i32),value:i32):i32;\nextern fn obtain():function(i32);\nfn twice(value:i32):i32{return value*2;}\nvar callback=obtain();\nprint(answer());print(invoke(twice,21));print(callback());\n";
     driver_check(driver_write_file("driver link.tower", program, strlen(program)), "link fixture");
     driver_units_fixture("driver link unit.tower", "import tower; export fn unit_value():i32{return 1;}");

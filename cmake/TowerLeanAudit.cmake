@@ -650,6 +650,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copiesInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indicesInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedStep
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedBeforeUse
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reachPrint
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.printsInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.endsAliases
@@ -762,6 +763,21 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.autoExactly
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.automaticReturns
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.returnControls
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.retireBoth
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.skipClaim
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noPendingRead
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.lastUseCheck
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.inferredReads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loanFits
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writeOutsideLoan
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.pendingBytes
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.earlierLoan
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readProtection
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.releaseProtection
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedBeforeCall
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkAtUse
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callerReads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.finalReadControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.cleanupControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.rowsOfUses
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checksOfUses
@@ -778,6 +794,45 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callerFork
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.everyForkInitialization
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.linkFork
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.beforeBinding
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loadVisit
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.liveSource
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.interveningAlias
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sourceInstruction
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scalarOfLoad
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sourceOfWrite
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writeInput
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.latestSupply
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.backedByRead
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.prefixOfUpdates
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.splitAtBinding
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bindingBytes
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.supplyControls
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loadInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.cutAcross
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noSuffix
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.unchangedRows
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.prefixRows
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.suffixRows
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.oneSegment
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.surroundingRows
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.nextSegment
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.coveredBranch
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.coveredFork
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.actualLoadEvents
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.preparedLoads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allForkLoads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkEvents
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recordedEvents
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exactLoad
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.uniqueLoad
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.splitPhysical
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.leadingLoad
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allLoads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loadControls
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.decisionLoads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedLoads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recordedLoads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readsAdvanced
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.priceOfStep
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.priceOfRun
@@ -939,6 +994,13 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.nestedControls
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.everyInitialization
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.linkChain
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.encodedChainLoads
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.coverDecisions
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.coveredChain
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allDecisionLoads
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainEvents
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainLoads
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedChainLoads
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.priceOfChoices
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.pricesChosen
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.computePrices
