@@ -698,16 +698,20 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
         input = sem_implicit_operands(c, n, anchor == left ? right : null, &sem_get(known).type);
         if !sem_ok(c) { return n; }
     }
+    var previous = c.operator_receiver;
+    c.operator_receiver = sem_surface_unwrap(left);
     value.left = sem_operand(c, left, input);
+    c.operator_receiver = previous;
     if !sem_ok(c) {
         return n;
     }
-    if semantic_aggregate(input) {
+    var receiver = &sem_get(value.left).type;
+    if semantic_aggregate(receiver) {
         var wanted: u8* = null;
         if sem_operator_call(c, n, value.left, right, op, &wanted) || !sem_ok(c) { return sem_surface_expected(c, n, expected_type); }
         if wanted != null {
             sem_fail(c, n, sem_cat(c, "Binary operators require scalar or pointer operands; to define this one for ",
-                sem_cat(c, sem_name(sem_get(input.record)), sem_cat(c, ", declare a function '", sem_cat(c, wanted, "'")))));
+                sem_cat(c, sem_name(sem_get(receiver.record)), sem_cat(c, ", declare a function '", sem_cat(c, wanted, "'")))));
         } else { sem_fail(c, n, "Binary operators require scalar or pointer operands"); }
         return n;
     }

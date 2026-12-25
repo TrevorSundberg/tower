@@ -162,6 +162,31 @@ print(index == 16 && repeated == float4(1, 1, 1, 1) && packed == float4(2, 3, 4,
     && bits(u32, tint.a) == 0x80000000
     && bits(u32, comptime(float4(1.0, 2.0, 3.0, -0.0)).a) == 0x80000000);
 
+// Operators take their result type from their signature, even inside
+// another operator or when the caller gives the result an explicit type.
+struct Basis { x: f32_2; y: f32_2; }
+fn Basis_multiply(m: Basis, v: f32_2): f32_2 {
+    return m.x * v.x + m.y * v.y;
+}
+struct Step { size: i32; }
+struct Span { width: i32; }
+[implicit] fn step_size(s: Step): u32 { return convert(u32, s.size); }
+fn Step_multiply_scalar(s: Step, n: i32): Span { return {s.size * n}; }
+fn Span_add_scalar(s: Span, base: i32): i32 { return s.width + base; }
+fn next_step(cursor: i32*): Step { return {(*cursor)++}; }
+fn operator_results(): bool {
+    var m: Basis = {{0, 2}, {-1, 0}};
+    var v: f32_2 = {3, 4};
+    var point: f32_2 = m * v;
+    var step: Step = {7};
+    var scaled: u32 = step * 6;
+    var cursor = 6;
+    var end: i32 = next_step(&cursor) * (cursor++ - 1) + 6;
+    return point == f32_2(-4, 6) && scaled == 42 && end == 42 && cursor == 8;
+}
+static_assert(operator_results());
+if !operator_results() { trap("Expected typed operator results", 0); }
+
 enum Outcome: u32 { None, Failed }
 fn cost(state: Outcome, urgent: bool): u8 {
     return match state => {

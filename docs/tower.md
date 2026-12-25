@@ -218,12 +218,31 @@ print(a != b);           // !Point_equal(a, b)
 ```
 
 `+`, `-`, `*`, `/` and `%` call `T_add`, `T_subtract`, `T_multiply`,
-`T_divide` and `T_remainder` when the right operand has the struct's type.
-For a literal or another non-struct right operand they call the same name
+`T_divide` and `T_remainder` for a struct or brace initializer on the right.
+For a numeric literal or another non-struct right operand they call the same name
 with `_scalar`, as Rust's `Mul<Vec3>` and `Mul<f32>` differ by the right
 operand. The function's second parameter gives that operand its type. `==`
-calls `T_equal`, which returns bool, and `!=` negates it. The left operand
-must be the struct; a struct of another type on the right is a mismatch.
+calls `T_equal`, which returns bool, and `!=` negates it.
+
+The two parameters and the result can all have different types. For example,
+a matrix times a vector returns a vector. An explicit type on `point` checks
+the product. If the left operand has an implicit conversion to the expected
+type, that conversion still takes precedence over looking up its operator.
+
+```tower
+import tower;
+import library.float_vectors;
+
+struct Basis { x: f32_2; y: f32_2; }
+fn Basis_multiply(m: Basis, v: f32_2): f32_2 {
+    return m.x * v.x + m.y * v.y;
+}
+
+var m: Basis = {{0, 2}, {-1, 0}};
+var v: f32_2 = {3, 4};
+var point: f32_2 = m * v;
+print(point.x == -4 && point.y == 6);
+```
 
 A type returned by a generic function takes that function's name.
 For instance, `vec(f32, 3)` uses `lanes3_add`. The float vector library

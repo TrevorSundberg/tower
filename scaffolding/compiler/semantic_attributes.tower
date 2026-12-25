@@ -322,7 +322,12 @@ fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: Foundat
         sem_get(converted).value = node;
         return converted;
     }
-    if function == null { return null; }
+    // Keep an unconverted receiver for operator lookup. The enclosing
+    // expression still checks the operator result against its expected type.
+    if function == null {
+        if c.operator_receiver == node && from.scalar == SStruct && from.pointers == 0 { return node; }
+        return null;
+    }
     var call = sem_control_node(c, node, KCall);
     if call == null { return null; }
     var result = sem_get(call);

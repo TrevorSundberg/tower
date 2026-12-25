@@ -1,0 +1,6 @@
+import tower;
+
+struct Scale { value: i32; }
+fn Scale_multiply_scalar(scale: Scale, n: i32): i32 { return scale.value * n; }
+var scale: Scale = {7};
+var answer: bool = scale * 6;

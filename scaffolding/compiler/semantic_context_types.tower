@@ -256,4 +256,6 @@ struct SemanticContext {
     // The Tower language module, whose functions are emitted only when called.
     language_module: void*;
     shader: SemanticShaderProtocol;
+    // Only the complete left operand can supply a struct operator.
+    operator_receiver: void*;
 }

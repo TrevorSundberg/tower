@@ -36,6 +36,7 @@ fn ide_completion_checks(): void {
 
     q_case(&f, "completion: methods after a receiver");
     q_labels(&f, "import tower;\nstruct Point { x: i32; } fn Point_norm(point: Point*): i32 { return point.x; } var point: Point; point.|", "x|norm");
+    q_labels(&f, "import tower;\nstruct Step { size: i32; } struct Span { width: i32; } fn Step_multiply_scalar(s: Step, n: i32): Span { return {s.size * n}; } var s: Step = {7}; var span: Span = s * 6; span.|", "width");
     q_offer(&f, "import tower; import library.vector; var values: vector(i32); values.|", "push", true);
     q_offer(&f, "import tower; import library.vector; var values: vector(i32); values.|", "vector_push", false);
 

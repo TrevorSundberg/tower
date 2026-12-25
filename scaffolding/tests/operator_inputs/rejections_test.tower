@@ -1,6 +1,10 @@
 import rejections;
 
 test() {
+    expect_rejection("operator_inputs/operator_result", "Expected bool, got i32");
+    expect_error_offset("167");
+    expect_rejection("operator_inputs/operator_operand", "Expected i32, got f32; use an explicit conversion");
+    expect_error_offset("195");
     var need_lanes = "lanesof expects f32, i32, u32, bool or a vec of one of these types";
     expect_rejection("operator_inputs/lanesof_record", need_lanes);
     expect_rejection("operator_inputs/lanesof_scalar", need_lanes);

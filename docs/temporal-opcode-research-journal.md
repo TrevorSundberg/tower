@@ -264040,3 +264040,47 @@ Jenkins links both architectures. Darling execution is a separate check.
 The installed dyld has i386 and x86_64 slices only. It rejected the ARM64
 contract before entry. ARM64 execution and native Apple hardware remain
 untested. This covers the standalone synthetic spring fixture only.
+
+### 2026-12-25 · Check the result of a struct operator
+
+Draw's column-major `ShaderMat4_multiply` in
+`tower/shaders/volume_scene_distance.tower` (df111b814) returns a vector.
+The same shape in Tower worked with an inferred result. An explicit vector
+result, a comparison with the product on the right or an explicit
+`join_lanes` argument failed on the matrix itself. The checker passed the
+requested result type to both operands before dispatch. Probing names and
+calls fixed those examples but missed `step * count + base`, where the
+product is another struct.
+
+Keep contextual typing and existing implicit conversions. While checking
+the complete left operand, retain a struct when no conversion applies.
+Resolve the operator on that checked receiver, use its signature for the
+right operand, then check the result at the original boundary. Save and
+restore the receiver across nested calls. This uses ordinary expressions,
+including the existing formatter and editor grammar. No new syntax or
+shader lowering is involved.
+
+On Linux x64, LLVM 19 and Node 22, the parent at 39a358292 rejects
+`statement_forms.tower` at the typed matrix product. The fixture now
+checks a matrix product, a conversion that takes priority and a chained
+operation with ordered effects both staged and at run time. Pin wrong
+operand and result locations separately. The WASI IDE completion suite
+passed on the returned struct. `tower-lr-work-tests scaffolding type-errors`
+passed. Ordinary and fast execution, x64 Linux, QEMU AArch64, WASI and
+Windows x64 under Wine matched the old output. Two matrix examples
+survived repeat source formatting and Foundation execution. In 337
+existing inputs before extending the fixtures, 66 Foundation outputs
+matched byte for byte and 271 failures matched after accounting for one
+absolute library path.
+
+The previous LLVM reactor reproduced the original error. Relinking its
+four dependent objects with current sources made all 20 operator tests
+pass. A staged scalar coefficient from a struct operator gave the same
+SPIR-V as literal constants on Vulkan and WebGPU. The native Vulkan
+fixture on an RTX 4060 Ti matched the expected readback. This exercises
+staged values only. On an idle machine, ten alternating pairs of single
+worker `--timings --emit object` builds of the existing inferred matrix
+fixture at one executable path gave median totals of 1127.45 ms before
+and 1132.12 ms after with identical objects and overlapping ranges.
+The first-edit size trial used 4,456,255 of 4,456,448 bytes. Check the
+complete package and browser suite through the tracked hooks.
