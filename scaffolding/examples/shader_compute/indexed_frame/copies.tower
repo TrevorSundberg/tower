@@ -108,3 +108,26 @@ export fn signed_pair(frame: Frame*, control: u32*, commands: u32*, assets: lane
     var pair = bits_lanes(lanes.vec(i32, 2), assets[0].bg);
     commands[0] = bits(u32, pair.x);
 }
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn narrow_value(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var level: i16 = convert(i16, assets[0].b);
+    commands[0] = convert(u32, level);
+}
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn wide_value(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    commands[0] = convert(u32, convert(u64, control[0]));
+}
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn narrow_address(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var address = bits(i16*, control);
+    commands[0] = convert(u32, *address);
+}

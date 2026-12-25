@@ -133,8 +133,11 @@ export fn main(argc: i32, argv: u8**): i32 {
         && shader_local_error(&indexed[0], "signed_value", "copies.tower:100:17: Indexed compute cannot store a runtime i32\n")
         && shader_local_error(&indexed[0], "signed_pair",
             "copies.tower:108:5: Indexed compute cannot store a local vector or record of this type. Use a u32 vector for raw pixel bits")
+        && shader_local_error(&indexed[0], "narrow_value", "copies.tower:116:22: Indexed compute cannot store a runtime i16\n")
+        && shader_local_error(&indexed[0], "wide_value", "copies.tower:124:32: Indexed compute cannot store a runtime u64\n")
+        && shader_local_error(&indexed[0], "narrow_address", "copies.tower:131:19: Indexed compute cannot store a runtime i16*\n")
         && shader_file_matches(indexed[11], next.data, next.length),
-        "Indexed bits_lanes must match scalar reads and locate invalid selectors, writes and signed casts") { return 1; }
+        "Indexed bits_lanes must match scalar reads, locate invalid selectors and writes, and name unsupported casts") { return 1; }
     puts("Validated Vulkan exports, indexed vector copies and swizzles, and explicit WebGPU compute, including division rejection");
     return 0;
 }

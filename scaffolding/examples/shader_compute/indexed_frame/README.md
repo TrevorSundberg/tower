@@ -95,6 +95,13 @@ The diagnostic points to the inner `bits`. A numeric conversion such as
 `convert(i32, assets[0].b)` has different semantics. Reading the raw
 word would change the result of a signed comparison.
 
+The diagnostic names the unsupported intermediate type. For example,
+`convert(u32, convert(u64, control[0]))` points at the inner `convert`
+and reports `u64`. Here `control[0]` already has type `u32`, so read
+it directly. A pointer cast such as `bits(i16*, control)` reports
+`i16*`, including the pointer depth. See the last three entries in
+[copies.tower](copies.tower).
+
 Run the [driver regression](../README.md) with a current source build.
 
 ### Earlier binary and device evidence

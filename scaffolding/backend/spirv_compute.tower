@@ -19,6 +19,7 @@ import array_compute;
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_operator(operation: u32): u8*;
+extern fn semantic_scalar_name(scalar: u32): u8*;
 
 // Scalar compute owns one word per invocation. Indexed compute follows explicit checked accesses.
 // The compiler's SemanticProgram and all entity handles are borrowed by this
@@ -158,6 +159,7 @@ struct ComputeEmission {
     uses_bool: bool;
     error: u8*;
     error_offset: usize*;
+    unsupported_local: FoundationType*;
 }
 
 
@@ -1793,6 +1795,23 @@ fn indexed_local_error(out: ComputeEmission*, n: FoundationNode*, message: u8*):
     return false;
 }
 
+// The emitter's own buffers are released before the driver reads the error.
+// Borrow space after the caller's output without publishing any shader bytes.
+fn compute_statement_error(out: ComputeEmission*, result: ByteBuffer*): u8* {
+    var t = out.unsupported_local;
+    if t == null || t.record != null || t.denied_arithmetic != 0 { return out.error; }
+    var name = semantic_scalar_name(t.scalar);
+    if name[0] == 0 { return out.error; }
+    var start = result.length;
+    defer { result.length = start; }
+    if !shader_text(result, "Indexed compute cannot store a runtime ") || !shader_text(result, name) { return out.error; }
+    for (var i: u32 = 0 .. t.pointers) {
+        if !bytes_push(result, b'*') { return out.error; }
+    }
+    if !bytes_push(result, 0) { return out.error; }
+    return result.data + start;
+}
+
 // Only the buffer's vector family has checked component offsets. Earlier
 // libraries supply just the element record and retain four-lane copies.
 fn indexed_width(out: ComputeEmission*, record: void*): usize {
@@ -2265,11 +2284,10 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             return indexed_local_error(out, site,
                 "Indexed compute cannot store a runtime usize. Use a u32 index or a constant component selector");
         }
-        if shader_scalar(n, SI32) {
-            return indexed_local_error(out, site, value.kind == KBits
-                ? "Indexed compute cannot store a runtime i32. Use bits(u32, value) for raw bits"
-                : "Indexed compute cannot store a runtime i32");
+        if shader_scalar(n, SI32) && value.kind == KBits {
+            return indexed_local_error(out, site, "Indexed compute cannot store a runtime i32. Use bits(u32, value) for raw bits");
         }
+        out.unsupported_local = &n.type;
         return indexed_local_error(out, site, "Indexed compute does not support this local type");
     }
     out.error = "unsupported Foundation statement"; return false;
@@ -3508,7 +3526,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
         if out.image_parameter != null && !out.image_read { return out.sampler_parameter == null && out.volume_array == null ? "bound storage image requires a texel read" : "bound sampled image requires a sample"; }
     } else {
         if (indexed != null || out.array.plane || out.clip_scalar == SF32) && !collect_word_writes(&out, selected.body) { return out.error; }
-        if !compute_statement(&out, selected.body) { return out.error; }
+        if !compute_statement(&out, selected.body) { return compute_statement_error(&out, result); }
     }
     if out.array.record != null { return array_compute_module(&out, result); }
     if wgsl != null {

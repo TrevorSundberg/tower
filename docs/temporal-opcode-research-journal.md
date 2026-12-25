@@ -263232,3 +263232,56 @@ stderr. These independent builds ran LLVM and the linker in full. Their
 digests, timings and streams are in `evidence/independent`. The offline
 inspector in `evidence/nested-calls.html` checks the input bytes, reads
 both history receipts and ranks child calls by their recorded row counts.
+
+### 2026-12-25 · Name rejected scalar locals in indexed compute
+
+With the cast location fixed, `convert(i16, pixel.b)` and a nested
+`convert(u64, control[0])` still reported only “this local type”.
+Keep the original expression span and use `semantic_scalar_name` from
+the compiler's type formatter. Append each pointer level. For example,
+`bits(i16*, control)` reports `i16*`. A simple alias reports the
+underlying scalar spelling. Keep specific errors for raw signed words,
+selectors, missing initializers and records. The generic fallback remains
+for types without a scalar spelling, nominal types and arithmetic policies
+that the primitive spelling alone would misrepresent. Accepted operations
+stay the same.
+
+An experimental table of names computed with `comptime` needed relocated
+storage. A function reading a single staged heap word worked in an
+executable but failed under `--library` because its generated initialization
+appeared at top level. Returning a scalar instead compiled in both modes.
+That library limitation remains open. For the diagnostic, format only
+on rejection in the caller's result buffer and restore its logical length.
+The caller reads the error before modifying or releasing the buffer.
+This keeps the text alive after the emitter's own storage is disposed.
+
+The [indexed examples](../scaffolding/examples/shader_compute/indexed_frame/README.md)
+exercise an explicit local at 116:22, an inline conversion at 124:32
+and a pointer at 131:19. The [driver](../scaffolding/examples/shader_compute/check_driver.tower)
+failed against the parent and passed with the fix. A separate Tower
+fixture interleaved 1,000 pairs of errors across two buffers, checked
+the original bytes and lengths, and tested unknown, restricted and
+record-backed types. Valgrind reported zero errors and no lost memory.
+
+Compared Linux x86-64 Release builds with LLVM 19 on `32d46340d`.
+The Intgine change on `00c4d1abe` left the compiler inputs unchanged.
+Ran 28 inputs with `--emit shader --shader-stage compute --indexed-storage
+0:1 --workgroup-size 2x1x1` on Vulkan and WebIDL, one and four workers.
+Of 24 rejections in each run, 15 gained names and nine kept the same
+diagnostic. All four successful shaders and manifests matched byte for
+byte in each configuration. Validated SPIR-V against Vulkan 1.1. Four
+indexed packets matched prior hashes, CPU, Vulkan and Dawn WebGPU on
+an RTX 4060 Ti.
+
+After warmup, eight alternating pairs at a common compiler path on
+an idle Ryzen 5 9600X gave median complete WebIDL compile times of 638
+to 639 ms for i16 and 638 to 640 ms for u64 with one worker. Four-worker
+medians were 675.5 to 676 ms and 676 to 676 ms. The valid unsigned pair
+went from 649 to 650.5 ms and 686 to 685 ms. The ranges overlap in
+each comparison. Peak RSS stayed below 137 MiB.
+
+The first full local recipe on `00c4d1abe` was interrupted after
+803.645 s because main advanced during Playwright. No commit was made.
+After fast-forwarding to `58852dae4` I compared the five-file shader
+and example patch byte for byte, appended this entry after the Temporal
+notes, and started a complete qualification from the new base.
