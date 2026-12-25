@@ -44,3 +44,41 @@ export fn conditional(frame: Frame*, control: u32*, commands: u32*, assets: lane
     var pixel: lanes.f32_4;
     if control[0] == 1 { pixel = assets[0]; }
 }
+
+// Read the same two words as read_copy, in the same order.
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn read_swizzle(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*, at: IndexedInvocation*): void {
+    var effect = at.workgroup_z;
+    var lane = at.local_index;
+    var pair = assets[effect * 2 + lane].bg;
+    var sample = bits(u32, pair.x) + bits(u32, pair.y);
+    commands[effect * 40 + 3 + lane] = sample + frame.number + control[effect] + effect * 7 + lane * 13;
+}
+
+// An explicit call can supply a selector that dot syntax would reject.
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn past_pair(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var pair = assets[0].bg;
+    var other = lanes.lanes2_swizzle2(pair, 2, 1);
+    commands[0] = bits(u32, other.x);
+}
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn dynamic_lane(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var pair = lanes.lanes4_swizzle2(assets[0], convert(usize, control[0]), 1);
+    commands[0] = bits(u32, pair.x);
+}
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn assign_pair(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var value = assets[0];
+    value.xy = value.bg;
+}

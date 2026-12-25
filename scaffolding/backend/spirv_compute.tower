@@ -30,7 +30,7 @@ enum StorageSlot: u32 { First, Second, Float4, Local }
 // of device IDs. Zero still denotes the root of the addressed value.
 struct WordAddress { index: usize; slot: StorageSlot; element: usize; }
 struct StorageAlias { declaration: void*; address: WordAddress; }
-struct IndexedCopy { declaration: void*; lanes: usize[4]; }
+struct IndexedCopy { declaration: void*; width: usize; lanes: usize[4]; }
 
 var ClipComponents: usize = 4;
 var FlatRgbComponents: usize = 3;
@@ -78,6 +78,10 @@ struct ComputeEmission {
     paired: bool;
     invocation: void*;
     float4_record: void*;
+    pair_record: void*;
+    triple_record: void*;
+    projection: FoundationNode*;
+    projection_output: usize;
     float4_layout: IndexedWordStorage;
     second: IndexedWordStorage;
     storage_aliases: vector(StorageAlias);
@@ -212,6 +216,10 @@ fn shader_float_literal(out: ComputeEmission*, word: u32, diagnostic: u8*): usiz
 // copies and saved addresses, independently of reads in the subscript or RHS.
 fn storage_pointer(out: ComputeEmission*, entity: void*, address: WordAddress*): bool {
     var n = sem_get(entity);
+    if out.projection != null && n.kind == KBits && n.type.pointers == 1 && n.type.scalar == SF32 {
+        if storage_pointer(out, n.value, address) && address.slot == StorageSlot.Local && address.index == 0 { return true; }
+        return indexed_local_error(out, out.projection, "Expected a pointer to a complete local vector");
+    }
     if n.kind == KOperand && !n.constant {
         foreach (var &place in &out.storage_aliases) {
             if place.declaration == n.binding { *address = place.address; return true; }
@@ -226,7 +234,7 @@ fn storage_pointer(out: ComputeEmission*, entity: void*, address: WordAddress*):
 }
 
 fn storage_index(out: ComputeEmission*, n: FoundationNode*, address: WordAddress*): bool {
-    if n.kind == KOperand && !n.constant && n.type.record == out.float4_record {
+    if n.kind == KOperand && !n.constant && n.type.scalar == SStruct {
         for (var i: usize = 0; i < out.copies.length; i++) {
             if out.copies.data[i].declaration == n.binding {
                 *address = {slot: StorageSlot.Local, element: i + 1, index: 0};
@@ -252,6 +260,16 @@ fn storage_index(out: ComputeEmission*, n: FoundationNode*, address: WordAddress
         if n.indirect || out.tile_field != null {
             if !storage_pointer(out, owner, address) { return false; }
             if n.kind == KIndex && address.slot == StorageSlot.Local {
+                if out.projection != null && address.index == 0 && shader_scalar(n, SF32) {
+                    var lane = indexed_lane(out, sem_get(n.right));
+                    var width = out.copies.data[address.element - 1].width;
+                    if lane == 0 || lane > width {
+                        return indexed_local_error(out, out.projection, width == 2 ? "Expected lane 0 or 1 for a two-component vector"
+                            : width == 3 ? "Expected lane 0, 1 or 2 for a three-component vector" : "Expected a constant lane from 0 to 3");
+                    }
+                    address.index = lane;
+                    return true;
+                }
                 return indexed_local_error(out, n, "Cannot subscript a pointer into a local indexed compute vector");
             }
             if n.kind == KIndex && (address.index != 0 || address.element != 0) { out.error = "cannot index an interior storage pointer"; return false; }
@@ -260,8 +278,8 @@ fn storage_index(out: ComputeEmission*, n: FoundationNode*, address: WordAddress
         }
         var offset: usize;
         if address.slot == StorageSlot.Local {
-            if n.kind != KField || address.index != 0 || n.byte_offset >= 4 * sizeof(f32) || !shader_scalar(n, SF32) {
-                out.error = "expected a field of the local four-component value"; return false;
+            if n.kind != KField || address.index != 0 || n.byte_offset >= out.copies.data[address.element - 1].width * sizeof(f32) || !shader_scalar(n, SF32) {
+                out.error = "expected a field of the local vector"; return false;
             }
             address.index = 1 + n.byte_offset / sizeof(f32);
             return true;
@@ -1766,9 +1784,95 @@ fn image_copy_block(out: ComputeEmission*, entity: void*): bool {
 }
 
 fn indexed_local_error(out: ComputeEmission*, n: FoundationNode*, message: u8*): bool {
+    if out.projection != null { n = out.projection; }
     if out.error_offset != null { *out.error_offset = n.start; }
     out.error = message;
     return false;
+}
+
+// Only the buffer's vector family has checked component offsets. Earlier
+// libraries supply just the element record and retain four-lane copies.
+fn indexed_width(out: ComputeEmission*, record: void*): usize {
+    if record == null || out.float4_record == null { return 0; }
+    if record == out.float4_record { return 4; }
+    if record == out.pair_record { return 2; }
+    if record == out.triple_record { return 3; }
+    return 0;
+}
+
+// Selector bindings are one-based so zero continues to mean missing.
+fn indexed_lane(out: ComputeEmission*, n: FoundationNode*): usize {
+    if n.kind != KOperand || !shader_scalar(n, SUSize) { return 0; }
+    if n.constant { return n.bits < 4 ? 1 + convert(usize, n.bits) : 0; }
+    return compute_binding(out, n.binding);
+}
+
+// A checked swizzle passes a saved vector, literal selectors and a fresh
+// result address. Follow the actual helper body, including its field order.
+fn indexed_projection(out: ComputeEmission*, call: FoundationNode*): bool {
+    var callee = call.binding == null ? null : sem_get(call.binding);
+    var count = call.items.length;
+    if call.value != null || callee == null || callee.kind != KFunction || callee.external || callee.body == null
+        || !shader_scalar(callee, SVoid) || count < 4 || count > 6 || callee.parameters.length != count {
+        return indexed_local_error(out, call, "Expected a direct vector projection in indexed compute");
+    }
+    // A store takes the target and source together, followed by selectors.
+    // Only reads end in the address of a new vector.
+    var source = sem_get(callee.parameters.data[1]);
+    if source.type.pointers == 1 && indexed_width(out, source.type.record) != 0
+        && shader_scalar(sem_get(callee.parameters.data[count - 1]), SUSize) {
+        return indexed_local_error(out, call, "Indexed compute cannot assign several vector components. Use a new local");
+    }
+    var bindings = out.bindings.length;
+    var aliases = out.storage_aliases.length;
+    var returned = out.returned;
+    defer {
+        out.bindings.length = bindings; out.storage_aliases.length = aliases;
+        out.projection = null; out.projection_output = 0; out.returned = returned;
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var parameter = callee.parameters.data[i];
+        var arg = call.items.data[i];
+        if i != 0 && i + 1 != count {
+            var selector = sem_get(arg);
+            var lane: usize = selector.constant ? indexed_lane(out, selector) : 0;
+            if !shader_scalar(sem_get(parameter), SUSize) || lane == 0 {
+                return indexed_local_error(out, call, "Indexed compute requires constant vector lanes from 0 to 3");
+            }
+            if !vector_push(&out.bindings, init(ComputeBinding){parameter, lane}) { return false; }
+            continue;
+        }
+        var t = &sem_get(parameter).type;
+        var width = indexed_width(out, t.record);
+        var place: WordAddress;
+        if width == 0 || !array_pointer(sem_get(parameter), t.record) || !storage_pointer(out, arg, &place)
+            || place.slot != StorageSlot.Local || place.index != 0 {
+            return indexed_local_error(out, call, "Indexed projection requires local input and result vectors");
+        }
+        var local = &out.copies.data[place.element - 1];
+        if sem_get(local.declaration).type.record != t.record {
+            return indexed_local_error(out, call, "Indexed projection must preserve the vector type");
+        }
+        if i != 0 {
+            if width != count - 2 || place.element <= out.copy_base {
+                return indexed_local_error(out, call, "Expected a new local vector with one component per selector");
+            }
+            out.projection_output = place.element;
+        }
+        for (var lane: usize = 0; lane < width; lane++) {
+            if (local.lanes[lane] != 0) != (i == 0) {
+                return indexed_local_error(out, call, "Indexed projection needs an initialized input and an empty result");
+            }
+        }
+        if !vector_push(&out.storage_aliases, init(StorageAlias){parameter, place}) { return false; }
+    }
+    out.projection = call;
+    if !compute_statement(out, callee.body) { return false; }
+    var result = &out.copies.data[out.projection_output - 1];
+    for (var i: usize = 0; i < result.width; i++) {
+        if result.lanes[i] == 0 { return indexed_local_error(out, call, "Indexed projection must initialize every result component"); }
+    }
+    return true;
 }
 
 fn compute_statement(out: ComputeEmission*, entity: void*): bool {
@@ -1812,9 +1916,11 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
         for (var i = out.copy_base; i < out.copies.length; i++) {
             var local = &out.copies.data[i];
-            for (var lane: usize = 0; lane < countof(local.lanes); lane++) {
+            for (var lane: usize = 0; lane < local.width; lane++) {
                 if local.lanes[lane] == 0 {
-                    return indexed_local_error(out, sem_get(local.declaration), "Indexed compute requires all four local components to be initialized");
+                    return indexed_local_error(out, sem_get(local.declaration), local.width == 4
+                        ? "Indexed compute requires all four local components to be initialized"
+                        : "Indexed compute requires all local vector components to be initialized");
                 }
             }
         }
@@ -1822,6 +1928,16 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     }
     if out.returned != 0 { out.error = "statements after entry return"; return false; }
     if out.terminated { out.error = "statements after unconditional branch"; return false; }
+    if out.projection != null {
+        if n.kind == KDeclare && n.value != null && shader_scalar(n, SUSize) {
+            var lane = indexed_lane(out, sem_get(n.value));
+            if lane == 0 { return indexed_local_error(out, n, "Expected a constant component selector"); }
+            return vector_push(&out.bindings, init(ComputeBinding){entity, lane});
+        }
+        if n.kind != KDeclare && n.kind != KAssign && !(n.kind == KReturn && n.value == null) {
+            return indexed_local_error(out, n, "Indexed vector projections require straight-line component reads and stores");
+        }
+    }
     if out.array.record != null && out.helpers.length != 0 && out.helper_result == SVoid {
         // Only scalar computations, pointer copies, component stores and the
         // existing whole-texel operations are admitted inside this call.
@@ -1994,9 +2110,10 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         return shader_text(&out.body, out.wgsl != null ? "workgroupBarrier();\n" : "OpControlBarrier %workgroup %workgroup %acq_rel_shared\n");
     }
     if out.indexed != null || out.tile_field != null {
-        if out.float4_record != null && n.kind == KDeclare && n.type.pointers == 0
-            && n.type.scalar == SStruct && n.type.record == out.float4_record && n.value == null {
-            return vector_push(&out.copies, init(IndexedCopy){declaration: entity, ..default});
+        if out.float4_record != null && n.kind == KCall { return indexed_projection(out, n); }
+        if n.kind == KDeclare && n.type.pointers == 0 && n.type.scalar == SStruct && n.value == null {
+            var width = indexed_width(out, n.type.record);
+            if width != 0 { return vector_push(&out.copies, init(IndexedCopy){declaration: entity, width: width, ..default}); }
         }
         if n.kind == KDeclare && n.type.pointers == 1 && (n.type.scalar == SU32
             || (out.float4_record != null && n.type.scalar == SF32) || ((out.tile_field != null || out.paired) && n.type.scalar == SStruct)) && n.value != null {
@@ -2021,7 +2138,7 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
                 if index.index == 0 || out.copies.data[index.element - 1].lanes[index.index - 1] != 0 {
                     return indexed_local_error(out, site, "Indexed compute cannot overwrite a local vector component. Use a new local");
                 }
-                if index.element <= out.copy_base {
+                if index.element <= out.copy_base && index.element != out.projection_output {
                     return indexed_local_error(out, site, "Initialize the local vector in its declaring block. Select individual components across branches");
                 }
                 var value = compute_expression(out, n.value);
@@ -2120,6 +2237,11 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         return true;
     }
     if out.indexed != null && n.kind == KDeclare {
+        if out.float4_record != null && n.value != null && shader_scalar(n, SUSize) {
+            var value = sem_get(n.value);
+            return indexed_local_error(out, value.start < value.end ? value : n,
+                "Indexed compute cannot store a runtime usize. Use a u32 index or a constant component selector");
+        }
         if n.type.pointers == 0 && n.type.scalar == SStruct {
             return indexed_local_error(out, n, "Indexed compute cannot store a local vector or record of this type. Read individual fields or keep a pointer to storage");
         }
@@ -4011,9 +4133,11 @@ fn float4_storage_interface(witness: FoundationNode*, protocol: FoundationNode*,
 // Resolve the protocol by nominal identity, including after Foundation reconstruction.
 fn parameter_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*, derived: IndexedWordStorage*): u8* {
     if selected.attributes.length == 0 && out.indexed == null { return null; }
+    var vectors: ArrayTexelProtocol = default;
     foreach (var entity in &program.functions) {
         var witness = sem_get(entity);
         if !witness.external { continue; }
+        if sem_equal(sem_name(witness), "tower_shader_indexed_vectors_v1") { vectors.vectors = entity; continue; }
         var pair = sem_equal(sem_name(witness), "tower_shader_word_storage_pair_v1");
         var assets = sem_equal(sem_name(witness), "tower_shader_read_only_float4_v1");
         var invocation = sem_equal(sem_name(witness), "tower_shader_indexed_invocation_v1");
@@ -4114,6 +4238,12 @@ fn parameter_interface(program: SemanticProgram*, selected: FoundationNode*, out
         out.parameters = layout;
         out.parameter_record = record;
         if !vector_push(&out.parameter_roots, root) { return out.error; }
+    }
+    if out.float4_record != null && vectors.vectors != null {
+        vectors.record = out.float4_record;
+        if !array_vector_identities(&vectors) { return "invalid fixed f32 vector types in the indexed protocol"; }
+        out.pair_record = vectors.pair_record;
+        out.triple_record = vectors.triple_record;
     }
     if out.float4_record != null && (!out.paired || out.parameter_record == null) { return "read-only float4 storage requires compute parameters and a word storage pair"; }
     if out.invocation != null && (out.indexed == null || out.stage != WordShaderStage.Compute) { return "IndexedInvocation requires indexed compute storage"; }

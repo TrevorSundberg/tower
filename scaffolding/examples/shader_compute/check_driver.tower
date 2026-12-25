@@ -121,6 +121,16 @@ export fn main(argc: i32, argv: u8**): i32 {
         && shader_local_error(&indexed[0], "conditional", "copies.tower:45:26: Initialize the local vector")
         && shader_file_matches(output, next.data, next.length),
         "Indexed copies must initialize each component once and keep their values in scope") { return 1; }
-    puts("Validated Vulkan exports, indexed vector copies and explicit WebGPU compute, including division rejection");
+    indexed[5] = "read_swizzle";
+    indexed[11] = "driver_swizzle.spv";
+    if !shader_check(driver_write_file(indexed[11], "", 0)
+        && tool_process_status(tool_process(argv[1], &indexed[0])) == 0
+        && shader_file_matches(indexed[11], next.data, next.length)
+        && shader_local_error(&indexed[0], "past_pair", "copies.tower:66:17: Expected lane 0 or 1 for a two-component vector")
+        && shader_local_error(&indexed[0], "dynamic_lane", "copies.tower:74:49: Indexed compute cannot store a runtime usize")
+        && shader_local_error(&indexed[0], "assign_pair", "copies.tower:83:5: Indexed compute cannot assign several vector components")
+        && shader_file_matches(indexed[11], next.data, next.length),
+        "Indexed swizzles must match validated field reads and diagnose out-of-range lanes, dynamic selectors and writes") { return 1; }
+    puts("Validated Vulkan exports, indexed vector copies and swizzles, and explicit WebGPU compute, including division rejection");
     return 0;
 }

@@ -53,15 +53,32 @@ var view = &saved;
 var sample = bits(u32, pixel.b) + bits(u32, view.g);
 ```
 
-The local must have the element type of the read-only four-component
-buffer. Initialize each component exactly once in the block that declares
+The local can use the buffer's `f32_4` type or a shorter `f32_2` or `f32_3`
+from the same vector library. Initialize each component exactly once in the block that declares
 the local, before reading it. Nested blocks can read those values and
 declare their own copies. A write through a pointer follows the same
 rules. Writes to the asset buffer remain invalid. The other entries in
 [copies.tower](copies.tower) exercise these diagnostics.
 
-For a single component, use `assets[effect * 2 + lane].b`. An intermediate
-two-component vector such as `.bg` still requires an unsupported local type.
+### Saving selected components
+
+[`read_swizzle`](copies.tower) computes the same sum. The first letter
+selects blue for `pair.x`, the second selects green for `pair.y`.
+
+```tower
+var pair = assets[effect * 2 + lane].bg;
+var sample = bits(u32, pair.x) + bits(u32, pair.y);
+```
+
+The subscript runs once. The swizzle takes a copy of the pixel, so it
+reads all four components. For a single component, use
+`assets[effect * 2 + lane].b` directly. A selector may repeat a component.
+The indexed profile follows the vector helper's straight-line reads and
+stores with constant selectors. Dynamic selectors and swizzle assignment
+remain unsupported. The optional `tower_shader_indexed_vectors_v1`
+declaration in `library.graphics.indexed_compute` identifies the two- and
+three-component results. The buffer still has a 16-byte element stride.
+
 Run the [driver regression](../README.md) with a current source build.
 
 ### Earlier binary and device evidence

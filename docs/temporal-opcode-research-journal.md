@@ -262759,3 +262759,44 @@ and preserves pending reference uses. Both Stronghold drivers and
 twelve focused tests passed. One and four workers rejected all
 100 altered proofs each. The trial example now shows the previous
 price beside the new one. Temporal execution is unchanged.
+
+### 2026-12-25 · Saving selected components of an indexed pixel
+
+The [indexed example](../scaffolding/examples/shader_compute/indexed_frame/copies.tower)
+now spells blue and green as `var pair = assets[effect * 2 + lane].bg;`.
+The earlier compiler accepted this in ordinary Tower and rejected the
+two-component local during shader emission.
+
+The existing checker selects a function and supplies the lane numbers.
+The indexed module now identifies the pair and triple records that go
+with the buffer's four-component element. Validate their packed layouts
+and use the records' identities when admitting locals. The previous
+interface still supports four-component copies. The buffer layout is unchanged.
+
+Follow the actual straight-line helper on saved scalar values. The input
+must be initialized, selectors must be constant, and only a fresh local
+can receive the result. Check component addresses against each local's
+own width. Changing a helper to reverse its two selectors changed the
+result to match the opposite order. No new syntax or helper name dispatch.
+Dynamic selectors and swizzle assignments remain unsupported.
+
+The [driver](../scaffolding/examples/shader_compute/check_driver.tower)
+compares the SPIR-V of the swizzle with the validated field reads. It
+checks the locations of a selector past a pair, a run-time selector and
+a write, and verifies that rejected exports preserve the previous binary.
+The same check failed at the first pair declaration on the parent.
+
+Compared with LLVM 19 Release on 3ec21c511, 80 sources with one and
+four workers on Vulkan and WebIDL yielded 76 new successes, 96 unchanged
+payloads and manifests, and 148 retained rejections. Validated all SPIR-V
+against Vulkan 1.1. The RTX 4060 Ti replays agreed with CPU words on
+Vulkan and Dawn WebGPU. Weighting the second lane by three distinguished
+`.bg` from `.gb` in all six output words with no guard changes.
+The ordinary and alpha-edited packets retained their previous hashes.
+
+After warmup, eight idle one-worker WebIDL pairs measured median compile
+times of 549 ms before and after for one field and 549 ms before and
+553 ms after for two fields of a saved pixel. The new swizzle took
+551.5 ms. No clear compile-time change. A swizzle still snapshots all
+four components. Direct field access is cheaper when only one is needed.
+The editor preflight produced 25 objects and 4,446,761 bytes.
