@@ -263597,3 +263597,95 @@ records the two-width proof from a projected load to its permission,
 memory action and latest write. Equal stores remain distinct actions.
 This concerns Foundation evaluation. Temporal repair has no new
 reuse rule or edit restriction.
+
+### December 25 · Compressing live compiler history
+
+On a62ee11cd, the [retained frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)
+accepted a local edit, a repeat, a longer imported operand, a syntax
+error, its repair and undo in one session. Cancelling another proposal
+preserved the parent. The repeat dispatched and inspected zero operations
+in 41,514 ns. Separate clean CLI builds from source and retained Foundation
+gave identical object and executable bytes and printed 152, 153 and 174.
+The backend and linker ran in full. The six accepted edits had zero wrong
+results, refusals, fallbacks, history mismatches or storage violations.
+
+The first three read-only compression probes either overflowed their
+dictionaries or needed a full word for too many forward links. The fourth
+used three 16-bit fields per row and projected 6.13 GB after the local
+edit. I tested that design on **live** history in a private variant of
+[the shared serial host](../scaffolding/host/native_opcode_serial.tower)
+at 20daeb198. This documentation change leaves runtime behavior unchanged.
+
+The candidate owns a directory of 256-row blocks. Within a group of
+2,048 blocks the first two codes index the exact header and operand pair
+and the 64 result bits. The third encodes the forward distance. All
+three have full-width exceptions. The existing distant input column
+keeps its original meaning across shifts. A borrowed block shares a
+frozen dictionary. Changing a return value or a link first gives the
+candidate a private copy of that block. Discard releases private blocks.
+Acceptance retires superseded blocks. The last block releases its
+dictionary. Unprofitable blocks stay plain. No edit decision depends
+on compression or on which compiler function ran.
+
+I used the linked Linux x64 frontend with LLVM 19, CPU 26, one worker,
+one run per layout. Both binaries linked the same instrumented and
+ordinary guest objects. From the [build instructions](../scaffolding/tests/native_opcodes/retained_frontend.md),
+use `taskset -c 26 /usr/bin/time -v ./retained_frontend --check` with
+three groups. Start with the original import and local operand 20,
+change 20 to 21, then change the aliased producer from 2 to 23. Give
+each group distinct Foundation and diagnostic paths. The driver discards
+the first edit once and rejects its late acknowledgement before accepting
+a new proposal. Timings below exclude independent verification.
+
+| Revision | Plain live bytes | Packed live bytes | Plain time | Packed time | Ordinary guest in packed run |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First recording | 12,960,691,202 | 6,204,798,678 | 85.472 s | 95.387 s | 2.260 s |
+| Local operand | 12,897,344,536 | 6,141,522,236 | 15.048 s | 17.744 s | 1.990 s |
+| Longer import | 12,897,371,952 | 6,144,255,544 | 19.479 s | 28.353 s | 1.815 s |
+
+The live totals include dictionary allocations and links. They exclude
+allocator overhead and temporary storage. Complete processes including
+oracles took 437.36 and 486.68 s wall, 395.55 and 449.38 s user, 41.73
+and 37.23 s system. Peak RSS was 26,467,704 and 20,679,584 KiB. The
+recorder builds private plain rows before packing them. The 52.4%
+reduction after each edit applies only to retained bytes.
+
+Digests differed between separately linked programs. A third executable
+compared packed edits directly to fresh plain recordings in the same
+process. It checked every newly packed field before releasing the
+original and independently summed the block and dictionary allocations.
+The histories agreed at 624,768,516 and 624,768,783 visits including
+literals. Each pair matched on digest, control and operand producers,
+heap requests, byte writers and output. Each run had zero wrong results,
+refusals, fallbacks, mismatched histories and storage violations. Neither
+edit was broad. A separate probe covered all-escape rows, signed zero,
+NaN payloads, private link updates, cancellation, acceptance and shifted
+select, tail and move operands.
+
+The local edit dispatched 1,094 operations, individually inspected
+79,466,492 and re-encoded 79,152,896 rows. The longer import dispatched
+8,258, inspected 79,469,556 and re-encoded 143,437,056. Of 545,298,958
+shifted rows, 480,283,136 kept their blocks. The extra encoding work
+includes movements of reusable operations. Both edits got slower.
+Keep this prototype experimental. Next measure the causes of lost
+block sharing and avoid rebuilding unchanged row payloads when only
+links move. Test sparse dictionary ownership after repeated shrinkage,
+the broad repair peak, Wasm and the complete compiler sweeps. The 31
+historical mixed failures remain open. Sources, commands, paired logs
+and an inspector are in `build/temporal-nested-calls/evidence/live`
+and its parent directory on the measurement host.
+
+#### Qualification of the preceding changes
+
+[Jenkins 1102](https://kinmenkill.com/agents/jenkins/job/tower/1102/console)
+passed on 58852dae4. The complete local recipe took 897.776 s on the
+compiler ownership change a62ee11cd. [Jenkins 1106](https://kinmenkill.com/agents/jenkins/job/tower/1106/console)
+timed out during archiving. [Retry 1108](https://kinmenkill.com/agents/jenkins/job/tower/1108/console)
+hit the core deadline after all three native CTest groups passed.
+A private redistribution of Stronghold checks reduced a focused run
+from 152.486 to 126.251 s. An intentionally wrong expected line still
+failed. Its full local run hit 900 s during deployment verification
+after 227 browser passes and one skip. I discarded the alternative
+after upstream 20daeb198 balanced those same drivers. The sorted
+compiler invocations matched. No tests were removed. The interrupted
+run's elapsed checkpoints are in `evidence/lane/qualification`.

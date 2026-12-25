@@ -68,6 +68,15 @@ mismatches and storage violations. The recorder examined 604,360,341
 operations to dispatch 4,237. Repair took 101.16 seconds against 1.67
 seconds for the ordinary guest. Fast compiler rebuilds remain open.
 
+A [live compression experiment](temporal-opcode-research-journal.md#december-25--compressing-live-compiler-history)
+cut retained history after two edits from about 12.90 GB to 6.14 GB.
+The local edit dispatched 1,094 operations and the longer import 8,258.
+Both matched fresh ordinary output and fresh instrumented history.
+Wrong results, refusals, fallbacks, history mismatches and live storage
+violations each totaled zero. Neither edit met the broad threshold.
+The prototype took 17.744 and 28.353 seconds against 15.048 and 19.479
+seconds for the existing recorder. It remains experimental.
+
 ### December 23 · Explicit diagnostics on serial LLVM and Wasm
 
 The [parser and parity checks](../scaffolding/tests/native_opcodes/serial_traps.tower)
