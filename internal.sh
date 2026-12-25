@@ -318,6 +318,10 @@ if (( budget >= 12 )); then
       echo "Running browser checks after Node exports ($memory_bytes bytes available to the build host)"
       browser_dep=node-exports
     else
+      # With six slots, starting Node during site packaging can hold the
+      # opcode slot until a core lane finishes. Let the three longer goals
+      # (browser, handoffs and opcode-targets) take the first three slots.
+      if (( release_lanes == 6 )); then node_deps=site; fi
       # Both targets build independent hosts. Bound concurrent compilers
       # to three (about 3.3 GiB) and finish one target before the next.
       recorder_jobs=3

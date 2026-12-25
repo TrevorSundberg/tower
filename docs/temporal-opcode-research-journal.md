@@ -263525,3 +263525,34 @@ math output, and separate increments of one to the serial and worker hashes.
 Changing the command seed for both targets failed all six original scene hashes.
 These checks cover the synthetic spring fixture. They leave native ARM64, Unity,
 gameplay parity and temporal repair speed unmeasured.
+
+### 2026-12-25 · Schedule the two opcode targets when site packaging finishes
+
+[Jenkins #1106](https://kinmenkill.com/agents/jenkins/job/tower/1106/console)
+passed local validation of all 299 assets. The 20-minute executor timeout
+interrupted tar. The Pipeline spent 425.673 s waiting for the node before
+that clock began. On the six-slot executor the native and target link checks
+started 38 s before the site finished. Their Make recipe kept its slot for
+Node. Three core lanes, Playwright and the Windows and Apple handoffs
+occupied the other five. The opcode fixture began 126 s after Playwright,
+when native-language finished. The two targets then took 547 and 256 s.
+The same gap was 0–26 s across builds 1096–1105 and 200 s on 1107.
+
+On six-slot machines that can run Node and the browser together, give
+node-exports the site prerequisite shared by the three longer goals.
+GNU Make can now use their existing goal order at that boundary. Keep
+the early Node start on eight slots and when the browser waits for Node.
+Keep all lanes, tests, job counts, package checks and time limits.
+
+I replayed the actual GNU Make 4.3 graph with each recipe replaced by
+a Tower process occupying 10 ms per second measured in #1106. The old
+graph failed the check that the matrix starts within five simulated
+seconds of the browser. The gap fell from 125 to zero. Node started at
+301 instead of 139. Linker handoffs finished last at 1072 instead of the
+matrix at 1110. With a seven-second package cache hit both schedules
+finished at 1013. All 24 recipes ran once in each replay. The low-memory
+browser waited for Node and the eight-slot schedule retained early Node.
+These are scheduling estimates with fixed durations. They cannot predict
+CPU contention, core timeouts or actual release duration. The President
+kept the Tower fixture, checks, timings and full recipe results with
+incident d2ac0bba.
