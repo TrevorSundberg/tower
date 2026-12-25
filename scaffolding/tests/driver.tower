@@ -347,8 +347,10 @@ fn driver_test_outputs(compiler: u8*, source: u8*): void {
 }
 
 fn driver_test_link_depfile(compiler: u8*): void {
-    var library = "import tower;\nexport fn answer(): i32 { return 42; }\nexport fn invoke(callback:function(i32,i32),value:i32):i32{return callback(value);}\nexport fn obtain():function(i32){return answer;}\n";
-    driver_check(driver_write_file("driver library.tower", library, strlen(library)), "library fixture");
+    // The second call goes through the exported callback. It must observe
+    // the first call's write through the same staged interior pointer.
+    driver_units_fixture("driver library.tower",
+        "import tower;\nstruct Pair { value: i32; next: Pair*; }\nfn make(): Pair* { var p = alloc(Pair, 2); p[0] = {41, p + 1}; p[1] = {1, p}; return p + 1;}\nexport fn answer(): i32 { var item = comptime(make()); if item.next.next != item { return -1; } var sum = item.value + item.next.value; item.value++; return sum;}\nexport fn invoke(callback: function(i32, i32), value: i32): i32 { return callback(value); }\nexport fn obtain(): function(i32) { return answer; }\n");
     driver_check(driver_test_compile(compiler, "driver library.tower", "object", "driver library.o", "--library", null) == 0,
         "library object");
     var program = "import tower;\nextern fn answer(): i32;\nextern fn invoke(callback:function(i32,i32),value:i32):i32;\nextern fn obtain():function(i32);\nfn twice(value:i32):i32{return value*2;}\nvar callback=obtain();\nprint(answer());print(invoke(twice,21));print(callback());\n";
@@ -375,9 +377,14 @@ fn driver_test_link_depfile(compiler: u8*): void {
         driver_arguments_init(&args);
         driver_argument(&args, "", "./driver linked");
         driver_check(driver_test_capture(&args) == 0, "linked library execution");
-        driver_test_read("driver stdout.txt", "42\n42\n42\n", true);
+        driver_test_read("driver stdout.txt", "42\n42\n43\n", true);
         driver_arguments_dispose(&args);
     }
+    driver_units_fixture("driver statements.tower",
+        "import tower;\nexport fn data(): u8* { return comptime(alloc(u8, 1)); }\nprint(1);\n");
+    driver_check(driver_test_compile(compiler, "driver statements.tower", "object", "driver statements.o", "--library", null) != 0,
+        "reject user statements after staged initialization");
+    driver_test_read("driver stderr.txt", "driver statements.tower:3:1: Library source cannot contain top-level executable statements", false);
 }
 
 fn driver_test_work_view_dispose(compiler: u8*, source: u8*): void {

@@ -13,8 +13,10 @@ import codegen_types;
 import observation_types;
 import text;
 import .compiler.foundation_tags;
+import .compiler.component_kinds;
 import .compiler.foundation_types;
 import .library.vector;
+import .library.work_budget_types;
 import .library.float_bits;
 
 fn backend_type(b: Backend*, t: FoundationType*): void* {
@@ -321,6 +323,24 @@ fn backend_address(b: Backend*, entity: void*): void* {
     return b.locals.data[definition.index];
 }
 
+fn backend_function_reference(b: Backend*, binding: void*): void* {
+    if binding == b.compute_key_intrinsic {
+        backend_fail(b, "Indexed compute keys require a direct call with a bound declaration");
+    }
+    var function = b.functions.data[sem_get(binding).index];
+    if function == null {
+        backend_fail(b, "Function value is unavailable in this library partition");
+        return null;
+    }
+    if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 {
+        backend_fail(b, "Temporal frame profile cannot expose a guest function value");
+    }
+    if LLVMGetFunctionCallConv(function) != 0 {
+        backend_fail(b, "Function values require the target C calling convention; use a Tower wrapper for this foreign function");
+    }
+    return function;
+}
+
 fn backend_read(b: Backend*, entity: void*): void* {
     var n = sem_get(entity);
     if n.kind == KTypeReference {
@@ -328,19 +348,7 @@ fn backend_read(b: Backend*, entity: void*): void* {
         backend_require(b, reference != 0);
         return backend_constant(b, &n.type, reference);
     }
-    if n.kind == KFunctionReference {
-        if n.binding == b.compute_key_intrinsic {
-            backend_fail(b, "Indexed compute keys require a direct call with a bound declaration");
-        }
-        var function = b.functions.data[sem_get(n.binding).index];
-        if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 {
-            backend_fail(b, "Temporal frame profile cannot expose a guest function value");
-        }
-        if LLVMGetFunctionCallConv(function) != 0 {
-            backend_fail(b, "Function values require the target C calling convention; use a Tower wrapper for this foreign function");
-        }
-        return function;
-    }
+    if n.kind == KFunctionReference { return backend_function_reference(b, n.binding); }
     if n.kind == KAddress {
         return backend_address(b, n.value);
     }
@@ -1048,6 +1056,90 @@ export fn backend_lower_partition(b: Backend*, root: void*, functions: void**, c
     return backend_lower_program(b, root, functions, count, pointer_bytes, library, bindings, implementation, capture_stdout, null);
 }
 
+extern fn compiler_node_get(node: void*, kind: u32): void*;
+extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
+
+// Offsets refer to the target allocation, including interior and one-past
+// addresses. All declarations have a global before the first relocation.
+fn backend_storage_address(b: Backend*, target: void*, offset: u64): void* {
+    var index = sem_get(target).index;
+    if index >= b.globals.length || b.globals.data[index].entity != target {
+        backend_fail(b, "Library initializer refers to missing compile-time storage");
+        return null;
+    }
+    var object = b.globals.data[index].value;
+    return offset == 0 ? object : backend_gep(b, object, LLVMConstInt(b.size_type, offset, 0));
+}
+
+fn backend_storage_value(b: Backend*, declaration: FoundationNode*, storage: FoundationStorage*, patch: bool): void* {
+    if storage.target != null {
+        return patch ? backend_storage_address(b, storage.target, storage.offset) : LLVMConstNull(b.pointer_type);
+    }
+    var data = &storage.data;
+    if data.length == 0 { return LLVMConstNull(backend_type(b, &declaration.type)); }
+    if storage.slots.length == 0 { return LLVMConstStringInContext(b.context, data.data, convert(u32, data.length), 1); }
+    // A packed aggregate inserts no host padding between the target bytes
+    // and the relocations. Keep the allocation's original alignment.
+    var fields: vector(void*) = default;
+    defer fields.dispose();
+    if !fields.reserve(2 * storage.slots.length + 1) { backend_resource_fail(b, WorkBudgetError.Memory); return null; }
+    var at: usize = 0;
+    foreach (var &slot in &storage.slots) {
+        if at < slot.offset {
+            fields.push(LLVMConstStringInContext(b.context, data.data + at, convert(u32, slot.offset - at), 1));
+        }
+        var value = LLVMConstNull(b.pointer_type);
+        if slot.target == null && slot.function == null {
+            var reference = type_object_intern(&b.type_values, &slot.type);
+            backend_require(b, reference != 0);
+            value = LLVMConstInt(LLVMIntTypeInContext(b.context, convert(u32, slot.size * 8)), reference, 0);
+        } else if patch {
+            value = slot.function == null ? backend_storage_address(b, slot.target, slot.target_offset)
+                : backend_function_reference(b, slot.function);
+        }
+        if backend_failed(b) { return null; }
+        fields.push(value);
+        at = slot.offset + slot.size;
+    }
+    if at < data.length {
+        fields.push(LLVMConstStringInContext(b.context, data.data + at, convert(u32, data.length - at), 1));
+    }
+    return LLVMConstStructInContext(b.context, fields.data, convert(u32, fields.length), 1);
+}
+
+// Only the stage's own startup operations may be replaced by static data.
+// Index by the checked module locals so shared edges and cycles require no
+// recursive initialization or search by spelling.
+fn backend_library_storage(b: Backend*, root: void*): bool {
+    var locals = &sem_get(root).locals;
+    if !b.globals.reserve(locals.length) { backend_resource_fail(b, WorkBudgetError.Memory); return false; }
+    foreach (var item in locals) {
+        var n = sem_get(item);
+        var storage = bits(FoundationStorage*, compiler_node_get(item, CompilerStagedStorage));
+        // The executable's table decoder also uses temporary declarations.
+        if storage == null { b.globals.push(default); continue; }
+        b.source_offset = n.start;
+        var value = backend_storage_value(b, n, storage, false);
+        if value == null { return false; }
+        var global = LLVMAddGlobal(b.module, LLVMTypeOf(value), "tower.staged");
+        LLVMSetLinkage(global, LLVMPrivateLinkage);
+        LLVMSetAlignment(global, convert(u32, semantic_alignment(&n.type)));
+        LLVMSetInitializer(global, value);
+        b.globals.push({ entity: item, value: global });
+    }
+    foreach (var &binding in &b.globals) {
+        if binding.entity == null { continue; }
+        var storage = bits(FoundationStorage*, compiler_node_get(binding.entity, CompilerStagedStorage));
+        if storage.target == null && storage.slots.length == 0 { continue; }
+        var n = sem_get(binding.entity);
+        b.source_offset = n.start;
+        var value = backend_storage_value(b, n, storage, true);
+        if value == null { return false; }
+        LLVMSetInitializer(binding.value, value);
+    }
+    return true;
+}
+
 fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool,
     bindings: vector(void*)*, implementation: void*, capture_stdout: bool, selected: void*): bool {
     if implementation != null {
@@ -1076,17 +1168,16 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         backend_fail(b, "Temporal scalar lowering requires an isolated library");
         return false;
     }
+    var initialize_storage = false;
     if library {
         var program = sem_get(root);
         foreach(var & item in &program.items) {
             var n = sem_get(*item);
-            var allowed = n.kind == KFunction;
-            var type = n.kind == KType;
-            if type {
-                allowed = true;
+            if n.staged_initializer && b.execution_profile == BackendExecutionProfile.Ordinary {
+                initialize_storage = true;
+                continue;
             }
-            failed = !allowed;
-            if failed {
+            if n.kind != KFunction && n.kind != KType {
                 b.source_offset = n.start;
                 backend_fail(b, "Library source cannot contain top-level executable statements");
                 return false;
@@ -1300,6 +1391,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         backend_require(b, vector_push(&b.functions, function));
         i++;
     }
+    if initialize_storage && !backend_library_storage(b, root) { return false; }
     backend_observe(b, phase, false);
     phase = BackendPhase.IR;
     backend_observe(b, phase, true);

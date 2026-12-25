@@ -1363,6 +1363,27 @@ A `comptime` inside a function body yields the same storage on every call.
 Function values and captured syntax handles inside the storage keep their
 bindings.
 
+A library built from Tower source can keep this storage in its object
+file. For example, use the `Node` and `graph` definitions above and put
+the stage inside the exported function.
+
+```tower
+export fn next_value(): i32 {
+    var n = comptime(graph());
+    var before = n.left.value;
+    n.right.value++;
+    return before;
+}
+```
+
+Compile the library with `--library --emit object` and link a separate
+client with `--link`. The first two calls return 31 and 32. The object
+contains the initial bytes and target addresses, so the client needs
+no startup call. Each separately compiled copy owns its storage.
+User-written top-level executable statements still fail in a library.
+Recompiling a printed Foundation listing loses the distinction between
+generated initialization and user-written statements.
+
 The stage expression reports an address that cannot be relocated. That
 includes a local of the finished evaluation, freed storage, an address
 stored in non-pointer data, pointer bytes not written as an address, an

@@ -5,6 +5,8 @@ import .tests.nodes;
 // Reserved high lifecycle IDs belong to Tower compiler payloads. The explicit
 // self-test ID exercises this same dispatch without a native callback registry.
 // Keep this object separate from allocation: utility-only clients need no graph.
+extern fn foundation_storage_dispose(data: void*): void;
+
 extern fn foundation_node_dispose(data: void*): void;
 
 extern fn syntax_node_dispose(data: void*): void;
@@ -32,6 +34,10 @@ export fn tower_entity_finalize(kind: usize, component: void*, data: void*): voi
     }
     if kind == compiler_check_lifecycle() {
         syntax_check_dispose(data);
+        return;
+    }
+    if kind == compiler_staged_storage_lifecycle() {
+        foundation_storage_dispose(data);
         return;
     }
     if kind == compiler_foundation_lifecycle() {

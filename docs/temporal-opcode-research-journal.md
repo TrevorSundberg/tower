@@ -263456,3 +263456,47 @@ This establishes narrower dependencies. Repair still takes longer than
 the ordinary 1.714 s frontend. Saving recorder visits across multiple
 independent intervals and reducing history storage remain open. The CLI
 backend and linker still run in full.
+
+## Static storage for an exported Tower function
+
+25 December 2026. The [example](tower.md#compile-time-value-goals) uses a
+writable cyclic allocation returned by `comptime`. Previously a valid stage
+such as `return *comptime(make_word());` in an exported function ran in
+an executable but failed under `--library`. The library check rejected
+the compiler's own module initialization.
+
+The [checker](../scaffolding/compiler/semantic_evaluation_storage.tower)
+marks just the statements it generates for relocated storage. Once it
+has built the executable initialization, the declaration takes ownership
+of the same target bytes and typed reference slots used by later stages.
+The [library lowering](../scaffolding/backend/lowering.tower) declares
+private writable data with the target alignment, then fills in the
+addresses. It uses checked module indices for shared and cyclic edges,
+and the existing function bindings and type table for those values.
+The ordinary executable still runs its original initialization. Printed
+Foundation source does not encode the compiler's ownership mark. Library
+input from that text retains the top-level statement restriction, as do
+the separate Temporal profiles.
+
+[The existing driver link check](../scaffolding/tests/driver.tower) now
+observes a write through a staged interior pointer via a callback on its
+second call, with and without an extra unit. The previous compiler failed
+to build this fixture. A second source still rejects a user statement
+after a valid stage on line 3.
+
+On Linux x64, QEMU AArch64 and WASI, 13 separate library and client
+pairs passed at one and four workers and with optimization disabled.
+These included a one-past pointer, distinct empty allocations, a large
+relocation table, imported and nested stages, callbacks, type values
+and the two calls in the manual. Optimized IR inputs and object bytes
+matched across worker counts. The three existing staged storage tests
+kept identical Foundation, raw LLVM and object bytes at both pointer
+widths. Graph and Fast reported zero failures. Valgrind found no errors
+or lost bytes compiling the small cycle and the large table.
+
+The optional storage suite also failed on unmodified `1f830b5c4`.
+The evaluator registers three kinds and the test root has two free
+child slots. Tests now cover the third attachment failing under a full
+budget, rollback of all three kinds and success with precharged space.
+The page test denies both speculative growth and its ordinary retry.
+The component fault fixture separately checks recovery from one denial.

@@ -143,14 +143,17 @@ fn generic_result_storage_tests(result_sweep: function(void)): void {
         }
         for(var tag = convert(u32, SemanticAdmissionOperation.Constructor); tag < convert(u32, SemanticAdmissionOperation.Count); tag++) {
             var operation = convert(SemanticAdmissionOperation, tag);
-            var calls = semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.None);
+            var calls = semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.None, false);
             for(var allowed: usize = 0; allowed < calls; allowed++) {
-                semantic_admission_storage_trial(width, operation, allowed, WorkBudgetError.Memory);
+                semantic_admission_storage_trial(width, operation, allowed, WorkBudgetError.Memory, false);
             }
-            semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Capacity);
-            semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Busy);
+            semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Capacity, false);
+            if operation == SemanticAdmissionOperation.Begin {
+                semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.None, true);
+            }
+            semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Busy, false);
             if operation != SemanticAdmissionOperation.Expression {
-                semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Exhausted);
+                semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Exhausted, false);
             }
         }
         var initialize_calls = semantic_initialize_storage_trial(width, unlimited, WorkBudgetError.None);
@@ -263,7 +266,8 @@ fn semantic_known_admission_trial(width: u32, operation: KnownAdmissionOperation
     return calls;
 }
 
-fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOperation, allowed: usize, wanted: WorkBudgetError): usize {
+fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOperation, allowed: usize,
+    wanted: WorkBudgetError, precharge: bool): usize {
     var buffers = tower_test_buffer_count();
     var budget: WorkBudget = default;
     var world: void* = null;
@@ -316,7 +320,16 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
     var occupied: WorkReservation = default;
     var view: void* = null;
     var next_id = store.next_id;
-    if wanted == WorkBudgetError.Capacity {
+    // Begin attaches three kinds. The third spills the root's child index
+    // unless the room is already paid for before the budget is exhausted.
+    var owner = bits(Entity*, root);
+    if precharge {
+        while owner.child_capacity - owner.child_count < 3 {
+            utility_check(sem_create_result(root, &error) != null, "Reserve space for evaluation kinds");
+        }
+    }
+    var children = owner.child_count;
+    if wanted == WorkBudgetError.Capacity || precharge {
         if operation == SemanticAdmissionOperation.Expression {
             var kind_entity = bits(Entity*, context.evaluation_results);
             utility_check(kind_entity.instance_count != 0, "Warm evaluation component exists");
@@ -345,16 +358,13 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
     calls = tower_test_buffer_allocations() - calls;
     if wanted == WorkBudgetError.Exhausted { store.next_id = next_id; }
     if view != null { entity_view_close(view); }
-    // Entity descriptors and containment are not component-page grants. A
-    // kind-only begin succeeds under page pressure; do not invent Capacity.
-    var cause = operation == SemanticAdmissionOperation.Begin && wanted == WorkBudgetError.Capacity ? WorkBudgetError.None : wanted;
-    if program.resource.error != cause {
+    if program.resource.error != wanted {
         puts("Semantic admission: operation, width, allowed, actual, wanted");
         generic_clone_number(convert(usize, operation)); generic_clone_number(convert(usize, width)); generic_clone_number(allowed);
-        generic_clone_number(convert(usize, program.resource.error)); generic_clone_number(convert(usize, cause));
+        generic_clone_number(convert(usize, program.resource.error)); generic_clone_number(convert(usize, wanted));
     }
-    utility_check(program.resource.error == cause, "Semantic admission preserves its exact producer failure");
-    if cause == WorkBudgetError.None {
+    utility_check(program.resource.error == wanted, "Semantic admission preserves its exact producer failure");
+    if wanted == WorkBudgetError.None {
         if operation == SemanticAdmissionOperation.Constructor {
             utility_check(constructor != null && constructor.query != 0 && constructor.current == parent.current
                 && constructor.construction_owner == &parent && !constructor.checked,
@@ -363,7 +373,8 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
             utility_check(sem_constructor_add(&context, subject, &parent) == constructor
                 && context.declaration_jobs.length == jobs, "Constructor admission reuses its retained query identity");
         } else {
-            utility_check(context.evaluation_results != null && context.evaluation_ready != null, "Evaluation kinds publish together");
+            utility_check(context.evaluation_results != null && context.evaluation_ready != null
+                && context.evaluation_staged != null, "Evaluation kinds publish together");
             if preparing {
                 utility_check(kind != null && (operation == SemanticAdmissionOperation.Clone ? context.evaluation_clone_registered
                     : context.evaluation_registered) == context.evaluation_jobs.length, "Preparation registration advances only its complete frontier");
@@ -379,8 +390,9 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
         utility_check(program.resource.offset == 73 && constructor == null && kind == null
             && value.bits == 0, "Admission failure cannot publish a constructor or evaluated value");
         if operation == SemanticAdmissionOperation.Begin {
-            utility_check(context.evaluation_results == null && context.evaluation_ready == null,
-                "Failed evaluation kind pair is retired before publication");
+            utility_check(context.evaluation_results == null && context.evaluation_ready == null
+                && context.evaluation_staged == null && owner.child_count == children,
+                "Failed evaluation retires all three kinds before publication");
         }
         var allocations = tower_test_buffer_allocations();
         var tasks = context.queries.tasks.length;

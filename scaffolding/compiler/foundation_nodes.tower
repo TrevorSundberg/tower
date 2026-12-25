@@ -15,6 +15,11 @@ export fn foundation_node_init(value: FoundationNode*): void {
     value.alignment = 1;
 }
 
+export fn foundation_storage_dispose(value: FoundationStorage*): void {
+    value.data.dispose();
+    value.slots.dispose();
+}
+
 export fn foundation_node_dispose(value: FoundationNode*): void {
     value.name.dispose();
     value.items.dispose();

@@ -2,6 +2,7 @@ import tower;
 import semantic_context_types;
 import semantic_evaluation_types;
 import foundation_tags;
+import component_kinds;
 import foundation_types;
 import semantic_context;
 import semantic_control;
@@ -281,7 +282,7 @@ fn sem_staged_run(result: SemanticEvaluation*, entry: SemanticStagedStorage*): b
 }
 
 // Record a reference stored in object `origin` for later stages' copies.
-fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usize, address: u64, size: usize, slot: IMStagedSlot): bool {
+fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usize, address: u64, size: usize, slot: FoundationStorageSlot): bool {
     slot.offset = convert(usize, address - result.storage.data[origin].address);
     slot.size = size;
     if !vector_push(&result.storage.data[origin].slots, slot) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return false; }
@@ -310,7 +311,7 @@ fn sem_staged_patched(c: SemanticContext*, result: SemanticEvaluation*, type: Fo
     var index = sem_staged_object(c, result, bits_value);
     if index == 0 { return false; }
     var object = result.storage.data[index - 1];
-    var slot: IMStagedSlot = { target: object.declaration, target_offset: bits_value - object.address, ..default };
+    var slot: FoundationStorageSlot = { target: object.declaration, target_offset: bits_value - object.address, ..default };
     return sem_staged_slot(c, result, origin, address, size, slot);
 }
 
@@ -410,7 +411,7 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
         var index = sem_staged_object(c, result, bits_value);
         if index == 0 { return null; }
         var object = result.storage.data[index - 1];
-        var slot: IMStagedSlot = { target: object.declaration, target_offset: bits_value - object.address, ..default };
+        var slot: FoundationStorageSlot = { target: object.declaration, target_offset: bits_value - object.address, ..default };
         if !sem_staged_slot(c, result, origin, address, size, slot) { return null; }
         // The patch table writes this address after the run's zeros.
         if run && result.tabled { return sem_surface_constant(c, parent, type, 0); }
@@ -421,7 +422,7 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
     if !sem_ok(c) { return null; }
     var value = sem_get(leaf);
     if value.kind == KFunctionReference || value.kind == KTypeReference {
-        var slot: IMStagedSlot = { function: value.kind == KFunctionReference ? value.binding : null, type: value.element, ..default };
+        var slot: FoundationStorageSlot = { function: value.kind == KFunctionReference ? value.binding : null, type: value.element, ..default };
         if !sem_staged_slot(c, result, origin, address, size, slot) { return null; }
     }
     return leaf;
@@ -982,6 +983,16 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
         if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
         foreach (var &entry in &result.storage) {
             if !sem_ok(c) { return; }
+            if entry.imported { continue; }
+            // The byte and slot arrays still have readers in this semantic
+            // pass. Transferring the buffers leaves those borrowed views valid.
+            var error: WorkBudgetError;
+            var storage = bits(FoundationStorage*, compiler_world_component_result(
+                compiler_node_world(root), entry.declaration, CompilerStagedStorage, &error));
+            if storage == null { sem_type_resource(c, result.subject, error); return; }
+            *storage = { data: entry.data, slots: entry.slots, target: entry.target, offset: entry.offset };
+            entry.data = default;
+            entry.slots = default;
             if entry.object { continue; }
             sem_get(entry.declaration).value = entry.value;
             sem_staged_declare(c, result.subject, entry.declaration);
@@ -991,6 +1002,7 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
     // Follow the leading functions and type declarations, whose names the
     // generated declarations can then use, and precede everything else.
     var items = &sem_get(root).items;
+    for (var i = begin; i < items.length; i++) { sem_get(items.data[i]).staged_initializer = true; }
     var count = items.length - begin;
     var first: usize = 0;
     while first < begin && (sem_get(items.data[first]).kind == KFunction || sem_get(items.data[first]).kind == KType) { first++; }

@@ -214,6 +214,11 @@ export fn compiler_world_type_result(world: CompilerWorld*, kind: u32, error: Wo
         alignment = alignof(SyntaxCheckData);
         lifecycle = compiler_check_lifecycle();
     }
+    if kind == CompilerStagedStorage {
+        size = sizeof(FoundationStorage);
+        alignment = alignof(FoundationStorage);
+        lifecycle = compiler_staged_storage_lifecycle();
+    }
     type = entity_create_result(world.store, error);
     if type == null {
         return null;
@@ -290,6 +295,9 @@ export fn compiler_world_component_result(world: CompilerWorld*, owner: Entity*,
     }
     if kind == CompilerSyntaxCheck {
         fill(data, 0, sizeof(SyntaxCheckData));
+    }
+    if kind == CompilerStagedStorage {
+        *bits(FoundationStorage*, data) = default;
     }
     return data;
 }

@@ -40,28 +40,16 @@ struct IMValueProjection {
 // They survive nested calls and statement-cache resets, never another invocation.
 struct IMValueStorage { producer: void*; address: usize; bytes: usize; frame: usize; }
 
-// One address, function value or type value stored in relocated storage. A
-// pointer names the generated declaration it addresses; the other kinds name
-// the function or type the stage stored there.
-struct IMStagedSlot {
-    offset: usize;
-    size: usize;
-    target: void*;
-    target_offset: u64;
-    function: void*;
-    type: FoundationType;
-}
-
 // Published on a generated declaration of an explicit stage. A pointer
 // declaration names the object it addresses. An object declaration carries
 // its initial target bytes, with zeros where the slots store references.
-// The owning evaluation retains these arrays until compilation ends.
+// The evaluation lends these arrays until the declaration takes ownership.
 struct IMStagedStorage {
     target: void*;
     offset: u64;
     data: u8*;
     bytes: usize;
-    slots: IMStagedSlot*;
+    slots: FoundationStorageSlot*;
     slot_count: usize;
 }
 

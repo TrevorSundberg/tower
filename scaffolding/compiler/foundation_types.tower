@@ -15,6 +15,27 @@ struct FoundationType {
     denied_arithmetic: u32;
 }
 
+// One address, function value or type value stored in relocated storage. A
+// pointer names the generated declaration it addresses; the other kinds name
+// the function or type the stage stored there.
+struct FoundationStorageSlot {
+    offset: usize;
+    size: usize;
+    target: void*;
+    target_offset: u64;
+    function: void*;
+    type: FoundationType;
+}
+
+// Initial target bytes of a relocated object, or an address into another
+// declaration. The entity owns the buffers after the evaluator shuts down.
+struct FoundationStorage {
+    data: vector(u8);
+    slots: vector(FoundationStorageSlot);
+    target: void*;
+    offset: u64;
+}
+
 struct FoundationNode {
     kind: u32;
     type: FoundationType;
@@ -49,6 +70,7 @@ struct FoundationNode {
     external: bool;
     exported: bool;
     global: bool;
+    staged_initializer: bool; // Generated startup work represented by FoundationStorage in a library.
     script_call: bool; // Direct call through a resolved script import edge.
     comments: vector(u8); // Lexer-derived source metadata, never an operation.
     attributes: vector(void*); // Typed immutable values on this declaration entity.

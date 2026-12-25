@@ -22,7 +22,7 @@ struct SemanticStagedStorage {
     // An object's initial target bytes and the references stored in them,
     // which later stages copy. A reference names its object and byte offset.
     data: vector(u8);
-    slots: vector(IMStagedSlot);
+    slots: vector(FoundationStorageSlot);
     target: void*;
     offset: u64;
 }

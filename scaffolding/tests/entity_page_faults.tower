@@ -4,6 +4,7 @@ import utility_checks;
 
 // Exercise the production Tower store through its existing opaque interface.
 // The storage harness supplies deterministic, single-owner allocation failures.
+extern fn tower_test_buffer_fail_requests(after: usize, count: usize): void;
 extern fn entity_store_create():void*;
 extern fn entity_store_dispose(store:void*):bool;
 extern fn entity_create(store:void*):void*;
@@ -29,7 +30,9 @@ fn entity_page_add_trial(failure:usize):usize {
     var payloads:u64*[130];
     for(var i:usize=0;i<130;i++) { owners[i]=entity_create(store); }
     var before=tower_test_buffer_allocations();
-    tower_test_buffer_fail_after(failure);
+    // Deny speculative index growth and its ordinary-size retry.
+    // entity_component_faults_fixture_test also checks one denial.
+    tower_test_buffer_fail_requests(failure, 2);
     var failed=false;
     for(var i:usize=0;i<130;i++) {
         var component=entity_component_add(owners[i],type);
