@@ -263049,3 +263049,45 @@ followed by a retry. Invalid job counts, duplicate outputs, an empty
 port directory and an unrepresentable CMake list failed. The direct
 path preserved the previous binaries on a failed compilation, missing
 compiler output and a program returning 17. No tests were removed.
+
+### 2026-12-25 · Locate signed casts in indexed compute
+
+The signed pair in the vector word checks failed at its declaration.
+Following the suggestion to read fields instead exposed a different
+problem. A run-time `bits(i32, pixel.b)` failed at the function's opening
+brace. Moving the brace moved the diagnostic. Moving the cast did not.
+An inline pair of casts also produced a temporary for the inner one.
+
+`sem_control_local` can use the enclosing block as the parent of a
+temporary. The initializer still identifies the expression that produced
+it. Use that span when rejecting a scalar local in indexed compute,
+falling back to the declaration. Keep the existing locations for
+uninitialized declarations, records and arrays. Suggest `bits(u32, value)`
+for a raw bit read. A numeric conversion followed by a signed comparison
+would change meaning with that replacement. Only suggest a word vector
+for pixel bits when the profile has the pixel and word vector interfaces.
+This change adds no signed operations.
+
+On x86-64 Linux with LLVM 19, built `towerc` in Release using
+`playground/scripts/build-native.sh --configure-only` and Ninja against
+`91df423aa`. The [driver regression](../scaffolding/examples/shader_compute/README.md)
+failed on the parent and passed on the change. It checks the inner
+`bits` at 93:29, numeric `convert` at 100:17, the signed pair at 108:5
+and preservation of the previous valid shader. See the [inputs and
+working alternatives](../scaffolding/examples/shader_compute/indexed_frame/README.md).
+
+Compared 21 sources with `--emit shader --shader-stage compute`,
+`--indexed-storage 0:1 --workgroup-size 2x1x1` on Vulkan and WebIDL,
+one and four workers. Each run kept five accepted shaders and manifests
+byte-identical. Of the 16 rejections, 13 moved to the producing expression,
+one gained vector guidance and two kept the same error. Signed constants
+still fold. Validated SPIR-V with `spirv-val --target-env vulkan1.1`.
+Four packets including opposite swizzle orders matched independent word
+sums, CPU, Vulkan and Dawn WebGPU on an RTX 4060 Ti.
+
+On an idle Ryzen 5 9600X, alternated both compilers at one path with
+identical resources. After warmup, eight pairs of complete WebIDL
+compilations gave median times of 638.5 to 637.5 ms for the rejected
+cast and 653.5 to 652.5 ms for valid words with one worker. With four
+workers those pairs were 677 to 679.5 ms and 685 to 686.5 ms. Peak RSS
+stayed below 137 MiB. These small examples showed no consistent speedup.

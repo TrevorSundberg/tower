@@ -88,6 +88,13 @@ declaration identifies the packed two-, three- and four-word types.
 These locals add no buffer binding. The driver compares the generated
 SPIR-V with the two scalar reads in `read_copy`.
 
+For a single raw word, write `bits(u32, assets[0].b)`. For a pair, use
+`bits_lanes(lanes.vec(u32, 2), assets[0].bg)`. The indexed profile cannot
+store a run-time `i32`, even inside `bits(u32, bits(i32, assets[0].b))`.
+The diagnostic points to the inner `bits`. A numeric conversion such as
+`convert(i32, assets[0].b)` has different semantics. Reading the raw
+word would change the result of a signed comparison.
+
 Run the [driver regression](../README.md) with a current source build.
 
 ### Earlier binary and device evidence

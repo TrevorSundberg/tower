@@ -84,3 +84,27 @@ export fn assign_pair(frame: Frame*, control: u32*, commands: u32*, assets: lane
     var value = assets[0];
     value.xy = value.bg;
 }
+
+// A signed intermediate is unsupported even when the result is a word.
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn signed_bits(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    commands[0] = bits(u32, bits(i32, assets[0].b));
+}
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn signed_value(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var level = convert(i32, assets[0].b);
+    commands[0] = level < 0 ? 1 : 0;
+}
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn signed_pair(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var pair = bits_lanes(lanes.vec(i32, 2), assets[0].bg);
+    commands[0] = bits(u32, pair.x);
+}

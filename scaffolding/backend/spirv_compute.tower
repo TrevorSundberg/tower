@@ -2251,17 +2251,26 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         return true;
     }
     if out.indexed != null && n.kind == KDeclare {
-        if out.float4_record != null && n.value != null && shader_scalar(n, SUSize) {
-            var value = sem_get(n.value);
-            return indexed_local_error(out, value.start < value.end ? value : n,
-                "Indexed compute cannot store a runtime usize. Use a u32 index or a constant component selector");
-        }
         if n.type.pointers == 0 && n.type.scalar == SStruct {
-            return indexed_local_error(out, n, "Indexed compute cannot store a local vector or record of this type. Read individual fields or keep a pointer to storage");
+            return indexed_local_error(out, n, out.float4_record != null && out.word_vectors != null
+                ? "Indexed compute cannot store a local vector or record of this type. Use a u32 vector for raw pixel bits"
+                : "Indexed compute cannot store a local vector or record of this type. Read individual fields or keep a pointer to storage");
         }
         if n.type.pointers == 0 && n.type.scalar == SArray { return indexed_local_error(out, n, "Indexed compute does not support local arrays"); }
         if n.value == null { return indexed_local_error(out, n, "Indexed compute requires an initializer for this local"); }
-        return indexed_local_error(out, n, "Indexed compute does not support this local type");
+        // A temporary's declaration may point at the enclosing block.
+        var value = sem_get(n.value);
+        var site = value.start < value.end ? value : n;
+        if out.float4_record != null && shader_scalar(n, SUSize) {
+            return indexed_local_error(out, site,
+                "Indexed compute cannot store a runtime usize. Use a u32 index or a constant component selector");
+        }
+        if shader_scalar(n, SI32) {
+            return indexed_local_error(out, site, value.kind == KBits
+                ? "Indexed compute cannot store a runtime i32. Use bits(u32, value) for raw bits"
+                : "Indexed compute cannot store a runtime i32");
+        }
+        return indexed_local_error(out, site, "Indexed compute does not support this local type");
     }
     out.error = "unsupported Foundation statement"; return false;
 }
