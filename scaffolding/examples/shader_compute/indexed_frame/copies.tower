@@ -1,6 +1,7 @@
 import tower;
 import words;
 import library.float_vectors as lanes;
+import library.vector_bits;
 import library.graphics.indexed_compute;
 
 // One address calculation, four component reads. The second copy and the
@@ -53,7 +54,8 @@ export fn read_swizzle(frame: Frame*, control: u32*, commands: u32*, assets: lan
     var effect = at.workgroup_z;
     var lane = at.local_index;
     var pair = assets[effect * 2 + lane].bg;
-    var sample = bits(u32, pair.x) + bits(u32, pair.y);
+    var components = bits_lanes(lanes.vec(u32, 2), pair);
+    var sample = components.x + components.y;
     commands[effect * 40 + 3 + lane] = sample + frame.number + control[effect] + effect * 7 + lane * 13;
 }
 

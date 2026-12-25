@@ -262958,3 +262958,54 @@ The full 424 proposals, including the 31 historical refusals, remain
 open. No new compiler-specific reuse rules were added. Commands, frozen
 hashes, timings and transcripts are under
 `build/temporal-repair-profile/evidence` in the Temporal checkout.
+
+### 2026-12-25 · Reinterpret each vector lane as a word
+
+The indexed frame example previously saved a pair and called scalar
+`bits` on each field. Import [library.vector_bits](../scaffolding/library/vector_bits.tower)
+to write `bits_lanes(vec(u32, 2), pair)`. The ordinary imported rule
+resolves the input type without evaluating the input. A generic function
+takes the value once and applies scalar `bits` in field order. It admits
+two through four lanes of f32, i32 or u32. Size proposes a width and
+the checker then requires nominal equality with a vector of that width.
+
+Placing the rule in library.vector_lanes caused a grammar conflict with
+a user module defining the same spelling, even through an aliased import.
+The separate module leaves that client intact. An early implementation
+computed a vector type for invalid lane counts and reported an internal
+call. Guarding that query with `comptime if` locates scalar, mask,
+record and count errors at the user's call. An IDE completion case covers
+the import. Ordinary call formatting and highlighting apply.
+
+The [indexed example](../scaffolding/examples/shader_compute/indexed_frame/copies.tower)
+uses the f32 to u32 path. The shader emitter follows the actual two-pointer
+helper body. A checked optional protocol supplies packed local u32 vector
+identities. Width, component type, full initialization and a fresh result
+are required. A reversed helper matched the reversed selection. Integer
+locals cannot supply a float selector pointer. This does not add signed
+shader arithmetic, change buffer layout or define NaN behavior after
+arithmetic.
+
+From ba3eda9da, built with LLVM 19 Release via
+`playground/scripts/build-native.sh --configure-only` and Ninja. Checked
+80 prior inputs with one and four jobs on Vulkan and WebIDL. All 43 prior
+successes retained identical shaders and manifests. Two user bit helpers
+and a local word pair now succeed. An uninitialized word pair gets the
+more specific initialization error. Of 23 additional controls, 14 succeeded
+and nine failed as expected on both targets. Ran spirv-val for Vulkan 1.1.
+
+Eight warmed alternating one-worker WebIDL comparisons on the idle host
+gave medians of 552 ms before and after for the scalar example. The new
+form took 651 ms, down from 786.5 ms with the full vector operations
+dependency. The two forms emit identical SPIR-V. The latency difference
+is compile time, including the new import.
+
+The native type-errors suite and IDE tests passed. Graph and Fast
+agreed across x86_64 and WASI32 with one and four workers for 64 runs.
+Four successful programs also passed native execution, reformatting
+and Foundation replay. Checks include single evaluation, negative zero,
+a NaN payload, the smallest positive subnormal and negative infinity.
+The updated driver matched the scalar shader. Native CPU, RTX 4060 Ti
+Vulkan and Dawn WebGPU matched independent packet references for blue
+or alpha plus green. Weighting the second word by three distinguished
+blue-green from green-blue at exactly six output words.

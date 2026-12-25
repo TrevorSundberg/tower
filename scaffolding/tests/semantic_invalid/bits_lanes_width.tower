@@ -1,0 +1,5 @@
+import tower;
+import library.vector_bits;
+import library.float_vectors;
+var input: f32_3 = {1, 2, 3};
+var bad = bits_lanes(vec(u32, 4), input);

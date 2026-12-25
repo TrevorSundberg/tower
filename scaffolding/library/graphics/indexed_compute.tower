@@ -6,6 +6,8 @@ struct ReadOnlyFloat4Storage { group: u32; binding: u32; }
 extern fn tower_shader_read_only_float4_v1(layout: ReadOnlyFloat4Storage*, element: lanes.f32_4*): void;
 // Bind the shorter local results to the same checked vector family as the buffer.
 extern fn tower_shader_indexed_vectors_v1(pair: lanes.f32_2*, triple: lanes.f32_3*, element: lanes.f32_4*): void;
+// Local word vectors have no buffer binding. They hold the bits of each component.
+extern fn tower_shader_indexed_words_v1(pair: lanes.vec(u32, 2)*, triple: lanes.vec(u32, 3)*, quad: lanes.vec(u32, 4)*): void;
 
 // Optional final entry parameter. Both fields come from compute builtins.
 struct IndexedInvocation { local_index: u32; workgroup_z: u32; }

@@ -46,13 +46,13 @@ fn array_operation(entity: void*, count: usize, scalar: u32): bool {
 
 fn array_param(entity: void*, index: usize): FoundationNode* { return sem_get(sem_get(entity).parameters.data[index]); }
 
-fn array_vector_parameter(node: FoundationNode*, width: usize): bool {
+fn array_vector_parameter(node: FoundationNode*, width: usize, scalar: u32): bool {
     if !array_pointer(node, node.type.record) { return false; }
     var record = sem_get(node.type.record);
     if record.items.length != width || record.size != width * sizeof(f32) { return false; }
     for (var lane: usize = 0; lane < width; lane++) {
         var field = sem_get(record.items.data[lane]);
-        if !array_scalar(field, SF32) || field.byte_offset != lane * sizeof(f32) { return false; }
+        if !array_scalar(field, scalar) || field.byte_offset != lane * sizeof(f32) { return false; }
     }
     return true;
 }
@@ -62,7 +62,7 @@ fn array_vector_identities(p: ArrayTexelProtocol*): bool {
     if !array_operation(p.vectors, 3, SVoid) || !array_pointer(array_param(p.vectors, 2), p.record) { return false; }
     var pair = array_param(p.vectors, 0);
     var triple = array_param(p.vectors, 1);
-    if !array_vector_parameter(pair, 2) || !array_vector_parameter(triple, 3) { return false; }
+    if !array_vector_parameter(pair, 2, SF32) || !array_vector_parameter(triple, 3, SF32) { return false; }
     p.pair_record = pair.type.record;
     p.triple_record = triple.type.record;
     return true;
@@ -84,7 +84,7 @@ fn array_protocol_valid(p: ArrayTexelProtocol*, source: void*, destination: void
             || (p.add != null && !array_pointer(array_param(p.add, i), p.record)) { return false; }
     }
     var fields = &sem_get(p.record).items;
-    if !array_vector_parameter(array_param(p.load, coords + 1), 4) { return false; }
+    if !array_vector_parameter(array_param(p.load, coords + 1), 4, SF32) { return false; }
     var names: u8*[4] = {"r", "g", "b", "a"};
     for (var i: usize = 0; i < fields.length; i++) {
         var field = sem_get(fields.data[i]);

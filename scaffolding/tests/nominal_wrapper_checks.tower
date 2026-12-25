@@ -10,7 +10,7 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[44] = {
+    var cases: WrapperFailure[48] = {
         {"/tests/semantic_invalid/implicit_ambiguous_box.tower", "Ambiguous implicit conversion from box(i32) to i32", "packet;"},
         {"/tests/semantic_invalid/implicit_missing_size.tower", "Expected i32, got Size", "size);"},
         {"/tests/semantic_invalid/implicit_recursive_size.tower", "row(pack(size)[0]) -> pack -> Samples", "var Samples"},
@@ -35,6 +35,10 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/lane_type_count.tower", "Wrong argument count for template 'lanes.lane_type'", "lane_type(u32, u32)"},
         {"/tests/semantic_invalid/lane_type_inference.tower", "Cannot infer type argument 'V'", "lane_type()"},
         {"/tests/semantic_invalid/lane_type_record.tower", "lane_type expects", "lane_type(Pixel)"},
+        {"/tests/semantic_invalid/bits_lanes_width.tower", "bits_lanes requires the same number", "bits_lanes("},
+        {"/tests/semantic_invalid/bits_lanes_record.tower", "bits_lanes expects vectors", "bits_lanes("},
+        {"/tests/semantic_invalid/bits_lanes_scalar.tower", "bits_lanes expects vectors", "bits_lanes("},
+        {"/tests/semantic_invalid/bits_lanes_mask.tower", "bits_lanes expects vectors", "bits_lanes("},
         {"/tests/semantic_invalid/mask_record.tower", "any and all expect", "any(bad)"},
         {"/tests/semantic_invalid/mask_numeric.tower", "any and all expect", "all(numbers)"},
         {"/tests/semantic_invalid/select_values.tower", "both values to have the same type", "select_lanes(a, b, true)"},

@@ -510,6 +510,31 @@ four-lane `vec` of those types. A scalar input can also be `f64`, so a
 decimal literal such as `0.5` works directly. A vector cannot be reduced
 to a scalar or silently padded.
 
+### Reading the bits of each lane
+
+Import `library.vector_bits` for `bits_lanes(Target, value)`. It evaluates
+the value once and applies scalar `bits` to each corresponding lane.
+This preserves the sign of zero and the payload of a stored NaN. Use
+`convert_lanes` when you want the numeric value converted instead.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_bits;
+
+var words: vec(u32, 2) = {0x80000000, 0x3f800000};
+var pair = bits_lanes(f32_2, words);
+var reversed = bits_lanes(vec(u32, 2), pair.yx);
+print(pair.y == 1.0);                // true
+print(reversed.y == 0x80000000);     // true
+```
+
+Both types must be vectors of two, three or four `f32`, `i32` or `u32`
+components with equal lane counts. A matching byte size alone is
+insufficient. Use `bits` directly for a scalar. The
+[indexed compute example](../scaffolding/examples/shader_compute/indexed_frame/README.md#saving-selected-components)
+uses the `f32` and `u32` subset for local vectors.
+
 ### Adding a lane to a pair
 
 Use `append_lane(pair, last)` or `prepend_lane(first, pair)` to build a

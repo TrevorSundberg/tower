@@ -64,10 +64,12 @@ rules. Writes to the asset buffer remain invalid. The other entries in
 
 [`read_swizzle`](copies.tower) computes the same sum. The first letter
 selects blue for `pair.x`, the second selects green for `pair.y`.
+With `import library.vector_bits;`, read the two words together.
 
 ```tower
 var pair = assets[effect * 2 + lane].bg;
-var sample = bits(u32, pair.x) + bits(u32, pair.y);
+var components = bits_lanes(lanes.vec(u32, 2), pair);
+var sample = components.x + components.y;
 ```
 
 The subscript runs once. The swizzle takes a copy of the pixel, so it
@@ -78,6 +80,13 @@ stores with constant selectors. Dynamic selectors and swizzle assignment
 remain unsupported. The optional `tower_shader_indexed_vectors_v1`
 declaration in `library.graphics.indexed_compute` identifies the two- and
 three-component results. The buffer still has a 16-byte element stride.
+
+`bits_lanes` preserves the order and representation of each component.
+The indexed profile accepts local `f32` and `u32` vectors of equal width
+in either direction. The optional `tower_shader_indexed_words_v1`
+declaration identifies the packed two-, three- and four-word types.
+These locals add no buffer binding. The driver compares the generated
+SPIR-V with the two scalar reads in `read_copy`.
 
 Run the [driver regression](../README.md) with a current source build.
 

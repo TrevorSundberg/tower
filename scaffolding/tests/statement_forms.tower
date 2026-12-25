@@ -6,6 +6,7 @@ import library.float_constructors;
 import library.match_value;
 import library.inferred_arrays;
 import library.vector_lanes;
+import library.vector_bits;
 
 // The same source is checked with four- and eight-byte pointers.
 struct Packet { tag: u8; payload: u8*; }
@@ -308,6 +309,21 @@ print(countof(counts) == 3 && components(mask(signs)) == 3 && lanesof(resolved_t
     && convert_lanes(f32_3, masked) == masked && truncated.x == 3 && truncated.y == -2
     && seen == 3 && pair_at.x == 1 && pair_at.y == 2
     && fill_at.r == 3 && fill_at.g == 3 && fill_at.b == 3 && fill_at.a == 3);
+
+// Reinterpreting a vector preserves lane order and the original bits.
+fn packed_words(): bool {
+    var cursor = 0;
+    var pair = bits_lanes(vec(u32, 2), next_pair(&cursor));
+    var prefix: vec(u32, 3) = {0x80000000, 0x7fc00123, 1};
+    var rgba = bits_lanes(f32_4, append_lane(prefix, 0xff800000));
+    var signed = bits_lanes(vec(i32, 3), rgba.bgr);
+    var words = bits_lanes(vec(u32, 4), rgba);
+    var same = bits_lanes(vec(u32, 4), words);
+    return cursor == 2 && pair.x == 0x3f800000 && pair.y == 0x40000000
+        && signed.x == 1 && signed.y == 0x7fc00123 && signed.z == bits(i32, prefix.x)
+        && same.r == prefix.x && same.g == prefix.y && same.b == prefix.z && same.a == 0xff800000;
+}
+if !packed_words() || !comptime(packed_words()) { trap("Vector bit reinterpretation", 0); }
 
 // try returns a call's error code unless it is the zero value.
 fn step(fail: bool): Outcome { return fail ? Outcome.Failed : Outcome.None; }

@@ -133,6 +133,7 @@ library/test_fixtures.tower
 library/test_rejections.tower
 library/testing.tower
 library/vector.tower
+library/vector_bits.tower
 library/vector_lanes.tower
 library/work_arena.tower
 library/work_arena_api.tower

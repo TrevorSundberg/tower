@@ -1,0 +1,6 @@
+import tower;
+import library.vector_bits;
+import library.float_vectors;
+struct Pair { x: f32; y: f32; }
+var input: Pair = {1, 2};
+var bad = bits_lanes(vec(u32, 2), input);
