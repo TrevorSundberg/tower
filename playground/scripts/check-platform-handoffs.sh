@@ -12,11 +12,15 @@ flock -x 9
 scratch=$(mktemp -d "$root/.package.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 source playground/scripts/stage-spirv-tools.sh
+source playground/scripts/package-macos.sh
 prepared=$scratch/window-inputs
 mkdir -p "$prepared/build"
+build_handoff_tool "$PWD" scaffolding/tools/handoff_objects "$prepared/handoff_objects"
+build_handoff_tool "$PWD" tests/handoff_objects "$scratch/check-handoff"
+mkdir "$scratch/partial-clone"
+(cd "$scratch/partial-clone" && "$scratch/check-handoff" "$prepared/handoff_objects")
 
 prepare_macos() (
-    source playground/scripts/package-macos.sh
     package_macos "$prepared" "$@"
 )
 

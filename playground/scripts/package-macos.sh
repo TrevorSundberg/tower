@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Linux producers for the existing macos_metal and macos_window native jobs.
+build_handoff_tool() {
+    "$1/bootstrap/linux-x64/towerc" "$1/$2.tower" --jobs 1 --library --emit object -o "$3.o"
+    clang-19 "$3.o" -o "$3"
+}
+
 package_macos() (
 set -euo pipefail
 export LC_ALL=C
@@ -32,9 +37,9 @@ bound_revision=bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a
 shallow=$(git -C "$repo" rev-parse --is-shallow-repository)
 require_commit() {
     [[ $1 =~ ^[a-f0-9]{40}$ ]] || die "Expected a full commit ID: $1"
-    if ! git -C "$repo" cat-file -e "$1^{commit}" 2>/dev/null; then
+    if ! GIT_NO_LAZY_FETCH=1 git -C "$repo" cat-file -e "$1^{commit}" 2>/dev/null; then
         if [[ $shallow == true ]]; then
-            git -C "$repo" fetch --no-tags --depth=1 origin "$1"
+            git -C "$repo" fetch --no-tags --depth=1 --no-filter origin "$1"
         else
             git -C "$repo" fetch --no-tags origin "$1"
         fi
@@ -48,10 +53,17 @@ mkdir -- "$3"
 stage=$(cd "$3" && pwd -P)
 cd "$stage"
 
+# upload-pack disables lazy fetches when the local parent is a partial clone.
+# Materialize the requested tree there before serving a detached child.
+if [[ $shallow == true && ! $prepared ]]; then
+    build_handoff_tool "$repo" scaffolding/tools/handoff_objects "$stage/handoff_objects"
+fi
+
 # A shallow clone only transfers advertised refs. A pin fetched by object ID
 # can exist solely in the parent's object store, so request that exact snapshot.
 checkout() {
     if [[ $shallow == true ]]; then
+        "${prepared:-$stage}/handoff_objects" "$repo" "$1^{tree}"
         git init --quiet "$2"
         git -C "$2" remote add origin "$repo"
         git -C "$2" fetch --quiet --no-tags --depth=1 origin "$1"

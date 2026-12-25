@@ -264099,3 +264099,43 @@ The [Stronghold proof journal](research/stronghold-proofs-proposal.md#2026-12-25
 records the first and last use checks for an address copied
 in a conditional arm. This extends the proof of the selected
 Foundation operations and leaves temporal execution unchanged.
+
+### 2026-12-25 · Serve pinned macOS package trees from filtered Git checkouts
+
+Jenkins [#1127](https://kinmenkill.com/agents/jenkins/job/tower/1127/console)
+and [#1128](https://kinmenkill.com/agents/jenkins/job/tower/1128/console)
+on 228ed5a73 reached the window producer after Windows tooling and Metal.
+The parent had commit dcd640ac3 but lacked 343 blobs from its tree,
+including 8f3fd04ef. The child requested that exact commit at depth one.
+The local Git upload-pack disabled lazy fetching, so the child got a bad
+pack header and exited 128. Make reported 2 after its other jobs drained.
+The shallow checkout fix from 0aa889b5f handles unadvertised commits.
+It assumed all referenced blobs were present. A filtered fetch can leave
+that assumption false even when cat-file confirms the commit.
+
+Request a complete snapshot when a shallow parent needs a new pin.
+Before serving each shallow child, use handoff_objects to list the chosen
+tree only. Fetch missing object IDs in one request without updating refs
+or FETCH_HEAD. Suppress both the inherited blob filter and negotiation
+against refs whose reachable objects may be missing. The existing checkout
+and package checksum checks remain mandatory. Full local clones keep their
+shared checkout path. No changes to project permissions or Jenkins timeouts.
+
+On the President Linux x64 host with Git 2.39.5, Clang 19 and the pinned
+bootstrap, I reproduced the missing set in a depth-one blob:none clone
+using a local origin. The child fetch failed with 128 after 1.92 s.
+The changed package-macos.sh window command with the display pin and
+--monitor-selection reached the intentionally disabled first SDK download
+in 8.33 s (8.94 user, 1.61 system, 570352 KiB peak for the whole probe).
+Application, display and tools had clean detached trees b6088d286,
+cf837c948 and bf56a37f2. Neither historical tree had missing objects.
+A warm tools scan took under 0.01 s and 5408 KiB peak. These are single
+checkout probes, separate from full release measurements.
+
+The Linux handoff stage runs tests/handoff_objects.tower in private scratch.
+A local origin supplies a promised file through a tracked ref. The test
+prepares the tree, takes the origin offline, prepares it again and checks
+the content in a fresh detached child. It passed in 0.11 s excluding the
+compiler. Substituting a no-op failed the child fetch. The first helper
+without --refetch and --no-filter also failed this fixture. The two failures
+exercise missing objects and incorrect negotiation respectively.

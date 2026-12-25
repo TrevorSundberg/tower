@@ -1,0 +1,37 @@
+import tower;
+import .scaffolding.tools.tool_process_linux;
+
+extern fn system(command: u8*): i32;
+extern fn puts(text: u8*): i32;
+extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
+extern fn rename(from: u8*, to: u8*): i32;
+
+// Run in an empty scratch directory. The tracked ref reaches the pin, but
+// its blob is promised. Remove the upstream before serving the child.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    if setenv("GIT_ALLOW_PROTOCOL", "file", 1) != 0
+        || setenv("GIT_CONFIG_GLOBAL", "/dev/null", 1) != 0
+        || setenv("GIT_CONFIG_NOSYSTEM", "1", 1) != 0 { return 1; }
+    if system("git init -q --bare origin") != 0
+        || system("git -C origin config uploadpack.allowFilter true") != 0
+        || system("printf 'commit refs/heads/main\\ncommitter Fixture <test@example.invalid> 1000000000 +0000\\ndata 3\\npin\\nM 100644 inline example\\ndata 4\\npin\\n\\n' | git -C origin fast-import --quiet") != 0
+        || system("git init -q parent") != 0
+        || system("git -C parent remote add origin ../origin") != 0
+        || system("git -C parent fetch -q --depth=1 --filter=blob:none origin main") != 0
+        || system("git -C parent rev-list --objects --no-object-names --missing=print FETCH_HEAD^{tree} | grep -q '^?'") != 0 {
+        puts("Expected a shallow parent with a missing blob"); return 1;
+    }
+    var prepare: u8*[4] = {argv[1], "parent", "FETCH_HEAD^{tree}", null};
+    if tool_process_status(tool_process(argv[1], &prepare[0])) != 0
+        || rename("origin", "offline") != 0
+        || tool_process_status(tool_process(argv[1], &prepare[0])) != 0
+        || system("git init -q child") != 0
+        || system("git -C child fetch -q --no-tags --depth=1 ../parent $(git -C parent rev-parse FETCH_HEAD)") != 0
+        || system("git -C child checkout -q --detach FETCH_HEAD") != 0
+        || system("printf 'pin\\n' | cmp - child/example") != 0 {
+        puts("Could not serve the exact pin from the offline parent"); return 1;
+    }
+    puts("Verified the nested package checkout from a partial Git clone");
+    return 0;
+}

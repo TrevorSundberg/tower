@@ -1,0 +1,49 @@
+import tower;
+import tool_process_linux;
+
+extern fn tmpfile(): void*;
+extern fn fileno(file: void*): i32;
+extern fn fclose(file: void*): i32;
+extern fn fseek(file: void*, offset: i64, origin: i32): i32;
+extern fn fgets(line: u8*, size: i32, file: void*): u8*;
+extern fn fputs(line: u8*, file: void*): i32;
+extern fn ferror(file: void*): i32;
+extern fn puts(text: u8*): i32;
+
+// The local upload-pack serving a nested checkout cannot lazily fetch blobs.
+// Ask the parent for just the missing objects of the selected tree in one
+// request. Never walk the pin's history or update refs or FETCH_HEAD.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("Usage: handoff_objects REPOSITORY TREE"); return 2; }
+    var listing = tmpfile();
+    if listing == null { return 1; }
+    defer fclose(listing);
+    var git = "/usr/bin/git";
+    var list: u8*[11] = {"git", "-C", argv[1], "rev-list", "--objects",
+        "--no-object-names", "--missing=print", "--end-of-options", argv[2], "--", null};
+    var status = tool_process_status(tool_process_output(git, &list[0], fileno(listing)));
+    if status != 0 { return status; }
+    var start: i32 = 0;
+    if fseek(listing, 0, start) != 0 { return 1; }
+    var missing = tmpfile();
+    if missing == null { return 1; }
+    defer fclose(missing);
+    var needed = false;
+    // Optional '?' prefix, up to 64 hex digits, newline and NUL.
+    var line: u8[67];
+    while fgets(&line[0], convert(i32, sizeof(line)), listing) != null {
+        if line[0] == *"?" {
+            if fputs(&line[1], missing) < 0 { return 1; }
+            needed = true;
+        }
+    }
+    if ferror(listing) != 0 { return 1; }
+    if !needed { return 0; }
+    if fseek(missing, 0, start) != 0 { return 1; }
+    puts("Fetching missing Git objects for the pinned package tree");
+    // A local ref may already reach a missing blob through the filtered tree.
+    // Do not negotiate it away as a common object or inherit blob:none.
+    var fetch: u8*[13] = {"git", "-C", argv[1], "fetch", "--no-tags", "--no-write-fetch-head",
+        "--no-auto-maintenance", "--refetch", "--no-filter", "--quiet", "--stdin", "origin", null};
+    return tool_process_status(tool_process_stdio(git, &fetch[0], fileno(missing), -1, -1));
+}
