@@ -2957,10 +2957,12 @@ var original = *display;
 var proposed = *offer;
 if proposed < 40 {
     prices[0] = *offer;
+    print(original);
     print(prices[0]);
     prices[1] = original;
 } else {
     prices[0] = prices[2];
+    print(original);
     print(prices[0]);
 }
 var current = &prices[0];
@@ -2971,11 +2973,17 @@ Use `current` to read the new price. The indexed write ended
 `original` is still yours. No path writes the third element, so
 the example keeps a reference to it across both comparisons.
 
-After a successful allocation the example prints 31 during the
-trial, then 16 three times and 45. Change 31 to 41 and it prints
-45 five times. Try replacing `*current` with `*display` to see
-Stronghold catch the stale reference. Restore the fresh read to
-run the proof.
+The first two lines show the old and new prices. The second decision
+prints the price before and after restoring the backup. With a
+successful allocation the output is 16, 31, 31, 16, 16, 16, 45.
+Change 31 to 41 to see the old price of 16 followed by five 45s.
+
+Try `print(*display);` in place of `print(original);`. Stronghold
+catches the stale reference even in the branch you did not take.
+Restore the saved number to run the proof. The proof traces each
+saved print to the earlier load that supplied the word. It also
+checks that displaying the word makes no new array access and
+does not release any pending reference.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/trial_price.tower

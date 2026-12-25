@@ -91,6 +91,12 @@ Finish using any references to that destination first. Take a
 fresh address afterward, even if the write kept the same price.
 You can still use references to untouched elements.
 
+To display the old price after the write, copy it first with
+`var original = *display;`. You can use `print(original);` inside
+either branch or after the comparison. Printing that number does
+not read the array again. If you need the new price too, use
+`print(prices[0]);` or take a fresh reference.
+
 At the [next comparison](../examples/proofs/stronghold_access/price_changes.tower),
 a local writer can restore a saved price. When that writer goes
 out of scope, take a fresh address after the branch. That address

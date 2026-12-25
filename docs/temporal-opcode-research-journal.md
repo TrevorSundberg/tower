@@ -262749,3 +262749,13 @@ including compilation, .NET startup and oracle checks.
 
 The small differences measure total harness cost. They establish no
 change in gameplay performance. No private recordings were used.
+
+### 2026-12-25 · Stronghold keeps a copied number across a write
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-25--printing-a-saved-number-inside-either-branch)
+records how the array checker handles a saved number printed in
+either branch. The proof connects each print to its earlier load
+and preserves pending reference uses. Both Stronghold drivers and
+twelve focused tests passed. One and four workers rejected all
+100 altered proofs each. The trial example now shows the previous
+price beside the new one. Temporal execution is unchanged.

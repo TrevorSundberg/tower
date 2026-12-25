@@ -13520,3 +13520,69 @@ and skipped one. All 298 assets matched during local verification.
 The verified archive contained all 33 files of 24 editable examples.
 Jenkins #1088 selected that revision. Its workflow waited 3 ms,
 then waited for an executor until between 07:01:25 and 07:01:50 UTC.
+
+### 2026-12-25 · Printing a saved number inside either branch
+
+In [trial price](../../scaffolding/examples/proofs/stronghold_access/trial_price.tower),
+`var original = *display;` saves a value. Overwriting `prices[0]`
+ends the old reference. Both branches can now show the old number
+beside the new price. The second decision can print a number while
+a new reference still awaits its first use. Replacing the print
+with a read through the expired reference fails even on the
+untaken path. The previous profile rejected the valid print at
+17:9 in source and 83:29 in emitted Foundation.
+
+The [profile](../../scaffolding/stronghold/array_owner.tower)
+checks the saved slot, fresh temporary and actual print operand
+together. A two-row print can interrupt consecutive uses of a
+reference. In that case we track its slot explicitly and leave it
+alone across the print. A reassignment points to the saved local
+and suggests using a new name. This needs no new syntax or runtime
+metadata.
+
+[The proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower)
+connects each executed saved print to the earlier load that
+provided its number. `savedStep`, `reachPrint` and `printsInRun`
+use the state at that load and at the print. The printed word
+matches the load even if the cell has since changed. The print
+leaves storage and references unchanged. In a
+[chain of decisions](../../scaffolding/tests/proof_lean_decision_chain.tower),
+`printCounters` also keeps the version and first-use scans
+unchanged. Only the selected path contributes output.
+The replay still assumes faithful projection of typed Foundation,
+valid layout and primitive semantics for one initialized scoped
+array of machine words with checked constant indices. It does
+not establish general alias safety or verify the backend. The
+compiler checks the profile independently of this proof replay.
+
+**Reproduction.** Follow the [proof guide](../../scaffolding/examples/proofs/README.md)
+with Clang 19 and Lean 4.37.0 and run
+`ctest -V -R '^tower-proof-(lean-)?(trial-price|sale-label|price-changes|local-price|branch-call|branch-price)$'`.
+All twelve tests passed in 582.48 s. Both Stronghold drivers passed
+in 214.07 s after refining the reassignment diagnostic. Regenerating
+all six exports after that change preserved the proof text. The two
+chains each checked 647 roots without axioms and 5,512 declarations
+with one and four workers. Each single decision checked 534 roots
+and 5,121 declarations. Substituting expression 1523 for each of
+the previous 96 proofs and four new proofs in the trial export
+produced 200 rejections at the changed declarations.
+
+On both target widths, incrementing each of 303 row fields or 75
+slot IDs individually failed reconstruction. Three consistent
+changes passed, including printing a different saved name with the
+same value. In Graph and Fast on x86-64 and wasm32, 40 valid runs
+across source and Foundation matched ordinary Tower. All 48 invalid
+runs failed before output. Editing Foundation directly produced
+eight more matches and 32 rejections. All twelve valid inputs
+passed Lean's axiom audit. All twenty invalid inputs emitted no
+proof. These counts describe tests of the implementation.
+
+**Earlier qualification.** Jenkins #1088 passed for `f137ddc13`
+in about 1,033–1,059 s on the executor. Both artifact downloads
+returned HTTP 404 twice and the public receipt still named
+`d9eec2ad2`, so publication remains unverified. After reconciling
+an upstream change, the full local recipe for `a4d68618f` passed
+in 885.867 s. All 150 language and 26 driver tests passed. Node
+passed 556 with two skips and Playwright 227 with one skip. The
+package matched all 33 files of 24 examples. Jenkins queued this
+revision as item 4822.

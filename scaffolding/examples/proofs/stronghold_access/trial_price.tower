@@ -15,10 +15,13 @@ if prices != null {
     var proposed = *offer;
     if proposed < 40 {
         prices[0] = *offer;
+        // The number we saved still holds the old price.
+        print(original);
         print(prices[0]);
         prices[1] = original;
     } else {
         prices[0] = prices[2];
+        print(original);
         print(prices[0]);
     }
 
@@ -28,6 +31,7 @@ if prices != null {
     // Restore the backup after the trial, or apply the limit to both prices.
     if listed < 40 {
         var backup = &prices[1];
+        print(listed);
         prices[0] = *backup;
         print(prices[0]);
     } else {

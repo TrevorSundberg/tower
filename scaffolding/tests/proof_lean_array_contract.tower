@@ -217,7 +217,10 @@ fn record_word_use(data: void*, save: bool, slot: usize): bool {
     var d = bits(ArrayProjection*, data);
     d.words = true;
     if !d.interleaved || !d.slots.push(convert(u64, slot)) { return false; }
-    if !save { return d.order.push(4); }
+    if !save {
+        record_arm_print(d);
+        return d.order.push(4);
+    }
     if d.order.length == 0 { return false; }
     var last = &d.order.data[d.order.length-1];
     if *last != 2 && *last != 3 { return false; }

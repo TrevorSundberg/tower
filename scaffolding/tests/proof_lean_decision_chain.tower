@@ -598,6 +598,16 @@ export fn lean_decision_chain(): void {
     puts("  | nil => rfl");
     puts("  | cons r k ih => cases r <;> exact ih");
     puts("");
+    puts("-- A printed number cannot end a pending loan or make a stale");
+    puts("-- reference current, even if the stored numbers happen to agree.");
+    puts("theorem printCounters (n ns v active c u slot rest a) :");
+    puts("    let later := visits rest");
+    puts("    let here := visits (.showOld slot :: rest)");
+    puts("    countArm n ns v active c here = countArm n ns v active c later ∧");
+    puts("    runUses u here = runUses u later ∧");
+    puts("    permitsAll a (words (.showOld slot :: rest)) = permitsAll a (words rest) :=");
+    puts("  ⟨rfl,rfl,rfl⟩");
+    puts("");
     puts("theorem scopeArm {xs} (ok : simpleArm xs = true) (ds) :");
     puts("    definitions ds (words xs) = ds := by");
     puts("  induction xs with");
@@ -610,10 +620,9 @@ export fn lean_decision_chain(): void {
     puts("      change definitions ds (moreWords k (words xs)) = ds");
     puts("      rw [moreDefinitions]");
     puts("      exact ih ok");
-    puts("    | bind _ _ | write _ _ | copy _ _ _ | writeTo _ _ _ | copyTo _ _ _ _ => exact ih ok");
+    puts("    | bind _ _ | showOld _ | write _ _ | copy _ _ _ | writeTo _ _ _ | copyTo _ _ _ _ => exact ih ok");
     puts("    | invoke dst src _ _ =>");
     puts("      cases dst <;> cases src <;> first | cases ok; done | exact ih ok");
-    puts("    | _ => cases ok");
     puts("");
     puts("def checkedScopes (n : Nat) (h : Helper) (tail : List Op) :");
     puts("    Names → List Nat → List Decision → Bool");
@@ -1629,6 +1638,7 @@ export fn lean_chain_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callsJoin");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopeJoin");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.moreDefinitions");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.printCounters");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopeArm");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughScopes");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.defsJoin");

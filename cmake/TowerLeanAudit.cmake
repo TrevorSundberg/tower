@@ -647,6 +647,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copyWriter
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copiesInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indicesInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedStep
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reachPrint
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.printsInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.endsAliases
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indexedWritesInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.indexedCopiesInRun
@@ -771,6 +774,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callsJoin
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopeJoin
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.moreDefinitions
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.printCounters
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopeArm
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughScopes
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.defsJoin
