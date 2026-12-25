@@ -237,6 +237,7 @@ struct WriterOccurrence { id: u32; birth: u32; }
 struct RangeLink { from: u32; to: u32; }
 struct ReturnRange {
     last: u32;
+    nested: bool;
     occurrences: usize;
     edges: usize;
     arguments: usize;
@@ -317,7 +318,6 @@ struct Serial {
     shared_through: u32;
     input_base: usize;
     input_id: u32;
-    outer_limit: usize;
     plan: Plan;
     clock_source: ClockSource*;
     isolated: bool;
@@ -724,7 +724,9 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 }
             }
         }
-        if writer != 0 && (area.kind != Area.Stack || addr < s.outer_limit) {
+        // A completed child may write into any live caller's storage.
+        // The birth occurrence distinguishes successive uses of a slot.
+        if writer != 0 {
             var birth = area.kind == Area.Global ? 0 : area.generation;
             if !vector_push(&ranges.writes,init(WriterOccurrence){writer,birth}) { ranges.enabled = false; }
         }
@@ -2030,9 +2032,11 @@ fn link_resume(t: Trace*, call: u32, resume: u32): bool {
         if block == null { return false; }
         block.rows[offset%VisitBlockRows].low = distance;
     } else if t.repair.length != 0 {
-        t.repair.data[call-1].value |= convert(u64,distance);
+        var row = &t.repair.data[call-1];
+        row.value = (row.value & 0xffffffff00000000) | convert(u64,distance);
     } else {
-        t.visits.data[call-1].value |= convert(u64,distance);
+        var row = &t.visits.data[call-1];
+        row.value = (row.value & 0xffffffff00000000) | convert(u64,distance);
     }
     return true;
 }
@@ -2468,7 +2472,6 @@ fn isolated_slot(s: Serial*, layout: u32, id: u32): u64 {
         fail(s,"Tower call stack limit exceeded"); return 0;
     }
     s.lane.stack = ptr+size;
-    if s.lane.calls.length == 0 { s.outer_limit = s.lane.stack; }
     if (layout & NativeSlotMarked) == 0 { claim(s,ptr,size,Area.Stack,id); }
     return convert(u64,ptr);
 }
@@ -2755,7 +2758,6 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
     if s.problem != null { return 0; }
     if kind == NativeOpcode.Call {
         var lane = s.lane;
-        if lane.calls.length == 0 { s.outer_limit = lane.stack; }
         var frame = init(Invocation){call:id,entry:d.width,base:lane.local_count,stack:lane.stack,..default};
         // Consecutive calls to the same entry share a forward position.
         // A change of depth can move the old base case and the first
@@ -2794,18 +2796,21 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
             if caller == null { return 0; }
             caller.prior = id;
             if s.isolated && t.ranges.enabled && !vector_push(&t.ranges.outer,id) { t.ranges.enabled = false; }
-            if s.isolated && t.ranges.enabled && t.block_rows != 0 && t.effects.length == 0 &&
-                t.read_ids.length == 1 && t.clocks.length == 0 && s.order.length == (cold ? 0 : 1) {
-                var r = &t.ranges.returns;
-                if (r.length == 0 || id-r.data[r.length-1].last >= SparseVisitGrowth) &&
-                    !vector_push(r,init(ReturnRange){id,t.stats.occurrences,t.stats.edges,t.arguments.length,
-                        t.aggregates.length,t.transfers.length,t.tails.length,t.uses.length,complete_columns(t)}) {
-                    t.ranges.enabled = false;
-                }
+        }
+        if s.isolated && t.ranges.enabled && t.block_rows != 0 && t.effects.length == 0 &&
+            t.read_ids.length == 1 && t.clocks.length == 0 && s.order.length == (cold ? 0 : 1) {
+            var r = &t.ranges.returns;
+            var nested = lane.calls.length != 0;
+            // Keep the next outer return even when a child finished just
+            // before it. Bound the density of cuts inside large callers.
+            var stride = nested ? s.call_block_rows : SparseVisitGrowth;
+            if (r.length == 0 || (!nested && r.data[r.length-1].nested) || id-r.data[r.length-1].last >= stride) &&
+                !vector_push(r,init(ReturnRange){id,nested,t.stats.occurrences,t.stats.edges,t.arguments.length,
+                    t.aggregates.length,t.transfers.length,t.tails.length,t.uses.length,complete_columns(t)}) {
+                t.ranges.enabled = false;
             }
         }
     }
-    if s.lane.calls.length == 0 { s.outer_limit = s.lane.stack; }
     s.lane.pc = next;
     return v.value;
 }
@@ -3021,7 +3026,6 @@ fn begin(s: Serial*): bool {
     s.shared_blocks = 0;
     s.shared_through = 0;
     s.input_id = 0;
-    s.outer_limit = InterpreterRootBase;
     s.steps = tower_native_entries_v1();
     s.sites = convert(usize,tower_native_entry_count_v1());
     if s.sites <= 1 || s.steps == null { return false; }
@@ -3179,7 +3183,11 @@ fn finish(s: Serial*): bool {
     for (var lane = &s.coordinator; lane != null; lane = lane.next) { if !lane.returned { return false; } }
     var t = &s.draft;
     if t.ranges.enabled && t.ranges.returns.length != 0 && s.isolated && s.coordinator.next == null {
-        index_incoming(s,t);
+        // A trap or an effect can leave an incomplete outer interval.
+        // Only descend into calls with a recorded matching return.
+        var r = &t.ranges.returns;
+        while r.length != 0 && r.data[r.length-1].nested { --r.length; }
+        if r.length != 0 { index_incoming(s,t); }
         foreach (var id in &t.first) {
             var b = site_binding(&s.coordinator,read_visit(t,id).site);
             if b == null { return false; }
@@ -3206,6 +3214,9 @@ fn finish(s: Serial*): bool {
     trim_history(&t.links,threshold);
     trim_history(&t.uses,threshold);
     trim_history(&t.tails,threshold);
+    trim_history(&t.ranges.writes,threshold);
+    trim_history(&t.ranges.crossing,threshold);
+    trim_history(&t.ranges.outer,threshold);
     trim_history(&t.pages.lines,4096);
     trim_history(&t.pages.sources,4096);
     trim_slots(&t.pages);
@@ -4378,21 +4389,42 @@ fn retain_bindings(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
         }
         s.literals.data[item.index] = dest;
     }
-    // Only definitions from the outer invocation can be live at a
-    // completed top-level call. Rebind the call site to its return.
-    foreach (var prior in &old.ranges.outer) {
-        if prior > last { break; }
-        if prior <= m.before { continue; }
+    // Derive reaching definitions only in the callers still active at
+    // this return. A completed sibling contributes its result and live
+    // writes, never its locals. Call distances skip the entire sibling.
+    for (var prior = m.before+1; prior <= last; ++prior) {
         var id = moved_id(m,prior);
-        if !vector_push(&t.ranges.outer,id) { return false; }
         var v = read_visit(t,id);
+        if v.site == 0 { continue; }
+        var root = lane.calls.length == 0;
+        if root {
+            if !vector_push(&t.ranges.outer,id) { return false; }
+        } else if !bind_local(s,v.site,id) { return false; }
         var d = &s.steps[v.site];
         var tag = bits(NativeOpcode,convert(u64,d.tag-1));
-        if tag == NativeOpcode.Resume {
-            var call = read_visit(t,v.inputs[1]);
-            var b = site_binding(lane,call.site);
-            if b == null { return false; }
-            if b.latest == v.inputs[1] { b.prior = id; }
+        if tag == NativeOpcode.Call {
+            var end = prior+convert(u32,v.value&0xffffffff);
+            if end <= last {
+                var result = moved_id(m,end);
+                if root {
+                    var b = site_binding(lane,v.site);
+                    if b == null || !vector_push(&t.ranges.outer,result) { return false; }
+                    if b.latest == id { b.prior = result; }
+                } else if !bind_local(s,v.site,result) { return false; }
+                prior = end;
+                continue;
+            }
+            // The new return may move or disappear. Clear the old link
+            // only in the candidate. Match positions stay in old order.
+            if !link_resume(t,id,id) { return false; }
+            var frame = init(Invocation){call:id,entry:d.width,base:lane.local_count,stack:lane.stack,
+                next:last+1,end:end,..default};
+            if !root {
+                var parent = &lane.calls.data[lane.calls.length-1];
+                if parent.entry == frame.entry { frame.end = parent.end; }
+                else { parent.next = end+1; }
+            }
+            if !vector_push(&lane.calls,frame) { return false; }
         } else if tag == NativeOpcode.StackSlot {
             lane.stack = convert(usize,v.value)+convert(usize,d.width&NativeSlotLength);
             if (d.width&NativeSlotMarked) == 0 {
@@ -4408,7 +4440,6 @@ fn retain_bindings(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
         }
         if s.problem != null { return false; }
     }
-    s.outer_limit = lane.stack;
     var resume = read_visit(old,last);
     lane.pc = convert(usize,read_visit(old,resume.inputs[1]).site)+1;
     lane.control = moved_id(m,last);
@@ -4459,6 +4490,19 @@ fn mark_generations(bits_at: u8*, spans: vector(Span)*, through: u32): void {
 fn retain_producers(s: Serial*, m: CallShift*, last: u32): bool {
     var t = &s.draft;
     var writers = &s.old.ranges.writes;
+    // The prefix check matched every writer and lifetime in order.
+    // Copy the verified references together when their IDs did not move.
+    var shifted = m.before != m.after;
+    if !shifted {
+        var lo = t.ranges.writes.length;
+        var hi = writers.length;
+        while lo < hi {
+            var mid = lo+(hi-lo)/2;
+            if writers.data[mid].id <= last { lo = mid+1; } else { hi = mid; }
+        }
+        if !vector_reserve(&t.ranges.writes,writers.length) ||
+            !retain_rows(&t.ranges.writes,writers,lo) { return false; }
+    }
     var bytes = convert(usize,last)/8+1;
     var alive = alloc(u8,bytes);
     defer free(alive);
@@ -4475,7 +4519,7 @@ fn retain_producers(s: Serial*, m: CallShift*, last: u32): bool {
         if item.id <= m.before { continue; }
         var id = moved_id(m,item.id);
         var birth = moved_id(m,item.birth);
-        if !vector_push(&t.ranges.writes,init(WriterOccurrence){id,birth}) { return false; }
+        if shifted && !vector_push(&t.ranges.writes,init(WriterOccurrence){id,birth}) { return false; }
         if alive != null && birth != 0 && birth <= last &&
             (alive[birth/8]&convert(u8,convert(u32,1)<<(birth%8))) == 0 {
             continue;

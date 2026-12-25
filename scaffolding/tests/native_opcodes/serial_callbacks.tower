@@ -12,9 +12,7 @@ struct Splice { text: u8*; prefix: usize; suffix: usize; }
 
 // A conversion fails inside the innermost, non-void call. No parent
 // reaches its write or return. The next edit has to recover all frames.
-fn recursive_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
-    require(bytes_assign_text(input,"3ab",3),"Cannot form trap input");
-    input.data[2] = 255;
+fn check_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
     var ticket = s.latest+1;
     var start = now();
     require(tw_native_splice(s,s.accepted,ticket,0,s.old.input.length,input.data,input.length) &&
@@ -25,6 +23,7 @@ fn recursive_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
     var r = tw_native_open();
     require(r != null,"Cannot open trap oracle");
     defer tw_native_close(r);
+    if s.call_block_rows != 0 { index_calls(r,s.call_block_rows); }
     start = now();
     require(tw_native_record_next(null,r,input.data,input.length,null,0),tw_native_problem(r) ?? "Missing fresh trap");
     var recording = now()-start;
@@ -34,6 +33,12 @@ fn recursive_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
         tw_native_trap(s) == tw_native_trap(r),"Caller continued after a trap");
     verify_history(s,r,totals,elapsed,recording);
     ++totals.accepted;
+}
+
+fn recursive_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
+    require(bytes_assign_text(input,"3ab",3),"Cannot form trap input");
+    input.data[2] = 255;
+    check_trap(s,input,totals);
     input.data[2] = *"b";
     edit(s,input,totals,2,0,1,false);
     require(tw_native_trap(s) == null && s.old.effects.length == 4,"Missing caller on trap recovery");
@@ -108,6 +113,61 @@ fn check_siblings(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
     }
 }
 
+fn sibling_return(r: RangeIndex*, count: usize): u32 {
+    var roots: usize = 0;
+    var last: u32 = 0;
+    foreach (var &end in &r.returns) {
+        if end.nested { continue; }
+        if ++roots == count { last = end.last; }
+    }
+    require(roots == 2,"Missing two complete root calls");
+    return last;
+}
+
+fn check_nested_returns(): void {
+    var s = tw_native_open();
+    require(s != null,"Cannot open nested guest");
+    defer tw_native_close(s);
+    index_calls(s,SparseVisitGrowth);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    require(bytes_assign_text(&input,"2a1b!L",6),"Cannot seed nested calls");
+    record(s,&input,&totals);
+    var sequence: Splice[9] = {
+        {"2a1c!L",3,2}, {"2a3c!L",2,3}, {"2a3c!H",5,0},
+        {"2a3c!L+",5,0}, {"2a3c!H",5,0}, {"2d3c!H",1,4},
+        {"2a3c!H",1,4}, {"2a3c!H",3,2}, {"2a3c!H",3,2}
+    };
+    for (var i: usize = 0; i < countof(sequence); ++i) {
+        var step = &sequence[i];
+        require(bytes_assign_text(&input,step.text,strlen(step.text)),"Cannot form nested edit");
+        if i == 7 { input.data[3] = 0; }
+        var length = s.old.input.length;
+        edit(s,&input,&totals,step.prefix,step.suffix,1,i == 0 || i == 3 || i == 7);
+        if step.prefix == 1 {
+            require(s.shared_through == 0,"Reused a child with a changed load");
+            continue;
+        }
+        var r = &s.old.ranges;
+        require(r.returns.length >= 2 && r.returns.data[0].nested &&
+            s.shared_through == r.returns.data[0].last,"Walked the unaffected nested child");
+        require(s.skipped >= SparseVisitGrowth && s.old.stats.inspected+s.skipped == s.old.stats.occurrences,
+            "Lost nested work accounting");
+        if input.length != length {
+            require(s.relocated != 0 && s.shared_blocks != 0,"Failed to relocate the nested return");
+        }
+    }
+    var first = s.old.ranges.returns.data[0].last;
+    input.data[3] = 255;
+    check_trap(s,&input,&totals);
+    require(s.shared_through == first && s.old.ranges.returns.length == 0,
+        "Trapped history retained an unfinished return");
+    input.data[3] = *"c";
+    edit(s,&input,&totals,3,2,1,false);
+    require(report(s,&totals) == 0,"Nested call repair missed the edit budget");
+}
+
 // A new read length can reach the same calls. Compare every published
 // occurrence, ordered use, effect and digest with an independent recording.
 fn check_call_ranges(): void {
@@ -121,7 +181,7 @@ fn check_call_ranges(): void {
     require(bytes_assign_text(&input,"2a1b",4),"Cannot seed sibling calls");
     record(s,&input,&totals);
     var r = &s.old.ranges;
-    require(r.boundary != 0 && r.returns.length == 2,"Missing two complete root calls");
+    require(r.boundary != 0 && sibling_return(r,2) != 0,"Missing root call boundary");
     var sequence: Splice[17] = {
         {"2a1c",3,0}, {"2a1c!",4,0}, {"2a1c",4,0}, {"2a1c",4,0},
         {"2d1c",1,2}, {"2a1c",1,2}, {"2a1b",3,0},
@@ -138,8 +198,7 @@ fn check_call_ranges(): void {
         var previous = r.boundary;
         var length = s.old.input.length;
         edit(s,&input,&totals,step.prefix,step.suffix,i == 3 ? 0 : 1,i == 0 || i == 2 || i == 7);
-        require(r.returns.length == 2,"Lost a call after an indexed edit");
-        var retained = calls[i] == 0 ? 0 : r.returns.data[calls[i]-1].last;
+        var retained = sibling_return(r,calls[i]);
         if input.length != length && retained != 0 {
             require((input.length > length ? r.boundary > previous : r.boundary < previous) &&
                 s.relocated == retained-r.boundary,"Shifted calls lost their occurrence links");
@@ -155,7 +214,10 @@ fn check_call_ranges(): void {
 }
 
 fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
-    if slots { check_call_ranges(); }
+    if slots {
+        check_call_ranges();
+        check_nested_returns();
+    }
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
     var totals: Totals = default;

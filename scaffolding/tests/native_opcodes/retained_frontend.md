@@ -26,11 +26,20 @@ The host asks the shared serial recorder to index complete calls. On a
 single lane after one read, the recorder can reuse consecutive calls
 whose arguments, memory producers and observed input bytes still match.
 The call site's forward link can find the same invocation even if an
-earlier loop gained or lost visits. The recorder stops at the last
-complete return before a changed dependency. Where the index cannot
-establish reuse, ordinary opcode repair continues at the current
-occurrence. The same index runs on the recursive guest in
-[the linked tests](serial_callbacks.tower).
+earlier loop gained or lost visits. The recorder can stop at an indexed
+child return inside an unfinished caller. It follows call distances past
+completed siblings and derives the surviving definitions from operations
+in active callers. Allocation births identify which recorded stores still
+own live bytes. The next operation can change the remaining path, including
+whether those callers ever return.
+
+The [linked tests](serial_callbacks.tower) exercise the same index with
+recursive calls, writes through aliases, a shifted input and a trap.
+The index currently offers one interval per edit. A change before an
+expensive independent call can leave that call subject to individual
+validation. `inspected` counts guest operations visited by the validator.
+Rebuilding bindings, checking links and reinstalling memory producers
+also take host time. They do not dispatch guest operations.
 
 This is a manual Linux x64 experiment through Foundation. Code generation
 and linking are still separate stages. The standard `towerc` command does

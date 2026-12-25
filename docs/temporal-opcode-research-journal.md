@@ -263124,3 +263124,111 @@ export list and lack of imports were checked without executing the DLL.
 
 This comparison covers the repository's synthetic spring workload.
 It makes no new measurement of the private simulation or Unity.
+
+### December 25 · Reusing a child return inside the retained Tower compiler host
+
+The serial LLVM host could skip a group of complete root calls. When a
+later child first read the changed byte it walked all earlier siblings
+inside that same caller. The recorder already links each call to its
+return. The [host](../scaffolding/host/native_opcode_serial.tower) now
+indexes sparse child returns too, at the configured call spacing. The
+adjacent root return stays eligible. Only calls with a completed outer
+interval can supply a cut. A missing match leaves the validator at the
+current operation.
+
+After validating the arguments and incoming byte producers, follow the
+recorded distances past complete siblings. Bind their return IDs. In the
+still active callers derive definitions, stack slots and lifetimes from
+the intervening visits. A child can store into an ancestor's local. Keep
+the writer ID and allocation birth, then install surviving producers at
+the join. Clear pending return distances privately so a changed path can
+return at a different occurrence or trap. The old links remain intact
+through cancellation. No stack image or compiler-specific rule is used.
+
+#### Linked experiment
+
+I built [recursive slots](../scaffolding/tests/native_opcodes/recursive_slots.tower)
+with the configured project, isolated heap and deterministic semantics,
+and linked the same guest and ordinary oracle objects against both hosts.
+The first fixture passed a literal depth. LLVM inlined the first child
+and the new reuse assertion failed. An input-dependent depth keeps both
+calls in the optimized IR. The [test](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+edits the second source, changes depth, redirects a read into a live
+caller slot, inserts and removes a byte, changes the first child, removes
+a call, traps and recovers. Three proposals also exercise discard and
+late acceptance. The old-host comparison uses the same edits and fresh
+oracle with the expected sharing assertion inverted.
+
+Linux x64 Xeon Gold 6130, LLVM 19.1.7, release towerc, one compiler job,
+one guest lane. Seven alternating pairs of fresh processes per target
+on CPUs 16–31, Node 22.23.5 for the Wasm measurements. The medians below
+sum the timed repairs for eleven accepted revisions per process. They
+exclude the ordinary run, fresh recording, oracle checks and discarded
+trials. Inspections count individual opcode validations. Range lookup,
+link checks, storage and binding work still contribute to elapsed time.
+
+| Target | Guest operations both | Inspections before → after | Repair ms before → after | Peak live history bytes before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Native LLVM | 18,321 | 45,532 → 27,836 | 5.767 → 4.796 | 95,619 → 94,711 |
+| Wasm | 18,328 | 45,575 → 27,879 | 5.284 → 3.771 | 93,167 → 92,311 |
+
+The median wall sample for the entire short driver, including unrelated
+recursion checks, was 0.07 s on both native hosts and 0.11 s on both Wasm
+hosts. Corresponding user plus system CPU seconds were 0.06 / 0.06 and
+0.23 / 0.21. Peak RSS in those samples was 2,080 / 2,168 and 61,372 /
+60,700 KiB. The first attempt confined the Node process and its helpers
+to CPU 26. A separate broad recursive edit took 4.534 ms against a
+0.098 ms fresh recording, one timing failure. The seven pairs above use
+the same CPU set as the full local build. The longer slots-sweep on each
+target passed 1,230 accepts including 101 repeats, 206 cancellations and
+201 broad edits. Wrong results, refusals, fallbacks, history failures,
+slow broad edits and excess peaks each totaled zero in those two sweeps.
+
+#### Compiler check and remaining cost
+
+I rebuilt the [frontend guest](../scaffolding/tests/native_opcodes/retained_frontend.md)
+on bdea9db11. The two bitcode hashes, guest and oracle objects and
+baseline executable matched the previous experiment. I relinked the
+changed host with the same objects. On CPU 26 the first index revision
+raised retained bytes by about 50 MB and took 9.276 s for the imported
+operand edit versus 8.224 s before. Bulk copying verified unmoved writer
+references and trimming spare index capacity lowered retained bytes from
+12,964,893,410 to 12,901,843,034. A probe measured 8.078 s. The sampler
+printed both revisions and its process report recorded exit 0, but the
+outer command ended with status 143. I checked the two outputs again
+against an independent unmodified run.
+
+The final single-proposal `--sweep` changed the imported operand from
+2 to 8. The accepted repair took 8.437 s, ordinary compilation 1.732 s
+and a fresh recording 85.127 s. One recording survived. The host dispatched
+15,561 operations and validated 28,703,358 individually, the same counts
+as before. The 624,546,366 rows including literals had semantic digest
+7367770777962969892 on both sides. The fresh history used 12,956,094,328
+bytes. Occurrences, producer edges, memory, heap, effects, Foundation and
+diagnostics matched. Wrong results, refusals, fallbacks, history and
+storage failures each totaled zero. This sparse edit did not exercise
+the broad limit. The complete process took 235.42 s wall, 235.39 s CPU
+and 26,454,940 KiB peak RSS. The measurements show no compiler speedup.
+
+For historical mixed proposal 27 the parent trace has 3,719,521,316
+operations. The five-byte splice changes four byte values. Its middle
+digit remains 6. The first readers of the span occupy rows 545,796,526
+through 545,796,558 in the outer function. The largest later call starts at
+547,347,465 and returns at 3,678,330,324. It contains 191 direct calls.
+The next shared host experiment should rejoin a second interval after
+the changed read by validating incoming dependencies there. The current
+index offers one interval per edit. Nested returns alone cannot skip this
+later work. The continuous mixed and length-changing sweeps, ordinary
+driver integration and backend reuse remain open. Commands, failures,
+hashes, timing reports and verifier transcripts are in
+`build/temporal-nested-calls/evidence` in the Temporal checkout.
+
+After integrating 00c4d1abe, I built both source revisions with the
+native driver on CPU 26. The canonical Foundation matched the retained
+output byte for byte. For each revision, compiling the retained Foundation
+gave the same object and executable as compiling the original modules.
+Both executables printed 132 before the edit and 138 after it with empty
+stderr. These independent builds ran LLVM and the linker in full. Their
+digests, timings and streams are in `evidence/independent`. The offline
+inspector in `evidence/nested-calls.html` checks the input bytes, reads
+both history receipts and ranks child calls by their recorded row counts.
