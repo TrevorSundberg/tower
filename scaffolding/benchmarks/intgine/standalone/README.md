@@ -31,6 +31,35 @@ per body and owns it through the call. The managed host pins its buffer
 at each native call and checks a guard word at each end. A rejected size,
 target or impulse returns zero before writing the state.
 
+## Run from the Tower entry
+
+From the repository root on Linux x64, use Clang 19 and the checked-in
+bootstrap. The [entry](project.tower) builds the math, serial and worker
+programs, emits the ABI object and both IR listings, then links and runs
+the ABI contract. Give each run a new output directory under an existing
+parent. Existing output directories are rejected.
+
+```sh
+export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+work=$(mktemp -d)
+"$TOWERC" scaffolding/benchmarks/intgine/standalone/project.tower --cc clang-19 -o "$work/project"
+TOWER_PROJECT_OUTPUT="$work/native" "$work/project"
+```
+
+The default `native` target checks math and the clamped frame against
+[frozen bytes](native.sha256) without starting .NET. With the .NET 8 SDK
+and LLD 19 installed, the same executable can run the full comparison.
+
+```sh
+TOWER_PROJECT_TARGET=all TOWER_PROJECT_OUTPUT="$work/full" "$work/project"
+```
+
+Use `CLANG` and `TOWER_SYSROOT` to select tools for compiling the fixtures.
+`DOTNET` and `LLD` select the optional managed host and shared library
+linker. The [prediction project](../prediction/project.tower) and this
+entry share [binary capture and comparison](../fixture_files.tower).
+The program and its children keep diagnostics separate from state bytes.
+
 ## Reproduction
 
 From the Tower root on Linux x64 with a .NET 8 SDK, LLVM/Clang 19, LLD 19
@@ -42,7 +71,9 @@ mkdir -p "$PWD/build"
 scaffolding/benchmarks/intgine/standalone/check.sh "$out"
 ```
 
-The check builds Release C#, optimized Tower executables and a shared
+This compatibility command runs the same entry with `all` by default.
+Pass `--native` as the second argument for the Jenkins subset.
+The full check builds Release C#, optimized Tower executables and a shared
 library. It compares 4,921 individual arithmetic results (225 edge pairs
 and 1,024 seeded pairs), including signed minima, overflowing quotients,
 mixed signs and sub-unit fractions. It compares the complete binary state

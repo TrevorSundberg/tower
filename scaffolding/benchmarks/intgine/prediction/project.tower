@@ -1,4 +1,5 @@
 import tower;
+import .fixture_files;
 import scenarios;
 import latency;
 import {BodyState} from scene_body;

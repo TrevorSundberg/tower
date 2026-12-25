@@ -263091,3 +263091,36 @@ compilations gave median times of 638.5 to 637.5 ms for the rejected
 cast and 653.5 to 652.5 ms for valid words with one worker. With four
 workers those pairs were 677 to 679.5 ms and 685 to 686.5 ms. Peak RSS
 stayed below 137 MiB. These small examples showed no consistent speedup.
+
+## 2026-12-25 — Standalone spring checks from one Tower entry
+
+The [entry](../scaffolding/benchmarks/intgine/standalone/project.tower)
+selects the math and scene builds, ABI object and contract, DLL link,
+six generated sizes, seven worker sizes and 16 ordered input revisions.
+The [direct commands](../scaffolding/benchmarks/intgine/standalone/README.md#run-from-the-tower-entry)
+run the native checks without .NET or the full comparison with .NET 8.
+The old shell interface compiles the entry and forwards its arguments.
+Prediction and standalone share the same binary capture, filename and
+comparison helpers. Fresh runs supply test oracles only.
+
+Compared with `32d46340d` on Linux x64 with Clang and LLD 19, .NET
+8.0.428 and the local Release compiler. Ran `check.sh NEW_OUTPUT --all`
+before and after the change and invoked the compiled entry directly.
+All 97 top-level files matched by SHA-256, including command streams,
+state and worker traces, both IR files and the shared library.
+The old invocation took 9.01 seconds, the direct entry 8.84 seconds
+and the compatibility launcher 9.60 seconds including entry compilation.
+Single runs do not establish a performance change. Switching to the
+checked-in bootstrap changed the raw IR and worker executable. All 97
+files again matched between old and new at fixed compiler.
+
+Edited the clamped command from 100 to 110 in the project source.
+Only the input changed among the 11 native products. Rebuilding the
+edited entry and building it clean produced identical drivers and outputs.
+A separate probe rejected truncated and identical traces, changes in the
+first 16 frames and changes to body 16 at both ends of the edited interval.
+The Linux package host verified both recorded inputs. The Windows DLL
+export list and lack of imports were checked without executing the DLL.
+
+This comparison covers the repository's synthetic spring workload.
+It makes no new measurement of the private simulation or Unity.
