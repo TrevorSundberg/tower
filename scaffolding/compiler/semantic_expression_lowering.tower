@@ -389,6 +389,7 @@ fn sem_lift_guarded_path(c: SemanticContext*, selected: void**, n: void*): void*
     data.binding = value.binding;
     data.indirect = value.indirect;
     data.byte_offset = value.byte_offset;
+    data.index_limit = value.index_limit;
     if !sem_set_name(c, data, sem_name(value)) { return default; }
     sem_set_type(&data.type, &value.type);
     return projection;

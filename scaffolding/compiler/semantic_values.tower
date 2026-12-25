@@ -42,6 +42,14 @@ fn sem_location_base(c: SemanticContext*, n: void*, depth: u32): void* {
     return sem_operand(c, n, null);
 }
 
+// Only an explicit address of the final element location may form an end
+// pointer. Taking the address of an assignment target during lowering still
+// requires an actual element, as do intermediate projections.
+fn sem_take_address(value: FoundationNode*, place: FoundationNode*): void {
+    value.type.pointers++;
+    if place.kind == KIndex && place.index_limit != 0 { place.index_limit++; }
+}
+
 fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     if c.program.resource.error != WorkBudgetError.None { return null; }
     n = sem_surface_unwrap(n);
@@ -130,6 +138,9 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
             sem_set_type(&value.type, parent);
         } else if parent.scalar == SArray {
             var step40 = sem_get(parent.record);
+            // Keep the exclusive bound even when lowering turns the base
+            // into a pointer. Raw pointer indexing has no fixed bound.
+            value.index_limit = convert(u32, step40.length);
             sem_set_type(&value.type, &step40.element);
         } else {
             sem_fail(c, n, "Indexing requires a pointer or an array");
@@ -628,10 +639,10 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
         if !sem_ok(c) {
             return n;
         }
-        var step39 = sem_get(value.value);
-        sem_set_type(&value.type, &step39.type);
+        var place = sem_get(value.value);
+        sem_set_type(&value.type, &place.type);
         if address {
-            value.type.pointers++;
+            sem_take_address(value, place);
         } else if value.type.pointers == 0 {
             sem_fail(c, n, "Load requires a pointer");
             return n;

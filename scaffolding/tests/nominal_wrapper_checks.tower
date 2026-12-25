@@ -10,7 +10,7 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[41] = {
+    var cases: WrapperFailure[44] = {
         {"/tests/semantic_invalid/implicit_ambiguous_box.tower", "Ambiguous implicit conversion from box(i32) to i32", "packet;"},
         {"/tests/semantic_invalid/implicit_missing_size.tower", "Expected i32, got Size", "size);"},
         {"/tests/semantic_invalid/implicit_recursive_size.tower", "row(pack(size)[0]) -> pack -> Samples", "var Samples"},
@@ -22,6 +22,9 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/generic_lane_stage.tower", "lane_type expects", "comptime(lane_type(T))"},
         {"/tests/semantic_invalid/generic_lane_parameter.tower", "lane_type expects", "put(pixel, 2)"},
         {"/tests/semantic_invalid/generic_type_read.tower", "Strict evaluation reads an uninitialized local", "ready {"},
+        {"/tests/semantic_invalid/generic_array_read.tower", "Compile-time array index is out of bounds", "row.values[index]"},
+        {"/tests/semantic_invalid/generic_array_write.tower", "Compile-time array index is out of bounds", "values[index] ="},
+        {"/tests/semantic_invalid/staged_array_negative.tower", "Compile-time array index is out of bounds", "comptime(read(-1))"},
         {"/tests/semantic_invalid/generic_type_load.tower", "Strict evaluation reads an uninitialized local", "*address"},
         {"/tests/semantic_invalid/generic_type_divide.tower", "Division by zero", "3 / divisor"},
         {"/tests/semantic_invalid/generic_type_reference.tower", "relocatable typed references", "bits(usize, value)"},

@@ -962,9 +962,10 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
             if !sem_ok(c) {
                 return n;
             }
-            sem_set_type(&value.type, &sem_get(value.value).type);
+            var place = sem_get(value.value);
+            sem_set_type(&value.type, &place.type);
             if address {
-                value.type.pointers++;
+                sem_take_address(value, place);
             }
             else {
                 if value.type.pointers == 0 {

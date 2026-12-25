@@ -1289,6 +1289,12 @@ fn ix_place_address(m: IMExecution*, n: FoundationNode*, offset: usize): u64 {
             if im_type_signed(&right.type) {
                 index = bits(u64, im_sign(index, &right.type));
             }
+            // Check before scaling or target pointer truncation. Sign extension
+            // makes negative indices exceed every fixed bound.
+            if ix_strict(m) && n.index_limit != 0 && index >= convert(u64, n.index_limit) {
+                ix_fail(m, "Compile-time array index is out of bounds", n.start);
+                return 0;
+            }
             var delta = index *convert(u64, im_type_size(&n.type));
             pointer = pointer + delta;
         }

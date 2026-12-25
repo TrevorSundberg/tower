@@ -11,6 +11,12 @@ struct Metadata {
 }
 
 fn twice(value: i32): i32 { return value * 2; }
+fn last_digit(index: usize): u8 {
+    var digits: u8[2] = {3, 7};
+    if index < countof(digits) { return digits[index]; }
+    var end = &digits[index];
+    return end[-1];
+}
 fn decimal_pair(text: u8*): i32 {
     var digits: u8[3];
     copy(&digits[0], text, 3);
@@ -66,6 +72,7 @@ fn cleaned(): i32 {
     return value;
 }
 var failures: i32 = 0;
+if comptime(last_digit(1)) != 7 || comptime(last_digit(2)) != 7 { failures++; }
 var data = comptime(metadata(decimal_pair("#21" + 1)));
 var end: i32* = comptime(empty_pointer(metadata(21)));
 if end != null || comptime(empty_pointer(metadata(7))) != end { failures++; }

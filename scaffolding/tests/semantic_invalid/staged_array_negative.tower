@@ -1,0 +1,10 @@
+import tower;
+
+fn read(index: i32): i32 {
+    var values: i32[2] = {
+        3, 7
+    };
+    return values[index];
+}
+
+var result = comptime(read(-1));

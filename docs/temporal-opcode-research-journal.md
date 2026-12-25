@@ -262148,3 +262148,52 @@ Both driver tests and all six proof tests passed. On two layouts
 and two interpreters, 72 valid runs matched ordinary Tower and 120
 invalid runs stopped before output. This is a restricted array
 result. General pointer programs remain outside the theorem.
+
+## 2026-12-25 — Fixed array bounds during strict evaluation
+
+A type function indexed an array of one element at `sizeof(bool)`. On
+3941acf4f Linux x64 reported an uninitialized local and WASI32 returned a
+value. In a record, both targets accepted a read that reached the initialized
+field after the array. The strict evaluator checked live bytes only after
+scaling the index and narrowing the pointer for the target.
+
+The checker records a fixed-array index limit on the source operation.
+The limit survives guarded projections and the conversion of an array
+dereference to an element pointer during lifting. The largest supported
+array has 1,048,576 elements, so a u32 also covers its end address.
+Explicit address formation permits the final one-past position.
+An intermediate projection or a saved assignment target still requires an
+element. The strict interpreter checks the sign-extended index before byte
+scaling, using the indexed expression's position. An initial version used
+the enclosing statement offset and misplaced a write failure at the start
+of the function. Explicit stages continue to report the comptime site.
+No syntax, editor grammar, raw-pointer or ordinary run-time rule changed.
+This does not track array provenance through arbitrary pointers.
+
+Clang 19 Release probes on 32 sources, both revisions and both interpreter
+modes with one and four workers on each target produced 512 results. All
+17 invalid accesses now had the same bounds error, the other cases kept
+their previous behavior, and all candidate outcomes matched across targets.
+Formatted the three new rejection fixtures and verified their final offsets
+again in all eight configurations. The aggregate fixture exercises a valid
+last element, a one-past pointer and a negative raw-pointer displacement.
+The manual example printed 7.
+
+The native type-errors suite and all four comptime-aggregate CTests passed.
+Three more probes dereferenced a pointer to a fixed array. Across 48 runs,
+the end pointer still yielded 42 after stepping back one element. The
+invalid read and update that formerly returned 100 and 101 now failed.
+
+The first hook run stopped in the WASI Foundation round trip at 467 s.
+Reusing the serialized length changed the graph when an assignment became
+an explicit address. A separate source limit keeps that metadata out of
+the serialized length. The original WASI structural comparison passed on
+rerun. IDE fixtures and 46 portable compile-time Node tests passed.
+The first-edit preflight measured 4,456,274 bytes across 25 objects.
+
+On this idle Linux x64 host each of four valid programs produced identical
+objects in 14 single-worker emissions. Six paired samples after warmup gave
+median total times of 259.9 to 259.8 ms for staged aggregates and 307.7 to
+308.8 ms for 32,768 staged reads. The latter program printed 147456.
+The indexed frame CPU, Vulkan and WebGPU checks on the RTX 4060 Ti matched
+all 53 prior hashes.

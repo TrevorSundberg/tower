@@ -19,6 +19,9 @@ struct FoundationNode {
     kind: u32;
     type: FoundationType;
     op: u32;
+    // Exclusive source bound for strict evaluation, including a permitted
+    // end address. Zero for raw pointers and compiler-generated locations.
+    index_limit: u32;
     name: vector(u8);
     binding: void*;
     left: void*;

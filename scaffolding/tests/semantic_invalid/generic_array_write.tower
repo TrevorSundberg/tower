@@ -1,0 +1,13 @@
+import tower;
+
+fn checked(T: type): type {
+    var values: i32[1] = {
+        1
+    };
+    // Scaling this index by four would wrap to the first element.
+    var index: u64 = 4611686018427387904;
+    values[index] = 3;
+    return T;
+}
+
+var result: checked(u16);

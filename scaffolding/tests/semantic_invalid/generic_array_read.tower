@@ -1,0 +1,21 @@
+import tower;
+
+struct Row {
+    values: i32[2];
+    guard: i32;
+}
+
+fn checked(T: type): type {
+    var row: Row = {
+        {
+            1, 2
+        }, 3
+    };
+    var index: usize = sizeof(T);
+    if row.values[index] == 3 {
+        return T;
+    }
+    return bool;
+}
+
+var result: checked(u16);

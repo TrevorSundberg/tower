@@ -1274,6 +1274,25 @@ var seven = comptime(decimal_digit("7"));
 Use `copy` into a local buffer when staged code needs to change those bytes.
 A literal address in the result relocates the literal's bytes, as described below.
 
+During compile-time evaluation a fixed array access requires an index from
+zero through the element count minus one. The check runs when the expression
+executes, before scaling the index by the element size. An explicit address
+may also point just past the last element.
+
+```tower
+fn last_digit(index: usize): u8 {
+    var digits: u8[2] = {3, 7};
+    if index < countof(digits) { return digits[index]; }
+    var end = &digits[index];
+    return end[-1];
+}
+print(comptime(last_digit(2))); // 7
+```
+
+Here `&digits[2]` forms the end pointer. Reading or assigning `digits[2]`
+during evaluation reports `Compile-time array index is out of bounds`.
+Raw pointers carry no array length. Run-time indexing is unchanged.
+
 Inside an explicit stage, ordinary `alloc`, `realloc` and `free` operate on
 the invocation's heap. A helper can build a graph, follow its shared or cyclic
 edges and return a scalar or inline record. For example, this stage grows a
