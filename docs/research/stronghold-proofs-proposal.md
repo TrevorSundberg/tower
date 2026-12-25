@@ -13413,3 +13413,110 @@ and skipped two. Playwright passed 227 and skipped one. Deployment
 verification checked 298 assets. The gateway returned HTTP 404
 twice for each listed artifact. The public receipt still named
 `d9eec2ad2`, so publication remains unverified.
+
+### 2026-12-25 · Counting branch writes and first uses
+
+In [price changes](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower),
+the original reader can finish before a copy into its element. A
+reader of the other price can wait until after the copy. Reading
+one name twice never counts as a use of a second name at the same
+address. The [profile](../../scaffolding/stronghold/array_owner.tower)
+implements these rules with a slot marker and two counters per
+element. This change checks the reasoning behind those counters.
+It adds no runtime operations or programmer annotations.
+
+**Latest write.** The [counter model](../../scaffolding/tests/proof_lean_branch_counts.tower)
+assigns a reference created in a branch the current store count of
+its element. Each store increments that count, even if the bytes and
+writer are unchanged. Only the writing slot can remember the new
+count. Entry slots still check their version at entry and the writer
+tag. For valid incoming versions, `countExact` proves the same
+rejection or the very same writer table as the row-based lifetime
+scan for arbitrary starting counts and scratch values. `countJoinExact`
+also checks the continuation. The sum of both arm lengths bounds
+the counters, starting from zero, including prefixes that later fail.
+
+**First use.** [The forward scan](../../scaffolding/tests/proof_lean_branch_first_uses.tower)
+keeps a count of names still owed a use of each element. A fresh
+binding increases the count. A read or a write through that slot
+discharges it exactly once. The write then requires a zero count
+on its destination. An indexed store discharges no slot. For a
+successful lifetime scan, `firstUseExact` proves that completing
+this scan with all markers and counts clear is equivalent to finding
+each required first use before a conflicting write. `firstUseRoom`
+bounds all intermediate counts by the arm length when starting
+clear, and proves each decrement starts positive.
+
+**Storage reuse.** [The scratch model](../../scaffolding/tests/proof_lean_branch_scratch.tower)
+leaves counters alone until an explicit local binding needs them.
+`dormantExact` proves this delay preserves the lifetime result.
+`resetBoth` proves the common log clears every count after the
+second arm, even when only one arm started counting. The
+[decision-chain theorem](../../scaffolding/tests/proof_lean_decision_chain.tower)
+now requires these facts for both arms at every join, including
+the untaken arm. The proof uses the incoming versions from the
+previous join and the actual list of touched indices.
+
+**Trust and limits.** This is a proof about projected operations
+on one initialized array of machine words. It assumes the compiler
+projects the typed Foundation faithfully, checks operand shape and
+distinct copy operands, allocates and initializes the tables, and
+has representable row counts. The models use natural numbers and
+the existing layout and primitive semantics. They do not verify
+the implementation of scratch allocation, the backend or arbitrary
+pointer code. Replay is separate from profile admission. General
+ownership, concurrent access and safety for every admitted program
+remain open.
+
+**Build decision.** The combined proof text hit the bootstrap
+compiler's semantic memory budget while building `tower-proof-check`.
+Compiled the three decision-proof entry points in a separate Tower
+object with the same target and budget, keeping every proof and
+audit. The same driver supplies the actual program record between
+the emitted definitions and the audit.
+
+**Evidence.** On Linux x64 with Clang 19 and Lean 4.37.0, built
+`tower-proof-check` and `tower-check-lean` and ran
+`ctest -V -R '^tower-proof-(lean-)?(trial-price|sale-label|price-changes|local-price|branch-call|branch-price)$'`
+in the proof build described in the [proof guide](../../scaffolding/examples/proofs/README.md).
+All twelve tests passed in 589.65 s. The two decision-chain
+exports each checked 643 roots without axioms and 5,506 declarations
+with one and four workers. The four single-decision exports, their
+proof records and both checker reports stayed byte-identical.
+Touching each of the four decision sources rebuilt the decision
+object and linked the checker once. Each directly touched object
+triggered just one link. The next builds were clean and all
+binary checksums matched.
+
+On the trial-price export, replace each of the 21 write-count,
+19 first-use and 11 scratch theorems in turn with expression 1523
+from that same export, then repeat for 45 earlier roots. Both worker
+counts rejected all 96 altered proofs at the changed declaration.
+The record audit rejected individual changes to each of 288 row
+fields and 72 slot IDs at both widths. Two coordinated substitutions
+describing valid programs passed.
+
+Three extra programs included a path that wrote before acquiring
+two names for the same price, read one twice, wrote through the
+other and borrowed again in a second decision. We varied the
+threshold and repeated the store
+to reach three pairs of branch outcomes. Across Graph and Fast,
+source and emitted Foundation, x86-64 and wasm32, 24 runs matched
+ordinary Tower. Forty invalid runs stopped before printing. These
+covered the wrong name read twice, a pending peer at an indexed
+store, an unused name, a stale local and a conflict in the untaken
+arm. All six valid program exports passed the full Lean axiom
+audit. Reparsed Foundation renumbered slots, so we checked each
+projection independently and compared decisions and output.
+The ten invalid exports produced no proof text.
+
+**Earlier qualification.** For `f137ddc13` the first local run
+hit the 595 s core limit during artifact verification. The
+complete rerun passed on the same tree in 821.900 s including
+437 s for the core checks. Platform packaging took 9 s instead of
+559 s using verified inputs. The 150 language and 26 driver tests
+passed. Node passed 556 and skipped two, Playwright passed 227
+and skipped one. All 298 assets matched during local verification.
+The verified archive contained all 33 files of 24 editable examples.
+Jenkins #1088 selected that revision. Its workflow waited 3 ms,
+then waited for an executor until between 07:01:25 and 07:01:50 UTC.

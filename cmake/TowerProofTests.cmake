@@ -4,7 +4,10 @@ get_property(proof_triple GLOBAL PROPERTY TOWER_COMPILER_TRIPLE)
 set(proof_root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
 set(proof_examples "${proof_root}/examples/proofs")
 tower_runtime_object(tower-proof-check "${proof_root}/tests/proof_check.tower" "${proof_triple}")
-add_executable(tower-proof-check "${tower-proof-check_OBJECT}")
+# Compile the decision proof text separately to stay within the bootstrap
+# compiler's semantic memory budget. Both objects use the same target.
+tower_runtime_object(tower-proof-decisions "${proof_root}/tests/proof_lean_decision_chain.tower" "${proof_triple}")
+add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-decisions_OBJECT}")
 set_target_properties(tower-proof-check PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(tower-proof-check PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
   tower-compiler-entities tower-compiler-utilities tower-compiler-memory tower-parser-fixtures)

@@ -1,8 +1,11 @@
 import tower;
 import utility_checks;
+import proof_lean_branch_counts;
+import proof_lean_branch_scratch;
+import proof_lean_branch_first_uses;
 
 // Proofs for successive conditionals. Each join is checked once.
-fn lean_decision_chain(): void {
+export fn lean_decision_chain(): void {
     puts("-- A sequence of decisions. Bindings made in the common code remain");
     puts("-- in scope. A name created inside an arm expires before the join.");
     puts("structure Decision where");
@@ -224,6 +227,8 @@ fn lean_decision_chain(): void {
     puts("    · cases ok");
     puts("    · exact ok");
     puts("  · exact directSummary (ns := ns) (v := v) ok");
+    lean_branch_counts();
+    lean_branch_first_uses();
     puts("-- Check all subsequent occurrences of a name, including private");
     puts("-- calls, temporary readers and declarations on the unchosen arm.");
     puts("def viewed (op : Op) :=");
@@ -1277,15 +1282,24 @@ fn lean_decision_chain(): void {
     puts("            · exact bound _ (fun miss => has ((ite_eq_right eq).trans miss))");
     puts("        · cases ok");
     puts("");
+    lean_branch_scratch();
     puts("def Reusable (n : Nat) (ns : Names) (v : Versions) (d : Decision) (w : Versions) : Prop :=");
     puts("  ∃ u l r xs ys, let names := labels ns (visits d.before)");
     puts("    scanned n ns v (visits d.before) = some u ∧");
+    puts("    PairRoom n names u d.yes d.no ∧");
+    puts("    countedBranch n names u (visits d.yes) l ∧");
+    puts("    countedBranch n names u (visits d.no) r ∧");
+    puts("    CheckedUses names d.yes ∧ CheckedUses names d.no ∧");
+    puts("    (∀ last saved, dormant n names u ⟨fun _ => none,last,saved⟩ (visits d.yes) = some l) ∧");
+    puts("    (∀ last saved, dormant n names u ⟨fun _ => none,last,saved⟩ (visits d.no) = some r) ∧");
+    puts("    ScratchAfter d.yes d.no ys ∧");
     puts("    logArm n (fun _ => none) (fun _ => none) [] (keptRows (visits d.yes)) = some (l,xs) ∧");
     puts("    logArm n l (fun _ => none) xs (keptRows (visits d.no)) = some (r,ys) ∧");
     puts("    w = joined names u l r ∧ LoggedPair l r ys ∧");
     puts("    ∀ i, entries i ys ≠ 0 → i < n");
     puts("");
-    puts("theorem advanceLog {n ns v d w} (ok : Decision.advance d n ns v = some w) :");
+    puts("theorem advanceLog {n ns v d w later} (valid : Valid v) (ok : Decision.advance d n ns v = some w)");
+    puts("    (support : Decision.supported d ns later = true) :");
     puts("    Reusable n ns v d w := by");
     puts("  unfold Decision.advance at ok");
     puts("  cases got : scanned n ns v (visits d.before) with");
@@ -1305,14 +1319,23 @@ fn lean_decision_chain(): void {
     puts("        cases ok");
     puts("        obtain ⟨xs,ys,x,y,each⟩ := armLogPair (keptTable left) (keptTable right)");
     puts("        have before := loggedBound (fun i bad => False.elim (bad rfl)) x");
-    puts("        exact ⟨u,l,r,xs,ys,got,x,y,rfl,each,loggedBound before y⟩");
+    puts("        have start := scannedEarlier valid got");
+    puts("        obtain ⟨yes,no⟩ := heapSplitBool _ _ support");
+    puts("        exact ⟨u,l,r,xs,ys,got,countPairSafe n ns2 u d.yes d.no,");
+    puts("          countedWriters start left,countedWriters start right,");
+    puts("          settledBranch start left (heapSplitBool _ _ yes).1,");
+    puts("          settledBranch start right (heapSplitBool _ _ no).1,");
+    puts("          (fun last saved => (dormantExact start n _ last saved).trans left),");
+    puts("          (fun last saved => (dormantExact start n _ last saved).trans right),");
+    puts("          resetBoth start left right each,x,y,rfl,each,loggedBound before y⟩");
     puts("");
     puts("def loggedWalk (n : Nat) (tail : List Visit) : Names → Versions → List Decision → Prop");
     puts("  | ns,v,[] => resume n ns v tail = true");
     puts("  | ns,v,d::ds => ∃ w, Reusable n ns v d w ∧ loggedWalk n tail (labels ns (visits d.before)) w ds");
     puts("");
-    puts("theorem allJoins {n tail ns v ds} (ok : walk n tail ns v ds = true) :");
-    puts("    loggedWalk n tail ns v ds := by");
+    puts("theorem allJoins {n tail ns v ds} (valid : Valid v) (support : ready tail ns ds = true)");
+    puts("    (ok : walk n (visits tail) ns v ds = true) :");
+    puts("    loggedWalk n (visits tail) ns v ds := by");
     puts("  induction ds generalizing ns v with");
     puts("  | nil => exact ok");
     puts("  | cons d ds ih =>");
@@ -1321,11 +1344,13 @@ fn lean_decision_chain(): void {
     puts("    | none => rw [got] at ok; cases ok");
     puts("    | some w =>");
     puts("      rw [got] at ok");
-    puts("      exact ⟨w,advanceLog got,ih ok⟩");
+    puts("      obtain ⟨now,later⟩ := heapSplitBool _ _ support");
+    puts("      exact ⟨w,advanceLog valid got now,ih (advancedValid valid got) later ok⟩");
     puts("");
     puts("theorem checkedJoins {n first h ds tail} (ok : chainCheck n first h ds tail = true) :");
     puts("    loggedWalk n (visits tail) empty ⟨first+1,zero,zero⟩ ds :=");
-    puts("  allJoins (heapSplitBool _ _ (heapSplitBool _ _ ok).2).2");
+    puts("  allJoins ⟨fun _ => Nat.succ_pos _,fun _ => Nat.succ_pos _⟩ (heapSplitBool _ _ ok).1");
+    puts("    (heapSplitBool _ _ (heapSplitBool _ _ ok).2).2");
     puts("");
     puts("theorem encodedSlots {slots ids first ns ds ts tail code last} (sep : Separate slots ids)");
     puts("    (limit : last ≤ ids.length)");
@@ -1514,7 +1539,7 @@ fn lean_decision_chain(): void {
     puts("    checkSales [localSale,⟨[],[],change⟩] [.bind 10 0,.read (some 10) 0 none] = true := by decide +kernel");
 }
 
-fn lean_chain_recorded(): void {
+export fn lean_chain_recorded(): void {
     puts("theorem recorded :");
     puts("    VerifiedChain Guest.Heap32.actual 32 4 input32Branch input32 physical32Slots");
     puts("      physical32Ids physical32Rows input32Steps input32Tests input32Tail helper32");
@@ -1531,7 +1556,7 @@ fn lean_chain_recorded(): void {
     puts("    exact ⟨rfl,rfl,.inr rfl,by decide,by decide,rfl⟩");
 }
 
-fn lean_chain_audit(): void {
+export fn lean_chain_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directSummary");
@@ -1540,6 +1565,46 @@ fn lean_chain_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writerRepresents");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.atJoinExact");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keptTable");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.initialCounts");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countCurrent");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countBinding");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countIndexed");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countNamed");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countScan");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countedArm");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countedStores");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directRows");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countExact");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countJoinExact");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessBudget");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.extraVisits");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitBudget");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bumpBound");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countStepBound");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.counterRoom");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armRoom");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countPairSafe");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countedWriters");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countControls");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Population.same");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Population.emptyAt");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Population.useOne");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noFirstUses");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseBind");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseFinish");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseNone");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseStart");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseRemaining");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseRead");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseStore");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseRenew");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forwardFirst");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.blockedFirst");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseExact");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseStepBound");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseRoom");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.settledBranch");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseControls");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeParts");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeVisits");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeHidden");
@@ -1585,6 +1650,17 @@ fn lean_chain_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loggingArm");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armLogPair");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loggedBound");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.rememberBound");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scratchBound");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.untouchedStore");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.untouchedArm");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.clearLastAt");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.resetBoth");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.resetControls");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exchangeCounters");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.dormantAgreement");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.dormantScan");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.dormantExact");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.advanceLog");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allJoins");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedJoins");

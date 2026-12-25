@@ -262516,3 +262516,16 @@ version once and alternated the launch order for five pairs. Median total
 time went from 6.83 to 6.88 seconds, with median peak RSS from 157,668
 to 158,384 KiB. These measurements include compilation, the new state
 checks, .NET and both retained backends. Guest binaries were unchanged.
+
+### 2026-12-25 · Stronghold checks pending uses at conditional joins
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-25--counting-branch-writes-and-first-uses)
+records the connection between branch-local counters, current
+references and the first use of each name. It covers both arms,
+including delayed storage acquisition and clearing the common
+write log. The exporter now links the decision proofs as a
+separate Tower object within the bootstrap memory budget. All
+twelve focused tests passed. Both checker configurations rejected
+each of 96 substituted proofs. Checked the new link dependencies,
+24 matching executions and 40 rejections. No temporal behavior
+changed.

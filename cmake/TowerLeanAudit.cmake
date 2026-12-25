@@ -707,6 +707,46 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writerRepresents
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.atJoinExact
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keptTable
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.initialCounts
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countCurrent
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countBinding
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countIndexed
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countNamed
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countScan
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countedArm
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countedStores
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directRows
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countExact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countJoinExact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessBudget
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.extraVisits
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitBudget
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bumpBound
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countStepBound
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.counterRoom
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armRoom
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countPairSafe
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countedWriters
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countControls
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Population.same
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Population.emptyAt
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Population.useOne
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noFirstUses
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseBind
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseFinish
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseNone
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseStart
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseRemaining
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseRead
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseStore
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseRenew
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forwardFirst
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.blockedFirst
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseExact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseStepBound
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseRoom
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.settledBranch
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseControls
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeParts
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeVisits
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.agreeHidden
@@ -752,6 +792,17 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loggingArm
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armLogPair
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loggedBound
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.rememberBound
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scratchBound
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.untouchedStore
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.untouchedArm
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.clearLastAt
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.resetBoth
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.resetControls
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exchangeCounters
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.dormantAgreement
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.dormantScan
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.dormantExact
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.advanceLog
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allJoins
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedJoins

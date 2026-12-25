@@ -58,7 +58,6 @@ import proof_lean_saved_word;
 import proof_lean_restore;
 import proof_lean_last_write;
 import proof_lean_conditional;
-import proof_lean_decision_chain;
 import proof_lean_array_private;
 import proof_lean_pair;
 import proof_lean_ordered;
@@ -67,6 +66,12 @@ import proof_lean_caller;
 import .library.vector;
 import .library.bytes_interface;
 import .library.bytes_types;
+
+// The decision proofs are a separate Tower object. The driver supplies
+// the same typed projections between the body and its audit.
+extern fn lean_decision_chain(): void;
+extern fn lean_chain_recorded(): void;
+extern fn lean_chain_audit(): void;
 
 extern fn syntax_get_revision(session: void*): usize;
 extern fn syntax_get_error(session: void*): u8*;
