@@ -32,10 +32,12 @@ Bind one word per invocation. The module uses SPIR-V 1.3 logical addressing.
 The [checked 2D grid](grid/README.md) also supports 8×8×1 workgroups.
 
 Run the CPU-only driver regression from a temporary directory with the same
-development environment. The test builds and validates two exports. It checks
+development environment. The test builds and validates two word transforms
+and [a shader that copies a pixel](indexed_frame/copies.tower). It checks
 that rejected divisions and unsupported indexed locals leave the previous
 binary intact, and checks the source locations of declarations and temporary
-records created by the compiler.
+records created by the compiler. Keep `indexed_frame` beside `transforms.tower`
+so the driver can find the copy examples.
 
 ```sh
 S="$PWD/scaffolding"

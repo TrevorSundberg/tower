@@ -1,0 +1,46 @@
+import tower;
+import words;
+import library.float_vectors as lanes;
+import library.graphics.indexed_compute;
+
+// One address calculation, four component reads. The second copy and the
+// pointer to it must see the same components as the original local.
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn read_copy(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*, at: IndexedInvocation*): void {
+    var effect = at.workgroup_z;
+    var lane = at.local_index;
+    var pixel = assets[effect * 2 + lane];
+    var saved = pixel;
+    var view = &saved;
+    var sample = bits(u32, pixel.b) + bits(u32, view.g);
+    commands[effect * 40 + 3 + lane] = sample + frame.number + control[effect] + effect * 7 + lane * 13;
+}
+
+// The driver must reject these entries before replacing its last good module.
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn overwrite(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var pixel = assets[0];
+    var blue = &pixel.b;
+    *blue = 1.0;
+}
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn incomplete(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var pixel: lanes.f32_4;
+    pixel.g = 1.0;
+    commands[0] = bits(u32, pixel.b);
+}
+
+[frame_layout()]
+[word_layout()]
+[asset_layout()]
+export fn conditional(frame: Frame*, control: u32*, commands: u32*, assets: lanes.f32_4*): void {
+    var pixel: lanes.f32_4;
+    if control[0] == 1 { pixel = assets[0]; }
+}

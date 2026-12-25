@@ -262529,3 +262529,50 @@ twelve focused tests passed. Both checker configurations rejected
 each of 96 substituted proofs. Checked the new link dependencies,
 24 matching executions and 40 rejections. No temporal behavior
 changed.
+
+### 2026-12-25 · Copying the read-only pixel in indexed compute
+
+The [frame example](../scaffolding/examples/shader_compute/indexed_frame/copies.tower)
+reads two components through a local, another copy and a pointer.
+Previously the indexed profile rejected the declaration before reaching
+the scalar operations. Replacing the local with a pointer would change
+the semantics of a copy. The checked Foundation already evaluates the
+subscript once and transfers each field in order.
+
+Associate four scalar results with the declaration of each local whose
+record is the checked four-f32 storage element. Local addresses refer to
+copy and lane numbers, never to a location in device storage. Entering a
+block permits reads of earlier copies. Only the declaring block can
+initialize its own components, once each. Require initialized reads and
+complete values on block exit. The original read-only storage guard still
+applies. No change to syntax or to the layout contract. This does not
+generalize to other record types, mutable vectors or merging conditional
+initializations.
+
+A first diagnostic for reassignments pointed at the block opener. Keep
+the source target span on the saved place and pass it down through the
+generated field stores of a whole-record assignment. For a conditional
+expression the temporary's declaration carries the originating span.
+The driver checks rejection locations and retention of the last valid
+binary. The same test fails on the parent at the first supported copy.
+
+Compared LLVM 19 Release builds against `f137ddc13`. Ran 51 sources with
+`--emit shader --shader-stage compute --indexed-storage 0:1 --workgroup-size 2x1x1`,
+using Vulkan and WebIDL, each with one and four workers. The 36 existing
+successes kept identical shader and manifest bytes. 60 runs gained local
+support and 108 retained errors. A second copy added no storage loads.
+The one-copy and two-copy modules matched byte for byte in SPIR-V. WGSL
+kept the same four reads with different temporary numbering later.
+Unlike a direct field read, copying the vector loads four components.
+Use a direct projection when only one field is needed. On an idle host,
+eight alternating one-worker WebIDL pairs after warmup measured median
+direct compile times of 546 and 549 ms, pointer forms 547 and 545.5 ms,
+and the new copy 545.5 ms. These timings show no clear speed change.
+
+Ran the shader compute README's driver regression, the indexed frame
+hardware replay and its prefix checks on an RTX 4060 Ti. The two-field
+kernel and a blue-to-alpha edit matched independent CPU reference words,
+Vulkan and Dawn WebGPU across each 3,884-byte packet. Direct compilation
+of the example gave identical SPIR-V and WGSL to the replayed kernel.
+All 53 stock hashes matched. The editor preflight produced 25 objects
+and 4,440,526 bytes. The release gate uses the full `bash internal.sh` recipe.

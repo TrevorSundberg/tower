@@ -25,9 +25,12 @@ extern fn semantic_operator(operation: u32): u8*;
 // synchronous traversal. Only per-emission text and binding IDs are owned here.
 struct ComputeBinding { declaration: void*; id: usize; }
 struct TexelComponent { declaration: void*; slot: usize; lane: usize; }
-enum StorageSlot: u32 { First, Second, Float4 }
+enum StorageSlot: u32 { First, Second, Float4, Local }
+// A local address holds a one-based copy number and component number instead
+// of device IDs. Zero still denotes the root of the addressed value.
 struct WordAddress { index: usize; slot: StorageSlot; element: usize; }
 struct StorageAlias { declaration: void*; address: WordAddress; }
+struct IndexedCopy { declaration: void*; lanes: usize[4]; }
 
 var ClipComponents: usize = 4;
 var FlatRgbComponents: usize = 3;
@@ -78,6 +81,8 @@ struct ComputeEmission {
     float4_layout: IndexedWordStorage;
     second: IndexedWordStorage;
     storage_aliases: vector(StorageAlias);
+    copies: vector(IndexedCopy);
+    copy_base: usize; // Earlier copies may be read but cannot be initialized in this block.
     tile_field: void*;
     tile_barrier: void*;
     parameters: ComputeParameters;
@@ -212,7 +217,8 @@ fn storage_pointer(out: ComputeEmission*, entity: void*, address: WordAddress*):
             if place.declaration == n.binding { *address = place.address; return true; }
         }
     }
-    if n.kind == KAddress && (sem_get(n.value).kind == KIndex || (out.paired && sem_get(n.value).kind == KField)) {
+    if n.kind == KAddress && (sem_get(n.value).kind == KIndex || (out.paired && sem_get(n.value).kind == KField)
+        || (out.copies.length != 0 && sem_get(n.value).kind == KOperand)) {
         return storage_index(out, sem_get(n.value), address);
     }
     out.error = out.tile_field != null ? "expected a pointer derived from the workgroup tile"
@@ -220,8 +226,17 @@ fn storage_pointer(out: ComputeEmission*, entity: void*, address: WordAddress*):
 }
 
 fn storage_index(out: ComputeEmission*, n: FoundationNode*, address: WordAddress*): bool {
+    if n.kind == KOperand && !n.constant && n.type.record == out.float4_record {
+        for (var i: usize = 0; i < out.copies.length; i++) {
+            if out.copies.data[i].declaration == n.binding {
+                *address = {slot: StorageSlot.Local, element: i + 1, index: 0};
+                return true;
+            }
+        }
+    }
     if n.kind == KLoad {
         if !storage_pointer(out, n.value, address) { return false; }
+        if address.slot == StorageSlot.Local { return true; }
         if address.index == 0 { address.index = shader_integer_literal(out, 0); }
         return address.index != 0;
     }
@@ -236,11 +251,21 @@ fn storage_index(out: ComputeEmission*, n: FoundationNode*, address: WordAddress
         }
         if n.indirect || out.tile_field != null {
             if !storage_pointer(out, owner, address) { return false; }
+            if n.kind == KIndex && address.slot == StorageSlot.Local {
+                return indexed_local_error(out, n, "Cannot subscript a pointer into a local indexed compute vector");
+            }
             if n.kind == KIndex && (address.index != 0 || address.element != 0) { out.error = "cannot index an interior storage pointer"; return false; }
         } else {
             if !out.paired || !storage_index(out, sem_get(n.left), address) { return false; }
         }
         var offset: usize;
+        if address.slot == StorageSlot.Local {
+            if n.kind != KField || address.index != 0 || n.byte_offset >= 4 * sizeof(f32) || !shader_scalar(n, SF32) {
+                out.error = "expected a field of the local four-component value"; return false;
+            }
+            address.index = 1 + n.byte_offset / sizeof(f32);
+            return true;
+        }
         if n.kind == KField {
             offset = shader_integer_literal(out, convert(u64, n.byte_offset / sizeof(u32)));
         } else {
@@ -1103,6 +1128,14 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     if (out.indexed != null || out.tile_field != null) && (n.kind == KIndex || n.kind == KLoad || (out.paired && n.kind == KField)) {
         var index: WordAddress;
         if !storage_index(out, n, &index) { return 0; }
+        if index.slot == StorageSlot.Local {
+            if index.index != 0 {
+                var value = out.copies.data[index.element - 1].lanes[index.index - 1];
+                if value != 0 { return value; }
+            }
+            indexed_local_error(out, n, "Read of an uninitialized indexed compute component");
+            return 0;
+        }
         if out.wgsl != null {
             return wgsl_let(&out.body, id) && storage_element(out, index, 0) && shader_text(&out.body, ";\n") ? id : 0;
         }
@@ -1732,17 +1765,26 @@ fn image_copy_block(out: ComputeEmission*, entity: void*): bool {
     return true;
 }
 
+fn indexed_local_error(out: ComputeEmission*, n: FoundationNode*, message: u8*): bool {
+    if out.error_offset != null { *out.error_offset = n.start; }
+    out.error = message;
+    return false;
+}
+
 fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     var n = sem_get(entity);
     if n.kind == KBlock {
         var bindings = out.bindings.length;
         var places = out.places.length;
         var aliases = out.storage_aliases.length;
+        var base = out.copy_base;
+        out.copy_base = out.copies.length;
         var roots = out.parameter_roots.length;
         var addresses = out.local_addresses.length;
         var components = out.components.length;
         defer {
             out.bindings.length = bindings; out.places.length = places; out.storage_aliases.length = aliases;
+            out.copies.length = out.copy_base; out.copy_base = base;
             out.parameter_roots.length = roots; out.local_addresses.length = addresses; out.components.length = components;
         }
         if out.array.record != null && out.helpers.length != 0 && out.lane_counter == null {
@@ -1768,6 +1810,14 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         if out.array.record != null && out.lane_counter == null && (out.helpers.length == 0 || out.helper_result == SVoid)
             && n.locals.length != 0 && n.items.length >= 2 * ImageCopyLaneStatements { return image_copy_block(out, entity); }
         foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
+        for (var i = out.copy_base; i < out.copies.length; i++) {
+            var local = &out.copies.data[i];
+            for (var lane: usize = 0; lane < countof(local.lanes); lane++) {
+                if local.lanes[lane] == 0 {
+                    return indexed_local_error(out, sem_get(local.declaration), "Indexed compute requires all four local components to be initialized");
+                }
+            }
+        }
         return true;
     }
     if out.returned != 0 { out.error = "statements after entry return"; return false; }
@@ -1944,6 +1994,10 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         return shader_text(&out.body, out.wgsl != null ? "workgroupBarrier();\n" : "OpControlBarrier %workgroup %workgroup %acq_rel_shared\n");
     }
     if out.indexed != null || out.tile_field != null {
+        if out.float4_record != null && n.kind == KDeclare && n.type.pointers == 0
+            && n.type.scalar == SStruct && n.type.record == out.float4_record && n.value == null {
+            return vector_push(&out.copies, init(IndexedCopy){declaration: entity, ..default});
+        }
         if n.kind == KDeclare && n.type.pointers == 1 && (n.type.scalar == SU32
             || (out.float4_record != null && n.type.scalar == SF32) || ((out.tile_field != null || out.paired) && n.type.scalar == SStruct)) && n.value != null {
             var index: WordAddress;
@@ -1957,6 +2011,23 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             }
             var index: WordAddress;
             if !storage_index(out, target, &index) { return false; }
+            // Aggregate lowering snapshots the index, then initializes each
+            // lane in order. Save the scalar results, never the source address.
+            if index.slot == StorageSlot.Local {
+                // A field initializer has its own span. For a select, even
+                // the store is synthetic, so use the expression that made the copy.
+                var site = target.start < target.end ? target : n;
+                if site.start == site.end { site = sem_get(out.copies.data[index.element - 1].declaration); }
+                if index.index == 0 || out.copies.data[index.element - 1].lanes[index.index - 1] != 0 {
+                    return indexed_local_error(out, site, "Indexed compute cannot overwrite a local vector component. Use a new local");
+                }
+                if index.element <= out.copy_base {
+                    return indexed_local_error(out, site, "Initialize the local vector in its declaring block. Select individual components across branches");
+                }
+                var value = compute_expression(out, n.value);
+                out.copies.data[index.element - 1].lanes[index.index - 1] = value;
+                return value != 0;
+            }
             if index.slot == StorageSlot.Float4 { out.error = "cannot store to read-only float4 storage"; return false; }
             var value = compute_expression(out, n.value);
             if value == 0 { return false; }
@@ -2049,17 +2120,12 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         return true;
     }
     if out.indexed != null && n.kind == KDeclare {
-        if out.error_offset != null { *out.error_offset = n.start; }
         if n.type.pointers == 0 && n.type.scalar == SStruct {
-            out.error = "Indexed compute cannot store a local vector or record. Read individual fields or keep a pointer to storage";
-        } else if n.type.pointers == 0 && n.type.scalar == SArray {
-            out.error = "Indexed compute does not support local arrays";
-        } else if n.value == null {
-            out.error = "Indexed compute requires an initializer for this local";
-        } else {
-            out.error = "Indexed compute does not support this local type";
+            return indexed_local_error(out, n, "Indexed compute cannot store a local vector or record of this type. Read individual fields or keep a pointer to storage");
         }
-        return false;
+        if n.type.pointers == 0 && n.type.scalar == SArray { return indexed_local_error(out, n, "Indexed compute does not support local arrays"); }
+        if n.value == null { return indexed_local_error(out, n, "Indexed compute requires an initializer for this local"); }
+        return indexed_local_error(out, n, "Indexed compute does not support this local type");
     }
     out.error = "unsupported Foundation statement"; return false;
 }
@@ -3107,6 +3173,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
 
 // Keep the same release order on every exit, including failures during layout.
 fn dispose_compute_emission(out: ComputeEmission*): void {
+    vector_dispose(&out.copies);
     vector_dispose(&out.bindings);
     bytes_dispose(&out.body);
     bytes_dispose(&out.constants);

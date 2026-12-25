@@ -182,13 +182,15 @@ fn sem_aggregate_element(c: SemanticContext*, block: void*, pointer: void*, inde
 // independent source snapshot whenever destination/source might overlap. Array
 // fields use ordinary counted loops rather than expanding one node per element.
 // Ordinary loads/stores also work under the strict compile-time interpreter.
-fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*, source: void*, type: FoundationType*): void {
+fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*, source: void*, type: FoundationType*, origin: void*): void {
     if !sem_storage_allowed(c, block, type) { return; }
     if !semantic_aggregate(type) {
         var loaded = sem_lift_snapshot(c, block, sem_aggregate_load(c, block, source, type));
         if !sem_ok(c) { return; }
-        sem_lift_store(c, block, sem_aggregate_load(c, block, destination, type), loaded);
-        if !sem_ok(c) { return; }
+        var target = sem_aggregate_load(c, block, destination, type);
+        if target == null { return; }
+        if origin != null { sem_lift_span(target, origin); }
+        sem_lift_store(c, block, target, loaded);
         return;
     }
     var record = sem_get(type.record);
@@ -198,7 +200,7 @@ fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*,
             if !sem_ok(c) { return; }
             var from = sem_aggregate_field(c, block, source, field);
             if !sem_ok(c) { return; }
-            sem_aggregate_transfer(c, block, to, from, &sem_get(field).type);
+            sem_aggregate_transfer(c, block, to, from, &sem_get(field).type, origin);
         }
         return;
     }
@@ -229,7 +231,7 @@ fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*,
     if !sem_ok(c) { return; }
     var from = sem_aggregate_element(c, body, source, current, &record.element);
     if !sem_ok(c) { return; }
-    sem_aggregate_transfer(c, body, to, from, &record.element);
+    sem_aggregate_transfer(c, body, to, from, &record.element, origin);
     var next = sem_lift_binary(c, body, OAdd, current, sem_surface_constant(c, body, integer, 1), integer);
     if !sem_ok(c) { return; }
     sem_lift_store(c, body, sem_control_read(c, body, index), next);
@@ -242,7 +244,8 @@ fn sem_aggregate_copy(c: SemanticContext*, block: void*, target: void*, source: 
     if !sem_ok(c) { return; }
     var from = sem_lift_target(c, block, source);
     if !sem_ok(c) { return; }
-    sem_aggregate_transfer(c, block, sem_get(to).value, sem_get(from).value, &sem_get(to).type);
+    var place = sem_get(to);
+    sem_aggregate_transfer(c, block, place.value, sem_get(from).value, &place.type, place.start < place.end ? to : null);
 }
 
 fn sem_aggregate_arguments(c: SemanticContext*, block: void*, call: void*): void {

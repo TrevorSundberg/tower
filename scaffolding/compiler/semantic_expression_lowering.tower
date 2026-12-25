@@ -167,6 +167,8 @@ fn sem_lift_target(c: SemanticContext*, block: void*, n: void*): void* {
     var load = sem_get(target);
     load.value = saved;
     sem_set_type(&load.type, &source.type);
+    // The saved address still denotes the written assignment target.
+    sem_lift_span(target, n);
     return target;
 }
 
@@ -1001,7 +1003,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             if !sem_ok(c) { return; }
             var from = sem_lift_address(c, block, source);
             if !sem_ok(c) { return; }
-            sem_aggregate_transfer(c, block, destination, from, &signature.result_type);
+            sem_aggregate_transfer(c, block, destination, from, &signature.result_type, null);
             statement.value = null;
         }
         if assignment {

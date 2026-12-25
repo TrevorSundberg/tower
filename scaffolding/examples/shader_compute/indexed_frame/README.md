@@ -39,10 +39,32 @@ var pixel = &assets[effect * 2 + lane];
 var sample = bits(u32, pixel.b);
 ```
 
-Dropping `&` would copy the whole `f32_4` into a local. Indexed compute
-rejects that copy at the declaration. An expression that needs a temporary
-vector, such as `assets[effect * 2 + lane].bg.x`, gets the same diagnostic
-at the expression. Read `.b` directly when only that component is needed.
+### Copying a pixel
+
+Drop `&` to save the value of all four components. In
+[`read_copy`](copies.tower), the subscript runs once. The second copy
+uses the saved values, so the shader reads each component of the asset
+only once.
+
+```tower
+var pixel = assets[effect * 2 + lane];
+var saved = pixel;
+var view = &saved;
+var sample = bits(u32, pixel.b) + bits(u32, view.g);
+```
+
+The local must have the element type of the read-only four-component
+buffer. Initialize each component exactly once in the block that declares
+the local, before reading it. Nested blocks can read those values and
+declare their own copies. A write through a pointer follows the same
+rules. Writes to the asset buffer remain invalid. The other entries in
+[copies.tower](copies.tower) exercise these diagnostics.
+
+For a single component, use `assets[effect * 2 + lane].b`. An intermediate
+two-component vector such as `.bg` still requires an unsupported local type.
+Run the [driver regression](../README.md) with a current source build.
+
+### Earlier binary and device evidence
 
 The [Linux x86-64 compiler and fixture](../../../../distributions/tower-indexed-frame-1dfde64d-linux-x64.tar.gz)
 were built from Tower main `1dfde64d2ecdcfd2ef50270f9dc1335e1954083d`.

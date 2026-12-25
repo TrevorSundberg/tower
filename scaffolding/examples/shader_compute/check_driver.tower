@@ -48,16 +48,15 @@ fn shader_import_preserved(compiler: u8*, source: u8*, output: u8*, previous: By
     return true;
 }
 
-fn shader_local_error(compiler: u8*, output: u8*, entry: u8*, diagnostic: u8*): bool {
-    var args: u8*[13] = {compiler, "locals.tower", "--target", "vulkan1.1", "--entry", entry,
-        "--shader-stage", "compute", "--indexed-storage", "0:1", "-o", output, null};
+fn shader_local_error(args: u8**, entry: u8*, diagnostic: u8*): bool {
+    args[5] = entry;
     var file = tmpfile();
     if file == null { return false; }
     defer fclose(file);
     var report: ByteBuffer = default;
     defer bytes_dispose(&report);
     var inherit: i32 = -1;
-    return tool_process_status(tool_process_streams(compiler, &args[0], inherit, fileno(file))) == 1
+    return tool_process_status(tool_process_streams(args[0], args, inherit, fileno(file))) == 1
         && fseek(file, 0, 0) == 0 && tool_read_stream(file, 4096, &report)
         && bytes_push(&report, 0) && strstr(report.data, diagnostic) != null;
 }
@@ -78,10 +77,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     if !shader_check(shader_import_preserved(argv[1], argv[2], output, &original),
         "Shader or dependency output overwrote an imported source or an earlier result") { return 1; }
     var locals = "import tower;\nstruct Pair { x: u32; y: u32; }\nfn make(): Pair { return {1, 2}; }\nexport fn store(words: u32*): void {\n    var pair = make();\n    words[0] = pair.x;\n}\nexport fn project(words: u32*): void {\n    words[0] = make().x;\n}\nexport fn missing(words: u32*): void {\n    var word: u32;\n    words[0] = 1;\n}\n";
+    var indexed: u8*[13] = {argv[1], "locals.tower", "--target", "vulkan1.1", "--entry", null,
+        "--shader-stage", "compute", "--indexed-storage", "0:1", "-o", output, null};
     if !shader_check(driver_write_file("locals.tower", locals, strlen(locals))
-        && shader_local_error(argv[1], output, "store", "locals.tower:5:5: Indexed compute cannot store a local vector or record")
-        && shader_local_error(argv[1], output, "project", "locals.tower:9:16: Indexed compute cannot store a local vector or record")
-        && shader_local_error(argv[1], output, "missing", "locals.tower:12:5: Indexed compute requires an initializer")
+        && shader_local_error(&indexed[0], "store", "locals.tower:5:5: Indexed compute cannot store a local vector or record")
+        && shader_local_error(&indexed[0], "project", "locals.tower:9:16: Indexed compute cannot store a local vector or record")
+        && shader_local_error(&indexed[0], "missing", "locals.tower:12:5: Indexed compute requires an initializer")
         && shader_file_matches(output, original.data, original.length),
         "Indexed compute should locate declarations and generated temporaries and preserve the module") { return 1; }
     var web: u8*[11] = {argv[1], argv[2], "--target", "webgpu-spirv", "--entry", "mix_word", "-o", output, null, null, null};
@@ -105,6 +106,21 @@ export fn main(argc: i32, argv: u8**): i32 {
         && tool_process_status(tool_process(argv[3], &validate[0])) == 0 && driver_read_file(output, &next)
         && (next.length != original.length || memcmp(original.data, next.data, next.length) != 0),
         "Second export should produce a different valid shader") { return 1; }
-    puts("Validated Vulkan exports and explicit WebGPU compute, including division rejection");
+    var copies: ByteBuffer = default;
+    defer bytes_dispose(&copies);
+    var prefix = strlen(argv[2]);
+    while prefix != 0 && argv[2][prefix - 1] != 47 { prefix--; }
+    var relative = "indexed_frame/copies.tower";
+    if !bytes_append(&copies, argv[2], prefix) || !bytes_append(&copies, relative, strlen(relative) + 1) { return 1; }
+    indexed[1] = copies.data;
+    indexed[5] = "read_copy";
+    if !shader_check(tool_process_status(tool_process(argv[1], &indexed[0])) == 0
+        && tool_process_status(tool_process(argv[3], &validate[0])) == 0 && driver_read_file(output, &next)
+        && shader_local_error(&indexed[0], "overwrite", "copies.tower:28:5: Indexed compute cannot overwrite")
+        && shader_local_error(&indexed[0], "incomplete", "copies.tower:37:29: Read of an uninitialized")
+        && shader_local_error(&indexed[0], "conditional", "copies.tower:45:26: Initialize the local vector")
+        && shader_file_matches(output, next.data, next.length),
+        "Indexed copies must initialize each component once and keep their values in scope") { return 1; }
+    puts("Validated Vulkan exports, indexed vector copies and explicit WebGPU compute, including division rejection");
     return 0;
 }
