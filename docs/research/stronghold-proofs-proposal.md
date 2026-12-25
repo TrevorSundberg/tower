@@ -14223,3 +14223,71 @@ start at the model's initial machine. The theorem covers scalar
 events in those histories. A general translation proof for every
 program accepted by the profile, arbitrary caller environments,
 concurrent access and code generation remain open.
+
+### 2026-12-25 · Protecting a borrowed element until its last read
+
+The [sale label](../../scaffolding/examples/proofs/README.md#compare-an-array-element-where-you-use-it)
+can read the price twice, then overwrite it through another
+reference. A third read through the old reference after that write
+must fail, even when both prices are 16.
+
+**Decision.** Express the protection over addresses and over the
+whole interval of use. An equal value at the two ends does not rule
+out an intervening write. In the [caller proof](../../scaffolding/tests/proof_lean_caller_scope.tower),
+`protectedUses` locates every saved read by the length of its
+prefix, including repeated reads of the same bytes. From call entry
+to that use there is no intersecting scalar store, retirement of
+its identity or overlapping allocation. The unique machine at use
+permits the typed read. Given a checked history reaching the caller,
+`originAtUse` carries each earlier byte source to that occurrence.
+The premises include a checked caller view, a compatible call and
+the check on its continuation. They do not assume a caller with
+arbitrary unverified pointers.
+
+**Proof.** The [permission transitions](../../scaffolding/tests/proof_lean_permission_ranges.tower)
+can start or end a borrow, advance a scalar operation or take a
+heap event. The relation does not assume loan safety. Starting
+with a checked heap history and an accepted permission plan,
+`reachableLoans` proves that each live range fits a live block,
+shared bytes are initialized, and any two loans are physically
+disjoint or both shared, even for different object identities.
+`schedulePreserves` also checks the next access against every
+loan and preserves the borrowed bytes. `scheduleProgress` and
+`finishLoans` give a next step or completion and a path to completion
+from every reachable state. Completion leaves no actions, loans
+or pending retirement.
+
+`permissionRanges` derives this from the model's `permissionProgram`.
+`pathSchedule` attaches it to `recordedEvents` for every modeled
+choice of the single decision and chain, all fitting initial prices,
+both target widths and any successful allocation meeting the
+layout. `readerSchedule` covers a checked call, later uses and
+cleanup in `LastReads`. The plan is finite. This proves no termination
+property for arbitrary programs. Trust remains in the projection
+from typed Foundation, the specified operations and the kernels.
+Coverage of the whole profile, concurrent accesses and generated
+machine code is still open.
+
+**Reproduce.** Run the eight registered tests in the preceding
+entry. They passed in 293.14 s. Lean 4.37.0 reported no axiom
+dependencies for 739 sale-label and 896 price-cap results. Tower
+checked 5,576 and 6,049 declarations with one and four workers.
+In each export, separately replacing the proof of each of the 29
+new audited results, `callerReads`, `unchangedCaller` and
+`recordedEvents` with expression 1523 left the statements fixed.
+All 128 replays rejected the changed declaration.
+
+Apply the two-read edit in the guide. Try limits of 20 and 15,
+with and without the late read. Run each as source and as emitted
+Foundation, with and without `--profile stronghold`, on both
+interpreters with one and four jobs. The 48 permitted runs matched
+the expected prints. Stronghold rejected the 16 stale reads before
+output. Binding export also rejected both invalid sources before
+emitting proof text. Both valid edits passed Lean and both Tower
+replays. These are tests of the compiler and diagnostics.
+
+The preceding revision `612d56284` timed out at the local 900 s
+limit during its first qualification. The complete rerun with
+verified inputs passed in 860.531 s, including all 151 language
+and 27 driver tests and 227 browser passes with one skip. No test
+was removed. Jenkins queued the revision as 4900.

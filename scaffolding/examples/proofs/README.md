@@ -2986,6 +2986,23 @@ the updated element. The last two prints both show 16. Change the
 limit to 15 to see 12, 12 and 16. The copy belongs to its branch.
 To use the old price after either path, save it before the comparison.
 
+Try the same update with two identical prices. Set `prices[0] = 16;`
+and add these lines immediately after `var offer = &prices[1];`.
+
+```tower
+var first = &prices[0];
+print(*first);
+print(*first);
+```
+
+Both reads are fine. The second print is the last use of `first`,
+so the branch can update that element through another reference.
+Now add `print(*first);` after `var current = &prices[0];`. Stronghold
+rejects this use even when the update writes 16 over 16. A borrow
+protects the element during those reads, even if the number stays
+the same. Use `*current` for the updated price or save a copy of
+the number before the branch. Try the limit of 15 as well.
+
 Try `*backup = prices[0];`. Even at the original limit, Stronghold
 catches the overlapping read and write. Choose a different source
 or save the number before taking the destination address.

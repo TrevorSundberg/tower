@@ -2293,7 +2293,7 @@ fn lean_chain_load_events(): void {
     puts("  rw [fromStart] at allowedPath");
     puts("  obtain ⟨_,used⟩ := heapSplitBool _ _ (throughScopes shape typed choices)");
     puts("  obtain ⟨refs,pass⟩ := heapSplitBool _ _ used");
-    puts("  exact ⟨out,ran,pathSources ran,preparedLoads (coveredChain physicalShape choices) allowedPath refs pass len fit step layout width ty ran⟩");
+    puts("  exact ⟨out,ran,pathSources ran,pathSchedule ran,preparedLoads (coveredChain physicalShape choices) allowedPath refs pass len fit step layout width ty ran⟩");
     puts("");
     puts("theorem chainEvents {c k w b p slots ids code ds ts tail h decisions output}");
     puts("    (linked : VerifiedChain c k w b p slots ids code ds ts tail h decisions output) :");

@@ -288,7 +288,7 @@ fn heap_allocation_sites(): void {
     puts("-- Each allocator step either releases a block or issues the next identity");
     puts("-- with the exact base, bounds and element representation in this event.");
     puts("theorem mintStep {s t e} (step : eventStep s e = some t) :");
-    puts("    (e.identity = 0 ∧ t.last = s.last) ∨");
+    puts("    (e.identity = 0 ∧ t.last = s.last ∧ e.kind = 2) ∨");
     puts("    (e.identity = s.last + 1 ∧ t.last = e.identity ∧");
     puts("      (e.kind = 0 ∨ e.kind = 1) ∧ minted e ∈ t.blocks) := by");
     puts("  cases ok : stateValid s with");
@@ -314,7 +314,7 @@ fn heap_allocation_sites(): void {
     puts("        | zero =>");
     puts("          rw [eventStepCore,kind] at step");
     puts("          obtain ⟨_,check,out⟩ := bindResult step");
-    puts("          exact .inl ⟨(checkedGuard check).2.1,by rw [← publishedState out]⟩");
+    puts("          exact .inl ⟨(checkedGuard check).2.1,by rw [← publishedState out],rfl⟩");
     puts("        | succ k => unfold eventStepCore at step; rw [kind] at step; cases step");
     puts("");
     puts("theorem newIdentity {s t e} (step : eventStep s e = some t) (b : Block)");
@@ -323,7 +323,7 @@ fn heap_allocation_sites(): void {
     puts("  have valid := eventStepValid step");
     puts("  have issued := (validIdentity valid mem live).2");
     puts("  cases mintStep step with");
-    puts("  | inl h => exact False.elim (Nat.not_le_of_lt newer (h.2 ▸ issued))");
+    puts("  | inl h => exact False.elim (Nat.not_le_of_lt newer (h.2.1 ▸ issued))");
     puts("  | inr h =>");
     puts("    obtain ⟨fresh,last,kind,hit⟩ := h");
     puts("    refine ⟨kind,fresh,sameLive valid mem hit live rfl ?_⟩");
@@ -420,7 +420,7 @@ fn heap_allocation_sites(): void {
     puts("    change _ = if id ≤ t.last then 1 else 0");
     puts("    cases mintStep step with");
     puts("    | inl h =>");
-    puts("      rw [h.2,h.1,ite_eq_right (Ne.symm nz),Nat.add_zero]");
+    puts("      rw [h.2.1,h.1,ite_eq_right (Ne.symm nz),Nat.add_zero]");
     puts("    | inr h =>");
     puts("      rw [h.2.1,h.1]");
     puts("      by_cases old : id ≤ m.heap.last");

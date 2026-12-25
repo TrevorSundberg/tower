@@ -789,6 +789,35 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.arrivedBefore
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.incomingReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkAtUse
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.untouchedJoin
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eventOutsideLoan
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callUntouched
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.stillSaved
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEarlier
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.untilSavedRead
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinActions
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.actionCount
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callAndUse
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.originAtUse
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedMember
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.protectedUses
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.disjointOrShared
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.remainsMember
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.returnCompatible
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.lendLive
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.dropLive
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessLive
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eventKept
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.clearToRetire
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eventLive
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.schedulePreserves
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scheduleProgress
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reachableLoans
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.finishLoans
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedSchedule
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.permissionRanges
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.pathSchedule
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readerSchedule
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callerReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.finalReadControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.cleanupControls
