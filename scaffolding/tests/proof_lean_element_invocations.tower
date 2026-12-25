@@ -352,7 +352,7 @@ fn lean_element_invocations(): void {
     puts("");
     puts("theorem renew {n rows f env ghost ver xs i j t rest mode}");
     puts("    (agree : Agrees n f ver env ghost)");
-    puts("    (version : BindingTime.check n env ver (.copy mode i j :: .save t j true :: rest) = true)");
+    puts("    (version : BindingTime.check n env ver (.copy mode i j :: .save t j .synthetic :: rest) = true)");
     puts("    (site : ElementCall.accepts n 5 [2,3,4] rows i j xs = true) :");
     puts("    Renewed n rows f ghost ver xs i j t := by");
     puts("  obtain ⟨taken,clear⟩ := heapSplitBool _ _ (heapSplitBool _ _ site).2");
@@ -394,7 +394,7 @@ fn lean_element_invocations(): void {
     puts("        (mode = .saved ∨ mode = .both ∨ mode = .indexed ∨ mode = .indirect) → Handoff n rows f ghost xs ys s i j) ∧");
     puts("      EveryArgument n rows f env ghost ver ys rest");
     puts("  | f, env, ghost, ver, xs, .copy mode i j :: rest =>");
-    puts("    (∀ t tail, rest = .save t j true :: tail → (mode = .into ∨ mode = .both ∨ mode = .indirect) →");
+    puts("    (∀ t tail, rest = .save t j .synthetic :: tail → (mode = .into ∨ mode = .both ∨ mode = .indirect) →");
     puts("      Renewed n rows f ghost ver xs i j t) ∧");
     puts("    EveryArgument n rows (fun k => f (ArrayReads.before n i j k)) env ghost");
     puts("      (if took n i j then BindingTime.write ver j else ver) xs rest");
@@ -472,7 +472,7 @@ fn lean_element_invocations(): void {
     puts("      refine ⟨?_,?_⟩");
     puts("      · intro t tail eq kind");
     puts("        subst rest");
-    puts("        have direct : true ∈ flags (.copy mode i j :: .save t j true :: tail) := by");
+    puts("        have direct : true ∈ flags (.copy mode i j :: .save t j .synthetic :: tail) := by");
     puts("          rcases kind with eq | eq | eq <;> subst mode <;> exact .head _");
     puts("        have taken : took n i j = true := by");
     puts("          rcases kind with eq | eq | eq <;> subst mode <;> exact (heapSplitBool _ _ calls).1");

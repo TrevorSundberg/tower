@@ -4,6 +4,7 @@ import proof_lean_branch_counts;
 import proof_lean_caller_scope;
 import proof_lean_heap_borrows;
 import proof_lean_heap_history;
+import proof_lean_frame_progress;
 import proof_lean_branch_scratch;
 import proof_lean_branch_first_uses;
 

@@ -206,6 +206,14 @@ fn record_reference(data: void*, binding: bool, value: u64, slot: usize): bool {
     return d.order.push(value + 1);
 }
 
+// Preserve both physical names. The kernel resolves the live
+// permission of the source even after a write through that name.
+fn record_reborrow(data: void*, slot: usize, source: usize, index: u64): bool {
+    var d = bits(ArrayProjection*, data);
+    return d.interleaved && d.order.push(13) && d.slots.push(convert(u64, slot))
+        && d.slots.push(convert(u64, source)) && d.references.push(index);
+}
+
 fn record_index_read(data: void*, index: u64): bool {
     var d = bits(ArrayProjection*, data);
     record_arm_print(d);
@@ -498,7 +506,14 @@ fn emit_binding_projection(d: ArrayProjection*, output: vector(u64)*, name: u8*)
         }
         var capture = use == 5 || use == 6;
         if d.words { lean_text(capture ? ".capture (" : ".access ("); }
-        if use == 0 {
+        if use == 13 {
+            if refs > d.slots.length || d.slots.length - refs < 2 || saves >= d.references.length { return false; }
+            lean_text(".reborrow "); lean_decimal(d.slots.data[refs]);
+            lean_text(" "); lean_decimal(d.slots.data[refs+1]);
+            lean_text(" "); lean_decimal(d.references.data[saves]);
+            refs += 2;
+            saves++;
+        } else if use == 0 {
             if copies >= d.sites.length { return false; }
             var site = &d.sites.data[copies];
             if site.via_call || site.assignment {

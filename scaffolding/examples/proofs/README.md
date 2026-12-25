@@ -2857,6 +2857,54 @@ the loaded word and the address used by the store. This rule
 covers constant indices in one fully initialized `usize` array
 with saved references, a null check and deferred release.
 
+### Copy a reference after a write
+
+[Copy a reference](stronghold_access/copy_reference.tower) starts with
+three prices. On allocation success the program prints 55, 55, 37
+and 81. Build a current compiler and try it with Stronghold.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/copy_reference.tower
+build/native/towerc "$program" --profile stronghold --interpret
+```
+
+```tower
+var original = &prices[0];
+var handle = original;
+print(*original);
+print(*handle);
+
+*handle = prices[1];
+var current = handle;
+print(*current);
+
+prices[0] = prices[2];
+print(prices[0]);
+```
+
+Both names can read the first price. The write through `handle`
+ends access through `original`. Try changing `var current = handle;`
+to `var current = original;`. Stronghold points to the stale name.
+Copy the writer or take a fresh address with `&prices[0]`.
+Even writing the same number counts as a write. After the last read
+through `current`, the array can update its first element again.
+
+No proof or lifetime annotation is required to compile this example.
+Use the rebuilt compiler for the profile check. The Playground runs
+ordinary Tower. To inspect the proof separately, run
+
+```sh
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Reference.lean &&
+  lean Reference.lean
+```
+
+This rule covers new names for constant-index elements of one
+initialized, null-checked `usize` array with deferred release.
+You can pass the names to a checked transfer helper for distinct
+elements. For a block with price comparisons or a write from a
+saved number, use a direct address. The separate proof for those
+operations cannot yet represent a copied reference.
+
 ### Read prices by index
 
 [Read prices](stronghold_access/read_price.tower) needs no saved

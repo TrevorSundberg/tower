@@ -67,6 +67,7 @@ struct ArrayOwner {
     late_binding: bool;
     observe: function(bool, void*, bool, u64, usize);
     indexed: bool;
+    observe_reborrow: function(bool, void*, usize, usize, u64);
     observe_index: function(bool, void*, u64);
     observe_word: function(bool, void*, bool, usize);
     observe_restore: function(bool, void*, usize, u64, bool, usize);
@@ -1328,6 +1329,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
     fill(bindings.data, 0, slots * sizeof(SavedElement));
     fill(writes.data, 0, count * sizeof(usize));
 
+    var copied_reference: void* = null;
     var started = result.late_binding;
     while length-i > 2 {
         var row = nodes[i];
@@ -1365,12 +1367,43 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             var problem = saved_word_address(sem_get(row).value, w, layout, at);
             if problem != null { return problem; }
             if array_typed(nodes[i+1], KFree, w, SVoid, 0) { return array_copy_issue(nodes, i, length, at); }
+            var destination: usize = 0;
+            var retained = array_saved_slot(sem_get(row).value, w, layout, refs, &destination);
+            // A pointer copy consists of two aliases, with no address
+            // calculation and no load of the pointee. Check the source
+            // version before giving the new name an independent lifetime.
+            if retained && length-i >= 4 && array_typed(nodes[i+1], KDeclare, w, SUSize, 1)
+                && array_refers(sem_get(nodes[i+1]).value, row, w, SUSize, 1) {
+                var origin = sem_get(row).value;
+                *at = sem_get(origin).start;
+                if refs[destination].write != writes.data[refs[destination].index] {
+                    return "Stronghold cannot copy this reference after a write through another name. Copy the writing reference or take a fresh address.";
+                }
+                if !array_alias(row, layout.frame.locals.data[destination], w, layout)
+                    || !array_alias(nodes[i+1], row, w, layout) {
+                    return "Stronghold needs a new name for this reference. Copy it into a fresh local.";
+                }
+                var saved_slot = sem_get(nodes[i+1]).index;
+                var element = refs[destination].index;
+                result.references++;
+                refs[saved_slot].ordinal = result.references;
+                refs[saved_slot].index = element;
+                refs[saved_slot].write = refs[destination].write;
+                result.late_binding = true;
+                if result.record != null && result.observe_reborrow == null {
+                    return "Use --record-bindings to prove a copy of a saved reference.";
+                }
+                if result.observe_reborrow != null && !result.observe_reborrow(result.context, saved_slot,
+                    destination, convert(u64, element)) { return full; }
+                if copied_reference == null { copied_reference = origin; }
+                started = true;
+                i += 2;
+                continue;
+            }
             if length-i < 5 { return stale; }
             // A saved destination uses one declaration, an indexed
             // destination uses two. The final store must consume the
             // fresh scalar temporary, never an inferred source slot.
-            var destination: usize = 0;
-            var retained = array_saved_slot(sem_get(row).value, w, layout, refs, &destination);
             var source_row: usize = retained ? 1 : 2;
             if length-i >= source_row+4 && array_typed(nodes[i+source_row], KDeclare, w, SUSize, 0)
                 && array_typed(sem_get(nodes[i+source_row]).value, KOperand, w, SUSize, 0)
@@ -1547,6 +1580,12 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             i += 2;
         }
         started = true;
+    }
+    // Conditional owners and stores of saved scalars use another
+    // proof language. Do not erase a copy to fit that representation.
+    if copied_reference != null && (result.restored || storage.data != null) {
+        *at = sem_get(copied_reference).start;
+        return "Stronghold needs a direct element address here because this block branches or writes a saved number. Use the original reference, or take a fresh address such as &prices[0].";
     }
     // A transfer consumes a read even if the caller prints nothing.
     if length-i != 2 || (result.reads == 0 && !result.assigned && result.invocation == null) { return stale; }

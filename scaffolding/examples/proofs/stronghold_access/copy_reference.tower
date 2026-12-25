@@ -1,0 +1,23 @@
+import tower;
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+    prices[2] = 81;
+
+    var original = &prices[0];
+    var handle = original;
+    print(*original);
+    print(*handle);
+
+    // After this write, copy the reference that made it.
+    *handle = prices[1];
+    var current = handle;
+    print(*current);
+
+    // All earlier reads are done. The array can write again.
+    prices[0] = prices[2];
+    print(prices[0]);
+}

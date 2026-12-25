@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Prove progress and address bounds at every reachable caller transition.
-fn lean_frame_progress(): void {
+export fn lean_frame_progress(): void {
     puts("namespace OwnerInput.Runtime.BindingTime.CallerFlow");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement ElementCall");
     puts("set_option maxHeartbeats 8000000");

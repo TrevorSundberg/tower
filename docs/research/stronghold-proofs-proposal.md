@@ -14387,3 +14387,130 @@ the hook rejected a superseded base after a complete pass.
 The fresh run passed in 817.552 s over `46624ec61` with 227
 browser passes and one skip. No tests were removed. Jenkins
 queued the revision as 4909.
+
+### 2026-12-25 · When a copied reference stops being usable
+
+**Programmer rule.** In the [new example](../../scaffolding/examples/proofs/README.md#copy-a-reference-after-a-write)
+`var handle = original;` gives a second name to an initialized
+array element. Both can read it. After `*handle = prices[1];`,
+copy `handle` or take a fresh address. The name `original` is
+stale, even if the numbers were equal or the new copy is never
+dereferenced. The owner can update the same element after the
+last use of all outstanding names. No lifetime annotations, new
+syntax or runtime reference bookkeeping were introduced.
+
+**What the build checks.** The [profile](../../scaffolding/stronghold/array_owner.tower)
+recognizes two alias declarations in typed Foundation. Require
+a saved source local in this exact frame, its current write
+version, a fresh temporary, an exact use of that temporary and
+a fresh result slot. Copy the element index and stamp. A later
+store refreshes just the name used to write. The first prototype
+blamed a previous store for a stale copy. Diagnose the operand
+itself and suggest copying the writer. A final unused copy
+needs two rows plus cleanup, one fewer row than the shortest
+store. No shortcut for unused copies.
+
+**What the proof checks.** [BindingTime](../../scaffolding/tests/proof_lean_binding_time.tower)
+records destination, source and index. Replay derives the
+source permission from the current binding. Copying uses the
+permission without loading an array word. A binding records
+three rows for an address, two for a copy or zero for a fresh
+permission after a write. `scanAgreement` covers both directions
+between the physical slot check and the derived permission plan
+given a matching reconstruction and distinct frame slots.
+`reborrowSafe` proves that the two alias rows copy the exact
+address in the source slot for every compatible frame, preserve
+the earlier names and leave the heap unchanged for every tail.
+`reborrowCases` checks seven positive and negative decisions.
+
+The scan rejects stale reads even arbitrarily far after the
+write. In `DirectStore.NameUse`, `neverUsed` proves that an
+expired name cannot occur again anywhere in an accepted sequence,
+as a read, a declaration, either operand of a copy or either
+argument of a transfer. `afterWrite` uses the strict increase in
+row numbers. It invalidates every older name for the affected
+element except the actual writing name. No value comparison
+appears in the rule. `afterGuard` covers a taken guarded transfer
+and `afterTransfer` covers inline and helper writes. The result
+is part of `Every` at each write in `allRows`, hence also of
+`projectedStores` and `acceptedProgram`. `projected` applies it to
+both concrete widths. The separate `recordedHeaps` result uses
+these same projections to connect to the event history. The proof still checks the original
+program, physical rows, allocation, reads, permission schedule,
+output and release.
+
+**Scope.** This extends the scoped, initialized, null-checked
+`usize` array with deferred cleanup, constant indices and a
+straight-line body. Numeric captures and distinct-element transfer
+helpers work. Price branches and writes from saved numbers have
+different proof representations and reject this combination for
+now. The raw pointer grammar and ordinary Tower remain available.
+The proof trusts typed Foundation projection, the executable
+definitions and proof kernels. It does not prove the compiler,
+all admitted programs, loops, threads or native code generation.
+
+**Checks.** Use LLVM 19, Lean 4.37.0, the rebuilt native compiler
+and the parser-only proof build with replay enabled. From the
+project root run
+
+```sh
+ctest --test-dir build/native -V -R '^tower-driver-stronghold-units$'
+LEAN_NUM_THREADS=2 TOWER_LEAN_JOBS=4 ctest --test-dir build/proofs -V -j2 -R '^tower-proof-(lean-)?(copy-reference|bindings|element-store|element-call|index-read|saved-read|previous-price)$'
+```
+
+The isolated native driver passed in 217.06 s. All 14 initial
+projection tests passed. In 304 interpreter checks across 19 cases,
+source and emitted Foundation, both interpreters and one or four
+jobs, all 152 ordinary runs agreed with the expected output.
+Stronghold accepted 64 and rejected 88 without output. The
+exporter made the same eight positive and eleven negative decisions.
+Two negative cases cover the unsupported combinations above. The
+diagnostic assertion for those cases initially used older wording.
+After correcting that expectation, checked the remaining cases
+with the same binaries and inputs. For six of the programs, 20
+native builds produced the expected output, four stopped before
+emitting an executable or IR and all eight accepted ordinary and
+profile pairs had byte-identical optimized LLVM and x86-64
+`.text`. These are comparisons for those builds.
+
+Adding the final expiry proof exceeded the semantic memory budget
+of the main proof object. Moved the existing frame generator to
+the smaller object without changing that limit. The isolated
+nine-lemma check first caught a malformed pair in the skipped
+guard case. After correction, all nine results passed their axiom
+audits. The final two registered copy tests passed in 94.30 s,
+including 90.90 s for proof replay. Lean reported 546 results
+with no axiom dependencies. Tower accepted 5,035 declarations
+with byte-identical one- and four-worker reports. The standalone
+Lean kernel also accepted the export.
+
+The proof depends on both copies. Replaced each of 18 theorem
+bodies separately with expression 1523, including the nine
+expiry results. All 36 replays failed at the declaration. Then
+changed one argument at a time in the two `.reborrow` instructions
+of the exported plan. Replacing the source, destination or index
+of either copy failed inside the projection proof in all 12 runs.
+This includes replacing the later source by the stale original.
+The helper variant with two copied arguments, a write through
+one, and a fresh copy of the writer also passed the two kernels
+with 546 axiom-free results and 5,035 checked declarations.
+
+**Prior qualification.** Jenkins 1117 passed on `0f3177627`
+including `8f43becd3` in 1,183.150 s after 427.642 s in queue.
+The artifact gateway still returned 404 and the site receipt
+still showed `d9eec2ad2`. For `816e3c240` the first attempt
+was superseded. Two cold runs reached the local 900 s limit with
+204 and 209 browser passes. The second base changed expression
+lowering. Kept all first-edit cases and ran the same recipe using
+verified build inputs. It passed in 865.263 s on tree
+`0db0603e6` over `f00e94ccd`, including 152 language tests,
+27 drivers, sanitizers, bootstrap, 227 browser passes with one
+skip and all 299 assets. Verified the archive checksum and 36
+files in 27 examples before push. The separate 44 related proof
+tests passed in 3,328.72 s while sharing the machine. Jenkins
+1119 selected that exact revision.
+
+**Next check.** Retain both names and the source element in
+the replay when the value being assigned is a saved number.
+Keep rejecting any combination until the proof accounts for
+the corresponding Foundation rows.

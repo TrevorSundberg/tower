@@ -263838,3 +263838,12 @@ Keeping Wasm bytes in Chromium across inputs reduced one browser batch
 from 4.52 seconds to 2.29 seconds. Each input still gets its own instance.
 The [matrix](platform-target-matrix.md#standalone-intgine) tracks which
 hosts ran. Gameplay and temporal repair are separate checks.
+
+### 2026-12-25 · Copied array references and last use
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-25--when-a-copied-reference-stops-being-usable)
+records the new build rule for two alias rows and the replayed
+last-use guarantee for each competing name. A copy carries the
+address and consumes no heap read. Even an equal-value store
+invalidates stale names. The tests cover typed Foundation, both
+interpreters and optimized native code. Temporal repair is unchanged.

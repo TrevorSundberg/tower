@@ -1325,6 +1325,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         owner.interleaved = interleaved;
         if last_use { observed.observe = record_reference; }
         if interleaved {
+            observed.observe_reborrow = record_reborrow;
             observed.observe_index = record_index_read;
             observed.observe_word = record_word_use;
             observed.observe_restore = record_restore;

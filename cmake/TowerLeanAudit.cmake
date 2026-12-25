@@ -1098,6 +1098,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                   elseif(BINDINGS)
                     if(ELEMENT_CALL)
                       set(module "recorded_element_call")
+                    elseif(COPY_REFERENCE)
+                      set(module "recorded_copy_reference")
                     elseif(ELEMENT_STORE)
                       set(module "recorded_element_store")
                     elseif(PREVIOUS_PRICE)
@@ -1152,9 +1154,20 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.DirectStore.loadStore
                       OwnerInput.Runtime.BindingTime.DirectStore.interpret
                       OwnerInput.Runtime.BindingTime.DirectStore.saveSafe
+                      OwnerInput.Runtime.BindingTime.DirectStore.reborrowSafe
+                      OwnerInput.Runtime.BindingTime.DirectStore.reborrowCases
                       OwnerInput.Runtime.BindingTime.DirectStore.readSafe
                       OwnerInput.Runtime.BindingTime.DirectStore.saveBound
                       OwnerInput.Runtime.BindingTime.DirectStore.advanceBound
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.stale
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.survives
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.later
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.neverUsed
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.waitRows
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.remember
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.afterWrite
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.afterGuard
+                      OwnerInput.Runtime.BindingTime.DirectStore.NameUse.afterTransfer
                       OwnerInput.Runtime.BindingTime.DirectStore.retains
                       OwnerInput.Runtime.BindingTime.DirectStore.allRows
                       OwnerInput.Runtime.BindingTime.DirectStore.projectedStores
