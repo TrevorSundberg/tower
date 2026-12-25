@@ -9,7 +9,10 @@ is no file cache, AST cache or compiler-specific rule for skipping work.
 
 [The host](retained_frontend.tower) computes one byte splice, proposes it to
 `tw_native_splice` and materializes the accepted writes. A compiler diagnostic
-goes to stream 2 followed by its byte offset as a Linux x64 `usize`.
+goes to stream 2 followed by its zero-based byte offset as a Linux x64
+`usize`. The guest resolves that offset in the file that owns the error
+through the CLI's source map. If no source maps to the error, the guest
+keeps the compiler's original offset.
 With `--check`, the host discards and retries the first edit, rejects the
 discarded ticket and verifies that the accepted history survived. Every
 revision runs an ordinary reference. Every edit also gets an independent
@@ -144,6 +147,20 @@ a cancellation, a syntax error, its correction and an undo, use
     "$i/longer.tower" "$i/main.tower" grow.tower grow.err \
     "$i/broken.tower" "$i/main.tower" bad.tower bad.err \
     "$i/longer.tower" "$i/main.tower" fix.tower fix.err
+```
+
+Check the location independently. Both the retained and ordinary guests
+use the same diagnostic transport, so comparing their streams alone
+would miss a shared location error. In `broken.tower` the missing
+semicolon falls at byte 52 in `dep.tower` (line 3, column 14). Byte 42
+is the cursor after the import in `main.tower`.
+
+```bash
+test ! -s bad.tower
+head -c -8 bad.err | grep -F "dep.tower: Missing ';' before '}'."
+test "$(tail -c 8 bad.err | od -An -tu8 | tr -d ' ')" = 52
+test ! -s fix.err
+cmp grow.tower fix.tower
 ```
 
 The driver uses the [original proposal order](../temporal_slice/session.tower).

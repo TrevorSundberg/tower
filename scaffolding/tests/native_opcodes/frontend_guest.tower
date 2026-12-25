@@ -7,6 +7,7 @@ import ..compiler.format_types;
 import ..compiler.component_kinds;
 import ..compiler.syntax_version_types;
 import ..compiler.module_read_status;
+import {retained_diagnostic_offset} from .retained_sources;
 
 extern fn compiler_world_create_workers(workers: usize): void*;
 extern fn compiler_world_dispose(world: void*): bool;
@@ -70,8 +71,9 @@ fn compile_source(input: u8*, size: usize): void {
     defer execution_session_close(&session);
     var source: FrontendSource = {input+at,size-at};
     if !execution_session_compile_sources_world(&session,world,&source,1,convert(u32,sizeof(usize)),env) {
+        var offset = retained_diagnostic_offset(env,session.machine.error_offset);
         send(2,session.error.data,session.error.length);
-        send(2,bits(u8*,&session.machine.error_offset),sizeof(session.machine.error_offset));
+        send(2,bits(u8*,&offset),sizeof(offset));
         return;
     }
     var root = session.program.root;

@@ -40,6 +40,16 @@ took longer than an ordinary compile. The [measurements](temporal-opcode-researc
 end at Foundation. Code generation and linking were checked separately.
 The remaining proposals and earlier failures are open.
 
+An additional seven-proposal session on `f7be51a29` exposed one wrong
+diagnostic offset shared by the ordinary and retained guests. Both
+reported the caller's import cursor. The [corrected guest](temporal-opcode-research-journal.md#december-25--diagnostic-offsets-in-the-retained-compiler)
+now reports the file-local byte. In a separate run, shrinking `return 23`
+to `return 3` with the semicolon still missing moved the offset from 52
+to 51. That edit had zero wrong results, refusals, fallbacks, history
+mismatches and storage violations. The recorder examined 604,360,341
+operations to dispatch 4,237. Repair took 101.16 seconds against 1.67
+seconds for the ordinary guest. Fast compiler rebuilds remain open.
+
 ### December 23 · Explicit diagnostics on serial LLVM and Wasm
 
 The [parser and parity checks](../scaffolding/tests/native_opcodes/serial_traps.tower)

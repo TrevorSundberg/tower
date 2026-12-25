@@ -1,3 +1,15 @@
 import tower;
 
 struct RetainedWorldProbe { gate: void*; active: usize; peak: usize; }
+
+extern fn frontend_modules_source_location(modules: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
+
+// An imported parse failure can leave the caller's cursor after the import.
+// Preserve the machine offset only when the frontend has no source mapping.
+fn retained_diagnostic_offset(modules: void*, offset: usize): usize {
+    var local = offset;
+    var line: usize;
+    var column: usize;
+    frontend_modules_source_location(modules, offset, &local, &line, &column);
+    return local;
+}

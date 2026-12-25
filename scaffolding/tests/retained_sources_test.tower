@@ -271,7 +271,8 @@ fn retained_world_abi_type(session: ExecutionSession*, world: void*, modules: vo
         "Missing qualified parameter type rejects the imported signature before execution");
     var line: usize = 0; var column: usize = 0;
     var file = frontend_modules_location(modules, session.machine.error_offset, &line, &column);
-    execution_check(file != null && strcmp(file, provider) == 0 && line == 3 && column == 17,
+    execution_check(file != null && strcmp(file, provider) == 0 && line == 3 && column == 17
+        && retained_diagnostic_offset(modules, session.machine.error_offset) == bits(usize, strstr(missing, "abi.Missing")) - bits(usize, missing),
         "Missing qualified type points to its use in the importing module");
     retained_world_source(modules, provider, repaired);
     retained_world_expect(session, world, modules, budget, source, "true\n", false);
@@ -348,6 +349,13 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
         && session.program.resource.error == WorkBudgetError.None && execution_text(&session.error, "Unknown type 'Missing'")
         && session.machine.done && session.machine.failed && session.machine.steps == 0 && session.output.length == 0
         && !execution_session_start(&session) && !execution_session_fast(&session), "Retained failure exact diagnostic and no execution");
+    retained_world_drained(world, &budget);
+    var broken = "import tower;\n// π\nfn operand(): i32 {\n    return 23\n}";
+    retained_world_source(modules, name, broken);
+    execution_check(!execution_session_compile(&session, source, strlen(source), 8, modules)
+        && session.error.data != null && strstr(session.error.data, "Missing ';' before '}'") != null
+        && retained_diagnostic_offset(modules, session.machine.error_offset) == bits(usize, strstr(broken, "\n}")) - bits(usize, broken),
+        "Imported syntax error reports the missing semicolon's byte in its own file");
     retained_world_drained(world, &budget);
     execution_check(frontend_modules_source(modules, name, first, strlen(first)), "Repair failed retained module");
     retained_world_expect(&session, world, modules, &budget, source, expected_first, false);

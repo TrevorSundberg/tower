@@ -261975,3 +261975,116 @@ The indexed frame check on an RTX 4060 Ti matched 53 prior CPU, Vulkan, WebGPU a
 invocation from the measurement directory missed the script. Reran it from
 the source root. The full release recipe and packaged editor checks follow
 on the staged tree. Keep vector bit reinterpretation as separate work.
+
+### December 25 · Diagnostic offsets in the retained compiler
+
+The compiler sweep driver landed as `f7be51a29`, tree
+`308fdb3a4d63f9e73aa13703e7200d05f2259d5b` on `e0990f703`.
+The full `taskset -c 16-31 git commit` hook ran `bash internal.sh` in
+862 s with no queue wait. The push finished at 871 s. Jenkins 1075
+passed in 1,009.275 s including executor queue time (17–60 s).
+Both runs passed 227 browser cases, skipped one and verified 298 assets.
+The 40 linked reports agreed on 1,886 accepted edits, 544 cancellations,
+322 repeats and 244 broad repairs. Wrong results, refusals, fallbacks,
+history failures, excess times and excess peaks were each zero on those
+smaller workloads. At 02:09 UTC the live receipt still named `d9eec2ad2`
+and the Jenkins archive reader returned HTTP 404 for `site.sha256`.
+See `build/temporal-sweeps/evidence/qualification`.
+
+#### Real compiler and CLI check
+
+The [short compiler sweep](../scaffolding/tests/native_opcodes/retained_frontend.md#reproduce-a-compiler-sweep)
+used one recording on `f7be51a29`. One worker, CPU 26, Xeon Gold 6130,
+Linux x64, LLVM 19.1.7. One sample per edit. `taskset -c 26 /usr/bin/time -v`
+around the sweep measured 1,426.16 s wall, 1,329.06 s user, 96.87 s
+system CPU and 26,437,732 KiB peak including the independent verifiers.
+This manual experiment ran separately from qualification.
+
+| Imported operand | Dispatched | Inspected | Repair s | Ordinary s | Recorded s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 to 8 | 15,660 | 28,681,110 | 8.836 | 1.675 | 84.491 |
+| Repeat 8 after cancellation | 0 | 0 | 0.000017085 | 1.661 | 87.645 |
+| 8 to 23 | 23,281 | 624,523,382 | 106.276 | 1.669 | 78.818 |
+| Remove semicolon | 6,944,705 | 604,360,325 | 96.461 | 1.686 | 78.394 |
+| Restore semicolon | 27,111,816 | 624,523,382 | 97.669 | 1.857 | 79.106 |
+| Undo to 8 | 23,026 | 624,523,151 | 100.112 | 1.754 | 78.783 |
+
+All six accepted proposals matched an independent cold recording in
+occurrences and semantic digest and met the live byte bound. None reached
+90% re-execution. The discarded preview took 104.917 s and the late
+acknowledgement failed. The syntax repair restored the earlier digest
+and Foundation bytes. Undo matched the digest for 8. There were zero
+refusals and zero fallbacks. All four materialized valid results matched
+CLI Foundation, object bytes, executable bytes, stdout and empty stderr
+using `--jobs 1`, `--target x86_64-pc-linux-gnu` and `--emit foundation`,
+`--emit object` or `--emit exe --cc clang`. Backend emission still runs
+separately. Logs and outputs are in `build/temporal-sweeps/evidence/sequence`.
+
+**One wrong result against the CLI.** The ordinary and recorded guests
+shared a diagnostic transport bug. Both wrote byte 42, the cursor after
+`import dep as upstream;` in the caller. This corrects earlier entries
+that described 42 as the position of the missing semicolon. In the
+producer, `return 3` puts it at byte 51 (line 3, column 13) and
+`return 23` at byte 52 (line 3, column 14). Both messages matched the
+CLI after stripping absolute directories and its location prefix.
+
+#### Use the compiler's source map
+
+[Module diagnostics](../scaffolding/compiler/frontend_modules.tower)
+own the source and byte offset of an imported error. Resolve the byte
+through `frontend_modules_source_location` before the guest closes the
+module environment. Keep the existing two stream writes. An unmapped
+diagnostic keeps its original offset. No scheduler, compiler, renderer
+or highlighting policy changed.
+
+The two [retained-source checks](../scaffolding/tests/retained_sources_test.tower)
+exercise the guest's offset helper on a qualified type and an imported
+syntax error following a multibyte comment. Running the owner selection
+from the repository root failed to open the fixture. From `scaffolding/`,
+the CTest command for `tower-retained-sources-owner-jobs-{1,4}` with the
+working tree sources passed 23 tests at each width. The frontend observed
+zero overlapping LR workers at one worker and two at two workers.
+
+One run per input of a Tower test driver linked to the ordinary guest
+before and after the source map change, under the same CPU and toolchain.
+Each cell gives wall, user and system seconds and peak KiB from
+`/usr/bin/time -v`. These timings include process startup and file I/O.
+
+| Input | Before | After |
+| --- | --- | --- |
+| Missing semicolon after 3 | 1.64 / 0.46 / 1.17 / 146,488 | 1.61 / 0.56 / 1.04 / 146,512 |
+| Missing semicolon after 23 | 1.68 / 0.51 / 1.17 / 146,596 | 1.64 / 0.53 / 1.11 / 146,420 |
+| Valid 23 | 1.65 / 0.52 / 1.12 / 146,532 | 1.67 / 0.48 / 1.19 / 146,468 |
+
+The guest returned 42 for both failures before the change and 51 and
+52 afterwards. The valid input kept identical Foundation and empty stderr.
+The sample is too small for a speed claim.
+
+In a separate copy of the tests, returning the original cursor from
+the helper made the new imported syntax assertion fail. The unmodified
+helper passed. The negative test used the pinned compiler with `--test
+tests/retained_sources_test.tower --jobs 1 --test-details` from the
+scaffolding directory and the execution services and native runtime
+from the CTest direct selection.
+
+For the retained test I rebuilt the guest on `def39e8cb` with the same
+portable compiler units as the seven-proposal run. The two binaries
+share only the frozen inputs and compiler build products. The new
+session recorded the longer broken producer, then removed the digit
+2 through `--sweep`. The diagnostic moved from 52 to 51. Both messages
+and offsets agreed with the independent CLI locations. Both Foundation
+streams were empty. The proposal had zero wrong results, refusals,
+fallbacks, history mismatches and storage violations. The 604,361,107
+rows, including literals, and digest 4174447825788216479 matched a cold
+recording. Live bytes were 12,465,630,439 against 12,465,226,463 fresh.
+
+The initial recording took 77.300 s. The repair dispatched 4,237 of
+604,360,341 operations, inspected all of them and took 101.158 s
+against 1.673 s ordinary and 75.169 s freshly recorded. This was
+below the 90% dispatch threshold. Total process cost with verification
+was 309.29 s wall, 280.44 s user, 28.81 s system CPU and 25,843,948 KiB
+peak. See `build/temporal-offset/evidence`. The shared recorder still
+needs to find and validate later reusable call ranges without a linear
+search or a compiler-specific rule. The 31 historical mixed failures
+remain open. The full qualification tree also includes the later
+qualified-call diagnostic change from `721464418`.
