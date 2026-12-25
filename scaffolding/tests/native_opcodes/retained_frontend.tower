@@ -157,11 +157,11 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
     printf("rev=%lu recordings=%lu rows=%lu executed=%lu inspected=%lu bytes=%lu writes=%lu ns=%lu\n",
         convert(u64,s.accepted),s.recordings,stats.occurrences,stats.executed,stats.inspected,
         stats.history,stats.writes,elapsed);
-    // Moved calls skip opcode validation but still rewrite history links.
-    // Include literal rows in relocation work, even though they do not run.
+    // A shifted row has a new logical ID. Report how many complete
+    // blocks kept the same storage through publication, excluding copies.
     if stats.inspected != 0 && s.shared_through != 0 {
-        printf("shared_ops=%lu shared_through=%lu relocated_rows=%lu\n",
-            s.skipped,s.shared_through,s.relocated,0,0,0,0,0);
+        printf("shared_ops=%lu shared_through=%lu relocated_rows=%lu shared_blocks=%lu shared_rows=%lu\n",
+            s.skipped,s.shared_through,s.relocated,s.shared_blocks,s.shared_blocks*VisitBlockRows,0,0,0);
     }
     var problem = tw_native_trap(s);
     if problem != null {

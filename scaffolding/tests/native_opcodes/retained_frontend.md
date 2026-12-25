@@ -128,10 +128,14 @@ input file I/O and output materialization. `executed` counts guest
 dispatches and `inspected` counts visits examined individually during
 validation. On a match, `shared_ops` counts guest operations whose
 individual validation was skipped. `shared_through` is the last reused
-return in the edited history. `relocated_rows` counts records rewritten
-to update links when the interval moves, including literal rows. A
-shifted interval still costs time proportional to its row count.
-All of this recorder work is inside the revision timer.
+return in the edited history. `relocated_rows` counts occurrences that
+changed logical position, including literal rows. `shared_blocks` and
+`shared_rows` count storage retained directly from the previous history,
+excluding private copies. For a shifted interval, subtract `shared_rows`
+from `relocated_rows` to count rows outside the surviving shared blocks.
+Those rows include partial blocks and any blocks copied to patch a link.
+The recorder still visits block headers, translates extended operands
+and reinstalls memory producers. The revision timer includes that work.
 
 To exercise insertion, syntax error, recovery
 and undo in the same session, append groups with the producers

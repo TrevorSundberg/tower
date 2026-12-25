@@ -143,6 +143,8 @@ fn check_call_ranges(): void {
         if input.length != length && retained != 0 {
             require((input.length > length ? r.boundary > previous : r.boundary < previous) &&
                 s.relocated == retained-r.boundary,"Shifted calls lost their occurrence links");
+            require(s.shared_blocks != 0 && s.shared_blocks*VisitBlockRows <= s.relocated,
+                "Shifted sibling call copied every complete block");
         } else { require(s.relocated == 0,"Reported stale relocation work"); }
         require(s.shared_through == retained,"Skipped a changed call or walked a reusable one");
         if i == 3 { continue; }

@@ -262576,3 +262576,131 @@ Vulkan and Dawn WebGPU across each 3,884-byte packet. Direct compilation
 of the example gave identical SPIR-V and WGSL to the replayed kernel.
 All 53 stock hashes matched. The editor preflight produced 25 objects
 and 4,440,526 bytes. The release gate uses the full `bash internal.sh` recipe.
+
+### December 25 · Sharing shifted history blocks in the retained compiler
+
+The [shifted call test](#december-25--shifted-calls-in-the-retained-compiler)
+found the right calls but the recorder rewrote 545,298,938 shifted rows
+per edit. The [serial host](../scaffolding/host/native_opcode_serial.tower)
+now keeps complete 256-row blocks when a change in occurrence numbers
+leaves their encoded data valid. The call and dependency checks still
+decide whether the work is reusable. This change only decides how the
+matched history is stored. It applies to any guest using this call index.
+
+Forward links and long operand links now use distances. The block records
+the greatest backwards distance (including control), the largest short
+absolute producer, and the count of extended rows. Borrow a block only
+when its relative inputs move with it and its absolute inputs still name
+the same producers. Rebase extended operands in the candidate's own table.
+A different table offset, a packed selection, a prefix-crossing link or
+a partial block can require re-encoding. A packed selection that outgrows
+its encoding gets a full operand record. When a new forward link crosses
+a retained return, make the block private before changing the link.
+
+The first build caught a mixed-width subtraction in the loop bound.
+The first runnable version shared zero blocks and took 42.646 s to delete
+and 45.647 s to restore. Changing the number of input bytes had shifted
+the transfer buffer. Only moves wider than a result word store an offset
+into that buffer. Their length is a third operand, so checking the block's
+extended inputs is enough to identify those offsets. Blocks containing
+such offsets still take the ordinary relocation path. On cancellation
+the draft releases private blocks. On acceptance the parent releases
+superseded blocks and ownership of the shared blocks passes to the new
+revision.
+
+#### Frozen compiler comparison
+
+I used the [retained frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)
+on Linux x64 with one worker on CPU 26, Xeon Gold 6130, LLVM 19.1.7
+and the documented scalar O1 pipeline. I built the guest and reference
+on `e59023961`, reused the same objects and runtime, and relinked only
+the host. The input was `longer.tower`, `broken.tower`, `longer.tower`
+with `main.tower` in each packet. These are single samples without the
+verifiers, before the short operand change for unindexed traces below.
+The six output files matched byte for byte.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| First recording | 83.925 s | 82.843 s |
+| Delete semicolon | 40.796 s | 20.218 s |
+| Restore semicolon | 42.737 s | 25.904 s |
+| Wall / user / system | 169.69 / 147.89 / 21.76 s | 130.82 / 113.88 / 16.92 s |
+| Process peak RSS | 25,711,160 KiB | 17,267,500 KiB |
+| Live bytes after deletion | 12,474,231,664 | 12,507,647,840 |
+| Live bytes after restoration | 13,022,347,322 | 13,038,170,730 |
+
+Both edits kept 1,876,474 blocks (480,377,344 shifted rows) through
+publication. That left 64,921,594 shifted rows outside shared blocks.
+Deletion still inspected 59,062,097 operations and dispatched 6,944,715.
+Restoration inspected 79,234,024 and dispatched 27,120,696. Sharing cut
+process peak RSS by 32.8%. Retained bytes increased slightly with the
+block metadata and allocated capacities. Counting shared rows excludes
+private copies. It does not exclude work to install producers, translate
+extended operands or visit the block directory.
+
+#### Per-revision verification
+
+After restoring the short operand path for unindexed traces, I ran
+`--sweep` with the same three groups. Its initial
+recording took 85.607 s. The ordinary guest took 1.743 s. Fresh records
+are independent oracles. The digest includes raw bits and is compared
+within this linked host.
+
+| Action | Repair | Ordinary | Fresh recording | Rows on both | Digest on both | Live / fresh bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delete | 20.632 s | 1.683 s | 80.171 s | 604,361,104 | 14767420171110845685 | 12,507,647,840 / 12,488,362,554 |
+| Repeat after cancellation | 23,672 ns | 1.685 s | 79.205 s | 604,361,104 | 14767420171110845685 | 12,507,647,840 / 12,488,362,554 |
+| Restore | 26.846 s | 1.767 s | 94.629 s | 624,533,232 | 11977445249938829506 | 13,038,170,730 / 13,018,960,018 |
+
+Cancellation of the first restoration took 26.757 s and preserved the
+accepted diagnostic and history. A late acknowledgement failed. The
+parent repeat executed and inspected zero operations. There was one
+recording. Wrong results, refusals, fallbacks, history discrepancies
+and live storage violations were each zero. No compiler edit reached
+90% of fresh operations. This short schedule has `complete=0`.
+Including the oracles, it took 607.22 s wall, 558.92 s user and 48.10 s
+system with 26,355,380 KiB peak RSS.
+
+The clean driver reproduced the empty Foundation and the diagnostic at
+`dep.tower:3:14` (byte 52). For both valid inputs, the retained output
+and source produced identical Foundation, objects and executables. The
+programs printed `153` and left stderr empty. These backend invocations
+are independent full builds. The retained session ends at Foundation.
+
+#### Linked regressions and remaining costs
+
+The [block regression](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+moves an inline copy, a wide copy, a packed select and a partial block.
+It checks every shifted producer and control edge, private relinking,
+discard and the original parent's storage. The [sibling call test](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+requires actual storage sharing on both growth and shrink. Unindexed
+traces keep their short absolute operand pairs. The new block check
+runs with the indexed recursive guest to keep unrelated work out of
+the scanner timing process.
+
+With the final host on x64 and Wasm, `source_scan`, `slots-sweep` and
+`isolated_heap` each ran through the linked driver under the release
+CPU affinity (16–31, host Node 24.22.3). Each target checked 1,445
+accepted edits, including 159 identical inputs and 219 broad changes,
+plus 236 cancellations. Wrong, refused, fallback, history, time and peak
+failure counts were each zero.
+
+Additional process-level timing probes exposed an open Wasm failure.
+The first ad hoc Node 22.23.5 run on CPU 27 took 1.641 ms against a
+1.443 ms allowance. In five independent `source_scan` launches per
+combination, the previous and final modules both missed the same
+1,000-byte undo deadline five times on Node 22 confined to that CPU.
+Both passed five times on that CPU with Node 24 and five times per
+Node version with CPUs 16–31. An intermediate layout also missed one
+923-byte growth deadline on Node 24 with CPUs 16–31. The final short
+operand path kept the same checks and budget. Changing V8 compilation
+settings was inconclusive. In particular, disabling lazy compilation on
+Node 24 left the top-level await unsettled. Those runs do not qualify.
+
+The next bottlenecks are installation of memory producers, links outside
+shared blocks and individual validation. A low guest dispatch count
+still loses to an ordinary compile here. The directory walk scales with
+the number of blocks even though the occurrence lookup uses the site
+index. The whole compiler sweeps, previously refused edits and retained
+backend work remain open. No input pattern, checkpoint, source-specific
+reuse decision or full-recording recovery was introduced.

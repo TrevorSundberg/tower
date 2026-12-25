@@ -856,6 +856,68 @@ fn check_borrowed_blocks(): void {
     s.pending = 4;
 }
 
+// Insert one occurrence and one transfer byte before a matched call.
+// Only the wide move stores an offset into the transfer pool. The packed
+// selection also needs a new producer ID. Keep the blocks between them.
+fn check_shifted_blocks(): void {
+    var steps: CompiledEntryStep[4] = default;
+    steps[1].tag = convert(u32,NativeOpcode.Scalar)+1;
+    steps[2].tag = convert(u32,NativeOpcode.Select)+1;
+    steps[3].tag = convert(u32,NativeOpcode.Move)+1;
+    var s: Serial = {steps:&steps[0],sites:countof(steps),accepted:1,..default};
+    var old = &s.old;
+    var next = &s.draft;
+    old.ranges.enabled = true;
+    next.ranges.enabled = true;
+    defer dispose(old);
+    defer dispose(next);
+    var size: SavedVisit = {value:9,header:1,..default};
+    require(vector_push(&old.visits,size) && vector_push(&next.visits,init(SavedVisit){..default}) &&
+        vector_push(&next.visits,size) && bytes_append(&old.transfers,"123456789",9) &&
+        bytes_push(&next.transfers,0),"Missing moved call prefix");
+    var width = convert(u32,VisitBlockRows);
+    var chain: Binding = default;
+    for (var i: u32 = 0; i <= 4*width; ++i) {
+        var id = i+2;
+        var row: SavedVisit = {value:8,header:1,first:id-1,..default};
+        if i == 1 {
+            row.header = SelectHeader|2;
+            row.second = SelectFalse|(id-1);
+        } else if i == width || i == 2*width {
+            row.header = ExtendedVisit;
+            row.second = convert(u32,old.tails.length);
+            var length = i == width ? id-1 : 1;
+            if length == 1 { row.value = 0; }
+            require(vector_push(&old.tails,init(VisitTail){3,id-2,id-1,length}),"Missing move inputs");
+        }
+        require(add_block_fields(old,row.value,row.header,row.first,row.second,
+            row.header == 1 ? &chain : null),"Missing moved row");
+    }
+    var range: ReturnRange = {last:chain.latest,transfers:old.transfers.length,tails:old.tails.length,..default};
+    var map: u32[2] = {0,2};
+    var shift: CallShift = {before:1,after:2,bindings:&map[0],transfers:1,..default};
+    require(vector_push(&old.ranges.returns,range) && move_visits(&s,&shift,&range) &&
+        next.borrowed == 4 && next.copies.length == 2,"Missing shifted blocks");
+    for (var i: usize = 0; i < old.blocks.length; ++i) {
+        require((old.blocks.data[i] == next.blocks.data[i]) == (i == 1 || i == 3),"Wrong block shared");
+    }
+    for (var id: u32 = 2; id <= range.last; ++id) {
+        var a = read_visit(old,id);
+        var b = read_visit(next,id+1);
+        require(b.value == (id == 2*width+2 ? 1 : a.value) && b.site == a.site &&
+            b.control == (a.control == 0 ? 0 : a.control+1) && b.next == (a.next == 0 ? 0 : a.next+1),
+            "Shift changed a result, control or forward link");
+        for (var k: usize = 0; k < countof(a.inputs); ++k) {
+            require(b.inputs[k] == (a.inputs[k] == 0 ? 0 : a.inputs[k]+1),"Shift changed a producer");
+        }
+    }
+    var parent = trace_storage(old);
+    s.pending = 2;
+    require(link_resume(next,width+4,width+6) && next.copies.length == 3 &&
+        tw_native_discard(&s,2) && trace_storage(old) == parent && saved_word(old,width+3) == 8,
+        "Discard changed the original shifted block");
+}
+
 // Only the second read can change. Its phi feeds both a store address
 // and a synchronization guard. The last store has no changing input.
 fn check_plan_edges(): void {
@@ -1599,8 +1661,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     if strcmp(argv[1],"callback-sweep") == 0 { return check_callbacks(s,100); }
     if strcmp(argv[1],"recursive") == 0 { return check_recursion(s,4,false); }
     if strcmp(argv[1],"recursive-sweep") == 0 { return check_recursion(s,100,false); }
-    if strcmp(argv[1],"recursive_slots") == 0 { return check_recursion(s,4,true); }
-    if strcmp(argv[1],"slots-sweep") == 0 { return check_recursion(s,100,true); }
+    var slots = strcmp(argv[1],"recursive_slots") == 0;
+    if slots || strcmp(argv[1],"slots-sweep") == 0 {
+        var result = check_recursion(s,slots ? 4 : 100,true);
+        if result == 0 { check_shifted_blocks(); }
+        return result;
+    }
     var resize = strcmp(argv[1],"local_resize") == 0;
     if resize {
         check_stack_reuse();

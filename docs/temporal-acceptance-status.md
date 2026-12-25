@@ -48,6 +48,16 @@ rows per change. The comparison includes cancellation, late publication
 and a zero-dispatch repeat. It covers the frontend through Foundation.
 The normal CLI and the backend still need retained execution.
 
+The [shared block experiment](temporal-opcode-research-journal.md#december-25--sharing-shifted-history-blocks-in-the-retained-compiler)
+kept storage for 480,377,344 of those shifted rows on each edit. With
+the same compiler objects, deletion fell from 40.796 to 20.218 seconds
+and restoration from 42.737 to 25.904 seconds. Peak RSS fell 32.8% and
+live history grew slightly. A separate checked run found zero wrong
+results, refusals, fallbacks, history discrepancies or storage violations
+across deletion, the parent repeat and restoration. Ordinary compilation
+still took under two seconds on each of these inputs. Both full compiler
+sweeps and the earlier refusal cases remain open.
+
 An additional seven-proposal session on `f7be51a29` exposed one wrong
 diagnostic offset shared by the ordinary and retained guests. Both
 reported the caller's import cursor. The [corrected guest](temporal-opcode-research-journal.md#december-25--diagnostic-offsets-in-the-retained-compiler)

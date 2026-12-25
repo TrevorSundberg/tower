@@ -217,13 +217,18 @@ var VisitMaskBytes: usize = (1+(VisitBlockRows+31)/32)*sizeof(u32);
 var VisitDenseBytes: usize = (1+VisitBlockRows)*sizeof(u32);
 var RelativeInput: u32 = 1<<15;
 var DistantInput: u32 = RelativeInput-convert(u32,2*VisitBlockRows);
-struct ShortVisit { low: u32; header: u32; first: u16; second: u16; next: u32; }
+// Forward links and distant operands use distances too. A shift keeps
+// them valid when the complete block and its producers move together.
+struct ShortVisit { low: u32; header: u32; first: u16; second: u16; gap: u32; }
 struct VisitBlock {
     rows: ShortVisit[VisitBlockRows];
     high: u32*;
     distant: u32*;
     used: u16;
     capacity: u16;
+    reach: u32;
+    absolute: u16;
+    tails: u16;
 }
 
 // Indexes contain only references to recorded occurrences. No guest values.
@@ -308,6 +313,7 @@ struct Serial {
     share_calls: function(bool,Serial*,u32,ReturnRange*);
     skipped: usize;
     relocated: usize;
+    shared_blocks: usize;
     shared_through: u32;
     input_base: usize;
     input_id: u32;
@@ -1378,7 +1384,7 @@ fn block_input(p: VisitBlock*, id: u32, code: u16): u32 {
     var word = convert(u32,code);
     if word >= RelativeInput { return id-(word-RelativeInput); }
     if word < DistantInput { return word; }
-    return p.distant[word-DistantInput];
+    return id-p.distant[word-DistantInput];
 }
 
 fn block_row(t: Trace*, id: u32): SavedVisit {
@@ -1388,7 +1394,10 @@ fn block_row(t: Trace*, id: u32): SavedVisit {
     var r = &p.rows[at];
     var value = convert(u64,r.low);
     if p.high != null { value |= convert(u64,column_word(p.high,at))<<32; }
-    return {value,r.header,block_input(p,id,r.first),block_input(p,id,r.second),r.next};
+    // Tail indices have their own origin, independent of visit IDs.
+    var origin = r.header == ExtendedVisit ? 0 : id;
+    return {value,r.header,block_input(p,id,r.first),block_input(p,origin,r.second),
+        r.gap == 0 ? 0 : id+r.gap};
 }
 
 // An absent column is all zero. The first word is the shared nonzero
@@ -1466,11 +1475,18 @@ fn add_block_row(t: Trace*, v: SavedVisit): bool {
 }
 
 fn encode_input(t: Trace*, p: VisitBlock*, id: u32, word: u32, slot: u16*): bool {
-    if word < DistantInput { *slot = convert(u16,word); return true; }
-    // A packed select or tail index can exceed id. Check order before
-    // subtracting so a high word cannot wrap into the distance range.
-    if word <= id && id-word < RelativeInput {
-        *slot = convert(u16,RelativeInput+(id-word));
+    if word == 0 { *slot = 0; return true; }
+    var gap = id-word;
+    if word < DistantInput && (word > id || gap >= RelativeInput) {
+        *slot = convert(u16,word);
+        if id != 0 && word > p.absolute { p.absolute = *slot; }
+        return true;
+    }
+    // id zero is reserved for a tail index. The full-width subtraction
+    // also preserves descriptor bits that extend past the occurrence.
+    if id != 0 && gap > p.reach { p.reach = gap; }
+    if word <= id && gap < RelativeInput {
+        *slot = convert(u16,RelativeInput+gap);
         return true;
     }
     if p.used == p.capacity {
@@ -1482,7 +1498,7 @@ fn encode_input(t: Trace*, p: VisitBlock*, id: u32, word: u32, slot: u16*): bool
         p.capacity = count;
     }
     *slot = convert(u16,DistantInput+convert(u32,p.used));
-    p.distant[p.used++] = word;
+    p.distant[p.used++] = gap;
     return true;
 }
 
@@ -1499,6 +1515,9 @@ fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32,
         p.distant = null;
         p.used = 0;
         p.capacity = 0;
+        p.reach = 0;
+        p.absolute = 0;
+        p.tails = 0;
         if !vector_push(&t.blocks,p) { compiler_host_deallocate(p); return false; }
     }
     var block = t.blocks.data[index];
@@ -1508,14 +1527,25 @@ fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32,
     var id = convert(u32,draft_count(t)+1);
     row.low = convert(u32,value&0xffffffff);
     row.header = header;
-    row.next = 0;
-    if first < DistantInput && second < DistantInput {
+    row.gap = 0;
+    if !t.ranges.enabled && first < DistantInput && second < DistantInput {
+        // Unindexed traces never move entire calls. Keep their common
+        // short producer pair absolute and the block private.
         row.first = convert(u16,first);
         row.second = convert(u16,second);
+        block.reach = maxof(u32);
     } else {
-        if !encode_input(t,block,id,first,&row.first) || !encode_input(t,block,id,second,&row.second) {
-            return false;
-        }
+        var origin = id;
+        if header == ExtendedVisit {
+            ++block.tails;
+            origin = 0;
+        } else if header >= SelectHeader {
+            // A packed select includes an absolute producer and arm bits.
+            // Repack it at the destination, promoting if necessary.
+            block.reach = maxof(u32);
+        } else if header>>24 > block.reach { block.reach = header>>24; }
+        if !encode_input(t,block,id,first,&row.first) ||
+            !encode_input(t,block,origin,second,&row.second) { return false; }
     }
     ++t.block_rows;
     if chain != null {
@@ -1523,7 +1553,7 @@ fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32,
         // block needs no copy or lookup. Keep crossing-call bookkeeping.
         var gap = id-chain.latest;
         if t.ranges.enabled || gap > at { return link_visit(t,chain,id); }
-        block.rows[at-gap].next = id;
+        block.rows[at-gap].gap = gap;
         chain.prior = chain.latest;
         chain.latest = id;
     }
@@ -1595,7 +1625,7 @@ fn link_visit(t: Trace*, b: Binding*, id: u32): bool {
         var offset = convert(usize,prior-1)-prefix_count(t);
         var block = private_block(t,offset/VisitBlockRows);
         if block == null { return false; }
-        block.rows[offset%VisitBlockRows].next = id;
+        block.rows[offset%VisitBlockRows].gap = id-prior;
     } else if prior != 0 && t.repair.length != 0 {
         var row = &t.repair.data[prior-1];
         if row.site == WideVisit { t.links.data[link_index(row)].next = id; }
@@ -2963,6 +2993,7 @@ fn begin(s: Serial*): bool {
     s.draft.ranges.enabled = s.call_block_rows != 0;
     s.skipped = 0;
     s.relocated = 0;
+    s.shared_blocks = 0;
     s.shared_through = 0;
     s.input_id = 0;
     s.outer_limit = InterpreterRootBase;
@@ -3158,6 +3189,7 @@ fn finish(s: Serial*): bool {
     trim_slots(&t.pages);
     t.stats.writes = t.effects.length;
     t.stats.inspected = t.stats.occurrences-s.skipped;
+    s.shared_blocks = t.borrowed-t.copies.length;
     t.stats.validated = t.stats.occurrences-t.stats.executed;
     t.use_count = t.uses.length;
     t.stats.edges += t.use_count;
@@ -3498,6 +3530,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     s.repair_bytes = 0;
     s.skipped = 0;
     s.relocated = 0;
+    s.shared_blocks = 0;
     s.shared_through = 0;
     s.problem = null;
     var t = &s.draft;
@@ -3987,6 +4020,7 @@ struct CallShift {
     pivot: u32;
     gap: u32;
     bindings: u32*;
+    fixed: u32;
     edges: usize;
     uses: usize;
     transfers: usize;
@@ -4034,6 +4068,7 @@ fn align_prefix(s: Serial*, m: CallShift*): bool {
     m.bindings = map;
     s.scratch_bytes += (convert(usize,a)+1)*sizeof(u32);
     map[0] = 0;
+    m.fixed = a;
     for (var id: u32 = 1; id <= a; ++id) {
         var previous = read_visit(old,id);
         var removed = id >= pivot && id < pivot+m.gap;
@@ -4045,6 +4080,7 @@ fn align_prefix(s: Serial*, m: CallShift*): bool {
             if binding == null || binding.latest == 0 { return false; }
             map[id] = binding.latest;
         }
+        if id <= m.fixed && id != map[id] { m.fixed = id-1; }
     }
     // The site's first occurrence index is shared and remains ordered.
     for (var i: usize = 0; i < t.first.length; ++i) {
@@ -4066,9 +4102,48 @@ fn shifted_end(m: CallShift*, prev: ReturnRange*): ReturnRange {
     return r;
 }
 
-// Materialize moved links separately from guest work. Keep the prefix
-// produced by this edit, including load dependencies and changed transfers.
-// Record full tail descriptors when a shifted select outgrows its packing.
+// The two prefixes differ in length, but the first overflow block starts
+// at the same offset in both matched intervals. Borrow only whole blocks
+// whose relative links land inside the interval and whose absolute links
+// still name the same prefix. The return index lists every forward link
+// leaving the interval. retain_bindings severs those by copy on write.
+fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
+    var t = &s.draft;
+    var old = &s.old;
+    var index = t.blocks.length;
+    var p = old.blocks.data[index];
+    var first = convert(u32,old.visits.length+index*VisitBlockRows+1);
+    if p.reach >= first-m.before || p.absolute > m.fixed ||
+        (p.tails != 0 && prior_tail != t.tails.length) { return false; }
+    // Only moves wider than a word store a byte-pool offset as the
+    // result. Their length producer is the third input, always in a tail.
+    if m.transfers != 0 {
+        for (var i: usize = 0; i < p.tails; ++i) {
+            var row = &old.tails.data[prior_tail+i];
+            if row.third != 0 && s.steps[row.site].tag == convert(u32,NativeOpcode.Move)+1 &&
+                saved_word(old,row.third) > sizeof(u64) { return false; }
+        }
+    }
+    // Failed eligibility or allocation keeps the row encoder available.
+    // Reserve before mutating either the directory or the tail cursor.
+    if !vector_reserve(&t.tails,t.tails.length+p.tails) ||
+        !vector_reserve(&t.copies,t.copies.length+index-t.borrowed) { return false; }
+    for (var i = t.borrowed; i < index; ++i) { t.copies.data[t.copies.length++] = i; }
+    t.blocks.data[t.blocks.length++] = p;
+    t.borrowed = t.blocks.length;
+    t.directory = old.blocks.data;
+    t.block_rows += VisitBlockRows;
+    t.column_bytes += upper_size(p.high)+convert(usize,p.capacity)*sizeof(u32);
+    for (var i: usize = 0; i < p.tails; ++i) {
+        var row = &old.tails.data[prior_tail+i];
+        t.tails.data[t.tails.length++] = {row.site,moved_id(m,row.control),
+            moved_id(m,row.second),moved_id(m,row.third)};
+    }
+    return true;
+}
+
+// Keep the prefix produced by this edit. Re-encode partial blocks,
+// moved transfer offsets and words crossing the prefix boundary.
 fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
     var t = &s.draft;
     var old = &s.old;
@@ -4076,7 +4151,8 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
     var end = shifted_end(m,range);
     if !vector_reserve(&t.visits,old.visits.length-m.before+m.after) ||
         !vector_reserve(&t.arguments,range.arguments) || !vector_reserve(&t.uses,end.uses) ||
-        !vector_reserve(&t.tails,end.tails) || !vector_reserve(&t.blocks,old.blocks.length) { return false; }
+        !vector_reserve(&t.tails,end.tails) ||
+        !vector_reserve(&t.blocks,(range.last-old.visits.length)/VisitBlockRows+1) { return false; }
     if t.aggregates.length < range.aggregates && !bytes_append(&t.aggregates,
         old.aggregates.data+t.aggregates.length,range.aggregates-t.aggregates.length) { return false; }
     if m.transfer_start < range.transfers && !bytes_append(&t.transfers,
@@ -4094,10 +4170,18 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
     }
     var lo = m.before;
     var hi = m.after;
+    var prior_tail = t.tails.length-m.tails;
     foreach (var &prev in &old.ranges.returns) {
         if prev.last > range.last { break; }
         for (var id = lo+1; id <= prev.last; ++id) {
+            if id > old.visits.length && t.block_rows%VisitBlockRows == 0 &&
+                prev.last-id >= convert(u32,VisitBlockRows-1) && borrow_moved_block(s,m,prior_tail) {
+                prior_tail += convert(usize,old.blocks.data[t.blocks.length-1].tails);
+                id += convert(u32,VisitBlockRows-1);
+                continue;
+            }
             var row = saved_row(old,id);
+            if row.header == ExtendedVisit { ++prior_tail; }
             var v = decode_visit(old,id,row);
             var dest = id-m.before+hi;
             var value = v.value;
@@ -4115,7 +4199,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
             if row.header >= SelectHeader && row.header != ExtendedVisit && compact_selection(dest-1,v.site,distance) {
                 header = SelectHeader|v.site;
                 second = (distance<<24) | (third == 0 ? second : (SelectFalse|third));
-            } else if row.header == ExtendedVisit || distance >= 255 || third != 0 || v.site > VisitSiteMask {
+            } else if row.header >= SelectHeader || distance >= 255 || third != 0 || v.site > VisitSiteMask {
                 header = ExtendedVisit;
                 var at = convert(u32,t.tails.length);
                 if !vector_push(&t.tails,init(VisitTail){v.site,control,second,third}) { return false; }
@@ -4125,7 +4209,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
             else {
                 if !add_block_fields(t,value,header,first,second,null) { return false; }
                 var k = t.block_rows-1;
-                t.blocks.data[k/VisitBlockRows].rows[k%VisitBlockRows].next = next;
+                t.blocks.data[k/VisitBlockRows].rows[k%VisitBlockRows].gap = next == 0 ? 0 : next-dest;
             }
         }
         lo = prev.last;
@@ -4217,7 +4301,8 @@ fn retain_visits(t: Trace*, old: Trace*, range: ReturnRange*): bool {
         var row = saved_row(old,convert(u32,draft_count(t)+1));
         if !add_block_row(t,row) { return false; }
         var index = t.block_rows-1;
-        t.blocks.data[index/VisitBlockRows].rows[index%VisitBlockRows].next = row.next;
+        var id = convert(u32,draft_count(t));
+        t.blocks.data[index/VisitBlockRows].rows[index%VisitBlockRows].gap = row.next == 0 ? 0 : row.next-id;
     }
     return true;
 }
@@ -4248,13 +4333,14 @@ fn retain_bindings(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
         if b == null { return false; }
         b.first = link.to;
         b.latest = moved_id(m,link.from);
-        if link.to != 0 && m.before == m.after {
-            if link.from <= t.visits.length { t.visits.data[link.from-1].next = 0; }
+        if link.to != 0 {
+            var from = b.latest;
+            if from <= t.visits.length { t.visits.data[from-1].next = 0; }
             else {
-                var offset = convert(usize,link.from-1)-t.visits.length;
+                var offset = convert(usize,from-1)-t.visits.length;
                 var block = private_block(t,offset/VisitBlockRows);
                 if block == null { return false; }
-                block.rows[offset%VisitBlockRows].next = 0;
+                block.rows[offset%VisitBlockRows].gap = 0;
             }
         }
     }
