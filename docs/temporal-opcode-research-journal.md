@@ -262197,3 +262197,13 @@ median total times of 259.9 to 259.8 ms for staged aggregates and 307.7 to
 308.8 ms for 32,768 staged reads. The latter program printed 147456.
 The indexed frame CPU, Vulkan and WebGPU checks on the RTX 4060 Ti matched
 all 53 prior hashes.
+
+### 2026-12-25 · Stronghold branch-local writers
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-25--writing-through-a-reference-inside-a-branch)
+records how a writer can start and end inside an arm. Existing
+aliases must finish before the write. A new borrow after the join
+sees the current price. Both driver groups and six proof tests
+passed, with 96 interpreter matches and 160 expected rejections.
+Both replay configurations rejected all 33 altered proof terms.
+The result concerns the projected array fragment.

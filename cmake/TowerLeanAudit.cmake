@@ -564,6 +564,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitsAppend
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sharedWrites
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.boundUntilRead
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.liveUntilRead
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bodyWrites
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.wordWrites
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.cleanPrefix
@@ -579,8 +580,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closeSplit
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scopedExact
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.overlapControls
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readHereSplit
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readersOnly
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstUseSplit
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.usedLocals
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readerControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.nameRemains
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sealedArm
@@ -636,6 +637,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.firstEffect
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.earlierSource
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.earlierInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.updateOne
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.updatedWord
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.currentInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.waitingInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCallControls
@@ -650,6 +654,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.takenPath
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.emptyTable
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableWrite
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableLocal
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableArm
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepSlot
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinedEarlier
@@ -672,6 +677,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.oneRow
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.rowSlots
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitSource
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exclusiveWrites
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armSlots
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkSlots
@@ -681,6 +687,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directSummary
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.storesRepresent
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.armRepresents
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writerRepresents

@@ -11,7 +11,6 @@ if prices != null {
     prices[1] = 31;
 
     var first = &prices[0];
-    var same = &prices[0];
     var second = &prices[1];
     var sale = *second;
     // Try a limit of 20 to take the other path.
@@ -19,14 +18,15 @@ if prices != null {
         var offer = &prices[1];
         var original = &prices[0];
         print(*original);
-        // The last read of original lets us replace the first price.
-        copy_price(first, offer);
-        // The helper only changed the first price.
+        // Write through the new reference and read the result.
+        copy_price(original, offer);
+        print(*original);
         print(*offer);
     } else {
-        print(*same);
+        print(*first);
     }
-    // Reading *same here would use a stale reference on the sale path.
-    print(*first);
+    // The older reference to the first price is stale on the sale path.
+    var changed = &prices[0];
+    print(*changed);
     print(*second);
 }

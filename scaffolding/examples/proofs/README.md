@@ -2908,36 +2908,35 @@ through `first`, so the older reference `same` cannot be used there.
 Keep using `first` or take a new address after the branch. If both
 paths write through different names, take a new address.
 
-[Copy in a helper](stronghold_access/branch_call.tower) lends the
-helper a writable destination and a shared source. You can still
-read the source when the helper returns.
+[Copy in a helper](stronghold_access/branch_call.tower) takes two
+addresses inside a branch. The helper writes through the first one
+and reads through the second.
 
 ```tower
 var offer = &prices[1];
 var original = &prices[0];
 print(*original);
-copy_price(first, offer);
+copy_price(original, offer);
+print(*original);
 print(*offer);
 ```
 
-You can borrow both prices before reading either one. After
-`print(*original);` shows 16, the helper can write a new price
-through `first`. It reads 31 through `offer`. The next print still
-shows 31 because the helper changed only the first price. The
-last two prints show 31 and 31. Lower the limit to 20 to see 16,
-16 and 31. These examples assume allocation succeeds.
+The three prints show 16, 31 and 31. The name `original` points at
+the first element even after its value changes. The helper can also
+write through this name before its first read. The source `offer`
+stays readable because it points at a different element.
 
-Try changing the print after the call to `print(*original);`.
-The write ended that borrow. Use `first` to read the new price,
-or copy the old number before the call. To see why two arguments
-must point to different elements, leave the original program
-intact and change just the destination to `second`.
+After the branch, take a fresh address to read the first price.
+The old name `first` is still usable on the other path, where the
+helper never ran. Stronghold checks both paths, so it rejects
+`print(*first);` after the branch. Try this even with a limit of
+20, which skips the copy. With the fresh address you get 16, 16
+and 31 at that limit, or 16 followed by four 31s at the original
+limit. These examples assume allocation succeeds.
 
-Several references can stay live in either branch of each comparison.
-Two readers of one element can be used in either order.
-Read each new name before using an older name from outside the
-branch for that element. The writer must come from before the
-branch. Each local reference ends inside the branch that created it.
+Try changing the destination in the call to `second`. Both arguments
+then point to the same price. Give the helper a different destination
+or copy the value into a number first.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/branch_call.tower
@@ -2958,20 +2957,21 @@ var listed = &prices[0];
 var other = &prices[1];
 print(*first);
 print(*listed);
-*first = previous;
+*listed = previous;
+print(*listed);
 print(*other);
 ```
 
-The restore can happen as soon as the last read of `listed` finishes.
-It doesn't touch the price that `other` will read. Move
-`print(*listed);` below the assignment and Stronghold will explain
-why you need a fresh reference. It checks this even if the comparison
-chooses the other branch.
+The restore changes what you read through `listed` from 31 to 16.
+Writing through it ends the borrow through `first`. Try moving
+`print(*first);` below the assignment. The compiler will report the
+conflict even when the other branch runs. The second element still
+holds 31, so you can use `other` after the write.
 
 With the original limits the first branch prints 16 and 31. The
-restore branch prints 31 three times. The last three numbers are 31, 16, 31.
-Change 25 to 40 to keep the new price. Or lower the first limit
-to 20 to skip the copy and see 16, 16, 16, 16, 31.
+restore branch prints 31, 31, 16 and 31. The last three numbers
+are 31, 16 and 31. Change 25 to 40 to keep the new price. Or lower
+the first limit to 20 to skip the copy and see 16, 16, 16, 16, 31.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/price_changes.tower
@@ -3018,17 +3018,18 @@ past the last use of `updated`, or take the address after the write
 if you want the new value. Even writing the same number back would
 require exclusive access.
 
-You can read through `first` or `updated` in either order. Each new
-name needs its own read before a write to that element or the end
-of the branch. A helper can read through either name if it writes
+You can read through `first` or `updated` in either order. Use each new
+name for a read or a write before another name writes to that
+element or the branch ends. A helper can read through either name if it writes
 to a different element. Keep each new name inside its branch.
 
 The optional proof checks the Foundation instructions. On the
 executed path it follows the stored bytes from the declaration to
 the first read through the new name. Earlier prints and copies
 through other names for that element must see the same bytes.
-The proof also checks that later uses keep their permission
-across unrelated writes.
+The proof follows later reads across unrelated writes. When the
+new reference itself writes, it follows the stored number or the
+source of the copy to the next read.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/local_price.tower

@@ -37,11 +37,14 @@ if prices != null {
         var other = &prices[1];
         print(*first);
         print(*listed);
-        *first = previous;
+        *listed = previous;
+        print(*listed);
         // The other price stayed readable across the restore.
         print(*other);
     }
     print(current);
-    print(*first);
+    // Only one path restored the price. Borrow it again here.
+    var final_price = &prices[0];
+    print(*final_price);
     print(*second);
 }

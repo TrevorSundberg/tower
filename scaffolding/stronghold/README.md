@@ -70,18 +70,17 @@ After a helper writes through one name, take a new address if you
 need a different reference to the same element. You can test a price,
 change it and test the updated price without a lifetime annotation.
 You can also [take a fresh address inside a branch](../examples/proofs/stronghold_access/local_price.tower)
-and read the same price through either name first. Read each new
-reference at least once, in a print or as the source of a checked
-copy. A write ends the other references to that price, even when
-the value stays the same. Take a fresh address after the write if
-you need another name for the new price.
+and read the same price through either name first. Use each new
+reference in a read or write before leaving its branch. You can
+[write through a local reference](../examples/proofs/stronghold_access/branch_call.tower)
+on its first use and read it again after a helper returns. A write
+ends the other references to that price, even when the number stays
+the same. References to other elements stay usable.
 
-You can [keep several readers](../examples/proofs/stronghold_access/branch_call.tower)
-inside either branch. A write needs to wait for the last read of
-that element. A read of a different element can come later.
 At the [next comparison](../examples/proofs/stronghold_access/price_changes.tower),
-take fresh addresses for another group of readers. Keep the writer
-outside both branches.
+a local writer can restore a saved price. When that writer goes
+out of scope, take a fresh address after the branch. That address
+works whichever path ran.
 
 [Lend a local to a function](../examples/proofs/README.md#lend-a-local-to-a-function)
 shows how to pass the address of an initialized local `i32`. A private

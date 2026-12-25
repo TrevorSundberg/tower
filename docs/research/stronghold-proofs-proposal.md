@@ -13009,3 +13009,119 @@ passes and one skip, bootstrap, all target packages and 298 local
 assets verified. Checked all 31 files in 22 editable examples.
 Pushed `def39e8cb` after the pre-push check. Jenkins #1076 selected
 that revision and was waiting for an executor at 02:12 UTC.
+
+### 2026-12-25 · Writing through a reference inside a branch
+
+A programmer can borrow an initialized element inside an `if`, write
+through the new name on its first use, lend it to a private helper
+and read the result. Earlier rules required a writer declared before
+the branch. This excluded useful code even when all earlier readers
+had finished. The [helper example](../../scaffolding/examples/proofs/stronghold_access/branch_call.tower)
+now prints 16, 31, 31, 31, 31. The [two comparisons](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+let `listed` restore a saved price. A fresh address after the join
+sees the final value on either path. With successful allocation the
+output is 16, 31, 31, 31, 16, 31, 31, 16, 31.
+
+**Checks in the build.** The [array checker](../../scaffolding/stronghold/array_owner.tower)
+tracks each reference by declaration and the last write to its
+element. A local writer discharges its own pending use. Every other
+pending reader must have finished. Check the source of a copy before
+updating the destination. Renew only that destination, even on an
+equal store. When the arm ends, retire its names, retaining the
+writer identity at the join. A local writer can invalidate earlier
+aliases but cannot itself be used after the join. A lone read-only
+borrow still uses the compact representation. This adds no lifetime
+annotations, emitted operations or runtime tables.
+
+**Mechanized results.** In [the fork proof](../../scaffolding/tests/proof_lean_conditional.tower),
+`usedLocals` requires a first use in the same arm. For each named
+write on every checked path, `exclusiveWrites` shows the writer
+names the target and any other name already bound to that element
+has no subsequent use. This permits new borrows after the write.
+[The machine proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower)
+uses `liveUntilRead` to track the slot across the operations between
+binding and use. `updateOne` and `updatedWord` relate every update of
+an element to a saved value or to the source bytes of the copy.
+`currentInRun` shows that a later print or private copy through the
+slot reads the resulting word, including after repeated writes.
+It augments the earlier guarantee for unchanged shared reads.
+
+[Writer identity](../../scaffolding/tests/proof_lean_branch_writers.tower)
+can originate in the arm or in the incoming table. In the first case
+no incoming name can be that writer. In the second case the writer
+must have been current. [Successive decisions](../../scaffolding/tests/proof_lean_decision_chain.tower)
+check the complete sequence before summarizing its named writes for
+the join. The summary alone cannot authorize a store. The certificates
+cover both branches at each choice and the actual execution through
+release, on both word sizes.
+
+**Reproduction.** Use the [proof build](../../scaffolding/examples/proofs/README.md)
+with LLVM 19, Lean 4.37.0 and leanexport. The first isolated native
+build missed the backend binding for `backend_static_bytes`. Include
+`cmake/TowerBackend.cmake` via `CMAKE_PROJECT_scaffolding_INCLUDE`
+when configuring the native build from the root. The first proof
+needed explicit table and copy cases. The corrected run used
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native -j2 --output-on-failure -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs -V --output-on-failure -R '^tower-proof-(lean-)?(price-changes|local-price|branch-call)$'
+```
+
+Both driver tests and all six proof tests passed. Lean reported
+521 axiom-free roots each for the swap and helper, 582 for the
+two decisions. The Tower kernel checked 5,091, 5,091 and 5,339
+declarations respectively with one and four workers. Both counts
+rejected each of 33 replaced proofs at its own declaration.
+For each target, incrementing one projected entry or binding ID
+at a time rejected all 175 entries and 47 IDs for the swap, 158
+and 43 for the helper, 266 and 71 for the decisions, plus 13 and
+three for each helper body. Coordinated substitutions tested
+stale destinations, expired bindings and missing uses. Three
+valid alternatives each for the swap and helper and five for the
+decisions remained valid.
+
+**Compiler evidence.** The preceding compiler rejected 12 valid
+cases on both layouts in source and emitted Foundation. The revised
+compiler matched ordinary Tower in all 96 runs on Graph and Fast.
+All 160 negative runs failed before output, including stale uses on
+an untaken arm, aliasing a helper destination and reusing an earlier
+writer. These are differential tests. The theorem assumes the typed
+projection, layout, primitive semantics and replay kernels. It covers
+one initialized array of machine words, constant element addresses
+and a nonescaping helper. Each local reference still needs a use.
+General borrowing, concurrency, compiler correctness and coverage of
+every admitted program remain open. A direct copy `*x = *q;` inside
+an arm still fails. Its four Foundation rows need independent
+reconstruction in the checker and the model.
+
+**Qualification of earlier increments.** Jenkins #1076 verified
+`def39e8cb` with 148 native tests, 26 driver tests, ASan, TSan,
+556 Node passes and two skips, 227 browser passes and one skip,
+bootstrap, packaging and 298 assets. Pipeline duration was
+2,039.916 s including a wait of 16m 49s to 17m 16s for the executor.
+The observed upper bound on executor time was 1,053 s. Both artifact
+downloads returned HTTP 404 twice and the public receipt still
+identified `d9eec2ad2`. Publication remains unverified.
+
+After two changes to the upstream base, the first complete build
+on `3941acf4f` reached the 595 s core deadline during native
+artifact checks. Retained the partial timings. All 148 native
+language tests had passed. Retrying the complete recipe with
+verified inputs on tree `7c77b8d19` passed in 845.059 s, including
+435 s for core and sanitizers, 451 s for bootstrap, 414 and 249 s for
+x86 and Wasm differential tests, 250 s for Windows and Apple handoffs,
+496 s for Node with 556 passes and two skips, 642 s for Playwright
+with 227 passes and one skip and 59 s for deployment verification.
+The hook checked the archive. Verified all 31 files in 22 Stronghold
+examples before pushing `88489d535`.
+
+**Test scheduling.** The two driver processes in that run took
+153.32 and 299.13 s. Moved the self-contained local array fixtures
+into the shorter group. This keeps the shared guard setup and its
+dependency replacement together. Compared the sorted driver calls
+before and after, including each source, diagnostic and output.
+No assertions or tests were removed. The two isolated driver tests
+now passed in 163.86 and 172.14 s. The host was also compiling a
+separate trial, so these are scheduling observations only.
