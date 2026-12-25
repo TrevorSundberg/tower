@@ -262850,3 +262850,111 @@ later-body dispatch and incorrect write counts. A 13-column legacy
 recording still passes the latency check and fails the phase check.
 Separate edits to an input, a reference and a retained trace also failed
 as expected. No existing tests were removed.
+
+### December 25 · Indexing instruction sites after Temporal shares a call
+
+The shared serial host still spent 12.239 s validating individual
+occurrences after reusing the large call on a compiler deletion and
+19.096 s on undo. Those times came from a separate phase probe on
+`3ec21c511`, qualified locally in 884 s and pushed in 892 s including
+the pre-push check. Jenkins 1092 passed. The public receipt still named
+`d9eec2ad2` at the last check and the Jenkins reader returned HTTP 404
+for the archive digest. The deployment could not be matched to that job.
+
+#### Profile and change
+
+I rebuilt the [Tower compiler guest](../scaffolding/tests/native_opcodes/retained_frontend.md)
+on `190e2334c`. The ordinary and instrumented bitcode, both objects and
+the linked original host matched the five previous SHA-256 digests.
+In a private Tower host I sampled from the first successful call reuse
+through the end of ordered validation with gperftools at 499 Hz. Of
+3,011 deletion samples, 414 landed in `site_binding`. On undo it was
+597 of 4,715. The instruction addresses included the integer remainder,
+the first key load and subsequent linear probes in the sparse table.
+
+A different hash reduction helped little. Choosing dense storage at
+lane creation improved both edits, but also changed visit reservations.
+That trial failed the comparison of history byte counts by 288 bytes
+on deletion and 786,120 on undo. I kept the original sparse reservations.
+Once the existing opcode checks have established a reusable call and
+installed its producers, the lane can switch to its existing direct
+index. The switch requires enough shared block storage to cover the
+whole directory and even completely full binding blocks. Private copies
+do not count toward this estimate. Only blocks with visited sites need
+allocation. A sparse slot remains authoritative through migration.
+Allocation failure frees the partial index and leaves sparse lookup in
+place. Both tables count toward workspace during a successful migration.
+The change makes no decisions about which guest operations run.
+
+#### Frozen comparison
+
+Linux x64, Xeon Gold 6130, LLVM 19.1.7, release Tower with one job,
+documented scalar O1 guest and one lane pinned to CPU 26. I linked
+each serial host against the same guest, oracle and runtime objects.
+I ran `taskset -c 26 /usr/bin/time -v ./retained_frontend` with
+`main.tower` and the imported producer sequence `longer.tower`,
+`broken.tower`, `longer.tower`. Deleting the semicolon introduces a
+syntax error. The second edit restores it. One sample per host, without
+the profiler or fresh verifier. The process measurements include the
+initial recording. The edit timers exclude file I/O.
+
+| Host | Record s | Delete s | Undo s | Wall s | CPU s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 85.273 | 20.537 | 26.458 | 134.04 | 134.02 | 17,268,100 |
+| Hash reduction experiment | 86.742 | 20.220 | 25.253 | 134.03 | 134.01 | 17,268,148 |
+| Dense at entry experiment | 84.591 | 18.478 | 23.534 | 128.41 | 128.38 | 17,271,388 |
+| After sharing | 79.953 | 18.838 | 23.547 | 124.12 | 124.10 | 17,271,556 |
+
+The final host and original had identical Foundation, diagnostics,
+history bytes and all occurrence counters. Both shared 480,377,344 rows
+and skipped individual validation for 545,298,241 guest operations on
+each edit. Deletion executed 6,944,715 and inspected 59,062,097. Undo
+executed 27,134,061 and inspected 79,247,389. The recorder still
+dominates. The difference in cold recording time needs more samples.
+
+#### Independent histories and short regressions
+
+With `--sweep` on the same inputs the recorder saw one initial run,
+three accepted requests and one cancellation. A discarded restoration
+took 24.103 s. The original diagnostic and parent digest survived a late
+attempt to publish it. The repeat dispatched and inspected zero operations.
+The verifier checks each control edge, operand and memory writer as
+well as the live row count, semantic digest, bytes, canonical Foundation
+and diagnostics against a new recording and the ordinary frontend.
+The digest includes address bits and is compared within one executable.
+
+| Edit | Repair | Ordinary | Fresh recording | Rows on both | Digest on both | Live / fresh bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delete | 18.642 s | 1.647 s | 79.280 s | 604,361,104 | 9633598736905888292 | 12,507,647,840 / 12,488,362,554 |
+| Repeat | 23,213 ns | 1.696 s | 76.512 s | 604,361,104 | 9633598736905888292 | 12,507,647,840 / 12,488,362,554 |
+| Restore | 24.666 s | 1.769 s | 79.389 s | 624,546,597 | 2491364403181592059 | 13,038,420,154 / 13,019,209,442 |
+
+Wrong results, refusals, fallbacks, history mismatches and excess
+live history each totaled zero for these three accepted requests.
+Including the independent checks the process used 557.56 s wall,
+557.12 s CPU and 26,355,940 KiB peak RSS. A post-run comparison
+initially named a missing counts file. I extracted those counters
+from the previous checked transcript and compared them exactly.
+
+The [borrowed block regression](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+checks one shared block with a private copy, two shared blocks, the
+last partial binding block, pending visits, phi inputs, the return of
+a completed call, simultaneous storage and release. I compiled the test
+with one job for x64 and Wasm, linked the fixed guest and reference
+objects, and ran source scan, local resize, recursive slots, isolated
+heap and the compiler join sweep on CPUs 16–31 with Node 24.22.3 for
+Wasm. Fourteen summaries reported 4,890 accepted edits, 530 cancellations,
+718 no-ops and 438 broad edits. Wrong results, refusals, fallbacks,
+history failures, slow broad edits and excess peaks each totaled zero.
+These are small linked fixtures. The large compiler cases above do not
+exercise the broad-edit limit.
+
+The isolated guest reaches canonical Foundation. The normal driver
+and foreign code generation remain separate. Repair still costs more
+than ordinary compilation. Next, measure the remaining work in
+`validate_word`, including the input and memory producer lookups.
+Retest on the first mixed proposals and the length-changing sweep.
+The full 424 proposals, including the 31 historical refusals, remain
+open. No new compiler-specific reuse rules were added. Commands, frozen
+hashes, timings and transcripts are under
+`build/temporal-repair-profile/evidence` in the Temporal checkout.

@@ -1287,27 +1287,58 @@ fn sparse_slot(rows: SiteBinding*, n: usize, site: u32): SiteBinding* {
     return &rows[i];
 }
 
-// A short path through a small module may expand to visit almost every
-// site. Switch to its one dense block before growing past that cost.
+fn release_map(s: Serial*, map: Binding**): void {
+    for (var i: usize = 0; i < binding_blocks(s); ++i) {
+        if map[i] != null { free_bindings(map[i]); }
+    }
+    free_bindings(map);
+}
+
+fn ensure_binding(s: Serial*, map: Binding**, site: usize): Binding* {
+    var group = &map[site/BindingCount];
+    if *group == null {
+        var n = binding_count(s,site/BindingCount);
+        var block = allocate_bindings(Binding,n);
+        if block == null { return null; }
+        fill(block,0,n*sizeof(Binding));
+        *group = block;
+    }
+    return *group + site%BindingCount;
+}
+
+// Keep the sparse table authoritative until every binding has moved.
+// No operand or destination may still borrow a slot at this point.
 fn densify_bindings(lane: Lane*): bool {
     var s = lane.owner;
     var table = &lane.sparse;
-    var map = allocate_bindings(Binding*,1);
+    var blocks = binding_blocks(s);
+    var map = allocate_bindings(Binding*,blocks);
     if map == null { return false; }
-    var data = allocate_bindings(Binding,s.sites);
-    if data == null { free_bindings(map); return false; }
-    var peak = trace_storage(&s.draft)+workspace_storage(s)+sizeof(Binding*)+s.sites*sizeof(Binding);
-    if peak > s.repair_bytes { s.repair_bytes = peak; }
-    fill(data,0,s.sites*sizeof(Binding));
+    fill(map,0,blocks*sizeof(Binding*));
     for (var i: usize = 0; i < table.capacity; ++i) {
         var row = &table.data[i];
-        if row.key != 0 { data[row.key] = row.value; }
+        if row.key == 0 { continue; }
+        var slot = ensure_binding(s,map,convert(usize,row.key));
+        if slot == null { release_map(s,map); return false; }
+        *slot = row.value;
     }
-    map[0] = data;
     lane.map = map;
+    var peak = trace_storage(&s.draft)+workspace_storage(s);
+    if peak > s.repair_bytes { s.repair_bytes = peak; }
     free_bindings(table.data);
     *table = default;
     return true;
+}
+
+// A shared block already belongs to the accepted history. Charge the
+// entire possible dense map against that saving, including sites first
+// reached later in this repair. A failed promotion leaves lookup sparse.
+fn index_shared_sites(s: Serial*): void {
+    var t = &s.draft;
+    if s.lane.sparse.capacity == 0 { return; }
+    var shared = t.borrowed-t.copies.length;
+    var cost = sizeof(Binding*)+BindingCount*sizeof(Binding);
+    if binding_blocks(s) <= shared*sizeof(VisitBlock)/cost { densify_bindings(s.lane); }
 }
 
 fn grow_bindings(lane: Lane*, n: usize): bool {
@@ -1355,15 +1386,9 @@ fn site_binding(lane: Lane*, site: usize): Binding* {
         }
         return &row.value;
     }
-    var group = &lane.map[site/BindingCount];
-    if *group == null {
-        var n = binding_count(lane.owner,site/BindingCount);
-        var block = allocate_bindings(Binding,n);
-        if block == null { fail(lane.owner,"Cannot allocate bindings"); return null; }
-        fill(block,0,n*sizeof(Binding));
-        *group = block;
-    }
-    return *group + site%BindingCount;
+    var slot = ensure_binding(lane.owner,lane.map,site);
+    if slot == null { fail(lane.owner,"Cannot allocate bindings"); }
+    return slot;
 }
 
 fn prefix_count(t: Trace*): usize { return t.visits.length+t.repair.length; }
@@ -3031,10 +3056,7 @@ fn release_work(s: Serial*): void {
         free_bindings(lane.sparse.data);
         lane.sparse = default;
         if lane.map == null { continue; }
-        for (var i: usize = 0; i < binding_blocks(s); ++i) {
-            if lane.map[i] != null { free_bindings(lane.map[i]); }
-        }
-        free_bindings(lane.map);
+        release_map(s,lane.map);
         lane.map = null;
     }
     clear_map(&s.locals);
@@ -3966,7 +3988,7 @@ export fn tower_native_thread_step_v1(lane: Lane*, site: u64, kind: NativeOpcode
 fn validate_word(s: Serial*, d: CompiledEntryStep*, load: bool): void {
     var lane = s.lane;
     var pc = lane.pc;
-    var b = site_binding(lane,pc);
+    var b = visit_binding(lane,pc);
     if b == null { return; }
     var t = &s.draft;
     var v: Visit = {site:convert(u32,pc),control:lane.control,..default};
@@ -4544,6 +4566,7 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
         remember_heap_reader(r,slot,id <= m.before ? m.after+1 : moved_id(m,id));
     }
     if !retain_allocations(s,m,last) || !retain_producers(s,m,end.last) { return false; }
+    index_shared_sites(s);
     return true;
 }
 

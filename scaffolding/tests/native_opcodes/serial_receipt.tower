@@ -821,6 +821,17 @@ fn check_borrowed_blocks(): void {
     var original = old.blocks.data[0];
     var second = old.blocks.data[1];
     var prior_size = trace_storage(old);
+    // Two shared blocks cover the index. One shared block and a private
+    // copy do not. Keep both ends of the phi and the pending visit.
+    s.sites = BindingCount+1;
+    var lane = &s.coordinator;
+    s.lane = lane;
+    lane.owner = s;
+    var last = convert(u32,s.sites-1);
+    require(open_lane(s,lane) && lane.map == null,"Missing sparse bindings");
+    *site_binding(lane,7) = {4,2,6};
+    *site_binding(lane,last) = {5,8,0};
+    lane.phi = 3;
     require(retain_visits(next,old,&uneven) && next.borrowed == 2 &&
         next.blocks.data[2] != old.blocks.data[2] && next.blocks.data[1] == second &&
         next.column_bytes == uneven.complete_columns+VisitMaskBytes+
@@ -831,6 +842,9 @@ fn check_borrowed_blocks(): void {
         block_row(next,2).first == 0x10000 &&
         block_row(old,2).value == dense && block_row(next,2).value == 0x7ff8000000000007,
         "Relinking mutated the accepted block");
+    index_shared_sites(s);
+    require(lane.map == null && pending_visit(lane,7) == 6 && input_id(s,last) == 8,
+        "Counted a private copy toward the binding index");
     var chain: Binding = {latest:aligned.last,..default};
     var id = uneven.last+1;
     require(add_block_fields(next,other,7,2,3,&chain) && next.copies.length == 2 &&
@@ -846,7 +860,17 @@ fn check_borrowed_blocks(): void {
     require(tw_native_discard(s,2) && !tw_native_accept(s,2) && trace_storage(old) == prior_size &&
         old.blocks.data[0] == original && block_row(old,2).value == dense &&
         old.blocks.data[1] == second && block_row(old,aligned.last).next == 0,"Discard lost a borrowed row");
-    require(retain_visits(next,old,&aligned) && link_resume(next,2,10) &&
+    require(retain_visits(next,old,&aligned),"Cannot retain aligned call");
+    var sparse = workspace_storage(s);
+    index_shared_sites(s);
+    require(lane.map != null && lane.sparse.data == null && pending_visit(lane,7) == 6 &&
+        input_id(s,7) == 4 && source_id(s,7,true) == 2 && input_id(s,last) == 8 &&
+        visit_binding(lane,1).latest == 0 && s.problem == null,"Lost a producer during binding migration");
+    require(s.repair_bytes >= trace_storage(next)+workspace_storage(s)+sparse,
+        "Missing overlapping binding allocations");
+    release_work(s);
+    require(workspace_storage(s) == 0,"Leaked promoted bindings");
+    require(link_resume(next,2,10) &&
         add_block_row(next,init(SavedVisit){value:other,header:7,..default}),"Cannot extend aligned call");
     s.pending = 3;
     require(tw_native_accept(s,3) && old.blocks.data[1] == second && old.borrowed == 0 &&
