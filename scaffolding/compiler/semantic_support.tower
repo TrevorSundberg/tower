@@ -824,6 +824,12 @@ fn sem_written_site(site: void*): void* {
     return site;
 }
 
+// Qualified calls and type constructors name the callable after the dot.
+// Keep the full expression for unqualified names and computed calls.
+fn sem_call_site(node: void*): void* {
+    return sem_member(sem_name_node(node), "field") ?? node;
+}
+
 fn sem_offset(c: SemanticContext*, n: void*): usize {
     var m = sem_match(n);
     var base = sem_source_base(c, n);

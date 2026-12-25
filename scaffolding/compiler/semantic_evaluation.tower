@@ -160,12 +160,14 @@ fn sem_evaluation_failed(c: SemanticContext*, result: SemanticEvaluation*): bool
             // A type in a generic signature checks the arguments at the
             // instantiation site. Body-local checks keep their own location.
             var node = sem_parent(result.subject);
+            var site = sem_call_site(node);
+            if site != node { offset = sem_offset(c, site); }
             var use = c.generics == null ? null : generic_origin(c.generics, node);
             if use != null && sem_match(use) != null {
                 while node != null {
                     var label = sem_label(node);
                     if sem_equal(label, "CoreBlock") { break; }
-                    if sem_equal(label, "CoreFunction") { offset = sem_offset(c, use); break; }
+                    if sem_equal(label, "CoreFunction") { offset = sem_offset(c, sem_call_site(use)); break; }
                     node = sem_parent(node);
                 }
             }

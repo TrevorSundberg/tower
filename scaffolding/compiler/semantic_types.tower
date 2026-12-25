@@ -549,7 +549,7 @@ fn sem_count_diagnostic(c: SemanticContext*, node: void*, kind: u8*, name: u8*, 
     }
     var message = sem_cat(c, "Wrong argument count for ", sem_cat(c, subject, ": expected "));
     var actual = sem_cat(c, ", got ", sem_decimal(c, convert(u64, supplied)));
-    sem_fail(c, node, sem_cat(c, message, sem_cat(c, counts, actual)));
+    sem_fail(c, sem_call_site(node), sem_cat(c, message, sem_cat(c, counts, actual)));
 }
 
 fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): vector(void*)* {
@@ -559,7 +559,7 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): 
         if !sem_ok(c) { return default; }
         var step7 = sem_cat(c, step6, sem_cat(c, "'", sem_suggest_callable(c, sem_member(n, "name"), name)));
         if !sem_ok(c) { return default; }
-        sem_fail(c, n, step7);
+        sem_fail(c, sem_namespace(c, n) == null ? n : sem_call_site(n), step7);
         return null;
     }
     var args = sem_type_arguments(c, n);

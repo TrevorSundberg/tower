@@ -1,0 +1,5 @@
+import tower;
+import library.vector_lanes as lanes;
+
+struct Pixel { value: f32; }
+var bad: lanes.lane_type(Pixel);

@@ -1,0 +1,4 @@
+import tower;
+import library.vector_lanes as lanes;
+
+var bad: lanes.lane_type(u32, u32);

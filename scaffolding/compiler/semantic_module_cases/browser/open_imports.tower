@@ -25,8 +25,8 @@ test() {
     assert(both_outputs("twins/local_override.tower", "twins/local_override.expected"), "Local function shadows open imports");
     assert(scope_rejects("twins/alias_hidden.tower", "Unknown function 'helper'; did you mean 'left.helper'?", "main.tower", "helper()"),
         "An aliased import keeps its declarations qualified");
-    assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "left.missing()"),
-        "Missing qualified member");
+    assert(scope_rejects("twins/missing_member.tower", "Unknown function 'left.missing'", "main.tower", "missing()"),
+        "A missing member points to the name after the module alias");
     use_crowded();
     assert(scope_rejects("crowded/call_ambiguous.tower",
         "Ambiguous imported name 'helper'; use an import alias\n  helper in n1.tower at line 3, column 4\n  helper in n2.tower at line 3, column 4",

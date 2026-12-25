@@ -10,7 +10,7 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
 fn nominal_wrapper_errors(root: u8*): void {
-    var cases: WrapperFailure[38] = {
+    var cases: WrapperFailure[41] = {
         {"/tests/semantic_invalid/implicit_ambiguous_box.tower", "Ambiguous implicit conversion from box(i32) to i32", "packet;"},
         {"/tests/semantic_invalid/implicit_missing_size.tower", "Expected i32, got Size", "size);"},
         {"/tests/semantic_invalid/implicit_recursive_size.tower", "row(pack(size)[0]) -> pack -> Samples", "var Samples"},
@@ -29,14 +29,17 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/generic_type_update.tower", "Division by zero", "values[index++] /="},
         {"/tests/template_inputs/invalid/constructor_effect.tower", "Compile-time output requires", "print(9)"},
         {"/tests/template_inputs/invalid/recursive_call.tower", "Tower call stack limit exceeded", "f(T)"},
-        {"/tests/semantic_invalid/mask_record.tower", "any and all expect", "masks.any(bad)"},
+        {"/tests/semantic_invalid/lane_type_count.tower", "Wrong argument count for template 'lanes.lane_type'", "lane_type(u32, u32)"},
+        {"/tests/semantic_invalid/lane_type_inference.tower", "Cannot infer type argument 'V'", "lane_type()"},
+        {"/tests/semantic_invalid/lane_type_record.tower", "lane_type expects", "lane_type(Pixel)"},
+        {"/tests/semantic_invalid/mask_record.tower", "any and all expect", "any(bad)"},
         {"/tests/semantic_invalid/mask_numeric.tower", "any and all expect", "all(numbers)"},
         {"/tests/semantic_invalid/select_values.tower", "both values to have the same type", "select_lanes(a, b, true)"},
         {"/tests/semantic_invalid/select_record.tower", "select_lanes expects f32", "select_lanes(pair, pair, true)"},
         {"/tests/semantic_invalid/select_mask.tower", "a bool or a vector of bool", "select_lanes(a, a, mask)"},
-        {"/tests/semantic_invalid/select_width.tower", "one Boolean per value lane", "lanes.select_lanes(x, x, wrong)"},
+        {"/tests/semantic_invalid/select_width.tower", "one Boolean per value lane", "select_lanes(x, x, wrong)"},
         {"/tests/semantic_invalid/append_lane_record.tower", "Expected a two- or three-lane vector", "append_lane(point, 0)"},
-        {"/tests/semantic_invalid/prepend_lane_width.tower", "Expected a two- or three-lane vector", "lanes.prepend_lane(2, full)"},
+        {"/tests/semantic_invalid/prepend_lane_width.tower", "Expected a two- or three-lane vector", "prepend_lane(2, full)"},
         {"/tests/semantic_invalid/append_lane_scalar.tower", "Expected i32, got f64", "channel)"},
         {"/tests/semantic_invalid/swizzle_generic.tower", "Pair_swizzle2 needs the vector and one usize per lane", "yx"},
         {"/tests/semantic_invalid/swizzle_index.tower", "Pair_swizzle2 requires usize lane indices", "yx"},

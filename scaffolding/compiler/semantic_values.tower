@@ -1265,7 +1265,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
         if !sem_ok(c) { return default; }
         var step52 = sem_cat(c, step51, sem_cat(c, "'", sem_suggest_callable(c, step3, name)));
         if !sem_ok(c) { return default; }
-        sem_fail(c, n, step52);
+        sem_fail(c, sem_call_site(n), step52);
         return n;
     }
     var callee: FoundationNode* = sem_get(value.binding);
@@ -1313,7 +1313,7 @@ struct SemanticMethodPlan {
 }
 
 fn sem_method_count_error(c: SemanticContext*, node: void*, parameters: usize, written: usize): void {
-    var field = sem_member(sem_member(node, "name"), "field");
+    var field = sem_call_site(node);
     var name = sem_identifier(c, field);
     if parameters == 0 {
         sem_fail(c, field, sem_cat(c, "Method '", sem_cat(c, name, "' requires a receiver parameter")));

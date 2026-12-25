@@ -261942,3 +261942,36 @@ change and the two preceding reader increments.
 record the timeout on `3d36dcc80` and the verified source reuse rules
 for the two standalone compiler sweep drivers and their guides. No
 change to the sweep, accepted edits, test selection or deadline.
+
+## 2026-12-25 — Qualified call diagnostics
+
+A bad `lanes.prepend_lane(2, full)` correctly rejected a fifth lane but
+pointed to `lanes`. The checker used the start of the whole call, including
+when an explicit type rejection in a generic signature reached its caller.
+The parser already records the qualified name's final field. Use
+`sem_name_node` and that field for call lookup, argument count, inference
+and explicit type rejections. Preserve the qualifier for unresolved module
+names, failing operands for conversion errors and the body for execution
+errors. No grammar, editor token, evaluation order or lane semantics change.
+
+The old native site assertion caught the location change. Updated the three
+qualified vector sites, added direct lane type count, inference and rejection
+cases, and checked a missing function on the line after the alias in the
+browser module suite. On Linux with LLVM 19, `tower-lr-work-tests scaffolding
+type-errors` passed for both widths and worker counts. Four inference CTests,
+`node playground/scripts/test-ide.mjs` and all 23 module scope checks passed.
+Across 40 inputs with one and four workers, 23 positions changed. Status,
+file and message agreed throughout. Ten additional comparisons included both
+interpreters, a conflicting inferred type and a repair that printed 42.
+
+A repeated name walk and a wrapper around failure reporting exceeded the
+first-edit limit by 145 and 157 bytes. Reusing the module name traversal
+instead kept the 25 objects at 4,455,828 bytes, up 231. For three valid
+programs, six alternating single-worker object emission samples after warmup
+gave median total times of 256 to 253, 253 to 253 and 400 to 404 ms. The
+object bytes matched each time. No speed claim.
+
+The indexed frame check on an RTX 4060 Ti matched 53 prior CPU, Vulkan, WebGPU and shader hashes. A first
+invocation from the measurement directory missed the script. Reran it from
+the source root. The full release recipe and packaged editor checks follow
+on the staged tree. Keep vector bit reinterpretation as separate work.

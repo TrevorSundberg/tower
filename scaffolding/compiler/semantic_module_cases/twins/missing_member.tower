@@ -1,3 +1,4 @@
 import tower;
 import left.tools as left;
-print(left.missing());
+print(left.
+    missing());

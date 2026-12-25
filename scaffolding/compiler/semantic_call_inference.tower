@@ -58,7 +58,7 @@ fn sem_infer_bind(inference: SemanticCallInference*, index: usize, actual: Found
     if old != null && !semantic_type_equal(bits(FoundationType*, old), actual) {
         var name = sem_identifier(c, sem_member(inference.parameters.data[index], "name"));
         if !sem_ok(c) { return; }
-        sem_fail(c, inference.use, sem_cat(c, "Conflicting inferred types for '", sem_cat(c, name, "'")));
+        sem_fail(c, sem_call_site(inference.use), sem_cat(c, "Conflicting inferred types for '", sem_cat(c, name, "'")));
         return;
     }
     if old != null { return; }
@@ -80,7 +80,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         return;
     }
     if depth > 128 {
-        sem_fail(c, inference.use, "Generic argument inference nesting exceeds 128");
+        sem_fail(c, sem_call_site(inference.use), "Generic argument inference nesting exceeds 128");
         return;
     }
     annotation = sem_surface_unwrap(annotation);
@@ -273,7 +273,7 @@ fn sem_infer_finish(inference: SemanticCallInference*): vector(void*)* {
                 var hint = sem_is(inference.use, "TowerExpression")
                     ? "' from the left operand. Call the operator function with explicit type arguments"
                     : "'; pass explicit type arguments";
-                sem_fail(c, inference.use, sem_cat(c, "Cannot infer type argument '", sem_cat(c, name, hint)));
+                sem_fail(c, sem_call_site(inference.use), sem_cat(c, "Cannot infer type argument '", sem_cat(c, name, hint)));
                 break;
             }
             sem_push_checked(c, result, inference.bindings.data[i]);
