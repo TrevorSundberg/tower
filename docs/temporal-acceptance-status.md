@@ -25,6 +25,21 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 25 · Compiler edits on the serial LLVM host
+
+The [retained compiler driver](../scaffolding/tests/native_opcodes/retained_frontend.md#reproduce-a-compiler-sweep)
+can submit the original 424 proposals in each of the mixed and splice
+sweeps. All 642 generated files match the archived inputs. A smaller
+guest checked the complete schedules, including cancellation and undo.
+
+The actual Tower frontend ran the first replacement and first insertion
+in separate sessions, plus an imported operand edit. Across those three
+edits there were zero wrong results, zero refusals, zero fallbacks and
+zero history or storage violations. None qualified as broad. Each repair
+took longer than an ordinary compile. The [measurements](temporal-opcode-research-journal.md#december-25--compiler-sweeps-through-the-shared-recorder)
+end at Foundation. Code generation and linking were checked separately.
+The remaining proposals and earlier failures are open.
+
 ### December 23 · Explicit diagnostics on serial LLVM and Wasm
 
 The [parser and parity checks](../scaffolding/tests/native_opcodes/serial_traps.tower)

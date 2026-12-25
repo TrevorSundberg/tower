@@ -10,7 +10,11 @@ import {fresh,oracle_stdout,oracle_stderr} from oracle;
 
 extern fn puts(message: u8*): i32;
 extern fn strcmp(left: u8*,right: u8*): i32;
+extern fn fflush(stream: void*): i32;
 extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
+
+enum Action: u8 { Edit, Cancel, Repeat, Undo, PreviewAndEdit }
+var Fields: usize = 4;
 
 // One splice describes the observed file change. No module or phase
 // boundaries participate in the recorder's choice of what to execute.
@@ -110,17 +114,18 @@ fn source_packet(input: ByteBuffer*, producer: u8*, entry: u8*): bool {
     return true;
 }
 
-fn revision(s: Serial*, paths: u8**, verify: bool): bool {
+fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
     puts(paths[0]);
     puts(paths[1]);
     if !source_packet(&input,paths[0],paths[1]) { puts("Cannot assemble compiler input"); return false; }
-    if verify && s.accepted == 1 {
+    if action == Action.Cancel || action == Action.PreviewAndEdit {
+        var accepted = s.accepted;
         var parent = history_digest(s);
         var size = s.old.stats.history;
         var start = now();
-        if !change_input(s,&input,true) || s.pending != 0 || s.accepted != 1 || s.recordings != 1 {
+        if !change_input(s,&input,true) || s.pending != 0 || s.accepted != accepted || s.recordings != 1 {
             puts("Discard or stale acknowledgement failed");
             return false;
         }
@@ -131,6 +136,11 @@ fn revision(s: Serial*, paths: u8**, verify: bool): bool {
         }
         printf("discarded=1 rejected_late_publish=1 parent=%lu history_bytes=%lu elapsed_ns=%lu\n",
             parent,size,elapsed,0,0,0,0,0);
+        if action == Action.Cancel { return true; }
+    }
+    if action == Action.Repeat && bytes_compare(s.old.input.data,s.old.input.length,input.data,input.length) != 0 {
+        puts("The parent input changed during cancellation");
+        return false;
     }
     var start = now();
     var ok = s.accepted == 0 ? tw_native_record_next(null,s,input.data,input.length,null,0) : change_input(s,&input,false);
@@ -161,6 +171,9 @@ fn revision(s: Serial*, paths: u8**, verify: bool): bool {
     // no heap to publish. The verifier never advances the retained session.
     project(s,null,0);
     if verify && !check_revision(s,&input,elapsed) { return false; }
+    // These revisions have already been written. Preserve the original
+    // files even when a later check fails.
+    if action == Action.Repeat || action == Action.Undo { return true; }
     if !materialize(s,1,paths[2]) || !materialize(s,2,paths[3]) {
         puts("Cannot write compiler results");
         return false;
@@ -168,12 +181,55 @@ fn revision(s: Serial*, paths: u8**, verify: bool): bool {
     return true;
 }
 
+struct Sweep {
+    parent: usize;
+    accepted: usize;
+    cancelled: usize;
+}
+
+fn submit(s: Serial*, batch: Sweep*, files: u8**, action: Action, candidate: usize): bool {
+    printf("proposal=%lu action=%lu parent=%lu candidate=%lu\n",
+        batch.accepted+batch.cancelled+1,convert(u64,action),batch.parent,candidate,0,0,0,0);
+    if fflush(null) != 0 || !revision(s,files+candidate*Fields,true,action) { return false; }
+    if action == Action.Cancel {
+        ++batch.cancelled;
+    } else {
+        ++batch.accepted;
+        batch.parent = candidate;
+    }
+    return fflush(null) == 0;
+}
+
+// Match temporal_slice/session.tower's BATCH_SLICE request order. The
+// schedule chooses input files only. Every proposal uses the same host.
+fn sweep(s: Serial*, files: u8**, count: usize): bool {
+    if !revision(s,files,true,Action.Edit) { return false; }
+    var batch: Sweep = default;
+    for (var i: usize = 0; i < count; ++i) {
+        if i%11 == 1 {
+            if !submit(s,&batch,files,Action.Cancel,i+1) ||
+                !submit(s,&batch,files,Action.Repeat,batch.parent) { return false; }
+        }
+        if !submit(s,&batch,files,Action.Edit,i+1) { return false; }
+        if i%7 == 3 && !submit(s,&batch,files,Action.Undo,1) { return false; }
+    }
+    var full = count == 320;
+    printf("candidates=%lu accepted=%lu cancelled=%lu complete=%lu\n",
+        count,batch.accepted,batch.cancelled,full ? 1 : 0,0,0,0,0);
+    if full && (batch.accepted != 395 || batch.cancelled != 29) {
+        puts("Incomplete compiler sweep");
+        return false;
+    }
+    return true;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var verify = argc > 1 && strcmp(argv[1],"--check") == 0;
-    var first: i32 = verify ? 2 : 1;
-    var fields: i32 = 4;
-    if argc <= first || (argc-first)%fields != 0 {
-        puts("Usage: retained_frontend [--check] DEP MAIN FOUNDATION DIAGNOSTICS [DEP MAIN FOUNDATION DIAGNOSTICS ...]");
+    var batch = argc > 1 && strcmp(argv[1],"--sweep") == 0;
+    var first: usize = verify || batch ? 2 : 1;
+    var end = convert(usize,argc);
+    if end <= first || (end-first)%Fields != 0 || (batch && end-first == Fields) {
+        puts("Usage: retained_frontend [--check|--sweep] DEP MAIN FOUNDATION DIAGNOSTICS [DEP MAIN FOUNDATION DIAGNOSTICS ...]");
         return 2;
     }
     var s = tw_native_open();
@@ -182,8 +238,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     index_calls(s,InitialVisitRows);
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
-    for (var i = first; i < argc; i += fields) {
-        if !revision(s,argv+i,verify) { return 1; }
+    if batch { return sweep(s,argv+first,(end-first)/Fields-1) ? 0 : 1; }
+    for (var i = first; i < end; i += Fields) {
+        var action = verify && i == first+Fields ? Action.PreviewAndEdit : Action.Edit;
+        if !revision(s,argv+i,verify,action) { return 1; }
     }
     return 0;
 }

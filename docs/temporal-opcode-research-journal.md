@@ -261796,3 +261796,113 @@ matched all 304 packet bytes with zero validation errors. A separate
 dynamic vector expression still fails shader lowering. No backend or
 Draw SDK change. Integrated the ARM64 project check from 914b0f5d4
 before running the complete recipe.
+
+### December 25 · Compiler sweeps through the shared recorder
+
+The producer compression change landed as `b3b595a79`, tree
+`fbcc571c0f3bbb39cadeecf5c7686d833ff0a1ea` on `cb3b8cbeb`. The full
+`taskset -c 16-31 git commit` hook ran `bash internal.sh` in 865 seconds.
+The push completed at 874 seconds with both hooks enabled, zero local
+queue wait. Jenkins 1071 passed the pushed revision with 227 browser
+passes, one skipped, and 298 assets verified. Its executor waited
+305–324 seconds in the queue, leaving under 977 seconds for execution
+and archive checks. The public receipt still named `d9eec2ad2` at 00:31
+UTC and the Jenkins read interface returned 404 for the archived digest.
+Publication of that archive remains unverified. Logs and timings are in
+`build/temporal-shift/qualification`.
+
+#### Retained compiler and independent checks
+
+Two separate sessions used the [compiler guest](../scaffolding/tests/native_opcodes/frontend_guest.tower)
+with the first two sources from each December 22 corpus. The old splice
+run refused the first digit insertion. A private Tower proposal driver
+called the shared serial recorder on the original source packets.
+Only the initial request recorded the guest. Every later request went
+through `tw_native_splice`. The guest reads the language files and program
+in one bulk read and calls `execution_session_compile_sources_world`.
+The input generator and session driver added no reuse decisions.
+
+One trial per edit on Linux x64, Xeon Gold 6130, CPU 26, one worker,
+release Tower and LLVM 19.1.7. Commands follow the [guest build](../scaffolding/tests/native_opcodes/retained_frontend.md#build)
+with `taskset -c 26 /usr/bin/time -v` around each session. Times are
+seconds. The ordinary column times the separately linked scalar frontend.
+Process totals include both recordings, reference execution and checks.
+
+| Edit | Guest dispatched / total | Individually inspected | Repair | Ordinary | Fresh recording |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed 22222222 to 22230141 | 1,237 / 3,719,500,423 | 3,174,199,388 | 418.049 | 5.497 | 448.746 |
+| Insert 7 after 200 | 62,225 / 3,719,509,888 | 3,174,211,647 | 413.592 | 5.550 | 443.054 |
+| Imported 2 to 3 | 458 / 624,742,942 | 28,900,131 | 8.646 | 1.669 | 80.348 |
+
+| Edit | Live bytes / fresh bytes | Rows with literals | Process wall / user / system | Peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Mixed | 74,991,278,989 / 74,717,017,673 | 3,719,501,474 | 1703.52 / 1537.22 / 166.03 | 156,094,224 |
+| Insert | 74,991,397,633 / 74,717,149,617 | 3,719,510,940 | 1645.43 / 1483.49 / 161.67 | 156,097,944 |
+| Import | 12,956,333,658 / 12,999,214,996 | 624,743,909 | 227.26 / 203.26 / 23.97 | 26,254,104 |
+
+The third trial used the integrated `--sweep` driver on the same linked
+guest and the earlier aliased operand fixture. The prior checked driver
+dispatched 458, inspected 28,900,131 and retained 12,956,333,658 bytes
+on that edit too. Its 12.090 second repair followed a discarded preview.
+The different session orders and single samples preclude a speedup claim.
+
+Each edit had zero wrong results, zero refusals, zero fallback recordings,
+zero history mismatches and zero storage violations. None triggered the
+90% broad test. The verifier compared occurrences, edges and digests with
+a private cold recording. Clean CLI and accepted Foundation produced
+identical canonical text, objects, executables, stdout and empty stderr
+for all six revisions. Stdout changed from 66667587 to 66675506, 44445565
+to 44447372 and 152 to 153. Separate `towerc --jobs 1` runs emitted the
+objects and executables. Retained execution still ends at Foundation.
+See `build/temporal-shift/evidence/sweeps` for the first two prefixes and
+`build/temporal-sweeps/evidence/alias` for the third.
+
+#### Reproducible input and driver checks
+
+The [generator](../scaffolding/tests/temporal_slice/generate.tower)
+now reproduces the multibyte comment, growing and shrinking decimal
+operands and trailing comments. Before and after, `generate DIR mixed
+functions` wrote the same 321 files in 0.02 s wall and 0.02 s system
+CPU, 0.00 s user, 1,360 then 1,472 KiB peak. `splices functions` took
+0.01 s wall and system, 0.00 s user, 1,392 KiB. All 642 files passed
+`sha256sum -c inputs.sha256` against the archived manifest with SHA-256
+`fb0879a8d7d4b2b38f398f44f87c66354c8505dc0704e81f484d898abde83fde`.
+
+To check the full request schedule quickly I linked the same driver
+object to the [bulk hash fixture](../scaffolding/tests/whole_program_bulk_hash_fixture.tower)
+using the configured isolated heap, its plain oracle and empty module
+files to fit its 1,024-byte buffer. The two `--sweep` runs matched each
+archived action, parent and candidate in order. Each had 395 accepted,
+29 cancellations with late publication rejected, 29 parent repeats and
+46 undos. Each had zero wrong, refused, fallback, history or storage
+failures and no broad edits. Mixed took 0.49 s wall, 0.22 s user, 0.26 s
+system and 2,160 KiB peak. Splices took 0.46 s wall, 0.24 s user, 0.20 s
+system and 1,956 KiB. A four-candidate prefix reported incomplete. An
+unreadable fifth candidate exited 1 before completion. Three malformed
+argument lists exited 2. The first schedule comparison accidentally
+included the totals line. Comparing the 424 proposal rows and totals
+separately passed. This tests scheduling only for the unrun compiler cases.
+
+On the same four-input check, plain and checked modes each took about
+0.01 s before and after. The live history sizes and dispatch counts
+matched. Separate binaries initially differed in the digest despite
+each matching its own cold recording. `nm` showed the guest buffer at
+0x22a990 and 0x22af08. Linking both tests with
+`-Wl,--section-start=.bss=0x400000` aligned those addresses. All logs
+then matched after excluding timings only. No digest normalization or
+production linker change was made. See `build/temporal-sweeps/evidence/bulk`.
+
+#### Next shared engine work
+
+The remaining compiler proposals, including the 31 historical failures,
+are open. The insertion saved guest dispatches but took 74.5 times the
+ordinary frontend time. In [validate_order](../scaffolding/host/native_opcode_serial.tower)
+the host tries one return interval then clears the entry. Investigate
+successive and nested calls in occurrence order. Check incoming arguments,
+control, memory versions and lifetimes. Translate crossing producer links
+separately from internal distances. When a match fails, run the affected
+operation. At changed decisions follow the new path to the immediate
+post-dominator, compare live-ins and all bytes either path wrote, then
+transfer readers even on equal bits. Measure individually inspected rows
+and index cost alongside guest dispatches. No file-specific shortcut,
+checkpoint or chronological replay is involved.

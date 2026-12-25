@@ -16,9 +16,11 @@ Reuse shifted occurrences only while their inputs match. A failed shortcut
 continues through ordinary execution at the affected occurrence, without
 restarting the compiler or replaying the rest of the run.
 
-Use the compiler as a guest of the generic LLVM host when it lands. Retire
-redundant special cases. Keep fresh builds outside repair as independent
-oracles. Report the [acceptance checks](../../../docs/temporal-acceptance-status.md#acceptance-criteria-from-december-21)
+Run the compiler as a guest of the [shared serial LLVM host](../native_opcodes/retained_frontend.md#reproduce-a-compiler-sweep).
+The `--sweep` driver accepts the original mixed corpus and the
+`generate DIR splices functions` corpus, including insertions, deletions
+and unequal replacements. It checks each publication against a separate
+fresh execution. Report the [acceptance checks](../../../docs/temporal-acceptance-status.md#acceptance-criteria-from-december-21)
 for every edit, including changes in length. A correct artifact from a full
 rebuild still counts as a fallback.
 

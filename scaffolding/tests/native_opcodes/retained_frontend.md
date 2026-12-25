@@ -128,3 +128,56 @@ and undo in the same session, append groups with the producers
 `longer.tower`, `broken.tower`, `longer.tower` and `original.tower`.
 Compare the final two streams with the originals. A missing semicolon
 must produce a diagnostic and an empty Foundation stream.
+
+## Reproduce a compiler sweep
+
+`--sweep` takes the same four paths per revision as `--check`. The first
+group supplies the initial recording. Each later group supplies one
+candidate. Keep the input files fixed, use separate output paths and
+include at least one candidate. For a short run that exercises an alias,
+a cancellation, a syntax error, its correction and an undo, use
+
+```bash
+./retained_frontend --sweep \
+    "$i/original.tower" "$i/main.tower" base.tower base.err \
+    "$i/changed.tower" "$i/main.tower" edit.tower edit.err \
+    "$i/longer.tower" "$i/main.tower" grow.tower grow.err \
+    "$i/broken.tower" "$i/main.tower" bad.tower bad.err \
+    "$i/longer.tower" "$i/main.tower" fix.tower fix.err
+```
+
+The driver uses the [original proposal order](../temporal_slice/session.tower).
+Number candidates from one. Before candidates 2, 13, 24 and every eleventh
+thereafter, discard that proposal, reject a late acknowledgement and
+check that repeating the published parent executes and inspects zero
+guest operations. After candidates 4, 11, 18 and every seventh thereafter,
+undo to candidate 1. The log identifies edits (0), cancellations (1),
+parent repeats (2) and undos (3) by action number. The final count omits
+the initial recording. Repeats and undos run the full verifier and leave
+the original output files intact. Each accepted candidate writes both
+streams, including empty ones.
+
+To generate the original mixed and length-changing inputs, run these
+commands in the guest build directory using the paths from Build.
+The generator shares no state with the retained compiler.
+
+```bash
+"$tc" "$root/scaffolding/host/memory.tower" --jobs 1 --library --emit object -o memory.o
+"$tc" "$root/scaffolding/tests/temporal_slice/generate.tower" --jobs 1 --library --emit object -o generate.o
+clang -fuse-ld=lld generate.o "$n/runtime-allocate.o" "$n/runtime-trap.o" memory.o -o generate
+mkdir mixed splices
+./generate mixed mixed functions
+./generate splices splices functions
+./retained_frontend --sweep \
+    "$i/original.tower" splices/0000.tower splices/0000.out splices/0000.err \
+    "$i/original.tower" splices/0001.tower splices/0001.out splices/0001.err
+```
+
+Run a longer prefix by appending groups in file order. Each corpus
+contains 321 files. A full run schedules 424 proposals, including 395
+accepted revisions and 29 cancellations. `complete=1` identifies that
+schedule length. Check the exit status and the per-revision evidence.
+An interrupted process or a shorter prefix cannot certify the corpus.
+The ordinary `import tower` programs take much more memory than the
+alias example. The [first two measured edits](../../../docs/temporal-opcode-research-journal.md#december-25--compiler-sweeps-through-the-shared-recorder)
+each required about 149 GiB of peak process memory including verification.

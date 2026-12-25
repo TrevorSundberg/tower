@@ -16,14 +16,25 @@ fn save(dir: u8*, file: usize, suffix: u8*, example: ByteBuffer*): void {
     assert(bytes_push(&path,0));
     assert(driver_write_file(path.data,example.data,example.length));
 }
-// One retained compilation, with an unedited third function following
-// both targets. Keep the widths fixed and generate before running replay.
-fn mixed_source(out: ByteBuffer*, revision: usize): void {
+// The two corpora share an independent third function. Generate the
+// entire sequence before starting either compiler.
+fn mixed_source(out: ByteBuffer*, revision: usize, splices: bool): void {
     var a: usize = 22222222;
+    var width: usize = 8;
     var tag: usize = 100000;
     var name: usize = 1000;
     var b: usize = 44444444;
-    if revision <= 100 { a += revision*7919; }
+    if splices {
+        // Append a digit, delete it, grow the literal, append a comment
+        // and remove it on the way to the next three-digit operand.
+        append(out,"// café\n");
+        var group = revision/5;
+        a = 200+group;
+        width = 3;
+        if revision%5 == 1 { a = a*10+7; width = 4; }
+        if revision%5 >= 3 { a = 81009+group*10; width = 5; }
+    }
+    else if revision <= 100 { a += revision*7919; }
     else if revision <= 200 { tag += (revision-100)*1009; }
     else if revision <= 250 { name += revision-200; }
     else if revision <= 300 { b += (revision-250)*3571; }
@@ -37,7 +48,7 @@ fn mixed_source(out: ByteBuffer*, revision: usize): void {
     append(out,"import tower;\nfn compute_a(x: i32): i32 {\n    var loc_");
     digits(out,name,4);
     append(out,": i32 = x + ");
-    digits(out,a,8);
+    digits(out,a,width);
     append(out,";\n    var tag = \"msg_");
     digits(out,tag,6);
     append(out,"\";\n    return loc_");
@@ -46,6 +57,7 @@ fn mixed_source(out: ByteBuffer*, revision: usize): void {
     digits(out,b,8);
     append(out,";\n    return mid ^ 17;\n}\nfn compute_c(z: i32): i32 {\n    return (z + 101) * 7 - 19;\n}\n");
     append(out,"print(compute_a(11) + compute_b(13) + compute_c(17));\n");
+    if splices && revision%5 == 4 { append(out,"// end\n"); }
 }
 export fn main(argc: i32, argv: u8**): i32 {
     if argc == 1028 && (strcmp(argv[2],"imports") == 0 || strcmp(argv[2],"revisions") == 0 || strcmp(argv[2],"modules") == 0) {
@@ -358,7 +370,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         return 0;
     }
     var text = strcmp(argv[2],"text") == 0;
-    var mixed = strcmp(argv[2],"mixed") == 0 && strcmp(argv[3],"functions") == 0;
+    var splices = strcmp(argv[2],"splices") == 0 && strcmp(argv[3],"functions") == 0;
+    var mixed = splices || (strcmp(argv[2],"mixed") == 0 && strcmp(argv[3],"functions") == 0);
     var operand = strcmp(argv[2],"operand") == 0;
     var held_out = strcmp(argv[2],"held-out") == 0 && strcmp(argv[3],"decimal") == 0;
     if held_out { operand = true; }
@@ -368,7 +381,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     for (var revision: usize = held_out ? 321 : 0; revision <= (held_out ? 2368 : 320); revision++) {
         var out: ByteBuffer = default;
         defer bytes_dispose(&out);
-        if mixed { mixed_source(&out,revision); }
+        if mixed { mixed_source(&out,revision,splices); }
         else if operand { source_operand(&out,revision,argv[3]); }
         else { program(&out,text,large,revision,distinct); }
         save(argv[1],revision,".tower",&out);
