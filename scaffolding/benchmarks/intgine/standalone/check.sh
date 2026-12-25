@@ -5,8 +5,8 @@ case_dir=scaffolding/benchmarks/intgine/standalone
 compiler=${TOWERC:-bootstrap/linux-x64/towerc}
 out=${1:?Pass a fresh output directory}
 suite=${2:---all}
-if (( $# > 2 )) || [[ $suite != --all && $suite != --native && $suite != --package ]]; then
-    echo "Usage: $0 NEW_OUTPUT_DIRECTORY [--native|--all|--package]" >&2
+if (( $# > 2 )) || [[ $suite != --all && $suite != --linux && $suite != --native && $suite != --package ]]; then
+    echo "Usage: $0 NEW_OUTPUT_DIRECTORY [--native|--linux|--all|--package]" >&2
     exit 2
 fi
 driver=$(mktemp -d)

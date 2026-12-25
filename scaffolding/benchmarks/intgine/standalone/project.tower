@@ -1,5 +1,6 @@
 import tower;
 import .fixture_files;
+import linux_checks as arm;
 import package as distribution;
 import ...tools.linux_build_commands as commands;
 import ...tools.tool_process_linux;
@@ -41,11 +42,7 @@ fn compile_target(out: u8*, module_name: u8*, product: u8*, options: u8**, targe
     return commands.run(&args[0], options);
 }
 
-fn compile(out: u8*, module_name: u8*, product: u8*, options: u8**): bool {
-    return compile_target(out, module_name, product, options, "x86_64-pc-linux-gnu", getenv("TOWER_SYSROOT"));
-}
-
-fn build(out: u8*): bool {
+fn build(out: u8*, target: u8*, sysroot: u8*): bool {
     var raw: ByteBuffer = default; var opt: ByteBuffer = default; var object: ByteBuffer = default;
     defer { bytes_dispose(&raw); bytes_dispose(&opt); bytes_dispose(&object); }
     if !tool_join(&raw, out, "scene.raw.ll") || !tool_join(&opt, out, "scene.opt.ll")
@@ -53,11 +50,11 @@ fn build(out: u8*): bool {
     var exe: u8*[3] = {"--emit", "exe", null};
     var library: u8*[8] = {"--library", "--emit", "object", "--raw-ir", raw.data, "--optimized-ir", opt.data, null};
     var contract: u8*[5] = {"--emit", "exe", "--link", object.data, null};
-    return compile(out, "math_checks.tower", "math", &exe[0])
-        && compile(out, "main.tower", "scene", &exe[0])
-        && compile(out, "worker_comparison.tower", "workers", &exe[0])
-        && compile(out, "scene_abi.tower", "scene.o", &library[0])
-        && compile(out, "abi_contract.tower", "abi_contract", &contract[0]);
+    return compile_target(out, "math_checks.tower", "math", &exe[0], target, sysroot)
+        && compile_target(out, "main.tower", "scene", &exe[0], target, sysroot)
+        && compile_target(out, "worker_comparison.tower", "workers", &exe[0], target, sysroot)
+        && compile_target(out, "scene_abi.tower", "scene.o", &library[0], target, sysroot)
+        && compile_target(out, "abi_contract.tower", "abi_contract", &contract[0], target, sysroot);
 }
 
 fn verify(directory: u8*, name: u8*): bool {
@@ -114,9 +111,18 @@ fn compare_input(dotnet: u8*, name: u8*, worker_count: u8*): bool {
     var serial: ByteBuffer = default; var parallel: ByteBuffer = default;
     defer { bytes_dispose(&input); bytes_dispose(&reference); bytes_dispose(&serial); bytes_dispose(&parallel); }
     var workers = worker_count != null;
+    if !suffix(&input, name, ".in") || !suffix(&serial, name, workers ? ".serial" : ".out")
+        || !suffix(&parallel, name, workers ? ".tower" : ".ecs") { return false; }
+    if dotnet == null {
+        // Compare all three other streams to the x64 serial result. The
+        // frozen digests below also check for drift shared by both CPUs.
+        return execute("./scene", input.data, serial.data)
+            && execute("./workers", input.data, parallel.data) && same_output(serial.data, parallel.data)
+            && arm.compare("./arm64/scene", input.data, serial.data, serial.data)
+            && arm.compare("./arm64/workers", input.data, parallel.data, serial.data);
+    }
     var args: u8*[6] = {"/usr/bin/env", dotnet, Host, workers ? "workers-check" : "native-check", worker_count, null};
-    return suffix(&input, name, ".in") && suffix(&reference, name, workers ? ".out" : ".ref")
-        && suffix(&serial, name, workers ? ".serial" : ".out") && suffix(&parallel, name, workers ? ".tower" : ".ecs")
+    return suffix(&reference, name, workers ? ".out" : ".ref")
         && capture_status(&args[0], workers ? "/dev/null" : input.data, reference.data, null, false) == 0
         && execute("./scene", input.data, serial.data) && same_output(reference.data, serial.data)
         && execute("./workers", input.data, parallel.data) && same_output(reference.data, parallel.data);
@@ -127,7 +133,9 @@ fn generated(dotnet: u8*, count: u8*, ticks: u8*, mode: u8*, workers: bool): boo
     defer { bytes_dispose(&label); bytes_dispose(&input); }
     if !suffix(&label, workers ? "workers-" : "", count) || !suffix(&input, label.data, ".in") { return false; }
     var args: u8*[8] = {"/usr/bin/env", dotnet, Host, "generate", count, ticks, mode, null};
-    if capture_status(&args[0], "/dev/null", input.data, null, false) != 0 { return false; }
+    if dotnet == null {
+        if !arm.generate(input.data, atoi(count), atoi(ticks), atoi(mode)) { return false; }
+    } else if capture_status(&args[0], "/dev/null", input.data, null, false) != 0 { return false; }
     if !workers && strcmp(count, "65535") == 0 {
         // Address the final body with both signed impulse extremes.
         var last: u8[4] = {254, 255, 128, 127};
@@ -197,10 +205,9 @@ fn revisions(dotnet: u8*): bool {
     return driver_write_file("revisions.txt", order, strlen(order));
 }
 
-fn check_all(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
+fn scenarios(directory: u8*, dotnet: u8*): bool {
     // 21,845 and 21,846 rows of 48 bytes straddle 1 MiB.
-    if !build_oracle(directory, out, dotnet, linker)
-        || !generated(dotnet, "1", "7", "1", false) || !generated(dotnet, "17", "33", "1", false)
+    if !generated(dotnet, "1", "7", "1", false) || !generated(dotnet, "17", "33", "1", false)
         || !generated(dotnet, "1025", "40", "0", false) || !generated(dotnet, "21845", "2", "0", false)
         || !generated(dotnet, "21846", "2", "0", false) || !generated(dotnet, "65535", "2", "0", false)
         || !revisions(dotnet) || !verify(directory, "expected.sha256") { return false; }
@@ -208,12 +215,30 @@ fn check_all(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
     for (var i: usize = 0; i < countof(counts); ++i) {
         if !generated(dotnet, counts[i], "128", "0", true) { return false; }
     }
-    return true;
+    return verify(directory, "linux.sha256");
 }
 
 fn checks(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
-    return build(out) && chdir(out) == 0 && native_checks(directory)
-        && (dotnet == null || check_all(directory, out, dotnet, linker));
+    return build(out, "x86_64-pc-linux-gnu", getenv("TOWER_SYSROOT")) && chdir(out) == 0 && native_checks(directory)
+        && (dotnet == null || (build_oracle(directory, out, dotnet, linker) && scenarios(directory, dotnet)));
+}
+
+fn linux_checks(directory: u8*, out: u8*): bool {
+    var dest: ByteBuffer = default;
+    defer bytes_dispose(&dest);
+    if !tool_join(&dest, out, "arm64") || mkdir(dest.data, 448) != 0 { return false; }
+    // Build into disjoint directories. Always join the child, even on a
+    // native compile failure, before allowing the caller to remove out.
+    var pid = fork();
+    if pid < 0 { commands.perror("fork"); return false; }
+    if pid == 0 { _exit(build(dest.data, arm.target, arm.sysroot) ? 0 : 1); }
+    var native_ok = checks(directory, out, null, null);
+    if tool_process_status(tool_process_wait(pid)) != 0 || !native_ok { return false; }
+    if !arm.run("./arm64/abi_contract", "/dev/null", "/dev/null")
+        || !arm.compare("./arm64/math", "/dev/null", "tower.math", "tower.math")
+        || !scenarios(directory, null) { return false; }
+    commands.message("Verified standalone ABI, math, serial and worker output on Linux x64 and ARM64\n");
+    return true;
 }
 
 fn package_host(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
@@ -237,10 +262,11 @@ fn package_host(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
 fn check(): i32 {
     var target = setting("TOWER_PROJECT_TARGET", "native");
     var package_app = strcmp(target, "package") == 0;
+    var linux = strcmp(target, "linux") == 0;
     var all = package_app || strcmp(target, "all") == 0;
     var path = getenv("TOWER_PROJECT_OUTPUT");
-    if (!all && strcmp(target, "native") != 0) || path == null || *path == 0 {
-        commands.message("Set TOWER_PROJECT_OUTPUT to a new directory and TOWER_PROJECT_TARGET to native, all or package\n");
+    if (!all && !linux && strcmp(target, "native") != 0) || path == null || *path == 0 {
+        commands.message("Set TOWER_PROJECT_OUTPUT to a new directory and TOWER_PROJECT_TARGET to native, linux, all or package\n");
         return 2;
     }
     var directory: ByteBuffer = default; var out: ByteBuffer = default;
@@ -254,6 +280,7 @@ fn check(): i32 {
     if mkdir(path, 448) != 0 { commands.perror(path); return 1; }
     if !tool_path_identity(&out, path) || !(package_app
         ? package_host(directory.data, out.data, dotnet, linker)
+        : linux ? linux_checks(directory.data, out.data)
         : checks(directory.data, out.data, dotnet, linker)) {
         commands.message("Standalone checks failed in "); commands.message(path); commands.message("\n");
         return 1;

@@ -46,9 +46,27 @@ work=$(mktemp -d)
 TOWER_PROJECT_OUTPUT="$work/native" "$work/project"
 ```
 
-The default `native` target checks math and the clamped frame against
-[frozen bytes](native.sha256) without starting .NET. With the .NET 8 SDK
-and LLD 19 installed, the same executable can run the full comparison.
+The default `native` target checks x64 math and the clamped frame against
+[frozen bytes](native.sha256) without starting .NET. For both Linux targets,
+install `qemu-user`, `gcc-aarch64-linux-gnu` and `libc6-dev-arm64-cross`.
+The [Linux checks](linux_checks.tower) use `qemu-aarch64` with
+`/usr/aarch64-linux-gnu` and generate the same inputs as the managed host.
+
+```sh
+TOWER_PROJECT_TARGET=linux TOWER_PROJECT_OUTPUT="$work/linux" "$work/project"
+```
+
+Each architecture runs the ABI contract and arithmetic checks. Both serial
+programs and both worker programs must agree byte for byte on 13 scene
+inputs and seven 128-tick worker inputs. Worker widths 1, 2 and 4 also
+compare state internally. The x64 streams must match the frozen .NET
+results for [the six sizes](expected.sha256), the clamped frame,
+[six more revisions and seven worker sizes](linux.sha256).
+
+With the .NET 8 SDK and LLD 19 installed, `all` compares x64 against the
+live managed oracle. To audit the extra digests, hash the six corresponding
+`.ref` files and the seven `workers-*.out` files from this run. The digest
+list names the corresponding Tower `.out` and `.serial` files.
 
 ```sh
 TOWER_PROJECT_TARGET=all TOWER_PROJECT_OUTPUT="$work/full" "$work/project"
@@ -68,8 +86,8 @@ TOWER_PROJECT_TARGET=package TOWER_PROJECT_OUTPUT="$work/bundle" "$work/project"
 Use `CLANG` and `TOWER_SYSROOT` to select tools for compiling the fixtures.
 `DOTNET` and `LLD` select the optional managed host and shared library
 linker. Packaging also uses `LLD_LINK` and `LLVM_READOBJ`, which default
-to `lld-link-19` and `llvm-readobj-19`. The Linux sysroot applies only
-to the Linux builds. The [prediction project](../prediction/project.tower) and this
+to `lld-link-19` and `llvm-readobj-19`. `TOWER_SYSROOT` applies only
+to Linux x64. The [prediction project](../prediction/project.tower) and this
 entry share [binary capture and comparison](../fixture_files.tower).
 The program and its children keep diagnostics separate from state bytes.
 
@@ -85,7 +103,8 @@ scaffolding/benchmarks/intgine/standalone/check.sh "$out"
 ```
 
 This compatibility command runs the same entry with `all` by default.
-Pass `--native` as the second argument for the Jenkins subset.
+Pass `--linux` as the second argument for Jenkins coverage or `--native`
+for the short x64 check.
 The full check builds Release C#, optimized Tower executables and a shared
 library. It compares 4,921 individual arithmetic results (225 edge pairs
 and 1,024 seeded pairs), including signed minima, overflowing quotients,
@@ -203,10 +222,9 @@ agree byte for byte, and body 16 retains all six words across the later 17
 frames. Inspect the recorded producers and dispatches for this independent
 body when qualifying repair. The clean files establish its observable state.
 
-Jenkins runs `check.sh NEW_DIRECTORY --native` in the Linux language check.
-It uses that build's Tower compiler, verifies ABI bounds and compares arithmetic
-and a complete clamped frame to the frozen .NET results. The default check
-also builds the C# project and compares all revisions.
+Jenkins runs `check.sh NEW_DIRECTORY --linux` with the compiler under test.
+The [platform matrix](../../../../docs/platform-target-matrix.md#standalone-intgine)
+records which checks run under emulation.
 
 ## Run the standalone host
 

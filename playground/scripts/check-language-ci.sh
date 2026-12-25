@@ -39,7 +39,7 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
   "$native/towerc" "$fixture/project.tower" --cc "${CLANG:-clang-19}" -o "$stage/compiled-object/project-build"
   (cd "$stage/compiled-object" && env -u TOWER_BUILD_STEP TOWER_PROJECT_DIR="$fixture" \
     TOWERC="$native/towerc" CC="${CLANG:-clang-19}" TOWER_PROJECT_TARGET=check ./project-build)
-  TOWERC="$native/towerc" bash scaffolding/benchmarks/intgine/standalone/check.sh "$stage/native" --native
+  TOWERC="$native/towerc" bash scaffolding/benchmarks/intgine/standalone/check.sh "$stage/native" --linux
   printf 'Prediction oracle stdout and stderr for %s\n' "$revision"
   fixture="$repo/scaffolding/benchmarks/intgine/prediction"
   flags=(--target x86_64-pc-linux-gnu --cc "${CLANG:-clang-19}")

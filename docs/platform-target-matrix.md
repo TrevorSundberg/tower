@@ -26,6 +26,29 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Windows x64 | Seven emitted PE executables, including raw and optimized CLI links | Debian 12, Wine 8.0 x64 | Pass on tree `0a68d61df8a113ee3409e98a5896a780d448ac85` (`b1e14199d`). Covers memory, foreign-library linking, browser exports, callbacks and the 64 KiB stack probe. |
 | macOS x64 / arm64 | Installed compiler, Mach-O execution and Cocoa examples | Native Intel / Apple silicon | Not run here |
 
+## Standalone Intgine
+
+The [Linux target](../scaffolding/benchmarks/intgine/standalone/README.md#run-from-the-tower-entry)
+ran on base `1f830b5c4` and is part of the Jenkins language check. Both
+Linux rows include 4,921 arithmetic lines. Serial and worker programs
+ran the same 13 spring scenes and seven additional 128-tick inputs.
+The programs emit full frames or per-tick hashes according to the input
+mode. All 20 inputs and all four output streams matched the .NET 8 fixture.
+
+| Target | Runner | ABI contract | Serial scenes | Worker widths 1, 2 and 4 |
+| --- | --- | --- | --- | --- |
+| Linux x64 | Debian x86-64 | Pass | 13 passed | 20 passed |
+| Linux ARM64 | QEMU user 7.2.22 | Pass | 13 passed | 20 passed |
+| Windows x64 | Wine 8.0 | Pass | 13 passed | Not run |
+| Wasm browser | Chromium 159.0.8154.6 | Not run | 13 passed | Not run |
+| Wasm WASI | Wasmtime 52.0.1 | Not run | 13 passed | Not run |
+| macOS x64 and ARM64 | No runner | Not run | Not run | Not run |
+
+The Windows and WebAssembly results use `e7c23a182`. The Windows .NET host
+also checked the DLL through P/Invoke. That separate run does not cover
+the Tower worker executable. Native Windows and physical ARM64 remain
+untested here. These fixtures cover the standalone spring scene only.
+
 ## Intgine prediction scene and boundary
 
 The Release driver from `19f9ed385` and LLVM 19 compiled both guests.

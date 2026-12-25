@@ -26,13 +26,15 @@ adapter builds the C# oracle and passes its path to the same entry.
 ### Standalone Intgine comparison
 
 The [standalone entry](../scaffolding/benchmarks/intgine/standalone/project.tower)
-selects the Linux x64 programs, ABI object and link steps, arithmetic
-checks, managed oracle, worker sizes and input revisions. Its
+selects the Linux x64 and ARM64 programs, ABI objects and link steps,
+arithmetic checks, managed oracle, worker sizes and input revisions.
+The [Linux module](../scaffolding/benchmarks/intgine/standalone/linux_checks.tower)
+selects the ARM64 sysroot and QEMU runner and generates inputs without .NET. The
 [packaging module](../scaffolding/benchmarks/intgine/standalone/package.tower)
 selects the Windows DLL link and ABI checks, host files, sample inputs
 and manifest contents. The
 [executable example](../scaffolding/benchmarks/intgine/standalone/README.md#run-from-the-tower-entry)
-uses the same project for native checks, the .NET comparison and the relocatable package.
+uses the same project for both Linux targets, the .NET comparison and the relocatable package.
 
 ### Intgine native checks
 
@@ -291,7 +293,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [scaffolding/benchmarks/intgine/prediction/latency.sh](../scaffolding/benchmarks/intgine/prediction/latency.sh) | Launches the stable .NET adapter and the Tower latency target, sets CPU affinity, records host metadata and invokes the .NET forward timer with WSL paths when needed. |
 | [scaffolding/benchmarks/intgine/prediction/phases.sh](../scaffolding/benchmarks/intgine/prediction/phases.sh) | Builds the Tower entry with `TOWERC` or the bootstrap and `CLANG`, records host metadata and pins the phase run to `CPU`. |
 | [scaffolding/benchmarks/intgine/standalone/Standalone.csproj](../scaffolding/benchmarks/intgine/standalone/Standalone.csproj) | OutputType=Exe. TargetFramework=net8.0. ImplicitUsings=enable. Nullable=enable. AllowUnsafeBlocks=true. InvariantGlobalization=true. TreatWarningsAsErrors=true |
-| [scaffolding/benchmarks/intgine/standalone/check.sh](../scaffolding/benchmarks/intgine/standalone/check.sh) | Compiles the Tower entry with `TOWERC` and `CLANG`. Forwards the output directory and `--native`, `--all` or `--package`. Defaults to `--all` for existing callers. |
+| [scaffolding/benchmarks/intgine/standalone/check.sh](../scaffolding/benchmarks/intgine/standalone/check.sh) | Compiles the Tower entry with `TOWERC` and `CLANG`. Forwards the output directory and `--native`, `--linux`, `--all` or `--package`. Defaults to `--all` for existing callers. |
 | [scaffolding/benchmarks/intgine/standalone/evidence/48cd94a1_windows_temporal/reproduce.sh](../scaffolding/benchmarks/intgine/standalone/evidence/48cd94a1_windows_temporal/reproduce.sh) | Inputs and local selections `source_root`, `package`, `runner`, `dotnet`, `source_file`, `host`, `name`, `original`, `offset`, `byte`, `of`, `bs`, `seek`, `conv`, `label`, `expected`, `prefix`, `pairs`, `user_s`, `sys_s`, `peak_rss_KiB`, `writes`. Selected sources, tools and products `main.tower`, `Standalone.dll` |
 | [scaffolding/benchmarks/intgine/standalone/evidence/c9dc9a70_wsl_spring/geometry.sh](../scaffolding/benchmarks/intgine/standalone/evidence/c9dc9a70_wsl_spring/geometry.sh) | Inputs and local selections `runner`, `dotnet`, `name`. Selected sources, tools and products `Standalone.dll`, `main.tower` |
 | [scaffolding/benchmarks/intgine/standalone/evidence/c9dc9a70_wsl_spring/paired.sh](../scaffolding/benchmarks/intgine/standalone/evidence/c9dc9a70_wsl_spring/paired.sh) | Settings `LD_LIBRARY_PATH` |

@@ -263500,3 +263500,28 @@ child slots. Tests now cover the third attachment failing under a full
 budget, rollback of all three kinds and success with precharged space.
 The page test denies both speculative growth and its ordinary retry.
 The component fault fixture separately checks recovery from one denial.
+
+### 2026-12-25 · Standalone Intgine on Linux x64 and ARM64
+
+The standalone project now builds both Linux targets into separate directories and
+runs ARM64 through QEMU in the Jenkins language check. Both run the ABI contract,
+4,921 arithmetic lines, the serial spring scene and worker widths 1, 2 and 4.
+The Linux target generates the same little-endian commands as the managed fixture.
+All four output streams must agree. Frozen .NET digests cover each serial stream,
+including edits and 128-tick worker inputs. The managed comparison also verifies
+the added digests. The short x64 check, managed comparison and package remain available.
+
+On base `1f830b5c4`, built `scaffolding/benchmarks/intgine/standalone/project.tower`
+with the previous release compiler and Clang 19. Ran with fresh output directories
+and `TOWER_PROJECT_TARGET=native`, `all` and `linux`. The original x64 subset took
+3.67 s. The expanded Linux run took 8.70 s with QEMU user 7.2.22. All 20 inputs,
+80 output files and both arithmetic streams matched the baseline .NET 8 comparison.
+The checked-in bootstrap also passed `check.sh NEW_DIRECTORY --linux` with
+`DOTNET` and `LLD` set to /bin/false. The existing 11 native and 97 comparison
+products were byte-identical and the package verified. No tests removed.
+
+An isolated runner rejected an ARM64 contract with the wrong word count, missing
+math output, and separate increments of one to the serial and worker hashes.
+Changing the command seed for both targets failed all six original scene hashes.
+These checks cover the synthetic spring fixture. They leave native ARM64, Unity,
+gameplay parity and temporal repair speed unmeasured.
