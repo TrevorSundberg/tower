@@ -18,21 +18,28 @@ installed, run the following from the repository root.
 export TOWERC="$PWD/bootstrap/linux-x64/towerc"
 export TOWER_PROJECT_DIR="$PWD/scaffolding/examples/compiled_object"
 out=$(mktemp -d)
-"$TOWERC" "$TOWER_PROJECT_DIR/project.tower" --cc clang-19 -o "$out/project-build"
-(cd "$out" && TOWER_PROJECT_TARGET=reference ./project-build && qemu-aarch64 ./reference)
+(cd "$out" && "$TOWERC" "$TOWER_PROJECT_DIR/project.tower" --cc clang-19 --depfile project-build.d -o project-build)
+(cd "$out" && CC=clang-19 TOWER_PROJECT_TARGET=check ./project-build && cat reference.stdout)
 ```
 
-The reference prints 5, 26 and -7 on separate lines. Running `./project-build`
-with its default settings builds `libtransformed.a`. Each direct invocation
-runs the steps for that target in a private output directory. Set
-`TOWER_GUEST_RUNTIME` to exercise a specific runtime IR file.
+The reference prints 5, 26 and -7 on separate lines. The default target
+builds `libtransformed.a`. Select `reference` to also build the static ARM64
+executable, or `check` to verify the archive and run the reference under QEMU.
+Each direct invocation runs all the steps for its target in a private output
+directory. Set `TOWER_GUEST_RUNTIME` to exercise a specific runtime IR file.
 
-The optional Make adapter provides the existing incremental targets and the
-archive and executable checks. From the same shell, run
+The optional GNU Make adapter uses the compiler and linker depfiles for
+incremental builds. Its `check` target runs the same Tower verification step
+on the resulting files. From the same shell, run
 
 ```sh
 make -C "$out" -f "$TOWER_PROJECT_DIR/Makefile" check TOWERC="$TOWERC" CC=clang-19
 ```
+
+The adapter tracks the launcher's Tower sources separately from host link
+inputs. If its depfile contains escaped spaces, Make uses the entire launcher
+as a prerequisite so paths stay intact. A host relink can then rebuild guest
+objects too. Leave `TOWER_BUILD_STEP` unset outside the adapter.
 
 The build issues this request. The application triple and the object triple
 are separate inputs. The driver creates the LLVM target machine for the
@@ -58,8 +65,10 @@ and the archive member to `member.o`. It compares both with `transformed.o`
 and records all three SHA-256 digests in `object.sha256`. A copy of the
 executable with its section headers stripped must write the same archive.
 The check links an ordinary AArch64 Tower caller against the consumer-produced
-archive and the Linux Arm64 guest runtime. QEMU must print 5, 26 and -7 on separate lines. Override
-`LLVM_BIN`, `QEMU`, `SYSROOT` or `JOBS` for the local toolchain.
+archive and the Linux Arm64 guest runtime. QEMU's `reference.stdout` must
+match `reference.expected` byte for byte before the checksum file is written.
+Override `LLVM_BIN`, `QEMU`, `SYSROOT` or `JOBS` for the local toolchain.
+`QEMU` names one executable and can contain spaces.
 
 ```sh
 llvm-readelf-19 -h -s -r transformed.o

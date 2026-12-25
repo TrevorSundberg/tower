@@ -9,6 +9,15 @@ is still an input to the direct frame tests and compiler source repair.
 The [retained Linux driver](../cmake/TowerDriver.cmake) configures its
 platform object and frame ABI bindings through CMake.
 
+### Compiled-object verification
+
+The [compiled-object entry](../scaffolding/examples/compiled_object/project.tower)
+builds a host packager and a static ARM64 reference. Its `check` target
+compares the selected object with the embedded section and archive member,
+runs the stripped host and compares guest output under QEMU. The Jenkins
+language lane runs this [standalone example](../scaffolding/examples/compiled_object/README.md)
+directly. The optional Make adapter delegates verification to the same entry.
+
 ### Scalar recording project
 
 The [entry](../scaffolding/tests/temporal_scalar/project.tower) selects the
@@ -123,7 +132,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [playground/scripts/check-apple-linkers.sh](../playground/scripts/check-apple-linkers.sh) | Inputs and local selections `cpu`, `key`, `image`. Selected sources, tools and products `check-apple-linkers.sh` |
 | [playground/scripts/check-core-lane.sh](../playground/scripts/check-core-lane.sh) | Settings `ASAN_OPTIONS`, `TOWER_BOOTSTRAP_COMPILER`, `TOWER_BUILD_JOBS`, `TOWER_CORE_CTEST_JOBS_FILE`, `TOWER_CORE_TEST_BUILD`, `TOWER_NATIVE_BUILD`, `TOWER_RELEASE_CHECK_DIR`, `TOWER_TSAN_RUNNER`, `TSAN_OPTIONS`. Arguments `--target`, `-DTOWER_BACKEND_TESTS`, `-DTOWER_DRIVER_TESTS`, `-DTOWER_EXECUTION_TESTS`, `-DTOWER_FORMAT_TESTS`, `-DTOWER_SANITIZER`, `-DTOWER_WORK_TESTS` |
 | [playground/scripts/check-hosted-elf.sh](../playground/scripts/check-hosted-elf.sh) | Settings `LLVM_CONFIG`, `TOWER_HOSTED_CHECK`, `TOWER_NATIVE_BUILD`. Arguments `--library`, `--link`, `--target` |
-| [playground/scripts/check-language-ci.sh](../playground/scripts/check-language-ci.sh) | Settings `CLANG`, `REVISION`, `TOWERC`, `TOWER_BUILD_JOBS`, `TOWER_EDITOR_NODE_BIN`, `TOWER_NATIVE_BUILD`, `TOWER_SYSROOT`. Arguments `--emit`, `--target` |
+| [playground/scripts/check-language-ci.sh](../playground/scripts/check-language-ci.sh) | Settings `CC`, `CLANG`, `REVISION`, `TOWERC`, `TOWER_BUILD_JOBS`, `TOWER_EDITOR_NODE_BIN`, `TOWER_NATIVE_BUILD`, `TOWER_PROJECT_DIR`, `TOWER_PROJECT_TARGET`, `TOWER_SYSROOT`. Arguments `--cc`, `--emit`, `--target` |
 | [playground/scripts/check-linux-linkers.sh](../playground/scripts/check-linux-linkers.sh) | Settings `TOWER_BUILD_JOBS`, `TOWER_LINKER_RELEASE_REPOSITORY`, `TOWER_TEST_WASM` |
 | [playground/scripts/check-macho-linker.sh](../playground/scripts/check-macho-linker.sh) | Settings `LLVM_CONFIG`, `TOWER_BUILD_JOBS`, `TOWER_NATIVE_BUILD`. Arguments `--emit`, `--library`, `--target`, `--unit`, `-DCMAKE_CXX_COMPILER`, `-DCMAKE_C_COMPILER`, `-DTOWER_BOOTSTRAP_COMPILER`, `-DTOWER_RUNTIME_HOST_CC`, `-DTOWER_TOOLS_ONLY` |
 | [playground/scripts/check-platform-handoffs.sh](../playground/scripts/check-platform-handoffs.sh) | Selects Windows tooling, Metal, window, bound-vertex and display packages. Arguments select individual variants. The script defines shared compiler and build inputs, excludes benchmarks, adds the Windows workflow or pinned Metal and bound-vertex archives as applicable, and verifies producer revisions and archive members. `XDG_CACHE_HOME` locates the saved packages. |
@@ -263,7 +272,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | File | Choices and definition sites |
 | --- | --- |
 | [scaffolding/examples/build_vulkan_window_win64.sh](../scaffolding/examples/build_vulkan_window_win64.sh) | Settings `LINK`, `MINGW_GCC_LIB`, `MINGW_SYSROOT`, `SDL3_ROOT`, `VULKAN_IMPORT_LIB`. Arguments `--emit`, `--entry`, `--foundation`, `--jobs`, `--link`, `--shader-stage`, `--sysroot`, `--target` |
-| [scaffolding/examples/compiled_object/Makefile](../scaffolding/examples/compiled_object/Makefile) | Invokes the [Tower entry](../scaffolding/examples/compiled_object/project.tower) for each incremental target. The entry selects the application and object targets, exported symbol, runtime, compiler options and link inputs. The adapter compares archive bytes and checks QEMU output. |
+| [scaffolding/examples/compiled_object/Makefile](../scaffolding/examples/compiled_object/Makefile) | Invokes the [Tower entry](../scaffolding/examples/compiled_object/project.tower) for incremental targets. The entry selects the application and object targets, exported symbol, runtime, compiler options, link inputs, archive checks and QEMU reference. |
 | [scaffolding/examples/linux_window/open](../scaffolding/examples/linux_window/open) | Settings `LD_LIBRARY_PATH`, `SDL_VIDEODRIVER`, `SDL_VIDEO_DRIVER`, `WAYLAND_DISPLAY`, `XDG_SESSION_TYPE` |
 | [scaffolding/examples/linux_window/package_display_modes.sh](../scaffolding/examples/linux_window/package_display_modes.sh) | Inputs and local selections `game`, `desktop`. Selected sources, tools and products `libSDL3.so` |
 | [scaffolding/examples/linux_window/package_game.sh](../scaffolding/examples/linux_window/package_game.sh) | Inputs and local selections `fix`, `desktop`. Selected sources, tools and products `libSDL3.so`, `tower_vulkan_window.tower`, `ld-linux-x86-64.so`, `libvulkan.so`, `libc.so`, `libm.so`, `libgbm.so`, `libX11.so`, `libXext.so`, `libXcursor.so`, `libXfixes.so`, `libXi.so`, `libXrandr.so`, `libXss.so`, `libwayland-client.so`, `libwayland-cursor.so`, `libwayland-egl.so`, `libxkbcommon.so`, `libdecor-0.so` |

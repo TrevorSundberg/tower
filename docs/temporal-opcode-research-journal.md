@@ -261717,3 +261717,42 @@ example passed its Vulkan and Dawn WebGPU checks on the RTX 4060 Ti.
 The measurements used cb3b8cbeb. After main advanced, I stopped that
 qualification and integrated b3b595a79. The checker and fixture diff
 remained identical. The full recipe started again on the integrated tree.
+
+## 2026-12-25 — Verify the compiled ARM64 object from its Tower entry
+
+At b3b595a79, compiled_object/project.tower built the archive and reference.
+Its Make adapter still chose the extraction, byte comparisons, strip and
+repack check, checksums and QEMU command. The [Tower entry](../scaffolding/examples/compiled_object/project.tower)
+now owns those checks. The Linux language lane runs the [standalone check](../scaffolding/examples/compiled_object/README.md)
+with the rebuilt compiler. The adapter can verify existing products through
+the same step. The check clears stale outputs, uses separate argument vectors
+and writes object.sha256 only after the guest output matches.
+
+With LLVM 19 on Linux x64 the previous Make check took 2.85 s. Building the
+new entry took 1.05 s and its direct check took 1.71 s. These are single
+observations. The pinned bootstrap and rebuilt driver both produced the same
+13 files as before, including the stripped package and archive, object hashes
+and QEMU stdout (5, 26, -7). Changing helper.scale from 3 to 4 failed against
+the stale expectation. After updating it to 5, 33, -11, an in-place direct
+check (1.72 s), clean direct check (1.71 s) and incremental Make check
+(1.18 s) matched across all 13 files. Direct runs always rebuild.
+
+I tested the comparison boundaries with different selected and archived
+objects, an extra member, a missing member, a no-output section dumper over
+old files, unavailable tools, failed or incorrect guest execution, a missing
+expected file and an unwritable receipt path. Each failed. No cases were
+removed. The standalone launcher ignores an inherited adapter step in CI.
+
+The adapter used to rebuild guest objects when only the host runtime was
+touched. A separate link attempt could not request a --link-executable
+depfile. Instead the adapter keeps the existing executable depfile and uses
+its Tower sources for object prerequisites. An initial filter split escaped
+spaces in an installation path. Such depfiles now retain the conservative
+whole-launcher dependency. On ordinary paths, touching the host runtime
+leaves the object-only products clean. Changing the ARM runtime or selecting
+an older runtime under a path with spaces rebuilds guest.o and the reference.
+Touching each explicit link input individually rebuilt its consumer once.
+After each change a second make -j3 check ran only verification.
+
+The subsequent 8b16f38b5 shader update applied without overlap. Full recipe
+results and timing evidence are recorded separately for the final staged tree.

@@ -1,5 +1,6 @@
 import tower;
 import ..tools.linux_build_commands as commands;
+import ..tools.tool_process_linux;
 import ..host.package_paths_posix as paths;
 import ..host.driver_tool_path as tool_path;
 import ..host.driver_services as services;
@@ -15,12 +16,14 @@ extern fn exit(code: i32): void;
 extern fn perror(label: u8*): void;
 extern fn rename(source: u8*, destination: u8*): i32;
 extern fn unlink(path: u8*): i32;
+extern fn open(path: u8*, flags: i32, mode: i32): i32;
 
 var Workers: module_property(u64) = { value: 1 };
 
 struct Project {
     source: u8*;
     compiler: u8*;
+    llvm_bin: u8*;
     foundation: u8*;
     host_target: u8*;
     object_target: u8*;
@@ -30,6 +33,57 @@ struct Project {
 fn execute(arguments: u8**): bool {
     var end: u8*[1] = {null};
     return commands.run(arguments, &end[0]);
+}
+
+fn clear_output(path: u8*): bool {
+    var absent: i32 = 2; // ENOENT
+    if unlink(path) == 0 || *__errno_location() == absent { return true; }
+    perror(path);
+    return false;
+}
+
+fn capture(arguments: u8**, output: u8*): bool {
+    if !clear_output(output) { return false; }
+    var fd = open(output, 193, 384); // O_WRONLY | O_CREAT | O_EXCL, 0600
+    if fd < 0 { perror(output); return false; }
+    var result = tool_process_output(*arguments, arguments, fd);
+    var closed = close(fd) == 0;
+    if closed && tool_process_status(result) == 0 { return true; }
+    unlink(output);
+    commands.message(*arguments); commands.message(" failed to generate "); commands.message(output);
+    if result.error != 0 { commands.message(": "); commands.message(commands.strerror(result.error)); }
+    commands.message("\n");
+    return false;
+}
+
+fn compare(left: u8*, right: u8*): bool {
+    var args: u8*[4] = {"/usr/bin/cmp", left, right, null};
+    return execute(&args[0]);
+}
+
+fn check(p: Project*): bool {
+    var ar: ByteBuffer = default; defer bytes_dispose(&ar);
+    var copy: ByteBuffer = default; defer bytes_dispose(&copy);
+    var wanted: ByteBuffer = default; defer bytes_dispose(&wanted);
+    if !paths.tool_join(&ar, p.llvm_bin, "llvm-ar") || !paths.tool_join(&copy, p.llvm_bin, "llvm-objcopy")
+        || !paths.tool_join(&wanted, p.source, "reference.expected") { return false; }
+
+    // Never accept leftovers from an earlier check when a tool omits an output.
+    if !clear_output("extracted.o") || !clear_output("package_stripped")
+        || !clear_output("stripped.a") { return false; }
+    var member: u8*[5] = {ar.data, "p", "libtransformed.a", "transformed.o", null};
+    var dump: u8*[6] = {copy.data, "--dump-section", ".tower.aarch64=extracted.o", "package", "/dev/null", null};
+    var strip: u8*[5] = {copy.data, "--strip-sections", "package", "package_stripped", null};
+    var repack: u8*[4] = {"/usr/bin/env", "ARCHIVE=stripped.a", "./package_stripped", null};
+    var run: u8*[4] = {"/usr/bin/env", getenv("QEMU") ?? "qemu-aarch64", "./reference", null};
+    var hashes: u8*[5] = {"/usr/bin/sha256sum", "transformed.o", "extracted.o", "member.o", null};
+    if !capture(&member[0], "member.o") || !execute(&dump[0])
+        || !compare("transformed.o", "extracted.o") || !compare("extracted.o", "member.o")
+        || !execute(&strip[0]) || !execute(&repack[0]) || !compare("libtransformed.a", "stripped.a")
+        || !capture(&run[0], "reference.stdout") || !compare(wanted.data, "reference.stdout")
+        || !capture(&hashes[0], "object.sha256") { return false; }
+    commands.message("Verified embedded object, stripped archive and QEMU reference output\n");
+    return true;
 }
 
 fn publish(arguments: u8**, temporary: u8*, output: u8*): bool {
@@ -99,14 +153,13 @@ fn build_step(p: Project*, output: u8*): bool {
         return publish(&args[0], "libtransformed.a.tmp", output);
     }
     var llvm: ByteBuffer = default; defer bytes_dispose(&llvm);
-    var llvm_bin = getenv("LLVM_BIN") ?? "/usr/lib/llvm-19/bin";
     if strcmp(output, "reference") == 0 {
-        if !paths.tool_join(&llvm, llvm_bin, "ld.lld") { return false; }
+        if !paths.tool_join(&llvm, p.llvm_bin, "ld.lld") { return false; }
         var args: u8*[12] = {llvm.data, "-static", "--build-id=none", "-e", "_start", "--dependency-file=reference.d",
             "reference.o", "guest.o", "libtransformed.a", "-o", output, null};
         return execute(&args[0]);
     }
-    if !paths.tool_join(&llvm, llvm_bin, "clang") { return false; }
+    if !paths.tool_join(&llvm, p.llvm_bin, "clang") { return false; }
     if strcmp(output, "embedded_linux_x64.o") == 0 {
         var source: ByteBuffer = default; defer bytes_dispose(&source);
         if !paths.tool_join(&source, p.source, "embedded_linux_x64.S") { return false; }
@@ -130,22 +183,27 @@ fn build(): bool {
     if !paths.tool_join(&foundation, source, "../../foundation.tower")
         || !host_json_unsigned(&decimal, comptime(property_value(u64, Workers))) || !host_text_terminate(&decimal) { return false; }
     var project: Project = {source: source, compiler: getenv("TOWERC") ?? "towerc", foundation: foundation.data,
+        llvm_bin: getenv("LLVM_BIN") ?? "/usr/lib/llvm-19/bin",
         host_target: getenv("APP_TARGET") ?? "x86_64-pc-linux-gnu", object_target: getenv("OBJECT_TARGET") ?? "aarch64-unknown-linux-gnu",
         workers: getenv("JOBS") ?? decimal.data};
     var output = getenv("TOWER_BUILD_STEP");
+    var target = output ?? getenv("TOWER_PROJECT_TARGET") ?? "libtransformed.a";
+    var verify = strcmp(target, "check") == 0;
+    if verify && !clear_output("object.sha256") { return false; }
     if output != null {
         if strcmp(output, "guest-runtime-input") == 0 { return bind_runtime_input(&project, output); }
+        if verify { return check(&project); }
         return build_step(&project, output);
     }
-    var target = getenv("TOWER_PROJECT_TARGET") ?? "libtransformed.a";
-    var reference = strcmp(target, "reference") == 0;
+    var reference = verify || strcmp(target, "reference") == 0;
     if !reference && strcmp(target, "libtransformed.a") != 0 {
         commands.message("Unknown compiled-object project target: "); commands.message(target); commands.message("\n"); return false;
     }
     if !build_step(&project, "transformed.o") || !build_step(&project, "embedded_linux_x64.o")
         || !build_step(&project, "package") || !build_step(&project, "libtransformed.a") { return false; }
-    return !reference || (build_step(&project, "reference.o") && build_step(&project, "guest.o")
-        && build_step(&project, "reference"));
+    if reference && (!build_step(&project, "reference.o") || !build_step(&project, "guest.o")
+        || !build_step(&project, "reference")) { return false; }
+    return !verify || check(&project);
 }
 
 if !build() {

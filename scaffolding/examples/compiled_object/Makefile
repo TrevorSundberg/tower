@@ -3,7 +3,6 @@ here := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 src := $(abspath $(here)../..)
 TOWERC ?= $(src)/../build/linux_x64/towerc
 LLVM_BIN ?= /usr/lib/llvm-19/bin
-QEMU ?= qemu-aarch64
 export TOWER_PROJECT_DIR := $(here)
 export TOWERC
 ifdef arm_runtime
@@ -25,29 +24,24 @@ reference.o: $(here)reference.tower
 guest.o: guest-runtime-input
 reference: reference.o guest.o libtransformed.a
 
-transformed.o embedded_linux_x64.o package libtransformed.a reference.o guest.o reference: project-build
+# Use the launcher's source inputs so a host relink leaves guest objects clean.
+# Make's filter splits escaped spaces. Leave those depfiles to Make's parser.
+launcher_deps := $(file <project-build.d)
+launcher_sources := $(if $(findstring \ ,$(launcher_deps)),project-build,$(filter %.tower,$(launcher_deps)))
+transformed.o embedded_linux_x64.o package libtransformed.a reference.o guest.o reference: $(here)project.tower $(TOWERC) $(launcher_sources) | project-build
 	TOWER_BUILD_STEP="$@" ./project-build
 
 # Consider the symlink time as well as the selected IR's time. A changed
 # selection can point at a runtime older than the previous object.
 MAKEFLAGS += --check-symlink-times
 .PHONY: select-runtime
-guest-runtime-input: project-build select-runtime
+guest-runtime-input: select-runtime | project-build
 	@TOWER_BUILD_STEP="$@" ./project-build
 
 -include project-build.d transformed.o.d package.d reference.d
 
 .PHONY: check
 check: reference
-	$(LLVM_BIN)/llvm-ar p libtransformed.a transformed.o > member.o
-	$(LLVM_BIN)/llvm-objcopy --dump-section .tower.aarch64=extracted.o package /dev/null
-	cmp transformed.o extracted.o
-	cmp extracted.o member.o
-	$(LLVM_BIN)/llvm-objcopy --strip-sections package package_stripped
-	ARCHIVE=stripped.a ./package_stripped
-	cmp libtransformed.a stripped.a
-	sha256sum transformed.o extracted.o member.o > object.sha256
-	$(QEMU) ./reference > reference.stdout
-	cmp $(here)reference.expected reference.stdout
+	TOWER_BUILD_STEP="$@" ./project-build
 
 -include reference.o.d
