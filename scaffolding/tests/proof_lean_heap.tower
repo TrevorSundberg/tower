@@ -27,6 +27,7 @@ import .library.work_vector_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 
+extern fn competing_heap_path(): void;
 extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
 extern fn strlen(value: u8*): usize;
 extern fn memcmp(a: void*, b: void*, count: usize): i32;
@@ -1532,7 +1533,7 @@ fn emit_heap_proof(proof: HeapProof*, width: u32, audit: HeapAudit, example: Hea
         puts("]");
     }
     if project { emit_heap_code(&proof.projection); }
-    if inferred || permissions { emit_heap_demands(&proof.search); }
+    if permissions || inferred && example == HeapExample.Valid { emit_heap_demands(&proof.search); }
     if example == HeapExample.Conflict {
         // Reuse the successful program's entire certificate in the theorem.
         // The alternative code must execute the same actions on the same bytes.
@@ -1615,6 +1616,28 @@ fn emit_heap_pair(audit: HeapAudit, example: HeapExample, narrow: HeapProof*, wi
     }
     if !emit_heap_proof(narrow, 4, audit, example) || !emit_heap_proof(wide, 8, audit, example) { return false; }
     if audit == HeapAudit.Owner { puts("end Guest"); }
+    return true;
+}
+
+// Only the paired regression requests a refutation. Validate all four
+// projections before emitting anything. The ordinary --infer-heap
+// command must still reject the competing write before any output.
+fn heap_conflict_pair(root: u8*, source: u8*, other: u8*): bool {
+    var narrow: HeapProof = default;
+    var wide: HeapProof = default;
+    var bad_narrow: HeapProof = default;
+    var bad_wide: HeapProof = default;
+    defer close_heap_proof(&narrow);
+    defer close_heap_proof(&wide);
+    defer close_heap_proof(&bad_narrow);
+    defer close_heap_proof(&bad_wide);
+    var audit = HeapAudit.Inferred;
+    if !check_heap_pair(root, source, false, audit, HeapExample.Valid, &narrow, &wide)
+        || !check_heap_pair(root, other, false, audit, HeapExample.Conflict, &bad_narrow, &bad_wide)
+        || !emit_heap_pair(audit, HeapExample.Valid, &narrow, &wide)
+        || !emit_heap_pair(audit, HeapExample.Conflict, &bad_narrow, &bad_wide) { return false; }
+    inferred_entry();
+    competing_heap_path();
     return true;
 }
 

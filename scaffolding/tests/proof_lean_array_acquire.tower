@@ -65,14 +65,8 @@ fn lean_array_acquire(direct: bool): void {
     puts("  rfl");
     puts("");
     puts("theorem fitsBlock {m last start xs} {b : Block}");
-    puts("    (ok : blocksValid m last start xs = true) (mem : b ∈ xs) : b.length ≤ b.capacity := by");
-    puts("  induction xs generalizing start with");
-    puts("  | nil => cases mem");
-    puts("  | cons x xs ih =>");
-    puts("    have checked := unpackList ok");
-    puts("    cases mem with");
-    puts("    | head => exact (of_decide_eq_true checked.valid).2.2.2.1");
-    puts("    | tail _ rest => exact ih checked.tail rest");
+    puts("    (ok : blocksValid m last start xs = true) (mem : b ∈ xs) : b.length ≤ b.capacity :=");
+    puts("  Cells.BorrowRanges.fitsBlock ok mem");
     puts("");
     puts("-- Restrict the capacity guarantee to the exact borrowed range, even");
     puts("-- when the first byte has a nonzero offset or the allocation has padding.");

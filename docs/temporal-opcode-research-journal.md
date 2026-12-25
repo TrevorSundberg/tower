@@ -263802,3 +263802,12 @@ own declaration first. Separate Linux checks of a store through a staged
 pointer to a pair, a scalar store and a short-circuit guard each moved
 from byte zero to column five. The package limit and test coverage stay
 in place.
+
+### 2026-12-25 · Same heap actions, different borrowed pointer
+
+The [Stronghold proof journal](research/stronghold-proofs-proposal.md#2026-12-25--following-a-copied-pointer-through-an-update)
+records a pair of programs with the same output and allocation
+history on both widths. Only the program that writes through its
+live copy satisfies the borrowing rule. Replay also identifies
+the last store supplying each byte through that copy. This models
+Foundation accesses and changes no temporal execution rule.

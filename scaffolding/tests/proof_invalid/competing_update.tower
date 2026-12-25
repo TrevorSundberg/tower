@@ -1,0 +1,17 @@
+import tower;
+
+// The same heap actions and output as update_heap.tower. The original
+// writes word three while the handle still needs it. Write through
+// the handle or wait until after its last use.
+var cells = alloc(usize, 5);
+cells[3] = 55;
+var first = &cells[1];
+var second = &first[1];
+var handle = second;
+cells[4] = 3;
+print(handle[1]);
+cells[3] = 37;
+print(handle[1]);
+cells[3] = 81;
+print(cells[3]);
+free(cells);

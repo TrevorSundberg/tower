@@ -606,10 +606,11 @@ check the projection, the altered examples and both Tower worker counts.
 ```sh
 cmake -S . -B build/proofs -DTOWER_LEAN_EXECUTABLE="$(command -v lean)" -DTOWER_LEAN_KERNEL=ON
 cmake --build build/proofs --target tower-proof-check tower-check-lean --parallel 4
-ctest --test-dir build/proofs --no-tests=error -R '^tower-proof-(heap|lean-heap|lean-inferred-heap|lean-offset-heap)$' --output-on-failure
+ctest --test-dir build/proofs --no-tests=error -R '^tower-proof-(heap|heap-update|lean-heap|lean-inferred-heap|lean-offset-heap|lean-heap-update)$' --output-on-failure
 leanchecker --from-export build/proofs/heap.ndjson
 leanchecker --from-export build/proofs/inferred.ndjson
 leanchecker --from-export build/proofs/inferred_offset.ndjson
+leanchecker --from-export build/proofs/inferred_update.ndjson
 ```
 
 To inspect the generated statements without the mutation checks, run
@@ -755,6 +756,45 @@ accesses for the recorded execution. It assumes faithful projection
 from typed Foundation. It does not infer the explicit grant schedule,
 prove cleanup on arbitrary paths, cover other entry points or certify
 machine code. The production profile still rejects raw allocation.
+
+### Update through a copied pointer
+
+Open [update_heap.tower](update_heap.tower), called **Update an
+array through a copied pointer** in the Playground. Ordinary Tower
+prints 55, 37 and 81. Check the program separately with the proof
+driver built above.
+
+```sh
+root=$PWD/scaffolding
+build/proofs/tower-proof-check "$root" --infer-heap "$root/examples/proofs/update_heap.tower" > build/proofs/Update.lean &&
+  lean build/proofs/Update.lean
+```
+
+The copy named `handle` points two elements into `cells`.
+The first read of `handle[1]` gets the 55 written to `cells[3]`.
+The write to neighboring `cells[4]` has no effect on it.
+
+```tower
+print(handle[1]);
+handle[1] = 37;
+print(handle[1]);
+cells[3] = 81;
+print(cells[3]);
+```
+
+Try replacing `handle[1] = 37;` with `cells[3] = 37;`. Both versions
+print the same numbers. The heap checker rejects the edited version
+because the fourth access writes through the original while the fifth
+still needs the copy. Write through the copy until its last use.
+After that, the original can write 81.
+
+For each read the proof follows every byte back to the moment of
+copying or to the last write through the copy that covered that
+byte. The [competing write](../../tests/proof_invalid/competing_update.tower)
+can replay the same heap actions and output, but no assignment
+of permissions satisfies this check for it. These are closed,
+straight-line heap examples. The build profile still requires
+[a scoped owner](#own-an-array).
 
 ### Stronghold row permissions
 

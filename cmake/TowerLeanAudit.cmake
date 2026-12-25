@@ -230,12 +230,37 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
     HistoryBytes.newIdentity HistoryBytes.survives HistoryBytes.blockBirth
     HistoryBytes.accessBirth HistoryBytes.markLast HistoryBytes.oneIssue
     HistoryBytes.reachedPrefix HistoryBytes.historySources HistoryBytes.auditedOrigins
+    BorrowRanges.unpackList BorrowRanges.startsAfter
+    BorrowRanges.separated BorrowRanges.fitsBlock
+    BorrowRanges.borrowed BorrowRanges.appendEmpty
+    BorrowRanges.addOffset BorrowRanges.loanFits
+    BorrowRanges.writeOutsideLoan BorrowRanges.eventOutsideLoan
+    BorrowRanges.joinActions BorrowRanges.originAtUse
+    BorrowRanges.disjointOrShared BorrowRanges.eventKept
+    BorrowRanges.clearToRetire BorrowRanges.outstandingRows
+    BorrowRanges.lifetimeAfter BorrowRanges.lifetimeReach
+    BorrowRanges.trackedDemands BorrowRanges.matchingDemands
+    BorrowRanges.demandAt BorrowRanges.competitors
+    BorrowRanges.singleRange BorrowRanges.competingUse
+    BorrowRanges.firstDemand BorrowRanges.demandRow
+    BorrowRanges.onlyTheirWrites BorrowRanges.rowsCount
+    BorrowRanges.protectInferred BorrowRanges.priorBytes
+    BorrowRanges.readAtCopy BorrowRanges.afterPrefix
+    BorrowRanges.framePrefix BorrowRanges.beforeEvent
+    BorrowRanges.beforeScalar BorrowRanges.sourceOfByte
+    BorrowRanges.readSources BorrowRanges.reservedAfterCopy
+    BorrowRanges.inferredCopies
     verifiedHeap)
   if(INFER_SOURCE OR RECORD_ENTRY)
     set(module "inferred${INFER_SUFFIX}")
     set(mutations)
     set(inputs --infer-heap "${INFER_SOURCE}")
     list(APPEND THEOREM inferred_heap)
+    if(INFER_CONFLICT)
+      set(mutations --mutations)
+      list(APPEND inputs --conflict "${INFER_CONFLICT}")
+      list(APPEND THEOREM conflictingPath32 conflictingPath64)
+    endif()
     if(TRANSFER_SOURCE OR RECORD_ENTRY)
       list(APPEND inputs --guard "${TRANSFER_SOURCE}")
       list(APPEND THEOREM
@@ -776,8 +801,6 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noPendingRead
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.lastUseCheck
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.inferredReads
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loanFits
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.writeOutsideLoan
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.pendingBytes
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.earlierLoan
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readProtection
@@ -790,25 +813,19 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.incomingReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkAtUse
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.untouchedJoin
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eventOutsideLoan
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callUntouched
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.stillSaved
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEarlier
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.untilSavedRead
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.joinActions
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.actionCount
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callAndUse
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.originAtUse
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedMember
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.protectedUses
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.disjointOrShared
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.remainsMember
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.returnCompatible
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.lendLive
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.dropLive
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessLive
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eventKept
-                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.clearToRetire
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eventLive
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.schedulePreserves
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scheduleProgress

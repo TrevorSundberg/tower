@@ -1,0 +1,17 @@
+import tower;
+
+// The handle points at the third element, so handle[1] is cells[3].
+// Try replacing handle[1] = 37 with cells[3] = 37. The output stays
+// the same, but the separate heap proof rejects the competing write.
+var cells = alloc(usize, 5);
+cells[3] = 55;
+var first = &cells[1];
+var second = &first[1];
+var handle = second;
+cells[4] = 3;
+print(handle[1]);
+handle[1] = 37;
+print(handle[1]);
+cells[3] = 81;
+print(cells[3]);
+free(cells);

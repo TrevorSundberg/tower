@@ -102,6 +102,9 @@ add_test(NAME tower-proof-capped-price COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/capped_price.tower")
 add_test(NAME tower-proof-saved-read COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/read_saved.tower")
+add_test(NAME tower-proof-heap-update COMMAND tower-proof-check --mutations
+  "${proof_root}" --infer-heap "${proof_examples}/update_heap.tower"
+  --conflict "${proof_root}/tests/proof_invalid/competing_update.tower")
 add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
   "${proof_root}" --heap-permissions "${proof_root}/examples/stronghold_heap.tower"
   "${proof_root}/tests/proof_invalid/discarded_element.tower"
@@ -270,6 +273,12 @@ if(TOWER_LEAN_EXECUTABLE)
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DINFER_SOURCE=${proof_examples}/shared_heap.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-heap-update
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DINFER_SOURCE=${proof_examples}/update_heap.tower" "-DINFER_SUFFIX=_update"
+      "-DINFER_CONFLICT=${proof_root}/tests/proof_invalid/competing_update.tower"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-offset-heap
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

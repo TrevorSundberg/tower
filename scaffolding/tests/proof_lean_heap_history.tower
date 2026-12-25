@@ -3,7 +3,7 @@ import utility_checks;
 
 // Reconstruct the allocation and the last store for each scalar access.
 // These proofs consume the same ordered actions as the heap checker.
-fn heap_byte_origins(): void {
+export fn heap_byte_origins(): void {
     puts("namespace HistoryBytes");
     puts("");
     puts("-- Keep the exact prefix. The last store may be on a previous");
@@ -435,7 +435,7 @@ fn heap_allocation_sites(): void {
     puts("");
 }
 
-fn heap_origin_axioms(): void {
+export fn heap_origin_axioms(): void {
     puts("#print axioms HistoryBytes.prefixValid");
     puts("#print axioms HistoryBytes.liveSourceBlock");
     puts("#print axioms HistoryBytes.initializedOrigin");

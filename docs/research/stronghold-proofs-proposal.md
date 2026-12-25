@@ -14291,3 +14291,99 @@ limit during its first qualification. The complete rerun with
 verified inputs passed in 860.531 s, including all 151 language
 and 27 driver tests and 227 browser passes with one skip. No test
 was removed. Jenkins queued the revision as 4900.
+
+### 2026-12-25 · Following a copied pointer through an update
+
+[Update an array through a copied pointer](../../scaffolding/examples/proofs/README.md#update-through-a-copied-pointer)
+prints 55, 37 and 81. The [competing update](../../scaffolding/tests/proof_invalid/competing_update.tower)
+writes 37 to exactly the same word through the original pointer.
+It prints the same numbers. Access 4 conflicts with the outstanding
+read at 5. The valid program uses the copy up to that last read,
+then writes through the original. Neither uses annotations.
+
+**What is proved.** [BorrowRanges](../../scaffolding/tests/proof_lean_heap_borrows.tower)
+connects the decision `checkInferred` to the executable heap semantics
+in `verifiedHeap`. After any reachable pointer copy, including an
+interior address, reconstruct the future loads and stores through
+that binding and its descendants. For **each occurrence**, recover
+the exact prefix, uniquely reached machine, typed access and
+allocation record. Counting the earlier scalar accesses distinguishes
+two reads of the same location. Heap events do not advance that
+count. The range stays live. Competing uses are physically disjoint
+or both shared. A different name for the same address cannot
+circumvent a pending exclusive use.
+
+`sourceOfByte` and `readSources` track reads even after writes
+through the copy. Each byte either survived from the instant of
+copying, with its earlier origin, or comes from a particular
+intervening store through that binding. For a store the proof
+gives its scalar position, corresponding demand, byte offset and
+little-endian value. No later action before this read covers the
+byte with a new write or replacement. Equal stores still count.
+If this path was only used for reads, the complete word and its
+byte sources are already available at the copy.
+
+**Adversarial pair.** `--infer-heap` alone rejects the competing
+program before emitting any proof text. In the paired test, both
+programs have to pass ordinary execution on exactly the accepted
+program's certificate and output at each width. The second code
+sequence then admits **no** `LoanRun` under this rule. Lean checks
+that negative statement with `noOtherLoans`. It does not trust
+the Tower search to decide that there was a conflict. Both
+implementations consume the projected code. The projection from
+typed Foundation, the operation definitions and the kernels remain
+trusted. This proves a property of closed scalar heap programs.
+It leaves general profile admission, allocation failure, loops,
+concurrency and native lowering open.
+
+**Reproduce.** Build the proof tools as in the
+[proof guide](../../scaffolding/examples/proofs/README.md#stronghold-heap-identity-replay)
+with Lean 4.37.0 and Tower replay enabled. From the repository root run
+
+```sh
+LEAN_NUM_THREADS=2 TOWER_LEAN_JOBS=4 ctest -j2 --test-dir build/proofs -V --output-on-failure -R '^tower-proof-(lean-)?(heap-update|capped-price|sale-label|heap|inferred-heap|offset-heap)$'
+```
+
+All ten registered cases passed in 315.95 s. The new paired
+export passed in 15.73 s. Lean reported no axiom
+dependencies for its 107 named results. Tower checked 1,367
+declarations with one and four workers and identical reports.
+The standalone Lean kernel accepted all four heap exports with
+`leanchecker --from-export`. The other five exports, including
+the two price programs, matched the preceding run byte for byte
+across the object split.
+Substituting expression 1523 for each of ten proof bodies separately
+failed at the edited declaration in all 20 runs. Replacing the
+competing code with the accepted code at just one width left the
+printed values unchanged. All four replays failed at the corresponding
+negative theorem. Those failures are argument type mismatches within
+the proof. The proof-body edits fail with declaration type mismatches.
+Reversing the pair or providing the valid input twice also failed
+before export.
+
+As source and emitted Foundation, on both interpreters with one
+and four jobs, all 16 ordinary runs printed the same three numbers.
+All 16 profile attempts stopped at the unguarded allocation before
+output. Only the separate heap proof driver accepts the valid
+example. The Playground runs ordinary Tower. The profile still
+needs the scoped ownership and failure checks of the array examples.
+
+**Implementation and limits.** Reuse one set of range lemmas in
+the caller, permission plan and heap checks. The main proof object exceeded the semantic
+memory budget twice as the exporter grew. Grouped the heap history and range generators
+in the existing smaller proof object, keeping the same budget.
+Fixed an ambiguous import, the declaration of the generator in
+its calling module and a mismatched order in the axiom audit.
+A reducible byte coverage test avoids classical decision axioms.
+All eight relocated caller results are still audited under their
+shared namespace. No proof requirement was removed.
+
+The earlier commits `5b649af5c` and `612d56284` passed Jenkins
+1113 and 1114 in 1,150.783 s and 1,180 s of pipeline time after
+1,733.049 s and 684.266 s of queue time. The job listed both
+artifacts. The artifact gateway returned 404 on both attempts and
+the public receipt still identified `d9eec2ad2`. For `8f43becd3`
+the hook rejected a superseded base after a complete pass.
+The fresh run passed in 817.552 s over `46624ec61` with 227
+browser passes and one skip. No tests were removed. Jenkins
+queued the revision as 4909.
