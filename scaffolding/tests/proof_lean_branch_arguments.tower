@@ -9,7 +9,7 @@ fn lean_branch_arguments(): void {
     puts("-- adds an address row. Never look for delimiters in data.");
     puts("def armLength : List Op → Nat");
     puts("  | [] => 0");
-    puts("  | .showOld _ :: xs => 2 + armLength xs");
+    puts("  | .showOld _ :: xs | .reborrow _ _ _ :: xs => 2 + armLength xs");
     puts("  | .localRead _ _ k :: xs => readSpan k + armLength xs");
     puts("  | .copy _ _ _ :: xs => 5 + armLength xs");
     puts("  | .write _ _ :: xs | .copyTo _ _ _ _ :: xs => 4 + armLength xs");
@@ -59,6 +59,10 @@ fn lean_branch_arguments(): void {
     puts("  | d+4, 5::u::s::5::v::t::22::w::p::i::4::a::0::b::xs => do");
     puts("    let (more,rest) ← takeArm d xs");
     puts("    return ([5,u,s,5,v,t,22,w,p,i,4,a,0,b] ++ more,rest)");
+    puts("  | d+2, 5::tmp::src::5::slot::via::xs => do");
+    puts("    guard (via = tmp)");
+    puts("    let (more,rest) ← takeArm d xs");
+    puts("    return (relayRows tmp slot src ++ more,rest)");
     puts("  | _, _ => none");
     puts("");
     puts("def linearRows (leftRows rightRows : Nat) (choice : Bool) : Nat → List Nat → Option (List Nat)");

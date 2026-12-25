@@ -327,9 +327,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("");
     puts("inductive Op where");
     puts("  | bind (slot index : Nat)");
-    if copies {
-        puts("  | reborrow (slot source index : Nat)");
-    }
+    puts("  | reborrow (slot source index : Nat)");
     puts("  | localRead (slot index : Nat) (body : List Access)");
     puts("  | read (via : Option Nat) (index : Nat) (save : Option Nat)");
     puts("  | write (slot index : Nat)");
@@ -582,6 +580,11 @@ fn lean_loan_rules(copies: bool): void {
     puts("  | .bind s i :: tail => .bind s i :: visits tail");
     if copies {
         puts("  | .reborrow s src i :: tail => .reborrow s src i :: visits tail");
+    } else {
+        puts("-- In a fork, labels and stamps record logical order. A copy reads");
+        puts("-- its source before introducing the new name. The two physical rows");
+        puts("-- are counted by armLength and checked independently by physicalPart.");
+        puts("  | .reborrow s src i :: tail => .read src 0 :: .bind s i :: visits tail");
     }
     puts("  | .localRead s _ k :: tail => .skip 3 :: (extraUses s k ++ visits tail)");
     puts("  | .read none _ _ :: tail => .skip 3 :: visits tail");
@@ -599,9 +602,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("def words : List Op → List Instr");
     puts("  | [] => []");
     puts("  | .bind _ _ :: tail => words tail");
-    if copies {
-        puts("  | .reborrow _ _ _ :: tail => words tail");
-    }
+    puts("  | .reborrow _ _ _ :: tail => words tail");
     puts("  | .localRead _ _ k :: tail => moreWords k (words tail)");
     puts("  | .read _ i none :: tail => .read i :: words tail");
     puts("  | .read _ i (some s) :: tail => .save i s :: words tail");
@@ -677,12 +678,10 @@ fn lean_loan_rules(copies: bool): void {
     puts("    guard (slot = s (d+2))");
     puts("    let (tail,last) ← physicalPart s release direct (d+3) (nameAt env slot i) rest");
     puts("    return ([5,s d,s 1,7,s (d+1),s d,i,5,slot,s (d+1)] ++ tail,last)");
-    if copies {
-        puts("  | d,env,.reborrow slot src i :: rest => do");
-        puts("    guard (slot = s (d+1) ∧ env src = some i ∧ env slot = none)");
-        puts("    let (tail,last) ← physicalPart s release direct (d+2) (nameAt env slot i) rest");
-        puts("    return (relayRows (s d) slot src ++ tail,last)");
-    }
+    puts("  | d,env,.reborrow slot src i :: rest => do");
+    puts("    guard (slot = s (d+1) ∧ env src = some i ∧ env slot = none)");
+    puts("    let (tail,last) ← physicalPart s release direct (d+2) (nameAt env slot i) rest");
+    puts("    return (relayRows (s d) slot src ++ tail,last)");
     puts("  | d,env,.localRead slot i k :: rest => do");
     puts("    guard (slot = s (d+2) ∧ env slot = none ∧ matchesBody env slot i k = true)");
     puts("    let (tail,last) ← physicalPart s release direct (d+3+2*k.length) env rest");
@@ -734,13 +733,21 @@ fn lean_loan_rules(copies: bool): void {
     puts("  let (tail,last) ← physicalPart (get ids) true none (nextCopy p) empty ops");
     puts("  return (p.count :: (writesFor (get ids) 4 0 p.values ++ tail),last)");
     puts("");
+    puts("-- Preserve the copied element even when we separate the source");
+    puts("-- use from the destination binding in the conditional scan.");
+    puts("def copyTargets (ns : Names) : List Op → Bool");
+    puts("  | [] => true");
+    puts("  | .bind s i :: xs => copyTargets (nameAt ns s i) xs");
+    puts("  | .reborrow s src i :: xs => decide (ns src = some i) && copyTargets (nameAt ns s i) xs");
+    puts("  | _ :: xs => copyTargets ns xs");
+    puts("");
     puts("def check (k w : Nat) (b : Branch) (p : Program) (slots : Nat)");
     puts("    (ids code : List Nat) (ops : List Op) :=");
     puts("  checkBranch b && (OwnerInput.check k p && (literals w p.values &&");
     puts("    (header b ids && (fresh slots ids && (decide (slots = ids.length ∧");
     puts("      OwnerInput.requests p = transfers (words ops) ∧ encodedOp p ids ops = some (code,slots)) &&");
     puts("      (checkAll p.count [] (words ops) &&");
-    puts("       forward p.count (3*p.count+1) empty zero zero (visits ops)))))))");
+    puts("       (copyTargets empty ops && forward p.count (3*p.count+1) empty zero zero (visits ops))))))))");
     puts("");
     puts("def bodyCalls : List Access → List (Nat × Nat)");
     puts("  | [] => []");
@@ -851,7 +858,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("def RefLayout (b : Branch) (p : Program) (slots : Nat) (ids code : List Nat) (ops : List Op) :=");
     puts("  header b ids = true ∧ Separate slots ids ∧ slots = ids.length ∧");
     puts("  OwnerInput.requests p = transfers (words ops) ∧ encodedOp p ids ops = some (code,slots) ∧");
-    puts("  allowed p.count empty (visits ops) = true");
+    puts("  copyTargets empty ops = true ∧ allowed p.count empty (visits ops) = true");
     puts("");
     puts("theorem checked {k w b p slots ids code ops}");
     puts("    (ok : check k w b p slots ids code ops = true) :");
@@ -864,9 +871,10 @@ fn lean_loan_rules(copies: bool): void {
     puts("  obtain ⟨unique,rest⟩ := heapSplitBool _ _ rest");
     puts("  obtain ⟨physical,body⟩ := heapSplitBool _ _ rest");
     puts("  obtain ⟨size,sites,matchRows⟩ := of_decide_eq_true physical");
-    puts("  obtain ⟨passes,loans⟩ := heapSplitBool _ _ body");
+    puts("  obtain ⟨passes,tail⟩ := heapSplitBool _ _ body");
+    puts("  obtain ⟨targets,loans⟩ := heapSplitBool _ _ tail");
     puts("  rw [fromStart] at loans");
-    puts("  exact ⟨⟨prefixOK,disjointSlots unique,size,sites,matchRows,loans⟩,branch,");
+    puts("  exact ⟨⟨prefixOK,disjointSlots unique,size,sites,matchRows,targets,loans⟩,branch,");
     puts("    (of_decide_eq_true (heapSplitBool _ _ program).1).1,fit,passes⟩");
     puts("");
     puts("-- For a write at a real occurrence, the remaining names refer to");
@@ -1045,9 +1053,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("");
     puts("def atOp : Op → Option Instr");
     puts("  | .bind _ _ => none");
-    if copies {
-        puts("  | .reborrow _ _ _ => none");
-    }
+    puts("  | .reborrow _ _ _ => none");
     puts("  | .read _ i (some s) => some (.save i s)");
     puts("  | .localRead _ _ _ => none");
     puts("  | .read _ i none => some (.read i)");
@@ -1119,12 +1125,10 @@ fn lean_loan_rules(copies: bool): void {
     puts("  | bindRef {m env names slot i tail args out} :");
     puts("      Protects h a m env (nameAt names slot i) tail args out →");
     puts("      Protects h a m env names (.bind slot i :: tail) args out");
-    if copies {
-        puts("  | copyRef {m env names slot src i tail args out} :");
-        puts("      names src = some i → names slot = none → i < a.count → Relays slot src i →");
-        puts("      Protects h a m env (nameAt names slot i) tail args out →");
-        puts("      Protects h a m env names (.reborrow slot src i :: tail) args out");
-    }
+    puts("  | copyRef {m env names slot src i tail args out} :");
+    puts("      names src = some i → names slot = none → i < a.count → Relays slot src i →");
+    puts("      Protects h a m env (nameAt names slot i) tail args out →");
+    puts("      Protects h a m env names (.reborrow slot src i :: tail) args out");
     puts("  | step {m env names op rest args out w tail act} :");
     puts("      atOp op = some act → perOp m a env act = some (out,w) →");
     puts("      guarded h a m names rest out op env w → Protects h a out.1 w names rest args tail →");
@@ -1137,6 +1141,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("");
     puts("theorem throughout {h m a names values env ds code result}");
     puts("    (decl : Available h code)");
+    puts("    (targets : copyTargets names code = true)");
     puts("    (live : Cells.ElementCopy.Ready m a) (repr : Represents m a values)");
     puts("    (valid : Matched a ds env) (check : checkAll a.count ds (words code) = true)");
     puts("    (loans : allowed a.count names (visits code) = true)");
@@ -1150,18 +1155,23 @@ fn lean_loan_rules(copies: bool): void {
     puts("    have later := afterOp decl");
     puts("    cases op with");
     puts("    | bind s i =>");
-    puts("      exact .bindRef (ih later live repr valid check (heapSplitBool _ _ (heapSplitBool _ _ loans).2).2 actual)");
+    puts("      exact .bindRef (ih later targets live repr valid check (heapSplitBool _ _ (heapSplitBool _ _ loans).2).2 actual)");
+    puts("    | reborrow s src i =>");
+    puts("      obtain ⟨same,more⟩ := heapSplitBool _ _ targets");
     if copies {
-        puts("    | reborrow s src i =>");
-        puts("      have pass := heapSplitBool _ _ loans");
-        puts("      obtain ⟨inside,next⟩ := heapSplitBool _ _ pass.2");
-        puts("      obtain ⟨fresh,accepted⟩ := heapSplitBool _ _ next");
-        puts("      refine .copyRef (of_decide_eq_true pass.1) ?_ (of_decide_eq_true inside) (executesCopy s src i)");
-        puts("        (ih later live repr valid check accepted actual)");
-        puts("      cases h : names s with");
-        puts("      | none => rfl");
-        puts("      | some _ => rw [h] at fresh; cases fresh");
+        puts("      have pass := (heapSplitBool _ _ loans).2");
+    } else {
+        puts("      have pass : allowed a.count names (.bind s i :: visits rest) = true := by");
+        puts("        rw [visits,allowed,of_decide_eq_true same] at loans");
+        puts("        exact loans");
     }
+    puts("      obtain ⟨inside,next⟩ := heapSplitBool _ _ pass");
+    puts("      obtain ⟨fresh,accepted⟩ := heapSplitBool _ _ next");
+    puts("      refine .copyRef (of_decide_eq_true same) ?_ (of_decide_eq_true inside) (executesCopy s src i)");
+    puts("        (ih later more live repr valid check accepted actual)");
+    puts("      cases h : names s with");
+    puts("      | none => rfl");
+    puts("      | some _ => rw [h] at fresh; cases fresh");
     puts("    | localRead slot i k =>");
     puts("      change allowed a.count names (extraUses slot k ++ visits rest) = true at loans");
     puts("      change checkAll a.count ds (moreWords k (words rest)) = true at check");
@@ -1175,7 +1185,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("          Protects h a m env names (expand slot k rest) (bodyCalls k ++ passed rest) result := by");
     puts("        intro xs");
     puts("        induction xs with");
-    puts("        | nil => exact fun _ _ _ _ _ => ih later");
+    puts("        | nil => exact fun _ _ _ _ _ => ih later targets");
     puts("        | cons r xs inner =>");
     puts("          intro m env values result helper live repr valid check loans actual");
     puts("          cases r with");
@@ -1232,12 +1242,12 @@ fn lean_loan_rules(copies: bool): void {
     puts("          | some _ => rw [h] at loans; exact loans");
     puts("      cases target <;> cases actual with");
     puts("      | step ran ok more =>");
-    puts("        exact .step rfl ran trivial (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1");
+    puts("        exact .step rfl ran trivial (ih later targets ok.2.2.1 ok.2.2.2.2.1 ok.2.1");
     puts("          (heapSplitBool _ _ check).2 remaining more)");
     puts("    | showOld s =>");
     puts("      cases actual with");
     puts("      | step ran ok more =>");
-    puts("        exact .step rfl ran trivial (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1");
+    puts("        exact .step rfl ran trivial (ih later targets ok.2.2.1 ok.2.2.2.2.1 ok.2.1");
     puts("          (heapSplitBool _ _ check).2 loans more)");
     puts("    | write s j =>");
     puts("      cases actual with");
@@ -1245,7 +1255,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("        obtain ⟨bound,remaining⟩ := heapSplitBool _ _ loans");
     puts("        obtain ⟨yes,future⟩ := heapSplitBool _ _ check");
     puts("        exact .step rfl ran (keepsWord live repr bound valid yes ran)");
-    puts("          (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
+    puts("          (ih later targets ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
     puts("    | copy via i j =>");
     puts("      have good : allowed a.count names (.store j :: visits rest) = true := by");
     puts("        cases via with");
@@ -1260,7 +1270,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("        obtain ⟨bound,remaining⟩ := heapSplitBool _ _ good");
     puts("        obtain ⟨yes,future⟩ := heapSplitBool _ _ check");
     puts("        exact .step rfl ran (keepsCopy live repr bound yes ran)");
-    puts("          (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
+    puts("          (ih later targets ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
     puts("    | writeTo dest s j =>");
     puts("      cases actual with");
     puts("      | step ran ok more =>");
@@ -1268,7 +1278,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("        obtain ⟨bound,remaining⟩ := heapSplitBool _ _ grant");
     puts("        obtain ⟨yes,future⟩ := heapSplitBool _ _ check");
     puts("        exact .step rfl ran ⟨exclusive loans,executesWrite ran dest,keepsWord live repr bound valid yes ran⟩");
-    puts("          (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
+    puts("          (ih later targets ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
     puts("    | invoke dest via i j =>");
     puts("      have good : allowed a.count names (writeUse j dest :: visits rest) = true := by");
     puts("        cases via with");
@@ -1286,12 +1296,12 @@ fn lean_loan_rules(copies: bool): void {
     puts("        | none =>");
     puts("          obtain ⟨bound,remaining⟩ := heapSplitBool _ _ good");
     puts("          exact .step rfl ran ⟨same,trivial,keepsCopy live repr bound yes ran⟩");
-    puts("            (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
+    puts("            (ih later targets ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
     puts("        | some dst =>");
     puts("          obtain ⟨_,grant⟩ := heapSplitBool _ _ good");
     puts("          obtain ⟨bound,remaining⟩ := heapSplitBool _ _ grant");
     puts("          exact .step rfl ran ⟨same,exclusive good,keepsCopy live repr bound yes ran⟩");
-    puts("            (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
+    puts("            (ih later targets ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
     puts("    | copyTo dest via i j =>");
     puts("      have good : allowed a.count names (.renew dest j :: visits rest) = true := by");
     puts("        cases via with");
@@ -1307,12 +1317,13 @@ fn lean_loan_rules(copies: bool): void {
     puts("        obtain ⟨bound,remaining⟩ := heapSplitBool _ _ grant");
     puts("        obtain ⟨yes,future⟩ := heapSplitBool _ _ check");
     puts("        exact .step rfl ran ⟨exclusive good,keepsCopy live repr bound yes ran⟩");
-    puts("          (ih later ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
+    puts("          (ih later targets ok.2.2.1 ok.2.2.2.2.1 ok.2.1 future remaining more)");
     puts("");
     puts("-- The execution and its byte preservation proof have one outcome.");
     puts("-- Reuse the already proved initialization, operations and cleanup.");
     puts("theorem onLoans {h k w b} {p : Program} {code : List Op}");
     puts("    (decl : Available h code)");
+    puts("    (targets : copyTargets empty code = true)");
     puts("    (branch : checkBranch b = true) (len : p.values.length = p.count)");
     puts("    (lits : literals w p.values = true) (pass : checkAll p.count [] (words code) = true)");
     puts("    (loans : allowed p.count empty (visits code) = true)");
@@ -1327,7 +1338,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("    (fun i h => OwnerInput.fits fit i (len.symm ▸ h)) p.count (Nat.le_refl _)");
     puts("  have blank : Matched (array e p.count) [] emptyWords :=");
     puts("    ⟨(by intro k h; cases h), fun _ _ => rfl⟩");
-    puts("  exact ⟨arm,out,ran,throughout decl full.1 full.2.2.1 blank pass loans ran.2.1⟩");
+    puts("  exact ⟨arm,out,ran,throughout decl targets full.1 full.2.2.1 blank pass loans ran.2.1⟩");
     puts("");
     puts("def Connected (c : Certificate) (k w : Nat) (b : Branch) (p : Program) (slots : Nat)");
     puts("    (ids code : List Nat) (acts : List Op) (output : List Nat) (h : Helper) :=");
@@ -1361,8 +1372,8 @@ fn lean_loan_rules(copies: bool): void {
     puts("  obtain ⟨decl,ok⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨args,ok⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨shape,branch,len,lits,pass⟩ := checked ok");
-    puts("  have active := shape.2.2.2.2.2");
-    puts("  obtain ⟨_,out,ran,kept⟩ := onLoans (k := k) (available decl) branch len lits pass active step layout target ty");
+    puts("  obtain ⟨targets,active⟩ := shape.2.2.2.2.2");
+    puts("  obtain ⟨_,out,ran,kept⟩ := onLoans (k := k) (available decl) targets branch len lits pass active step layout target ty");
     puts("  rw [ran.1] at matchTrace");
     puts("  have eq := Option.some.inj matchTrace");
     puts("  have exactRows := (congrArg Prod.snd eq).symm");
@@ -1370,7 +1381,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("  rw [width] at safe");
     puts("  have answer : output = out.2.2 := (congrArg Prod.fst eq).symm");
     puts("  refine ⟨passed acts,of_decide_eq_true args,decl,width,valid,shape,nullReturn branch k w initialMachine rfl rfl,");
-    puts("    fun _ _ => onLoans (k := k) (available decl) branch len lits pass active,e,t,out,step,layout,ran,kept,answer,exactRows,⟨safe,?_⟩,?_⟩");
+    puts("    fun _ _ => onLoans (k := k) (available decl) targets branch len lits pass active,e,t,out,step,layout,ran,kept,answer,exactRows,⟨safe,?_⟩,?_⟩");
     puts("  · dsimp only at exactRows");
     puts("    rw [exactRows]");
     puts("    exact Guest.sameRun ran.2.2.1.2 _ _");

@@ -979,6 +979,44 @@ fn arm_write_index(rows: void**, span: usize, owner: void*, w: u32, layout: Arra
     return null;
 }
 
+fn arm_reference_copy(rows: void**, length: usize, w: u32): bool {
+    return length >= 2 && array_typed(rows[0], KDeclare, w, SUSize, 1)
+        && array_typed(rows[1], KDeclare, w, SUSize, 1)
+        && array_refers(sem_get(rows[1]).value, rows[0], w, SUSize, 1);
+}
+
+fn arm_readers(scratch: WorkBuffer*, budget: WorkBudget*, size: u64): ArmReaders* {
+    if scratch.data == null {
+        var count = convert(usize, size);
+        if work_buffer_grow_elements(scratch, budget, 0, 0, count, sizeof(ArmReaders),
+            alignof(ArmReaders)) != WorkBudgetError.None { return null; }
+        fill(scratch.data, 0, count * sizeof(ArmReaders));
+    }
+    return bits(ArmReaders*, scratch.data);
+}
+
+// An address or a copy gives the new name its own first use.
+// Only names declared by this arm are closed at its end.
+fn arm_bind(slot: usize, element: usize, layout: ArrayLayout*, refs: SavedElement*, readers: ArmReaders*,
+            result: ArrayOwner*): void {
+    var state = &readers[element];
+    state.pending++;
+    result.references++;
+    refs[slot] = {index:element, write:state.last, ordinal:result.references};
+    layout.seen.data[slot] = ArrayPendingUse;
+}
+
+fn arm_close(row: void*, name: void*, layout: ArrayLayout*, refs: SavedElement*, at: usize*): u8* {
+    var slot = sem_get(name).index;
+    if layout.seen.data[slot] == ArrayPendingUse {
+        *at = sem_get(row).start;
+        return "Stronghold needs a use of each branch-local reference. Read or write through this name or remove its declaration.";
+    }
+    layout.seen.data[slot] = ArrayClosedRead;
+    refs[slot].ordinal = 0;
+    return null;
+}
+
 // Keep a single read-only loan compact. Multiple names,
 // direct copies and local writers use ordinary slots. This
 // is a representation choice. Both scans validate every row.
@@ -991,6 +1029,7 @@ fn arm_needs_slots(rows: void**, length: usize, owner: void*, w: u32): bool {
         // when the third row saves the load instead of printing it.
         if array_typed(rows[i], KDeclare, w, SUSize, 0)
             || array_typed(rows[i+2], KDeclare, w, SUSize, 0) { return true; }
+        if arm_reference_copy(&rows[i], length-i, w) { return true; }
         if arm_assignment(&rows[i], length-i, w) || arm_index_store(&rows[i], length-i, w) != 0 { return true; }
         if array_typed(rows[i], KDeclare, w, SUSize, 1)
             && array_refers(sem_get(rows[i]).value, owner, w, SUSize, 1) {
@@ -1020,11 +1059,7 @@ fn arm_reader(rows: void**, owner: void*, w: u32, layout: ArrayLayout*, refs: Sa
     }
     var slot = sem_get(rows[2]).index;
     var element = convert(usize, index);
-    var state = &readers[element];
-    state.pending++;
-    result.references++;
-    refs[slot] = {index:element, write:state.last, ordinal:result.references};
-    layout.seen.data[slot] = ArrayPendingUse;
+    arm_bind(slot, element, layout, refs, readers, result);
     if result.observe != null && !result.observe(result.context, true, index, slot) {
         return "Stronghold ran out of space while checking this array.";
     }
@@ -1054,6 +1089,31 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
             var problem = check_saved_print(via, rows[i+1], w, layout, result);
             if problem != null { return problem; }
             // The proof counts this print only on the selected path.
+            i += 2;
+            continue;
+        }
+        if arm_reference_copy(&rows[i], arm.items.length-i, w) {
+            if readers == null {
+                readers = arm_readers(scratch, budget, result.count);
+                if readers == null { return full; }
+            }
+            // This uses the source, even when the copy only feeds
+            // another copy. Check the writer in this arm first.
+            var source: usize = 0;
+            var problem = arm_access(sem_get(via).value, false, right, nodes, w, layout, refs, writes,
+                                     writers, readers, &source, at);
+            if problem != null { return problem; }
+            if !array_alias(via, layout.frame.locals.data[source], w, layout)
+                || !array_alias(rows[i+1], via, w, layout) { return invalid; }
+            var slot = sem_get(rows[i+1]).index;
+            var element = refs[source].index;
+            arm_bind(slot, element, layout, refs, readers, result);
+            result.late_binding = true;
+            if result.record != null && result.observe_reborrow == null {
+                return "Use --record-bindings to prove a copy of a saved reference.";
+            }
+            if result.observe_reborrow != null && !result.observe_reborrow(result.context, slot,
+                source, convert(u64, element)) { return full; }
             i += 2;
             continue;
         }
@@ -1123,13 +1183,8 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
                 // finish before an arm can close. Sibling arms share
                 // no live local names, so each new borrow can start
                 // at the current store number for its element.
-                if scratch.data == null {
-                    var count = convert(usize, result.count);
-                    if work_buffer_grow_elements(scratch, budget, 0, 0, count, sizeof(ArmReaders),
-                        alignof(ArmReaders)) != WorkBudgetError.None { return full; }
-                    fill(scratch.data, 0, count * sizeof(ArmReaders));
-                }
-                readers = bits(ArmReaders*, scratch.data);
+                readers = arm_readers(scratch, budget, result.count);
+                if readers == null { return full; }
             }
             if readers != null {
                 var problem = arm_reader(&rows[i], owner, w, layout, refs, readers, result, at);
@@ -1198,6 +1253,12 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
         i = 0;
         while i < arm.items.length {
             if array_typed(rows[i], KDeclare, w, SUSize, 0) { i += 2; continue; }
+            if arm_reference_copy(&rows[i], arm.items.length-i, w) {
+                var problem = arm_close(rows[i], rows[i+1], layout, refs, at);
+                if problem != null { return problem; }
+                i += 2;
+                continue;
+            }
             var span = arm_index_store(&rows[i], arm.items.length-i, w);
             if span != 0 { i += span; continue; }
             if array_typed(rows[i+2], KDeclare, w, SUSize, 0) {
@@ -1207,13 +1268,8 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
                 if layout.seen.data[slot] == ArraySavedWord { layout.seen.data[slot] = 1; }
             } else if array_typed(rows[i+2], KDeclare, w, SUSize, 1)
                 && array_refers(sem_get(rows[i]).value, owner, w, SUSize, 1) {
-                var slot = sem_get(rows[i+2]).index;
-                if layout.seen.data[slot] == ArrayPendingUse {
-                    *at = sem_get(rows[i+1]).start;
-                    return "Stronghold needs a use of each branch-local reference. Read or write through this name or remove its declaration.";
-                }
-                layout.seen.data[slot] = ArrayClosedRead;
-                refs[slot].ordinal = 0;
+                var problem = arm_close(rows[i+1], rows[i+2], layout, refs, at);
+                if problem != null { return problem; }
             }
             i += arm_assignment(&rows[i], arm.items.length-i, w) ? 4 : 3;
         }
@@ -1329,7 +1385,6 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
     fill(bindings.data, 0, slots * sizeof(SavedElement));
     fill(writes.data, 0, count * sizeof(usize));
 
-    var copied_reference: void* = null;
     var started = result.late_binding;
     while length-i > 2 {
         var row = nodes[i];
@@ -1395,7 +1450,6 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 }
                 if result.observe_reborrow != null && !result.observe_reborrow(result.context, saved_slot,
                     destination, convert(u64, element)) { return full; }
-                if copied_reference == null { copied_reference = origin; }
                 started = true;
                 i += 2;
                 continue;
@@ -1580,12 +1634,6 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
             i += 2;
         }
         started = true;
-    }
-    // Conditional owners still use a separate branch-local
-    // proof language. Do not erase a copy to fit that representation.
-    if copied_reference != null && storage.data != null {
-        *at = sem_get(copied_reference).start;
-        return "Stronghold needs a direct element address here because this block branches. Use the original reference, or take a fresh address such as &prices[0].";
     }
     // A transfer consumes a read even if the caller prints nothing.
     if length-i != 2 || (result.reads == 0 && !result.assigned && result.invocation == null) { return stale; }

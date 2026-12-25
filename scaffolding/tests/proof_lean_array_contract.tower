@@ -360,7 +360,7 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
             var slot = d.slots.data[pos];
             pos++;
             if use == 13 {
-                if count != 0 || saved >= d.references.length || pos >= d.slots.length { return false; }
+                if saved >= d.references.length || pos >= d.slots.length { return false; }
                 lean_text(".reborrow "); lean_decimal(slot); lean_text(" ");
                 lean_decimal(d.slots.data[pos]); lean_text(" "); lean_decimal(d.references.data[saved]);
                 pos++;

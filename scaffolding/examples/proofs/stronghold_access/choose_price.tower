@@ -1,0 +1,24 @@
+import tower;
+
+// The discount changes the first price through a copy of its address.
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+    prices[2] = 81;
+
+    var first = &prices[0];
+    var price = first;
+    var previous = *first;
+    // Change 40 to 30 to try the other offer.
+    if prices[1] < 40 {
+        *price = prices[1];
+    } else {
+        *price = prices[2];
+    }
+    var current = price;
+    print(*current);
+    *current = previous;
+    print(*current);
+}

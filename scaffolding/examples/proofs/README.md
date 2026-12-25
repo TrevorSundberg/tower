@@ -2901,8 +2901,8 @@ build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Refere
 This rule covers new names for constant-index elements of one
 initialized, null-checked `usize` array with deferred release.
 You can pass the names to a checked transfer helper for distinct
-elements. In a block with price comparisons, use a direct address
-for each reference. The separate branch proof still needs it.
+elements. For a conditional write, see [Keep a reference across a
+choice](#keep-a-reference-across-a-choice).
 
 ### Restore a price through a copied reference
 
@@ -2942,6 +2942,87 @@ The proof checks which address and saved number each assignment
 uses, including the two rows that create each copied reference.
 A later read of the second element keeps its own permission
 through both writes to the first.
+
+### Keep a reference across a choice
+
+[Choose a price](stronghold_access/choose_price.tower) saves the
+first price and chooses a new one. Both paths write through the
+same reference. We can still copy that reference afterward.
+
+```tower
+var first = &prices[0];
+var price = first;
+var previous = *first;
+if prices[1] < 40 {
+    *price = prices[1];
+} else {
+    *price = prices[2];
+}
+var current = price;
+print(*current);
+*current = previous;
+print(*current);
+```
+
+On successful allocation the example prints 37 and 55. Change 40
+to 30 and it prints 81 and 55. Now change just the second write
+to `*first = prices[2];`. Stronghold rejects the copy of `price`
+after the choice, even with the limit back at 40. On one path
+`first` has changed the element and `price` has expired. Either
+write through the same name on both paths or take a fresh address
+afterward with `var current = &prices[0];`.
+
+The saved number in `previous` stays 55 throughout. Stronghold infers this from the
+operations. Try the example in the ordinary Playground. For
+the profile check and separate proof use a rebuilt compiler.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/choose_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Choice.lean &&
+  lean Choice.lean
+```
+
+The proof checks both paths and the code following the decision.
+You can copy a reference before or after a price comparison and
+between successive comparisons. Inside an arm you can also
+[make a local copy](#copy-a-reference-inside-a-branch).
+
+### Copy a reference inside a branch
+
+[Local offer](stronghold_access/local_offer.tower) gives each
+branch its own name for the price. No type or lifetime
+annotations are needed.
+
+```tower
+var price = &prices[0];
+if prices[1] < 40 {
+    var offer = price;
+    print(*offer);
+    *offer = prices[1];
+    var updated = offer;
+    print(*updated);
+} else {
+    var other = price;
+    *other = prices[2];
+    print(*other);
+}
+print(prices[0]);
+```
+
+On successful allocation this prints 55, 37 and 37. Change 40
+to 30 and the other path prints 81 twice. In the first branch,
+try changing `var updated = offer;` to `var updated = price;`.
+The write through `offer` ended the original reference. Copy
+the writer or take a fresh address. Stronghold checks that rule
+even when the test would always take the other path.
+
+After the choice, use the owner again. Both local names
+have left scope, and either write can invalidate `price`.
+The final indexed read uses a fresh borrow. Run the ordinary
+program in the Playground. To check it with the profile and
+replay the proof locally, use the commands above with
+`stronghold_access/local_offer.tower`.
 
 ### Read prices by index
 

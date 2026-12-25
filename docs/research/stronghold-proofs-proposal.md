@@ -14636,3 +14636,294 @@ package checks alone cannot establish public availability.
 in the proof when the caller copied a reference before the decision.
 An old name must remain unusable after a write in either reachable
 arm even when both arms happen to return the same value.
+
+### 2026-12-25 · A copied reference across a conditional write
+
+[Choose a price](../../scaffolding/examples/proofs/README.md#keep-a-reference-across-a-choice)
+distinguishes keeping a number from keeping the right to use an
+address. A writer can pass its address on after both arms use
+that name. If one arm writes through a different name, take a new
+address at the join. Neither the observed branch nor the stored
+number can prove that a particular address survived.
+
+**Decision.** Allow a checked copy before or after a decision
+and between successive decisions. Keep the scoped owner, null
+test, initialization, constant indices and deferred release.
+Keep the existing arm-local rule requiring a direct address.
+The compiler still checks the live write version on every copy
+and compares writer identities before renewing a slot across
+a join. Reject even an unused copy of an expired reference.
+The ordinary pointer grammar and code generation are unchanged.
+
+**What the proof checks.** Keep a distinct copy operation in
+the [projection](../../scaffolding/tests/proof_lean_array_contract.tower).
+[Lifetime](../../scaffolding/tests/proof_lean_last_write.tower)
+reconstructs the exact two declaration rows. The frame proof
+requires a fresh local and an unchanged source, heap and saved
+numbers. It applies to every compatible input frame. For
+conditional paths separate the use of the source from binding
+the new name. This lets the existing scopes observe both names.
+The source use is a permission check with no heap read. Version
+stamps give order on a path, with a logical binding step of
+three ticks. They give no physical offsets. The row decoder
+counts exactly two rows, and the slot checker locates the new
+local in the second row. The separate target check retains
+the source element even if there is no later load.
+
+[LiveCopies](../../scaffolding/tests/proof_lean_conditional.tower)
+ranges over every decomposition of a path at a copy. It obtains
+a scan of the prefix, a live source at the recorded index, an
+unused distinct destination slot, the element bound and a
+successful continuation under the new name. The proof uses
+`actualTargets`, `fromStart` and `scannedExact`. No equality of
+the stored values enters this argument. `forkCopies` applies to
+both choices. [chainCopies](../../scaffolding/tests/proof_lean_decision_chain.tower)
+uses the result for every list of choices. Both are required
+by the exported program theorems. `BindsSlot` retains the true
+binding operation when a read is traced to an address or a copy.
+A shared reader with no intervening write through its name
+keeps the original bytes. The checker still distinguishes a
+read after a write through that same name.
+
+**Limits.** Trust the projection from typed Foundation, the
+model of memory and the kernels. The proof covers this fragment
+and the exact exported projections. Compatible frame premises
+remain explicit for individual row execution. Full simulation
+from all compiler frames, arbitrary subobject references,
+branch-local pointer copies, escaping references, thread
+safety for arbitrary programs and backend correctness stay
+open. The profile runs without external proof replay.
+
+
+**Checks.** The first proof used propositional extensionality in
+sixteen declarations. Replacing the Boolean equivalence with
+direct reductions cleared them. After strengthening the result,
+updated the callers that unpack it and repeated the audits. On
+Linux x86-64 with LLVM 19 and Lean 4.37.0 the registered pair
+passed in 133.84 s. Lean reported no axioms for 775 named
+results on the example and 933 on a version with a second
+conditional restore and a final copy. Standalone Lean and Tower
+with one and four workers accepted both exports. The Tower
+reports agreed byte for byte on 5,654 and 6,129 declarations.
+Replacing fourteen proof bodies separately gave 28 rejections.
+Changing fifteen operands separately gave 30 rejections. Each
+failed at the auxiliary proof on line 1711187, earlier than
+the enclosing declaration expected by my first test. Controls
+include the untaken source, both writers and expired names
+after one and two joins.
+
+The profile driver passed in 273.06 s. The exporter accepted ten
+examples and rejected eight, including equal-value writes,
+unused stale copies and different writer slots. Of 288 interpreter
+runs on these eighteen programs, 144 ordinary runs and 80
+profile runs produced the expected output. The other 64 returned
+the expected diagnostics without output. These cover source
+and re-emitted Foundation, both interpreters, one and four jobs.
+Of 24 native builds, 20 ran correctly and four failed without
+producing IR or an executable. For the eight accepted pairs,
+optimized LLVM and the x86-64 `.text` bytes matched exactly.
+Concurrent qualification makes these functional checks only.
+
+```sh
+ctest --test-dir build/native -V -R '^tower-driver-stronghold-units$'
+LEAN_NUM_THREADS=2 TOWER_LEAN_JOBS=4 ctest --test-dir build/proofs -V -j2 -R '^tower-proof-(lean-)?(choose-price|restore-price|update-prices|write-through|return-price|branch-price|local-price|branch-call|price-changes|sale-label|trial-price|capped-price)$'
+```
+
+The other 22 registered checks passed in 1,405.99 s in an
+isolated proof build before strengthening the read results.
+This separate replay is outside the timed release recipe.
+
+**Previous qualification.** Four cold runs for restoring a price
+reached 900 s. Three repeats were superseded by concurrent pushes
+after 405.29, 160.57 and 770.79 s. Retained the checkpoints from
+each run, reviewed the slowest browser cases and kept the
+distinct first edits, fault contexts and platforms. The full
+recipe on tree `b08d6f7db` over `20358daeb` passed in 844.208 s
+with verified build inputs. ASan, TSan, all 154 native cases
+including restore-price, all 27 drivers, differential suites,
+bootstrap, packaging and verification of 299 deployed assets
+passed. Node had 556 passes and two skips. Playwright had 227
+passes and one skip. Verified the archive against SHA-256
+`8475544573fe4a869b6391fd8839992caf7da94a1424b912b9b6e83d4762a1a5`,
+compared 38 files in 29 packaged examples and checked the
+base and committed tree before pushing `f58b293a1`. Jenkins
+1125 selected the exact revision, with queue item 4935 waiting
+one millisecond. Record remote qualification separately.
+
+### 2026-12-25 · What does a copied reference read?
+
+**Gap and decision.** The read interval and byte origin proofs
+already tracked a copied address. Two stronger claims about all
+the updates between a binding and a load only quantified over
+direct address operations. A read made through a new name did
+not instantiate those claims. Require both kinds of binding in
+[CurrentReads and SharedReads](../../scaffolding/tests/proof_lean_borrowed_writes.tower)
+and in [ArmReads](../../scaffolding/tests/proof_lean_conditional.tower).
+
+The proof uses the actual binding, including its source when
+copied. `bindingVisits` exposes a prefix with the extra check
+on that source just before the new binding. `bindingWords`
+proves that neither binding reads or writes an element. From
+that point the permission proof follows the same name and
+element through the intervening operations. A current read
+follows updates by the writer through to the value that the
+machine supplies. A shared read with no intervening write by
+that name retains the original bytes. These proof obligations
+are also part of the exported decision chain. Runtime admission
+and code generation are unchanged.
+
+**Replay.** Rebuilt the proof tools and replayed the one-choice
+and two-decision examples with the stronger result. The registered
+choose-price pair passed in 110.11 s. The two audits now report
+777 and 935 names free of axioms. Lean's standalone kernel and
+the Tower kernel accepted the exports, with 5,656 and 6,131
+declarations respectively on each Tower worker setting.
+Replacing each of twelve proof bodies separately in the second
+export with expression 1523 produced 24 declaration type errors
+at their expected lines. Reuse the commands above. This does
+not yet imply safety of every program accepted by the profile.
+
+**Build decision.** Testing a further extension in isolation
+reached the semantic memory limit while compiling the main
+proof object. Move the existing read-proof generator to the
+decisions object and call the same entry point. The limits,
+checks and exported statements stay unchanged. Rebuilt against
+`f58b293a1`, compared the one-choice and two-decision Lean
+sources before and after the move and compared the Tower
+kernel binaries. All three comparisons were byte-identical.
+The branch-local extension remains separate.
+
+**Next check.** Track the first and final use of a name copied
+inside an arm. Reject a use of the old name after writing through
+the copy and prove the new name cannot escape to the continuation.
+
+### 2026-12-25 · Copying an address inside a branch
+
+A name introduced by copying an address has a first use and
+a final use in that arm. The other arm sees the original
+references. A local writer cannot escape by becoming the new
+writer of the outer reference. After a conditional local write
+use a fresh address in the continuation.
+
+**Decision.** Extend the [scoped array checker](../../scaffolding/stronghold/array_owner.tower)
+to validate the two consecutive declarations of a temporary
+and the new reference. The first operand must refer to
+an available current slot. Each alias has to be fresh. Check
+the previous writer before transferring a pending first use.
+The new name starts at the current version of that element.
+A copy can be its only use. The closing walk consumes the same
+two rows, rejects pending uses, and leaves slots occupied and
+inaccessible. The compact read-only form switches to the same
+per-element table as interleaved readers if it sees a copy.
+
+**Row decoding.** A pair of aliases may also introduce a store
+or a call. Decode the longer instructions first and then accept
+a pair only if the second operand names the first temporary.
+The complete reconstruction checks every slot in both arms
+and compares the rows. A source name and a slot are independent
+of the number that is stored in memory. No change to the
+ordinary Tower grammar or backend.
+
+**Program checks.** [Local offer](../../scaffolding/examples/proofs/stronghold_access/local_offer.tower)
+prints 55, 37, 37 or, with 40 changed to 30, prints 81 twice
+when allocation succeeds. In the first arm use `price` instead
+of `offer` for the second copy and Stronghold rejects it. An
+equal-value write still changes the version. A second example
+takes a fresh address after the first choice, restores a saved
+number through a new local reference and prints 55 twice more.
+
+On Linux x86-64 with LLVM 19 the unit driver passed in 349.39 s.
+Twelve good and ten bad inputs had the expected admission
+and proof export results. For both interpreters at one and
+four jobs on source and emitted Foundation there were 176
+ordinary successes, 96 Stronghold successes and 80 expected
+rejections without output. The cases include the opposite
+arm writing, losing an outer or an inner writer, a pending use,
+an unused copy, a copy after an index write and taking a fresh
+address. Eight additional Foundation edits changed temporaries,
+operands, index or order. Ordinary emission succeeded on all eight.
+All 16 Stronghold checks failed without emitting an artifact.
+
+For the original offer, the other outcome, the equal-value stale
+read, a copy from a local, a stale use in the other arm and the
+second decision, tested native source and Foundation emission in
+both profiles. Twenty of 24 builds ran with the expected output.
+All four invalid Stronghold builds left no executable or optimized
+IR. For the eight accepted pairs the optimized LLVM files and
+x86-64 text matched byte for byte. This comparison cannot prove
+backend correctness. Concurrent qualification precludes timing
+comparisons.
+
+**Proof.** The initial single decision passed both registered
+tests in 129.43 s with 777 names audited and 5,656 declarations
+checked. A first use does not identify the final use of a
+reference read several times. Strengthen the proof to quantify
+over every binding, including copies. `slotAccess` shows that a
+later mention of an existing slot must be a read or a renewal
+for the same element. A second binding would require an empty
+slot. `finalMention` decomposes a finite list at its last such
+occurrence. A first use rules out the empty case.
+
+`localLifetime` combines these facts and the existing closure
+proof. The name has a first use and a final read or renewal in
+that arm. There is no mention of that name later in the arm
+or in the continuation. Copying counts as a use of the source
+without loading an element. The result is required by
+`ForkLinked` for both arms, and by `ActiveScopes` at each
+decision along any selected path through a chain. This concerns
+the interpreted visits of the reconstructed Foundation rows.
+It trusts the extraction, the machine model and its primitive
+contracts, and the proof kernels. The ordinary build runs the
+admission check. Proof generation and replay are separate.
+
+**Replay.** Both registered tests passed again in 271.82 s.
+The final single and double decisions passed 780 and 938 named
+axiom checks in Lean 4.37.0, the standalone Lean checker and
+the Tower checker at one and four jobs with 5,661 and 6,136
+declarations respectively. One early replay started before
+the checker linked. Reran both worker counts once the checker
+existed. Replacing each of eleven bodies including all three
+new theorems with expression 1523 produced 22 declaration type
+mismatches at their own lines. Twelve individual argument
+changes to the two-decision plan produced 24 argument type
+mismatches on line 1,714,879. These include substituting a
+source, the stale outer writer, the local from the other arm
+and the local from the first decision. Use the build and replay
+instructions above with the local-offer pair. To reproduce the
+second input add `var previous = *price;` immediately after
+declaring `price` and put these statements after the final
+indexed print in the null guard.
+
+```tower
+var next = &prices[0];
+if prices[0] < 45 {
+    var restored = next;
+    *restored = previous;
+    print(*restored);
+    var current = restored;
+    print(*current);
+} else { print(*next); }
+```
+
+```sh
+ctest --test-dir build/native -V -R '^tower-driver-stronghold-units$'
+LEAN_NUM_THREADS=2 TOWER_LEAN_JOBS=4 ctest --test-dir build/proofs -V -j1 -R '^tower-proof-(lean-)?local-offer$'
+build/proofs/tower-proof-check "$PWD/scaffolding" --record-bindings "$PWD/chain.tower" > Chain.lean
+```
+
+**Qualification.** The earlier copy work hit the 900 s limit
+during deployment verification. A repeat missed the Wasm
+callback time bound on revision 2 at 1,032,804 ns for repair
+versus 285,864 ns fresh, with 36 of 37 operations executed.
+There were no wrong results, refusals, fallbacks, history
+failures or excess peaks on that fixture. Kept the threshold
+and all distinct tests. A new main superseded the next run
+after 516.85 s. Include the two sets of copy checks in the
+same full qualification after reconciling the compiler change.
+Record stage and test timings in the local qualification log.
+
+**Next check.** Trace every outstanding loan in the checked heap
+schedule back to a distinct grant. Two equal shared reads can
+cover the same bytes. Returning one must retain the other and
+the bytes must remain untouched for its entire lifetime. The
+general safety theorem for the profile remains open.

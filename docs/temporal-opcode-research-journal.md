@@ -264084,3 +264084,18 @@ fixture at one executable path gave median totals of 1127.45 ms before
 and 1132.12 ms after with identical objects and overlapping ranges.
 The first-edit size trial used 4,456,255 of 4,456,448 bytes. Check the
 complete package and browser suite through the tracked hooks.
+
+### 2026-12-25 · A reference across two decisions
+
+The [Stronghold proof journal](research/stronghold-proofs-proposal.md#2026-12-25--a-copied-reference-across-a-conditional-write)
+records how the checker distinguishes a saved price from an
+expired right to copy its address. The proof checks every
+choice of arms, including an untaken write through another
+reference. This change leaves temporal repair unchanged.
+
+### 2026-12-25 · A name used only in one branch
+
+The [Stronghold proof journal](research/stronghold-proofs-proposal.md#2026-12-25--copying-an-address-inside-a-branch)
+records the first and last use checks for an address copied
+in a conditional arm. This extends the proof of the selected
+Foundation operations and leaves temporal execution unchanged.

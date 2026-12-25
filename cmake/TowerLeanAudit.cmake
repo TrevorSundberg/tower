@@ -524,7 +524,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.controls)
                   if(UPDATE_PRICES OR WRITE_THROUGH OR RETURN_PRICE OR RESTORE_PRICE OR BRANCH_PRICE)
                     if(BRANCH_PRICE)
-                      if(CAPPED_PRICE)
+                      if(LOCAL_OFFER)
+                        set(module "recorded_local_offer")
+                      elseif(CHOOSE_PRICE)
+                        set(module "recorded_choose_price")
+                      elseif(CAPPED_PRICE)
                         set(module "recorded_capped_price")
                       elseif(TRIAL_PRICE)
                         set(module "recorded_trial_price")
@@ -605,6 +609,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkExact
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitsAppend
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sharedWrites
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bindingVisits
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bindingWords
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.boundUntilRead
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.liveUntilRead
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bodyWrites
@@ -627,6 +633,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readerControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.nameRemains
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sealedArm
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.slotAccess
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.finalMention
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localLifetime
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sealFork
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedDirect
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directRequired
@@ -732,6 +741,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.apartAppend
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.oneRow
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.rowSlots
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.preservesCopies
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.liveCopies
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkCopies
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.visitSource
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exclusiveWrites
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedReads
@@ -1003,6 +1015,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCopies
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.throughScopes
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.defsJoin
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainCopies
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainSafe
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.valuesReady
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.choicesExist

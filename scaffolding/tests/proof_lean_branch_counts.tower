@@ -332,6 +332,7 @@ fn lean_branch_counts(): void {
     puts("      exact Nat.add_le_add ih small");
     puts("    cases op with");
     puts("    | showOld _ => exact lift 1 2 (by decide)");
+    puts("    | reborrow _ _ _ => exact lift 2 2 (by decide)");
     puts("    | bind _ _ | writeTo _ _ _ => exact lift 1 3 (by decide)");
     puts("    | read s _ _ => cases s <;> exact lift 1 3 (by decide)");
     puts("    | write _ _ => exact lift 1 4 (by decide)");

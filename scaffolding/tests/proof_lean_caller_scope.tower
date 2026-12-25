@@ -1584,7 +1584,7 @@ export fn lean_caller_scope(): void {
     puts("    exact of_decide_eq_true decl");
     puts("  obtain ⟨live,repr,blank⟩ := bytesIn (m := m) (p := p) len lits step layout width ty");
     puts("  obtain ⟨out,ran⟩ := resumeScope (p := p) valid idle loans step layout width ty len lits pass");
-    puts("  exact ⟨out,ran,throughout body live repr blank pass allows ran.2.1⟩");
+    puts("  exact ⟨out,ran,throughout body (preservesCopies (heapSplitBool _ _ used).1) live repr blank pass allows ran.2.1⟩");
     puts("");
     puts("-- Establish preservation even when allocation fails. With no new");
     puts("-- events the permission checker starts the continuation unchanged.");
@@ -1972,7 +1972,7 @@ export fn lean_fork_results(): void {
     puts("theorem replayFork {c k w b p slots ids code f test decision output h}");
     puts("    (ok : ForkLinked c k w b p slots ids code f test decision output h) :");
     puts("    ForkResult k w b p f test h decision output := by");
-    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,caller,_,e,t,choice,out,x,_,_,_,_,read,chosen,_,_,use,_,ran,_,_,_,answer,_⟩ := ok");
+    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,caller,_,_,e,t,choice,out,x,_,_,_,_,read,chosen,_,_,use,_,ran,_,_,_,answer,_⟩ := ok");
     puts("  cases chosen");
     puts("  cases use");
     puts("  have printed := priceCompared (k := k) (f := f) (t := test) (p := p) read ran.2.1");
@@ -2052,7 +2052,7 @@ export fn lean_fork_results(): void {
     puts("theorem allForkInputs {c k w b p slots ids code f test decision output h}");
     puts("    (ok : ForkLinked c k w b p slots ids code f test decision output h) :");
     puts("    AllForkResults k w b p f test h := by");
-    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,all,_,_,_,_,_,step,layout,width,ty,_⟩ := ok");
+    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,all,_,_,_,_,_,_,step,layout,width,ty,_⟩ := ok");
     puts("  exact totalFork all step layout width ty");
     puts("");
 }
@@ -2157,7 +2157,7 @@ fn lean_chain_results(): void {
     puts("theorem replayPrices {c k w b p slots ids code ds ts tail h decisions output}");
     puts("    (ok : VerifiedChain c k w b p slots ids code ds ts tail h decisions output) :");
     puts("    ChainResult k w b p ds ts tail h decisions output := by");
-    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,caller,_,e,t,_,_,_,_,trace⟩ := ok");
+    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,caller,_,_,e,t,_,_,_,_,trace⟩ := ok");
     puts("  obtain ⟨choice,_,_,out,_,ran,_,_,answer,_⟩ := trace");
     puts("  have pureRun := pricesChosen (p := p) choice ran.2.1");
     puts("  rw [← answer] at pureRun");
@@ -2229,7 +2229,7 @@ fn lean_chain_results(): void {
     puts("theorem allChainInputs {c k w b p slots ids code ds ts tail h decisions output}");
     puts("    (ok : VerifiedChain c k w b p slots ids code ds ts tail h decisions output) :");
     puts("    AllChainResults k w b p ds ts tail h := by");
-    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,all,_,_,step,layout,width,ty,_⟩ := ok");
+    puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,all,_,_,_,step,layout,width,ty,_⟩ := ok");
     puts("  exact totalChain all step layout width ty");
     puts("");
 }

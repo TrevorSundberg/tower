@@ -190,6 +190,20 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=55; var p=&a[0]; var q=p; var sale=a[1]; *q=sale; var stale=p;}", stale_copy);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", stale_copy);
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=37; var p=&a[0]; var q=p; var old=*p; *q=old; print(*p);}", conflict);
+    // A copy after a choice requires the same reference to have
+    // survived both arms. Equal bytes do not establish that fact.
+    driver_units_fixture("choose_price.tower", "import tower; var a=alloc(usize,3); if a!=null {defer free(a); a[0]=55; a[1]=37; a[2]=81; var p=&a[0]; var q=p; var old=*p; if a[1]<40 {*q=a[1];} else {*q=a[2];} var r=q; print(*r); *r=old; print(*r);}");
+    profile_build(compiler, "choose_price.tower", "4", true, "choose_price.foundation", null);
+    profile_output(compiler, "choose_price.foundation", "--interpret-fast", null, "37\n55\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=37; a[1]=37; var p=&a[0]; var q=p; if a[1]<40 {*q=a[1];} else {*p=a[1];} var r=q;}", stale_copy);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", stale_copy);
+    // A local copy can be the writer. Reading the old name later
+    // is invalid even when the wrong arm happens not to execute.
+    driver_units_fixture("offer.tower", "import tower; var a=alloc(usize,3); if a!=null {defer free(a); a[0]=55; a[1]=37; a[2]=81; var p=&a[0]; if a[1]<40 {var q=p; print(*q); *q=a[1]; var r=q; print(*r);} else {var other=p; *other=a[2]; print(*other);} print(a[0]);}");
+    profile_build(compiler, "offer.tower", "4", true, "offer.foundation", null);
+    profile_output(compiler, "offer.foundation", "--interpret-fast", null, "55\n37\n37\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=37; a[1]=37; var p=&a[0]; if a[1]<40 {print(*p);} else {var q=p; *q=a[1]; var r=p; print(*r);} print(a[0]);}", "earlier write through another reference");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "earlier write through another reference");
     // One program covers the four ways an assignment can take the
     // address of its destination and read its source.
     driver_units_fixture("assign.tower", "import tower; var a=alloc(usize,4); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; a[3]=40; var p=&a[0]; var q=&a[1]; print(*p); *p=*q; print(*p); *p=a[2]; print(*p); a[3]=*p; var r=&a[3]; print(*r); a[2]=a[1]; var s=&a[2]; print(*s); print(*q);}");

@@ -1,0 +1,26 @@
+import tower;
+
+// Pick an offer. Each branch has its own name for the price.
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+    prices[2] = 81;
+    var price = &prices[0];
+
+    // Change 40 to 30 to try the other offer.
+    if prices[1] < 40 {
+        var offer = price;
+        print(*offer);
+        *offer = prices[1];
+        var updated = offer;
+        print(*updated);
+    } else {
+        var other = price;
+        *other = prices[2];
+        print(*other);
+    }
+    // Either branch could have changed the price.
+    print(prices[0]);
+}
