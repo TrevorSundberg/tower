@@ -40,6 +40,14 @@ took longer than an ordinary compile. The [measurements](temporal-opcode-researc
 end at Foundation. Code generation and linking were checked separately.
 The remaining proposals and earlier failures are open.
 
+The [imported syntax error and repair](temporal-opcode-research-journal.md#december-25--shifted-calls-in-the-retained-compiler)
+also exercise a change in loop length before an unchanged call. Removing
+and restoring a semicolon each skipped individual validation of 545,298,241
+guest operations. Rewriting the shifted history still touched 545,298,938
+rows per change. The comparison includes cancellation, late publication
+and a zero-dispatch repeat. It covers the frontend through Foundation.
+The normal CLI and the backend still need retained execution.
+
 An additional seven-proposal session on `f7be51a29` exposed one wrong
 diagnostic offset shared by the ordinary and retained guests. Both
 reported the caller's import cursor. The [corrected guest](temporal-opcode-research-journal.md#december-25--diagnostic-offsets-in-the-retained-compiler)

@@ -262255,3 +262255,161 @@ limits of the projection. Both driver suites and eight proof tests
 passed. Graph and Fast matched 128 valid executions and rejected
 160 invalid ones. One and four replay workers independently rejected
 all 27 replaced proof terms.
+
+### December 25 · Shifted calls in the retained compiler
+
+[General re-execution](temporal-opcode.md#direction-general-re-execution)
+remains the rule for ordinary guests and the compiler. The implementation
+here is in the [shared serial recorder](../scaffolding/host/native_opcode_serial.tower).
+The frontend submits one byte splice. It passes no information about
+parser stages, source names or declarations to the recorder.
+
+#### Why a one-byte deletion missed a large call
+
+Removing the semicolon after `return 23` in the imported source shortened
+the bulk input from 41,230 to 41,229 bytes. The old test for a reusable
+call checked after 494,212 rows. By then the edited execution had entered
+the callee. The first difference was at row 493,883. The edited caller
+reached the same call site after 494,200 rows. Neither the call site nor
+its argument values depended on the absolute row number.
+
+The recorder now looks up the next occurrence for the actual outer call
+site while moving forward. It compares the prefix that has already run.
+A single stretch of loads, scalar operations, control or phi transfers
+can appear or disappear. Other sites, literal identities and allocation
+lifetimes must line up for this optimization. Check incoming values,
+addresses, observed byte ranges and memory producers. When a write moves
+or changes size, include reads of previously unwritten bytes in its
+allocation. Stop at the last complete return before any affected reader.
+If no interval qualifies, keep validating and executing operations from
+the current position. No attempt starts over.
+
+An unchanged interval can still borrow blocks. A moved interval translates
+producer, control, next-visit, call argument and memory links into the
+candidate. Its writes use the new lifetime identities. It keeps the
+edited prefix and the original guest values in the matched interval.
+The temporary mapping dies at the end of the match. Cancelling discards
+the candidate without changing the parent. Finding the entry uses the
+site index. Checking the prefix and the outer calls still costs work,
+and materializing shifted links is linear in the reused rows.
+
+#### Evidence
+
+Built the [retained frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)
+from `3941acf4f` with LLVM 19, scalar O1 and one worker. Kept the same
+instrumented and ordinary objects when relinking the host. Linux x64,
+Xeon Gold 6130, CPU 26, `taskset -c 26 /usr/bin/time -v`. Used
+`longer.tower`, `broken.tower`, `longer.tower` with the same `main.tower`.
+The original host used the three groups without a verifier. The new
+host used `--sweep` to check every revision, including a cancelled undo,
+rejected late publication and a repeat. Revision timings exclude the
+oracles. The ordinary guest and fresh recording both compile all sources.
+Each time below is a single sample.
+
+| Edit | Previous inspections | New inspections | Guest dispatches on both | Previous repair | New repair | Fresh recording | Ordinary |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delete | 604,360,338 | 59,062,097 | 6,944,715 | 109.344 s | 42.651 s | 77.007 s | 1.708 s |
+| Restore | 624,532,265 | 79,234,024 | 27,120,696 | 117.644 s | 43.865 s | 79.922 s | 1.671 s |
+
+Both edits skipped validation of 545,298,241 guest operations and rewrote
+545,298,938 rows including literals. The diagnostic named `dep.tower`
+at byte 52 with an empty Foundation stream. Restoring the semicolon
+reproduced the initial Foundation and cleared stderr. The cancelled
+restoration took 43.892 s and left the accepted history intact. Repeating
+that parent took 25,347 ns with zero instructions executed or inspected.
+
+| Revision | Rows on both paths | Digest on both paths | Live bytes | Fresh bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Delete and parent repeat | 604,361,104 | 1652094551296876064 | 12,474,231,622 | 12,469,508,984 |
+| Restore | 624,533,232 | 12370673418364747607 | 13,022,347,280 | 12,999,476,072 |
+
+The digest comparison is within the same process. It includes raw values
+and can differ across linked hosts. Initial recording took 83.796 s
+before and 86.809 s afterward. With no oracles, the baseline process
+used 313.09 s wall, 286.92 s user, 26.13 s system and 26,135,788 KiB
+peak RSS. The checked run used 634.75 s wall, 587.75 s user, 46.70 s
+system and 26,278,412 KiB peak RSS including all reference work.
+Neither edit reached the 90% dispatch threshold. Wrong results, refusals,
+fallbacks, history and storage failures were each zero. This is a focused
+two-candidate run (`complete=0`).
+
+#### Linked regressions and limits
+
+The first loop test did not shift the intended call through the same
+path. LLVM unrolled the short reduction. An early zero-byte exit keeps
+the loop in the guest. Shrinking initially lost both calls because the
+old prefix had read the removed byte. Check whether a call actually
+consumed the byte. On growth, check the old destination too, including
+reads outside the previous observation. The expanded test varies the
+trip count, changes either sibling, and extends and shrinks a heap fill
+over a byte read only by the second sibling. Equal byte values still
+require the new producer. Verify all links against a fresh run.
+
+Adding the heap path exposed a peak regression in the separate recursive
+trap. Wasm revision 58 used 4,533 bytes against 4,353 fresh. The draft
+used 1,656 bytes and the workspace 2,877. A dense binding table consumed
+1,464 bytes for 122 sites after a path with seven sites. The trap used
+21. A single dense block can now use sparse bindings if the prior site
+count is small and both sparse tables during the first growth cost less
+than the block. The host also counts the temporary prefix mapping in
+peak workspace. These last two accounting and allocation changes followed
+the long compiler measurement. They leave the compiler's multi-block
+binding choice unchanged.
+
+Linked `serial_receipt.tower` against the isolated and ordinary
+`recursive_slots.tower` objects. Ran `recursive_slots` and `slots-sweep`
+on CPU 27 with Clang 19 and Node 22.23.5. The long run on each target
+checked 17 call edits plus 1,202 recursive edits, 203 cancellations,
+101 no-ops and 201 broad edits. Wrong, refused, fallback, history, slow
+and peak failure counts were all zero. Both targets dispatched 56,590
+operations in the recursive portion. Whole-process wall, user, system
+and peak RSS were 0.42 s, 0.17 s, 0.24 s and 2,288 KiB on x64 and
+0.25 s, 0.21 s, 0.03 s and 64,644 KiB on Wasm.
+
+Evidence is under `build/temporal-rejoin/evidence`. Keep the old
+mixed refusals open. The compiler still takes far longer than ordinary
+execution. Next, measure block-relative links so a shift can preserve
+internal edges without rewriting every row. Check crossings, lifetime
+changes and the first later edit before counting any speedup. The
+ordinary CLI, retained code generation and the complete compiler sweeps
+remain open.
+
+#### Binding growth during broad heap edits
+
+The wider linked checks found four Wasm peak failures in `isolated_heap`.
+After a 12-site path the next revision visited 88 sites. Growing a sparse
+table to 127 entries used more memory than binding all 110 module sites.
+The peak with both tables live was 8,488 bytes against 7,900 fresh.
+On a single-block module the next insertion now moves the bindings to
+the dense block when that costs less than the next sparse table. Count
+both allocations during that move. The diagnostic build showed workspace
+falling from 2,952 to 2,244 bytes at the last instruction. Console probes
+distorted first-edit timing, so both linked hosts were rebuilt without
+them and checked again after both builds exited.
+
+Ran the configured project's `TOWER_SPLICE_TESTS` check on Linux x64
+and Wasm. All 40 summaries reported zero slow and peak failures. The 64
+Wasm heap edits included four broad edits with a worst repair of 55,053 ns.
+Repeated `slots-sweep` on each target on CPU 27 with the counts above.
+Wall, user, system and peak RSS were 0.41 s, 0.15 s, 0.25 s and 2,288 KiB
+on x64 and 0.22 s, 0.19 s, 0.02 s and 65,052 KiB on Wasm. The one-block
+migration does not apply to the measured compiler module. Logs are in
+`build/temporal-rejoin/evidence/heap-probe`. No tests were removed.
+
+#### First full qualification attempt
+
+The local tracked hook on tree `ba09dc15eb929d45c8610da758bc5f5027cc5553`
+and base `c5c4d0459` ran out of time. The native language lane reached
+127 of 148 tests before the 595 s core deadline. The slowest completed
+driver checks were Stronghold units at 280.06 s and Stronghold at 263.33 s.
+They ran concurrently. All 26 driver tests passed. The two sanitizer
+lanes and native artifact checks passed. The outer 900 s limit stopped
+the remaining jobs before the browser and Wasm matrices finished.
+
+Compared with the previous warm run, native input preparation took
+100 s against 6 s and the platform handoffs took 613 s against 10 s.
+The change to binding growth after the first linked run invalidated
+those build inputs. Prepare the updated sources under the repository's
+normal input checks and rerun the whole recipe. Preserve all suites.
+The partial timings are in
+`build/temporal-rejoin/evidence/qualification/ba09dc15eb-045849.checkpoints`.

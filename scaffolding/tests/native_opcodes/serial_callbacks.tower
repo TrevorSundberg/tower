@@ -122,18 +122,30 @@ fn check_call_ranges(): void {
     record(s,&input,&totals);
     var r = &s.old.ranges;
     require(r.boundary != 0 && r.returns.length == 2,"Missing two complete root calls");
-    var sequence: Splice[7] = {
+    var sequence: Splice[17] = {
         {"2a1c",3,0}, {"2a1c!",4,0}, {"2a1c",4,0}, {"2a1c",4,0},
-        {"2d1c",1,2}, {"2a1c",1,2}, {"2a1b",3,0}
+        {"2d1c",1,2}, {"2a1c",1,2}, {"2a1b",3,0},
+        {"2a1c!",3,0}, {"2a1b",3,0}, {"2d1b!",1,0}, {"2a1b",1,0},
+        {"Ha1b",0,3}, {"Ha1b!",4,0}, {"Ha1b",4,0},
+        {"Hb1b",1,2}, {"Hb1b!",4,0}, {"Hb1b",4,0}
     };
+    // Shift and change either sibling together. A changed first call
+    // leaves no matching interval, a changed second call leaves one.
+    var calls: u8[countof(sequence)] = {1,2,2,0,0,0,1,1,1,0,0,0,1,1,0,1,1};
     for (var i: usize = 0; i < countof(sequence); ++i) {
         var step = &sequence[i];
         require(bytes_assign_text(&input,step.text,strlen(step.text)),"Cannot form sibling edit");
-        edit(s,&input,&totals,step.prefix,step.suffix,i == 3 ? 0 : 1,i == 0 || i == 2);
+        var previous = r.boundary;
+        var length = s.old.input.length;
+        edit(s,&input,&totals,step.prefix,step.suffix,i == 3 ? 0 : 1,i == 0 || i == 2 || i == 7);
         require(r.returns.length == 2,"Lost a call after an indexed edit");
-        if i == 3 { continue; }
-        var retained = i == 4 || i == 5 ? 0 : r.returns.data[i == 1 || i == 2 ? 1 : 0].last;
+        var retained = calls[i] == 0 ? 0 : r.returns.data[calls[i]-1].last;
+        if input.length != length && retained != 0 {
+            require((input.length > length ? r.boundary > previous : r.boundary < previous) &&
+                s.relocated == retained-r.boundary,"Shifted calls lost their occurrence links");
+        } else { require(s.relocated == 0,"Reported stale relocation work"); }
         require(s.shared_through == retained,"Skipped a changed call or walked a reusable one");
+        if i == 3 { continue; }
         require((s.old.stats.inspected < s.old.stats.occurrences) == (retained != 0),
             "Wrong recorder work at a call boundary");
     }

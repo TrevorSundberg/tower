@@ -25,9 +25,11 @@ edit. Omit `--check` to run just the retained compiler.
 The host asks the shared serial recorder to index complete calls. On a
 single lane after one read, the recorder can reuse consecutive calls
 whose arguments, memory producers and observed input bytes still match.
-It stops at the last complete return before a changed dependency. Where
-the index cannot establish reuse, ordinary opcode repair continues at the
-current occurrence. The same index runs on the recursive guest in
+The call site's forward link can find the same invocation even if an
+earlier loop gained or lost visits. The recorder stops at the last
+complete return before a changed dependency. Where the index cannot
+establish reuse, ordinary opcode repair continues at the current
+occurrence. The same index runs on the recursive guest in
 [the linked tests](serial_callbacks.tower).
 
 This is a manual Linux x64 experiment through Foundation. Code generation
@@ -124,8 +126,13 @@ Require one recording, equal fresh and accepted digests and row counts,
 and zero reported failures. The revision timer excludes both oracles,
 input file I/O and output materialization. `executed` counts guest
 dispatches and `inspected` counts visits examined individually during
-validation. Checking the index, restoring live producers from their writes
-and managing shared storage take time outside those counts.
+validation. On a match, `shared_ops` counts guest operations whose
+individual validation was skipped. `shared_through` is the last reused
+return in the edited history. `relocated_rows` counts records rewritten
+to update links when the interval moves, including literal rows. A
+shifted interval still costs time proportional to its row count.
+All of this recorder work is inside the revision timer.
+
 To exercise insertion, syntax error, recovery
 and undo in the same session, append groups with the producers
 `longer.tower`, `broken.tower`, `longer.tower` and `original.tower`.
@@ -162,6 +169,14 @@ test "$(tail -c 8 bad.err | od -An -tu8 | tr -d ' ')" = 52
 test ! -s fix.err
 cmp grow.tower fix.tower
 ```
+
+To isolate the effect of changing the number of visits before a call,
+start the same sweep at `longer.tower` and use just the last two candidates,
+`broken.tower` and `longer.tower`. This deletes and restores the semicolon
+in the imported producer. Compare the initial and repaired Foundation
+bytes. The cancelled restoration must preserve the diagnostic, and
+the parent repeat must report zero operations executed and inspected.
+This two-candidate run prints `complete=0`.
 
 The driver uses the [original proposal order](../temporal_slice/session.tower).
 Number candidates from one. Before candidates 2, 13, 24 and every eleventh
