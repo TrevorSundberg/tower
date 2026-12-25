@@ -14927,3 +14927,275 @@ schedule back to a distinct grant. Two equal shared reads can
 cover the same bytes. Returning one must retain the other and
 the bytes must remain untouched for its entire lifetime. The
 general safety theorem for the profile remains open.
+
+### 2026-12-25 · Which grant protects this byte?
+
+**Decision.** Prove a fact about the permission plan at every
+reachable step. A saved read can appear twice with exactly the
+same identity, address, width, permission and value. Equality
+of their values does not distinguish their lifetimes. Granting
+a second reader and returning one reader must leave the older
+one protected.
+
+The [permission proof](../../scaffolding/tests/proof_lean_permission_ranges.tower)
+numbers grants by the length of the remaining plan immediately
+after the grant. This position is proof data only. `GrantStack`
+pairs the actual list of active loans with strictly increasing
+positions from newest to oldest. An advance consumes a real
+heap action. A lend adds the new position at the front, a drop
+follows `returnOne` and removes exactly one entry. The proof
+does not depend on distinct read descriptors.
+
+`grantOrigins` shows that each outstanding entry has a reachable
+grant in the same trace. At that grant its whole span fit a live
+block. Every intervening heap action left the range untouched,
+and all the bytes and the aggregate read are preserved. This
+is stronger than equality of the final contents. Writing the
+same bytes is still a write. An initial use of the library
+associativity lemma introduced propositional extensionality.
+Use the existing direct induction `joinActions` to keep the
+axiom list empty.
+
+The first version passed the local-offer pair in 121.53 s.
+The single and double decisions above gave 784 and 942 axiom
+audits and 5,670 and 6,145 declarations each at one and four
+Tower workers. Lean's standalone checker also accepted both.
+Substituting expression 1523 separately for eleven proofs,
+including the four new lemmas, produced 22 type mismatches at
+the altered declarations.
+
+**From a grant to its source.** Generalize the [byte
+origin lemma](../../scaffolding/tests/proof_lean_heap_borrows.tower)
+to any boundary. A load need not immediately follow a protected
+interval. Keep the existing load result as a corollary.
+`consumedActions` erases just the grants and returns, relating
+the remaining actions to the executable heap semantics. The
+prefix ending at the grant and its untouched suffix must reach
+the same machine as the permission path by determinism.
+
+Given the checked history leading to the initial machine,
+`grantSources` locates the allocation or resize that issued the
+borrowed identity, and for a shared loan gives the source and
+value of every byte at the grant and at the current instruction.
+The original derivation extends only through disjoint operations
+and reads. This excludes an intervening equal store and a
+replacement object at the same address. No initialization is
+assumed for an exclusive construction loan. A caller supplies
+the history of its own incoming state. A closed run from the
+empty heap uses the empty history.
+
+`CheckedSchedule` now requires these results in every reachable
+state in addition to progress, preservation and completion of
+the plan. The model concerns checked finite heap and permission
+histories. Translation to those histories, primitive contracts,
+the checkers and backend behavior remain explicit boundaries.
+This does not settle concurrent scheduling, safety of all admitted
+programs or Rust parity.
+
+The second run of the same local-offer pair passed in 142.14 s.
+The first and second projections passed 787 and 945 axiom
+audits respectively. Lean's standalone checker and Tower with
+one and four workers accepted both exports, with 5,675 and
+6,150 declarations. All 26 substitutions were rejected.
+
+### 2026-12-25 · Returning the newest matching loan
+
+**Observation.** Tower appended grants to its vector and erased
+the first match starting at index zero. The proof put a new grant
+at the front of its list and removed the first match in that
+list. Two identical shared grants alone conceal the discrepancy.
+Borrow the same initialized word twice with a shared loan for
+an interior byte in between. Returning the word once used to
+leave the vector in byte, word order. The proof expected word,
+byte in order of acquisition. The older grant's position matters
+to the proof of which bytes it protects. There was no conflicting
+write in this example.
+
+**Change.** Scan backward in [the Foundation model](../../scaffolding/compiler/foundation_memory.tower)
+and shift the entries after the match in order. The
+[lifetime test](../../scaffolding/tests/execution_meaning.tower)
+failed at the order assertion before this change and passed
+afterward at both widths. It checks protection by the surviving
+word, denial of another return after both word loans end, and a
+disjoint exclusive grant next to the still protected byte.
+No application bookkeeping or annotation is required.
+
+**Representation.** `closeLatest` describes the effect of
+searching from the end of an oldest-first list. `pushGrant`
+and `popGrant` show that reversing this list agrees with a grant
+or return on the newest-first list, including a missing match.
+An early proof used function extensionality when simplifying a
+branch. Exposing the exact option bind before splitting keeps
+the proof axiom-free. `vectorFollows` constructs a vector history
+from the same permission steps at every reachable prefix of a
+checked plan. Reversing its current vector gives exactly the
+active loan list, including multiplicity and order. The
+correspondence is proved for the two mathematical operations.
+The link to the concrete Tower loop is tested.
+
+The first replay of this change passed the registered pair in
+126.32 s. The two conditional projections passed 793 and 951
+named axiom checks. The standalone checker and Tower replay
+at one and four jobs accepted both, with 5,691 and 6,166 Tower
+declarations. Replacing each of 19 proofs in turn, including
+all six new ones, gave 38 rejections at the altered declarations.
+
+**Does the order change a decision?** Prove that an
+acquisition-order vector and the corresponding newest-first
+list give exactly the same answer on *any* candidate continuation.
+An incorrect return or a write too early is as important as a
+successful run. `scanReverse`, `checkGrants` and `checkRetirement`
+relate the scans. `vectorDecision` proves equality for all plans
+by induction, including moving a block and retiring the old
+identity. `vectorSchedule` gives that equality at every reachable
+prefix of a checked plan, even for continuations that fail.
+Both functions share the heap primitives. This is a proof
+about the executable definitions in the export.
+
+Exercise the actual Tower model on the relocated word, interior
+byte and repeated word in the [heap example](../../scaffolding/examples/stronghold_heap.tower).
+Export the two survivors of the first return at each target width.
+Check their exact order against both definitions. In addition to
+the concrete run, `vectorControls` checks 15 decisions per width
+including reads during an exclusive grant, conflicting stores,
+wrong identity or permission, premature release or move, and
+outstanding loans at the end. The source program supplies no
+lifetime annotations or proof terms.
+
+**Reproduction.** With the Linux parser-only Lean kernel build,
+Clang 19, LLVM 19, Lean 4.37.0 and the bootstrap compiler, build
+`tower-proof-check` and `tower-check-lean`. Run
+`LEAN_NUM_THREADS=2 TOWER_LEAN_JOBS=4 ctest --test-dir build -V -j1 -R '^tower-proof-(lean-)?(heap|local-offer)$'`.
+All four passed in 154.63 s. The heap and two conditional exports
+had 206, 799 and 957 axiom-free named declarations. The standalone
+checker and both Tower configurations accepted the three exports
+(1,700, 5,705 and 6,180 declarations). Replacing each of 25 proof
+bodies in the second conditional export gave 50 rejections at the
+altered lines. Swapping just the two links of the survivor list
+in the heap export left the result and plan untouched. All three
+replays rejected `rejectedPermissions`. Editing only one width
+at a time also failed elaboration at that theorem.
+
+**Next check.** The existing `permissionRanges` theorem connects
+accepted closed heap plans to `CheckedSchedule`. Prove the
+converse for the permission check and identify the first
+invalid step of a rejected plan, including a plan that ends
+with a live loan.
+The full profile still needs a proof that every accepted
+Foundation program supplies the required history and plan.
+
+**Qualification of the preceding work.** Jenkins #1125 passed
+on `f58b293a1` in 1,155.020 s including allocation after a
+0.001 s queue wait. Its two artifact downloads returned HTTP
+404 and the public receipt named `d9eec2ad2`. On the next tree
+`b7e5c96d2` over `228ed5a73` the full hook timed out at 900 s
+after 222 browser passes. No receipt or commit followed that
+attempt. Retained all distinct graphics, editor and mobile
+checks. A complete rerun with verified build inputs passed in
+824.595 s. It included 156 native and 27 driver tests, ASan and
+TSan, 556 Node passes and two skips, 227 browser passes and
+one skip, bootstrap comparison, platform packages, differential
+tests and deployment verification. Verified the archive checksum
+and 40 files in 31 examples before pushing `f3f42143a`.
+Jenkins #1129 succeeded on the exact commit. Queue 4948 waited
+40.301 s. The reported pipeline duration of 1,200.795 s includes
+a further wait for a Linux executor. The 20-minute timeout
+started after allocation and covered checkout through archiving.
+All 299 assets matched locally on Jenkins. Both artifacts were
+listed but the gateway returned 404 and the public receipt
+still named `d9eec2ad2`. Publication remains unverified.
+
+### 2026-12-25 · Does every legal permission plan pass?
+
+**Result.** For live initial loans the checker accepts a proposed
+plan if and only if it satisfies `Permissions`. This is completeness
+for an existing judgment. It does not require inferring a plan for
+every source program. [`permissionExact` and `vectorExact`](../../scaffolding/tests/proof_lean_heap_borrows.tower)
+give the two equivalences. `programPermissions` lifts the result
+to every successful heap projection. [`everyPlan32` and
+`everyPlan64`](../../scaffolding/tests/proof_lean_heap_permissions.tower)
+specialize it to the compiler exports for the heap example, still
+universally quantified over every proposal including rejected ones.
+
+The rule for returning a loan permits removing any matching grant.
+The executable checker picks the first in its newest-first list.
+In the reverse direction, generalize the remaining list to any
+other with the same multiplicity of each descriptor. Membership
+alone loses a second equal reader. `matchReturn` removes exactly
+one grant on both sides and preserves all other counts. `initializedGrant`
+uses the existing missing-byte witness, moved next to the read
+rule, to establish that a shared loan can read every byte. No
+additional work is inserted into compiled programs.
+
+Several standard permutation lemmas required propositional
+extensionality. A split under an existential also required
+function extensionality. Direct induction with counts and splitting
+the equality before choosing the returned list needed neither.
+The first audit exited with a report-order mismatch after successful
+Lean elaboration. Moved two print requests to the expected location
+and left the strict comparison intact. The four registered tests
+above passed in 250.05 s under concurrent qualification load.
+The heap and local-offer projections had 220 and 811 named axiom
+audits. The standalone checker and Tower with one and four workers
+accepted them, with 1,719 and 5,723 declarations. Replacing each of
+19 proof bodies with expression 1523 in the original heap export
+gave 38 rejections at the changed declarations.
+
+**Qualification.** The initial hook for the grant work on
+`63ebae4a6` over `235540d08` reached the 900 s limit after
+223 browser passes. The slowest cases exercise shader emission,
+compiler comments and mobile operations. Kept those distinct
+checks. Verified inputs reduced the time for platform handoffs
+from 600 to 14 s and x86 differential testing from 449 to 45 s.
+Stopped that rerun after 694.87 s because `4cafa654a` superseded
+the base. Neither run produced a receipt or commit. Reconciled
+the linker changes and verified the original seven input hashes
+before combining the proofs for fresh qualification.
+
+### 2026-12-25 · Where does an invalid permission plan fail?
+
+**Diagnostic proof.** The [proof exporter](../../scaffolding/tests/proof_lean_permission_diagnostics.tower)
+constructs a cursor over the heap, live loans and pending actions.
+`diagnosisExact` relates a separate procedure for locating errors
+to the Boolean permission check. `rejectedAtFirst` characterizes
+rejection by the inductive judgment with live initial grants.
+The reported zero-based position admits a successful walk up to
+that point and a failure there. `onlyFirst` proves the position
+and reason are unique. `samePrefix` rules out repairing an invalid
+operation by changing only later steps. It deliberately excludes
+an incomplete plan. Appending a missing return can repair that.
+
+`reportedConflict` exhibits the request, an actual outstanding loan
+on the same allocation, both strict interval tests and an exclusive
+participant. `conflictByte` gives a byte belonging to both when both
+lengths are positive. An empty interior range can satisfy the two
+strict endpoint comparisons. The existing conservative policy for
+that case is unchanged. Neither comparison by itself establishes
+a common byte for an empty range.
+
+The [heap example](../../scaffolding/examples/stronghold_heap.tower)
+relocates the shared word and later writes it. Thirteen outcomes
+at each width distinguish an unreadable range, shrink or move with
+active loans, a pending retirement, stale identity, an unmatched
+return, missing or extra actions and a conflicting write. Stopping
+after 15 steps leaves a reader. Advancing then conflicts at step
+15, even if the next instruction returns the reader. Closing it
+first permits the rest of the plan. The first version of the
+fixture's pattern match depended on choice and propositional
+extensionality. Emit the ordinary exhaustive match locally instead.
+All named results must pass the existing empty-axiom audit.
+
+These are positions in the exported proof plan. Mapping the
+diagnostic to the originating Foundation instruction and user
+source is a separate step. The checker still needs a general
+proof relating all admitted programs to the modeled plans.
+
+The registered heap audit passed in 36.36 s, including all
+234 axiom checks. Lean's standalone kernel and Tower with one
+and four workers accepted the export of 1,799 declarations.
+Changing the result from step 15 to step 16 or changing the
+reason to an unknown loan caused the proof to fail at the same
+theorem. Substituting a different lambda for each of the 14
+new and 19 previous theorem bodies gave 66 rejections at the
+expected lines. The full [repository recipe](../../AGENTS.md#tower-jenkins-recipe)
+remains a separate check of the combined change.

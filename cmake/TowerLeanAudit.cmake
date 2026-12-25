@@ -235,9 +235,19 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
     BorrowRanges.borrowed BorrowRanges.appendEmpty
     BorrowRanges.addOffset BorrowRanges.loanFits
     BorrowRanges.writeOutsideLoan BorrowRanges.eventOutsideLoan
-    BorrowRanges.joinActions BorrowRanges.originAtUse
+    BorrowRanges.joinActions
+    returnAppend grantReverse pushGrant popGrant orderControls
+    scanReverse checkGrants checkRetirement vectorDecision vectorControls
+    BorrowRanges.originThrough BorrowRanges.originAtUse
     BorrowRanges.disjointOrShared BorrowRanges.eventKept
-    BorrowRanges.clearToRetire BorrowRanges.outstandingRows
+    BorrowRanges.clearToRetire
+    readMissing sameGrant
+    BorrowRanges.grantMember BorrowRanges.grantSubset
+    BorrowRanges.countReturn BorrowRanges.returnPresent
+    BorrowRanges.matchReturn BorrowRanges.initializedGrant
+    BorrowRanges.permissionsComplete BorrowRanges.permissionExact
+    BorrowRanges.vectorExact BorrowRanges.programPermissions
+    BorrowRanges.outstandingRows
     BorrowRanges.lifetimeAfter BorrowRanges.lifetimeReach
     BorrowRanges.trackedDemands BorrowRanges.matchingDemands
     BorrowRanges.demandAt BorrowRanges.competitors
@@ -845,8 +855,16 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.eventLive
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.schedulePreserves
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.scheduleProgress
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.vectorFollows
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.vectorSchedule
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.reachableLoans
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.finishLoans
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.mapGrants
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.removeGrant
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.advanceGrant
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.grantOrigins
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.consumedActions
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.grantSources
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedSchedule
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.permissionRanges
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.pathSchedule
@@ -1304,7 +1322,15 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
       heapSafety program32 program64 programSafety
       pairsSeparate noActiveBorrow oneReturned eventKeeps foundLive activeGrant activeDrop
       activeEvent activeScalar permissionsSafe permissionProgramSafe permissions32 permissions64
-      rejectedPermissions uses32 uses64 inferred32 inferred64 checkedBoundaries conflict32 conflict64
+      everyPlan32 everyPlan64 rejectedPermissions
+      LoanReport.inspectExact LoanReport.diagnosisExact
+      LoanReport.reportPermission LoanReport.reportProgram
+      LoanReport.locateFirst LoanReport.samePrefix
+      LoanReport.markedFirst LoanReport.onlyFirst
+      LoanReport.rejectedAtFirst LoanReport.conflictingGrant
+      LoanReport.conflictWitness LoanReport.conflictByte
+      LoanReport.reportedConflict LoanReport.recordedProblems
+      uses32 uses64 inferred32 inferred64 checkedBoundaries conflict32 conflict64
       denied32 denied64 denialSafe
       firstFaultStops faultWitness faultDenies stepMore safeTail faultBlocksMore noSafeExtension
       missingWitness missingDenies reused32 reused64 replacement32 replacement64 reuseSafe

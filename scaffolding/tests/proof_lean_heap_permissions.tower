@@ -4,6 +4,7 @@ import .compiler.foundation_memory;
 import .library.vector;
 import proof_lean_nat;
 
+extern fn lean_permission_diagnostics(): void;
 extern fn sem_equal(a: u8*, b: u8*): bool;
 
 // Test harness for the checked Foundation evaluator. Record changes at
@@ -16,19 +17,20 @@ struct BorrowWitness {
 
 struct BorrowRun {
     steps: vector(BorrowWitness);
+    after_return: MeaningBorrow[2];
     phase: usize;
     ok: bool;
 }
 
-fn borrow_change(m: Meaning*, p: MeaningPointer, exclusive: bool, opening: bool): bool {
+fn borrow_change(m: Meaning*, p: MeaningPointer, size: usize, exclusive: bool, opening: bool): bool {
     var trial = bits(BorrowRun*, m.context);
     var ok = false;
-    if !opening { ok = meaning_end_borrow(m, p, 4, exclusive, 1); }
-    else if exclusive { ok = meaning_borrow_exclusive(m, p, 4, 1); }
-    else { ok = meaning_borrow_shared(m, p, 4, 1); }
+    if !opening { ok = meaning_end_borrow(m, p, size, exclusive, 1); }
+    else if exclusive { ok = meaning_borrow_exclusive(m, p, size, 1); }
+    else { ok = meaning_borrow_shared(m, p, size, 1); }
     if !ok { return false; }
     var change: BorrowWitness = { step: m.events.length + m.heap_scalars.length, opening: opening,
-        borrow: { identity: p.identity, address: p.address, length: 4, exclusive: exclusive } };
+        borrow: { identity: p.identity, address: p.address, length: size, exclusive: exclusive } };
     return trial.steps.push(change);
 }
 
@@ -48,7 +50,7 @@ fn borrow_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
         if m.heap_scalars.length < 2 { trial.ok = false; return; }
         var a = &m.heap_scalars.data[1];
         var p: MeaningPointer = { identity: a.identity, address: a.address };
-        trial.ok = borrow_change(m, p, true, true)
+        trial.ok = borrow_change(m, p, 4, true, true)
             && borrow_blocked(m, p, true, "Exclusive borrow is active");
         trial.phase++;
     } else if trial.phase == 1 && n == 4 {
@@ -58,14 +60,19 @@ fn borrow_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
         var probe = *m;
         trial.ok = !meaning_can_retire(&probe, p.identity, 1)
             && probe.undefined != null && sem_equal(probe.undefined, "Allocation has active borrow")
-            && borrow_change(m, p, true, false);
+            && borrow_change(m, p, 4, true, false);
         trial.phase++;
     } else if trial.phase == 2 && n == 7 {
-        // Borrow the relocated first word twice before the printed read.
+        // An interior byte separates two equal readers. Returning
+        // one word leaves an observable order even on an equal read.
         if m.events.length < 3 { trial.ok = false; return; }
         var dest = &m.events.data[2];
         var p: MeaningPointer = { identity: dest.identity, address: dest.address };
-        trial.ok = borrow_change(m, p, false, true) && borrow_change(m, p, false, true)
+        var inside = p;
+        inside.address++;
+        trial.ok = borrow_change(m, p, 4, false, true)
+            && borrow_change(m, inside, 1, false, true)
+            && borrow_change(m, p, 4, false, true)
             && borrow_blocked(m, p, false, "Conflicting borrow");
         trial.phase++;
     }
@@ -79,23 +86,41 @@ fn borrow_print(m: Meaning*, node: void*, value: u64): void {
     }
     var a = &m.heap_scalars.data[3];
     var p: MeaningPointer = { identity: a.identity, address: a.address };
-    trial.ok = borrow_change(m, p, false, false) && m.borrows.length == 1
-        && borrow_blocked(m, p, false, "Conflicting borrow") && borrow_change(m, p, false, false);
+    var inside = p;
+    inside.address++;
+    if !borrow_change(m, p, 4, false, false) || m.borrows.length != 2 {
+        trial.ok = false;
+        return;
+    }
+    trial.after_return[0] = m.borrows.data[0];
+    trial.after_return[1] = m.borrows.data[1];
+    trial.ok = borrow_blocked(m, p, false, "Conflicting borrow")
+        && borrow_change(m, inside, 1, false, false) && m.borrows.length == 1
+        && borrow_blocked(m, p, false, "Conflicting borrow") && borrow_change(m, p, 4, false, false);
     trial.phase++;
 }
 
+fn emit_heap_loan(b: MeaningBorrow*): void {
+    lean_decimal(b.identity); lean_text(","); lean_decimal(b.address);
+    lean_text(","); lean_index(b.length);
+    puts(b.exclusive ? ",true⟩," : ",false⟩,");
+}
+
 fn emit_borrows(trial: BorrowRun*, m: Meaning*): bool {
-    if !trial.ok || trial.phase != 4 || trial.steps.length != 6 || m.borrows.length != 0 { return false; }
+    if !trial.ok || trial.phase != 4 || trial.steps.length != 8 || m.borrows.length != 0 { return false; }
+    puts("def afterReturn : List Borrow := [");
+    for (var i = 0 .. 2) {
+        lean_text("  ⟨");
+        emit_heap_loan(&trial.after_return[i]);
+    }
+    puts("]");
     var n: usize = 0;
     puts("def permissions : List PermissionStep := [");
     foreach (var &change in &trial.steps) {
         if change.step < n { return false; }
         while n < change.step { puts("  .advance,"); n++; }
-        var b = &change.borrow;
         lean_text(change.opening ? "  .beginBorrow ⟨" : "  .endBorrow ⟨");
-        lean_decimal(b.identity); lean_text(","); lean_decimal(b.address);
-        lean_text(","); lean_index(b.length);
-        puts(b.exclusive ? ",true⟩," : ",false⟩,");
+        emit_heap_loan(&change.borrow);
     }
     var total = m.events.length + m.heap_scalars.length;
     while n < total { puts("  .advance,"); n++; }
@@ -158,6 +183,12 @@ fn permission_rules(): void {
     puts("    cases member with");
     puts("    | head => exact of_decide_eq_true ok");
     puts("    | tail _ member => exact ih tail b member");
+    puts("theorem sameGrant {b r : Borrow} (hit : sameBorrow b r = true) : b = r := by");
+    puts("  obtain ⟨id,start,len,mode⟩ := of_decide_eq_true hit");
+    puts("  cases b; cases r");
+    puts("  dsimp only at id start len mode");
+    puts("  subst_vars");
+    puts("  rfl");
     puts("theorem oneReturned {r bs rest} (pass : returnOne r bs = some rest) :");
     puts("    ∃ before after, bs = before ++ r :: after ∧ rest = before ++ after := by");
     puts("  induction bs generalizing rest with");
@@ -166,12 +197,7 @@ fn permission_rules(): void {
     puts("    rw [returnOne] at pass");
     puts("    split at pass");
     puts("    · rename_i ok");
-    puts("      obtain ⟨id, start, len, excl⟩ := of_decide_eq_true ok");
-    puts("      have eq : b = r := by");
-    puts("        cases b; cases r");
-    puts("        dsimp only at id start len excl");
-    puts("        subst_vars");
-    puts("        rfl");
+    puts("      have eq := sameGrant ok");
     puts("      injection pass with tail");
     puts("      subst b");
     puts("      exact ⟨[],bs,rfl,tail.symm⟩");
@@ -180,6 +206,86 @@ fn permission_rules(): void {
     puts("      obtain ⟨l, k, start, last⟩ := ih done");
     puts("      subst rest");
     puts("      exact ⟨b::l,k,congrArg (List.cons b) start,congrArg (List.cons b) last⟩");
+    puts("");
+    puts("-- The executable memory model appends each grant to a vector. The");
+    puts("-- checker lifts new grants at the front of its permission list.");
+    puts("-- Scan the vector from the end and close only its last matching");
+    puts("-- entry. The other entries retain their relative order.");
+    puts("def closeLatest (r : Borrow) : List Borrow → Option (List Borrow)");
+    puts("  | [] => none");
+    puts("  | b :: bs =>");
+    puts("    match closeLatest r bs with");
+    puts("    | some next => some (b :: next)");
+    puts("    | none => if sameBorrow b r then some bs else none");
+    puts("");
+    puts("theorem returnAppend (r b : Borrow) (xs : List Borrow) :");
+    puts("    returnOne r (xs ++ [b]) =");
+    puts("      match returnOne r xs with");
+    puts("      | some next => some (next ++ [b])");
+    puts("      | none => if sameBorrow b r then some xs else none := by");
+    puts("  induction xs with");
+    puts("  | nil =>");
+    puts("    change returnOne r [b] = (if sameBorrow b r then some [] else none)");
+    puts("    rw [returnOne]");
+    puts("    split <;> rfl");
+    puts("  | cons a xs ih =>");
+    puts("    rw [List.cons_append,returnOne,returnOne]");
+    puts("    by_cases h : sameBorrow a r = true");
+    puts("    · rw [ite_eq_left h,ite_eq_left h]");
+    puts("    · rw [ite_eq_right h,ite_eq_right h,ih]");
+    puts("      cases returnOne r xs with");
+    puts("      | some next => rfl");
+    puts("      | none =>");
+    puts("        change ((if sameBorrow b r then some xs else none).bind");
+    puts("          (fun ys => some (a :: ys))) =");
+    puts("          (if sameBorrow b r then some (a :: xs) else none)");
+    puts("        split <;> rfl");
+    puts("");
+    puts("theorem grantReverse (xs ys : List Borrow) :");
+    puts("    xs.reverseAux ys = xs.reverse ++ ys := by");
+    puts("  have aux (xs ys zs : List Borrow) :");
+    puts("      xs.reverseAux (ys ++ zs) = xs.reverseAux ys ++ zs := by");
+    puts("    induction xs generalizing ys with");
+    puts("    | nil => rfl");
+    puts("    | cons b xs ih => exact ih (b :: ys)");
+    puts("  exact aux xs [] ys");
+    puts("");
+    puts("theorem pushGrant (xs : List Borrow) (b : Borrow) :");
+    puts("    (xs ++ [b]).reverse = b :: xs.reverse := by");
+    puts("  have aux (xs ys : List Borrow) :");
+    puts("      (xs ++ [b]).reverseAux ys = b :: xs.reverseAux ys := by");
+    puts("    induction xs generalizing ys with");
+    puts("    | nil => rfl");
+    puts("    | cons a xs ih => exact ih (a :: ys)");
+    puts("  exact aux xs []");
+    puts("");
+    puts("theorem popGrant (xs : List Borrow) (r : Borrow) :");
+    puts("    returnOne r xs.reverse = (closeLatest r xs).map List.reverse := by");
+    puts("  induction xs with");
+    puts("  | nil => rfl");
+    puts("  | cons b xs ih =>");
+    puts("    change returnOne r (xs.reverseAux [b]) = _");
+    puts("    rw [grantReverse,returnAppend,ih,closeLatest]");
+    puts("    cases closeLatest r xs with");
+    puts("    | some next =>");
+    puts("      change some (next.reverse ++ [b]) = some (next.reverseAux [b])");
+    puts("      exact congrArg some (grantReverse next [b]).symm");
+    puts("    | none =>");
+    puts("      change (if sameBorrow b r then some xs.reverse else none) =");
+    puts("        Option.map List.reverse (if sameBorrow b r then some xs else none)");
+    puts("      split <;> rfl");
+    puts("");
+    puts("theorem orderControls :");
+    puts("    let r : Borrow := ⟨1,64,4,false⟩");
+    puts("    let q : Borrow := ⟨1,65,1,false⟩");
+    puts("    closeLatest r [r,q,r] = some [r,q] ∧");
+    puts("    returnOne r [r,q,r] = some [q,r] ∧");
+    puts("    closeLatest r [r,q] = some [q] ∧");
+    puts("    closeLatest r [q] = none ∧");
+    puts("    closeLatest {r with exclusive := true} [r,q] = none ∧");
+    puts("    closeLatest {r with identity := 2} [r,q] = none := by");
+    puts("  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩");
+    puts("");
     puts("def permissionCheck (m : Machine) (bs : List Borrow) (ops : List HeapAction) : List PermissionStep → Bool");
     puts("  | [] => bs.isEmpty && ops.isEmpty");
     puts("  | .beginBorrow b :: ss =>");
@@ -198,6 +304,127 @@ fn permission_rules(): void {
     puts("      | none => false");
     puts("      | some next => mayRetire e.oldIdentity bs && (mayRetire e.movedFrom bs &&");
     puts("          permissionCheck (afterEvent m e next) bs rest ss)");
+    puts("");
+    puts("-- Changing the order of the scan cannot change the decision.");
+    puts("-- Work with both Bool values, so this also covers refusals.");
+    puts("theorem scanReverse (check : List Borrow → Bool) (test : Borrow → Bool)");
+    puts("    (empty : check [] = true) (step : ∀ b bs, check (b::bs) = (test b && check bs))");
+    puts("    (v : List Borrow) : check v.reverse = check v := by");
+    puts("  have aux (xs acc : List Borrow) :");
+    puts("      check (xs.reverseAux acc) = (check xs && check acc) := by");
+    puts("    induction xs generalizing acc with");
+    puts("    | nil => rw [empty]; rfl");
+    puts("    | cons b bs ih =>");
+    puts("      change check (bs.reverseAux (b :: acc)) = _");
+    puts("      rw [ih,step,step]");
+    puts("      cases test b <;> cases check bs <;> rfl");
+    puts("  change check (v.reverseAux []) = _");
+    puts("  rw [aux,empty]");
+    puts("  cases check v <;> rfl");
+    puts("");
+    puts("theorem checkGrants (r : Borrow) (v : List Borrow) :");
+    puts("    borrowPairs r v.reverse = borrowPairs r v :=");
+    puts("  scanReverse (borrowPairs r)");
+    puts("    (fun t => decide (¬(borrowOverlap r t && (r.exclusive || t.exclusive))))");
+    puts("    rfl (fun _ _ => rfl) v");
+    puts("");
+    puts("theorem checkRetirement (id : Nat) (v : List Borrow) :");
+    puts("    mayRetire id v.reverse = mayRetire id v :=");
+    puts("  scanReverse (mayRetire id) (fun b => decide (id ≠ b.identity)) rfl (fun _ _ => rfl) v");
+    puts("");
+    puts("-- Compare the entire permission decision on arbitrary continuations.");
+    puts("-- Use the same primitive heap operations. Accumulate grants in the");
+    puts("-- executable model's order and remove the latest matching grant.");
+    puts("def vectorCheck (m : Machine) (v : List Borrow) (ops : List HeapAction) : List PermissionStep → Bool");
+    puts("  | [] => v.isEmpty && ops.isEmpty");
+    puts("  | .beginBorrow b :: ss =>");
+    puts("    decide (m.retiring = 0) && (borrowFound m.heap.blocks b && (sharedReady m b &&");
+    puts("      (borrowPairs b v && vectorCheck m (v ++ [b]) ops ss)))");
+    puts("  | .endBorrow b :: ss =>");
+    puts("    match closeLatest b v with");
+    puts("    | none => false");
+    puts("    | some u => decide (m.retiring = 0) && vectorCheck m u ops ss");
+    puts("  | .advance :: ss =>");
+    puts("    match ops with");
+    puts("    | [] => false");
+    puts("    | .scalar a :: rest => borrowPairs (scalarClaim a) v && vectorCheck (afterScalar m a) v rest ss");
+    puts("    | .event e :: rest =>");
+    puts("      match eventStep m.heap e with");
+    puts("      | none => false");
+    puts("      | some next => mayRetire e.oldIdentity v && (mayRetire e.movedFrom v &&");
+    puts("          vectorCheck (afterEvent m e next) v rest ss)");
+    puts("");
+    puts("theorem vectorDecision (m : Machine) (v : List Borrow) (ops : List HeapAction)");
+    puts("    (steps : List PermissionStep) :");
+    puts("    vectorCheck m v ops steps = permissionCheck m v.reverse ops steps := by");
+    puts("  induction steps generalizing m v ops with");
+    puts("  | nil =>");
+    puts("    cases v with");
+    puts("    | nil => rfl");
+    puts("    | cons b bs =>");
+    puts("      rw [vectorCheck,permissionCheck]");
+    puts("      change false = ((bs.reverseAux [b]).isEmpty && ops.isEmpty)");
+    puts("      rw [grantReverse]");
+    puts("      cases bs.reverse <;> rfl");
+    puts("  | cons s ss ih =>");
+    puts("    cases s with");
+    puts("    | beginBorrow b =>");
+    puts("      rw [vectorCheck,permissionCheck,ih,pushGrant,checkGrants]");
+    puts("    | endBorrow b =>");
+    puts("      rw [vectorCheck,permissionCheck,popGrant]");
+    puts("      cases closeLatest b v with");
+    puts("      | none => rfl");
+    puts("      | some u =>");
+    puts("        change (_ && vectorCheck m u ops ss) = (_ && permissionCheck m u.reverse ops ss)");
+    puts("        rw [ih]");
+    puts("    | advance =>");
+    puts("      cases ops with");
+    puts("      | nil => rfl");
+    puts("      | cons a xs =>");
+    puts("        cases a with");
+    puts("        | scalar x =>");
+    puts("          rw [vectorCheck,permissionCheck,checkGrants,ih]");
+    puts("        | event e =>");
+    puts("          rw [vectorCheck,permissionCheck]");
+    puts("          cases eventStep m.heap e with");
+    puts("          | none => rfl");
+    puts("          | some next =>");
+    puts("            change (mayRetire _ v && (mayRetire _ v && vectorCheck _ v xs ss)) =");
+    puts("              (mayRetire _ v.reverse && (mayRetire _ v.reverse && permissionCheck _ v.reverse xs ss))");
+    puts("            rw [checkRetirement,checkRetirement,ih]");
+    puts("");
+    puts("-- One word, its interior byte and a second shared loan on the");
+    puts("-- word. Authorize a write only after the last overlapping return.");
+    puts("def vectorCases (w : Nat) : Bool :=");
+    puts("  let r : Borrow := ⟨1,64,w,false⟩");
+    puts("  let q : Borrow := ⟨1,65,1,false⟩");
+    puts("  let x := {r with exclusive := true}");
+    puts("  let endR := PermissionStep.endBorrow r");
+    puts("  let endQ := PermissionStep.endBorrow q");
+    puts("  let m : Machine := ⟨⟨80,1,[⟨1,64,16,w,8,w,true⟩]⟩,fun _ => some 0,0⟩");
+    puts("  let read : HeapScalar := ⟨0,0,1,64,w,w,8,w,0,256^w-1,8,w,w,w,0,0,w⟩");
+    puts("  let store := {read with kind := 1}");
+    puts("  let free := HeapAction.event ⟨2,0,1,0,0,1,64,16,w,8,w⟩");
+    puts("  let move := HeapAction.event ⟨0,2,0,1,0,1,80,32,2*w+16,8,w⟩");
+    puts("  let retire := HeapAction.event ⟨2,0,1,0,0,2,64,16,w,8,w⟩");
+    puts("  let run := vectorCheck m [r,q,r]");
+    puts("  let done := [endR,endR,endQ,.advance]");
+    puts("  run [.scalar read] [endR,.advance,endQ,endR] &&");
+    puts("  run [.scalar store] done && run [free] done && run [move,retire] (done ++ [.advance]) &&");
+    puts("  !run [.scalar store] [endR,endQ,.advance,endR] &&");
+    puts("  !run [.scalar store] [endR,endR,.advance,endQ] &&");
+    puts("  !run [free] [endR,endQ,.advance,endR] &&");
+    puts("  !run [move,retire] [endR,endQ,.advance,.advance,endR] &&");
+    puts("  !run [] [endR,endQ,endR,endR] && !run [] [endR,endQ] &&");
+    puts("  !run [] [endR,endQ,.endBorrow x] &&");
+    puts("  !run [] [endR,endQ,.endBorrow {r with identity := 2}] &&");
+    puts("  !run [] [endR,endQ,.beginBorrow x,.endBorrow x,endR] &&");
+    puts("  run [] [endR,endQ,endR,.beginBorrow x,.endBorrow x] &&");
+    puts("  !vectorCheck m [x] [.scalar read] [.advance,.endBorrow x]");
+    puts("");
+    puts("theorem vectorControls : vectorCases 4 = true ∧ vectorCases 8 = true :=");
+    puts("  ⟨rfl,rfl⟩");
+    puts("");
     puts("-- A live block other than the object being retired survives first-fit");
     puts("-- placement, in-place renewal, release and coalescing without modification.");
     puts("theorem placeKeeps {b : Block} (live : b.live = true) (endAddr : Nat) (fresh : Block)");
@@ -427,6 +654,14 @@ fn permission_theorems(): void {
     puts("  permissionProgramSafe (by decide)");
     puts("theorem permissions64 : permissionExample Heap64.actual Heap64.limit Heap64.code Heap64.permissions :=");
     puts("  permissionProgramSafe (by decide)");
+    puts("theorem everyPlan32 (steps : List PermissionStep) :");
+    puts("    permissionProgram Heap32.actual Heap32.limit Heap32.code [42] steps = true ↔");
+    puts("    Permissions initialMachine [] (startFrame Heap32.actual).pending steps :=");
+    puts("  BorrowRanges.programPermissions projected32 steps");
+    puts("theorem everyPlan64 (steps : List PermissionStep) :");
+    puts("    permissionProgram Heap64.actual Heap64.limit Heap64.code [42] steps = true ↔");
+    puts("    Permissions initialMachine [] (startFrame Heap64.actual).pending steps :=");
+    puts("  BorrowRanges.programPermissions projected64 steps");
     puts("#print axioms pairsSeparate");
     puts("#print axioms noActiveBorrow");
     puts("#print axioms oneReturned");
@@ -440,6 +675,8 @@ fn permission_theorems(): void {
     puts("#print axioms permissionProgramSafe");
     puts("#print axioms permissions32");
     puts("#print axioms permissions64");
+    puts("#print axioms everyPlan32");
+    puts("#print axioms everyPlan64");
     puts("set_option backward.match.sparseCases false in");
     puts("def sameSchedule : List PermissionStep → List PermissionStep → Bool");
     puts("  | [], [] => true");
@@ -450,7 +687,7 @@ fn permission_theorems(): void {
     puts("-- Derive expected ranges from the actual stores and load. An independently");
     puts("-- safe schedule can still describe a different sequence of permissions.");
     puts("set_option backward.match.sparseCases false in");
-    puts("def permissionControls (c : Certificate) (observed : List PermissionStep) : Bool :=");
+    puts("def permissionControls (c : Certificate) (observed : List PermissionStep) (after : List Borrow) : Bool :=");
     puts("  let test : Option Bool := do");
     puts("    let first :: second :: _ :: read :: _ := c.scalars | none");
     puts("    let _ :: resize :: _ := c.events | none");
@@ -462,7 +699,13 @@ fn permission_theorems(): void {
     puts("    let check := permissionCheck initialMachine [] (startFrame c).pending");
     puts("    let pass := fun n => List.replicate n PermissionStep.advance");
     puts("    let hold := fun (b : Borrow) (n : Nat) => [PermissionStep.beginBorrow b] ++ pass n ++ [.endBorrow b]");
-    puts("    let two : List PermissionStep := [.beginBorrow shared, .beginBorrow shared, .advance, .endBorrow shared, .endBorrow shared]");
+    puts("    let inside : Borrow := ⟨shared.identity,shared.start+1,1,false⟩");
+    puts("    let some kept := closeLatest shared [shared,inside,shared] | none");
+    puts("    let some expected := returnOne shared [shared,inside,shared] | none");
+    puts("    guard (sameClaims after kept && sameClaims after.reverse expected)");
+    puts("    guard (!sameClaims after [inside,shared])");
+    puts("    let two : List PermissionStep := [.beginBorrow shared, .beginBorrow inside, .beginBorrow shared,");
+    puts("      .advance, .endBorrow shared, .endBorrow inside, .endBorrow shared]");
     puts("    let before := pass 3 ++ hold adjacent 1 ++ pass 3");
     puts("    let valid := before ++ two ++ pass 5");
     puts("    let swapped : List PermissionStep := [.beginBorrow shared, .beginBorrow exclusive, .endBorrow exclusive, .endBorrow shared]");
@@ -471,6 +714,7 @@ fn permission_theorems(): void {
     puts("    let early := before ++ hold shared 0 ++ hold shared 1 ++ pass 5");
     puts("    let changed := pass 3 ++ hold {adjacent with length := 1} 1 ++ pass 3 ++ two ++ pass 5");
     puts("    guard (sameSchedule observed valid)");
+    puts("    guard (vectorCheck initialMachine [] (startFrame c).pending observed)");
     puts("    guard (check single && check early && check changed)");
     puts("    guard (!(sameSchedule observed single || sameSchedule observed early || sameSchedule observed changed))");
     puts("    -- End the older of two disjoint grants while leaving the other active.");
@@ -495,7 +739,8 @@ fn permission_theorems(): void {
     puts("        check (valid ++ [.advance]) || check (valid.take (valid.length - 1)))");
     puts("  test.getD false");
     puts("theorem rejectedPermissions :");
-    puts("    permissionControls Heap32.actual Heap32.permissions = true ∧");
-    puts("    permissionControls Heap64.actual Heap64.permissions = true := by decide");
+    puts("    permissionControls Heap32.actual Heap32.permissions Heap32.afterReturn = true ∧");
+    puts("    permissionControls Heap64.actual Heap64.permissions Heap64.afterReturn = true := by decide");
     puts("#print axioms rejectedPermissions");
+    lean_permission_diagnostics();
 }

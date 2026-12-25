@@ -204,13 +204,36 @@ export fn meaning_lifetimes(width: usize): void {
     meaning_check(!meaning_heap_invariant(&m) && !meaning_heap_replay(&m), "unissued identity");
     m.blocks.data[0] = saved;
     meaning_check(meaning_heap_store(&m, first, &word, 42, 2), "fresh write");
+    // Make the order observable. Two identical shared grants alone
+    // cannot show which grant a return removed.
+    var inside = first;
+    inside.address++;
     meaning_check(meaning_borrow_shared(&m, first, width, 20), "first shared borrow");
+    meaning_check(meaning_borrow_shared(&m, inside, 1, 20), "shared interior byte");
     meaning_check(meaning_borrow_shared(&m, first, width, 21), "second shared borrow");
     var borrow_probe = m;
     meaning_check(!meaning_borrow_exclusive(&borrow_probe, first, width, 22)
         && borrow_probe.undefined == "Conflicting borrow", "shared borrow blocks exclusive access");
-    meaning_check(meaning_end_borrow(&m, first, width, false, 23), "end first shared borrow");
-    meaning_check(meaning_end_borrow(&m, first, width, false, 24), "end second shared borrow");
+    meaning_check(meaning_end_borrow(&m, first, width, false, 23) && m.borrows.length == 2
+        && m.borrows.data[0].address == first.address && m.borrows.data[0].length == width
+        && m.borrows.data[1].address == inside.address && m.borrows.data[1].length == 1,
+        "return must remove the newest matching shared borrow");
+    borrow_probe = m;
+    meaning_check(!meaning_borrow_exclusive(&borrow_probe, first, 1, 23)
+        && borrow_probe.undefined == "Conflicting borrow", "older whole-word grant still protects first byte");
+    meaning_check(meaning_end_borrow(&m, first, width, false, 24) && m.borrows.length == 1
+        && m.borrows.data[0].address == inside.address, "return skips a newer different grant");
+    borrow_probe = m;
+    meaning_check(!meaning_end_borrow(&borrow_probe, first, width, false, 24)
+        && borrow_probe.undefined == "Unknown borrow", "cannot return an exhausted permission");
+    meaning_check(meaning_borrow_exclusive(&m, first, 1, 24) && meaning_heap_replay(&m),
+        "the adjacent byte can now be written");
+    borrow_probe = m;
+    meaning_check(!meaning_borrow_exclusive(&borrow_probe, inside, 1, 24)
+        && borrow_probe.undefined == "Conflicting borrow", "interior byte stays shared");
+    meaning_check(meaning_end_borrow(&m, inside, 1, false, 24)
+        && meaning_end_borrow(&m, first, 1, true, 24) && m.borrows.length == 0,
+        "return distinct grants in either order");
     meaning_check(meaning_borrow_exclusive(&m, first, width, 25), "exclusive borrow");
     meaning_check(meaning_end_borrow(&m, first, width, true, 26), "end exclusive borrow");
     var invalid: MeaningBorrow = { identity: first.identity, address: first.address,

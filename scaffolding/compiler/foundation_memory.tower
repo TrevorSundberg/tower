@@ -961,7 +961,11 @@ fn meaning_borrow_exclusive(m: Meaning*, pointer: MeaningPointer, size: usize, a
 }
 
 fn meaning_end_borrow(m: Meaning*, pointer: MeaningPointer, size: usize, exclusive: bool, at: usize): bool {
-    for (var i = 0 .. m.borrows.length) {
+    // Grants append at the end. Match the newest loan first, like
+    // returnOne in the proof, even with equal shared borrows.
+    var i = m.borrows.length;
+    while i != 0 {
+        i--;
         var active = &m.borrows.data[i];
         if active.identity == pointer.identity && active.address == pointer.address
             && active.length == size && active.exclusive == exclusive {

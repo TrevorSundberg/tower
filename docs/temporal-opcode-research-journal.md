@@ -264182,3 +264182,28 @@ Median ns/file with new storage were 4286, 4291 and 2306 respectively.
 With reused storage they were 4267, 4266 and 2265. Massif peak heap bytes
 for the original and final readers were 23696 and 19128 with new storage,
 36952 and 36480 with reuse. This measures local file reads only.
+
+### 2026-12-25 · Returning one of two identical shared loans
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-25--returning-the-newest-matching-loan)
+records a discrepancy between the Foundation evaluator and the
+proof. Acquiring a word, an interior byte and that word again
+exposes which loan is left after returning the word. The
+evaluator now removes the newest match. The lifetime test failed
+before the change and passed afterward at both target widths.
+The proof traces every outstanding grant to the bytes it protects
+and relates both representations for every proposed continuation.
+Four registered tests passed in 154.63 s. Both Tower replay
+configurations and the standalone checker rejected reordered
+survivors. These results concern the modeled plans. Concrete
+execution is tested and general profile soundness remains open.
+
+The [follow-up proof](research/stronghold-proofs-proposal.md#2026-12-25--does-every-legal-permission-plan-pass)
+establishes the converse for the permission rules given live
+initial loans. A separate diagnostic identifies the unique first
+failing position and reason. Later steps cannot hide an invalid
+access. The position refers to a permission step, so source
+mapping is still open. The initial local recipe timed out after
+223 browser passes. After the linker change superseded the warm
+rerun, reconciled both journals, retained the full test set
+and combined the proofs for a fresh qualification.
