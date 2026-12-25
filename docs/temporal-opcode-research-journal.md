@@ -263811,3 +263811,30 @@ history on both widths. Only the program that writes through its
 live copy satisfies the borrowing rule. Replay also identifies
 the last store supplying each byte through that copy. This models
 Foundation accesses and changes no temporal execution rule.
+
+### 2026-12-25 · Standalone Wasm ABI and ECS partition checks
+
+On `f00e94ccd` the [standalone entry](../scaffolding/benchmarks/intgine/standalone/project.tower)
+now selects both Wasm targets with `--platforms`. Each links the ABI
+contract against its own scene object. The shared worker comparison uses
+the portable pool. It executes the ranges for widths 1, 2 and 4 on one
+thread. A missing libc abort import in the original probe is now bound
+to a Tower trap. A forced abort exited with failure in Chromium and
+Wasmtime. This does not establish multi-threaded Wasm execution.
+
+I ran `TOWERC=/path/to/towerc bash scaffolding/benchmarks/intgine/standalone/check.sh OUT --platforms`
+with a fresh output directory, Clang 19, QEMU, Wine 8 and Node 22.23.5.
+The prior Linux and Windows run took 13.78 seconds. The new run took
+19.41 seconds and preserved all 171 original files byte for byte.
+Chromium 159 and the Playground WASI host each passed the linked contract,
+4,921 math lines and both output streams for 20 cases. Wasmtime 52.0.1
+independently matched the WASI results. The combined five-target check
+matched 225 input and output files against the synthetic .NET fixture.
+
+The first Node built-in WASI adapter exited with signal 11 in the full
+batch on the 16,385-body case. That case passed alone. The existing
+TowerWASI host passed the same batch with binary standard streams.
+Keeping Wasm bytes in Chromium across inputs reduced one browser batch
+from 4.52 seconds to 2.29 seconds. Each input still gets its own instance.
+The [matrix](platform-target-matrix.md#standalone-intgine) tracks which
+hosts ran. Gameplay and temporal repair are separate checks.

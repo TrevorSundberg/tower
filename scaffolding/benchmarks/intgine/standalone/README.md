@@ -63,15 +63,17 @@ compare state internally. The x64 streams must match the frozen .NET
 results for [the six sizes](expected.sha256), the clamped frame,
 [six more revisions and seven worker sizes](linux.sha256).
 
-The `platforms` target adds Windows x64 to that same run. It always links
-the four PE executables. The [Windows module](windows_checks.tower)
+The `platforms` target adds Windows x64, WASI and browser Wasm to that
+same run. It always links the four PE executables. The [Windows module](windows_checks.tower)
 builds the thread and allocation import libraries with Tower's COFF
 writer. The [Linux](worker_comparison.tower) and [Windows](worker_windows.tower)
 entries select the host binding for the [shared worker test](worker_check.tower).
 
-On Debian with Wine 8, require the Windows checks with
+Use Node 22 and the Playground's locked dependencies. On Debian with Wine 8,
+install Chromium and require the Windows checks with
 
 ```sh
+(cd playground && npm ci && npx playwright install chromium)
 WINE64=/usr/lib/wine/wine64 TOWER_PROJECT_TARGET=platforms \
     TOWER_PROJECT_OUTPUT="$work/platforms" "$work/project"
 ```
@@ -82,6 +84,19 @@ as skipped. A missing requested runner, failed link, nonzero guest exit
 or output mismatch fails the run. The PE files and captured bytes are
 under `windows/` in the output directory. This target runs the ABI
 contract against a linked object. The DLL check belongs to `package`.
+
+The [Wasm checks](wasm_checks.tower) use the same inputs and x64 reference
+bytes for both targets. The [host adapter](../../../../playground/scripts/run-wasm-batch.mjs)
+runs WASI Preview 1 through `TowerWASI` on Node and browser Wasm through
+Playground's `executeWasm` in Chromium. Each program gets a fresh instance
+for every input. The `wasi/` and `browser/` directories contain the ABI
+object, linked contract, other modules and raw captures. Both hosts must
+execute and consume the complete input. A missing browser fails the run.
+
+The [portable worker entry](worker_portable.tower) checks ECS state at
+requested widths 1, 2 and 4, including partition boundaries and the tail.
+Its portable pool runs all partitions on one thread. The results establish
+state and output parity only. Multi-threaded Wasm remains untested.
 
 With the .NET 8 SDK and LLD 19 installed, `all` compares x64 against the
 live managed oracle. To audit the extra digests, hash the six corresponding

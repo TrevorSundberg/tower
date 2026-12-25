@@ -1,0 +1,60 @@
+import tower;
+import .fixture_files;
+import ...tools.linux_build_commands as commands;
+import ...tools.tool_process_linux;
+import ...host.package_paths_posix;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+
+struct SceneFiles { input: ByteBuffer; serial: ByteBuffer; parallel: ByteBuffer; }
+struct Batch { scenes: vector(SceneFiles); }
+
+// The scene generator reuses temporary names. Take ownership of the three
+// completed paths so both hosts can run the same cases in one session each.
+fn enqueue(batch: Batch*, input: ByteBuffer*, serial: ByteBuffer*, parallel: ByteBuffer*): bool {
+    if batch == null { return true; }
+    var files: SceneFiles = {input: *input, serial: *serial, parallel: *parallel};
+    if !vector_push(&batch.scenes, files) { return false; }
+    *input = default;
+    *serial = default;
+    *parallel = default;
+    return true;
+}
+
+fn close_batch(batch: Batch*): void {
+    foreach (var &scene in &batch.scenes) {
+        bytes_dispose(&scene.input);
+        bytes_dispose(&scene.serial);
+        bytes_dispose(&scene.parallel);
+    }
+    vector_dispose(&batch.scenes);
+}
+
+fn guest(args: vector(u8*)*, program: u8*, input: u8*, output: u8*): bool {
+    return tool_process_argument(args, program) && tool_process_argument(args, input)
+        && tool_process_argument(args, output);
+}
+
+fn check(batch: Batch*, adapter: u8*, host: u8*): bool {
+    var args: vector(u8*) = default;
+    var path: ByteBuffer = default;
+    defer { vector_dispose(&args); bytes_dispose(&path); }
+    if !guest(&args, "abi_contract.wasm", "/dev/null", "abi.stdout")
+        || !guest(&args, "math.wasm", "/dev/null", "tower.math") { return false; }
+    foreach (var &scene in &batch.scenes) {
+        if !guest(&args, "scene.wasm", scene.input.data, scene.serial.data)
+            || !guest(&args, "workers.wasm", scene.input.data, scene.parallel.data) { return false; }
+    }
+    var command: u8*[5] = {"/usr/bin/env", "node", adapter, host, null};
+    if !tool_process_argument(&args, null) || !commands.run(&command[0], args.data)
+        || !tool_join(&path, host, "abi.stdout") || !same_output("/dev/null", path.data)
+        || !tool_join(&path, host, "tower.math") || !same_output("tower.math", path.data) { return false; }
+    foreach (var &scene in &batch.scenes) {
+        if !tool_join(&path, host, scene.serial.data) || !same_output(scene.serial.data, path.data)
+            || !tool_join(&path, host, scene.parallel.data) || !same_output(scene.serial.data, path.data) { return false; }
+    }
+    commands.message("Verified standalone ABI, math, serial and single-threaded partition output on ");
+    commands.message(host); commands.message("\n");
+    return true;
+}

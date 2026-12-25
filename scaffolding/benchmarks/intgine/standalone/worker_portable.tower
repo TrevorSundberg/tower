@@ -1,0 +1,8 @@
+import tower;
+import ...host.work_portable;
+import worker_check;
+
+// The freestanding guests have no libc abort for the ECS allocator guards.
+export fn abort(): void { trap("standalone memory guard failed", 1); }
+
+check_workers();
