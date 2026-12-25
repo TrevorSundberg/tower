@@ -41,11 +41,12 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
     TOWERC="$native/towerc" CC="${CLANG:-clang-19}" TOWER_PROJECT_TARGET=check ./project-build)
   TOWERC="$native/towerc" bash scaffolding/benchmarks/intgine/standalone/check.sh "$stage/native" --native
   printf 'Prediction oracle stdout and stderr for %s\n' "$revision"
-  fixture=scaffolding/benchmarks/intgine/prediction
+  fixture="$repo/scaffolding/benchmarks/intgine/prediction"
   flags=(--target x86_64-pc-linux-gnu --cc "${CLANG:-clang-19}")
   if [[ -n ${TOWER_SYSROOT:-} ]]; then flags+=(--sysroot "$TOWER_SYSROOT"); fi
-  "$native/towerc" "$fixture/effects.tower" "${flags[@]}" --emit exe -o "$stage/effects"
-  bash "$fixture/check_effect_streams.sh" "$stage/effects" "$stage"
+  "$native/towerc" "$fixture/project.tower" "${flags[@]}" -o "$stage/prediction-project"
+  (cd "$stage" && TOWERC="$native/towerc" CC="${CLANG:-clang-19}" TOWER_PROJECT_DIR="$fixture" \
+    TOWER_PROJECT_TARGET=check TOWER_PREDICTION_RUNNER="$native/tower-execution-tests" ./prediction-project)
   "$native/towerc" scaffolding/tools/check_intgine.tower "${flags[@]}" --library --emit object -o "$stage/check-intgine.o"
   "$native/towerc" --link-executable "$stage/check-intgine.o" "$native/guest-host-library.o" -o "$stage/check-intgine"
   fixture_build="$native/intgine-fixtures"

@@ -3,7 +3,9 @@ import library.platform;
 
 var command: u8 = 0;
 platform_read(0, &command, 1);
-if command == 65 {
-    platform_write(1, &command, 1);
+// Accept both ASCII cases of A. Keep the original byte for stderr so
+// lowercase input exposes the order of the two writes.
+if (command & 0xdf) == 65 {
+    platform_write(1, "A", 1);
 }
 platform_write(2, &command, 1);

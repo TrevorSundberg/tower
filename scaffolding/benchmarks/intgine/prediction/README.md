@@ -48,12 +48,43 @@ of differing lanes in that write. An absent write has occurrence ID zero.
 The raw results preserve the diagnostic and its source offset for rejected
 candidates.
 
-For the effects fixture the clean native oracle checks stdout and stderr
-individually as well as in write order. Input `A` must write one `A` to each
-stream. Input `B` must leave stdout empty and write one `B` to stderr.
-The raw `.clean.stdout` and `.clean.stderr` files accompany the merged
-`.clean` result. The retained runner records stream and occurrence IDs in
-the trace.
+## Check effect order and destinations
+
+The [Tower entry](project.tower) builds [effects.tower](effects.tower) and
+checks three one-byte commands. Run it from the repository root on Linux
+x64 with Clang 19, the Debian ARM64 cross sysroot and QEMU user installed.
+
+```sh
+export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+export TOWER_PROJECT_DIR="$PWD/scaffolding/benchmarks/intgine/prediction"
+out=$(mktemp -d)
+"$TOWERC" "$TOWER_PROJECT_DIR/project.tower" --cc clang-19 -o "$out/project"
+(cd "$out" && TOWER_PROJECT_TARGET=check ./project)
+```
+
+| Input | stdout | stderr | Merged in write order |
+| --- | --- | --- | --- |
+| `A` | `A` | `A` | `AA` |
+| `B` | empty | `B` | `B` |
+| `a` | `A` | `a` | `Aa` |
+
+Each case runs twice. One run captures both writes through the same open
+file, so reversing the writes for `a` produces `aA` and fails. The other
+keeps the streams separate, so writing both bytes to stdout also fails.
+Compare the `.clean`, `.clean.stdout` and `.clean.stderr` files in the output
+directory. ARM64 files use an `arm64-` prefix. Select `TOWER_PROJECT_TARGET=native`
+for just the Linux x64 executable. Each invocation rebuilds the selected targets.
+
+For retained edits, set `TOWER_PREDICTION_RUNNER` to the absolute path of
+the matching `tower-execution-tests` executable. Keep the fixture in its
+source tree so the runner can resolve the scaffolding modules. Both Jenkins
+and `check.sh` supply this runner. The `graph-effects` and `fast-effects`
+modes apply `A → a → a → B → a → A` in one request per backend. They check
+merged bytes and the stream, offset and one-byte length of each write
+before publication. The repeated input must dispatch no guest operations
+and change no writes. See `graph-effects.trace` and `fast-effects.trace`.
+The older measurements below predate the lowercase probe and used a
+different guest instruction sequence.
 
 ## Measured results
 

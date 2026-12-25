@@ -168,13 +168,27 @@ fn prediction_trace(trace: ByteBuffer*, run: GraphTemporalRun*, prior: GraphTemp
     }
 }
 
+// The effects fixture writes one byte to stderr, optionally preceded by
+// one byte to stdout. The merged output alone cannot prove the destination.
+fn prediction_effect_streams(run: GraphTemporalRun*): void {
+    var count = run.output.length;
+    execution_check((count == 1 || count == 2) && run.writes.length == count, "prediction effect count");
+    for (var i: usize = 0; i < count; ++i) {
+        var effect = run.writes.data[i];
+        var stream: u32 = i + 1 == count ? 2 : 1;
+        execution_check(effect.stream == stream && effect.offset == i && effect.length == 1, "prediction effect stream and range");
+    }
+}
+
 fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
-    // RESOURCE_ROOT intgine-prediction graph|fast SOURCE TRACE INPUT EXPECTED ...
+    // RESOURCE_ROOT intgine-prediction BACKEND SOURCE TRACE INPUT EXPECTED ...
     execution_check(argc >= 8 && (argc - 6) % 2 == 0, "prediction arguments");
     var fresh_fast = strcmp(argv[3], "fresh-fast") == 0;
     var fresh = fresh_fast || strcmp(argv[3], "fresh-graph") == 0;
-    var fast = fresh_fast || strcmp(argv[3], "fast") == 0;
-    execution_check(fresh || fast || strcmp(argv[3], "graph") == 0, "prediction backend");
+    var fast_effects = strcmp(argv[3], "fast-effects") == 0;
+    var effects = fast_effects || strcmp(argv[3], "graph-effects") == 0;
+    var fast = fresh_fast || fast_effects || strcmp(argv[3], "fast") == 0;
+    execution_check(fresh || fast || effects || strcmp(argv[3], "graph") == 0, "prediction backend");
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
     execution_check(driver_read_file(argv[4], &source), "read prediction source");
@@ -234,6 +248,7 @@ fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
             ..default
         };
         execution_check(execution_bytes_equal(run.output.data, run.output.length, oracle.data, oracle.length), argv[arg]);
+        if effects { prediction_effect_streams(run); }
         prediction_trace(&trace, run, prior, graph_opcode_history(graph, run), convert(usize, (arg-6)/2));
         var publish = driver_clock();
         execution_check(graph_accept(graph), "publish verified prediction candidate");

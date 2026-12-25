@@ -46,9 +46,16 @@ fn tool_process_output(executable: u8*, args: u8**, output: i32): ToolProcessRes
 // Redirected stderr must not borrow stdout, which may already be redirected.
 // Descriptors remain caller-owned; the child closes only extra descriptor copies.
 fn tool_process_streams(executable: u8*, args: u8**, output: i32, error_output: i32): ToolProcessResult {
-    var stdout_stream: i32 = 1; var stderr_stream: i32 = 2;
+    return tool_process_stdio(executable, args, -1, output, error_output);
+}
+
+// Negative descriptors inherit their streams. Duplicate in stdin, stdout,
+// stderr order. A later source cannot borrow a stream already redirected.
+// The parent retains all descriptors, including a shared output and error fd.
+fn tool_process_stdio(executable: u8*, args: u8**, input: i32, output: i32, error_output: i32): ToolProcessResult {
+    var stdin_stream: i32 = 0; var stdout_stream: i32 = 1; var stderr_stream: i32 = 2;
     var invalid_argument: i32 = 22;
-    if error_output == stdout_stream {
+    if error_output == stdout_stream || (input >= 0 && (output == stdin_stream || error_output == stdin_stream)) {
         return init(ToolProcessResult) { kind: ToolProcessKind.RedirectFailed, error: invalid_argument, ..default };
     }
     var close_on_exec: i32 = 524288;
@@ -64,9 +71,11 @@ fn tool_process_streams(executable: u8*, args: u8**, output: i32, error_output: 
         close(pipe.reader);
         var failure: ToolLaunchFailure = { kind: ToolProcessKind.ExecFailed, ..default };
         var last_standard_stream = stderr_stream;
-        if (output >= 0 && dup2(output, stdout_stream) < 0)
+        if (input >= 0 && dup2(input, stdin_stream) < 0)
+            || (output >= 0 && dup2(output, stdout_stream) < 0)
             || (error_output >= 0 && dup2(error_output, stderr_stream) < 0) { failure.kind = ToolProcessKind.RedirectFailed; }
         else {
+            if input > last_standard_stream && input != output && input != error_output { close(input); }
             if output > last_standard_stream { close(output); }
             if error_output > last_standard_stream && error_output != output { close(error_output); }
             execv(executable, args);

@@ -701,7 +701,11 @@ checks both the decoder status and the caller's retained output after failure.
 
 `tool_process_checks.tower` validates the Linux tool runner with exact child
 arguments, empty strings, ordinary exits, signals, exec/redirection failures,
-large binary stdout capture and unchanged output on failure. Build it as
+binary stdin, merged writes, large binary stdout capture and unchanged
+output on failure. `tool_process_stdio` borrows the caller's descriptors
+and redirects the child in stdin, stdout, stderr order. Pass a negative
+descriptor to inherit a stream. For ordered capture, pass the same open
+file descriptor above 2 for both outputs. Build the test as
 a library object, link `guest-host-library.o`, then run it by absolute path.
 The argument helper avoids the published bootstrap's duplicate-literal issue
 when string literals are passed directly to inferred generic calls.

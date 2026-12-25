@@ -262088,3 +262088,53 @@ needs to find and validate later reusable call ranges without a linear
 search or a compiler-specific rule. The 31 historical mixed failures
 remain open. The full qualification tree also includes the later
 qualified-call diagnostic change from `721464418`.
+
+## 2026-12-25 — Verify Intgine prediction effects from a Tower entry
+
+At `e0990f703`, the split-stream check from `27ee08832` distinguished a
+wrong destination but accepted reversed writes. Both bytes were A. I moved
+the unconditional write before the branch in a disposable guest and the
+old shell check passed. All ten capture, input and reference files matched.
+
+The [prediction project](../scaffolding/benchmarks/intgine/prediction/project.tower)
+takes over the effects build, raw inputs, reference bytes, merged and split
+captures and the retained edit sequence. The Linux process helper borrows an
+input descriptor along with the two output descriptors. Descriptor failures
+are reported separately from child exits. The extended process tests reuse
+the binary output of an earlier child as input, including a NUL, and check
+both invalid descriptors and alias conflicts. No test was removed. The
+old script's A and B checks and artifact names remain in the Tower entry.
+
+Lowercase a must produce uppercase A on stdout before a on stderr.
+Reversing writes now fails only when the probe reaches the ordered case.
+The new Graph and Fast modes check the stream, byte range and count of
+candidate writes before publication, outside the measured intervals.
+They use opcode repair across six inputs including a repeated edit and
+retirement. No chronological repair or saved world copy is involved.
+
+With the Linux Release driver, LLVM 19 and .NET 9.0.321 I ran both
+`SAMPLES=1 bash scaffolding/benchmarks/intgine/prediction/check.sh BUILD OUT stable`
+and the corresponding `all` mode in a fresh directory. All four stable and
+16 full-mode backend runs passed. A disposable guest using a second branch
+and changing C to D required 30 Graph dispatches to retire stdout. Storing
+the uppercase byte in a second variable took 15. The final ASCII mask and
+literal stdout took 11 in both backends versus 8 on the original fixture.
+The additional stimulus changes the workload. These are correctness checks,
+not evidence of a faster simulation. For A to a both backends dispatched five
+operations, changed one write and dispatched zero on the repeated input.
+
+Nine bad native variants failed, covering reversal, both same-stream errors,
+swapped descriptors, a missing write, an extra NUL, stale stdout on retirement,
+a changed byte and guest failure. All three wrong-destination variants passed
+the merged-byte comparison in both generic backends. All six were rejected
+by the new effects modes. See the [platform matrix](platform-target-matrix.md#intgine-prediction-effects)
+for five actual execution targets. No private game sources were needed.
+
+The first relocated edit trial omitted the surrounding scaffolding root
+and the retained runner rejected it. In the full tree, removing the mask
+failed the lowercase expectation. Extending the disposable guest to accept
+D produced AD on both Linux targets. In-place and clean checks took 2.17
+and 2.21 seconds in single runs and matched all 34 files including two
+executables, 30 inputs, references and captures, and two retained traces.
+The `f7be51a29` update to unrelated source edit tests merged cleanly.
+Full qualification details are recorded separately against the staged tree.

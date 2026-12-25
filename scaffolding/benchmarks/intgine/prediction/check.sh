@@ -20,7 +20,7 @@ git rev-parse HEAD > "$out/revision"
 sha256sum "$fixture"/*.tower "$fixture"/Program.cs "$build/towerc" "$build/tower-execution-tests" > "$out/sources.sha256"
 lscpu > "$out/hardware.log"
 cat /proc/loadavg > "$out/load-before"
-for source in scene boundary effects; do
+for source in scene boundary project; do
     "$build/towerc" "$fixture/$source.tower" --target x86_64-pc-linux-gnu \
         --cc "${CLANG:-clang-19}" --emit exe -o "$out/$source" > "$out/$source.build.log" 2>&1
 done
@@ -67,7 +67,12 @@ for name in two capped changed one; do
     cmp "$out/$name.ref" "$out/$name.clean"
 done
 
-bash "$fixture/check_effect_streams.sh" "$out/effects" "$out"
+(
+    export TOWER_PROJECT_DIR="$PWD/$fixture"
+    cd "$out"
+    TOWERC="$build/towerc" CC="${CLANG:-clang-19}" TOWER_PROJECT_TARGET=native \
+        TOWER_PREDICTION_RUNNER="$build/tower-execution-tests" ./project
+) > "$out/effects.build.log" 2>&1
 
 printf 'fixture,backend,sample,exit\n' > "$out/status.csv"
 status=0

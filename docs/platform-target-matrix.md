@@ -26,6 +26,29 @@ Runs on Debian 12 x86-64 at source revision `23a8667675aa86378095b67ce3bb299f0c4
 | Windows x64 | Seven emitted PE executables, including raw and optimized CLI links | Debian 12, Wine 8.0 x64 | Pass on tree `0a68d61df8a113ee3409e98a5896a780d448ac85` (`b1e14199d`). Covers memory, foreign-library linking, browser exports, callbacks and the 64 KiB stack probe. |
 | macOS x64 / arm64 | Installed compiler, Mach-O execution and Cocoa examples | Native Intel / Apple silicon | Not run here |
 
+## Intgine prediction effects
+
+On Linux x64 with the Release driver built from `e0990f703` and LLVM 19,
+I compiled [effects.tower](../scaffolding/benchmarks/intgine/prediction/effects.tower)
+with SHA-256 `5d41b24c94dfb73c4c39ce1200a906753464e8d0b63e002ae3f824471edab616`.
+Each pass covers all three [inputs and expected outputs](../scaffolding/benchmarks/intgine/prediction/README.md#check-effect-order-and-destinations),
+once merged and once with stdout and stderr captured separately.
+
+| Target | Runner | Result |
+| --- | --- | --- |
+| Linux x64 | Native ELF | Pass |
+| Linux ARM64 | QEMU user 7.2.22 with `/usr/aarch64-linux-gnu` | Pass |
+| Windows x64 | Wine 8.0, private 64-bit prefix | Pass |
+| Wasm browser | Chromium 159.0.8154.6 through Playground `executeWasm` | Pass |
+| Wasm WASI | Wasmtime 52.0.1 | Pass |
+| macOS x64 and ARM64 | No run for this fixture | Not run |
+
+The Jenkins language stage uses the Tower project for both Linux targets.
+For the other runs I used the [example compiler targets](#example-execution-by-target)
+below. Wine and Wasmtime inherited the redirected file descriptors.
+In Chromium I supplied each byte through `stdin`, checked the default output
+and ran a separate instance with `platformImports` recording each stream.
+
 ## Floating-point conversion modes
 
 On base `e0af72383`, compiled the [width checks](../scaffolding/tests/float_width_conversion_test.tower)

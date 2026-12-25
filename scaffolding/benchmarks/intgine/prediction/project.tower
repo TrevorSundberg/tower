@@ -1,0 +1,113 @@
+import tower;
+import ...tools.linux_build_commands as commands;
+import ...tools.tool_process_linux;
+import ...tools.tool_streams_posix;
+import ...host.package_paths_posix;
+import ...host.driver_files;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc;
+
+extern fn fileno(file: void*): i32;
+extern fn perror(path: u8*): void;
+
+fn capture(args: u8**, input: u8*, output: u8*, error_output: u8*): bool {
+    var source = fopen(input, "rb");
+    if source == null { perror(input); return false; }
+    defer fclose(source);
+    var out = fopen(output, "wb");
+    if out == null { perror(output); return false; }
+    var err = out;
+    if error_output != null {
+        err = fopen(error_output, "wb");
+        if err == null { perror(error_output); fclose(out); return false; }
+    }
+    var ok = false;
+    var stdin_fd = fileno(source); var stdout_fd = fileno(out); var stderr_fd = fileno(err);
+    if stdin_fd >= 0 && stdout_fd >= 0 && stderr_fd >= 0 {
+        var result = tool_process_stdio(*args, args, stdin_fd, stdout_fd, stderr_fd);
+        ok = tool_process_status(result) == 0;
+        if result.error != 0 { commands.message(commands.strerror(result.error)); commands.message("\n"); }
+    }
+    if err != out && fclose(err) != 0 { ok = false; }
+    if fclose(out) != 0 { ok = false; }
+    if !ok { commands.message("Failed to capture "); commands.message(output); commands.message("\n"); }
+    return ok;
+}
+
+fn expect_bytes(path: u8*, wanted: u8*): bool {
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    var count = strlen(wanted);
+    if tool_read_file(path, count + 1, &data) && data.length == count
+        && (count == 0 || memcmp(data.data, wanted, count) == 0) { return true; }
+    commands.message("Unexpected bytes in "); commands.message(path); commands.message("\n");
+    return false;
+}
+
+// Keep the input, wanted merged bytes and both captures for the prediction harness.
+fn probe(args: u8**, prefix: u8*, name: u8*, command: u8*, merged: u8*, out: u8*, err: u8*): bool {
+    var suffixes: u8*[5] = {".in", ".ref", ".clean", ".clean.stdout", ".clean.stderr"};
+    var files: ByteBuffer[5] = default;
+    defer { for (var i = 0; i < 5; ++i) { bytes_dispose(&files[i]); } }
+    for (var i = 0; i < 5; ++i) {
+        if !bytes_append(&files[i], prefix, strlen(prefix)) || !bytes_append(&files[i], name, strlen(name))
+            || !bytes_append(&files[i], suffixes[i], strlen(suffixes[i])) || !bytes_push(&files[i], 0) { return false; }
+    }
+    if !driver_write_file(files[0].data, command, strlen(command)) { perror(files[0].data); return false; }
+    if !driver_write_file(files[1].data, merged, strlen(merged)) { perror(files[1].data); return false; }
+    return capture(args, files[0].data, files[2].data, null) && expect_bytes(files[2].data, merged)
+        && capture(args, files[0].data, files[3].data, files[4].data)
+        && expect_bytes(files[3].data, out) && expect_bytes(files[4].data, err);
+}
+
+fn check_target(source: u8*, arm: bool): bool {
+    var target = arm ? "aarch64-unknown-linux-gnu" : "x86_64-pc-linux-gnu";
+    var program = arm ? "./effects-arm64" : "./effects";
+    var sdk = arm ? "/usr/aarch64-linux-gnu" : getenv("TOWER_SYSROOT");
+    var build: u8*[14] = {"/usr/bin/env", getenv("TOWERC") ?? "towerc", source, "--target", target,
+        "--cc", getenv("CC") ?? "clang-19", "--emit", "exe", "-o", program, null, null, null};
+    if sdk != null && *sdk != 0 { build[11] = "--sysroot"; build[12] = sdk; }
+    var end: u8*[1] = {null};
+    if !commands.run(&build[0], &end[0]) { return false; }
+
+    var guest: u8*[6] = {"/usr/bin/env", "qemu-aarch64", "-L", sdk, program, null};
+    var args = arm ? &guest[0] : &guest[4];
+    var prefix = arm ? "arm64-" : "";
+    if !probe(args, prefix, "active", "A", "AA", "A", "A")
+        || !probe(args, prefix, "retired", "B", "B", "", "B")
+        || !probe(args, prefix, "ordered", "a", "Aa", "A", "a") { return false; }
+    commands.message("Verified prediction stream order and destinations on "); commands.message(target); commands.message("\n");
+    return true;
+}
+
+fn repair(runner: u8*, root: u8*, source: u8*, backend: u8*, trace: u8*): bool {
+    // Keep stdout, edit only stderr, repeat the edit, retire stdout and restore it.
+    var args: u8*[19] = {runner, root, "intgine-prediction", backend, source, trace,
+        "active.in", "active.ref", "ordered.in", "ordered.ref", "ordered.in", "ordered.ref",
+        "retired.in", "retired.ref", "ordered.in", "ordered.ref", "active.in", "active.ref", null};
+    var end: u8*[1] = {null};
+    if !commands.run(&args[0], &end[0]) { return false; }
+    commands.message("Verified retained prediction streams with "); commands.message(backend); commands.message("\n");
+    return true;
+}
+
+fn check(): bool {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var directory = getenv("TOWER_PROJECT_DIR") ?? ".";
+    if !tool_join(&source, directory, "effects.tower") { return false; }
+    var target = getenv("TOWER_PROJECT_TARGET") ?? "check";
+    var cross = strcmp(target, "check") == 0;
+    if !cross && strcmp(target, "native") != 0 { commands.message("Unknown prediction project target\n"); return false; }
+    if !check_target(source.data, false) || (cross && !check_target(source.data, true)) { return false; }
+    var runner = getenv("TOWER_PREDICTION_RUNNER");
+    if runner == null { return true; }
+    var root: ByteBuffer = default;
+    defer bytes_dispose(&root);
+    return tool_join(&root, directory, "../../..")
+        && repair(runner, root.data, source.data, "graph-effects", "graph-effects.trace")
+        && repair(runner, root.data, source.data, "fast-effects", "fast-effects.trace");
+}
+
+if !check() { commands.message("Prediction effects check failed\n"); exit(1); }
