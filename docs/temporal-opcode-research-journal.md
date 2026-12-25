@@ -263932,3 +263932,20 @@ recorder to rebuild. Check the existing generic transfer-offset
 experiment with compressed rows and the full compiler edit schedules.
 The historical mixed refusals remain open. This storage change adds
 no compiler-specific rule for deciding which work survives.
+
+### 2026-12-25 · Standalone Intgine on shared Wasm memory
+
+On Linux x64 at base `a90663eb4`, the [platforms target](../scaffolding/benchmarks/intgine/standalone/README.md#run-from-the-tower-entry)
+ran the same WASI threads reactor in Node and Chromium. For 65,535 bodies
+both hosts matched all 128 serial tick hashes from the .NET fixture.
+The worker check also compares six lanes per body after initialization,
+each command and nine boundary and tail probes. The final handoff tick
+required four distinct pthreads and compared every body again. It makes
+no assumption about the order or overlap of those threads.
+
+Both hosts rejected a portable module, too few worker slots, a repeated
+thread identity and a callback that skipped the body update. The local
+five-target check including Wine took 21.73 seconds with the built compiler
+and 21.99 seconds with the checked-in bootstrap. These times include
+compilation and host startup. They do not measure simulation speed or
+temporal repair. See the [matrix](platform-target-matrix.md#standalone-intgine).

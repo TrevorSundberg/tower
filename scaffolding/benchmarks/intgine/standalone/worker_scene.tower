@@ -151,7 +151,7 @@ fn close_worker_scene(scene: WorkerScene*): void {
     *scene = default;
 }
 
-fn advance_worker_scene(scene: WorkerScene*, command: Command): void {
+fn prepare_worker_jobs(scene: WorkerScene*, command: Command): void {
     for (var i: usize = 0; i < scene.range_count; ++i) {
         var range = scene.ranges[i];
         var target = command.target - convert(i32, range.offset);
@@ -162,6 +162,10 @@ fn advance_worker_scene(scene: WorkerScene*, command: Command): void {
         scene.jobs[i] = {rows: scene.rows, range: range, target: target, x: x, y: y};
         scene.pointers[i] = bits(void*, &scene.jobs[i]);
     }
+}
+
+fn advance_worker_scene(scene: WorkerScene*, command: Command): void {
+    prepare_worker_jobs(scene, command);
     if !work_pool_batch(&scene.pool, &scene.pointers[0], scene.range_count, 0, scene.pool.count - 1) {
         trap("standalone worker dispatch failed", 1);
     }

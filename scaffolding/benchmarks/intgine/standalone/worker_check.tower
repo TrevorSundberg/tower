@@ -13,6 +13,10 @@ fn check_tick(scenes: WorkerScene*, widths: usize, oracle: Body*, command: Comma
 }
 
 fn check_workers(): void {
+    check_workers_with(null);
+}
+
+fn check_workers_with(finish: function(void, WorkerScene*, Body*)): void {
     var header: u8[3];
     if !record(&header[0], sizeof(decltype(header))) { trap("Missing worker header", 0); }
     var count = index16(&header[0]);
@@ -51,5 +55,6 @@ fn check_workers(): void {
         }
     }
     check_tick(&scenes[0], countof(scenes), oracle, {target: convert(i32, count - 1), x: 127, y: 127});
+    if finish != null { finish(&scenes[2], oracle); }
     for (var i: usize = 0; i < countof(scenes); ++i) { close_worker_scene(&scenes[i]); }
 }

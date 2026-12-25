@@ -1,0 +1,54 @@
+import tower;
+import ...host.work_wasi;
+import ...host.work_memory_wasi;
+import ...host.memory_output_posix;
+import ...host.memory_trap;
+import ...library.work_pool;
+import worker_check;
+import worker_scene;
+import scene;
+
+// wasi-libc ssize_t and pthread_t are both 32 bits on this target.
+extern fn read(fd: i32, data: u8*, length: usize): i32;
+extern fn pthread_self(): usize;
+
+export fn platform_read(stream: u32, data: u8*, length: usize): i64 {
+    return stream == 0 ? convert(i64, read(0, data, length)) : -1;
+}
+
+struct Handoff { job: void*; thread: usize; }
+
+fn run_range(raw: void*): void {
+    var item = bits(Handoff*, raw);
+    item.thread = pthread_self();
+    body_range_job(item.job);
+}
+
+// Dynamic batch claims can legitimately all go to one lane. For one more
+// tick, admit every range before receiving any completion. Each slot stays
+// busy until received, independent of how quickly its thread finishes.
+fn check_handoff(scene: WorkerScene*, oracle: Body*): void {
+    var items: Handoff[4];
+    if !scene.pool.threaded || scene.pool.count != countof(items) || scene.range_count != countof(items) {
+        trap("expected four WASI worker slots", 1);
+    }
+    var target = scene.ranges[3].offset;
+    prepare_worker_jobs(scene, {target: convert(i32, target), x: -128, y: 127});
+    for (var i: usize = 0; i < countof(items); ++i) {
+        items[i] = {job: scene.pointers[i], thread: 0};
+        if !work_pool_admit_execute(&scene.pool, bits(void*, &items[i]), run_range) {
+            trap("worker handoff failed", 1);
+        }
+    }
+    advance(oracle, scene.count, target, -128, 127);
+    while scene.pool.running != 0 { work_pool_receive(&scene.pool, true); }
+    for (var i: usize = 0; i < countof(items); ++i) {
+        if items[i].thread == 0 || items[i].thread == pthread_self() { trap("missing worker thread", 1); }
+        for (var j: usize = 0; j < i; ++j) {
+            if items[i].thread == items[j].thread { trap("worker thread reused", 1); }
+        }
+    }
+    if !same_state(scene, oracle) { trap("WASI worker handoff differs from serial state", 1); }
+}
+
+export fn _start(): void { check_workers_with(check_handoff); }

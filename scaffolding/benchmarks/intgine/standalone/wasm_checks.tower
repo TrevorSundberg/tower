@@ -5,7 +5,42 @@ import ...tools.tool_process_linux;
 import ...host.package_paths_posix;
 import ...library.bytes;
 import ...library.bytes_types;
+import ...library.libc;
 import ...library.vector;
+
+extern fn chdir(path: u8*): i32;
+
+var target = "wasm32-unknown-wasip1-threads";
+
+// Mirror the shared compiler reactor's libc, heap wrappers and import allowlist.
+// Bind the ordinary Tower allocator and trap before asking wasi-sdk to supply
+// the thread stacks, TLS, pthread entry and shared memory startup.
+fn link_threads(out: u8*, clang: u8*, sdk: u8*): bool {
+    var root: ByteBuffer = default; var driver: ByteBuffer = default;
+    var imports: ByteBuffer = default; var allow: ByteBuffer = default;
+    defer { bytes_dispose(&root); bytes_dispose(&driver); bytes_dispose(&imports); bytes_dispose(&allow); }
+    if sdk == null {
+        var home = getenv("HOME");
+        if home == null || !tool_join(&root, home, ".cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux") { return false; }
+        sdk = root.data;
+    }
+    if !tool_path_identity(&root, sdk) || !tool_join(&driver, root.data, "bin/clang")
+        || !tool_path_identity(&imports, "cmake/WorkImports.txt")
+        || !suffix(&allow, "--allow-undefined-file=", imports.data) || chdir(out) != 0 { return false; }
+    var end: u8*[1] = {null};
+    var binder: u8*[7] = {"/usr/bin/env", clang, "bind.o", "-lLLVM-19", "-o", "bind", null};
+    var memory: u8*[10] = {"./bind", "alloc.ll", "memory.ll", "compiler_runtime_allocate", "tower_allocate",
+        "compiler_runtime_reallocate", "tower_reallocate", "compiler_runtime_deallocate", "tower_deallocate", null};
+    var workers: u8*[6] = {"./bind", "workers.ll", "bound.ll", "compiler_runtime_trap", "tower_trap", null};
+    var link: u8*[15] = {driver.data, "--target=wasm32-wasip1-threads", "-pthread", "-O2",
+        "bound.ll", "memory.ll", "-mexec-model=reactor", "-Xlinker", allow.data,
+        "-Wl,--import-memory,--export-memory,--export=work_thread_entry,--export=_start,--export-table,--growable-table",
+        "-Wl,-z,stack-size=2097152,--initial-memory=8388608,--max-memory=2147483648",
+        "-Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc,--wrap=aligned_alloc,--wrap=posix_memalign",
+        "-o", "workers.wasm", null};
+    return commands.run(&binder[0], &end[0]) && commands.run(&memory[0], &end[0])
+        && commands.run(&workers[0], &end[0]) && commands.run(&link[0], &end[0]);
+}
 
 struct SceneFiles { input: ByteBuffer; serial: ByteBuffer; parallel: ByteBuffer; }
 struct Batch { scenes: vector(SceneFiles); }
@@ -46,6 +81,10 @@ fn check(batch: Batch*, adapter: u8*, host: u8*): bool {
         if !guest(&args, "scene.wasm", scene.input.data, scene.serial.data)
             || !guest(&args, "workers.wasm", scene.input.data, scene.parallel.data) { return false; }
     }
+    // Widths two and four own separate, simultaneously live pools. Width
+    // one runs on the coordinator. Use the largest uneven scene for both.
+    if !tool_process_argument(&args, "--threads") || !tool_process_argument(&args, "6")
+        || !guest(&args, "../threads/workers.wasm", "workers-65535.in", "workers-65535.threaded") { return false; }
     var command: u8*[5] = {"/usr/bin/env", "node", adapter, host, null};
     if !tool_process_argument(&args, null) || !commands.run(&command[0], args.data)
         || !tool_join(&path, host, "abi.stdout") || !same_output("/dev/null", path.data)
@@ -54,7 +93,10 @@ fn check(batch: Batch*, adapter: u8*, host: u8*): bool {
         if !tool_join(&path, host, scene.serial.data) || !same_output(scene.serial.data, path.data)
             || !tool_join(&path, host, scene.parallel.data) || !same_output(scene.serial.data, path.data) { return false; }
     }
+    if !tool_join(&path, host, "workers-65535.threaded") || !same_output("workers-65535.serial", path.data) { return false; }
     commands.message("Verified standalone ABI, math, serial and single-threaded partition output on ");
+    commands.message(host); commands.message("\n");
+    commands.message("Verified standalone shared-memory WASI threads and four-worker handoff on ");
     commands.message(host); commands.message("\n");
     return true;
 }

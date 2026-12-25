@@ -69,10 +69,13 @@ builds the thread and allocation import libraries with Tower's COFF
 writer. The [Linux](worker_comparison.tower) and [Windows](worker_windows.tower)
 entries select the host binding for the [shared worker test](worker_check.tower).
 
-Use Node 22 and the Playground's locked dependencies. On Debian with Wine 8,
-install Chromium and require the Windows checks with
+Use Node 22, the Playground's locked dependencies, LLVM 19 development
+libraries and WASI SDK 34. Set `WASI_SDK_PATH` for an existing SDK or
+use the standard setup below. On Debian with Wine 8, install Chromium
+and require the Windows checks with
 
 ```sh
+bash playground/scripts/setup-wasi.sh
 (cd playground && npm ci && npx playwright install chromium)
 WINE64=/usr/lib/wine/wine64 TOWER_PROJECT_TARGET=platforms \
     TOWER_PROJECT_OUTPUT="$work/platforms" "$work/project"
@@ -95,8 +98,21 @@ execute and consume the complete input. A missing browser fails the run.
 
 The [portable worker entry](worker_portable.tower) checks ECS state at
 requested widths 1, 2 and 4, including partition boundaries and the tail.
-Its portable pool runs all partitions on one thread. The results establish
-state and output parity only. Multi-threaded Wasm remains untested.
+Its portable pool runs all partitions on one thread.
+
+The [threaded entry](worker_threaded.tower) builds a single WASI Preview 1
+threads reactor in `threads/workers.wasm`. Node and an isolated Chromium
+worker each run it on `workers-65535.in`. The coordinator runs width one.
+The two wider pools keep two and four pthreads alive together, so the host
+provides six worker slots. The shared test checks every body against the
+serial simulation after each tick and boundary probe. Each host's
+`workers-65535.threaded` must match all 128 serial hashes byte for byte.
+
+For one extra tick the test submits all four ranges before collecting any
+completion. It checks four distinct pthread identities, all different from
+the coordinator, and compares the resulting positions and velocities with
+serial execution. This verifies real worker participation independently of
+scheduling. It does not measure simultaneous execution or throughput.
 
 With the .NET 8 SDK and LLD 19 installed, `all` compares x64 against the
 live managed oracle. To audit the extra digests, hash the six corresponding

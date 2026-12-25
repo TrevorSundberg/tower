@@ -33,7 +33,9 @@ selects the ARM64 sysroot and QEMU runner and generates inputs without .NET.
 The [Windows module](../scaffolding/benchmarks/intgine/standalone/windows_checks.tower)
 builds the additional COFF imports and selects Wine for PE execution.
 The [Wasm module](../scaffolding/benchmarks/intgine/standalone/wasm_checks.tower)
-batches the same scenarios for both hosts and compares raw output.
+batches the same scenarios for both hosts and compares raw output. It
+also selects the WASI SDK thread target, shared memory limits, allocator
+bindings, worker capacity and reactor exports for the largest scene.
 The [JavaScript adapter](../playground/scripts/run-wasm-batch.mjs) transports
 bytes through TowerWASI and Chromium. The
 [packaging module](../scaffolding/benchmarks/intgine/standalone/package.tower)
