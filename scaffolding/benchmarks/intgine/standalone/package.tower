@@ -1,0 +1,118 @@
+import tower;
+import .fixture_files;
+import ...host.driver_files;
+import ...host.package_paths_posix;
+import ...tools.linux_build_commands as commands;
+import ...library.byte_span;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc;
+
+extern fn mkdir(path: u8*, mode: i32): i32;
+extern fn chdir(path: u8*): i32;
+extern fn strchr(text: u8*, value: i32): u8*;
+extern fn strrchr(text: u8*, value: i32): u8*;
+
+// llvm-readobj emits one Name line per export. Require one occurrence of
+// each ABI entry even if ordinal order changes. Never accept a partial list.
+fn verify_exports(): bool {
+    var report: ByteBuffer = default; var exports: ByteBuffer = default;
+    defer { bytes_dispose(&report); bytes_dispose(&exports); }
+    if !driver_read_file("pe.txt", &report) || strlen(report.data) != report.length { return false; }
+    var names: u8*[3] = {"intgine_fixture_v1_init", "intgine_fixture_v1_tick", "intgine_fixture_v1_words"};
+    var seen: bool[3] = default;
+    var x64 = false;
+    var opened = false; var named = false;
+    var line = report.data;
+    while *line != 0 {
+        var end = strchr(line, 10);
+        if end == null { return false; }
+        *end = 0;
+        if text_starts_with(line, "Import {") || text_starts_with(line, "DelayImport {") {
+            commands.message("Unexpected dependency in standalone Windows DLL\n");
+            return false;
+        }
+        if strcmp(line, "Format: COFF-x86-64") == 0 { x64 = true; }
+        if strcmp(line, "Export {") == 0 {
+            if opened { return false; }
+            opened = true; named = false;
+        }
+        if text_starts_with(line, "  Name: ") {
+            if !opened || named { return false; }
+            var name = line + strlen("  Name: ");
+            var i: usize = 0;
+            while i < countof(names) && strcmp(name, names[i]) != 0 { ++i; }
+            if i == countof(names) || seen[i] { return false; }
+            seen[i] = true; named = true;
+        }
+        if strcmp(line, "}") == 0 {
+            if !opened || !named { return false; }
+            opened = false;
+        }
+        line = end + 1;
+    }
+    if !x64 || opened { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        if !seen[i] || !bytes_append(&exports, names[i], strlen(names[i])) || !bytes_push(&exports, 10) { return false; }
+    }
+    return driver_write_file("exports.txt", exports.data, exports.length);
+}
+
+fn link_windows(root: u8*, linker: u8*, reader: u8*): bool {
+    var dll: ByteBuffer = default;
+    defer bytes_dispose(&dll);
+    if !tool_join(&dll, root, "app/intgine_fixture.dll") { return false; }
+    var link: u8*[14] = {"/usr/bin/env", linker, "/dll", "/noentry", "/nodefaultlib", "/noimplib",
+        "/machine:x64", "/Brepro", "/export:intgine_fixture_v1_words", "/export:intgine_fixture_v1_init",
+        "/export:intgine_fixture_v1_tick", "/out:app/intgine_fixture.dll", "scene.obj", null};
+    var end: u8*[1] = {null};
+    var inspect: u8*[6] = {"/usr/bin/env", reader, "--coff-imports", "--coff-exports", dll.data, null};
+    if !commands.run(&link[0], &end[0])
+        || capture_status(&inspect[0], "/dev/null", "pe.txt", null, false) != 0 { return false; }
+    if verify_exports() { return true; }
+    commands.message("Invalid standalone Windows ABI, see pe.txt\n");
+    return false;
+}
+
+fn copy_product(source: u8*, dest: u8*): bool {
+    var file: ByteBuffer = default;
+    defer bytes_dispose(&file);
+    if !driver_read_file(source, &file) { commands.perror(source); return false; }
+    if !driver_write_file(dest, file.data, file.length) { commands.perror(dest); return false; }
+    return true;
+}
+
+// Run from app with only the relocated host and its sibling libraries.
+// Keep the manifests outside the list of files that they describe.
+fn verify_app(directory: u8*, dotnet: u8*): bool {
+    var readme: ByteBuffer = default;
+    defer bytes_dispose(&readme);
+    if !tool_join(&readme, directory, "README.md") { return false; }
+    // Stage and hash the same list in filename order. The linker already
+    // wrote the DLL here, so it has no source directory prefix.
+    var files: u8*[10] = {"/usr/bin/sha256sum", "../check/17.in", readme.data,
+        "../check/build/bin/Standalone/release/Standalone.deps.json",
+        "../check/build/bin/Standalone/release/Standalone.dll",
+        "../check/build/bin/Standalone/release/Standalone.runtimeconfig.json",
+        "../check/corrected.in", "intgine_fixture.dll", "../check/libintgine_fixture.so", null};
+    for (var i: usize = 1; files[i] != null; ++i) {
+        var slash = strrchr(files[i], 47);
+        if slash == null { continue; }
+        if !copy_product(files[i], slash + 1) { return false; }
+        files[i] = slash + 1;
+    }
+    var run: u8*[5] = {"/usr/bin/env", dotnet, "Standalone.dll", "native-check", null};
+    return capture_status(&run[0], "17.in", "../17.bin", null, false) == 0
+        && same_output("../check/17.out", "../17.bin")
+        && capture_status(&run[0], "corrected.in", "../corrected.bin", null, false) == 0
+        && same_output("../check/corrected.out", "../corrected.bin")
+        && capture_status(&files[0], "/dev/null", "../files.sha256", null, false) == 0;
+}
+
+fn publish_app(directory: u8*, root: u8*, dotnet: u8*, linker: u8*, reader: u8*): bool {
+    if chdir(root) != 0 || mkdir("app", 448) != 0 { commands.perror(root); return false; }
+    var outputs: u8*[4] = {"/usr/bin/sha256sum", "17.bin", "corrected.bin", null};
+    return link_windows(root, linker, reader) && chdir("app") == 0 && verify_app(directory, dotnet)
+        && chdir("..") == 0 && capture_status(&outputs[0], "/dev/null", "outputs.sha256", null, false) == 0
+        && copy_product("files.sha256", "app/files.sha256") && copy_product("outputs.sha256", "app/outputs.sha256");
+}

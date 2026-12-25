@@ -54,9 +54,22 @@ and LLD 19 installed, the same executable can run the full comparison.
 TOWER_PROJECT_TARGET=all TOWER_PROJECT_OUTPUT="$work/full" "$work/project"
 ```
 
+To build the [relocatable host](#run-the-standalone-host) with both x64
+libraries, select `package`. This target runs the full comparison in
+`$work/bundle/check` before linking the Windows DLL. It then verifies
+the packaged inputs from `app` without adding the check directory to
+the host's library search path.
+
+```sh
+TOWER_PROJECT_TARGET=package TOWER_PROJECT_OUTPUT="$work/bundle" "$work/project"
+(cd "$work/bundle/app" && sha256sum --check files.sha256)
+```
+
 Use `CLANG` and `TOWER_SYSROOT` to select tools for compiling the fixtures.
 `DOTNET` and `LLD` select the optional managed host and shared library
-linker. The [prediction project](../prediction/project.tower) and this
+linker. Packaging also uses `LLD_LINK` and `LLVM_READOBJ`, which default
+to `lld-link-19` and `llvm-readobj-19`. The Linux sysroot applies only
+to the Linux builds. The [prediction project](../prediction/project.tower) and this
 entry share [binary capture and comparison](../fixture_files.tower).
 The program and its children keep diagnostics separate from state bytes.
 
@@ -198,8 +211,10 @@ also builds the C# project and compares all revisions.
 ## Run the standalone host
 
 From the repository root, `bash scaffolding/benchmarks/intgine/standalone/package.sh NEW_DIRECTORY`
-checks the paired Linux builds and writes a relocatable .NET 8 host to
-`NEW_DIRECTORY/app`. It includes the Linux x64 shared object, the cross-linked
+runs the [`package` target](#run-from-the-tower-entry) through the
+[shared launcher](check.sh). The [packaging module](package.tower)
+writes a relocatable .NET 8 host to `NEW_DIRECTORY/app`. It includes
+the Linux x64 shared object, the cross-linked
 Windows x64 DLL and two binary inputs. The same managed assembly loads either
 library through the three exported fixture ABI functions. The Windows DLL
 has no import dependencies. Linking and checking its export table can run

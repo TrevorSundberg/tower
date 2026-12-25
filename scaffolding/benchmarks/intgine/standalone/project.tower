@@ -1,6 +1,8 @@
 import tower;
 import .fixture_files;
+import package as distribution;
 import ...tools.linux_build_commands as commands;
+import ...tools.tool_process_linux;
 import ...host.driver_files;
 import ...host.package_paths_posix;
 import ...library.bytes;
@@ -29,15 +31,18 @@ fn tool_name(path: ByteBuffer*, name: u8*, fallback: u8*): u8* {
     return path.data;
 }
 
-fn compile(out: u8*, module_name: u8*, product: u8*, options: u8**): bool {
+fn compile_target(out: u8*, module_name: u8*, product: u8*, options: u8**, target: u8*, sysroot: u8*): bool {
     var src: ByteBuffer = default; var dest: ByteBuffer = default;
     defer { bytes_dispose(&src); bytes_dispose(&dest); }
     if !tool_join(&src, Source, module_name) || !tool_join(&dest, out, product) { return false; }
     var args: u8*[12] = {"/usr/bin/env", setting("TOWERC", "bootstrap/linux-x64/towerc"), src.data,
-        "--target", "x86_64-pc-linux-gnu", "--cc", setting("CLANG", "clang-19"), "-o", dest.data, null, null, null};
-    var sysroot = getenv("TOWER_SYSROOT");
+        "--target", target, "--cc", setting("CLANG", "clang-19"), "-o", dest.data, null, null, null};
     if sysroot != null && *sysroot != 0 { args[9] = "--sysroot"; args[10] = sysroot; }
     return commands.run(&args[0], options);
+}
+
+fn compile(out: u8*, module_name: u8*, product: u8*, options: u8**): bool {
+    return compile_target(out, module_name, product, options, "x86_64-pc-linux-gnu", getenv("TOWER_SYSROOT"));
 }
 
 fn build(out: u8*): bool {
@@ -206,12 +211,36 @@ fn check_all(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
     return true;
 }
 
+fn checks(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
+    return build(out) && chdir(out) == 0 && native_checks(directory)
+        && (dotnet == null || check_all(directory, out, dotnet, linker));
+}
+
+fn package_host(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
+    var checked: ByteBuffer = default; var link_path: ByteBuffer = default; var reader_path: ByteBuffer = default;
+    defer { bytes_dispose(&checked); bytes_dispose(&link_path); bytes_dispose(&reader_path); }
+    if !tool_join(&checked, out, "check") || mkdir(checked.data, 448) != 0 { return false; }
+    // Keep the check directory and its LD_LIBRARY_PATH in a child. The
+    // packaged host must resolve its own sibling library on both platforms.
+    var pid = fork();
+    if pid < 0 { commands.perror("fork"); return false; }
+    if pid == 0 { _exit(checks(directory, checked.data, dotnet, linker) ? 0 : 1); }
+    if tool_process_status(tool_process_wait(pid)) != 0 { return false; }
+    var link = tool_name(&link_path, "LLD_LINK", "lld-link-19");
+    var reader = tool_name(&reader_path, "LLVM_READOBJ", "llvm-readobj-19");
+    var options: u8*[4] = {"--library", "--emit", "object", null};
+    return link != null && reader != null
+        && compile_target(out, "scene_abi.tower", "scene.obj", &options[0], "x86_64-pc-windows-msvc", null)
+        && distribution.publish_app(directory, out, dotnet, link, reader);
+}
+
 fn check(): i32 {
     var target = setting("TOWER_PROJECT_TARGET", "native");
-    var all = strcmp(target, "all") == 0;
+    var package_app = strcmp(target, "package") == 0;
+    var all = package_app || strcmp(target, "all") == 0;
     var path = getenv("TOWER_PROJECT_OUTPUT");
     if (!all && strcmp(target, "native") != 0) || path == null || *path == 0 {
-        commands.message("Set TOWER_PROJECT_OUTPUT to a new directory and TOWER_PROJECT_TARGET to native or all\n");
+        commands.message("Set TOWER_PROJECT_OUTPUT to a new directory and TOWER_PROJECT_TARGET to native, all or package\n");
         return 2;
     }
     var directory: ByteBuffer = default; var out: ByteBuffer = default;
@@ -223,8 +252,9 @@ fn check(): i32 {
     if all && (dotnet == null || linker == null) { return 1; }
     if !tool_path_identity(&directory, Source) { commands.message("Run from the Tower repository root\n"); return 1; }
     if mkdir(path, 448) != 0 { commands.perror(path); return 1; }
-    if !tool_path_identity(&out, path) || !build(out.data) || chdir(out.data) != 0
-        || !native_checks(directory.data) || (all && !check_all(directory.data, out.data, dotnet, linker)) {
+    if !tool_path_identity(&out, path) || !(package_app
+        ? package_host(directory.data, out.data, dotnet, linker)
+        : checks(directory.data, out.data, dotnet, linker)) {
         commands.message("Standalone checks failed in "); commands.message(path); commands.message("\n");
         return 1;
     }

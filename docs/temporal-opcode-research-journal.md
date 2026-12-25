@@ -263285,3 +263285,41 @@ The first full local recipe on `00c4d1abe` was interrupted after
 After fast-forwarding to `58852dae4` I compared the five-file shader
 and example patch byte for byte, appended this entry after the Temporal
 notes, and started a complete qualification from the new base.
+
+## 2026-12-25 — Package the standalone spring host from its Tower entry
+
+The [entry](../scaffolding/benchmarks/intgine/standalone/project.tower)
+accepts `TOWER_PROJECT_TARGET=package`. The Linux x64 checks run in
+a child so their working directory and library path cannot supply a
+missing packaged library. The parent compiles the x64 Windows object
+without the Linux sysroot. The [package module](../scaffolding/benchmarks/intgine/standalone/package.tower)
+links the DLL, checks its machine, imports and three exports, stages the
+managed files and inputs, runs the packaged host and writes both manifests.
+[Direct and compatibility commands](../scaffolding/benchmarks/intgine/standalone/README.md#run-from-the-tower-entry)
+use the same project. The C# reference still uses its .NET project.
+
+On Linux x64 at `58852dae4` with .NET SDK 8.0.428, Clang and LLD 19,
+I ran `package.sh OUT`, then the compiled entry and the adapter, using
+the same fresh path with spaces each time. With a fixed Release compiler,
+all 114 files in the output root, app and top level of check matched
+by SHA-256, including 97 check products. I compared before editing the
+README shipped in the package. Wall times were 10.37 s, 9.51 s and
+10.37 s respectively. The direct command excludes driver compilation.
+Single observations do not establish a speedup. The old packaging steps
+and direct entry also agreed on all 114 files with the checked-in
+bootstrap and relative tool paths.
+
+In a private copy I selected the deleted input in place of the corrected
+input. The rebuilt and clean entries matched, as did their 114 products.
+Only the selected input, output and manifests changed from the original.
+Two valid export orders passed. Ten malformed reports failed, covering
+imports, delayed imports, wrong architecture, duplicate, extra, missing
+or renamed exports, absent names, truncation and embedded NUL. A bad
+option, occupied output path, failed compiler, managed check or linker,
+and an empty inspection result all failed before publication.
+
+The Windows x64 .NET 8.0.34 host loaded the packaged DLL under Wine 8.0.
+Thirteen simulation traces, seven worker sizes through 65,535 bodies and
+4,921 arithmetic lines matched Linux after normalizing text line endings.
+This covers the synthetic fixture under Wine. Native Windows, private
+gameplay captures and Unity were outside this comparison.
