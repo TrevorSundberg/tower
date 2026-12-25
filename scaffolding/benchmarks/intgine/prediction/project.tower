@@ -1,4 +1,5 @@
 import tower;
+import scenarios;
 import {BodyState} from scene_body;
 import ...tools.linux_build_commands as commands;
 import ...tools.tool_process_linux;
@@ -9,34 +10,10 @@ import ...library.bytes;
 import ...library.bytes_types;
 import ...library.libc;
 
-extern fn fileno(file: void*): i32;
 extern fn perror(path: u8*): void;
 
 fn capture(args: u8**, input: u8*, output: u8*, error_output: u8*, merge: bool): bool {
-    var source = fopen(input, "rb");
-    if source == null { perror(input); return false; }
-    defer fclose(source);
-    var out = fopen(output, "wb");
-    if out == null { perror(output); return false; }
-    var err = out;
-    if error_output != null {
-        err = fopen(error_output, "wb");
-        if err == null { perror(error_output); fclose(out); return false; }
-    }
-    var ok = false;
-    var stdin_fd = fileno(source); var stdout_fd = fileno(out); var stderr_fd = fileno(err);
-    if stdin_fd >= 0 && stdout_fd >= 0 && stderr_fd >= 0 {
-        // The scene and boundary contracts require stdout. Inherit stderr
-        // for diagnostics so sending a state to the wrong stream cannot pass.
-        if error_output == null && !merge { stderr_fd = -1; }
-        var result = tool_process_stdio(*args, args, stdin_fd, stdout_fd, stderr_fd);
-        ok = tool_process_status(result) == 0;
-        if result.error != 0 { commands.message(commands.strerror(result.error)); commands.message("\n"); }
-    }
-    if err != out && fclose(err) != 0 { ok = false; }
-    if fclose(out) != 0 { ok = false; }
-    if !ok { commands.message("Failed to capture "); commands.message(output); commands.message("\n"); }
-    return ok;
+    return capture_status(args, input, output, error_output, merge) == 0;
 }
 
 fn expect_bytes(path: u8*, wanted: u8*, count: usize): bool {
@@ -167,15 +144,26 @@ fn check(): bool {
     if !tool_join(&source, directory, "effects.tower") { return false; }
     var target = getenv("TOWER_PROJECT_TARGET") ?? "check";
     var cross = strcmp(target, "check") == 0;
-    if !cross && strcmp(target, "native") != 0 { commands.message("Unknown prediction project target\n"); return false; }
-    if !check_target(directory, source.data, false) || (cross && !check_target(directory, source.data, true)) { return false; }
+    var stable = strcmp(target, "stable") == 0;
+    var timed = stable || strcmp(target, "all") == 0;
+    if !cross && !timed && strcmp(target, "native") != 0 { commands.message("Unknown prediction project target\n"); return false; }
     var runner = getenv("TOWER_PREDICTION_RUNNER");
+    if timed && (runner == null || *runner == 0) { commands.message("Set TOWER_PREDICTION_RUNNER for samples\n"); return false; }
+    var samples: i32 = timed ? sample_count() : 1;
+    if samples == 0 || !check_target(directory, source.data, false)
+        || (cross && !check_target(directory, source.data, true)) { return false; }
     if runner == null { return true; }
     var root: ByteBuffer = default;
     defer bytes_dispose(&root);
-    return tool_join(&root, directory, "../../..")
-        && repair(runner, root.data, source.data, "graph-effects", "graph-effects.trace")
-        && repair(runner, root.data, source.data, "fast-effects", "fast-effects.trace");
+    if !tool_join(&root, directory, "../../..")
+        || !repair(runner, root.data, source.data, "graph-effects", "graph-effects.trace")
+        || !repair(runner, root.data, source.data, "fast-effects", "fast-effects.trace") { return false; }
+    if !cross && !timed { return true; }
+    if timed {
+        var oracle = getenv("TOWER_PREDICTION_ORACLE");
+        if (oracle != null && !compare_oracle(oracle)) || !clean_samples(samples) { return false; }
+    }
+    return retained(runner, root.data, directory, !stable, timed, samples);
 }
 
 if !check() { commands.message("Prediction check failed\n"); exit(1); }

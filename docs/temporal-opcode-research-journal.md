@@ -262704,3 +262704,48 @@ the number of blocks even though the occurrence lookup uses the site
 index. The whole compiler sweeps, previously refused edits and retained
 backend work remain open. No input pattern, checkpoint, source-specific
 reuse decision or full-recording recovery was introduced.
+
+## 2026-12-25 — Select retained prediction scenarios in Tower
+
+At `981f7f0a5` the shell selected eight scenario sequences, the order of
+Graph and Fast and which metrics to keep. The [entry](../scaffolding/benchmarks/intgine/prediction/project.tower)
+now imports [scenarios](../scaffolding/benchmarks/intgine/prediction/scenarios.tower)
+for that work. With the runner available, Jenkins exercises all 16
+requests once after the existing guest and stream checks. Timing still
+uses a separate process per sample and backend. Only the optional
+[adapter](../scaffolding/benchmarks/intgine/prediction/check.sh) builds the
+standalone .NET oracle. Its seven fresh scene outputs are checked before
+timing. Nothing changed in simulation, recording or repair.
+
+Run the [example](../scaffolding/benchmarks/intgine/prediction/README.md#run-retained-scenarios)
+with the Linux x64 bootstrap or build the Release compiler and runner.
+I compared `SAMPLES=1 bash scaffolding/benchmarks/intgine/prediction/check.sh BUILD OUT stable`
+and `all` on the starting revision and candidate with Clang 19 and .NET
+9.0.321. Each pair matched on 59 stable or 71 full-mode files including
+the three guests, status, traces and reference bytes. The 24 stable and
+52 full-mode rows matched after removing absolute directory names and
+timings. Each wall interval equaled its four phases.
+
+I changed the last two boundary inputs from capped → two to two → capped.
+The third request input now changed. Both backends dispatched eight
+operations there instead of zero. Rebuilding over the existing outputs
+and in an empty directory produced identical entry and guest binaries,
+fixtures, statuses and traces, 60 files in total. All four normalized
+metrics files agreed.
+
+Each backend rejected 19 malformed metrics samples including reordered
+paths, missing and surplus revisions, invalid fields and wrong work or
+write counts. Replacing the changed boundary reference caused only
+boundary-delete and boundary-flip to fail on each backend. The launcher
+kept completed rows and ran both final stress cases.
+
+Three alternating pairs per mode on CPU 8 gave these process medians,
+including compilation, .NET startup and oracle checks.
+
+| Mode | Elapsed seconds | Peak RSS KiB |
+| --- | ---: | ---: |
+| Stable | 6.88 → 6.92 | 158596 → 158504 |
+| All | 11.61 → 11.60 | 272416 → 273188 |
+
+The small differences measure total harness cost. They establish no
+change in gameplay performance. No private recordings were used.
