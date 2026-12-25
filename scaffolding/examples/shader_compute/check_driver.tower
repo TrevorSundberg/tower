@@ -1,5 +1,6 @@
 import tower;
 import tools.tool_process_linux;
+import tools.tool_streams_posix;
 import host.driver_files;
 import library.bytes;
 import library.bytes_types;
@@ -7,6 +8,10 @@ import library.bytes_types;
 extern fn puts(text: u8*): i32;
 extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
 extern fn strlen(text: u8*): usize;
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn tmpfile(): void*;
+extern fn fileno(file: void*): i32;
+extern fn fseek(file: void*, offset: i64, origin: i32): i32;
 
 fn shader_check(ok: bool, detail: u8*): bool {
     if !ok { puts(detail); }
@@ -43,6 +48,20 @@ fn shader_import_preserved(compiler: u8*, source: u8*, output: u8*, previous: By
     return true;
 }
 
+fn shader_local_error(compiler: u8*, output: u8*, entry: u8*, diagnostic: u8*): bool {
+    var args: u8*[13] = {compiler, "locals.tower", "--target", "vulkan1.1", "--entry", entry,
+        "--shader-stage", "compute", "--indexed-storage", "0:1", "-o", output, null};
+    var file = tmpfile();
+    if file == null { return false; }
+    defer fclose(file);
+    var report: ByteBuffer = default;
+    defer bytes_dispose(&report);
+    var inherit: i32 = -1;
+    return tool_process_status(tool_process_streams(compiler, &args[0], inherit, fileno(file))) == 1
+        && fseek(file, 0, 0) == 0 && tool_read_stream(file, 4096, &report)
+        && bytes_push(&report, 0) && strstr(report.data, diagnostic) != null;
+}
+
 // Run in an empty scratch directory. This test needs SPIRV-Tools but no device.
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 4 { puts("usage: check_driver TOWERC TRANSFORMS_SOURCE SPIRV_VAL"); return 2; }
@@ -58,6 +77,13 @@ export fn main(argc: i32, argv: u8**): i32 {
         && driver_read_file(output, &original), "Failed to build/validate mix_word") { return 1; }
     if !shader_check(shader_import_preserved(argv[1], argv[2], output, &original),
         "Shader or dependency output overwrote an imported source or an earlier result") { return 1; }
+    var locals = "import tower;\nstruct Pair { x: u32; y: u32; }\nfn make(): Pair { return {1, 2}; }\nexport fn store(words: u32*): void {\n    var pair = make();\n    words[0] = pair.x;\n}\nexport fn project(words: u32*): void {\n    words[0] = make().x;\n}\nexport fn missing(words: u32*): void {\n    var word: u32;\n    words[0] = 1;\n}\n";
+    if !shader_check(driver_write_file("locals.tower", locals, strlen(locals))
+        && shader_local_error(argv[1], output, "store", "locals.tower:5:5: Indexed compute cannot store a local vector or record")
+        && shader_local_error(argv[1], output, "project", "locals.tower:9:16: Indexed compute cannot store a local vector or record")
+        && shader_local_error(argv[1], output, "missing", "locals.tower:12:5: Indexed compute requires an initializer")
+        && shader_file_matches(output, original.data, original.length),
+        "Indexed compute should locate declarations and generated temporaries and preserve the module") { return 1; }
     var web: u8*[11] = {argv[1], argv[2], "--target", "webgpu-spirv", "--entry", "mix_word", "-o", output, null, null, null};
     if !shader_check(tool_process_status(tool_process(argv[1], &web[0])) == 1,
         "WebGPU requires an explicit stage") { return 1; }

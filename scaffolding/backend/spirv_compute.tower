@@ -147,6 +147,7 @@ struct ComputeEmission {
     label: usize; // Current fragment block, including the exit of a nested selection.
     uses_bool: bool;
     error: u8*;
+    error_offset: usize*;
 }
 
 
@@ -2047,6 +2048,19 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         out.returned = id;
         return true;
     }
+    if out.indexed != null && n.kind == KDeclare {
+        if out.error_offset != null { *out.error_offset = n.start; }
+        if n.type.pointers == 0 && n.type.scalar == SStruct {
+            out.error = "Indexed compute cannot store a local vector or record. Read individual fields or keep a pointer to storage";
+        } else if n.type.pointers == 0 && n.type.scalar == SArray {
+            out.error = "Indexed compute does not support local arrays";
+        } else if n.value == null {
+            out.error = "Indexed compute requires an initializer for this local";
+        } else {
+            out.error = "Indexed compute does not support this local type";
+        }
+        return false;
+    }
     out.error = "unsupported Foundation statement"; return false;
 }
 
@@ -3091,6 +3105,29 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     return emit_parameter_shader(program, selected, result, stage, profile, entry_start, wgsl, local, indexed, package, null, null, false, false);
 }
 
+// Keep the same release order on every exit, including failures during layout.
+fn dispose_compute_emission(out: ComputeEmission*): void {
+    vector_dispose(&out.bindings);
+    bytes_dispose(&out.body);
+    bytes_dispose(&out.constants);
+    bytes_dispose(&out.array.decorations);
+    bytes_dispose(&out.array.locals);
+    vector_dispose(&out.local_addresses);
+    vector_dispose(&out.parameter_roots);
+    vector_dispose(&out.plane_arguments);
+    vector_dispose(&out.mutable_words);
+    vector_dispose(&out.storage_aliases);
+    vector_dispose(&out.places);
+    bytes_dispose(&out.fragment_locals);
+    vector_dispose(&out.tables);
+    vector_dispose(&out.guards);
+    vector_dispose(&out.tests);
+    vector_dispose(&out.ranges);
+    vector_dispose(&out.components);
+    vector_dispose(&out.helpers);
+    dispose_shader_functions(&out.functions);
+}
+
 fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*, stage: WordShaderStage,
     profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*,
     package: PackageGraphicsInterface*, parameters: ComputeParameters*, pair: WordStoragePair*, infer_storage: bool, allow_bound_words: bool): u8* {
@@ -3100,23 +3137,11 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     if !word_workgroup_supported(local) && !two_lane_workgroup(local) { return "expected compute workgroup size 1x1x1, 2x1x1 or 8x8x1"; }
     if local.y != ScalarWordEdge && stage != WordShaderStage.Compute { return "workgroup size requires compute stage"; }
     if entry_start != null { *entry_start = selected.start; }
-    var out: ComputeEmission = {root: program.root, helper_result: SVoid, stage: stage, profile: profile, wgsl: wgsl, local: local, indexed: indexed, next: 1, error: "shader emission allocation failed", ..default};
+    var out: ComputeEmission = {root: program.root, helper_result: SVoid, stage: stage, profile: profile, wgsl: wgsl, local: local, indexed: indexed,
+        next: 1, error: "shader emission allocation failed", error_offset: entry_start, ..default};
     out.functions.wgsl = wgsl != null;
     out.functions.error = out.error;
-    defer dispose_shader_functions(&out.functions);
-    defer vector_dispose(&out.helpers);
-    defer vector_dispose(&out.components);
-    defer vector_dispose(&out.ranges);
-    defer vector_dispose(&out.tests);
-    defer vector_dispose(&out.guards);
-    defer vector_dispose(&out.tables);
-    defer bytes_dispose(&out.fragment_locals);
-    defer vector_dispose(&out.places);
-    defer vector_dispose(&out.storage_aliases);
-    defer vector_dispose(&out.mutable_words);
-    defer vector_dispose(&out.plane_arguments);
-    defer vector_dispose(&out.parameter_roots);
-    defer vector_dispose(&out.local_addresses);
+    defer dispose_compute_emission(&out);
     var image_error = fragment_image_interface(program, selected, &out);
     if image_error != null { return image_error; }
     var derived_storage: IndexedWordStorage;
@@ -3242,11 +3267,6 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
             package.blocks[i] = {push: b.push, group: b.group, binding: b.binding, bytes: convert(u32,b.record.size), uniform: b.uniform};
         }
     }
-    defer bytes_dispose(&out.array.locals);
-    defer bytes_dispose(&out.array.decorations);
-    defer bytes_dispose(&out.constants);
-    defer bytes_dispose(&out.body);
-    defer vector_dispose(&out.bindings);
     // Shader prologues load consecutive SSA inputs. The final vertex parameter
     // denotes output storage and has already been registered by vertex_interface.
     var inputs = selected.parameters.length - out.block_count - out.plane_count;

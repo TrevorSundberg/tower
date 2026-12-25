@@ -32,8 +32,10 @@ Bind one word per invocation. The module uses SPIR-V 1.3 logical addressing.
 The [checked 2D grid](grid/README.md) also supports 8×8×1 workgroups.
 
 Run the CPU-only driver regression from a temporary directory with the same
-development environment. The test builds and validates two exports and checks
-that a rejected division leaves the previous binary intact.
+development environment. The test builds and validates two exports. It checks
+that rejected divisions and unsupported indexed locals leave the previous
+binary intact, and checks the source locations of declarations and temporary
+records created by the compiler.
 
 ```sh
 S="$PWD/scaffolding"

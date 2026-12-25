@@ -103,8 +103,8 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assem
     }
     var error = driver_emit_word_shader_layout(program, options.entry, &assembly, stage, profile, &entry_start, null, &local, indexed, null);
     if error != null {
-        if profile == ShaderProfile.WebGPU {
-            driver_message(2, "WebGPU cannot lower entry: ", options.entry, true);
+        if profile == ShaderProfile.WebGPU || indexed != null {
+            driver_message(2, profile == ShaderProfile.WebGPU ? "WebGPU cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ", options.entry, true);
             var input = &request.text[DriverSourceText];
             driver_report(error, entry_start, input.data, input.length, options.source, request.modules);
             return 1;

@@ -262413,3 +262413,43 @@ those build inputs. Prepare the updated sources under the repository's
 normal input checks and rerun the whole recipe. Preserve all suites.
 The partial timings are in
 `build/temporal-rejoin/evidence/qualification/ba09dc15eb-045849.checkpoints`.
+
+### 2026-12-25 · Source locations for indexed compute locals
+
+The indexed frame shader reads a single component of an `f32_4`. Saving
+the whole pixel by value or spelling the read as `.bg.x` used to fail at
+the entry header with “unsupported Foundation statement”. The first form
+has a source declaration. The second needs a temporary whose declaration
+only had the enclosing block's offset. Reporting just the declaration
+offset moved three probes to the opening brace.
+
+Preserve the expression span on a synthetic aggregate declaration while
+lowering still has both entities. Keep the entry as the fallback, and
+report unsupported indexed locals at the declaration or originating
+expression. Direct indexed Vulkan now uses the driver's module-aware
+reporter too. No new local types are accepted. Use a direct field load or
+a pointer into storage as in the indexed frame example. The driver test
+checks the prior binary survives all three failures. The same test fails
+against the parent compiler.
+
+Compared Release builds on Linux x64 with LLVM 19 against `72e32611b`.
+Ran the shader compute README's `check_driver.tower` and 21 inputs with
+`--emit shader --shader-stage compute --indexed-storage 0:1 --workgroup-size 2x1x1`,
+Vulkan and WebIDL, one and four workers. All 36 successful shader and
+manifest pairs matched byte for byte. 44 failures gained locations. Four
+read-only store errors were unchanged. The imported Vulkan probe located
+all three errors in the imported file and preserved binary and depfile.
+`bash scaffolding/examples/shader_compute/indexed_frame/check.sh` matched
+53 pinned files on the RTX 4060 Ti with Vulkan and Dawn. Eight alternating
+single-worker pairs after warmup gave median WebIDL compile times of
+552 and 554.5 ms for the field read, 554.5 and 554 ms for the rejected
+swizzle. These differences do not establish a speed change.
+
+Initial editor packaging exceeded the 4,456,448-byte limit by 677 bytes.
+Separating the changes attributed 35 bytes to semantic lowering and
+816 to shader emission. Grouping the emission owner's deferred cleanup
+in reverse registration order avoids expanding the same releases on
+every exit. Chromium first-edit preflight then measured 4,437,412 bytes
+for the same 25 objects. No budget or test removals. The exact-tree
+release gate runs the full `bash internal.sh` recipe. Whole-vector
+materialization and diagnostics for other statement kinds remain separate.

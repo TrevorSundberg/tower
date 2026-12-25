@@ -283,6 +283,8 @@ fn sem_aggregate_value(c: SemanticContext*, block: void*, n: void*): void* {
     }
     var result = sem_aggregate_local(c, block, type);
     if !sem_ok(c) { return default; }
+    // A target can reject the temporary before it reaches the expression that needs it.
+    sem_lift_span(sem_get(result).binding, n);
     if value.kind == SurfaceStorageFill || value.kind == SurfaceInitializer {
         sem_lift_initialization(c, block, result, n);
         if !sem_ok(c) { return default; }
