@@ -223,7 +223,14 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
     Indexed.sameRead Indexed.untouched Indexed.readDecision Indexed.effect Indexed.preserves
     Indexed.stores Indexed.locate Indexed.unique Indexed.pairs Indexed.atBoundary
     uniqueOffset elementChain copiedFrom boundClaims trackedProgram
-    heapPreservation heapProgress readySite checkedPrefixes verifiedHeap)
+    heapPreservation heapProgress readySite checkedPrefixes
+    HistoryBytes.prefixValid HistoryBytes.liveSourceBlock HistoryBytes.initializedOrigin
+    HistoryBytes.storedByte HistoryBytes.exactOrigin HistoryBytes.freshClears
+    HistoryBytes.placed HistoryBytes.renewed HistoryBytes.mintStep
+    HistoryBytes.newIdentity HistoryBytes.survives HistoryBytes.blockBirth
+    HistoryBytes.accessBirth HistoryBytes.markLast HistoryBytes.oneIssue
+    HistoryBytes.reachedPrefix HistoryBytes.historySources HistoryBytes.auditedOrigins
+    verifiedHeap)
   if(INFER_SOURCE OR RECORD_ENTRY)
     set(module "inferred${INFER_SUFFIX}")
     set(mutations)
@@ -752,6 +759,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.cleanupPermissions
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.pastClose
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.runCleanup
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.completeSegment
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.cleanupCaller
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.rightObject
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.otherLoans
@@ -775,6 +783,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readProtection
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.releaseProtection
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedBeforeCall
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readLayout
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.savedValue
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessAtCall
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.arrivedBefore
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.incomingReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkAtUse
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callerReads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.finalReadControls
@@ -821,9 +834,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.coveredFork
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.actualLoadEvents
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.preparedLoads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.pathSources
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allForkLoads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkEvents
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recordedEvents
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.observedBytes
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.exactLoad
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.uniqueLoad
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.splitPhysical

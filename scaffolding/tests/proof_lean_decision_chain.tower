@@ -2293,7 +2293,7 @@ fn lean_chain_load_events(): void {
     puts("  rw [fromStart] at allowedPath");
     puts("  obtain ⟨_,used⟩ := heapSplitBool _ _ (throughScopes shape typed choices)");
     puts("  obtain ⟨refs,pass⟩ := heapSplitBool _ _ used");
-    puts("  exact ⟨out,ran,preparedLoads (coveredChain physicalShape choices) allowedPath refs pass len fit step layout width ty ran⟩");
+    puts("  exact ⟨out,ran,pathSources ran,preparedLoads (coveredChain physicalShape choices) allowedPath refs pass len fit step layout width ty ran⟩");
     puts("");
     puts("theorem chainEvents {c k w b p slots ids code ds ts tail h decisions output}");
     puts("    (linked : VerifiedChain c k w b p slots ids code ds ts tail h decisions output) :");
@@ -2324,6 +2324,14 @@ export fn lean_chain_recorded(): void {
     puts("    SavedLoads input32 physical32Slots physical32Ids physical32Rows input32Steps input32Tests input32Tail ∧");
     puts("    SavedLoads input64 physical64Slots physical64Ids physical64Rows input64Steps input64Tests input64Tail :=");
     puts("  ⟨projectedChainLoads recorded.1,projectedChainLoads recorded.2⟩");
+    puts("");
+    puts("theorem observedBytes :");
+    puts("    Cells.HistoryBytes.AllByteSources 4");
+    puts("      (Cells.ordered 0 Guest.Heap32.actual.events Guest.Heap32.actual.scalars) ∧");
+    puts("    Cells.HistoryBytes.AllByteSources 8");
+    puts("      (Cells.ordered 0 Guest.Heap64.actual.events Guest.Heap64.actual.scalars) :=");
+    puts("  ⟨Cells.HistoryBytes.auditedOrigins (c := Guest.Heap32.actual) recorded.1.2.1,");
+    puts("   Cells.HistoryBytes.auditedOrigins (c := Guest.Heap64.actual) recorded.2.2.1⟩");
     puts("");
     puts("theorem recordedEvents :");
     puts("    AllReadEvents 4 input32 physical32Ids physical32Rows (fun cs => route input32Steps cs input32Tail) ∧");

@@ -2921,6 +2921,14 @@ a different run, edit the numbers in the program and export it
 again. The threshold, indices and array length stay fixed in this
 theorem.
 
+Try making both the regular price and the offer 16. The answer
+stays 16, but the assignment still writes a new price. The proof
+follows that write for every byte the second comparison reads.
+It also checks which allocation owns those bytes and that the
+allocation is still live. Reusing a freed address would give the
+new array a different identity. A fresh allocation needs its own
+initialization before the first read.
+
 ### Use a reference after a conditional write
 
 [Change a price](stronghold_access/branch_price.tower) starts with

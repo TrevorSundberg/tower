@@ -14153,3 +14153,73 @@ accesses use separate effect proofs. A common statement for every
 scalar action and a proof connecting arbitrary accepted Foundation
 to these premises remain open. No backend or concurrency guarantee
 follows from this result.
+
+### 2026-12-25 · Following a read back to its allocation
+
+Take the [cap example](../../scaffolding/examples/proofs/README.md#compare-an-array-element-where-you-use-it)
+with two equal prices. Copying one over the other still replaces
+the source of every byte of the destination. If an array is freed
+and a new array is allocated at the same address, the new array
+cannot inherit the old initialization.
+
+**Decision.** Prove both facts over the ordered heap actions
+already consumed by the checker. The [byte history proof](../../scaffolding/tests/proof_lean_heap_history.tower)
+adds no runtime tags. At each scalar occurrence, `historySources`
+recovers the unique machine reached by the exact prefix. It proves
+that the typed access fits a live block, that the nonzero identity
+was issued exactly once, and that the allocation or resize that
+issued it constructed this block. No intervening event retired it.
+
+For each byte of a load, `ByteOrigin` follows the value back
+through moves and resizes to a checked store at a specific offset.
+An overlapping store starts a new derivation even if the value is
+unchanged. A transfer needs a live source and an offset inside both
+lengths. `exactOrigin` proves both directions of the connection
+to initialized bytes. `freshClears` rules out any such derivation
+inside fresh capacity with no transfer. Released bytes can remain
+in the model. A later access still needs its own live identity.
+
+**Where this applies.** `auditedOrigins` covers each scalar in a
+successful heap audit. `verifiedHeap` includes the result alongside
+the permission and prefix proofs. For single decisions and chains,
+`recordedEvents` now supplies this result for the whole modeled
+execution on every path, with any fitting initial numbers and a
+successful allocation with the specified layout. `observedBytes`
+also checks the actual two recorded histories. For callers,
+[the saved read proof](../../scaffolding/tests/proof_lean_caller_scope.tower)
+checks the access at call entry as well as at use. Given a checked
+history that reached the caller, `incomingReads` recovers the
+allocation and byte sources at entry. `completeSegment` attaches
+the checked call and cleanup to any such history and gives the same
+safety theorem for the combined actions. A valid heap alone does
+not establish how it was initialized.
+
+**Checks.** With the parser-only proof build, Clang 19 and Lean
+4.37.0, run
+
+```sh
+ctest -j2 -V -R '^tower-proof-(lean-)?(capped-price|sale-label|heap|inferred-heap|offset-heap)$'
+```
+
+Eight registered tests passed in 283.69 s. Lean reported no axiom
+dependencies for the 710 requested sale-label results and 867
+price-cap results. Tower independently checked 5,521 and 5,994
+declarations with one and four workers. Replacing each of 18 heap
+and 13 caller or path proofs with an unrelated lambda, keeping the
+data and conclusions fixed, produced 62 rejections at the changed
+declaration. These tests exercise replay. The universal statements
+above come from the checked theorems.
+
+The preceding revision `5b649af5c` passed the complete local recipe
+in 826.792 s after the first run exceeded 900 s. The rerun reused
+verified inputs and retained every test, including 151 language
+and 27 driver passes and 227 browser passes with one skip. Jenkins
+queued it as 4896. Remote qualification and publication are separate
+checks.
+
+**Limits.** The proof assumes the typed Foundation projection,
+the specified heap transitions and the proof kernels. The histories
+start at the model's initial machine. The theorem covers scalar
+events in those histories. A general translation proof for every
+program accepted by the profile, arbitrary caller environments,
+concurrent access and code generation remain open.

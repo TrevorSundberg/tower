@@ -1,6 +1,7 @@
 import tower;
 import utility_checks;
 import proof_lean_heap_elements;
+import proof_lean_heap_history;
 
 // Each function emits one part of the frame invariant. Starting from the
 // checked instructions, first follow uses backwards through copies, then
@@ -846,17 +847,20 @@ fn heap_checked_prefixes(): void {
     heap_element_rules();
     heap_store_frame();
     heap_element_checks();
+    heap_byte_origins();
     puts("");
     puts("def VerifiedHeap (c : Certificate) (limit : Nat) (ops : List HeapCode) (out : List Nat)");
     puts("    (claims : List Borrow) : Prop :=");
     puts("  VerifiedLoans c limit ops out claims ∧ SafePrefixes c limit ops out ∧");
     puts("  Indexed.StoreFrames c limit ops ∧ Indexed.ElementPairs c limit ops ∧");
+    puts("  HistoryBytes.AllByteSources c.width (startFrame c).pending ∧");
     puts("  ∃ ds, Tracked c.width limit initialMachine (startFrame c) ops ds ∧ ds.map Demand.claim = claims");
     puts("");
     puts("theorem verifiedHeap {c limit ops out claims} (ok : checkInferred c limit ops out claims = true) :");
     puts("    VerifiedHeap c limit ops out claims :=");
     puts("  let prefixes := checkedPrefixes ok");
-    puts("  ⟨checkedLoans ok,prefixes,Indexed.stores prefixes,Indexed.atBoundary prefixes,(trackedProgram ok).2⟩");
+    puts("  ⟨checkedLoans ok,prefixes,Indexed.stores prefixes,Indexed.atBoundary prefixes,");
+    puts("    HistoryBytes.historySources (checkedLoans ok).1.2.1,(trackedProgram ok).2⟩");
 }
 
 fn heap_frame_rules(): void {
@@ -880,5 +884,6 @@ fn heap_frame_rules(): void {
     puts("#print axioms heapProgress");
     puts("#print axioms readySite");
     puts("#print axioms checkedPrefixes");
+    heap_origin_axioms();
     puts("#print axioms verifiedHeap");
 }
