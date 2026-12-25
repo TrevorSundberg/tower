@@ -1491,7 +1491,7 @@ fn lean_conditional_rules(): void {
     puts("def simpleArm : List Op → Bool");
     puts("  | [] => true");
     puts("  | .bind _ _ :: rest | .localRead _ _ _ :: rest | .read (some _) _ none :: rest | .writeTo _ _ _ :: rest");
-    puts("  | .invoke (some _) (some _) _ _ :: rest => simpleArm rest");
+    puts("  | .copyTo _ _ _ _ :: rest | .invoke (some _) (some _) _ _ :: rest => simpleArm rest");
     puts("  | _ => false");
     puts("");
     puts("def branchRows (p : Program) (ids : List Nat) (f : Fork) (test : Test) := do");
@@ -2032,6 +2032,8 @@ fn lean_conditional_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.updateOne");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.updatedWord");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.currentInRun");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copyWriter");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copiesInRun");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.waitingInRun");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callInRun");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCallControls");

@@ -77,6 +77,11 @@ on its first use and read it again after a helper returns. A write
 ends the other references to that price, even when the number stays
 the same. References to other elements stay usable.
 
+To [choose a sale price](../examples/proofs/stronghold_access/sale_label.tower)
+inside a branch, write `*label = *offer;` or `*label = prices[2];`.
+Use a different element for the source. After the copy you can
+read both the source and the new value through their original names.
+
 At the [next comparison](../examples/proofs/stronghold_access/price_changes.tower),
 a local writer can restore a saved price. When that writer goes
 out of scope, take a fresh address after the branch. That address

@@ -498,6 +498,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         set(module "recorded_local_price")
                       elseif(BRANCH_CALL)
                         set(module "recorded_branch_call")
+                      elseif(SALE_LABEL)
+                        set(module "recorded_sale_label")
                       else()
                         set(module "recorded_branch_price")
                       endif()
@@ -640,6 +642,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.updateOne
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.updatedWord
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.currentInRun
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copyWriter
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.copiesInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.waitingInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.callInRun
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.localCallControls

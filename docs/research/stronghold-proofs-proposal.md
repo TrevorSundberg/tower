@@ -13125,3 +13125,106 @@ before and after, including each source, diagnostic and output.
 No assertions or tests were removed. The two isolated driver tests
 now passed in 163.86 and 172.14 s. The host was also compiling a
 separate trial, so these are scheduling observations only.
+
+### 2026-12-25 · Copying a price inside a branch
+
+[Sale label](../../scaffolding/examples/proofs/stronghold_access/sale_label.tower)
+shows both ways to fill the destination. Use `*label = *offer;`
+to read through another reference, or `*backup = prices[2];` to
+read by index. With successful allocation the example prints 16,
+16, 16. Lowering the limit from 20 to 15 gives 12, 12, 16. The
+fresh borrow after the branch sees the written value. No explicit
+lifetime or proof appears in the program.
+
+**Decision.** The [array checker](../../scaffolding/stronghold/array_owner.tower)
+checks a direct transfer in four Foundation rows. The destination
+and source have their own pointer temporaries. The load must use
+the second pointer and the store must use the loaded word through
+the first. Check the source before updating the destination.
+Reuse the existing checks for disjoint indices, pending readers,
+stale versions and frame layout. Close only the names from the arm
+that declared them. A helper call still occupies three rows.
+
+**Proof.** [Branch reconstruction](../../scaffolding/tests/proof_lean_branch_arguments.tower)
+consumes the physical rows for both arms. The chosen one must match
+the proposed operands and temporaries. In the [permission proof](../../scaffolding/tests/proof_lean_borrowed_writes.tower),
+`copyWriter` connects the source to its live name when provided.
+`copiesInRun` gives exclusive access at the store, disjointness,
+the current source value in the destination, unchanged source bytes
+and preservation of other borrowed elements. It also gives execution
+of the remaining instructions with the updated values. This is part
+of `throughRelease`. A second example copies 31, changes the source
+to 16 and copies again. Lean checked the resulting 31, 16, 16, 16,
+16 on both target widths. A stale read would give 31 on the second
+copy.
+
+**Reproduction.** With the [proof toolchain](../../scaffolding/examples/proofs/README.md)
+and the native build configured as in the preceding entry, run
+
+```sh
+cmake --build build/native --target towerc tower-driver-tests
+ctest --test-dir build/native -j2 --output-on-failure -R '^tower-driver-stronghold(-units)?$'
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs -V --output-on-failure -R '^tower-proof-(lean-)?(sale-label|price-changes|local-price|branch-call)$'
+```
+
+Both driver suites and all eight proof tests passed in an isolated
+build over `88489d535`. Lean reported 523 axiom-free theorems each
+for the label, helper and swap and 584 for successive comparisons.
+The Tower kernel checked 5,095 declarations for each of the first
+three and 5,343 for the fourth with one and four workers. Each
+configuration rejected all 27 substituted proofs. For each target,
+individually increasing 160 physical entries and 42 slot IDs broke
+the check, as did nine coordinated alterations and two changes in
+length. A consistent variation of the index in both the request and
+the physical load passed.
+
+**Compiler tests.** The previous checker rejected 16 valid cases on
+both layouts as source and as ordinary Foundation. All 128 new runs
+matched ordinary Tower on Graph and Fast. All 160 negative runs
+failed before output. Ten well-typed Foundation alterations failed
+in 40 interpreter runs and at all ten proof exports. A valid change
+to the selected path succeeded. These results assume the typed
+projection, layout, primitive semantics and checking kernels.
+The theorem covers one initialized machine-word array and constant
+indices. General aliases, concurrency, backend correctness and
+coverage of all accepted programs remain open. A direct print by
+index inside an arm still needs the same checks as a top-level read.
+
+**Earlier qualification.** Jenkins #1080 passed `88489d535` with all
+148 native and 26 driver tests, sanitizers, 556 Node passes and two
+skips, 227 browser passes and one skip and 298 verified assets.
+The workflow queued for 372.570 s and waited another 39 to 67 s
+for the executor. The observed upper bound from allocation through
+archiving was 1,068 s. Both artifact URLs returned HTTP 404 twice.
+The public receipt still named `d9eec2ad2`. Publication is unverified.
+
+For the branch-local writer, a change to main superseded the first
+run. After integration, the 900 s limit interrupted the Wasm
+comparison. Retained the checkpoints and all browser cases. Reusing
+verified inputs on the same tree `ae726dddd` over `9ad2a3f1c` cut
+the x86 comparison from 439 to 40 s and platform packaging from
+579 to 9 s. The complete recipe passed in 814.387 s, including core
+and sanitizers in 431 s, bootstrap in 453 s, Wasm in 326 s, Node in
+490 s with 556 passes and two skips, Playwright in 635 s with 227
+passes and one skip and deployment verification in 60 s. Checked
+all 298 assets, the archive checksum and 31 files in 22 examples
+before pushing `64334a4ee`.
+
+**Scheduling the proof exports.** In the first qualification of this
+change on `64334a4ee`, the 595 s core limit interrupted the 149th
+language test after 148 passes. The 62 completed proof processes
+occupied 233.84 s under the rule for exclusive aggregate fixtures.
+All 26 driver tests and both sanitizer lanes passed. The interrupted
+run produced no commit or receipt.
+
+Traced all 63 ordinary checker processes using `strace -f`. After
+each checker started it spawned no workers, opened no files for
+writing and wrote only to stdout or stderr. Each now consumes one
+CTest slot. The separate Lean audits still run exclusively. With
+the identical checker binary, `ctest -j4 --output-on-failure -R '^tower-proof-'` passed all 63 in 35.36 s. Compared each output
+byte for byte against the serial run, including the four expected
+rejections. All matched. The commands were identical after
+normalizing paths. The other 86 tests retained their properties.
+No tests removed. The serial run took 196.87 s under tracing.
+These are verification timings. Tracing prevents a fair speed comparison.

@@ -5,11 +5,12 @@ import utility_checks;
 // checking argument origins with the straight-line slot reader.
 fn lean_branch_arguments(): void {
     puts("-- Decode both paths from physical rows, independently of the proposed");
-    puts("-- operand names, indices and selected path. Each arm contains zero or");
-    puts("-- more groups of three rows. Never look for delimiters in data.");
+    puts("-- operand names, indices and selected path. A direct copy uses four");
+    puts("-- rows. Other groups use three. Never look for delimiters in data.");
     puts("def armLength : List Op → Nat");
     puts("  | [] => 0");
     puts("  | .localRead _ _ k :: xs => readSpan k + armLength xs");
+    puts("  | .copyTo _ _ _ _ :: xs => 4 + armLength xs");
     puts("  | _ :: xs => 3 + armLength xs");
     puts("");
     puts("-- A declaration occupies three rows. Decode its first use as");
@@ -28,6 +29,12 @@ fn lean_branch_arguments(): void {
     puts("  | d+3, 5::u::s::5::v::t::11::callee::a::b::xs => do");
     puts("    let (more,rest) ← takeArm d xs");
     puts("    return ([5,u,s,5,v,t,11,callee,a,b] ++ more,rest)");
+    puts("  | d+4, 5::u::s::5::v::t::8::w::p::4::a::0::b::xs => do");
+    puts("    let (more,rest) ← takeArm d xs");
+    puts("    return ([5,u,s,5,v,t,8,w,p,4,a,0,b] ++ more,rest)");
+    puts("  | d+4, 5::u::s::5::v::t::22::w::p::i::4::a::0::b::xs => do");
+    puts("    let (more,rest) ← takeArm d xs");
+    puts("    return ([5,u,s,5,v,t,22,w,p,i,4,a,0,b] ++ more,rest)");
     puts("  | _, _ => none");
     puts("");
     puts("def linearRows (leftRows rightRows : Nat) (choice : Bool) : Nat → List Nat → Option (List Nat)");

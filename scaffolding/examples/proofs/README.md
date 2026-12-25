@@ -2908,6 +2908,41 @@ through `first`, so the older reference `same` cannot be used there.
 Keep using `first` or take a new address after the branch. If both
 paths write through different names, take a new address.
 
+[Choose the sale price for a label](stronghold_access/sale_label.tower)
+shows both ways to copy a price inside a branch.
+
+```tower
+var offer = &prices[1];
+var amount = *offer;
+if amount < 20 {
+    var label = &prices[0];
+    *label = *offer;
+    print(*label);
+} else {
+    var backup = &prices[0];
+    *backup = prices[2];
+    print(*backup);
+}
+```
+
+The first branch reads through a name. The second reads by index.
+Each reads a different element from the one it writes. Both leave
+the offer available. After the branch the example takes the address
+of the first element again and prints the new price and the offer.
+With a successful allocation you see 16 three times. Change the
+limit to 15 to see 12, 12 and 16.
+
+Try `*backup = prices[0];`. Even at the original limit, Stronghold
+catches the overlapping read and write. Choose a different source
+or save the number before taking the destination address.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/sale_label.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Label.lean &&
+  lean Label.lean
+```
+
 [Copy in a helper](stronghold_access/branch_call.tower) takes two
 addresses inside a branch. The helper writes through the first one
 and reads through the second.

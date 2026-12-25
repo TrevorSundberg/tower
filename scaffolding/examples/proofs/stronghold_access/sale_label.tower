@@ -1,0 +1,27 @@
+import tower;
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 24;
+    prices[1] = 16;
+    prices[2] = 12;
+
+    var offer = &prices[1];
+    var amount = *offer;
+    // Try a limit of 15 to use the backup price.
+    if amount < 20 {
+        var label = &prices[0];
+        *label = *offer;
+        print(*label);
+    } else {
+        var backup = &prices[0];
+        *backup = prices[2];
+        print(*backup);
+    }
+
+    // Both paths leave an initialized price here.
+    var current = &prices[0];
+    print(*current);
+    print(*offer);
+}

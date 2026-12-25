@@ -430,6 +430,23 @@ fn profile_local_references(compiler: u8*): void {
     // A later call cannot read through an alias invalidated by the branch.
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var r=&a[1]; var v=*q; if v<20 {var x=&a[0]; print(*x); put(q,x); print(*x);} else {print(*p);} put(p,r);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    // Read the array before updating its source. The next decision
+    // reads 16 through q and copies it to the first element.
+    driver_units_fixture("copy.tower", "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {*p=a[1]; print(*p); *q=old; print(*q);} else {print(*p);} var n=*p; if n<40 {*p=*q; print(*p);} else {print(*p);} print(*p); print(*q);}");
+    profile_build(compiler, "copy.tower", "4", true, "copy.foundation", null);
+    profile_output(compiler, "copy.tower", "--interpret", null, "31\n16\n16\n16\n16\n");
+    profile_output(compiler, "copy.foundation", "--interpret-fast", null, "31\n16\n16\n16\n16\n");
+    // Check both source forms, including the arm that will not run.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<12 {var x=&a[0]; *x=a[3];} else {print(*p);} var now=&a[0]; print(*now); print(*q);}", "past the array");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "past the array");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[0]; *x=a[0];} else {print(*p);} var now=&a[0]; print(*now); print(*q);}", "cannot write and read the same element");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "cannot write and read the same element");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[0]; var y=&a[0]; *x=*q; print(*y);} else {print(*p);} var now=&a[0]; print(*now); print(*q);}", "other branch-local references");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "other branch-local references");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[0]; *x=*q; var y=&a[0]; *y=*q; *x=*q;} else {print(*p);} var now=&a[0]; print(*now); print(*q);}", "ended this branch-local borrow");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[0]; *x=a[1];} else {print(*p);} print(*alias);}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
 }
 
 fn driver_test_stronghold(compiler: u8*): void {

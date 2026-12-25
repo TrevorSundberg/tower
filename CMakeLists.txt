@@ -310,6 +310,11 @@ if(TOWER_PARSER_ONLY)
     foreach(test IN LISTS core_tests)
       if(test MATCHES "-jobs-([1-9][0-9]*)$")
         set_property(TEST "${test}" PROPERTY PROCESSORS "${CMAKE_MATCH_1}")
+      elseif(test MATCHES "^tower-proof-" AND NOT test MATCHES "^tower-proof-lean-")
+        # Each Foundation export or rejection runs one checker with
+        # private state and writes only to its own output streams.
+        # Keep the file-producing Lean audits exclusive.
+        set_property(TEST "${test}" PROPERTY PROCESSORS 1)
       else()
         set_property(TEST "${test}" PROPERTY RUN_SERIAL TRUE)
       endif()

@@ -262245,3 +262245,13 @@ zero. The extra local increases the history index and restore work.
 It avoids the much larger buffer growth. These numbers measure this
 stream probe only. Simulation performance and interpreter allocation
 policy remain separate work.
+
+### 2026-12-25 · Stronghold copies in conditional branches
+
+[Sale label](../scaffolding/examples/proofs/stronghold_access/sale_label.tower)
+copies from an index or a named reference. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-25--copying-a-price-inside-a-branch)
+records both layouts, preservation of live source bytes and the
+limits of the projection. Both driver suites and eight proof tests
+passed. Graph and Fast matched 128 valid executions and rejected
+160 invalid ones. One and four replay workers independently rejected
+all 27 replaced proof terms.

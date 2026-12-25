@@ -602,7 +602,7 @@ fn lean_decision_chain(): void {
     puts("      change definitions ds (moreWords k (words xs)) = ds");
     puts("      rw [moreDefinitions]");
     puts("      exact ih ok");
-    puts("    | bind _ _ | writeTo _ _ _ => exact ih ok");
+    puts("    | bind _ _ | writeTo _ _ _ | copyTo _ _ _ _ => exact ih ok");
     puts("    | invoke dst src _ _ =>");
     puts("      cases dst <;> cases src <;> first | cases ok; done | exact ih ok");
     puts("    | _ => cases ok");
