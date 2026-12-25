@@ -263756,3 +263756,49 @@ failed the check. Without Wine on PATH, the language lane still requires
 all PE links and reports a Windows execution skip. Removing a thread
 import failed even in that configuration. The next unrun worker cells in
 the [matrix](platform-target-matrix.md#standalone-intgine) are WebAssembly.
+
+### 2026-12-25 · Locating executable statements in a library
+
+With `--library`, the first executable statement after staging and
+constant folding can be a temporary. For example, an ordinary
+`var data = alloc(u32, 1);` before a write emitted a declaration with
+an empty range. Byte zero then sent the error to `bedrock.tower:1:1`.
+A discarded call could lose the source statement entirely.
+
+[Expression lowering](../scaffolding/compiler/semantic_expression_lowering.tower)
+now remembers where each module statement starts emitting instructions.
+On leaving that iteration, including a discarded expression or a lifted
+condition, it gives the first generated instruction the statement's
+interval if its own is empty. Nothing is attached when the statement
+emits nothing. Folding can still remove a declaration together with
+its temporaries. Library admission, staged storage, syntax and
+temporal reuse rules are unchanged.
+
+Run `tower-driver-tests --link-depfile /absolute/path/to/towerc`.
+The [driver test](../scaffolding/tests/driver.tower) failed with the
+parent compiler at the allocation check. The updated Linux x64 Release
+compiler located the allocation at 2:5 and the imported discarded call
+after a folded binding at 4:3. The original direct print check still
+points to 3:1 after a staged allocation.
+
+Of 28 local inputs at 612d56284, 13 wrong-file reports moved to their
+statements, 12 kept their locations and three still built. The updated
+compiler agreed on all 28 with `--library --emit object` at one and
+four jobs on Linux x64 and WASI. A separately linked client read 31
+then 32 through a shared staged pointer in all four runs. For 17 ordinary
+programs, both interpreter outputs, Foundation and native objects matched
+the parent byte for byte. Ten alternating one-job compiles per binary of
+the driver source to Foundation gave medians of 839.5 and 844 ms after
+warmup. This checks whole-compile time on one host. Diagnostics for later
+instructions within a single expansion remain a separate question.
+
+The first full run stopped at site packaging. Deferring the span check
+on every exit produced 4,457,395 bytes of compiler objects, 947 over the
+4,456,448-byte limit. In the same Chromium package test the parent gave
+4,455,265 and a deferred helper gave 4,456,511. Calling the helper on
+successful paths that can start with a generated instruction gave
+4,455,778. Aggregate and self-referencing declarations already emit their
+own declaration first. Separate Linux checks of a store through a staged
+pointer to a pair, a scalar store and a short-circuit guard each moved
+from byte zero to column five. The package limit and test coverage stay
+in place.

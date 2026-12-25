@@ -402,6 +402,21 @@ fn driver_test_link_depfile(compiler: u8*): void {
     driver_check(driver_test_compile(compiler, "driver statements.tower", "object", "driver statements.o", "--library", null) != 0,
         "reject user statements after staged initialization");
     driver_test_read("driver stderr.txt", "driver statements.tower:3:1: Library source cannot contain top-level executable statements", false);
+
+    // The allocation is lifted before the binding. A later store keeps it live.
+    driver_units_fixture("driver allocation.tower",
+        "import tower;\n    var data = alloc(u32, 1);\ndata[0] = 42;\nexport fn answer(): u32 { return data[0]; }\n");
+    driver_check(driver_test_compile(compiler, "driver allocation.tower", "object", "driver allocation.o", "--library", null) != 0,
+        "reject module allocation at its declaration");
+    driver_test_read("driver stderr.txt", "driver allocation.tower:2:5: Library source cannot contain top-level executable statements", false);
+
+    // The binding folds away. The discarded call leaves only temporaries in the imported module.
+    driver_units_fixture("driver_calls.tower",
+        "import tower;\nfn id(x: i32): i32 { return x; }\nvar base = id(19);\n  id(id(base) + 23);\n");
+    driver_units_fixture("driver import.tower", "import tower;\nimport driver_calls;\nexport fn answer(): i32 { return id(42); }\n");
+    driver_check(driver_test_compile(compiler, "driver import.tower", "object", "driver import.o", "--library", null) != 0,
+        "reject a discarded call in its defining module");
+    driver_test_read("driver stderr.txt", "driver_calls.tower:4:3: Library source cannot contain top-level executable statements", false);
 }
 
 fn driver_test_work_view_dispose(compiler: u8*, source: u8*): void {
