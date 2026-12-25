@@ -25,6 +25,23 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 25 · Streaming compression in the shared serial recorder
+
+The [Tower compiler experiment](temporal-opcode-research-journal.md#december-25--streaming-compression-for-serial-temporal-history)
+now retains about 6.15 GB after each of two edits, down 52.3% from
+12.90 GB. Both edits matched their ordinary output and fresh history.
+The local operand took 15.564 s and a longer imported operand took
+20.315 s, compared with 1.665 s and 1.647 s for ordinary compilation.
+Both edits had zero wrong results, refusals, fallbacks, history
+mismatches and storage violations. Neither was broad.
+
+On smaller guests, the x64 and Wasm sweeps each accepted 17,061
+edits with 3,813 cancelled proposals. Each had zero wrong results,
+refusals, fallbacks, history or storage violations, and zero time or
+peak violations among 1,398 broad edits. A separate storage regression
+exercises compression in both targets. The full compiler schedules
+and broad compiler repairs remain open.
+
 ### December 25 · Compiler edits on the serial LLVM host
 
 The [retained compiler driver](../scaffolding/tests/native_opcodes/retained_frontend.md#reproduce-a-compiler-sweep)

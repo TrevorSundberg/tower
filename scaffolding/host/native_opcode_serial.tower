@@ -212,7 +212,16 @@ fn write_producer(p: PageMap*, line: Line*, index: usize, width: usize, span: u6
 // Each link is a small absolute word, a distance from the occurrence
 // (top bit set), or an index into the block's full words. Reserve one
 // escape for each possible operand, including a select or tail descriptor.
-var VisitBlockRows: usize = 256;
+struct BlockCode { shape: u16; value: u16; gap: u16; }
+struct BlockCodes { data: BlockCode[256]; }
+var VisitBlockRows: usize = sizeof(BlockCodes)/sizeof(BlockCode);
+struct EncodedBlock {
+    codes: BlockCodes;
+    shapes: u16;
+    values: u16;
+    gaps: u16;
+    prior_upper: u16;
+}
 var VisitMaskBytes: usize = (1+(VisitBlockRows+31)/32)*sizeof(u32);
 var VisitDenseBytes: usize = (1+VisitBlockRows)*sizeof(u32);
 var RelativeInput: u32 = 1<<15;
@@ -220,8 +229,20 @@ var DistantInput: u32 = RelativeInput-convert(u32,2*VisitBlockRows);
 // Forward links and distant operands use distances too. A shift keeps
 // them valid when the complete block and its producers move together.
 struct ShortVisit { low: u32; header: u32; first: u16; second: u16; gap: u32; }
+// Keep 256 addressable rows per block. A completed group can use one
+// immutable dictionary. The existing distance column keeps its meaning
+// even when the caller moves or the trace prefix changes length.
+var DictionaryEntries: usize = convert(usize,maxof(u16))+1-VisitBlockRows;
+var DictionarySlots: usize = 1<<17;
+struct BlockShape { header: u32; first: u16; second: u16; }
+struct BlockDictionary {
+    shapes: BlockShape*;
+    values: u64*;
+    shape_count: usize;
+    value_count: usize;
+    owners: usize;
+}
 struct VisitBlock {
-    rows: ShortVisit[VisitBlockRows];
     high: u32*;
     distant: u32*;
     used: u16;
@@ -229,6 +250,53 @@ struct VisitBlock {
     reach: u32;
     absolute: u16;
     tails: u16;
+    book: BlockDictionary*;
+}
+struct BlockWindow { blocks: VisitBlock*[2048]; }
+var DictionaryBlocks: usize = sizeof(BlockWindow)/sizeof(VisitBlock*);
+
+// Exactly one of the two payloads follows the header. A partial block
+// always remains writable. Only a complete block can be borrowed.
+var BlockHeaderBytes: usize = (sizeof(VisitBlock)+sizeof(u64)-1)/sizeof(u64)*sizeof(u64);
+var PlainBlockBytes: usize = sizeof(VisitBlock)+VisitBlockRows*sizeof(ShortVisit);
+fn writable_rows(p: VisitBlock*): ShortVisit* { return bits(ShortVisit*,p+1); }
+fn encoded_rows(p: VisitBlock*): EncodedBlock* { return bits(EncodedBlock*,bits(u8*,p)+BlockHeaderBytes); }
+fn extra_shapes(b: EncodedBlock*): BlockShape* { return bits(BlockShape*,b+1); }
+fn extra_words(b: EncodedBlock*): u64* { return bits(u64*,extra_shapes(b)+b.shapes); }
+fn extra_links(b: EncodedBlock*): u32* { return bits(u32*,extra_words(b)+b.values); }
+
+fn encoded_size(b: EncodedBlock*): usize {
+    return BlockHeaderBytes+sizeof(EncodedBlock)+convert(usize,b.shapes)*sizeof(BlockShape)+
+        convert(usize,b.values)*sizeof(u64)+convert(usize,b.gaps)*sizeof(u32);
+}
+
+fn book_size(book: BlockDictionary*): usize {
+    return sizeof(BlockDictionary)+book.value_count*sizeof(u64)+book.shape_count*sizeof(BlockShape);
+}
+
+fn block_upper(p: VisitBlock*): usize {
+    if p.book == null { return upper_size(p.high); }
+    return convert(usize,encoded_rows(p).prior_upper);
+}
+
+fn coded_word(book: BlockDictionary*, b: EncodedBlock*, at: usize): u64 {
+    var code = convert(usize,b.codes.data[at].value);
+    return code < DictionaryEntries ? book.values[code] : extra_words(b)[code-DictionaryEntries];
+}
+
+fn coded_row(book: BlockDictionary*, b: EncodedBlock*, at: usize): ShortVisit {
+    var code = &b.codes.data[at];
+    var key = convert(usize,code.shape);
+    var shape = key < DictionaryEntries ? &book.shapes[key] : &extra_shapes(b)[key-DictionaryEntries];
+    var gap = convert(usize,code.gap);
+    var delta = gap < DictionaryEntries ? convert(u32,gap) : extra_links(b)[gap-DictionaryEntries];
+    return {convert(u32,coded_word(book,b,at)&0xffffffff),shape.header,shape.first,shape.second,delta};
+}
+
+fn drop_book(book: BlockDictionary*): void {
+    compiler_host_deallocate(book.shapes);
+    compiler_host_deallocate(book.values);
+    compiler_host_deallocate(book);
 }
 
 // Indexes contain only references to recorded occurrences. No guest values.
@@ -281,6 +349,14 @@ struct Trace {
     copies: vector(usize);
     block_rows: usize;
     column_bytes: usize;
+    saved_bytes: usize;
+    book_bytes: usize;
+    // Included in this trace, already charged to the accepted revision.
+    // Borrowed blocks have their plain cost until the final packing pass.
+    shared_bytes: usize;
+    // The recorder streams full groups before appending later blocks.
+    // A pending candidate never modifies the parent's encoded rows.
+    packing_peak: usize;
     packed: PackedVisits*;
     tails: vector(VisitTail);
     uses: vector(ByteUse);
@@ -394,6 +470,10 @@ fn clear_map(p: PageMap*): void {
 }
 
 fn release_block(p: VisitBlock*): void {
+    if p.book != null {
+        --p.book.owners;
+        if p.book.owners == 0 { drop_book(p.book); }
+    }
     compiler_host_deallocate(p.high);
     compiler_host_deallocate(p.distant);
     compiler_host_deallocate(p);
@@ -759,7 +839,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
         if end > bytes.length {
             if end > bytes.capacity {
                 var capacity = vector_growth(bytes.capacity,end,sizeof(StackByte));
-                var peak = trace_storage(&s.draft)+workspace_storage(s)+capacity*sizeof(StackByte);
+                var peak = draft_storage(&s.draft)+workspace_storage(s)+capacity*sizeof(StackByte);
                 if peak > s.repair_bytes { s.repair_bytes = peak; }
                 if !vector_reserve(bytes,end) { fail(s,"Cannot allocate stack bytes"); return; }
             }
@@ -1317,7 +1397,7 @@ fn densify_bindings(lane: Lane*): bool {
         *slot = row.value;
     }
     lane.map = map;
-    var peak = trace_storage(&s.draft)+workspace_storage(s);
+    var peak = draft_storage(&s.draft)+workspace_storage(s);
     if peak > s.repair_bytes { s.repair_bytes = peak; }
     free_bindings(table.data);
     *table = default;
@@ -1332,7 +1412,7 @@ fn index_shared_sites(s: Serial*): void {
     if s.lane.sparse.capacity == 0 { return; }
     var shared = t.borrowed-t.copies.length;
     var cost = sizeof(Binding*)+BindingCount*sizeof(Binding);
-    if binding_blocks(s) <= shared*sizeof(VisitBlock)/cost { densify_bindings(s.lane); }
+    if binding_blocks(s) <= shared*PlainBlockBytes/cost { densify_bindings(s.lane); }
 }
 
 fn grow_bindings(lane: Lane*, n: usize): bool {
@@ -1348,7 +1428,7 @@ fn grow_bindings(lane: Lane*, n: usize): bool {
         }
         var s = lane.owner;
         // Both tables are live during migration.
-        var peak = trace_storage(&s.draft)+workspace_storage(s)+n*sizeof(SiteBinding);
+        var peak = draft_storage(&s.draft)+workspace_storage(s)+n*sizeof(SiteBinding);
         if peak > s.repair_bytes { s.repair_bytes = peak; }
         free_bindings(table.data);
     }
@@ -1394,7 +1474,8 @@ fn draft_word(t: Trace*, id: u32): u64 {
     var offset = convert(usize,id-1)-prefix_count(t);
     var p = t.blocks.data[offset/VisitBlockRows];
     var at = offset%VisitBlockRows;
-    var value = convert(u64,p.rows[at].low);
+    if p.book != null { return coded_word(p.book,encoded_rows(p),at); }
+    var value = convert(u64,writable_rows(p)[at].low);
     if p.high != null { value |= convert(u64,column_word(p.high,at))<<32; }
     return value;
 }
@@ -1410,7 +1491,14 @@ fn block_row(t: Trace*, id: u32): SavedVisit {
     var offset = convert(usize,id-1)-prefix_count(t);
     var p = t.blocks.data[offset/VisitBlockRows];
     var at = offset%VisitBlockRows;
-    var r = &p.rows[at];
+    if p.book != null {
+        var b = encoded_rows(p);
+        var row = coded_row(p.book,b,at);
+        var origin = row.header == ExtendedVisit ? 0 : id;
+        return {coded_word(p.book,b,at), row.header,block_input(p,id,row.first),block_input(p,origin,row.second),
+            row.gap == 0 ? 0 : id+row.gap};
+    }
+    var r = &writable_rows(p)[at];
     var value = convert(u64,r.low);
     if p.high != null { value |= convert(u64,column_word(p.high,at))<<32; }
     // Tail indices have their own origin, independent of visit IDs.
@@ -1468,13 +1556,276 @@ fn clone_column(data: u32*): u32* {
     return dst;
 }
 
+// Tables are scratch used only while packing a window. Bound probing.
+// An unavailable slot or a full dictionary uses a full-width exception.
+fn shape_slot(book: BlockDictionary*, slots: u32*, x: BlockShape, grow: bool): usize {
+    var key = (x.header*31+convert(u32,x.first))*131+convert(u32,x.second);
+    var at = convert(usize,(key*2654435761)>>15);
+    for (var i: usize = 0; i < 8; ++i) {
+        var index = slots[at];
+        if index == 0 {
+            if !grow || book.shape_count >= DictionaryEntries { break; }
+            book.shapes[book.shape_count++] = x;
+            slots[at] = convert(u32,book.shape_count);
+            return book.shape_count-1;
+        }
+        var row = &book.shapes[index-1];
+        if row.header == x.header && row.first == x.first && row.second == x.second { return convert(usize,index-1); }
+        at = (at+1)&(DictionarySlots-1);
+    }
+    return DictionaryEntries;
+}
+
+fn word_slot(book: BlockDictionary*, slots: u32*, x: u64, grow: bool): usize {
+    var at = convert(usize,((x^(x>>32))*11400714819323198485)>>47);
+    for (var i: usize = 0; i < 8; ++i) {
+        var index = slots[at];
+        if index == 0 {
+            if !grow || book.value_count >= DictionaryEntries { break; }
+            book.values[book.value_count++] = x;
+            slots[at] = convert(u32,book.value_count);
+            return book.value_count-1;
+        }
+        if book.values[index-1] == x { return convert(usize,index-1); }
+        at = (at+1)&(DictionarySlots-1);
+    }
+    return DictionaryEntries;
+}
+
+// Prepare one complete private block. No mutation until all allocations
+// for this block have succeeded. The distance column stays with the block.
+fn encode_block(p: VisitBlock*, book: BlockDictionary*, slots: u32*, grow: bool, open: bool): VisitBlock* {
+    var data: EncodedBlock;
+    data.shapes = 0;
+    data.values = 0;
+    data.gaps = 0;
+    data.prior_upper = convert(u16,upper_size(p.high));
+    var shapes = bits(BlockShape*,slots+2*DictionarySlots);
+    var words = bits(u64*,shapes+VisitBlockRows);
+    var gaps = bits(u32*,words+VisitBlockRows);
+    var rows = writable_rows(p);
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        var row = &rows[i];
+        var key: BlockShape = {row.header,row.first,row.second};
+        var x = convert(u64,row.low);
+        if p.high != null { x |= convert(u64,column_word(p.high,i))<<32; }
+        var a = shape_slot(book,slots,key,grow);
+        var b = word_slot(book,slots+DictionarySlots,x,grow);
+        var c = convert(usize,row.gap);
+        if a == DictionaryEntries {
+            a += convert(usize,data.shapes);
+            shapes[data.shapes++] = key;
+        }
+        if b == DictionaryEntries {
+            b += convert(usize,data.values);
+            words[data.values++] = x;
+        }
+        // A pending forward link can later reach beyond the group.
+        // Reserve its full distance now, while the block is still private.
+        if c >= DictionaryEntries || (open && c == 0) {
+            c = DictionaryEntries+convert(usize,data.gaps);
+            gaps[data.gaps++] = row.gap;
+        }
+        data.codes.data[i] = {convert(u16,a),convert(u16,b),convert(u16,c)};
+    }
+    var size = encoded_size(&data);
+    if size >= PlainBlockBytes+convert(usize,data.prior_upper) { return null; }
+    var dst = bits(VisitBlock*,compiler_host_reallocate(null,size));
+    if dst == null { return null; }
+    *dst = *p;
+    dst.high = null;
+    dst.book = book;
+    var b = encoded_rows(dst);
+    *b = data;
+    if b.shapes != 0 { copy(extra_shapes(b),shapes,convert(usize,b.shapes)*sizeof(BlockShape)); }
+    if b.values != 0 { copy(extra_words(b),words,convert(usize,b.values)*sizeof(u64)); }
+    if b.gaps != 0 { copy(extra_links(b),gaps,convert(usize,b.gaps)*sizeof(u32)); }
+    return dst;
+}
+
+// Copy only the block that receives a new call result or site link.
+// Reconstruct the high column with the original allocation size, including
+// an all-zero column with a previously populated prefix.
+fn unpack_owned_rows(dst: VisitBlock*, src: VisitBlock*): bool {
+    var b = encoded_rows(src);
+    var book = src.book;
+    dst.book = null;
+    dst.high = null;
+    if b.prior_upper != 0 {
+        dst.high = bits(u32*,compiler_host_reallocate(null,convert(usize,b.prior_upper)));
+        if dst.high == null { return false; }
+        dst.high[0] = 0;
+    }
+    var rows = writable_rows(dst);
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        rows[i] = coded_row(book,b,i);
+        if dst.high != null {
+            var upper = convert(u32,coded_word(book,b,i)>>32);
+            if b.prior_upper == VisitDenseBytes { dst.high[i+1] = upper; }
+            else {
+                if i%32 == 0 { dst.high[i/32+1] = 0; }
+                if upper != 0 {
+                    dst.high[0] = upper;
+                    dst.high[i/32+1] |= convert(u32,1)<<convert(u32,i%32);
+                }
+            }
+        }
+    }
+    return true;
+}
+
+fn new_book(): BlockDictionary* {
+    var book = bits(BlockDictionary*,compiler_host_reallocate(null,sizeof(BlockDictionary)));
+    if book == null { return null; }
+    book.shapes = bits(BlockShape*,compiler_host_reallocate(null,DictionaryEntries*sizeof(BlockShape)));
+    book.values = bits(u64*,compiler_host_reallocate(null,DictionaryEntries*sizeof(u64)));
+    book.shape_count = 0;
+    book.value_count = 0;
+    book.owners = 0;
+    if book.shapes == null || book.values == null { drop_book(book); return null; }
+    return book;
+}
+
+fn tighten_book(book: BlockDictionary*): bool {
+    if book.shape_count == 0 || book.value_count == 0 { return false; }
+    var shapes = bits(BlockShape*,compiler_host_reallocate(book.shapes,book.shape_count*sizeof(BlockShape)));
+    if shapes == null { return false; }
+    book.shapes = shapes;
+    var words = bits(u64*,compiler_host_reallocate(book.values,book.value_count*sizeof(u64)));
+    if words == null { return false; }
+    book.values = words;
+    return true;
+}
+
+fn book_slots(book: BlockDictionary*, slots: u32*): void {
+    // Recreate the scratch lookup from a frozen book in insertion order.
+    // Do not append to or otherwise modify a borrowed book.
+    for (var i: usize = 0; i < book.shape_count; ++i) {
+        var x = &book.shapes[i];
+        var key = (x.header*31+convert(u32,x.first))*131+convert(u32,x.second);
+        var at = convert(usize,(key*2654435761)>>15);
+        while slots[at] != 0 { at = (at+1)&(DictionarySlots-1); }
+        slots[at] = convert(u32,i+1);
+    }
+    slots += DictionarySlots;
+    for (var i: usize = 0; i < book.value_count; ++i) {
+        var x = book.values[i];
+        var at = convert(usize,((x^(x>>32))*11400714819323198485)>>47);
+        while slots[at] != 0 { at = (at+1)&(DictionarySlots-1); }
+        slots[at] = convert(u32,i+1);
+    }
+}
+
+// A group always starts at the same physical directory index on both
+// sides of a splice. Finish a group at a time so a large run never needs
+// a second full set of rows. Losing scratch just leaves plain rows.
+fn pack_window(t: Trace*, start: usize, n: usize, open: bool): void {
+    var blocks = t.blocks.data+start;
+    var book: BlockDictionary* = null;
+    var borrowed_saving: usize = 0;
+    var edits: usize = 0;
+    for (var i: usize = 0; i < n; ++i) {
+        var p = blocks[i];
+        var borrowed = start+i < t.borrowed && p == t.directory[start+i];
+        // A shortened final window must not pin a full dictionary.
+        // Its parent retains the original even if this draft is discarded.
+        if n < DictionaryBlocks && p.book != null && private_block(t,start+i) != null { continue; }
+        if p.book != null {
+            book = p.book;
+            if borrowed {
+                var b = encoded_rows(p);
+                borrowed_saving += PlainBlockBytes+convert(usize,b.prior_upper)-encoded_size(b);
+            }
+        } else if !borrowed { ++edits; }
+    }
+    // Private windows were charged as they streamed. A borrowed window
+    // can share its frozen dictionary with private replacement blocks.
+    if borrowed_saving != 0 {
+        var size = book_size(book);
+        t.book_bytes += size;
+        t.saved_bytes += borrowed_saving;
+        t.shared_bytes = t.shared_bytes-borrowed_saving+size;
+    }
+    if edits == 0 || n < DictionaryBlocks { return; }
+    var bytes = 2*DictionarySlots*sizeof(u32)+VisitBlockRows*(sizeof(BlockShape)+sizeof(u64)+sizeof(u32));
+    var slots = bits(u32*,compiler_host_reallocate(null,bytes));
+    if slots == null { return; }
+    defer compiler_host_deallocate(slots);
+    var grow = book == null;
+    fill(slots,0,2*DictionarySlots*sizeof(u32));
+    if grow {
+        book = new_book();
+        if book == null { return; }
+    } else { book_slots(book,slots); }
+    var window: BlockWindow;
+    var pending = &window.blocks[0];
+    var scratch = bytes+sizeof(window)+sizeof(EncodedBlock);
+    if grow { scratch += sizeof(BlockDictionary)+DictionaryEntries*(sizeof(BlockShape)+sizeof(u64)); }
+    var saving: usize = 0;
+    for (var i: usize = 0; i < n; ++i) {
+        var p = blocks[i];
+        pending[i] = null;
+        if p.book != null || (start+i < t.borrowed && p == t.directory[start+i]) { continue; }
+        var replacement = encode_block(p,book,slots,grow,open);
+        if replacement != null {
+            pending[i] = replacement;
+            var size = encoded_size(encoded_rows(replacement));
+            scratch += size;
+            saving += PlainBlockBytes+upper_size(p.high)-size;
+        }
+    }
+    var peak = draft_storage(t)+scratch;
+    if peak > t.packing_peak { t.packing_peak = peak; }
+    if grow && (saving <= book_size(book) || !tighten_book(book)) {
+        for (var i: usize = 0; i < n; ++i) { compiler_host_deallocate(pending[i]); }
+        drop_book(book);
+        return;
+    }
+    if grow { t.book_bytes += book_size(book); }
+    for (var i: usize = 0; i < n; ++i) {
+        if pending[i] == null { continue; }
+        var p = blocks[i];
+        compiler_host_deallocate(p.high);
+        compiler_host_deallocate(p);
+        blocks[i] = pending[i];
+        ++book.owners;
+    }
+    t.saved_bytes += saving;
+}
+
+fn pack_blocks(t: Trace*): void {
+    var count = t.block_rows/VisitBlockRows;
+    if count < DictionaryBlocks && t.borrowed == 0 { return; }
+    // Account once for borrowed rows and pack any private replacements.
+    for (var i: usize = 0; i < count; i += DictionaryBlocks) {
+        var n = count-i < DictionaryBlocks ? count-i : DictionaryBlocks;
+        pack_window(t,i,n,false);
+    }
+}
+
 fn private_block(t: Trace*, index: usize): VisitBlock* {
     var src = t.blocks.data[index];
-    if index >= t.borrowed || src != t.directory[index] { return src; }
-    var dst = bits(VisitBlock*,compiler_host_reallocate(null,sizeof(VisitBlock)));
+    var borrowed = index < t.borrowed && src == t.directory[index];
+    if !borrowed && src.book == null { return src; }
+    var dst = bits(VisitBlock*,compiler_host_reallocate(null,PlainBlockBytes));
     if dst == null { return null; }
-    copy(dst,src,sizeof(VisitBlock));
-    dst.high = clone_column(src.high);
+    if src.book == null {
+        copy(dst,src,PlainBlockBytes);
+        dst.high = clone_column(src.high);
+    } else {
+        *dst = *src;
+        if !unpack_owned_rows(dst,src) { compiler_host_deallocate(dst); return null; }
+    }
+    if !borrowed {
+        // A returning call can update a sealed block in this draft.
+        // Transfer its distant column when the last private link changes.
+        t.saved_bytes -= PlainBlockBytes+block_upper(src)-encoded_size(encoded_rows(src));
+        if src.book.owners == 1 { t.book_bytes -= book_size(src.book); }
+        src.distant = null;
+        release_block(src);
+        t.blocks.data[index] = dst;
+        return dst;
+    }
     if src.distant != null {
         var size = convert(usize,src.capacity)*sizeof(u32);
         dst.distant = bits(u32*,compiler_host_reallocate(null,size));
@@ -1485,6 +1836,7 @@ fn private_block(t: Trace*, index: usize): VisitBlock* {
         release_block(dst);
         return null;
     }
+    t.shared_bytes -= PlainBlockBytes+block_upper(src)+convert(usize,src.capacity)*sizeof(u32);
     t.blocks.data[index] = dst;
     return dst;
 }
@@ -1525,11 +1877,17 @@ fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32,
     var at = t.block_rows%VisitBlockRows;
     var index = t.block_rows/VisitBlockRows;
     if index == t.blocks.length {
+        // The block currently being appended must remain writable. Seal
+        // earlier private rows only after their final row is committed.
+        if index%DictionaryBlocks == 0 && index >= t.borrowed+DictionaryBlocks {
+            pack_window(t,index-DictionaryBlocks,DictionaryBlocks,true);
+        }
         // These private rows and their columns live until this trace
         // retires. Use the host allocator so growth on Linux does not
         // map and unmap each block and column separately.
-        var p = bits(VisitBlock*,compiler_host_reallocate(null,sizeof(VisitBlock)));
+        var p = bits(VisitBlock*,compiler_host_reallocate(null,PlainBlockBytes));
         if p == null { return false; }
+        p.book = null;
         p.high = null;
         p.distant = null;
         p.used = 0;
@@ -1542,7 +1900,7 @@ fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32,
     var block = t.blocks.data[index];
     if (value > 0xffffffff || block.high != null) &&
         !visit_column(t,&block.high,at,convert(u32,value>>32)) { return false; }
-    var row = &block.rows[at];
+    var row = &writable_rows(block)[at];
     var id = convert(u32,draft_count(t)+1);
     row.low = convert(u32,value&0xffffffff);
     row.header = header;
@@ -1572,7 +1930,7 @@ fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32,
         // block needs no copy or lookup. Keep crossing-call bookkeeping.
         var gap = id-chain.latest;
         if t.ranges.enabled || gap > at { return link_visit(t,chain,id); }
-        block.rows[at-gap].gap = gap;
+        writable_rows(block)[at-gap].gap = gap;
         chain.prior = chain.latest;
         chain.latest = id;
     }
@@ -1642,9 +2000,21 @@ fn link_visit(t: Trace*, b: Binding*, id: u32): bool {
         !vector_push(&r.crossing,init(RangeLink){prior,id}) { r.enabled = false; }
     if prior > prefix_count(t) {
         var offset = convert(usize,prior-1)-prefix_count(t);
-        var block = private_block(t,offset/VisitBlockRows);
+        var index = offset/VisitBlockRows;
+        var block = t.blocks.data[index];
+        if index >= t.borrowed && block.book != null {
+            var payload = encoded_rows(block);
+            var gap = convert(usize,payload.codes.data[offset%VisitBlockRows].gap);
+            if gap >= DictionaryEntries {
+                extra_links(payload)[gap-DictionaryEntries] = id-prior;
+                b.prior = prior;
+                b.latest = id;
+                return true;
+            }
+        }
+        block = private_block(t,index);
         if block == null { return false; }
-        block.rows[offset%VisitBlockRows].gap = id-prior;
+        writable_rows(block)[offset%VisitBlockRows].gap = id-prior;
     } else if prior != 0 && t.repair.length != 0 {
         var row = &t.repair.data[prior-1];
         if row.site == WideVisit { t.links.data[link_index(row)].next = id; }
@@ -1994,7 +2364,7 @@ fn bind_local(s: Serial*, site: u32, id: u32): bool {
         if page == blocks.length {
             if blocks.length == blocks.capacity {
                 var count = vector_growth(blocks.capacity,page+1,sizeof(DefinitionBlock*));
-                var peak = trace_storage(&s.draft)+workspace_storage(s)+count*sizeof(DefinitionBlock*);
+                var peak = draft_storage(&s.draft)+workspace_storage(s)+count*sizeof(DefinitionBlock*);
                 if peak > s.repair_bytes { s.repair_bytes = peak; }
                 if !vector_reserve(blocks,page+1) { fail(s,"Cannot index call definitions"); return false; }
             }
@@ -2022,7 +2392,7 @@ fn link_resume(t: Trace*, call: u32, resume: u32): bool {
         var offset = convert(usize,call-1)-prefix_count(t);
         var block = private_block(t,offset/VisitBlockRows);
         if block == null { return false; }
-        block.rows[offset%VisitBlockRows].low = distance;
+        writable_rows(block)[offset%VisitBlockRows].low = distance;
     } else if t.repair.length != 0 {
         var row = &t.repair.data[call-1];
         row.value = (row.value & 0xffffffff00000000) | convert(u64,distance);
@@ -3204,7 +3574,7 @@ fn finish(s: Serial*): bool {
     // trimming. Measure before release_work drops the bindings and maps.
     if s.accepted != 0 && s.coordinator.next == null &&
         t.stats.executed >= t.stats.occurrences-t.stats.occurrences/10 {
-        var total = trace_storage(t)+workspace_storage(s);
+        var total = draft_storage(t)+workspace_storage(s);
         if total > s.repair_bytes { s.repair_bytes = total; }
     }
     // A repair reserves these vectors from the previous revision. After
@@ -3224,6 +3594,11 @@ fn finish(s: Serial*): bool {
     trim_history(&t.pages.sources,4096);
     trim_slots(&t.pages);
     t.stats.writes = t.effects.length;
+    pack_blocks(t);
+    if t.packing_peak != 0 {
+        var peak = t.packing_peak+workspace_storage(s);
+        if peak > s.repair_bytes { s.repair_bytes = peak; }
+    }
     t.stats.inspected = t.stats.occurrences-s.skipped;
     s.shared_blocks = t.borrowed-t.copies.length;
     t.stats.validated = t.stats.occurrences-t.stats.executed;
@@ -3478,6 +3853,7 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
             s.old.borrowed = s.draft.borrowed;
             s.old.copies = s.draft.copies;
             s.draft.borrowed = 0;
+            s.draft.shared_bytes = 0;
             s.draft.directory = null;
             s.draft.copies = default;
             dispose(&s.old);
@@ -4169,7 +4545,9 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     t.borrowed = t.blocks.length;
     t.directory = old.blocks.data;
     t.block_rows += VisitBlockRows;
-    t.column_bytes += upper_size(p.high)+convert(usize,p.capacity)*sizeof(u32);
+    var columns = block_upper(p)+convert(usize,p.capacity)*sizeof(u32);
+    t.column_bytes += columns;
+    t.shared_bytes += PlainBlockBytes+columns;
     for (var i: usize = 0; i < p.tails; ++i) {
         var row = &old.tails.data[prior_tail+i];
         t.tails.data[t.tails.length++] = {row.site,moved_id(m,row.control),
@@ -4245,7 +4623,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
             else {
                 if !add_block_fields(t,value,header,first,second,null) { return false; }
                 var k = t.block_rows-1;
-                t.blocks.data[k/VisitBlockRows].rows[k%VisitBlockRows].gap = next == 0 ? 0 : next-dest;
+                writable_rows(t.blocks.data[k/VisitBlockRows])[k%VisitBlockRows].gap = next == 0 ? 0 : next-dest;
             }
         }
         lo = prev.last;
@@ -4332,13 +4710,14 @@ fn retain_visits(t: Trace*, old: Trace*, range: ReturnRange*): bool {
     t.borrowed = blocks;
     t.directory = old.blocks.data;
     t.column_bytes = range.complete_columns;
+    t.shared_bytes = blocks*PlainBlockBytes+range.complete_columns;
     t.block_rows = blocks*VisitBlockRows;
     while t.block_rows < count {
         var row = saved_row(old,convert(u32,draft_count(t)+1));
         if !add_block_row(t,row) { return false; }
         var index = t.block_rows-1;
         var id = convert(u32,draft_count(t));
-        t.blocks.data[index/VisitBlockRows].rows[index%VisitBlockRows].gap = row.next == 0 ? 0 : row.next-id;
+        writable_rows(t.blocks.data[index/VisitBlockRows])[index%VisitBlockRows].gap = row.next == 0 ? 0 : row.next-id;
     }
     return true;
 }
@@ -4376,7 +4755,7 @@ fn retain_bindings(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
                 var offset = convert(usize,from-1)-t.visits.length;
                 var block = private_block(t,offset/VisitBlockRows);
                 if block == null { return false; }
-                block.rows[offset%VisitBlockRows].gap = 0;
+                writable_rows(block)[offset%VisitBlockRows].gap = 0;
             }
         }
     }
@@ -4568,7 +4947,7 @@ fn retain_producers(s: Serial*, m: CallShift*, last: u32): bool {
     }
     t.ranges.enabled = indexed;
     var size = alive == null ? 0 : bytes;
-    var peak = trace_storage(t)+workspace_storage(s)+size;
+    var peak = draft_storage(t)+workspace_storage(s)+size;
     if peak > s.repair_bytes { s.repair_bytes = peak; }
     return true;
 }
@@ -5004,7 +5383,7 @@ fn trace_storage(t: Trace*): usize {
         +index.writes.capacity*sizeof(WriterOccurrence)+index.crossing.capacity*sizeof(RangeLink)
         +index.literals.capacity*sizeof(LiteralOccurrence)+index.returns.capacity*sizeof(ReturnRange)
         + t.repair.capacity*sizeof(RepairVisit)+t.links.capacity*sizeof(VisitLinks)
-        + t.blocks.capacity*sizeof(VisitBlock*)+t.blocks.length*sizeof(VisitBlock)+t.column_bytes
+        + t.blocks.capacity*sizeof(VisitBlock*)+t.blocks.length*PlainBlockBytes+t.column_bytes-t.saved_bytes+t.book_bytes
         + t.copies.capacity*sizeof(usize)
         + (t.packed == null ? 0 : t.packed.storage)
         + t.tails.capacity*sizeof(VisitTail)+t.uses.capacity*sizeof(ByteUse)
@@ -5014,6 +5393,8 @@ fn trace_storage(t: Trace*): usize {
         + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)
         + (t.first.capacity+t.read_ids.capacity+t.arguments.capacity)*sizeof(u32)+t.births.capacity*sizeof(Region);
 }
+
+fn draft_storage(t: Trace*): usize { return trace_storage(t)-t.shared_bytes; }
 
 fn history_storage(s: Serial*, t: Trace*): usize {
     var total = sizeof(Serial)+trace_storage(t)+s.order.capacity*sizeof(Boundary)+s.global_size

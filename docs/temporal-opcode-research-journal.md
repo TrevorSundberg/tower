@@ -263847,3 +263847,88 @@ last-use guarantee for each competing name. A copy carries the
 address and consumes no heap read. Even an equal-value store
 invalidates stale names. The tests cover typed Foundation, both
 interpreters and optimized native code. Temporal repair is unchanged.
+
+### December 25 · Streaming compression for serial Temporal history
+
+The previous prototype held every private block in plain form until the
+recording ended. The [serial host](../scaffolding/host/native_opcode_serial.tower)
+now compresses complete private windows as the next one starts. The
+unit is 2,048 blocks of 256 visits. The current block stays writable.
+A reserved distance handles a late link. A returning call can reopen
+one block and preserve its distant operands. An edit copies a borrowed
+block before changing it. Cancellation releases private replacements.
+Acceptance retires superseded blocks. A table lives until its last block
+retires. Shortening a window expands the remaining prefix so it can
+release the table. Full-width exceptions and plain rows keep every
+operand, control edge and value even when compression loses.
+
+The temporary index probes at most eight slots. The tables count only
+once in live history. Scratch and pending encodings contribute to the
+draft high water mark. Borrowed storage stays charged to the accepted
+history until publication. This changes the draft estimate relative to
+earlier runs that counted borrowed block space twice. The process RSS
+below is an independent measurement.
+
+I rebuilt the [frontend guest](../scaffolding/tests/native_opcodes/retained_frontend.md)
+at 8f43becd3 on Linux x64, Xeon Gold 6130, LLVM 19, one worker. Its
+instrumented object, ordinary object, runtime, plain driver object and
+linked executable each matched the earlier baseline by SHA-256. I linked
+the new host against those frozen objects. Each host ran once under
+`taskset -c 26 /usr/bin/time -v` with `--check`, the same module pair,
+local operand 20 → 21 and imported operand 2 → 23. The linked compiler
+runs through canonical Foundation. The backend and linker are outside
+this experiment.
+
+| Revision | Plain live bytes | Streaming live bytes | Plain time | Streaming time | Ordinary time in streaming run |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial | 12,960,691,202 | 6,211,798,686 | 85.472 s | 89.084 s | 1.686 s |
+| Local | 12,897,344,536 | 6,148,526,448 | 15.048 s | 15.564 s | 1.665 s |
+| Longer import | 12,897,371,952 | 6,150,669,200 | 19.479 s | 20.315 s | 1.647 s |
+
+The complete process including oracles took 449.38 s wall, 423.66 s
+user and 25.52 s system, against 437.36 s, 395.55 s and 41.73 s.
+Peak RSS fell from 26,467,704 to 13,265,624 KiB. The high water mark
+for additional draft allocations was 2,395,492,573 and 3,684,102,705
+bytes. Live storage includes the dictionary, directory, exception
+columns and the rest of the trace. It excludes allocator overhead.
+
+These revisions reduced retained bytes by 52.1%, 52.3% and 52.3%.
+The new host took longer for all three timings in this pair. Both
+repairs remained substantially slower than ordinary compilation.
+The local edit dispatched 1,094 operations and inspected 79,466,492.
+The longer import dispatched 8,258 and inspected 79,469,556, retaining
+480,283,136 shifted rows in shared blocks. Cold and repaired histories
+matched on digest and 624,768,516 and 624,768,783 visits including
+literals. The ordinary results matched. Both edits had zero wrong
+results, refusals, fallbacks, history mismatches and storage violations.
+Neither met the broad threshold. Cancelling the first proposal preserved
+the accepted parent and its late acknowledgement failed.
+
+The first linked Wasm build imported `calloc`. LLVM combined zero
+initialization with allocation of the table header and a restored high
+column. I initialized the fields and each mask word at its first write.
+`llvm-nm --undefined-only` then showed no such import. The
+[storage regression](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+checked 524,288 rows, including a late return, a long forward link,
+signed zero, NaN payload bits, a distant producer, cancellation,
+publication and contraction. The linked x64 and Wasm runs each passed
+11 fixtures and their extended sweeps. Per target, 17,061 edits, 3,813
+cancellations, 2,206 no-ops and 1,398 broad edits produced zero wrong
+results, refusals, fallbacks, history failures, slow broad repairs and
+excessive broad peaks. The large window check is separate from those
+small guest sweeps. The broad counts do not establish the peak bound for
+a broad change to a compressed compiler recording.
+
+I also ran a standalone copy of the storage regression and two
+additional cases with `valgrind --leak-check=full --error-exitcode=9`.
+One exercised a full block of exceptions that would grow if encoded.
+The other restored a sparse high column with 256 long links. Memcheck
+reported zero errors and zero bytes outstanding after 8,235 allocations
+and frees. Logs, exact inputs and object digests are under
+`build/temporal-transfer-blocks/evidence` on the measurement machine.
+
+Next, measure how many unchanged rows a shifted wide move forces the
+recorder to rebuild. Check the existing generic transfer-offset
+experiment with compressed rows and the full compiler edit schedules.
+The historical mixed refusals remain open. This storage change adds
+no compiler-specific rule for deciding which work survives.

@@ -148,17 +148,33 @@ including a write's return value. Each write keeps its new coordinates
 and current byte producers. Serial validation still inspects the selected
 path and builds a candidate history.
 
-When a single-lane repair fills a visit buffer of at least 1,024 rows,
-it keeps that prefix in place and appends blocks of 256 visits. Each
-16-byte row contains the low value word, the site and control header,
-the low halves of two operands and the full next-visit ID. A block
-allocates separate columns for high value bits and high operand bits
-when needed. This also preserves select descriptors and extended-row
-indices. The block index and row follow directly from the occurrence ID
-and prefix length. Crossing a block boundary changes no scheduling or
-convergence decision. The owning trace charges the directory, allocated
-blocks and columns until discard or replacement. Cold recording and
-threaded interval packing keep their existing row formats.
+Large single-lane recordings and repairs can keep a contiguous prefix
+and append blocks of 256 visits. The current block stays writable. Its
+16-byte rows carry the low value word, the site and control header, two
+operand codes and the distance to the next visit. Separate columns hold
+high value bits and distant operands. The occurrence ID and prefix
+length locate the block and row directly.
+
+Every 2,048 complete blocks can share two immutable tables. One indexes
+the header and operand codes together. The other indexes the exact 64
+result bits, including signed zeros and NaN payloads. A packed row uses
+three 16-bit fields for these two indices and the next-visit distance.
+Reserved codes index full-width exceptions inside the block. A missing
+entry, collision or large distance preserves the original field. A
+private block can reserve a full distance for a future link. Compression
+keeps plain blocks if the representation would cost more or scratch
+allocation fails. Storage choices never decide which visits execute.
+
+The accepted revision owns its blocks until publication. If a draft
+changes a borrowed link or return, the recorder copies that block,
+including any distant operands. New blocks can share the original
+tables. Discard releases the private blocks. Publication releases the
+replaced blocks and retired tail. The last block using a table frees it.
+A shortened window expands its remaining packed blocks to avoid keeping
+the entire table for a short prefix. Live bytes include each table once.
+Draft peak accounting excludes storage the accepted revision already
+owns and includes temporary packing space. See the
+[ownership regression](../scaffolding/tests/native_opcodes/serial_receipt.tower).
 
 The first worker installs a shared recording gate. The coordinator can
 keep it for up to 32 ordinary callbacks while every unjoined worker is
