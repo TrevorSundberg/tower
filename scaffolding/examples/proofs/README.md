@@ -3219,9 +3219,24 @@ The [general cleanup check](../../tests/proof_lean_owner_release.tower)
 follows the actual owner and final temporary when slot numbers
 change. It checks the copied address and permission to free the
 array. An extra local moves the last temporary from 62 to 64.
-The proof covers a matching frame and writes that leave the owner
-slot untouched. Connecting all body instructions to this condition
-remains an open step for arbitrary guarded programs.
+
+The [stack write check](../../tests/proof_lean_owner_release.tower)
+reads the destinations of both arms, even when a test skips one.
+After a successful allocation it checks the alias, branch flag
+and initializer writes against the actual slot layout. From any
+starting stack bytes, these writes preserve the owner and leave
+the cleanup temporary untouched. The general proof still needs
+a connection from the remaining body operations to those checked
+destinations.
+
+The [allocation proof](../../tests/proof_lean_owner_allocation.tower)
+starts with the allocator's result. It writes the result slot,
+reads that slot to set the owner and follows the actual branch.
+On failure the body and release are skipped. Later slots keep
+their original bytes. On success the body sees the checked stack
+and initialization preserves the owner. Both outcomes hold for
+any initial stack contents and all fitting price triples. This
+uses the modeled allocator and a separate stack and heap.
 
 ### Read prices by index
 

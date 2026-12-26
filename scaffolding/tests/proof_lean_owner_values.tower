@@ -7,6 +7,7 @@ import proof_lean_owner_move;
 import proof_lean_owner_restore;
 import proof_lean_owner_close;
 import proof_lean_owner_release;
+import proof_lean_owner_allocation;
 
 // Relate the original owner instructions to both type tags and byte storage.
 // Guard choices, call targets and cleanup remain obligations of admitGroups.
@@ -133,25 +134,31 @@ export fn lean_owner_values(): void {
     puts("def prepend (ns : List Need) (tail : Option (List Need)) :=");
     puts("  tail.map fun more => ns ++ more");
     puts("");
-    puts("def demands (k : Nat) : List Nat → Option (List Need)");
-    puts("  | [] => some []");
-    puts("  | 5::d::s::xs => prepend [.move d s] (demands k xs)");
-    puts("  | 7::d::s::_::xs => prepend [.typed d (pointer k),.typed s (pointer k)] (demands k xs)");
-    puts("  | 8::d::s::xs => prepend [.load d s] (demands k xs)");
-    puts("  | 22::d::s::_::xs => prepend [.index d s] (demands k xs)");
-    puts("  | 4::d::0::s::xs => prepend [.store d s] (demands k xs)");
-    puts("  | 4::d::1::_::xs => prepend [.typed d (pointer k)] (demands k xs)");
-    puts("  | 6::d::10::s::_::xs => prepend [.typed d flag,.typed s (scalar k)] (demands k xs)");
-    puts("  | 13::s::_::xs => prepend [.typed s flag] (demands k xs)");
-    puts("  | 17::s::xs => prepend [.typed s (scalar k)] (demands k xs)");
-    puts("  | 28::s::xs => prepend [.typed s (pointer k)] (demands k xs)");
-    puts("  | 0::0::xs | 12::_::xs => demands k xs");
-    puts("  -- The flat encoding can conflate a guard result in local 4 with");
-    puts("  -- a private helper taking local 3. Require unambiguous call rows.");
+    puts("-- The two projections consume the same rows. Descriptor tags by themselves");
+    puts("-- cannot distinguish a pointer destination from a pointer read.");
+    puts("def scanRows {α : Type} (k : Nat)");
+    puts("    (emit : Option Nat → List Need → Option α → Option α) (stop : α) :");
+    puts("    List Nat → Option α");
+    puts("  | [] => some stop");
+    puts("  | 5::d::s::xs => emit (some d) [.move d s] (scanRows k emit stop xs)");
+    puts("  | 7::d::s::_::xs => emit (some d) [.typed d (pointer k),.typed s (pointer k)] (scanRows k emit stop xs)");
+    puts("  | 8::d::s::xs => emit (some d) [.load d s] (scanRows k emit stop xs)");
+    puts("  | 22::d::s::_::xs => emit (some d) [.index d s] (scanRows k emit stop xs)");
+    puts("  | 4::d::0::s::xs => emit none [.store d s] (scanRows k emit stop xs)");
+    puts("  | 4::d::1::_::xs => emit none [.typed d (pointer k)] (scanRows k emit stop xs)");
+    puts("  | 6::d::10::s::_::xs => emit (some d) [.typed d flag,.typed s (scalar k)] (scanRows k emit stop xs)");
+    puts("  | 13::s::_::xs => emit none [.typed s flag] (scanRows k emit stop xs)");
+    puts("  | 17::s::xs => emit none [.typed s (scalar k)] (scanRows k emit stop xs)");
+    puts("  | 28::s::xs => emit none [.typed s (pointer k)] (scanRows k emit stop xs)");
+    puts("  | 0::0::xs | 12::_::xs => scanRows k emit stop xs");
+    puts("  -- A guard result in local 4 and a private helper taking local 3");
+    puts("  -- would share this prefix. Keep the ambiguity check on both projections.");
     puts("  | 11::4::3::_ => none");
-    puts("  | 11::4::d::s::xs => prepend [.typed d (pointer k),.typed s (pointer k)] (demands k xs)");
-    puts("  | 11::d::3::_::_::_::xs => prepend [.typed d flag] (demands k xs)");
+    puts("  | 11::4::d::s::xs => emit none [.typed d (pointer k),.typed s (pointer k)] (scanRows k emit stop xs)");
+    puts("  | 11::d::3::_::_::_::xs => emit (some d) [.typed d flag] (scanRows k emit stop xs)");
     puts("  | _ => none");
+    puts("");
+    puts("def demands (k : Nat) := scanRows k (fun _ => prepend) []");
     puts("");
     puts("def needs (k : Nat) : List Nat → List Nat → Option (List Need)");
     puts("  | a::o::p::f::_, _::xs =>");
@@ -506,6 +513,7 @@ export fn lean_owner_values(): void {
     puts("end OwnerLayout");
     owner_entry();
     owner_release();
+    owner_allocation();
 }
 
 // These controls additionally refer to specific instructions in guarded_changes.
@@ -679,5 +687,6 @@ export fn lean_owner_examples(): void {
     owner_move_example();
     owner_restore_example();
     owner_release_example();
+    owner_allocation_example();
     owner_close_example();
 }

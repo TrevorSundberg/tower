@@ -266277,3 +266277,21 @@ Foundation. Backend code generation still runs separately. The
 independent function's absolute source coordinates, compiler-wide
 mixed and length-changing sweeps, and the complete retained Stronghold
 sweep remain open. No compiler-specific reuse criterion was added.
+
+### 2026-12-26 · Derive the first stack writes from checked rows
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--which-stack-writes-can-reach-the-owner)
+records the shared row decoder, preservation of the two cleanup
+slots and the proof for the alias, flag and initializer writes.
+Both targets check the same destinations in skipped arms. This
+is an optional Foundation proof. It leaves temporal execution
+and the compiler's acceptance rules unchanged.
+
+### 2026-12-26 · Follow the allocator result through the actual branch
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--what-if-allocation-fails)
+records how a null result skips the guarded body and leaves all
+later local slots untouched. A successful result reaches the body
+through the same move, alias and flag operations. Both paths use
+the typed Foundation projection. This proof leaves temporal
+execution and the production checker unchanged.

@@ -16564,3 +16564,200 @@ one skipped), both differential targets, SwiftShader and 302
 assets. The archive digest, 53 files across 39 examples, tested
 tree and base matched before pushing `1b19e1c42`. Jenkins queued
 it as item 5031.
+
+### 2026-12-26 · Which stack writes can reach the owner?
+
+**Question.** A proof of release is conditional if the caller
+must supply a list of safe stack writes. Can we derive their
+destinations from the same checked instructions and prove that
+the actual writes to the frame satisfy this condition?
+
+**Decision.** [One decoder](../../scaffolding/tests/proof_lean_owner_values.tower)
+now projects both operand requirements and local destinations.
+A move, indexed address, load, indexed read, comparison or predicate
+result writes a local. A store through a pointer writes the heap.
+The private helper has no caller result. Ambiguous and truncated
+rows fail decoding. The branch header supplies the alias and
+condition. Both arms contribute their destinations. The optional
+[release proof](../../scaffolding/tests/proof_lean_owner_release.tower)
+compares that list to declaration order after the result and owner.
+This additional check runs in the proof export. The production
+compiler, ordinary Tower grammar and program output are unchanged.
+
+**Proved.** The same-length substitutions of initial words permitted
+by `admitGroups` preserve both projections. For a covered frame,
+all destinations before the last move are disjoint from the owner
+and its cleanup temporary. This follows from declaration identity,
+even if physical slot numbers appear in a different order. For any
+sequence of stores to those earlier destinations the byte store
+succeeds and every byte of both slots remains unchanged. A slot's
+actual size controls the store. The theorem covers arbitrary initial
+contents, including uninitialized bytes at the cleanup destination.
+It gives no permission to read those bytes as a value.
+
+For a successful allocation the checker itself supplies the
+operand facts for each initializer, by induction over the initializer
+rows. No list of operand indices is required from the programmer.
+Starting at the installed owner, `headerAt` copies the address
+to its alias, reads the alias back and executes the checked
+comparison. Reading the resulting byte takes the success branch.
+`Bound.headerAndFill` ties this stack to the initializer execution,
+including the exact declaration chosen for each copy and indexed
+address. The entire sequence is one of the allowed writes. The
+resulting stack matches the initialized abstract local values,
+still contains the original owner address and leaves the future
+cleanup destination untouched. The null path retains its existing
+no-access result. `releases` now binds the frame byte count explicitly
+and returns these facts for all fitting input words on the same
+checked projection as the permission and cleanup facts.
+
+**Boundary.** The general proof starts with the owner installation.
+The initial allocation and release use the modeled heap and the
+byte stack occupies separate storage. The owner proof assumes a
+faithful projection from typed Foundation. The destination argument
+applies to arbitrary earlier stores to those slots. For the header
+and initialization we derive such stores from execution. Extending
+that derivation through all remaining guarded operations, calls,
+branches and return values for arbitrary projections remains open.
+The fixed example has its own whole execution theorem. Neither
+result is a theorem of compiler correctness or of memory safety
+for every program accepted by the production profile.
+
+**Controls.** Both 32-bit and 64-bit compiler projections supply
+59 raw destinations in addition to the alias and flag. Changing the
+destination at word 184 of the skipped arm from 44 to the owner
+has the right operand types, but fails the destination check. This
+control isolates what type checking by itself misses. It makes no
+claim that the full previous checker admitted the altered program.
+The proof also rejects a changed alias, a flag pointing to the last
+temporary, an early write to either protected slot and incomplete
+rows. Exchanging 60 and 62 changes which one can be written early.
+The zero and nonzero flag controls cover both comparison outcomes.
+
+**Reproduction.** The first integrated byte proof omitted the frame
+size in `ReleasedGroups`. Lean reported an unknown identifier.
+The statement now passes the byte count from the frame check to
+every use, including the exchanged-slot controls. With this change
+on `c7009f911`, configure Lean 4.37 with `TOWER_LEAN_KERNEL=ON`,
+build `tower-proof-check` and `tower-check-lean` and run from the
+build directory
+
+```sh
+ctest --no-tests=error -V -R '^tower-proof-((shared|round|guarded-restore|guarded-changes)|lean-guarded-changes)$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+All five tests passed in 287.68 s, including a 59 s pause during
+the separate qualification timings. Lean reported no axioms for
+1,291 queries, including the 41 new ones. The default kernel and
+Tower with one and four workers accepted the export. Both Tower
+reports agreed at line 2,303,866 after 7,051 declarations. Export
+SHA-256 was
+`ac157be8c4e12ff2b455ccfcf3f652b8006c4e1754996e0e115ab76aeff6d362`.
+The extra-alias source, which moves cleanup to 64, had 1,154
+axiom-free queries. It also passed both kernels with 6,731
+declarations through line 2,098,882 in both Tower reports.
+
+Changing the exported proof value to the natural zero (expression
+2022 on line 2634), one declaration at a time, caused both worker
+counts to reject all 13 changes. The first failure in every run
+was a type mismatch at the changed declaration. Targets were
+`Bound.excludesEnds`, `Bound.preservesEnds`, `closesFromSites`,
+`Bound.fillStores`, `fillEarlier`, `admittedFill`, `Bound.headerStep`,
+`Bound.headerAndFill`, `releases`, `placedWrites`, `rowControls`,
+`endControls` and `projectedHeader`. Next connect the null branch
+to the physical header and derive remaining local writes from
+the decoded instruction stream.
+
+**Qualification history.** Jenkins #1160 selected `1b19e1c42`
+after 261.882 s in queue. It passed in 1,181.586 s. It listed
+the archive and checksum. Both requests for each artifact returned
+HTTP 404. Both public receipts still named `d9eec2ad2`, leaving
+publication unconfirmed.
+
+The next local recipe on tree `c68b5dbee` reached 107 of 129
+language fixtures and 227 browser passes before timing out in
+900.81 s. The slowest browser cases covered separate shader,
+comment and mobile edits. I kept their distinct assertions and
+reused verified build inputs for the complete rerun. Package
+handoffs fell from 592 to 12 s and x86 differential from 453
+to 40 s. The rerun passed in 830.337 s with 162 native tests,
+27 drivers, sanitizers, bootstrap, packaging, Node (556 passed
+and two skipped), Playwright (227 passed and one skipped),
+both differential targets, SwiftShader and 302 verified assets.
+The archive digest, 53 sources across 39 examples, tested tree,
+recipe and upstream base matched before pushing `c7009f911`.
+Jenkins #1161 selected that commit after 1 ms in queue.
+
+### 2026-12-26 · What if allocation fails?
+
+**Decision.** The [allocation proof](../../scaffolding/tests/proof_lean_owner_allocation.tower)
+runs one sequence for both results. Write the result, move from
+its slot into the owner, copy the alias, compare and read the
+actual flag. Branch selection depends on these bytes. The
+continuation gets the exact stack that passed the flag test.
+
+**Proved.** The two checks `verified` and `coversFrame` give
+`allocationFromCheck` for the recorded words and all fitting
+substitutions of the same length. The theorem needs no callback
+premise. At any stack base and from arbitrary initial contents,
+the result read back from the source reaches the owner slot.
+If it is zero, every continuation is skipped. The owner, alias
+and flag are zero. Every byte of every subsequent local retains
+its initial value. No array is acquired or released. A valid
+idle caller retains its heap and admissible loans. The null
+case uses an address description only for the stack relation.
+It grants no permission to access a null pointer.
+
+Given a successful modeled event with matching layout and
+pointer width, the continuation runs on the resulting stack.
+Initializing from there establishes the local values and
+preserves the owner and the future cleanup temporary. This
+holds for both compiler projections and all fitting triples.
+The proof still trusts the typed Foundation projection, heap
+event semantics and separation of stack and heap. It ends
+at initialization. The existing fixed body proof constructs
+its initial stack separately. Next feed the actual initialized
+stack to that proof through the final release. Generalizing
+the remainder to all accepted bodies remains open.
+
+**Controls.** A stale nonzero flag in slot 19, another origin,
+a different comparison operand and a changed opcode can each
+send a zero allocation into the body. The branch check rejects
+each altered record. A flag of two and a missing flag slot
+also fail. These controls are at the projection boundary.
+
+**Replay.** Use the five-test command above after including the
+allocation generator. All five passed in 337.48 s, including
+a 62 s pause during separate qualification timings. Lean 4.37
+reported 1,305 axiom-free queries, including 14 new ones. The
+default kernel and Tower with one and four workers accepted
+the same export. Both Tower reports reached line 2,326,939
+after 7,075 declarations. Export SHA-256 was
+`b40e510470df64d0ceffd6155fe13532e6b2cac855f5a947e572d0e09baa17f3`.
+With the extra alias, cleanup moved to slot 64. The corresponding
+1,165 queries, default kernel and both worker counts passed,
+with 6,749 declarations through line 2,121,828.
+
+Both worker counts rejected all eleven individual replacements
+of the proof term with expression 2022 at the changed record.
+The targets were `allocatorPosition`, `Bound.allocatorMove`,
+`Bound.nullHeader`, `Bound.nullOutside`, `Bound.successfulEntry`,
+`Bound.checkedEntry`, `Bound.allocationCases`, `allocationFromCheck`,
+`nullControls`, `bothOutcomes` and `bothOutcomesFor`. The first
+error in each run was a declaration type mismatch.
+
+**Build record.** Jenkins #1161 passed in 1,181.157 s including
+archiving. Both requests for each listed site artifact returned
+HTTP 404 and both public receipts still named `d9eec2ad2`.
+Publication remains unverified. The next two exact-tree
+qualifications reached 118 and 116 of 129 language fixtures
+before the local timeout. Both had 227 browser passes and one
+skip. I retained the distinct shader and editor checks and
+reused verified inputs for the complete rerun. Package
+handoffs fell from 581 to 12 s and x86 differential from
+442 to 43 s. Upstream advanced to `e26106be7` during the
+rerun. I stopped the obsolete run after 319.41 s, reconciled
+both journals and verified the inputs for the two proofs
+before qualifying them together. None of the incomplete
+runs produced a passing receipt.
