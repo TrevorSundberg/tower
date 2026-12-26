@@ -264322,3 +264322,32 @@ Lean rejected 24 changes to the reported positions, identity or
 address, including a different byte in the same overlap. The
 proof applies to the projected heap instructions. The source
 mapping is tested separately.
+
+### 2026-12-26 · Bound cold WASI compilation in the release build
+
+[Tower #1133](https://kinmenkill.com/agents/jenkins/job/tower/1133/console)
+on 5afe1da20 hit the outer 20-minute deadline during SwiftShader. The six
+Make slots were already busy when native-artifacts exited. Comparison
+started at 00:35:11 UTC. The platform checks began at 00:38:39 when WASI
+released its slot. Language and hosted ELF finished last in the parallel
+group. WASI took 361 s including a 47-step rebuild with one Ninja job.
+The previous passing run took 67 s in that phase. The retry of the same
+revision had warm inputs and took 47 s.
+
+Use the same per-build compiler limit for the independent WASI and opcode
+builds. On the concurrent browser configuration each gets up to three jobs.
+Keep the low-memory limit at one, both opcode targets in order and the
+WASI parser and interpreter checks sequential after linking. No tests,
+platforms, time limits or release slots changed.
+
+On President, Linux x64 i5-13600K with LLVM 19 and WASI SDK 34, ran
+check_core wasi with the pinned compiler on 5afe1da20 in separate empty
+Ninja directories. One sample per width, serial first. With TOWER_BUILD_JOBS
+1 and 3, wall times were 70.57 and 35.53 s, user plus system CPU 71.41
+and 74.65 s. GNU time reported 1201080 and 1199904 KiB maximum RSS per
+process, excluding the sum of concurrent workers. Both executables were
+byte identical across builds and all test output matched. The incident
+c355c5f7 Tower regression checked the actual Make rule and 43 object
+intervals. It rejected the old one-job grant for the Jenkins host and
+observed peak overlap three for the new configuration and one for low
+memory. The isolated timing does not predict contention on the executor.

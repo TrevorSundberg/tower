@@ -217,7 +217,7 @@ check_opcode_targets() {
   PATH="$llvm_bin:$PATH" "$native/towerc" scaffolding/tests/native_opcodes/configured/project.tower --target x86_64-pc-linux-gnu --cc clang -o "$configured"
   for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
     release_phase_boundary "temporal opcode differential tests for $target"
-    TOWER_BUILD_JOBS="$recorder_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
+    TOWER_BUILD_JOBS="$target_compile_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
       bash scaffolding/tests/native_opcodes/run.sh "$native/towerc" "$repo/build/native-opcodes/$target" "$target" "$configured" --time-after-join
   done
   release_phase_boundary
@@ -273,7 +273,7 @@ check_node_exports() {
   (cd build/cross && "$native/tower-driver-tests" --browser-exports "$(command -v qemu-aarch64 || true)")
   release_phase_boundary
 }
-export recorder_jobs=1
+export target_compile_jobs=1
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
   # Leave room for Chromium and both platform packaging workers.
@@ -322,9 +322,10 @@ if (( budget >= 12 )); then
       # opcode slot until a core lane finishes. Let the three longer goals
       # (browser, handoffs and opcode-targets) take the first three slots.
       if (( release_lanes == 6 )); then node_deps=site; fi
-      # Both targets build independent hosts. Bound concurrent compilers
-      # to three (about 3.3 GiB) and finish one target before the next.
-      recorder_jobs=3
+      # Bound each of the WASI and opcode builds to three compilers.
+      # A cold serial WASI build can hold the slot needed by platforms.
+      # The two opcode targets still run one after the other.
+      target_compile_jobs=3
     fi
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
@@ -385,7 +386,7 @@ script-image: llvm-reactors reactors
 threaded:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" threaded "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 prepare_threaded_reactor
 wasi: site
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=1 check_wasi
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS="$$target_compile_jobs" check_wasi
 comparison: $(comparison_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap $(comparison_jobs)
 site-inputs: $(site_deps)
