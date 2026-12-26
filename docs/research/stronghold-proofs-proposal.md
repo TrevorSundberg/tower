@@ -16246,3 +16246,95 @@ fresh contexts to check independent transports. All checks were
 retained. I stopped the next full run after 89.42 s when main
 advanced to `edcd4875f`, drained the remaining child groups and
 reconciled both journal entries. Neither run qualified the tree.
+
+### 2026-12-26 · Which price do the print and the next comparison use?
+
+The first test of [guarded_changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+reads 37 in the example. The discount writes 12. The saved value
+is 55. Using three distinct values makes a stale read observable.
+Each is a perfectly good scalar. We therefore check the source of
+each load and print against the original group and the actual bytes.
+
+**Results.** For any three values `x, y, z` fitting the chosen
+word width, let `sale` be `z` if `y < 40` and `y` otherwise.
+Let `final` be `x` if `sale < 20` and `sale` otherwise.
+`guardedOutputBoth` derives the exact two choices and the displayed
+sequence `[sale, final, final]` from the checked projection.
+The statement keeps allocation failure separate. On success, both
+decisions and all three outputs belong to the same framed execution,
+with the caller's admissible loans preserved.
+
+`printPriceBoth` follows the post-branch reference in slot 3 to
+slot 34, reads the address bytes, fetches from the updated heap and
+loads slot 35. The print at raw words 135–136 consumes that slot
+and gives the first result just derived. `advanceTransfer` proves
+the general heap step for distinct in-bounds indices. The guard
+arguments must fit the declared type and agree with the actual
+indices. `Bound.transferSlots` links the stored flag, both owner
+copies, address formation, source load and write to typed caller
+slots. The checked transfer to element one preserves the third
+element and the saved price.
+
+`skipGuard` follows the skipped transfer to the exact next
+instruction. Index 3 is outside this array. The false result writes
+only the flag byte in slot 43. No heap events occur. `checkedSpare`
+instantiates the two layouts with the value 93 in padding after
+the third element. A raw byte read there succeeds. Array access
+and a loan there are both denied for reads and writes. This
+witness gives the unused bytes a value to test the boundary. It
+makes no claim that the allocator wrote 93. A local induction
+over suffixes avoids the propositional extensionality dependency
+of the standard list lemma.
+
+`restorePointBoth` joins these results. The price read through
+`current` at slot 49 equals the first printed number even though
+two guarded requests intervene. The next test consumes its actual
+flag byte in slot 50. Slot 2 still contains `x`. The stack proof
+reaches the second conditional at raw offset 215. Its selected
+arm, the remaining two prints and release still need to be
+connected to this state. Existing abstract execution results
+include that continuation. The proof assumes the checked
+projection, event layout and separate stack and heap models.
+It neither proves native lowering nor covers every admitted program.
+
+**Controls.** Setting the first print to slot 29 or 2 still
+passes operand typing. The observed results become 37 and 55.
+The group check rejects both changes against the original
+projection. Other controls check the load source, truncated
+print, wrong opcode, missing and non-Boolean guard results,
+incorrect branch size and changed store source. The isolated
+proof of the second comparison passed both kernels at 5,410
+declarations. For the preceding comparison proof the two Tower
+worker counts rejected substituted terms at `firstOfferBoth`,
+`Safe.testAt` and `firstDecisionBoth`. An unbound variable
+was rejected separately. These are finite controls on replay.
+
+**Replay.** Enable `TOWER_LEAN_KERNEL` with Lean 4.37 and build
+`tower-proof-check` and `tower-check-lean`. From the build tree run
+
+```sh
+ctest --no-tests=error -V --stop-on-failure -R '^tower-proof-((shared|round|guarded-restore|guarded-changes)|lean-guarded-changes)$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+The combined five tests passed in 174.63 s. Lean reported no
+axioms for 1,170 named queries. Its default kernel accepted the
+export. Tower replay with one and four workers agreed at line
+2,167,609 after 6,804 declarations. These checks used the proof
+inputs above in a separate build of the compiler from `67b996c88`.
+The intervening benchmark changes do not touch these sources.
+The ordinary Jenkins recipe exercises the Tower export. The
+independent proof replay is separate.
+
+**Previous release.** The first run for `865a628dc` on
+`edcd4875f` timed out in 900.80 s with 121/129 fixtures complete
+and 227 Playwright passes plus one skip. Shader emitter, comment
+and operation edits took 402, 294 and 204 s. They exercise distinct
+editing behavior. No case was removed. A fresh full recipe with
+verified build inputs passed on the identical tree in 824.744 s.
+All 162 native tests and 27 drivers passed. Core took 354 s
+including sanitizers. Platform handoffs took 12 s, bootstrap 456 s
+and Playwright 642 s with 227 passes and one skip. Node passed
+556 with two skips. Verification covered 301 deployed assets and
+39 examples with 53 source files. Hooks checked the tree, base
+and archive digest before the fast-forward push of `a20347535`.

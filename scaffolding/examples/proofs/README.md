@@ -3192,8 +3192,21 @@ allocation leaves the original first price in `previous`. The first
 two array elements now hold the second price. The comparison reads
 that price through `sale`. If it is below 40, the first element gets
 the third price. Either way `previous` still holds the first price.
-This check of the stack bytes ends just before the first print.
-It runs in the optional proof suite. The program needs no annotations.
+
+The stack check then follows the first print through the updated
+reference. It proves that the second comparison reads this same
+price after the copy to element one. The skipped transfer changes
+only its guard byte. The proof includes an example where unused
+space after the array holds a readable number. That space still
+belongs to no array element.
+
+For every fitting triple, the guarded execution also gives all
+three outputs. The first is the sale price. The others are the
+original listed price if the sale price is below 20, or the sale
+price otherwise. The stack check reaches the second conditional.
+The remaining outputs and cleanup are proved in the model of the
+guarded operations. These checks run in the optional proof suite.
+The program needs no annotations.
 
 ### Read prices by index
 

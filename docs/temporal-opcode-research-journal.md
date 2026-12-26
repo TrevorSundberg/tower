@@ -265457,3 +265457,23 @@ hashes agreed. This does not establish a speedup.
 Direct selection uses the existing syntax value and snapshot machinery.
 A whole capture in a comparison still needs a local. Keep broader
 expression use and arbitrary target graph materialization separate.
+
+### 2026-12-26 · Read back the price after a skipped transfer
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--which-price-do-the-print-and-the-next-comparison-use)
+records the proof inputs and replay. A price saved before two
+writes stays in its original slot. Reading the first printed
+value back through the second reference yields that displayed
+price. A failed array bounds check writes only the guard byte
+even when the allocation has room for another word. The checked
+stack projection now reaches the second conditional. This is an
+optional proof over the projected program. Ordinary compilation
+and temporal execution are unchanged.
+
+With Lean 4.37, the five registered checks passed in 174.63 s.
+All 1,170 queries were axiom-free. The default kernel and
+independent one- and four-worker Tower checks accepted the
+6,804-declaration export. The first print changed from 12 to
+37 or 55 in two altered-operand controls. Both changes passed
+scalar type checks and failed validation against the original
+instruction group.
