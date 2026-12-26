@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+// Exercise placement independently of the authored HTML cases. All
+// generated tracks have definite lengths, including the implicit ones.
+import tower;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.libc;
+import oracle;
+import trees;
+
+fn sample_tracks(state: u32*, storage: FlexTrack*, count: usize): FlexTracks {
+    for (var i: usize = 0; i < count; i++) {
+        var points = convert(f32, 12 + next_number(state, 149)) / 4;
+        storage[i] = { min: { unit: FlexTrackUnit.Points, value: points }, ..default };
+    }
+    return { data: storage, count: count };
+}
+
+fn sample_axis(state: u32*, axis: FlexTrackAxis*): void {
+    var choice = next_number(state, 7);
+    if choice == 0 || choice == 1 { axis.start.value = convert(i32, next_number(state, 10)) - 5; }
+    if choice == 2 { axis.end.value = convert(i32, next_number(state, 10)) - 5; }
+    if choice == 1 || choice == 3 {
+        axis.end = { span: true, value: convert(i32, 1 + next_number(state, 3)) };
+    }
+}
+
+fn grid_case(seed: u32, trace: bool): Comparison {
+    var state = seed;
+    var nodes: FlexNode[16];
+    var grids: FlexGrid[16] = default;
+    var tracks: FlexTrack[16];
+    var refs: ReferenceNode*[17];
+    var tree = flex_tree(&nodes[0], 16);
+    var grid = &grids[0];
+    var root = flex_add(&tree, 0);
+    var container = flex_edit(&tree, root);
+    container.display_grid = true;
+    container.grid = grid;
+    container.column_gap = flex_points(convert(f32, next_number(&state, 7)) / 2);
+    container.row_gap = flex_points(convert(f32, next_number(&state, 7)) / 2);
+    grid.by_column = next_number(&state, 2) != 0;
+    grid.dense = next_number(&state, 2) != 0;
+    grid.columns.tracks = sample_tracks(&state, &tracks[0], convert(usize, 1 + next_number(&state, 5)));
+    grid.rows.tracks = sample_tracks(&state, &tracks[5], convert(usize, 1 + next_number(&state, 5)));
+    grid.columns.automatic = sample_tracks(&state, &tracks[10], 3);
+    grid.rows.automatic = sample_tracks(&state, &tracks[13], 3);
+    var count = 2 + next_number(&state, 14);
+    for (var i: u32 = 0; i < count; i++) {
+        var id = flex_add(&tree, root);
+        var child = flex_edit(&tree, id);
+        var placement = &grids[id - 1];
+        child.grid = placement;
+        sample_axis(&state, &placement.columns);
+        sample_axis(&state, &placement.rows);
+        child.hidden = next_number(&state, 11) == 0;
+        child.order = convert(i32, next_number(&state, 5)) - 2;
+    }
+    var config = oracle_open(&tree, &refs[0], 17);
+    defer oracle_close(config, &refs[0]);
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var c: Comparison = { name: "grid", seed: convert(usize, seed), verbose: trace, ..default };
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    var changed = flex_edit(&tree, 2);
+    changed.hidden = !changed.hidden;
+    YGNodeStyleSetDisplay(refs[2], convert(u32, changed.hidden));
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    grids[2].columns.start = { span: false, value: -2 };
+    flex_dirty(&tree, 3);
+    YGNodeStyleSetGridColumnStart(refs[3], -2);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
+    tree.scale = 2;
+    YGConfigSetPointScaleFactor(config, tree.scale);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
+    return c;
+}
+
+// Exercise the full large-track paths in compiled code. The smaller
+// suite independently checks the bounds before track sizing.
+fn grid_limits(): Comparison {
+    var c: Comparison = { name: "grid_limits", ..default };
+    var refs: ReferenceNode*[4];
+    var nodes: FlexNode[3];
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    {
+        var tree = flex_tree(&nodes[0], 3);
+        var root = flex_add(&tree, 0);
+        var parent = flex_edit(&tree, root);
+        parent.display_grid = true;
+        parent.width = flex_points(1000000);
+        var unit: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 1 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &unit, count: 1 };
+        grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
+        parent.grid = &grid;
+        var cell: FlexGrid = default;
+        cell.columns.start.value = -2;
+        flex_edit(&tree, flex_add(&tree, root)).grid = &cell;
+        var config = oracle_open(&tree, &refs[0], 4);
+        defer oracle_close(config, &refs[0]);
+        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+        compare_number(&c, "last-column", flex_node(&tree, 2).layout.position.left, 9999);
+    }
+    {
+        var tree = flex_tree(&nodes[0], 3);
+        var root = flex_add(&tree, 0);
+        flex_edit(&tree, root).display_grid = true;
+        var cells: FlexGrid[2] = default;
+        cells[0].columns.start.value = 1;
+        for (var i = 0; i < 2; i++) {
+            cells[i].rows.start.value = 1;
+            flex_edit(&tree, flex_add(&tree, root)).grid = &cells[i];
+        }
+        var high: i32 = 2147483647;
+        cells[1].columns.end = { value: high, span: true };
+        var config = oracle_open(&tree, &refs[0], 4);
+        defer oracle_close(config, &refs[0]);
+        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+        var lane = &flex_node(&tree, 3).item.column;
+        compare_flag(&c, "max-span", lane.first == 1 && lane.span == 10000);
+        cells[1].columns.end.value = -high - 1;
+        flex_dirty(&tree, 3);
+        YGNodeStyleSetGridColumnEndSpan(refs[3], cells[1].columns.end.value);
+        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+        compare_flag(&c, "min-span", lane.first == 1 && lane.span == 1);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var limits = grid_limits();
+    printf("%s visits=%zu errors=%zu\n", limits.name, limits.visits, limits.errors, 0, "", 0, 0);
+    if limits.errors != 0 { return 1; }
+    var count: usize = 0;
+    var visits: usize = 0;
+    var failed: usize = 0;
+    for (var seed = first; ; seed++) {
+        var c = grid_case(seed, argc == 2);
+        visits += c.visits;
+        count++;
+        if c.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s trees=%zu visits=%zu failures=%zu\n", "grid", count, visits, failed, "", 0, 0);
+    return failed != 0 ? 1 : 0;
+}

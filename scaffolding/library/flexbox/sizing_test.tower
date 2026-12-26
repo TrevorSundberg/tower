@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import model;
+import pixels;
+import sizing;
+
+fn flex_exact(value: f32): FlexConstraint { return { value: value, mode: FlexMode.Exactly }; }
+fn flex_limit(value: f32): FlexConstraint { return { value: value, mode: FlexMode.AtMost }; }
+
+// Both dimensions must be usable. Each invalidation below is sufficient
+// on its own, even if the exact constraints match the previous ones.
+test() {
+    var entry: FlexMeasurement = { valid: true, x: flex_exact(100), y: flex_exact(50),
+        size: { width: -1, height: 50 }, scale: 1, ..default };
+    assert(!flex_cache_fits(&entry, entry.x, entry.y, default));
+    entry.size = { width: 100, height: -0.5 };
+    assert(!flex_cache_fits(&entry, entry.x, entry.y, default));
+    entry.y = flex_limit(50);
+    entry.size = { width: 95, height: 45 };
+    assert(flex_cache_fits(&entry, entry.x, entry.y, default));
+    entry.valid = false;
+    assert(!flex_cache_fits(&entry, entry.x, entry.y, default));
+    entry.valid = true;
+    entry.x = { value: FlexUndefined, mode: FlexMode.Undefined };
+    entry.y = entry.x;
+    entry.size.height = 95;
+    assert(!flex_cache_fits(&entry, flex_exact(200), flex_exact(200), default));
+    entry.y = flex_exact(50);
+    entry.size = { width: 80, height: 50 };
+    assert(flex_cache_fits(&entry, flex_limit(120), entry.y, default));
+}
+
+// The comparison order matters when the margin dwarfs both inputs.
+// Subtracting it first would erase the 1 point difference.
+test() {
+    var entry: FlexMeasurement = { valid: true, x: flex_limit(90), y: flex_exact(60),
+        size: { width: 90, height: 60 }, scale: 1, ..default };
+    assert(flex_cache_fits(&entry, flex_exact(100), entry.y, { width: 10, height: 0 }));
+    entry.y = flex_exact(50);
+    entry.size = { width: 80, height: 50 };
+    entry.x = flex_limit(105);
+    assert(flex_cache_fits(&entry, flex_limit(100), entry.y, { width: -10, height: 0 }));
+    entry.x = flex_limit(150);
+    entry.size.width = 120;
+    assert(!flex_cache_fits(&entry, flex_limit(100), entry.y, default));
+    entry.scale = 0;
+    entry.size.width = 10;
+    entry.x = flex_limit(101);
+    var margins: FlexSize = { width: -1000000000, height: 0 };
+    assert(flex_cache_fits(&entry, flex_limit(100), entry.y, margins));
+    assert(!flex_cache_fits(&entry, flex_limit(102), entry.y, margins));
+}
+
+// Equal snapped coordinates can be reused. An infinite unsnapped
+// coordinate is different from an unknown one, even on two visits.
+test() {
+    var entry: FlexMeasurement = { valid: true, x: flex_exact(10.5), y: flex_exact(20),
+        size: { width: 10.5, height: 20 }, scale: 2, ..default };
+    assert(flex_cache_fits(&entry, flex_exact(10.25), entry.y, default));
+    entry.scale = 0;
+    assert(!flex_cache_fits(&entry, flex_exact(10.25), entry.y, default));
+    var inf = bits(f32, 2139095040);
+    assert(!flex_reusable(flex_limit(-inf), flex_limit(-inf), 1, 0, 0));
+    assert(!flex_reusable(flex_limit(1), flex_exact(inf), inf, 0, 0));
+    assert(!flex_reusable(flex_limit(100), flex_limit(80), FlexUndefined, 0, 0));
+}

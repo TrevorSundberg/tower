@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import grid;
+import model;
+import pixels;
+
+fn flex_check_lines(a: FlexLineIndex, b: FlexLineIndex, origin: i32, tracks: i32, fixed: bool): void {
+    var axis: FlexTrackAxis = { start: a, end: b, ..default };
+    var range = flex_range(axis, 3);
+    assert(range.locked == fixed);
+    assert(range.first == origin && range.span == tracks);
+    if fixed { assert(range.first + range.span == origin + tracks); }
+    else { assert(range.first == -1); }
+}
+
+// The same endpoints may be addressed from either end of four lines.
+// Check reversed, equal and negative indices, including implicit tracks.
+test() {
+    var none: FlexLineIndex = default;
+    var first = flex_grid_line(1, false);
+    var second = flex_grid_line(2, false);
+    var third = flex_grid_line(3, false);
+    var pair = flex_grid_line(2, true);
+    flex_check_lines(first, third, 0, 2, true);
+    flex_check_lines(third, first, 0, 2, true);
+    flex_check_lines(second, second, 1, 1, true);
+    flex_check_lines(pair, third, 0, 2, true);
+    flex_check_lines(second, pair, 1, 2, true);
+    flex_check_lines(flex_grid_line(-5, false), flex_grid_line(-4, false), -1, 1, true);
+    for (var i = 0; i <= 3; i++) {
+        flex_check_lines(flex_grid_line(i - 4, false), none, i, 1, true);
+        flex_check_lines(flex_grid_line(i + 1, false), none, i, 1, true);
+    }
+}
+
+// A span alone is a size, never a location. A zero line is auto.
+test() {
+    var none: FlexLineIndex = default;
+    var zero = flex_grid_line(0, false);
+    var pair = flex_grid_line(2, true);
+    var second = flex_grid_line(2, false);
+    assert(flex_definite_line(flex_grid_line(1, false)) && flex_definite_line(flex_grid_line(-1, false)));
+    assert(!flex_definite_line(zero) && !flex_definite_line(pair) && !flex_definite_line(none));
+    flex_check_lines(none, none, -1, 1, false);
+    flex_check_lines(zero, none, -1, 1, false);
+    flex_check_lines(zero, second, 0, 1, true);
+    flex_check_lines(pair, none, -1, 2, false);
+    flex_check_lines(none, pair, -1, 2, false);
+    flex_check_lines(pair, flex_grid_line(3, true), -1, 2, false);
+    for (var n = -2; n <= 0; n++) {
+        flex_check_lines(flex_grid_line(n, true), none, -1, 1, false);
+    }
+}
+
+// Test the stored form and application of bounds before arithmetic.
+test() {
+    var high: i32 = 2147483647;
+    var low = -high - 1;
+    var decl: FlexGrid = default;
+    decl.columns.start = flex_grid_line(high, false);
+    decl.columns.end = flex_grid_line(low, false);
+    decl.rows.start = decl.columns.end;
+    decl.rows.end = decl.columns.start;
+    assert(decl.columns.start.value == 10000 && decl.columns.end.value == -10000);
+    assert(decl.rows.start.value == -10000 && decl.rows.end.value == 10000);
+    var range = flex_range(decl.columns, 1);
+    assert(range.first == -9998 && range.span == 19997 && range.first + range.span == 9999);
+    decl.columns.end = default;
+    range = flex_range(decl.columns, 1);
+    assert(range.first == 9999 && range.span == 1);
+    decl.columns.start = flex_grid_line(low, true);
+    decl.columns.end = flex_grid_line(high, true);
+    decl.rows.start = decl.columns.end;
+    decl.rows.end = decl.columns.start;
+    assert(decl.columns.start.value == -10000 && decl.columns.end.value == 10000);
+    assert(decl.rows.start.value == 10000 && decl.rows.end.value == -10000);
+    assert(flex_range(decl.columns, 1).span == 1 && flex_range(decl.rows, 1).span == 10000);
+}
+
+// Probe grid creation independently of track sizing and pixel snapping.
+// Use the sorted item list wanted by the placement pass.
+struct FlexTestStrips { columns: FlexStrip; rows: FlexStrip; }
+
+fn flex_test_strips(grid: FlexGrid*, items: FlexGrid*, count: usize): FlexTestStrips {
+    var nodes: FlexNode[8];
+    var tree = flex_tree(&nodes[0], 8);
+    var root = flex_add(&tree, 0);
+    var container = flex_node(&tree, root);
+    var previous: usize = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var id = flex_add(&tree, root);
+        if previous != 0 { flex_node(&tree, previous).item.next = id; }
+        flex_edit(&tree, id).grid = &items[i];
+        previous = id;
+    }
+    var result: FlexTestStrips = { columns: flex_strip(container, grid, true),
+        rows: flex_strip(container, grid, false) };
+    flex_grid_place(&tree, container.first, grid, &result.columns, &result.rows);
+    return result;
+}
+
+fn flex_test_track(value: f32): FlexTrack {
+    if value < 0 { return { min: { unit: FlexTrackUnit.Fr, value: -value }, ..default }; }
+    if value == 0 { return default; }
+    return { min: { unit: FlexTrackUnit.Points, value: value }, ..default };
+}
+
+fn flex_expect_tracks(strip: FlexStrip*, first: i32, values: f32*, count: i32): void {
+    assert(strip.first == first && strip.limit - first == count);
+    for (var i = 0; i < count; i++) {
+        var actual = flex_track_at(strip, i + first);
+        var wanted = flex_test_track(values[i]);
+        assert(actual.min.unit == wanted.min.unit && actual.min.value == wanted.min.value);
+    }
+}
+
+fn flex_axis_test(a: i32, b: i32): FlexTrackAxis {
+    return { start: flex_grid_line(a, false), end: flex_grid_line(b, false), ..default };
+}
+
+// Keep the explicit grid intact as requests add implicit tracks on
+// either end. A negative expectation denotes fractional units here.
+test() {
+    var tracks: FlexTrack[3] = {flex_test_track(100), flex_test_track(150), default};
+    var rows: FlexTrack[2] = {flex_test_track(80), flex_test_track(-1)};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    grid.rows.tracks = { data: &rows[0], count: 2 };
+    var cells: FlexGrid[3] = default;
+    var wanted: f32[4] = {100, 150, 0, 0};
+    var result = flex_test_strips(&grid, &cells[0], 0);
+    flex_expect_tracks(&result.columns, 0, &wanted[0], 2);
+    for (var i = 0; i < 2; i++) {
+        cells[i].rows = flex_axis_test(i + 1, i + 2);
+        cells[i].columns = cells[i].rows;
+    }
+    result = flex_test_strips(&grid, &cells[0], 2);
+    flex_expect_tracks(&result.columns, 0, &wanted[0], 2);
+    var sizes: f32[2] = {80, -1};
+    flex_expect_tracks(&result.rows, 0, &sizes[0], 2);
+    cells[0].columns.end.value = 5;
+    result = flex_test_strips(&grid, &cells[0], 1);
+    flex_expect_tracks(&result.columns, 0, &wanted[0], 4);
+    tracks[1] = rows[1];
+    cells[0].columns.start.value = -4;
+    result = flex_test_strips(&grid, &cells[0], 1);
+    var both: f32[5] = {0, 100, -1, 0, 0};
+    flex_expect_tracks(&result.columns, -1, &both[0], 5);
+    grid.columns.tracks.count = 3;
+    foreach (var &track in &tracks) { *track = flex_test_track(20); }
+    cells[0].columns = flex_axis_test(-5, -4);
+    result = flex_test_strips(&grid, &cells[0], 1);
+    var earlier: f32[4] = {0, 20, 20, 20};
+    flex_expect_tracks(&result.columns, -1, &earlier[0], 4);
+}
+
+test() {
+    var cells: FlexGrid[3] = default;
+    var grid: FlexGrid = default;
+    var automatic: f32[10] = default;
+    var result = flex_test_strips(&grid, &cells[0], 3);
+    flex_expect_tracks(&result.columns, 0, &automatic[0], 1);
+    flex_expect_tracks(&result.rows, 0, &automatic[0], 3);
+    cells[0].columns.end = flex_grid_line(10, true);
+    result = flex_test_strips(&grid, &cells[0], 1);
+    flex_expect_tracks(&result.columns, 0, &automatic[0], 10);
+}
+
+// A cycle begins at the explicit boundary, with its last member just
+// before the grid. Exercise both axes on the same pair of placements.
+test() {
+    var col: FlexTrack[2] = {flex_test_track(100), flex_test_track(150)};
+    var row = flex_test_track(200);
+    var horizontal: FlexTrack[3] = {flex_test_track(50), flex_test_track(-1), flex_test_track(75)};
+    var vertical: FlexTrack[2] = {flex_test_track(60), flex_test_track(80)};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &col[0], count: 2 };
+    grid.rows.tracks = { data: &row, count: 1 };
+    grid.columns.automatic = { data: &horizontal[0], count: 3 };
+    grid.rows.automatic = { data: &vertical[0], count: 2 };
+    var cells: FlexGrid[2] = default;
+    cells[0].columns = flex_axis_test(-8, -7);
+    cells[0].rows = flex_axis_test(-4, -2);
+    cells[1].columns = flex_axis_test(3, 6);
+    cells[1].rows = flex_axis_test(3, 5);
+    var result = flex_test_strips(&grid, &cells[0], 2);
+    var x: f32[10] = {-1, 75, 50, -1, 75, 100, 150, 50, -1, 75};
+    var y: f32[6] = {60, 80, 200, 60, 80, 60};
+    flex_expect_tracks(&result.columns, -5, &x[0], 10);
+    flex_expect_tracks(&result.rows, -2, &y[0], 6);
+}
+
+// Each example describes authored lines and the rectangle that should
+// result, expressed as an origin and size in logical track coordinates.
+struct FlexPlacementCheck {
+    style: FlexGrid;
+    x: i32; y: i32; width: i32; height: i32;
+}
+
+fn flex_placement(x: FlexTrackAxis, y: FlexTrackAxis, col: i32, row: i32, w: i32, h: i32): FlexPlacementCheck {
+    return { style: { columns: x, rows: y, ..default }, x: col, y: row, width: w, height: h };
+}
+
+fn flex_verify_placements(cases: FlexPlacementCheck*, count: usize, cols: i32, rows: i32): FlexTestStrips {
+    var nodes: FlexNode[9];
+    var tree = flex_tree(&nodes[0], 9);
+    var root = flex_add(&tree, 0);
+    var grid: FlexGrid = default;
+    var tracks: FlexTestStrips = default;
+    tracks.columns.limit = cols;
+    tracks.columns.horizontal = true;
+    tracks.rows.limit = rows;
+    for (var i: usize = 0; i < count; i++) {
+        var id = flex_add(&tree, root);
+        if i != 0 { flex_node(&tree, id - 1).item.next = id; }
+        flex_edit(&tree, id).grid = &cases[i].style;
+    }
+    flex_grid_place(&tree, 2, &grid, &tracks.columns, &tracks.rows);
+    var width = cols;
+    var height = rows;
+    var x = 0;
+    var y = 0;
+    var id: usize = 2;
+    for (var i: usize = 0; i < count; i++) {
+        var item = &flex_node(&tree, id).item;
+        var wanted = &cases[i];
+        assert(item.frozen && item.column.first == wanted.x && item.row.first == wanted.y);
+        assert(item.column.span == wanted.width && item.row.span == wanted.height);
+        if wanted.x < x { x = wanted.x; }
+        if wanted.y < y { y = wanted.y; }
+        if wanted.x + wanted.width > width { width = wanted.x + wanted.width; }
+        if wanted.y + wanted.height > height { height = wanted.y + wanted.height; }
+        id = item.next;
+    }
+    assert(id == 0);
+    assert(tracks.columns.first == x && tracks.columns.limit == width);
+    assert(tracks.rows.first == y && tracks.rows.limit == height);
+    return tracks;
+}
+
+fn flex_span_test(length: i32): FlexTrackAxis {
+    return { end: flex_grid_line(length, true), ..default };
+}
+
+// Check the bounds before allocating track storage. The compiled grid
+// comparison program also lays out these sizes against the live oracle.
+test() {
+    var cases: FlexPlacementCheck[2];
+    var line = flex_axis_test(1, 0);
+    cases[0] = flex_placement(line, line, 0, 0, 1, 1);
+    var high: i32 = 2147483647;
+    var values: i32[2] = {high, -high - 1};
+    foreach (var value in &values) {
+        var axis: FlexTrackAxis = default;
+        axis.end = { span: true, value: value };
+        cases[1] = flex_placement(axis, line, 1, 0, value > 0 ? 10000 : 1, 1);
+        flex_verify_placements(&cases[0], 2, 0, 0);
+    }
+    var node: FlexNode = default;
+    var grid: FlexGrid = default;
+    var track = flex_test_track(1);
+    grid.columns.tracks = { data: &track, count: 1 };
+    grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
+    var strip = flex_strip(&node, &grid, true);
+    flex_repeat(&strip, &node, 1000000, FlexUndefined);
+    assert(strip.limit == 10000 && strip.extra == 9999);
+}
+
+// Automatic positions, single cells and two-item placements. Exercise
+// both complementary one-axis restrictions before mixing them.
+test() {
+    var cases: FlexPlacementCheck[3];
+    var any: FlexTrackAxis = default;
+    var first = flex_axis_test(1, 2);
+    var second = flex_axis_test(2, 3);
+    var wide = flex_axis_test(1, 3);
+    var shifted = flex_axis_test(2, 4);
+    var pair = flex_span_test(2);
+    cases[0] = flex_placement(any, any, 0, 0, 1, 1);
+    cases[1] = flex_placement(any, any, 0, 1, 1, 1);
+    flex_verify_placements(&cases[0], 1, 0, 0);
+    flex_verify_placements(&cases[0], 2, 0, 0);
+    cases[0] = flex_placement(flex_axis_test(1, 1), first, 0, 0, 1, 1);
+    flex_verify_placements(&cases[0], 1, 0, 0);
+    cases[0] = flex_placement(flex_span_test(5), any, 0, 0, 5, 1);
+    flex_verify_placements(&cases[0], 1, 0, 0);
+    cases[0] = flex_placement(wide, first, 0, 0, 2, 1);
+    cases[1] = flex_placement(shifted, second, 1, 1, 2, 1);
+    flex_verify_placements(&cases[0], 2, 0, 0);
+    cases[1] = flex_placement(any, first, 2, 0, 1, 1);
+    flex_verify_placements(&cases[0], 2, 0, 0);
+    cases[0] = flex_placement(pair, first, 0, 0, 2, 1);
+    cases[1] = flex_placement(pair, first, 2, 0, 2, 1);
+    flex_verify_placements(&cases[0], 2, 0, 0);
+    cases[0] = flex_placement(shifted, any, 1, 0, 2, 1);
+    cases[1] = flex_placement(first, any, 0, 1, 1, 1);
+    flex_verify_placements(&cases[0], 2, 0, 0);
+    cases[0] = flex_placement(wide, wide, 0, 0, 2, 2);
+    cases[1] = flex_placement(second, any, 1, 2, 1, 1);
+    flex_verify_placements(&cases[0], 2, 0, 0);
+    cases[0] = flex_placement(first, first, 0, 0, 1, 1);
+    cases[1] = flex_placement(pair, first, 1, 0, 2, 1);
+    cases[2] = flex_placement(any, any, 0, 1, 1, 1);
+    flex_verify_placements(&cases[0], 3, 0, 0);
+}
+
+// The initial cursor follows implicit tracks in both axes, including
+// tracks placed before the authored lines by later children.
+test() {
+    var cases: FlexPlacementCheck[5];
+    var any: FlexTrackAxis = default;
+    var first = flex_axis_test(1, 2);
+    var before = flex_axis_test(-5, -4);
+    cases[0] = flex_placement(flex_axis_test(-1, -2), any, 2, 0, 1, 1);
+    flex_verify_placements(&cases[0], 1, 3, 0);
+    for (var i = 0; i < 2; i++) {
+        var a = i == 0 ? any : first;
+        var b = i == 0 ? first : any;
+        cases[0] = flex_placement(before, a, -1, 0, 1, 1);
+        cases[1] = flex_placement(first, b, 0, 0, 1, 1);
+        cases[2] = flex_placement(any, any, 1, 0, 1, 1);
+        cases[3] = flex_placement(any, any, 2, 0, 1, 1);
+        cases[4] = flex_placement(any, any, -1, 1, 1, 1);
+        flex_verify_placements(&cases[0], 5, 3, 0);
+    }
+    cases[0] = flex_placement(before, flex_axis_test(2, 3), -1, 1, 1, 1);
+    cases[1] = flex_placement(any, first, -1, 0, 1, 1);
+    for (var i = 0; i < 3; i++) { cases[i + 2] = flex_placement(any, any, i, 0, 1, 1); }
+    flex_verify_placements(&cases[0], 5, 3, 0);
+    cases[0] = flex_placement(any, first, -1, 0, 1, 1);
+    cases[1] = flex_placement(flex_axis_test(0, -3), any, -1, 1, 1, 1);
+    flex_verify_placements(&cases[0], 2, 2, 0);
+    cases[0] = flex_placement(before, flex_axis_test(-3, -2), -1, -1, 1, 1);
+    var horizontal = flex_span_test(2);
+    horizontal.start.value = 3;
+    var vertical = flex_span_test(2);
+    vertical.start.value = 1;
+    cases[1] = flex_placement(horizontal, vertical, 2, 0, 2, 2);
+    var tracks = flex_verify_placements(&cases[0], 2, 3, 1);
+    assert(cases[0].x - tracks.columns.first == 0 && cases[0].y - tracks.rows.first == 0);
+    assert(cases[1].x - tracks.columns.first == 3 && cases[1].y - tracks.rows.first == 1);
+}
+
+// Obstacles may block the scan in either dimension. Vary their width,
+// then insert an item that overlaps only the projection of another.
+test() {
+    var cases: FlexPlacementCheck[6];
+    var any: FlexTrackAxis = default;
+    var first = flex_axis_test(1, 2);
+    var second = flex_axis_test(2, 3);
+    for (var n = 2; n <= 7; n++) {
+        var long_side = flex_axis_test(1, n + 1);
+        cases[0] = flex_placement(first, long_side, 0, 0, 1, n);
+        cases[1] = flex_placement(first, any, 0, n, 1, 1);
+        flex_verify_placements(&cases[0], 2, 0, 0);
+        cases[0] = flex_placement(long_side, first, 0, 0, n, 1);
+        cases[1] = flex_placement(any, first, n, 0, 1, 1);
+        cases[2] = flex_placement(any, first, n + 1, 0, 1, 1);
+        flex_verify_placements(&cases[0], 3, 0, 0);
+    }
+    cases[1] = flex_placement(flex_axis_test(3, 5), second, 2, 1, 2, 1);
+    cases[2] = flex_placement(any, first, 7, 0, 1, 1);
+    flex_verify_placements(&cases[0], 3, 0, 0);
+
+    // Sparse scanning does not fill the gap before the two-track item.
+    var pair: FlexTrackAxis = default;
+    pair.start = flex_grid_line(2, true);
+    cases[0] = flex_placement(second, first, 1, 0, 1, 1);
+    cases[1] = flex_placement(pair, first, 2, 0, 2, 1);
+    cases[2] = flex_placement(any, first, 4, 0, 1, 1);
+    flex_verify_placements(&cases[0], 3, 5, 0);
+
+    // One late definite column increases the room for earlier items.
+    for (var i = 0; i < 3; i++) { cases[i] = flex_placement(any, any, i, 0, 1, 1); }
+    cases[3] = flex_placement(flex_axis_test(4, 0), any, 3, 0, 1, 1);
+    flex_verify_placements(&cases[0], 4, 2, 0);
+    var fifth = flex_axis_test(5, 0);
+    cases[0] = flex_placement(first, first, 0, 0, 1, 1);
+    cases[1] = flex_placement(second, first, 1, 0, 1, 1);
+    cases[2] = flex_placement(any, first, 2, 0, 1, 1);
+    cases[3] = flex_placement(fifth, first, 4, 0, 1, 1);
+    cases[4] = flex_placement(fifth, second, 4, 1, 1, 1);
+    cases[5] = flex_placement(fifth, any, 4, 2, 1, 1);
+    flex_verify_placements(&cases[0], 6, 0, 0);
+
+    // A row-spanning item contributes occupancy to the next row, but
+    // that row's own cursor must still be able to fill its first hole.
+    cases[0] = flex_placement(first, first, 0, 0, 1, 1);
+    cases[1] = flex_placement(any, flex_axis_test(1, 3), 1, 0, 1, 2);
+    cases[2] = flex_placement(any, second, 0, 1, 1, 1);
+    flex_verify_placements(&cases[0], 3, 2, 2);
+}

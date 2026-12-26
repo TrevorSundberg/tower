@@ -42,6 +42,7 @@ struct FlexRange { first: i32; span: i32; locked: bool; }
 // Compatibility bits use the public configuration values. See the
 // coverage ledger for the rules currently implemented.
 var FlexStretchBasis: u32 = 1;
+var FlexAbsoluteInnerSize: u32 = 4;
 var FlexLegacyMinimum: u32 = 8;
 var FlexRunningTotals: u32 = 16;
 var FlexPreserveRowWidth: u32 = 32;

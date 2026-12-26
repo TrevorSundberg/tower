@@ -5,7 +5,8 @@ import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
 struct Call { width: FlexConstraint; height: FlexConstraint; }
-struct Trace { calls: Call[32]; count: usize; intrinsic: FlexSize; }
+enum Response: u8 { Constrained, Fill, Fixed }
+struct Trace { calls: Call[32]; count: usize; intrinsic: FlexSize; response: Response; }
 
 extern fn YGNodeSetContext(node: ReferenceNode*, context: Trace*): void;
 extern fn YGNodeGetContext(node: ReferenceNode*): Trace*;
@@ -18,6 +19,12 @@ fn trace_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize
     trace.calls[trace.count] = { width: x, height: y };
     trace.count++;
     var size = trace.intrinsic;
+    if trace.response == Response.Fixed { return size; }
+    if trace.response == Response.Fill {
+        if x.mode != FlexMode.Undefined { size.width = x.value; }
+        if y.mode != FlexMode.Undefined { size.height = y.value; }
+        return size;
+    }
     if x.mode == FlexMode.Exactly || x.value < size.width { size.width = x.value; }
     if y.mode == FlexMode.Exactly || y.value < size.height { size.height = y.value; }
     return size;
@@ -84,6 +91,91 @@ fn measure_case(seed: usize, calls: usize*): Comparison {
     return c;
 }
 
+// Eight histories exercise transitions between measurement modes, a
+// nested fractional inset and dependencies on the owner's width.
+enum History: u8 { Grow, Stretch, Start, Tighten, Intrinsic, Inset, Fixed, Percent }
+
+fn measure_history(trial: History, calls: usize*): Comparison {
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var parent = root;
+    var outer = flex_edit(&tree, root);
+    var none: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var first: FlexSize = { width: 100, height: 100 };
+    var second: FlexSize = { width: 100, height: 50 };
+    var before: Trace = { intrinsic: { width: 10, height: 10 }, ..default };
+    var once = trial == History.Grow || trial == History.Inset;
+    var resize = trial == History.Fixed || trial == History.Percent;
+    if trial == History.Inset {
+        outer.axis = FlexAxis.Row;
+        outer.width = flex_points(288);
+        outer.height = outer.width;
+        parent = flex_add(&tree, root);
+        var middle = flex_edit(&tree, parent);
+        middle.axis = FlexAxis.Row;
+        flex_set(&middle.padding, FlexEdge.All, flex_points(2.88));
+        before.intrinsic = { width: 84, height: 49 };
+        before.response = Response.Fixed;
+        first = none;
+    } else if trial == History.Grow {
+        outer.axis = FlexAxis.Row;
+        outer.items = FlexAlign.Start;
+        outer.width = flex_points(100);
+        outer.height = outer.width;
+        first = none;
+    } else if resize {
+        outer.width = flex_points(100);
+        first = none;
+        second = none;
+    } else {
+        if trial != History.Stretch { outer.items = FlexAlign.Start; }
+        if trial == History.Tighten || trial == History.Intrinsic { second.width = 10; }
+        if trial == History.Intrinsic {
+            first.height = FlexUndefined;
+            second.height = FlexUndefined;
+        }
+    }
+    var id = flex_add(&tree, parent);
+    var leaf = flex_edit(&tree, id);
+    if trial == History.Grow { leaf.grow = 1; }
+    if trial == History.Grow || resize { before.response = Response.Fill; }
+    if resize { leaf.width = flex_points(50); }
+    if trial == History.Percent { flex_set(&leaf.padding, FlexEdge.Top, flex_percent(10)); }
+    var reference = before;
+    flex_set_measure(&tree, id, bits(usize, &before), trace_measure);
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[id], &reference);
+    YGNodeSetMeasureFunc(refs[id], reference_measure);
+    var c: Comparison = { name: "measure-cache", seed: convert(usize, trial), verbose: true, ..default };
+    compare_tree(&tree, &refs[0], &c, first, FlexDirection.Ltr);
+    compare_calls(&c, &before, &reference);
+    var measured = before.count;
+    compare_flag(&c, "first-count", measured == 1);
+    if !once {
+        var box = &flex_node(&tree, id).layout;
+        if trial == History.Percent { compare_number(&c, "padding-before", box.padding.top, 10); }
+        if resize {
+            flex_edit(&tree, root).width = flex_points(200);
+            YGNodeStyleSetWidth(refs[root], 200);
+        }
+        if trial == History.Tighten {
+            flex_edit(&tree, root).items = FlexAlign.Stretch;
+            YGNodeStyleSetAlignItems(refs[root], convert(u32, FlexAlign.Stretch));
+        }
+        compare_tree(&tree, &refs[0], &c, second, FlexDirection.Ltr);
+        compare_calls(&c, &before, &reference);
+        if trial == History.Percent {
+            compare_number(&c, "padding-after", box.padding.top, 20);
+            compare_flag(&c, "percent-invalidation", before.count > measured);
+        } else { compare_flag(&c, "reuse", before.count == measured); }
+    }
+    *calls += reference.count;
+    return c;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var visits: usize = 0;
     var bad: usize = 0;
@@ -96,5 +188,16 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     printf("%s trees=%zu visits=%zu failures=%zu %s=%u\n",
         "measure", cases, visits, bad, "reference-calls", convert(u32, calls), 0);
-    return bad == 0 ? 0 : 1;
+    var errors = bad;
+    visits = 0;
+    calls = 0;
+    bad = 0;
+    for (var i = 0; i < 8; i++) {
+        var c = measure_history(convert(History, i), &calls);
+        visits += c.visits;
+        if c.errors != 0 { bad++; }
+    }
+    printf("%s trees=%zu visits=%zu failures=%zu %s=%u\n",
+        "measure-cache", 8, visits, bad, "reference-calls", convert(u32, calls), 0);
+    return errors == 0 && bad == 0 ? 0 : 1;
 }

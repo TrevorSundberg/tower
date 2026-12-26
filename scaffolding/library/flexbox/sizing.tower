@@ -66,9 +66,11 @@ fn flex_constrain(size: f32, available: f32, frame: f32): FlexConstraint {
     return { value: FlexUndefined, mode: FlexMode.Undefined };
 }
 
+// Unknown sizes match each other. Equal infinities have no finite
+// difference and cannot establish a match on an unsnapped axis.
 fn flex_near(a: f32, b: f32): bool {
     var difference = a - b;
-    return flex_same(a, b) || (difference > -0.0001 && difference < 0.0001);
+    return (a != a && b != b) || (difference > -0.0001 && difference < 0.0001);
 }
 
 fn flex_depends_on_width(edges: FlexEdges*): bool {
@@ -93,59 +95,69 @@ fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
         && !flex_depends_on_width(&style.margin);
 }
 
-fn flex_reusable(old: FlexConstraint, next: FlexConstraint, result: f32, scale: f32): bool {
+// Compare the two outer limits directly. Only subtract the current
+// margin when asking whether a previously measured border box fits.
+fn flex_reusable(old: FlexConstraint, next: FlexConstraint, result: f32, margin: f32, scale: f32): bool {
     if result < 0 { return false; }
     if old.mode == next.mode {
-        if flex_same(old.value, next.value) { return true; }
         if scale == 0 {
             if flex_near(old.value, next.value) { return true; }
         } else {
+            if flex_same(old.value, next.value) { return true; }
             var density = convert(f64, scale);
             if flex_near(flex_round(convert(f64, old.value), density, FlexSnap.Nearest),
                 flex_round(convert(f64, next.value), density, FlexSnap.Nearest)) { return true; }
         }
     }
-    if next.mode == FlexMode.Exactly { return flex_near(next.value, result); }
-    if next.mode != FlexMode.AtMost || (next.value < result && !flex_near(next.value, result)) { return false; }
-    return old.mode == FlexMode.Undefined || (old.mode == FlexMode.AtMost && old.value > next.value);
+    var limit = next.value - margin;
+    if next.mode == FlexMode.Exactly { return flex_near(limit, result); }
+    if next.mode != FlexMode.AtMost || !(result <= limit || flex_near(limit, result)) { return false; }
+    return old.mode == FlexMode.Undefined ||
+        (old.mode == FlexMode.AtMost && old.value > next.value && limit == limit);
+}
+
+fn flex_cache_fits(entry: FlexMeasurement*, x: FlexConstraint, y: FlexConstraint, margins: FlexSize): bool {
+    return entry.valid && flex_reusable(entry.x, x, entry.size.width, margins.width, entry.scale) &&
+        flex_reusable(entry.y, y, entry.size.height, margins.height, entry.scale);
 }
 
 fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, size: FlexSize): FlexSize {
     var w = flex_frame(node, true);
     var h = flex_frame(node, false);
     var content: FlexSize = default;
-    if node.measure != null && (size.width != size.width || size.height != size.height) {
-        var space = flex_size(true, owner.width - flex_span(node.layout.margin, true),
-            owner.height - flex_span(node.layout.margin, false));
+    var callback = node.measure != null && (size.width != size.width || size.height != size.height);
+    if callback {
+        var margin = flex_size(true, flex_span(node.layout.margin, true), flex_span(node.layout.margin, false));
+        var space = flex_size(true, owner.width - margin.width, owner.height - margin.height);
+        var outer = owner;
         var max_w = flex_resolve(node.style.max_width, owner.width);
         var max_h = flex_resolve(node.style.max_height, owner.height);
         if node.style.content_box { max_w += w; max_h += h; }
-        if max_w >= 0 && !(space.width <= max_w) { space.width = max_w; }
-        if max_h >= 0 && !(space.height <= max_h) { space.height = max_h; }
+        if max_w >= 0 && !(space.width <= max_w) { space.width = max_w; outer.width = max_w + margin.width; }
+        if max_h >= 0 && !(space.height <= max_h) { space.height = max_h; outer.height = max_h + margin.height; }
         var x = flex_constrain(size.width, space.width, w);
         var y = flex_constrain(size.height, space.height, h);
+        var limit_x: FlexConstraint = { mode: x.mode, value: flex_or(size.width + margin.width, outer.width) };
+        var limit_y: FlexConstraint = { mode: y.mode, value: flex_or(size.height + margin.height, outer.height) };
         var cache = &node.measurement;
         var frame: FlexSize = { width: w, height: h };
-        if cache.valid && cache.direction == node.layout.direction && tree.scale == cache.scale &&
+        if cache.direction == node.layout.direction && tree.scale == cache.scale &&
             tree.errata == cache.errata && flex_same_size(cache.frame, frame) &&
-            flex_reusable(cache.x, x, cache.size.width, tree.scale) &&
-            flex_reusable(cache.y, y, cache.size.height, tree.scale) {
-            content = cache.size;
-        } else {
-            content = node.measure(node.context, x, y);
-            content.width = flex_max(content.width, 0);
-            content.height = flex_max(content.height, 0);
-            if x.mode == FlexMode.Exactly { content.width = x.value; }
-            if y.mode == FlexMode.Exactly { content.height = y.value; }
-            *cache = { x: x, y: y, size: content, frame: frame, scale: tree.scale,
-                direction: node.layout.direction, errata: tree.errata, valid: true };
-        }
+            flex_cache_fits(cache, limit_x, limit_y, margin) { return cache.size; }
+        content = node.measure(node.context, x, y);
+        content.width = flex_max(content.width, 0);
+        content.height = flex_max(content.height, 0);
+        *cache = { x: limit_x, y: limit_y, frame: frame, scale: tree.scale,
+            direction: node.layout.direction, errata: tree.errata, valid: true, ..default };
     }
-    return { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
+    var measured: FlexSize = { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
         height: flex_bound(node, false, flex_or(size.height, content.height + h), owner.height) };
+    if callback { node.measurement.size = measured; }
+    return measured;
 }
 
 struct FlexFlow {
+    measure_limit: FlexSize;
     row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap;
     inner: FlexSize; main: f32; cross: f32; gap: f32; line_gap: f32;
     first: usize; last: usize; limit_owner: f32; exact_cross: bool; intrinsic_basis: bool;

@@ -548,3 +548,263 @@ test() {
     var box = &flex_node(&tree, child).layout;
     assert(box.size.height == 6 && box.raw.height == 6.000002);
 }
+
+// A hidden child stops contributing in both static and relative grids.
+test() {
+    var positions: FlexPosition[2] = {FlexPosition.Static, FlexPosition.Relative};
+    foreach (var position in &positions) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var root = flex_square(&tree, 300);
+        var grid = flex_add(&tree, root);
+        var style = flex_edit(&tree, grid);
+        style.position = position;
+        style.display_grid = true;
+        var leaf = flex_add(&tree, grid);
+        flex_edit(&tree, leaf).width = flex_points(50);
+        flex_edit(&tree, leaf).height = flex_points(50);
+        var node = flex_node(&tree, leaf);
+        for (var i = 0; i < 3; i++) {
+            flex_edit(&tree, leaf).hidden = i == 1;
+            flex_unbounded(&tree, root, FlexDirection.Ltr);
+            assert(node.layout.size.width == (i == 1 ? 0 : 50) && !node.dirty);
+        }
+    }
+}
+
+// Static grids establish the containing block only at the root. Toggle
+// percentage resolution against the padded content box on a cached tree.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_square(&tree, 100);
+    var container = flex_edit(&tree, root);
+    container.width = flex_points(200);
+    container.display_grid = true;
+    container.position = FlexPosition.Static;
+    var id = flex_add(&tree, root);
+    var child = flex_edit(&tree, id);
+    child.position = FlexPosition.Absolute;
+    child.width = flex_points(40);
+    child.height = flex_points(50);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    var box = &flex_node(&tree, id).layout;
+    assert(box.size.width == 40 && box.size.height == 50);
+    container.position = FlexPosition.Relative;
+    flex_set(&container.padding, FlexEdge.Horizontal, flex_points(10));
+    flex_set(&container.padding, FlexEdge.Vertical, flex_points(20));
+    child = flex_edit(&tree, id);
+    child.width = flex_percent(50);
+    child.height = flex_percent(50);
+    tree.errata = FlexAbsoluteInnerSize;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(box.size.width == 90 && box.size.height == 30);
+    tree.errata = 0;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(box.size.width == 100 && box.size.height == 50);
+}
+
+fn flex_record_available(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var sample = bits(FlexProbe*, context);
+    assert(sample.calls == 0);
+    sample.x[0] = width;
+    sample.calls++;
+    return { width: 20, height: 10 };
+}
+
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_square(&tree, 100);
+    flex_edit(&tree, root).width = flex_points(200);
+    var middle = flex_add(&tree, root);
+    var style = flex_edit(&tree, middle);
+    style.display_grid = true;
+    style.position = FlexPosition.Static;
+    style.width = flex_points(100);
+    style.height = flex_points(60);
+    var id = flex_add(&tree, middle);
+    var leaf = flex_edit(&tree, id);
+    leaf.position = FlexPosition.Absolute;
+    leaf.width = flex_percent(50);
+    var sample: FlexProbe = default;
+    flex_set_measure(&tree, id, bits(usize, &sample), flex_record_available);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(sample.calls == 1 && sample.x[0].value == 100);
+    assert(flex_node(&tree, id).layout.size.width == 100);
+}
+
+// Growth beyond the first column's limit must reach a quarter-point
+// boundary exactly before the grid is snapped to half points.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 2;
+    var columns: FlexTrack[2] = default;
+    columns[0].range = true;
+    columns[0].max = { unit: FlexTrackUnit.Points, value: 20 };
+    var row: FlexTrack = { min: columns[0].max, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: 2 };
+    grid.rows.automatic = { data: &row, count: 1 };
+    var root = flex_add(&tree, 0);
+    var style = flex_edit(&tree, root);
+    style.width = flex_points(300);
+    style.display_grid = true;
+    style.grid = &grid;
+    style.justify = FlexAlign.Start;
+    var both: FlexGrid = default;
+    both.columns.start = { span: true, value: 2 };
+    var top = flex_edit(&tree, flex_add(&tree, root));
+    top.grid = &both;
+    top.min_width = flex_points(100.25);
+    var left = flex_add(&tree, root);
+    var right = flex_add(&tree, root);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, left).layout.size.width == 20);
+    var last = &flex_node(&tree, right).layout;
+    assert(last.raw.width == 80.25 && last.size.width == 80.5);
+}
+
+// Neither kind of out-of-flow child can extend or occupy the grid.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    var root = flex_add(&tree, 0);
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 10 }, ..default };
+    var tracks: FlexTrack[2] = {track, track};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    var style = flex_edit(&tree, root);
+    style.grid = &grid;
+    style.display_grid = true;
+    var normal = flex_add(&tree, root);
+    var outside: FlexGrid[2] = default;
+    for (var i = 0; i < 2; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, root));
+        outside[i].columns.start.value = i == 0 ? -4 : 4;
+        child.grid = &outside[i];
+        if i == 0 { child.position = FlexPosition.Absolute; }
+        else { child.hidden = true; }
+    }
+    var next = flex_add(&tree, root);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    var head = &flex_node(&tree, normal).item;
+    var tail = &flex_node(&tree, next).item;
+    assert(head.next == next && tail.next == 0);
+    assert(head.column.first == 0 && tail.column.first == 1 && tail.row.first == 0);
+    assert(flex_node(&tree, root).layout.raw.width == 20);
+}
+
+// The pinned grid algorithm visits children in document order. Switching
+// the parent back to flex activates the stored order on those same nodes.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_square(&tree, 40);
+    var tracks: FlexTrack[2] = default;
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    var style = flex_edit(&tree, root);
+    style.grid = &grid;
+    style.display_grid = true;
+    style.axis = FlexAxis.Row;
+    var a = flex_add(&tree, root);
+    var b = flex_add(&tree, root);
+    flex_edit(&tree, a).width = flex_points(20);
+    flex_edit(&tree, b).width = flex_points(20);
+    flex_set_order(&tree, b, -1);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, a).layout.position.left == 0 && flex_node(&tree, b).layout.position.left == 20);
+    flex_edit(&tree, root).display_grid = false;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, a).layout.position.left == 20 && flex_node(&tree, b).layout.position.left == 0);
+}
+
+// With a negative line, the item position observes the expanded grid
+// size. Invalid repeat intervals must leave the authored columns intact.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_add(&tree, 0);
+    var item = flex_add(&tree, root);
+    var cell: FlexGrid = default;
+    cell.columns.start.value = -2;
+    flex_edit(&tree, item).grid = &cell;
+    var tracks: FlexTrack[2] = default;
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 1 };
+    var parent = flex_edit(&tree, root);
+    parent.grid = &grid;
+    parent.display_grid = true;
+    parent.width = flex_points(300);
+    tracks[0].min = { unit: FlexTrackUnit.Points, value: 100 };
+    var starts: usize[3] = {1, ~convert(usize, 0), 0};
+    var offsets: f32[3] = {0, 0, 200};
+    for (var i = 0; i < 3; i++) {
+        grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: starts[i], count: i == 1 ? 2 : 1 };
+        flex_dirty(&tree, root);
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        assert(flex_node(&tree, item).layout.position.left == offsets[i]);
+    }
+    // Invalid auto-fit on an unconstrained axis leaves empty tracks visible.
+    tracks[1] = tracks[0];
+    grid.columns.tracks.count = 2;
+    grid.columns.repeat = { mode: FlexRepeatMode.Fit, start: 1, count: 2 };
+    flex_edit(&tree, item).grid = null;
+    flex_edit(&tree, root).width = flex_auto();
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, root).layout.size.width == 200);
+}
+
+// Removing an area returns the same child to automatic placement.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_add(&tree, 0);
+    var item = flex_add(&tree, root);
+    var tracks: FlexTrack[2] = default;
+    tracks[0].min = { unit: FlexTrackUnit.Points, value: 40 };
+    tracks[1].min = { unit: FlexTrackUnit.Points, value: 60 };
+    var names: FlexArea[2];
+    names[0] = { name: "key", left: 1, right: 2, top: 1, bottom: 2 };
+    names[1] = { name: "value", left: 2, right: 3, top: 1, bottom: 2 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    grid.areas = { names: &names[0], count: 2, width: 2, height: 1 };
+    var style = flex_edit(&tree, root);
+    style.grid = &grid;
+    style.display_grid = true;
+    var selection: FlexGrid = { area: "value", ..default };
+    flex_edit(&tree, item).grid = &selection;
+    var box = &flex_node(&tree, item).layout;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(box.position.left == 40 && box.size.width == 60);
+    selection.area = null;
+    flex_dirty(&tree, item);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(box.position.left == 0 && box.size.width == 40);
+}
+
+// Explicitly clearing the automatic minimum allows a zero-fraction
+// row to be smaller than the content within it.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var host = flex_add(&tree, root);
+    var leaf = flex_add(&tree, host);
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Fr, value: 0 }, ..default };
+    var grid: FlexGrid = default;
+    grid.rows.tracks = { data: &track, count: 1 };
+    var style = flex_edit(&tree, root);
+    style.grid = &grid;
+    style.display_grid = true;
+    style.width = flex_points(100);
+    flex_edit(&tree, host).min_height = flex_points(0);
+    flex_edit(&tree, leaf).height = flex_points(50);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, root).layout.size.height == 0);
+    assert(flex_node(&tree, host).layout.size.height == 0);
+    assert(flex_node(&tree, leaf).layout.size.height == 50);
+}

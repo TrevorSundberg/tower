@@ -266352,3 +266352,269 @@ compiles took 1162.24 ms on the parent and 1174.74 ms with both changes.
 All object hashes agreed. The ranges overlap. This does not measure
 completion latency on grammars with many alternatives. Check that
 separately before introducing a name index.
+
+## 2026-12-26 — Flexbox grid placements and incremental comparisons
+
+With the 20-test candidate on e26106be7eec54b74d33587b2a7f3daec2b2196e,
+the tracked hook passed on 9a3c649cc6d84ea5615f86fb7151aafa0ec625b0.
+It retained verified inputs in a fresh checkout. Queue 0 s, checkout
+11.62 s, hook receipt 854,783 ms, timed git commit 856.22 s. Native
+inputs, ASan, TSan, language and artifacts passed in 6, 56, 251, 287
+and 334 s. Native CTest passed 162 of 162. Both registered flexbox
+runs passed (7.41 and 7.17 s). Site packaging 72 s, WASI tests 50 s,
+linker handoffs 67 s, platform handoffs 553 s, Node 509 s, bootstrap
+458 s, opcode comparisons 426 and 245 s, Playwright 648 s (227 passed
+and one skipped), language checks 241 s, hosted ELF 21 s, splice 2 s,
+SwiftShader 7 s and deployment verification 63 s. The archived site
+SHA-256 was d8e1307f1291e774b5e49901a2094495ab1242355ab7002581d2811efc5a2eb4.
+After checking identity, base, receipt and tree, git fetch origin main,
+git push origin main and a fresh fetch verified publication of commit
+42cdd109a7e09f36d91ceca17b04c5db16547439 on main. See gate-9a3c649cc6d8-114913.log,
+the push log and receipt under ../flexbox-evidence. The public Jenkins
+job was still building an earlier revision at the time of the push.
+
+### Handwritten grid coverage and placement across edits, 2026-12-26
+
+Read the pinned C++ grid resolver, placement and sizing behavior against
+the 56 cases under tests/grid plus five registrations in tests/YGGrid*
+outside that directory. Exercise the same expectations with signed-line
+and implicit-track matrices, a rectangle checker and whole-tree edits.
+Clamp line declarations to ±10,000 before signed arithmetic, leave an
+unresolved origin at -1 and bound nonpositive spans to one. Test both
+the large working set and malformed repeat intervals, including a start
+of SIZE_MAX. Cover explicit zero minimum height in a zero-fraction row,
+clearing an area name, hidden children, static containing blocks and the
+inner-size percentage erratum (bit 4). One callback verifies a single
+measurement with the constraint from the containing block outside a
+static grid. See the checklist for the remaining measurement gaps.
+
+Developed a second generator outside the active qualification checkout
+under ../flexbox-evidence/host6-grid-generated, then brought the Tower
+sources into the project. For each seed it chooses definite fractional
+lengths, repeating implicit tracks, dense or sparse filling by row or
+column, hidden children, signed lines, spans and flex order. Compare
+every node against the external Release C++ archive through initial
+layout, a cache hit, toggling visibility, changing a line with a
+direction switch and changing scale. The measurements cover the
+observable fields listed in docs/flexbox.md.
+
+With seeds 1 through 8,192, 6,028 of 8,192 trees differed initially.
+Grid visits items in document order even when their flex order values
+differ. Linking the grid items in document order reduced this to 124.
+A sparse scan only advances past a previous auto item starting on
+the same fixed row. Occupancy handles spans into another row. Also
+compare a fixed column to the last start when deciding to wrap. This
+cleared all 124 remaining cases. Retained small tests of the row span
+and grid-to-flex mode switch in the library. Logs genseq1 through
+genseq3 each cover 386,930 node visits. The wider genseq4 run covered
+65,536 seeds and 3,114,485 visits with zero mismatches. The two corpora
+use the same strict numeric and topology checks. The generated grids
+here have definite lengths. Intrinsic track edits remain an open area.
+
+Host 6 verification from 42cdd109 plus this follow-up, using the
+commands in docs/flexbox.md, reproduced the same fixture log byte for
+byte (host6-grid13.log). The regenerated inventory now maps 91 of 502
+handwritten C++ cases, leaving 411 open. Both smoke runs, 64 measured
+trees with 236 C++ calls, the 65,536 flex trees, 43,218 rounding samples
+and benchmark preflights passed. Scalar and threaded results matched
+over 44,775 visits with 2,996 of 5,120 jobs off the caller. See
+host6-checks13.log. The first 39-test runs took 14.04 and 16.44 s.
+Keep the placement and expansion assertions in grid_test.tower and
+run both full 10,000-track layouts in grid_cases.tower with live C++
+comparisons. This retained the original assertions and reduced bootstrap
+wall time to 7.72 and 9.04 s. The native count driver passed 39 tests
+in 4.78 and 4.75 s with the compiler memory providers. See host6-unit14
+and host6-guest14 logs. The rebuilt grid_cases 1 65536 passed the extra
+eight boundary visits and 3,114,485 generated visits (host6-grid-wide14.log).
+
+Fetched main again. Stage the two library tests, grid, model and layout
+changes, grid_cases, trees, differential, inventory, test count and
+both docs. Use the same tracked hooks, recording the tree, base, queue
+and full result in ../flexbox-evidence. Jenkins #1164 requested the
+previous commit 42cdd109 and was waiting for its executor.
+
+```sh
+PATH=/opt/node-v22.23.5-linux-x64/bin:$PATH /usr/bin/time -v git commit -m 'Match Yoga grid placement order and verify handwritten and generated grids'
+```
+
+### Grid qualification timing, 2026-12-26
+
+The first gate on 42cdd109a7e09f36d91ceca17b04c5db16547439 for tree
+c89c2126f142fc94b609ffefa9118dc20bd44ab3 timed out during hosted ELF.
+See ../flexbox-evidence/gate-c89c2126f142-120658.log. Queue 0 s,
+checkout 4.84 s, total 900.61 s, hook timeout 124 and git commit exit 1.
+The native inputs, ASan, TSan, native language and artifact checks
+passed in 101, 256, 359, 426 and 404 s. Site packaging took 72 s,
+WASI tests 181 s, linker handoffs 68 s, platform handoffs 559 s.
+Both 39-test registrations passed (8.02 and 7.41 s). Node took 531 s,
+bootstrap 430 s, Playwright 669 s (227 passed and one skipped),
+opcode comparisons 434 and 261 s, language checks 378 s. No commit
+or archive. Rechecked the saved patch and fetched unchanged main.
+Only this entry changes before rerunning the complete command above.
+
+The rerun on 71f0ecf9cf5c0f9c2c6ef22c25c66ea24be7aa13 was superseded
+when main advanced to 70ba40ca892a3c9e6886243db03e6e5ecc3a182c.
+Queue 0 s, checkout 12.32 s and 141.75 s to manual termination
+(status 143, git commit exit 1). Stopped and drained all remaining
+lanes from that run. See gate-71f0ecf9cf5c-122216.log. Verified the
+saved patch against the index. Fast-forwarded, retained the upstream
+journal addition and reapplied this entry. No changes to the grid
+code, tests or build settings. Restart the full gate on the new base.
+
+### Compiler timing and Jenkins results, 2026-12-26
+
+On 70ba40ca892a3c9e6886243db03e6e5ecc3a182c, qualification of tree
+e1096d1e87aec9345773c70c831e7df1221ca1f2 failed after 775.86 s in
+temporal compiler splice timings, internal.sh line 429. Queue 0 s,
+checkout 11.59 s, ASan 56 s, TSan 248 s, native language 282 s, native
+artifacts 333 s. Both flexbox registrations passed (10.05 and 7.88 s).
+Site packaging 74 s, WASI tests 48 s, linker and platform handoffs
+67 and 551 s, Node 508 s, language checks 245 s, bootstrap 452 s and
+hosted ELF 20 s. Playwright passed 227 with one skip in 647 s, opcode
+suites passed in 420 and 246 s. serial_trap revision 53 executed four
+of four operations, repair 915,278 ns, recording 114,331 ns. No commit.
+
+After the run drained, rebuilt the temporary timing driver in
+../flexbox-evidence/splice-e1096d1e87ae and ran against the unchanged
+gated fixture programs. From the isolated checkout with LLVM 19 on PATH
+and out set to the absolute evidence folder, the commands were
+
+```sh
+"$HOME/.cache/tower/precommit/builds/native/towerc" scaffolding/tests/native_opcodes/configured/project.tower --target x86_64-pc-linux-gnu --cc clang -o "$out/opcode-fixture-project"
+TOWER_SPLICE_TESTS="$PWD/build/native-opcodes" /usr/bin/time -f 'wall=%e' "$out/opcode-fixture-project"
+```
+
+Of five timed probes, the first three exceeded the time bound on
+recursive revision 80, bulk_expression.serial revision 69 and serial_trap
+revision 33 respectively. Two complete runs passed in 2.29 and 2.25 s.
+The probe and serial_trap checksums were unchanged. Sent the timing
+data to Temporal. See gate-e1096d1e87ae-122511.log and probe-1 through
+probe-5 logs. Fetched unchanged main and retained the grid patch.
+Repeat the complete gate with the original limits.
+
+Jenkins #1164 finished SUCCESS for 42cdd109, including the original
+two flexbox runs in 10.90 and 10.11 s, TSan in 180 s and deployment
+verification in 57 s. The 1,800.044 s workflow duration includes the
+executor wait. The archive metadata lists site.sha256 and site.tar.gz.
+The Jenkins interface returned 404 for the checksum and the direct
+artifact URL returned 401. The public kinmen-build.json still named
+d9eec2ad at 12:35 UTC. Publication remains unverified.
+
+The gate on 0879406fa117c50318a48d51cb19673ffda9430f was superseded
+by 52255b1cba35862c22480780348a15d85a6b1a1f. Queue 0 s, checkout
+11.90 s and timed commit 152.90 s before manual termination. Drained
+the remaining jobs and verified the staged patch. The incoming
+Stronghold changes included an audit in cmake and a journal entry.
+Fast-forwarded and preserved both. See gate-0879406fa117-123955.log.
+The cmake change invalidates retained inputs. Combine the independently
+tested measurement work with the grid update for the next full run.
+
+## 2026-12-26 — Flexbox measurement cache acceptance and callbacks
+
+Checked the pinned Cache.cpp, CalculateLayout.cpp, CacheTest.cpp and
+YGMeasureCacheTest.cpp. The cache key uses outer limits. Margins affect
+whether the measured border box fits. In particular a large negative
+margin can erase the difference between outer limits after subtraction.
+Keep constraints supplied to the callback separate from the cache key.
+The cache still stores one measurement per leaf.
+
+In a separate copy at ../flexbox-evidence/host6-cache, introduced a
+Tower matrix calling the reference's YGNodeCanUseCachedMeasurement.
+It varies one axis while keeping the other exact. Five point scales,
+nine pairs of measurement modes, 20 limits on each side, 12 measured
+sizes and six margins give 1,296,000 decisions. After separating the
+outer and inner comparisons, the initial run still differed in 2,118
+cases with nonfinite values. Test a finite difference or two unknown
+values when unsnapped. Do not accept matching infinities as a finite
+difference. The second run matched every decision. Preserve small
+regressions in sizing_test.tower. See host6-cache_cases-{1,2}.log.
+
+Compare all nodes, constraints and counts for eight additional callback
+histories. The inset case first exposed a missing upper bound, a
+one-step binary32 difference and lost overflow on the measured row
+(host6-measure-1.log). Include the leading inset before adding content
+and the trailing inset afterwards. Keep the intrinsic budget before a
+subsequent exact pass. Reconstructing this budget from the rounded sum
+initially caused the outer container to report overflow as well
+(host6-measure-2.log). The first upper-bound change regressed the
+row-in-row max-content basis and the growing text column with a margin
+(host6-verifyc1-fixtures.log). Respect the fit-content row configuration
+and carry the same measurement limit through cross-axis remeasurement.
+Both failures cleared. The host6-verifyc3 logs show all 1,182 available
+fixtures plus one skip, both wide corpora and the direct cache matrix
+matched. The new histories add 29 visits and nine C++ calls to the
+original 768 visits and 236 calls. The scratch suite passed 42 tests.
+By-name inventory maps 108 of 502 native handwritten cases. All other
+gaps in the ledger remain open.
+
+On the integrated checkout after 52255b1c, reran the commands from
+docs/flexbox.md. The 42 cases passed in 8.08 and 9.15 s under the
+bootstrap and 4.82 and 4.78 s under the native count driver. Smoke,
+both 65,536-tree corpora, the eight extra grid visits, the 43,218
+pixel samples, 1,296,000 direct cache decisions, both groups of
+callbacks and all three benchmark preflights passed. Worker comparison
+matched 44,775 visits with 2,954 of 5,120 jobs off the caller. The
+fixture log matches host6-grid13.log byte for byte. The inventory
+matches the separate 108-case run. See host6-checks15.log, host6-grid15.log,
+host6-guest15-jobs-{1,4}.log and host6-inventory.tsv. Stage the same
+grid paths plus sizing, sizing_test, cache_cases and measure. Keep the
+16-path patch, base, tree and timed hook output in ../flexbox-evidence.
+
+```sh
+PATH=/opt/node-v22.23.5-linux-x64/bin:$PATH /usr/bin/time -v git commit -m 'Match Yoga grid placement and measurement cache behavior across layout edits'
+```
+
+The run on 78f4663d9fe1e5a1e5726c264e62a3cab6b3098a against
+52255b1cba35862c22480780348a15d85a6b1a1f was superseded after
+774.03 s (queue 0 s, checkout 4.92 s, manual termination and drain).
+Native inputs, ASan, TSan, language and artifact checks passed in
+100, 251, 363, 425 and 402 s. Both 42-test registrations passed
+(8.09 and 7.51 s), site packaging 71 s, WASI 178 s, linker handoffs
+68 s, platform handoffs 559 s, x86 comparisons 434 s and Node 527 s.
+See gate-78f4663d9fe1-124420.log. Verified the backup patch. Fetched
+and fast-forwarded to 41798219591546299c95639dc2f4ee8fd4312712,
+keeping the incoming Stronghold work and journal entry. Repeat with
+unchanged flexbox code, tests and settings on the new base.
+
+On base 41798219591546299c95639dc2f4ee8fd4312712 the 42-test candidate
+32d52c051a0af98f18b0643dd5ad195db7567e65 failed the temporal splice
+time bound on serial_trap revision 75 at 1,014,135 ns vs 115,325 ns
+fresh (12 of 12 ops). Queue 0 s, checkout 11.93 s, exit 1 after
+782.11 s. Native inputs and four core lanes passed in 6, 56, 249,
+292 and 338 s. Site 70 s, WASI tests 49 s, linker and platform handoffs
+68 and 551 s, flexbox jobs 1 and 4 in 9.19 and 9.18 s. Node, bootstrap,
+language and hosted ELF took 514, 460, 373 and 17 s. Playwright passed
+227 with a skip in 650 s, opcode suites passed in 422 and 254 s.
+See gate-32d52c051a0a-125742.log. No commit. Main also advanced.
+Fetched and fast-forwarded to 29d62752317f672d863c0697848ef0030e9ca973,
+keeping the new compiler sources and journal entry. Repeat the same
+command under the original gate limits.
+
+On 29d62752317f672d863c0697848ef0030e9ca973, tree
+9cd2f32476ad79ff14931dd5b2b7d4aa6903f242 timed out in hosted ELF
+at 900.63 s (queue 0 s, checkout 4.81 s, exit 124 from timeout,
+git commit exit 1). Native inputs and four core checks took 102, 260,
+346, 427 and 405 s. Site 73 s, WASI 177 s, linker and platform checks
+67 and 564 s, both flexbox groups 8.36 and 8.14 s. Node, bootstrap,
+language, Playwright and the two opcode runs passed in 531, 436, 376,
+668 (227 passed, one skipped), 431 and 262 s. No commit. See
+gate-9cd2f32476ad-131128.log. Fetched unchanged main. Repeat the
+full gate after adding this timing entry.
+
+On e8decf4d7c13928456ca81e20d18f690073ac46a main advanced during
+verification. Queue 0 s, checkout 11.91 s, manual termination at
+206.25 s, git commit exit 1. Drained that session and verified the
+backup patch. See gate-e8decf4d7c13-132647.log. Fast-forwarded from
+29d62752 to 5601f56e89c6ff0cbd9f729ba04369e896e724a1. The Intgine
+changes have no flexbox overlap. Restart the same full command.
+
+On 5601f56e89c6ff0cbd9f729ba04369e896e724a1, tree
+65c0fd00ee6da395e076563d47c48f248efa7b9e reached hosted ELF before
+the 900.68 s timeout (queue 0 s, checkout 4.96 s, timeout exit 124).
+See gate-65c0fd00ee6d-133032.log. Native inputs and core lanes took
+101, 250, 356, 421 and 398 s. Both flexbox groups passed in 7.82
+and 7.23 s. Site 73 s, WASI 177 s, linker and platform handoffs
+68 and 566 s. Node, bootstrap, language, Playwright and both opcode
+runs passed in 528, 428, 379, 664 (227 passed, one skipped), 431
+and 259 s. No commit. Fetched unchanged main and verified the patch.
+Repeat the full gate after adding this timing entry.

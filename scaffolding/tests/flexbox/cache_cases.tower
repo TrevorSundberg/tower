@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// Compare the public cache decision without relying on a particular
+// sequence of layout passes to supply the two constraints.
+import tower;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.sizing;
+
+extern fn YGNodeCanUseCachedMeasurement(wm: u32, w: f32, hm: u32, h: f32,
+    old_wm: u32, old_w: f32, old_hm: u32, old_h: f32, measured_w: f32,
+    measured_h: f32, margin_x: f32, margin_y: f32, config: ReferenceConfig*): bool;
+
+fn check_cache_pair(config: ReferenceConfig*, entry: FlexMeasurement*, x: FlexConstraint, y: FlexConstraint,
+    margins: FlexSize, c: Comparison*): void {
+    var reference = YGNodeCanUseCachedMeasurement(convert(u32, x.mode), x.value, convert(u32, y.mode), y.value,
+        convert(u32, entry.x.mode), entry.x.value, convert(u32, entry.y.mode), entry.y.value,
+        entry.size.width, entry.size.height, margins.width, margins.height, config);
+    var reuse = flex_cache_fits(entry, x, y, margins);
+    c.visits++;
+    if reuse == reference { return; }
+    if c.errors < 3 {
+        printf("%s sample=%zu old=%zu next=%zu %s old=%08x next=%08x\n", "cache", c.visits,
+            convert(usize, entry.x.mode), convert(usize, x.mode), "limits", bits(u32, entry.x.value), bits(u32, x.value));
+        printf("%s scale=%zu tower=%zu cpp=%zu %s size=%08x margin=%08x\n", "cache", convert(usize, entry.scale),
+            convert(usize, reuse), convert(usize, reference), "inputs", bits(u32, entry.size.width), bits(u32, margins.width));
+    }
+    c.errors++;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var config = YGConfigNew();
+    defer YGConfigFree(config);
+    var c: Comparison = default;
+    var inf = bits(f32, 2139095040);
+    var huge = bits(f32, 2139095039);
+    var limits: f32[20] = { FlexUndefined, -inf, -huge, -1, 0, 0.00009, 0.0001, 0.25, 0.5,
+        10, 10.00009, 10.25, 10.5, 49, 100, 101, 120, 200, huge, inf };
+    var sizes: f32[12] = { FlexUndefined, -1, 0, 0.5, 10, 10.5, 50, 80, 90, 120, huge, inf };
+    var scales: f32[5] = { 0, 0.5, 1, 2, 3 };
+    var margins: f32[6] = { -1000000000, -10, 0, 0.25, 10, 25 };
+    var y: FlexConstraint = { mode: FlexMode.Exactly, value: 50 };
+    foreach (var scale in &scales) {
+        YGConfigSetPointScaleFactor(config, scale);
+        for (var mode: u32 = 0; mode < 9; mode++) {
+            var entry: FlexMeasurement = { scale: scale, valid: true, y: y, ..default };
+            entry.size.height = 50;
+            entry.x.mode = convert(FlexMode, mode / 3);
+            foreach (var before in &limits) {
+                entry.x.value = before;
+                foreach (var after in &limits) {
+                    var x: FlexConstraint = { mode: convert(FlexMode, mode % 3), value: after };
+                    foreach (var result in &sizes) {
+                        entry.size.width = result;
+                        foreach (var margin in &margins) {
+                            check_cache_pair(config, &entry, x, y, { width: margin, height: 0 }, &c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    printf("%s decisions=%zu errors=%zu\n", "cache", c.visits, c.errors, 0, "", 0, 0);
+    return c.errors == 0 ? 0 : 1;
+}

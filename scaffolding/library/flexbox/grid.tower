@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A grid uses the same sorted item list as a flex line. Occupancy is a
+// A grid chains items in document order. Occupancy is a
 // set of placed rectangles. Empty cells need no backing storage.
 import model;
 import sizing;
@@ -84,19 +84,28 @@ fn flex_repeat(strip: FlexStrip*, node: FlexNode*, available: f32, owner: f32): 
     strip.limit += strip.extra;
 }
 
+// Limit authored coordinates before adding the origin of the explicit
+// grid. The distance between two legal endpoints can exceed this limit.
+fn flex_grid_line(value: i32, span: bool): FlexLineIndex {
+    if value > 10000 { value = 10000; }
+    if value < -10000 { value = -10000; }
+    return { value: value, span: span };
+}
+
+fn flex_definite_line(edge: FlexLineIndex): bool {
+    return !edge.span && edge.value != 0;
+}
+
 fn flex_line_index(edge: FlexLineIndex, count: i32): i32 {
     return edge.value < 0 ? count + 1 + edge.value : edge.value - 1;
 }
 
 fn flex_range(axis: FlexTrackAxis, count: i32): FlexRange {
-    var a = axis.start;
-    var b = axis.end;
-    if a.value < -FlexTrackLimit || a.value > FlexTrackLimit || b.value < -FlexTrackLimit || b.value > FlexTrackLimit {
-        trap("Grid line outside the supported range", 0);
-    }
-    var start = !a.span && a.value != 0;
-    var end = !b.span && b.value != 0;
-    var x = start ? flex_line_index(a, count) : 0;
+    var a = flex_grid_line(axis.start.value, axis.start.span);
+    var b = flex_grid_line(axis.end.value, axis.end.span);
+    var start = flex_definite_line(a);
+    var end = flex_definite_line(b);
+    var x = start ? flex_line_index(a, count) : -1;
     var y = end ? flex_line_index(b, count) : 0;
     var span = a.span ? a.value : (b.span ? b.value : 1);
     if span < 1 { span = 1; }
@@ -203,7 +212,7 @@ fn flex_grid_place(tree: FlexTree*, head: usize, grid: FlexGrid*, columns: FlexS
                 var other = &flex_node(tree, prior).item;
                 var u = flex_lane(other, across.horizontal);
                 var v = flex_lane(other, down.horizontal);
-                if !u.locked && v.locked && flex_intersects(y, v) && u.first + u.span > x.first {
+                if !u.locked && v.locked && y.first == v.first && u.first + u.span > x.first {
                     x.first = u.first + u.span;
                 }
             }
@@ -245,7 +254,9 @@ fn flex_grid_place(tree: FlexTree*, head: usize, grid: FlexGrid*, columns: FlexS
         }
         item.frozen = true;
         flex_reach(down, *y);
-        col = x.first + x.span;
+        // Moving to a fixed column is backward only relative to the
+        // previous start. The occupancy scan handles its covered cells.
+        col = x.first;
         row = y.first;
     }
 }

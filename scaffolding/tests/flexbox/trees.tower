@@ -54,3 +54,15 @@ fn generate(tree: FlexTree*, seed: u32): void {
         }
     }
 }
+
+fn seed_value(value: u8*): u32 {
+    var result: u64 = 0;
+    while *value != 0 {
+        if *value < 48 || *value > 57 { trap("Expected an unsigned decimal seed", 0); }
+        result = result * 10 + convert(u64, *value - 48);
+        if result > 4294967295 { trap("Seed exceeds the generator state", 0); }
+        value++;
+    }
+    if result == 0 { trap("The generator needs a nonzero seed", 0); }
+    return convert(u32, result);
+}

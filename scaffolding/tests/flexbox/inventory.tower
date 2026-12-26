@@ -40,7 +40,7 @@ fn status_for(results: Results*, group: u8*, name: u8*): u8* {
             }
         }
     } else if same_text(group, "cpp") {
-        var checks: u8*[30] = {"computed_layout_margin", "computed_layout_padding",
+        var checks: u8*[108] = {"computed_layout_margin", "computed_layout_padding",
             "start_overrides", "end_overrides", "horizontal_overridden", "vertical_overridden",
             "horizontal_overrides_all", "vertical_overrides_all", "all_overridden",
             "rounding_measured_height_is_exact_across_float_steps",
@@ -51,7 +51,53 @@ fn status_for(results: Results*, group: u8*, name: u8*): u8* {
             "margin_side_overrides_all", "padding_side_overrides_all",
             "margin_side_overrides_horizontal_and_vertical", "padding_side_overrides_horizontal_and_vertical",
             "margin_horizontal_and_vertical_overrides_all", "padding_horizontal_and_vertical_overrides_all",
-            "scale_change_invalidates_layout", "order_change_lays_out_again", "zero_out_layout", "rounding_value"};
+            "scale_change_invalidates_layout", "order_change_lays_out_again", "zero_out_layout", "rounding_value",
+            // The line and track matrices in flexbox/grid_test.tower.
+            "two_definite_lines", "reversed_lines_are_swapped", "equal_lines_span_one_track",
+            "integer_start_with_span_end", "span_start_with_integer_end", "negative_line_counts_from_end",
+            "negative_range_before_explicit_grid", "auto_is_a_placeholder", "zero_span_clamps_to_one",
+            "negative_span_clamps_to_one", "line_zero_is_treated_as_auto", "line_zero_start_with_definite_end",
+            "two_spans_keep_the_start_span", "start_span_alone", "end_span_alone",
+            "definite_lines_are_nonzero_line_numbers", "setters_clamp_lines_and_spans",
+            "extreme_line_numbers_resolve_without_overflow",
+            "only_explicit_tracks", "implicit_tracks_after_explicit_grid",
+            "implicit_tracks_before_explicit_grid_negative_indices", "implicit_tracks_before_and_after",
+            "no_explicit_tracks_only_implicit", "empty_grid_no_items", "large_span_creating_many_implicit_tracks",
+            "grid_auto_columns_pattern_repeats_both_directions", "grid_auto_rows_pattern_repeats_both_directions",
+            // Placement matrices and cursor checks.
+            "places_items_with_definite_positions", "places_items_with_definite_row_auto_column",
+            "handles_overlapping_definite_row_items", "places_auto_positioned_items", "handles_large_spans",
+            "places_items_with_definite_column_auto_row", "avoids_overlaps_with_definite_column_items",
+            "handles_mixed_positioning_strategies", "handles_negative_grid_line_references_simple",
+            "handles_negative_grid_line_references", "same_start_and_end_line_spans_one_track",
+            "handles_negative_grid_lines_with_row_positioning", "skips_past_large_blocking_items",
+            "skips_past_large_blocking_rows", "handles_nested_overlapping_items",
+            "handles_negative_and_positive_grid_lines_auto_row", "grid_line_zero_is_treated_as_auto",
+            "row_locked_items_follow_each_other", "passes_several_areas_in_the_way",
+            "resolved_items_start_at_the_first_implicit_line", "row_locked_item_starts_at_first_implicit_column",
+            "definite_column_widens_the_grid_for_auto_items",
+            // Whole tree checks in flexbox_test.tower.
+            "extreme_auto_placement_span_is_bounded", "grid_child_hidden_after_layout_is_zeroed",
+            "grid_static_root_lays_out_absolute_child", "grid_absolute_child_percentage_against_inner_size",
+            "grid_static_leaves_absolute_child_to_containing_block",
+            "grid_spanning_item_beyond_limits_reaches_exact_size", "skips_absolute_and_hidden_children",
+            "grid_auto_fill_repetitions_are_bounded", "grid_auto_repeat_outside_the_track_list_is_ignored",
+            "grid_auto_fit_outside_the_track_list_collapses_nothing", "grid_area_can_be_unset",
+            "grid_zero_fr_row_of_item_with_zero_min_height",
+            // Cache acceptance in sizing_test.tower and call histories in measure.tower.
+            "negativeCachedMeasurementDisablesCache", "identicalSpecsAllowCacheReuse",
+            "incompatibleSpecsDisableCache", "stretchFitMatchingComputedSizeReusesCacheAccountingForMargin",
+            "maxContentResultStillFitsFitContentRequest", "tighterFitContentReusesCacheWhenPreviousResultStillFits",
+            "tighterFitContentUsesOuterConstraintsForOrdering",
+            "tighterFitContentInvalidatesCacheWhenPreviousResultOverflows",
+            "pixelGridRoundingMakesSubPixelSpecsEquivalent",
+            "measure_once_single_flexible_child", "remeasure_with_same_exact_width_larger_than_needed_height",
+            "remeasure_with_same_atmost_width_larger_than_needed_height",
+            "remeasure_with_computed_width_larger_than_needed_height",
+            "remeasure_with_atmost_computed_width_undefined_height",
+            "remeasure_with_already_measured_value_smaller_but_still_float_equal",
+            "keep_cached_measurement_when_owner_resizes_without_percentages",
+            "remeasure_when_owner_resizes_with_percent_padding"};
         foreach (var check in &checks) {
             if same_text(name, check) { return "companion"; }
         }

@@ -27,13 +27,18 @@ unrounded dimensions and `layout.position` for the four edges. Callers can
 clear `new_layout` after consuming a result. Measured leaves take a context
 and two constraints. Call `flex_dirty` when their external inputs change.
 Do not mutate the tree during measurement. Node storage includes line
-scratch, a layout record and one reusable measurement. Recursion uses the
+scratch, a layout record and one reusable measurement. The measurement
+uses outer constraints for reuse and content dimensions for callbacks.
+The cached result includes padding and border. Recursion uses the
 host stack. The library currently has no remove, clone or reset operation.
 
 For grid layout set `style.display_grid` and optionally point `style.grid`
 at a `FlexGrid`. Its two axes hold explicit and implicit tracks and the
 item's start and end lines. Positive lines start at 1. Negative lines
-count from the trailing edge. Keep the declarations, track arrays and
+count from the trailing edge. The `flex_grid_line` constructor in
+`flexbox.grid` bounds signed input to ±10,000 before arithmetic.
+Set its second argument to true for a span. Layout applies the same
+limit to raw line declarations. Keep the declarations, track arrays and
 tree alive while attached. Shared styles are read-only during layout.
 After changing a shared declaration, dirty every node that uses it.
 For named rectangles, fill the parent's `grid.areas` with one-based
@@ -68,7 +73,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 30 mapped to companion tests, 472 open |
+| C++ handwritten | 502 | 502 passed | 108 mapped to companion tests, 394 open |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
@@ -114,6 +119,15 @@ in the owner suite. `open` has no credited equivalent.
 - [x] Compare 64 measured trees over six passes each. 768 visits and 236
   reference calls matched including modes, available space and counts.
   The callback bridge uses the Linux x64 SysV return convention.
+- [x] Cover all eight native measurement cache histories in
+  `measure.tower`. Compare another 29 visits and nine C++ calls,
+  including exact, bounded and unbounded constraints, a fractional
+  inset, a change in alignment and percentage padding on resize.
+- [x] Cover all nine direct cache cases in `flexbox/sizing_test.tower`.
+  Compare 1,296,000 additional decisions against the public C++ cache
+  query in `cache_cases.tower`. Vary width mode, limits, signed margins,
+  scale and measured width while holding height exact. Include NaNs,
+  infinities and finite extremes.
 - [x] Compare scalar and three-worker layouts for the five seeded passes.
   All 44,775 visits matched bitwise on geometry and agreed on flags,
   order and links. Callbacks in parallel trees remain to be checked.
@@ -127,8 +141,24 @@ in the owner suite. `open` has no credited equivalent.
   and the XML result by name. Preserve `SKIP` even when the extra
   live comparison succeeds. A difference in that comparison fails
   the run. The unreachable browser assertions earn no coverage.
-- [ ] Extend grid testing beyond the upstream inputs. Check invalid
-  placement, cache reuse across edits, large track sets and callbacks.
+- [x] Cover 56 cases in `tests/grid` by name. The line,
+  track and placement matrices in `flexbox/grid_test.tower` check
+  origins, extreme spans, implicit bounds and track types. Whole-tree
+  checks in `flexbox_test.tower` cover excluded
+  children, absolute percentage sizing, measurement and rounding.
+- [x] Cover five more native grid cases in `tests/YGGrid*Test.cpp`.
+  Check capped and invalid repeats, clearing an area name and a
+  zero-fraction row with an explicit zero minimum.
+- [x] Compare another 65,536 generated grids across initial layout,
+  reuse, a visibility change, an edited line with RTL and a scale
+  change. All 3,114,485 visits matched C++. The generated tracks use
+  definite fractional lengths and repeating implicit patterns.
+  Two small regressions cover document order and the sparse cursor.
+  The same command first checks eight more node visits for the
+  10,000-column repeat cap and an extreme span changed in place.
+- [ ] Extend grid testing to large and intrinsic track sets, nested
+  grids with changing measurements, invalid input and repeated edits.
+  Compare callback order and constraints across cached layouts.
 - [ ] Implement remaining API and configuration semantics, callbacks,
   lifecycle, events, error paths and complete observable state checks.
   Reconcile every binding, platform guard, generated skip and benchmark.
@@ -167,7 +197,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the twenty library tests and the executable example without Yoga.
+Run the 42 library tests and the executable example without Yoga.
 
 ```sh
 tc=bootstrap/linux-x64/towerc
@@ -188,10 +218,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure fixtures inventory; do
+for name in differential measure cache_cases fixtures inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure; do
+for name in differential measure cache_cases; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 clang++-19 "$out/fixtures.o" "$out/host.o" "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" \
@@ -200,6 +230,7 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/differential"
 "$out/differential" 298
 "$out/measure"
+"$out/cache_cases"
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
@@ -247,6 +278,9 @@ cmake -S ../yoga/yoga -B "$out/release" -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$out/release" --target yogacore -j 3
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{differential,host}.o "$out/release/libyogacore.a" -o "$out/wide"
 "$out/wide" 1 65536
+"$tc" "$src/grid_cases.tower" --library --emit object --jobs 4 -o "$out/grid_cases.o"
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{grid_cases,host}.o "$out/release/libyogacore.a" -o "$out/grid_cases"
+"$out/grid_cases" 1 65536
 "$tc" "$src/benchmark.tower" --emit object --jobs 2 -o "$out/bench.o"
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{bench,host}.o "$out/release/libyogacore.a" \
   -Wl,--wrap=tower_allocate,--wrap=_Znwm,--wrap=_ZnwmRKSt9nothrow_t -o "$out/benchmark"
