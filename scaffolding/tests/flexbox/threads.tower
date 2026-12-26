@@ -20,6 +20,7 @@ fn populate(sample: Sample*, seed: usize): void {
 fn advance(tree: FlexTree*, pass: usize): void {
     if pass == 2 { flex_edit(tree, 2).width = flex_points(71.5); }
     if pass == 4 { tree.scale = 2.5; }
+    tree.fused_sizes = pass == 5;
 }
 
 fn equal_sides(a: FlexSides, b: FlexSides): bool {
@@ -72,7 +73,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             populate(&scalar[i], first + i);
             populate(&parallel[i], first + i);
         }
-        for (var pass: usize = 0; pass < 5; pass++) {
+        for (var pass: usize = 0; pass < 7; pass++) {
             var direction = pass < 3 ? FlexDirection.Ltr : FlexDirection.Rtl;
             for (var i: usize = 0; i < count; i++) {
                 advance(&scalar[i].tree, pass);

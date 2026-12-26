@@ -266914,3 +266914,187 @@ of concurrent processes. Every object and all three IR products per
 pair matched by SHA-256. This measures fixture preparation only. Run
 the full recipe on the integrated tree and keep its stage timings
 separate from these isolated builds. No test was removed.
+
+## 2026-12-26 — Flexbox sizing with one or two roundings
+
+On worker 6 the previous staged tree ea0b7196648bc8eb21457ebe3822111f20ce7275
+against 5601f56e89c6ff0cbd9f729ba04369e896e724a1 passed the full tracked
+gate and landed as 724e2a8ac0b22cd3461107c5f15e7efb941eb467. No queue
+wait, checkout 12.43 s, receipt 791.978 s, Git wall 793.43 s. ASan 56 s,
+TSan 247 s, both 42-test groups 9.01 and 8.41 s, 162 native passes, 227
+browser passes and one skip. The push verified local archive SHA-256
+8a22eea2267a0f0742ced84f118f64ca7e9b5160ee996cf25ddcad228726f01d.
+See ../flexbox-evidence/{gate,push-gate,receipt-gate}-ea0b7196648b-134548.*
+and host6-handoff.md. Jenkins queue item 5056 waited 642.567 s until
+build 1170 started on that revision. Keep the live receipt separate
+from the local archive check.
+
+After the push the RTL example passed in both interpreter widths, native
+x64, Wasm and Arm64 under QEMU. Explicit Arm64 and Wasm test discovery
+rejected non-native targets. Stronghold still rejected the initialized
+view at layout_smoke.tower:7. Reported to Stronghold. Ordinary Tower and
+borrowed iteration remain in use. Logs in platform-724e2a8a.
+
+Recompiled the pinned C++ Release library and the Tower comparisons
+for aarch64-unknown-linux-gnu with Clang 19.1.7 and QEMU 7.2.22. Seven
+enabled fixtures differed in raw width. The first 65,536 flex inputs
+had 2,268 failing trees including 276 whose first difference was the
+overflow flag. Disassembly showed fmadd in the C++ layout code. A
+separate C++ build with -ffp-contract=off passed all of those cases.
+Reproduced the original failures on Linux x64 by adding -mfma. The
+choice follows the build flags, so keep separate rounding by default
+and let the caller select single rounding for the flexible size.
+Do not change pixel tolerance or loosen comparisons. The calculation
+uses the exact binary64 product of two binary32 numbers and recovers
+the addition error at possible binary32 ties. Include the mode in the
+layout cache key. Keep three single-child regressions for raw size,
+overflow and a changed published pixel, including toggles on a clean
+tree. See arm64-724e2a8a/{fixtures,differential}.log and the reduction
+under reduction/scaffolding/tests/flexbox/shrink.tower in that directory.
+The literal 0x3efff2b0 was rejected as floating by both compilers. Sent
+the reproduction to Language and used its decimal value 1056961200.
+
+Use docs/flexbox.md and ../flexbox-evidence/host6-rounding.md for
+commands, toolchains and the separate C++ builds. Evidence under
+../flexbox-evidence/rounding. The 44 tests passed under the native
+compiler with jobs 1 and 4 in 8.65 and 10.72 s and under the bootstrap
+in 8.16 and 9.52 s. In both x64 modes the 1,182 enabled fixtures and
+inventory matched prior logs byte for byte. Each mode compared the same
+2,359,296 trees over 109,108,745 visits without a difference. Pixel,
+direct cache and measurement checks all passed. Selecting the opposite
+mode failed on seed 19 both ways and an invalid setting exited 1.
+Each compiler passed all 16,909,017 libm comparisons under both native
+and deterministic arithmetic. Scalar and three-worker runs agreed over
+62,685 visits in each of five repetitions, with 4,169 to 4,358 requests
+on other threads out of 7,168. Record size remained 752 bytes.
+
+For the 1,057-node benchmark, five alternating process pairs per mode
+on CPU 12 had median times of 75.557 vs 76.418 ms for 1,024 edits
+(Tower vs C++) without fusion and 71.012 vs 58.191 ms with fusion.
+The timed edits counted zero allocations in Tower vs 2,048 in C++.
+See rounding/perf-{0,1}. These are single-host measurements with an
+independent emulated test in progress. The fused path needs further
+performance work after correctness. This leaves the open cases in
+docs/flexbox.md, other possible contraction points and real hardware
+validation outstanding.
+
+Both integrated Arm64 modes passed the same fixture comparisons,
+65,536 flex trees, 65,536 grid trees, eight grid boundary visits,
+43,218 pixel samples and 1,296,000 cache decisions under QEMU.
+See rounding/arm. Use the x64 bridge only for callback trace checks.
+For the next exact gate, fetch main, check identity and hooks, stage
+the 11 flexbox source, test and documentation paths, record the
+base and git write-tree, and retain the binary patch before running
+
+```sh
+PATH=/opt/node-v22.23.5-linux-x64/bin:$PATH /usr/bin/time -v git commit -m 'Match fused flex sizing and invalidate cached layouts when rounding changes'
+```
+
+Jenkins #1170 on 724e2a8a was aborted by its timeout at 1,201.607 s
+during the Wasm opcode comparison. Both flexbox jobs passed in 16.95
+and 15.85 s, TSan in 190 s and Playwright in 938 s with 227 passes
+and one skip. No site archived. See jenkins-1170.log and
+live-after-1170.json, which still identified d9eec2ad.
+
+Main advanced during qualification of 225f2ad3fa0507bacc1d5c35a282291e83bb96e5
+on 724e2a8a. Stopped the obsolete run after 422.11 s, exit 1.
+Queue 0 s, checkout 5.03 s, native inputs 103 s, ASan 260 s,
+TSan 361 s, site packaging 73 s, link checks 57 s. Native language
+finished in 420 s while draining. The artifact lane exited 127 after
+336 s because the interrupted parent had retired its temporary
+verify_release. See gate-225f2ad3fa05-142737.log. Verified the backup,
+fast-forwarded to b915630a2d98869ceeecb57893e6294395462e88 and
+retained the concurrent Stronghold journal entry. Checked that all
+flexbox code, tests and the ledger still match the tested inputs.
+Repeat the same full command.
+
+On that base tree 6490161410c31dc634565a15615741895d5a87a7 failed
+the one-job CTest wrapper. All 44 cases passed in 8.46 s, then the
+driver rejected the summary because I left the expected count at 42.
+Queue 0 s, checkout 5.31 s, Git exit 1 after 876.14 s. Native inputs,
+ASan, TSan, native language and artifacts took 99, 248, 348, 416 and
+398 s. Site 73 s, WASI 178 s, linker and platform handoffs 68 and 556 s,
+Node 519 s, bootstrap 422 s, Playwright 653 s (227 passes, one skip),
+opcode checks 428 and 246 s. See gate-6490161410c3-143531.log.
+
+Adjusted only the flexbox count and comment in TowerLanguageTests.cmake.in.
+Configured the real registrations in ../flexbox-evidence/rounding/count-check
+with cmake -S . -B "$probe" -G Ninja -DCMAKE_BUILD_TYPE=Release
+-DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" -DTOWER_NATIVE=ON
+-DTOWER_DRIVER_TESTS=ON -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang
+-DCMAKE_CXX_COMPILER=/usr/lib/llvm-19/bin/clang++
+-DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm with /usr/lib/llvm-19/bin on PATH.
+Earlier configuration probes needed the native option, bootstrap path
+and Clang on PATH. Linked the existing native tools and providers into
+the probe. Ran ctest --test-dir "$probe" --no-tests=error --output-on-failure
+-R '^tower-selected-flexbox-jobs-(1|4)$'. Both passed in 4.73 and 4.77 s.
+See rounding/ctest-count.log. Stage all 12 paths and repeat the full gate.
+
+Tree 93c507bf8b4a4756f230da1c64cf61b82b751cac on b915630a was
+superseded. No queue wait, checkout 5.40 s, native inputs 102 s, site
+71 s and native and target link checks 59 s. Stopped and drained the
+run after 221.66 s, exit 1. See gate-93c507bf8b4a-145109.log. Confirmed
+the patch, fast-forwarded to d07beaa1ba31582cf55122bef7fb23846b45f45f
+and preserved the new Temporal changes. Verified all flexbox inputs
+and CMake registration against the staged tree. Repeat the full hook.
+
+On d07beaa1 the candidate 1da0ff58e53403561648a347230293b1096c7f71
+reached hosted ELF at 15:10:08 UTC and timed out at the hook limit
+(900.79 s wall, exit 124, Git exit 1). Both 44-case groups passed in
+8.94 and 8.25 s. Queue 0 s, checkout 5.33 s, native inputs 101 s,
+ASan 254 s, TSan 360 s, native language 420 s, artifacts 400 s, site
+72 s, WASI 177 s, linker and platform handoffs 67 and 556 s, Node
+528 s, bootstrap 428 s, language checks 379 s, opcode comparisons
+431 and 261 s, browser tests 664 s with 227 passes and one skip.
+See gate-1da0ff58e534-145516.log. No commit. Verified the patch and
+fetched unchanged main. Repeat the complete hook with its normal
+input retention and the same time limits.
+
+On the same base, main advanced during deployment of
+d7abbdf193251838a634f9ca77e665fded17b548. Stopped the superseded
+run at 768.11 s (Git exit 1). Queue 0 s, checkout 11.73 s, native
+inputs 6 s, ASan 57 s, TSan 242 s, native language 273 s and artifacts
+320 s. Both 44-case groups passed in 9.41 and 9.48 s. Site 71 s,
+WASI 47 s, linker and platform handoffs 64 and 12 s, Node 465 s,
+bootstrap 429 s, language 229 s, hosted ELF 20 s, Playwright 611 s
+(227 passes and one skip), compiler splice timings 2 s and SwiftShader
+8 s. See gate-d7abbdf19325-151030.log. Drained the job and compared
+the saved patch, then fast-forwarded to 03455a9f5464734eaf8ccae2fe699f655879495d.
+Retained the concurrent Stronghold work and journal. Repeat the full
+command with the unchanged flexbox inputs.
+
+On 03455a9f the first run on b71e0d4af88e040a8a087b0fbe120f0899a072c6
+timed out in hosted ELF, exit 124 after 900.67 s (Git exit 1). Queue
+0 s, checkout 4.78 s, native inputs 102 s, ASan 251 s, TSan 348 s,
+native language 421 s, artifacts 402 s. Both flexbox jobs passed in
+8.35 and 7.69 s. Site 71 s, WASI 176 s, linker and platform handoffs
+67 and 564 s, Node 530 s, bootstrap 435 s, language 379 s, Playwright
+664 s (227 passes and one skip), opcode checks 431 and 261 s. See
+gate-b71e0d4af88e-152349.log. The managed retry of 724e2a8a in Jenkins
+#1173 waited 2,169.778 s and was aborted after 1,208.263 s in deployment
+verification. Both flexbox groups and both opcode comparisons passed.
+No site archived. See jenkins-1173.log and live-after-1173.json. Checked
+the backup and unchanged main. Repeat the hook with the original limits.
+
+The second run on 03455a9f used c90bcb03b6a82dc02284ba421fb3598370f4a8cf.
+Main advanced before completion. Stopped and drained the obsolete run
+at 543.27 s, exit 1. Queue 0 s, checkout 12.29 s, native inputs 6 s,
+ASan 57 s, TSan 246 s, language and artifacts 273 and 320 s. Both
+flexbox jobs passed in 9.00 and 8.42 s, site 71 s, WASI 46 s, opcode
+comparisons 40 and 47 s. See gate-c90bcb03b6a8-153905.log. Checked
+the backup and fast-forwarded to 1bab4835c96cbd8737b2ff64814fd61b78412cac.
+Preserved the incoming Temporal work and verified flexbox and CMake.
+
+The last two cold recipes both timed out in hosted ELF. Run a separate
+noncommitting git hook run pre-commit to prepare the hook's normal
+dependency cache on this base. Stop the preparation after the core
+artifacts, drain the workers, then run the original timed git commit
+from the beginning. Preparation gives no qualification. Do not edit
+the cache, change the recipe or extend the timeout.
+
+Preparation on ca4a3338a554760ce77bfc278338bdd0ccfc1e9a took 526.49 s,
+no queue wait, checkout 4.89 s. Native inputs 100 s, ASan 250 s, TSan
+366 s, native language 425 s and artifacts 410 s. Stopped after those
+phases and drained remaining workers. The invocation exited 1 as
+expected. See prepare-ca4a3338a554.log. No commit or qualification.
+Verified the patch and base. Run the full timed commit command above.

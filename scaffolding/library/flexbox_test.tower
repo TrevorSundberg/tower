@@ -36,6 +36,37 @@ test() {
     assert(flex_node(&tree, b).layout.raw.width == 25);
 }
 
+// Three reductions from the Arm64 shrink comparison. Switch rounding
+// on a clean tree in both directions. Even an overflow flag or a whole
+// published pixel can depend on the intermediate product.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_add(&tree, 0);
+    var child = flex_add(&tree, root);
+    flex_edit(&tree, root).axis = FlexAxis.Row;
+    flex_edit(&tree, child).shrink = 1;
+    var widths: f32[3] = {10, 13, 0.5};
+    var bases: f32[3] = {100, 37, 3496};
+    var separate: u32[3] = {0x41200000, 0x41500002, 0x3f000000};
+    var fused: u32[3] = {0x41200002, 0x41500001, 1056961200}; // Last value is 0x3efff2b0.
+    for (var i: usize = 0; i < 3; i++) {
+        flex_edit(&tree, root).width = flex_points(widths[i]);
+        flex_edit(&tree, child).width = flex_points(bases[i]);
+        for (var pass = 0; pass < 3; pass++) {
+            tree.fused_sizes = pass == 1;
+            flex_unbounded(&tree, root, FlexDirection.Ltr);
+            var result = &flex_node(&tree, child).layout;
+            assert(bits(u32, result.raw.width) == (tree.fused_sizes ? fused[i] : separate[i]));
+            if i == 1 { assert(flex_node(&tree, root).layout.overflow == !tree.fused_sizes); }
+            if i == 2 {
+                var published: f32 = tree.fused_sizes ? 0.0 : 1.0;
+                assert(result.size.width == published);
+            }
+        }
+    }
+}
+
 // YogaTest.zero_out_layout
 test() {
     var nodes: FlexNode[2];

@@ -104,13 +104,15 @@ struct FlexNode {
     context: usize;
     dirty: bool; new_layout: bool; cached: bool; visited: bool; previous_overflow: bool;
     last_owner: FlexSize; last_request: FlexSize; last_direction: FlexDirection;
-    last_scale: f32; last_errata: u32; last_web_basis: bool; last_lanes: bool; origin: FlexSides;
+    last_scale: f32; last_errata: u32; last_web_basis: bool; last_lanes: bool;
+    last_fused_sizes: bool; origin: FlexSides;
 }
 
 // A non-owning view. IDs are one-based, stable until the caller resets
 // the arena. All storage, including line workspace, comes from the caller.
 struct FlexTree {
-    nodes: FlexNode*; capacity: usize; count: usize; scale: f32; errata: u32; web_basis: bool; grid_lanes: bool;
+    nodes: FlexNode*; capacity: usize; count: usize; scale: f32; errata: u32;
+    web_basis: bool; grid_lanes: bool; fused_sizes: bool;
 }
 
 fn flex_tree(storage: FlexNode*, count: usize): FlexTree {

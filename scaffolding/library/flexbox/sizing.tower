@@ -226,6 +226,28 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
     return line;
 }
 
+// Some targets round the multiply and add that resolve a flexible
+// length only once. A binary32 product fits exactly in binary64. At a
+// possible binary32 midpoint, recover the low part of the addition and
+// move one binary64 step toward the exact sum to avoid double rounding.
+fn flex_fused_size(base: f32, rate: f32, share: f32): f32 {
+    var x = convert(f64, rate) * convert(f64, share);
+    var y = convert(f64, base);
+    var sum = x + y;
+    var encoded = bits(u64, sum);
+    // Every binary32 midpoint has at least 28 trailing zero bits in
+    // binary64, even at the boundary with binary32 subnormals.
+    if (encoded & 0x0fffffff) == 0 {
+        var high = sum - x;
+        var low = (x - (sum - high)) + (y - high);
+        if low > 0 || low < 0 {
+            if (low < 0) == (sum < 0) { encoded++; } else { encoded--; }
+            sum = bits(f64, encoded);
+        }
+    }
+    return convert(f32, sum);
+}
+
 // Freeze constrained items, then share the remaining space among the
 // others. Use the original bases for shrink weights on every round.
 fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine): f32 {
@@ -265,7 +287,9 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine): f32 {
             var child = flex_node(tree, id);
             if child.item.frozen { continue; }
             var share = growing ? child.style.grow : child.style.shrink * child.item.basis;
-            var proposed = child.item.basis + budget / weight * share;
+            var rate = budget / weight;
+            var proposed = tree.fused_sizes ? flex_fused_size(child.item.basis, rate, share)
+                : child.item.basis + rate * share;
             child.item.main = flex_max(child.item.minimum, flex_bound(child, flow.row, proposed, flex_along(flow.inner, flow.row)));
             child.item.violation = child.item.main - proposed;
             violation += child.item.violation;

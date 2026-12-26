@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// Compare only the optional, single-rounded flex-size calculation.
+// libm supplies the independent result on this hosted test target.
+import tower;
+import ..library.flexbox.sizing;
+
+extern fn fmaf(rate: f32, share: f32, base: f32): f32;
+extern fn printf(fmt: u8*, a: u32, b: u32, c: u32, actual: u32, reference: u32): i32;
+
+fn sample(state: u32*): f32 {
+    var x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return bits(f32, x);
+}
+
+fn verify(rate: f32, share: f32, base: f32): u32 {
+    var actual = flex_fused_size(base, rate, share);
+    var reference = fmaf(rate, share, base);
+    if bits(u32, actual) == bits(u32, reference) || (actual != actual && reference != reference) { return 0; }
+    printf("DIFF rate=%08x share=%08x base=%08x actual=%08x reference=%08x\n",
+        bits(u32, rate), bits(u32, share), bits(u32, base), bits(u32, actual), bits(u32, reference));
+    return 1;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var state: u32 = 7019;
+    var errors: u32 = 0;
+    var inputs: u32 = 0;
+    for (var i: u32 = 0; i < 16777216; i++) {
+        var x = sample(&state);
+        var y = sample(&state);
+        var z = sample(&state);
+        errors += verify(x, y, z);
+        inputs++;
+        if errors > 10 { return 1; }
+    }
+    // Force exact halfway products, then perturb by a single subnormal.
+    var tiny = bits(f32, 1);
+    for (var i: u32 = 1; i <= 65535; i += 2) {
+        var x = bits(f32, 0x3f800000 + i);
+        errors += verify(x, 1.5, tiny);
+        errors += verify(x, 1.5, -tiny);
+        errors += verify(-x, 1.5, tiny);
+        errors += verify(-x, 1.5, -tiny);
+        inputs += 4;
+        if errors > 10 { return 1; }
+    }
+    var inf = bits(f32, 0x7f800000);
+    var nz = bits(f32, 0x80000000);
+    var edge: f32[9] = { 0, nz, tiny, -tiny, inf, -inf, 1, -1, bits(f32, 0x7f7fffff) };
+    foreach (var x in &edge) {
+        foreach (var y in &edge) {
+            foreach (var z in &edge) {
+                errors += verify(x, y, z);
+                inputs++;
+                if errors > 10 { return 1; }
+            }
+        }
+    }
+    printf("fused size checks=%u errors=%u\n", inputs, errors, 0, 0, 0);
+    return errors == 0 ? 0 : 1;
+}

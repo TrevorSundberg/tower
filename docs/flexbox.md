@@ -32,6 +32,13 @@ uses outer constraints for reuse and content dimensions for callbacks.
 The cached result includes padding and border. Recursion uses the
 host stack. The library currently has no remove, clone or reset operation.
 
+The default computes the flexible size with a separately rounded
+multiply and add. For a reference built with contraction at this step,
+set `tree.fused_sizes = true`. This rounds the product plus the starting
+size once. A change invalidates cached layouts. Choose by compiler
+settings, since even two builds on the same CPU can disagree. This
+option covers flex distribution only. It does not change other arithmetic.
+
 For grid layout set `style.display_grid` and optionally point `style.grid`
 at a `FlexGrid`. Its two axes hold explicit and implicit tracks and the
 item's start and end lines. Positive lines start at 1. Negative lines
@@ -128,9 +135,25 @@ in the owner suite. `open` has no credited equivalent.
   query in `cache_cases.tower`. Vary width mode, limits, signed margins,
   scale and measured width while holding height exact. Include NaNs,
   infinities and finite extremes.
-- [x] Compare scalar and three-worker layouts for the five seeded passes.
-  All 44,775 visits matched bitwise on geometry and agreed on flags,
-  order and links. Callbacks in parallel trees remain to be checked.
+- [x] Compare scalar and three-worker layouts for the five seeded passes
+  and two more switching fused sizes on and off. All 62,685 visits matched
+  bitwise on geometry and agreed on flags, order and links in five runs.
+  Callbacks in parallel trees remain to be checked.
+- [x] Reproduce raw width, overflow and published width differences on
+  a single shrinking child. Check both rounding modes and switching on
+  a clean tree. Verify 16,909,017 results against the host's `fmaf` in
+  each of Tower's native and deterministic modes. Comparisons use exact
+  bits including signed zero, with two NaNs accepted as equal.
+- [x] Run both Clang 19 x64 builds below over 1,179,648 seeds per
+  generator, including the first 65,536. All 2,359,296 trees matched
+  in each mode. Each run checked 53,090,705 flex node visits and
+  56,018,040 grid node visits. Both builds matched the 1,182 enabled
+  fixtures, the measurement histories and the direct cache sweep.
+- [x] Cross-compile with Clang 19 for Linux Arm64 with default contraction
+  and with `-ffp-contract=off`. Under QEMU 7.2.22 the corresponding
+  Tower modes matched all enabled fixtures, both 65,536-tree corpora,
+  the pixel samples and the direct cache sweep. The measurement trace
+  bridge remains specific to x64. Native Arm64 hardware is untested.
 - [x] Run all 206 grid files. Across all 239 files combined there were
   1,182 matches, 1 skip and 10,878 visits, including the extra six
   comparisons against live C++ on the skipped input.
@@ -197,7 +220,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 42 library tests and the executable example without Yoga.
+Run the 44 library tests and the executable example without Yoga.
 
 ```sh
 tc=bootstrap/linux-x64/towerc
@@ -300,3 +323,50 @@ other allocation entry points and the reference handle table. Setup includes
 the first layout. The change loop alternates a cell width between 21 and
 16 points. Each process runs all sizes. Peak RSS includes the executable,
 libraries and the temporary input tree used to configure the C++ run.
+
+## Reproducing the two rounding modes
+
+Use an x64 CPU with FMA for this comparison. With Clang 19 the default
+x64 build above uses two roundings. Compiling the same revision with
+`-mfma` changes the result of flex distribution. The comparison drivers
+accept `FLEXBOX_FUSED_SIZES=0` (the default) or `1`. They never infer
+this setting from a test result. Using the opposite mode on seed 19
+must produce a raw-width mismatch for node 2 on pass zero.
+
+From Tower, use the same `out`, `src` and compiler as above. The separate
+arithmetic check links libm as a test oracle. The library has no libm
+dependency.
+
+```sh
+opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
+  bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
+for numeric in native deterministic; do
+  "$tc" "$src/fused_cases.tower" --numeric-semantics "$numeric" --library --emit object --jobs 4 -o "$out/fused_cases.o" || exit 1
+  clang-19 "$out"/{fused_cases,precision-host}.o -lm -o "$out/fused_cases" || exit 1
+  "$out/fused_cases" || exit 1
+done
+cmake -S ../yoga/yoga -B "$out/fma" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_C_COMPILER=clang-19 \
+  -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_CXX_FLAGS="-Wno-error=deprecated-declarations -mfma"
+cmake --build "$out/fma" --target yogacore --parallel 6
+clang++-19 -std=gnu++20 -O2 -DNDEBUG -I../yoga -mfma -c ../yoga/tests/util/TestUtil.cpp -o "$out/text-util.o"
+for mode in 0 1; do
+  flags=()
+  lib="$out/release/libyogacore.a"
+  if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
+  for name in differential grid_cases fixtures cache_cases measure; do
+    clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
+  done
+  (
+    export FLEXBOX_FUSED_SIZES="$mode"
+    cd ../yoga || exit 1
+    "$out/fixtures-$mode" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures-$mode.log" || exit 1
+    "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
+    for name in differential grid_cases; do
+      "$out/$name-$mode" 1 1048576 || exit 1
+      "$out/$name-$mode" 2147450880 2147516415 || exit 1
+      "$out/$name-$mode" 4294901760 4294967295 || exit 1
+    done
+  ) || exit 1
+done
+```

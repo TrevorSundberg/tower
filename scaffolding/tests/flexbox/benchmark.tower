@@ -24,6 +24,7 @@ fn prepare(rows: usize, columns: usize): FlexTree {
     var storage = alloc(FlexNode, count);
     if storage == null { trap("Cannot allocate benchmark storage", 0); }
     var tree = flex_tree(storage, count);
+    tree.fused_sizes = oracle_fused_sizes();
     var root = flex_add(&tree, 0);
     flex_edit(&tree, root).width = flex_points(convert(f32, 24 * columns));
     flex_edit(&tree, root).height = flex_points(convert(f32, 40 * rows));

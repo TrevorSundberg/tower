@@ -860,8 +860,9 @@ fn flex_compute(tree: FlexTree*, id: usize, owner: FlexSize, request: FlexSize, 
     node.new_layout = true;
     node.visited = true;
     if reuse && !node.dirty && node.cached && node.last_direction == direction && node.last_errata == tree.errata
-        && node.last_scale == tree.scale && node.last_web_basis == tree.web_basis &&
-            node.last_lanes == tree.grid_lanes && flex_owner_matches(node, owner)
+        && node.last_scale == tree.scale && node.last_web_basis == tree.web_basis
+        && node.last_lanes == tree.grid_lanes && node.last_fused_sizes == tree.fused_sizes
+        && flex_owner_matches(node, owner)
         && flex_height_basis(tree, node, node.last_owner, request) == flex_height_basis(tree, node, owner, request)
         && flex_near(request.width, node.last_request.width)
         && flex_near(request.height, node.last_request.height) { return false; }
@@ -872,6 +873,7 @@ fn flex_compute(tree: FlexTree*, id: usize, owner: FlexSize, request: FlexSize, 
     node.last_errata = tree.errata;
     node.last_web_basis = tree.web_basis;
     node.last_lanes = tree.grid_lanes;
+    node.last_fused_sizes = tree.fused_sizes;
     node.layout.overflow = false;
     flex_prepare(node, owner.width, direction);
     if node.style.ratio > 0 {

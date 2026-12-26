@@ -7,6 +7,18 @@ import sizing;
 fn flex_exact(value: f32): FlexConstraint { return { value: value, mode: FlexMode.Exactly }; }
 fn flex_limit(value: f32): FlexConstraint { return { value: value, mode: FlexMode.AtMost }; }
 
+// The product is halfway between two binary32 values. A subnormal
+// addend tips it either way, even when a binary64 addition loses it.
+test() {
+    var rate = bits(f32, 0x3f800001);
+    var tiny = bits(f32, 1);
+    assert(bits(u32, flex_fused_size(0, rate, 1.5)) == 0x3fc00002);
+    assert(bits(u32, flex_fused_size(tiny, rate, 1.5)) == 0x3fc00002);
+    assert(bits(u32, flex_fused_size(-tiny, rate, 1.5)) == 0x3fc00001);
+    assert(bits(u32, flex_fused_size(tiny, -rate, 1.5)) == 0xbfc00001);
+    assert(bits(u32, flex_fused_size(-tiny, -rate, 1.5)) == 0xbfc00002);
+}
+
 // Both dimensions must be usable. Each invalidation below is sufficient
 // on its own, even if the exact constraints match the previous ones.
 test() {

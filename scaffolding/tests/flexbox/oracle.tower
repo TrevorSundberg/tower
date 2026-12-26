@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Test-only Linux x64 interface to the separately built reference. No
+// Test-only Linux interface to the separately built reference. No
 // flexbox library module imports this file or links to the reference.
 import tower;
+import ..library.libc;
 import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
@@ -269,8 +270,18 @@ fn compare_flag(c: Comparison*, field: u8*, same: bool): void {
     c.errors++;
 }
 
+// Match the C++ compiler settings explicitly. Both forms can occur
+// on the same machine, independent of the Tower compilation target.
+fn oracle_fused_sizes(): bool {
+    var option = getenv("FLEXBOX_FUSED_SIZES");
+    if option == null || strcmp(option, "0") == 0 { return false; }
+    if strcmp(option, "1") != 0 { trap("FLEXBOX_FUSED_SIZES must be 0 or 1", 0); }
+    return true;
+}
+
 fn oracle_open(tree: FlexTree*, refs: ReferenceNode**, capacity: usize): ReferenceConfig* {
     if tree.count == 0 || tree.count >= capacity { trap("Missing oracle node storage", 0); }
+    tree.fused_sizes = oracle_fused_sizes();
     var config = YGConfigNew();
     if YGConfigGetErrata(config) != FlexDefaultErrata { trap("Reference defaults changed", 0); }
     YGConfigSetErrata(config, tree.errata);
