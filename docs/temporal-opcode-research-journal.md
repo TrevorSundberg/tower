@@ -265029,3 +265029,125 @@ Peak process RSS medians were 961,076 and 378,560 KiB for batch and
 the .NET 8 FSI harness with tiered compilation disabled. These measurements
 cover the direct Linux replay workload. Faster correction still leaves
 prediction history construction as the next cost to reduce.
+
+### December 26 · Rejoining top-level calls after a shifted return
+
+The [retained Tower frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)
+uses the same serial host as the other linked guests. In the previous
+six-update run, growing the imported operand from 2 to 23 moved the
+prefix by 12 visits. The frontend executed 8,258 operations and the
+recorder inspected 79,477,355. After the first shared return, the
+recorder required the old and new occurrence numbers to agree and
+allowed only one later match. A private Tower probe found an unchanged
+call whose entry had moved. Allowing one shifted match saved 1,542,765
+individual checks. Allowing a second saved another 48,990,708.
+
+The edit now owns one prefix map until the occurrence walk exits. Links
+back into that prefix name its current producers. Later occurrences move
+by the difference in prefix lengths. At a top-level call, the next-visit
+link and return distance locate a candidate. A gap of at most two
+indexing strides can separate the call from the last shared return.
+Compare intervening operand, control and memory edges in order, including
+call arguments outside the inline operands. Retain the draft's results.
+The first use of a literal can insert a row before the call. An early
+test missed both later calls because it assumed the call was the next
+row, then counted the first missed call against the gap budget. The
+recorder now verifies those literal rows and starts the next search
+from each matched return.
+
+Keep changed writer identities across those matches. A write can cross
+one independent call before a reader observes it. Compare the actual
+input and transfer bytes consumed by that reader. Offsets into the
+transfer buffers stay valid across growth. A potentially affected
+reader of a changed scalar store, an unverified gap, a changed lifetime
+or a full list of changed writers continues through individual validation
+at the current operation. The first possible reader of a displaced
+prefix write or a newly supplied input byte bounds later matches too.
+These are recorder decisions. They neither change the guest's control
+flow nor install another source of truth for compiler invalidation.
+
+The [three-call regression](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+uses a loop that changes length before the first call. A changed store
+and a copy of it precede the second. The third loads the stored byte,
+a copy or an unchanged neighbour. The test derives the guest operation
+count of each invocation from its return and the recorded sites,
+excluding literal rows, then checks the exact shared count, the gap,
+discard, late publication and no-op counters against fresh histories.
+
+Adding the third call grew the Wasm fixture across a 256-site block
+boundary. The first version exposed eight existing broad recursion edits
+with up to 776 bytes of excess draft storage. One had 38 previous sites
+and 13 new ones. Reserving a dense block used 3,288 bytes of workspace
+plus 1,016 bytes of draft against a fresh history of 3,528. The host
+now prices sparse growth against the first block when even a larger
+module has few active sites. The small recursion test and its original
+memory limit remain in place.
+
+#### Frozen frontend comparison
+
+Both runs used the same `guest.o` (SHA-256 begins c5103ec1b702) and
+`oracle.o` (4beda9dc21a1). I rebuilt the guest on 092ef4a8b. All six
+products matched those from 92d308bef, the baseline. I linked the
+changed serial host on ea2cc9a2e, then verified the host and language
+inputs after integration. Linux x64, Xeon Gold 6130, LLVM 19, Release
+towerc, guest object at llc -O0, ordinary object at -O1, position
+independent code, one worker on logical CPU 26. The
+[build and run instructions](../scaffolding/tests/native_opcodes/retained_frontend.md#build)
+describe the guest and reference. I used
+`taskset -c 26 /usr/bin/time -v ./retained_frontend --sweep` with four
+proposals after the original. Change 20 to 21 inside `local`, change
+the aliased producer from 2 to 23, remove its semicolon and restore it.
+The driver includes discard, rejected late publication, a repeat and an
+undo. Each row is one measurement per version. Seconds exclude oracles,
+artifact generation and linking.
+
+| Edit | Executed on each | Inspected before | Inspected now | Before (s) | Now (s) | Ordinary now (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Local 20 to 21 | 1,094 | 30,483,583 | 30,483,583 | 9.773 | 9.041 | 1.644 |
+| Repeat after discard | 0 | 0 | 0 | 0.000024 | 0.000023 | 2.215 |
+| Import 2 to 23 | 8,258 | 79,477,355 | 28,943,882 | 21.072 | 15.677 | 1.700 |
+| Delete semicolon | 6,944,869 | 59,069,616 | 8,536,143 | 23.021 | 16.935 | 1.679 |
+| Restore semicolon | 27,356,662 | 79,477,355 | 28,943,882 | 27.033 | 23.417 | 1.846 |
+| Undo import | 7,970 | 79,477,088 | 28,943,615 | 22.352 | 17.179 | 1.686 |
+
+For the longer import, 595,832,431 visits moved and 509,141,760
+remained in shared blocks. Peak draft space rose from 3,684,250,016
+to 3,735,920,328 bytes. Live history changed from 6,151,087,678
+to 6,151,023,402 bytes against 6,212,208,544 fresh. Initial recording
+took 93.272 s against 1.690 s ordinary. Including all oracles and
+history checks, baseline and changed runs took 1,176.28 and 1,165.51 s
+wall, 1,115.11 and 1,107.29 s user, 61.01 and 58.03 s system, peaking
+at 13,535,936 and 13,503,604 KiB RSS respectively. These are serial
+measurements. The smaller time difference on the unshifted local edit
+comes with identical inspection counts. This pair cannot establish a
+speedup there.
+
+Six accepted updates and one cancellation used one retained recording.
+Wrong results 0, refusals 0, fallbacks 0, history mismatches 0, live
+byte violations 0. No broad edit. All per-edit counts and digests
+matched a fresh recording in the same process. The discarded preview
+and late acknowledgement left the accepted parent intact. The syntax
+error at dep.tower line 3 column 14 (byte 52) had an empty Foundation
+stream. Correction restored the earlier valid digest and output. Undo
+restored the local edit's digest. Fresh CLI Foundation and diagnostics
+matched. Compiling each of the three valid states from source and from
+the retained Foundation with one job gave byte-identical x64 objects
+and executables. Their stdout was 152, 153 and 174 with empty stderr.
+
+On each of Linux x64 and wasm32-unknown-unknown, the linked serial
+receipt and independently emitted ordinary and retained guests passed
+16 long schedules from compiler-sweep through slots-sweep. LLVM 19,
+Node 24.22.3 for Wasm. Per target, 18,379 accepted, 3,881 cancelled,
+2,508 no-ops and 1,632 broad edits. Wrong results 0, refusals 0,
+fallbacks 0, history failures 0, broad time failures 0, excess peak 0.
+The three-call case alone had 10 accepted and three cancellations on
+each target. The full machine logs, elapsed times and inspector are in
+`build/temporal-shifted-return/evidence`.
+
+This is the real frontend through Foundation in a test host. The ordinary
+CLI still lacks a retained session. Object emission and linking ran
+separately in full. The linked schedules do not cover the full compiler
+sweeps. Next measure how much of the remaining validation and memory
+traffic can be avoided by locating live producers directly, and check
+which operations in the independent function actually run. The broad
+compiler cost bound and end-to-end speed target remain open.

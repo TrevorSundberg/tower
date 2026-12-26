@@ -997,7 +997,7 @@ fn check_shifted_blocks(): void {
     }
     var range: ReturnRange = {last:chain.latest,transfers:old.transfers.length,tails:old.tails.length,..default};
     var map: u32[2] = {0,2};
-    var shift: CallShift = {before:1,after:2,bindings:&map[0],transfers:1,..default};
+    var shift: CallShift = {before:1,after:2,prefix:1,bindings:&map[0],transfers:1,..default};
     require(vector_push(&old.ranges.returns,range) && move_visits(&s,&shift,&range) &&
         next.borrowed == 4 && next.copies.length == 2,"Missing shifted blocks");
     for (var i: usize = 0; i < old.blocks.length; ++i) {
@@ -1042,7 +1042,7 @@ fn check_shifted_blocks(): void {
     require(tw_native_discard(&s,4) && old.blocks.data[1] == shared && saved_row(old,moved).second == 1,
         "Discard lost the shifted parent");
     var reverse: u32[3] = {0,0,1};
-    var undo: CallShift = {before:2,after:1,bindings:&reverse[0],transfer_start:1,
+    var undo: CallShift = {before:2,after:1,prefix:2,bindings:&reverse[0],transfer_start:1,
         transfers:maxof(usize),tails:maxof(usize),..default};
     next.ranges.enabled = true;
     require(vector_push(&next.visits,size) && move_visits(&s,&undo,end) &&

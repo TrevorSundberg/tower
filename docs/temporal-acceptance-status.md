@@ -25,6 +25,24 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · Reusing later calls after a length change
+
+On the [retained compiler](../scaffolding/tests/native_opcodes/retained_frontend.md),
+changing the imported value from 2 to 23 shifted later operations.
+The shared serial host reused 50,533,473 more operations without checking
+them individually. Both runs executed 8,258 compiler operations.
+The change reduced individual inspections from 79,477,355 to 28,943,882.
+Repair took 15.677 s after the change and 21.072 s before. Ordinary
+compilation through Foundation took 1.700 s.
+
+The [six-update run](temporal-opcode-research-journal.md#december-26--rejoining-top-level-calls-after-a-shifted-return)
+included cancellation, an identical input, a syntax error, correction
+and undo. All six accepted updates matched fresh histories within the
+live storage bound. Wrong results, refusals and fallbacks were each zero.
+No edit reached the 90% threshold. This run leaves the full compiler
+sweeps, instruction-level evidence for independent functions, retained
+code generation and the end-to-end latency goal open.
+
 ### December 26 · Moving extended operands across an imported edit
 
 The [retained Tower frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)

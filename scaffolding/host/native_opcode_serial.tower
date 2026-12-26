@@ -390,7 +390,7 @@ struct Serial {
     // A positive threshold opts into indexing complete single-lane calls.
     // It bounds the contiguous prefix and the minimum call worth indexing.
     call_block_rows: usize;
-    share_calls: function(bool,Serial*,u32,ReturnRange*);
+    share_calls: function(bool,Serial*,u32,ReturnRange*,CallScan*);
     skipped: usize;
     relocated: usize;
     shared_blocks: usize;
@@ -4133,14 +4133,14 @@ fn open_lane(s: Serial*, lane: Lane*): bool {
     // Price the first sparse growth with both tables live. Keep dense
     // bindings when the block itself would cost less than that growth.
     var count = s.old.first.length;
-    // On a small module the table must hold old sites while new ones
-    // enter. Leave enough room for both sides of a short branch without
-    // keeping two complete tables live during the first few insertions.
+    // Even a module spanning many blocks can touch only one. Price
+    // sparse growth against that first full block on short paths.
     var short = count < s.sites/8;
-    var initial = (count+(!short && s.sites <= BindingCount ? count/2 : count/4))|1;
+    var block = binding_count(s,0);
+    var initial = (count+(!short && count < block ? count/2 : count/4))|1;
     if initial < 15 { initial = 15; }
-    var sparse = s.sites > BindingCount ? short :
-        (3*initial+1)*sizeof(SiteBinding) < s.sites*sizeof(Binding);
+    var sparse = (s.sites > BindingCount && short) ||
+        (count < block && (3*initial+1)*sizeof(SiteBinding) < block*sizeof(Binding));
     if s.accepted != 0 && s.coordinator.next == null && sparse {
         if !grow_bindings(lane,initial) { return false; }
     } else {
@@ -4454,6 +4454,11 @@ fn index_calls(s: Serial*, minimum: usize): void {
 struct CallShift {
     before: u32;
     after: u32;
+    // Only the initial prefix needs a per-site map. Subsequent calls
+    // still reference that prefix through the same recorded links.
+    prefix: u32;
+    through: u32;
+    cut: u32;
     pivot: u32;
     gap: u32;
     bindings: u32*;
@@ -4467,7 +4472,7 @@ struct CallShift {
 
 fn moved_id(m: CallShift*, id: u32): u32 {
     if id == 0 || m.before == m.after { return id; }
-    if id <= m.before { return m.bindings[id]; }
+    if id <= m.prefix { return m.bindings[id]; }
     return id-m.before+m.after;
 }
 
@@ -4622,7 +4627,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
         var use = &old.uses.data[i];
         t.uses.data[t.uses.length++] = {moved_id(m,use.reader),moved_id(m,use.writer)};
     }
-    for (var i: u32 = 1; i <= m.before; ++i) {
+    for (var i: u32 = 1; i <= m.prefix; ++i) {
         var next = old.visits.data[i-1].next;
         if next > m.before && next <= range.last { t.visits.data[m.bindings[i]-1].next = moved_id(m,next); }
     }
@@ -4630,6 +4635,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
     var hi = m.after;
     var prior_tail = t.tails.length-m.tails;
     foreach (var &prev in &old.ranges.returns) {
+        if prev.last <= lo { continue; }
         if prev.last > range.last { break; }
         for (var id = lo+1; id <= prev.last; ++id) {
             if id > old.visits.length && t.block_rows%VisitBlockRows == 0 &&
@@ -4676,22 +4682,19 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
         actual.tails = t.tails.length;
         if !vector_push(&r.returns,actual) { return false; }
     }
-    s.relocated = convert(usize,range.last-m.before);
+    s.relocated += convert(usize,range.last-m.before);
     return r.returns.length != 0;
 }
 
-fn share_matching_calls(s: Serial*, first: u32, candidate: ReturnRange*): bool {
-    if s.shared_through != 0 { return rejoin_call(s,first,candidate); }
-    var shift: CallShift = {before:first,after:convert(u32,s.draft.visits.length),..default};
-    var matches = range_matches(s,&shift,&candidate);
-    defer {
-        if shift.bindings != null {
-            s.scratch_bytes -= (convert(usize,first)+1)*sizeof(u32);
-            free(shift.bindings);
-        }
-    }
-    if !matches { return false; }
-    if !reuse_range(s,candidate,&shift) { fail(s,"Cannot retain matched calls"); }
+fn share_matching_calls(s: Serial*, first: u32, candidate: ReturnRange*, scan: CallScan*): bool {
+    if s.shared_through != 0 { return rejoin_call(s,first,candidate,scan); }
+    var shift = &scan.shift;
+    *shift = {before:first,after:convert(u32,s.draft.visits.length),prefix:first,..default};
+    if !range_matches(s,shift,&candidate) { return false; }
+    shift.cut = candidate.last;
+    scan.dirty.count = 1;
+    scan.dirty.items[0] = {s.input_id,s.input_base,s.old.observed,0,0};
+    if !reuse_range(s,candidate,shift) { fail(s,"Cannot retain matched calls"); }
     return true;
 }
 
@@ -5028,10 +5031,10 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
     s.skipped += count;
     if s.shared_through == 0 { s.shared_through = end.last; }
     else { s.rejoined += count; }
-    r.returns.length = 0;
     if m.before != m.after {
         if !move_visits(s,m,range) { return false; }
     } else {
+        r.returns.length = 0;
         if !retain_visits(t,old,range) { return false; }
         foreach (var &prev in &old.ranges.returns) {
             if prev.last > last { break; }
@@ -5208,6 +5211,10 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
     }
     var table = old.ranges.incoming.data;
     var through = before_reader(last,table[s.input_id]);
+    // A wider read or a displaced writer can affect bytes with no old
+    // producer. Keep their first possible consumer as a bound for later
+    // calls too. Other stdin differences have exact byte edges.
+    m.through = last;
     var observed = table+convert(usize,first)+1;
     // Growth may expose a byte which used to have a different producer.
     // Check the old address even if there was no edge to the old read.
@@ -5215,6 +5222,7 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
     for (var i: usize = 0; i < extent; ++i) {
         if i >= old.observed {
             through = before_reader(through,old.ranges.readers.data[i]);
+            m.through = before_reader(m.through,old.ranges.readers.data[i]);
         } else if i >= t.observed || t.input.data[i] != old.input.data[i] {
             through = before_reader(through,observed[i]);
         }
@@ -5301,9 +5309,9 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
                 var tag = s.steps[birth.site].tag;
                 if tag != convert(u32,NativeOpcode.Allocate)+1 && tag != convert(u32,NativeOpcode.Reallocate)+1 { return false; }
                 if prior.birth < old.ranges.heap_readers.length {
-                    through = before_reader(through,old.ranges.heap_readers.data[prior.birth]);
+                    m.through = before_reader(m.through,old.ranges.heap_readers.data[prior.birth]);
                 }
-            } else if changed { through = before_reader(through,table[id]); }
+            } else if changed { m.through = before_reader(m.through,table[id]); }
             continue;
         }
         if kind == NativeOpcode.StackBegin || kind == NativeOpcode.StackEnd {
@@ -5316,6 +5324,7 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
     m.tails = t.tails.length-tails;
     m.transfers = t.transfers.length-m.transfer_start;
     if m.before == m.after && m.transfers != 0 { return false; }
+    if m.through < through { through = m.through; }
     var entered = false;
     foreach (var id in &old.ranges.outer) {
         if id <= first { continue; }
@@ -5351,8 +5360,10 @@ struct ChangedPayload {
     writer: u32;
     address: usize;
     size: usize;
-    previous: u8*;
-    current: u8*;
+    // Subsequent calls can grow the draft transfer pool. Only offsets
+    // survive that reallocation.
+    previous: usize;
+    current: usize;
 }
 
 struct CallChanges {
@@ -5360,143 +5371,173 @@ struct CallChanges {
     count: usize;
 }
 
+// Every successful return starts the next bounded search. A changed
+// writer can still feed a later sibling that an earlier one never read.
+struct CallScan {
+    shift: CallShift;
+    dirty: CallChanges;
+}
+
 // Both moves and reallocations put large payloads in the transfer pool.
 // Two copies can have the same offset and still differ in a single byte.
-fn compare_payload(s: Serial*, dirty: CallChanges*, writer: u32, addr: usize, offset: usize, size: usize): bool {
+fn compare_payload(s: Serial*, dirty: CallChanges*, writer: u32, addr: usize, offset: usize, current_offset: usize, size: usize): bool {
     var previous = s.old.transfers.data+offset;
-    var current = s.draft.transfers.data+offset;
+    var current = s.draft.transfers.data+current_offset;
     if bytes_compare(previous,size,current,size) == 0 { return true; }
     if dirty.count == countof(dirty.items) { return false; }
-    dirty.items[dirty.count++] = {writer,addr,size,previous,current};
+    dirty.items[dirty.count++] = {writer,addr,size,offset,current_offset};
     return true;
 }
 
-fn call_reads_match(s: Serial*, before: u32, end: ReturnRange*, dirty: CallChanges*): bool {
+fn call_reads_match(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChanges*): bool {
     var old = &s.old;
-    for (var k = s.draft.uses.length; k < end.uses; ++k) {
+    var cut = s.shared_through-m.after+m.before;
+    for (var k = s.draft.uses.length-m.uses; k < end.uses; ++k) {
         var edge = &old.uses.data[k];
-        if edge.writer > before || (edge.writer <= s.shared_through && edge.writer != s.input_id) { continue; }
+        if edge.writer > m.before || (edge.writer <= cut && edge.writer != s.input_id) { continue; }
         for (var i: usize = 0; i < dirty.count; ++i) {
             var item = &dirty.items[i];
             if item.writer != edge.writer { continue; }
+            if item.size == 0 { return false; }
             var bytes = reader_overlap(s,old,edge.reader,item.address,item.size);
-            if bytes.size == 0 || bytes_compare(item.previous+bytes.start,bytes.size,
-                item.current+bytes.start,bytes.size) != 0 { return false; }
+            if bytes.size == 0 { return false; }
+            var input = edge.writer == s.input_id;
+            if input && bytes.start+bytes.size > s.draft.observed { return false; }
+            var previous = input ? old.input.data : old.transfers.data+item.previous;
+            var current = input ? s.draft.input.data : s.draft.transfers.data+item.current;
+            if bytes_compare(previous+bytes.start,bytes.size,current+bytes.start,bytes.size) != 0 { return false; }
         }
     }
     return true;
 }
 
-// Re-enter a later root call only at its original position. The current
-// draft already contains the intervening work. Verify producer identity,
-// write footprints and lifetimes before relying on the old reader list.
-// A miss leaves the scheduler at the same call with its current operands.
-fn same_call_gap(s: Serial*, before: u32, end: ReturnRange*): bool {
+// The intervening operations are already in the draft. Compare their
+// links in occurrence order, retaining changed values in place. Only
+// writes that reach this call have to agree on the bytes consumed.
+fn same_call_gap(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChanges*): bool {
     var t = &s.draft;
     var old = &s.old;
-    var cut = s.shared_through;
+    var before = m.before;
+    var cut = m.cut;
+    var uses = t.uses.length-m.uses;
+    m.transfer_start = t.transfers.length-m.transfers;
     if !t.ranges.enabled || t.effects.length != 0 || t.clocks.length != 0 ||
-        t.read_ids.length != 1 || old.observed != t.observed || s.different_spans.length != 0 ||
-        t.uses.length > end.uses || t.tails.length > end.tails ||
-        t.arguments.length > end.arguments || t.transfers.length > end.transfers ||
+        t.read_ids.length != 1 || s.different_spans.length != 0 || uses > end.uses ||
+        t.arguments.length > end.arguments || m.transfer_start > end.transfers ||
         t.aggregates.length > end.aggregates { return false; }
-    // Prefix validation can itself allow a displaced write. Only carry
-    // the byte edges across the gap when all its addresses stayed fixed.
-    for (var i: usize = 0; i < old.ranges.boundary; ++i) {
-        if t.visits.data[i].value != old.visits.data[i].value { return false; }
-    }
     var returns = &old.ranges.returns;
     var i = t.ranges.returns.length;
-    if i > returns.length || i == 0 || returns.data[i-1].last != t.ranges.returns.data[i-1].last ||
+    if i > returns.length || i == 0 || moved_id(m,returns.data[i-1].last) != t.ranges.returns.data[i-1].last ||
         (i < returns.length && returns.data[i].last <= before) { return false; }
     while i != 0 && returns.data[i-1].last > cut { --i; }
     if i == 0 || returns.data[i-1].last != cut { return false; }
     var base = &returns.data[i-1];
-    if base.nested || t.uses.length < base.uses || t.arguments.length < base.arguments ||
-        t.tails.length < base.tails { return false; }
+    if base.nested || uses < base.uses || t.arguments.length < base.arguments ||
+        m.transfer_start < base.transfers { return false; }
     for (var k = base.arguments; k < t.arguments.length; ++k) {
-        if t.arguments.data[k] != old.arguments.data[k] { return false; }
+        if t.arguments.data[k] != moved_id(m,old.arguments.data[k]) { return false; }
     }
-    for (var k = base.uses; k < t.uses.length; ++k) {
+    for (var k = base.uses; k < uses; ++k) {
         var a = &old.uses.data[k];
-        var b = &t.uses.data[k];
-        if a.reader != b.reader || a.writer != b.writer { return false; }
+        var b = &t.uses.data[k+m.uses];
+        if moved_id(m,a.reader) != b.reader || moved_id(m,a.writer) != b.writer { return false; }
     }
-    if t.uses.length < end.uses && old.uses.data[t.uses.length].reader <= before { return false; }
+    if uses < end.uses && old.uses.data[uses].reader <= before { return false; }
     var literals = &old.ranges.literals;
     var count = t.ranges.literals.length;
     if count > literals.length || (count < literals.length && literals.data[count].id <= before) { return false; }
     for (var k = count; k != 0 && literals.data[k-1].id > cut; --k) {
         var a = &literals.data[k-1];
         var b = &t.ranges.literals.data[k-1];
-        if a.id != b.id || a.index != b.index { return false; }
+        if moved_id(m,a.id) != b.id || a.index != b.index { return false; }
     }
     if t.heap.length > old.heap.length ||
         (t.heap.length < old.heap.length && old.heap.data[t.heap.length].row <= before) { return false; }
-    var dirty: CallChanges;
-    dirty.count = 1;
-    dirty.items[0] = {s.input_id,s.input_base,t.observed,old.input.data,t.input.data};
     for (var k = t.heap.length; k != 0 && old.heap.data[k-1].row > cut; --k) {
         var a = &old.heap.data[k-1];
         var b = &t.heap.data[k-1];
-        if a.row != b.row || a.released != b.released || a.claimed != b.claimed || a.copied != b.copied { return false; }
+        if moved_id(m,a.row) != b.row || a.released != b.released || a.claimed != b.claimed { return false; }
         var size = convert(usize,a.released);
-        if a.claimed != 0 && size > sizeof(a.copied) && !compare_payload(s,&dirty,a.row,
-            convert(usize,saved_word(old,a.row)),convert(usize,a.copied),size) { return false; }
+        if a.claimed != 0 && size > sizeof(a.copied) {
+            if convert(usize,a.copied)+m.transfers != convert(usize,b.copied) || !compare_payload(s,dirty,a.row,
+                convert(usize,saved_word(old,a.row)),convert(usize,a.copied),convert(usize,b.copied),size) { return false; }
+        } else if a.copied != b.copied { return false; }
     }
     // Only unchanged wide operands may cross this boundary.
     if t.aggregates.length != 0 && bytes_compare(t.aggregates.data,t.aggregates.length,
         old.aggregates.data,t.aggregates.length) != 0 { return false; }
-    if base.transfers != 0 && bytes_compare(t.transfers.data,base.transfers,
-        old.transfers.data,base.transfers) != 0 { return false; }
     var tail = base.tails;
     for (var id = cut+1; id <= before; ++id) {
-        var a = saved_row(old,id);
-        var b = saved_row(t,id);
-        if a.header != b.header || a.first != b.first || a.second != b.second { return false; }
-        if a.header == ExtendedVisit {
-            if tail >= t.tails.length { return false; }
-            var x = &old.tails.data[tail];
-            var y = &t.tails.data[tail++];
-            if x.site != y.site || x.control != y.control || x.second != y.second || x.third != y.third { return false; }
-        }
-        var v = decode_visit(old,id,a);
+        var row = saved_row(old,id);
+        if row.header == ExtendedVisit { ++tail; }
+        var v = decode_visit(old,id,row);
+        var w = read_visit(t,moved_id(m,id));
+        if v.site != w.site || moved_id(m,v.control) != w.control ||
+            moved_id(m,v.inputs[0]) != w.inputs[0] || moved_id(m,v.inputs[1]) != w.inputs[1] ||
+            moved_id(m,v.inputs[2]) != w.inputs[2] { return false; }
         if v.site == 0 {
-            if a.value != b.value { return false; }
+            if v.value != w.value { return false; }
             continue;
         }
         var tag = bits(NativeOpcode,convert(u64,s.steps[v.site].tag-1));
-        // A load can change independently of this call. Keep its new
-        // value in the draft. Equal high words preserve block column sizes.
-        if tag == NativeOpcode.Load && (a.value>>32) == (b.value>>32) { continue; }
-        if a.value != b.value { return false; }
-        if tag == NativeOpcode.Store || tag == NativeOpcode.Fill || tag == NativeOpcode.Move ||
-            tag == NativeOpcode.StackBegin || tag == NativeOpcode.StackEnd ||
-            tag == NativeOpcode.Free || tag == NativeOpcode.Reallocate {
-            foreach (var input in &v.inputs) {
-                if input != 0 && draft_word(t,input) != saved_word(old,input) { return false; }
+        // The unshifted block directory borrows the old column counts.
+        if m.before == m.after && (v.value>>32) != (w.value>>32) { return false; }
+        if tag == NativeOpcode.Load || tag == NativeOpcode.Scalar { continue; }
+        if tag == NativeOpcode.Store {
+            for (var k: usize = 1; k < countof(v.inputs); ++k) {
+                if v.inputs[k] != 0 && saved_word(old,v.inputs[k]) != draft_word(t,w.inputs[k]) { return false; }
             }
+            if v.value != w.value {
+                if dirty.count == countof(dirty.items) { return false; }
+                // A scalar store carries no stable payload pointer. Validate
+                // individually if any reader in the call depends on it.
+                dirty.items[dirty.count++] = {writer:id,..default};
+            }
+            continue;
         }
-        if tag == NativeOpcode.Move {
-            var size = convert(usize,draft_word(t,v.inputs[2]));
-            if size > sizeof(v.value) && !compare_payload(s,&dirty,id,
-                convert(usize,draft_word(t,v.inputs[0])),convert(usize,v.value),size) { return false; }
+        if tag == NativeOpcode.Move || tag == NativeOpcode.Fill {
+            var size = convert(usize,saved_word(old,v.inputs[2]));
+            if saved_word(old,v.inputs[0]) != draft_word(t,w.inputs[0]) || size != draft_word(t,w.inputs[2]) { return false; }
+            if tag == NativeOpcode.Move && size > sizeof(v.value) {
+                if convert(usize,v.value)+m.transfers != convert(usize,w.value) || !compare_payload(s,dirty,id,
+                    convert(usize,saved_word(old,v.inputs[0])),convert(usize,v.value),convert(usize,w.value),size) { return false; }
+                continue;
+            }
+        } else if tag == NativeOpcode.StackBegin || tag == NativeOpcode.StackEnd ||
+            tag == NativeOpcode.Free || tag == NativeOpcode.Reallocate {
+            if v.inputs[0] != 0 && saved_word(old,v.inputs[0]) != draft_word(t,w.inputs[0]) { return false; }
         }
+        if v.value != w.value { return false; }
     }
-    return tail == t.tails.length && call_reads_match(s,before,end,&dirty);
+    if tail > end.tails || (m.before == m.after && tail != t.tails.length) { return false; }
+    m.tails = t.tails.length-tail;
+    return call_reads_match(s,m,end,dirty);
 }
 
-fn rejoin_call(s: Serial*, before: u32, limit: ReturnRange*): bool {
+fn rejoin_call(s: Serial*, after: u32, limit: ReturnRange*, scan: CallScan*): bool {
     var old = &s.old;
     var t = &s.draft;
-    var id = before+1;
-    if id > limit.last || convert(usize,before-s.shared_through) > 2*s.call_block_rows ||
-        pending_visit(s.lane,convert(u32,s.lane.pc)) != id { return false; }
+    var shift = &scan.shift;
+    var before = after-shift.after+shift.before;
+    var id = pending_visit(s.lane,convert(u32,s.lane.pc));
+    if id <= before || id > limit.last || convert(usize,before-shift.cut) > 2*s.call_block_rows { return false; }
+    // Resolving this call can introduce one literal row per operand.
+    // Include those first uses in the interval, never a guest operation.
+    if id != before+1 {
+        var args = s.steps[s.lane.pc].callback;
+        var extra = args == null ? 0 : bits(u32*,args)[0];
+        if id-before-1 > NativeOpcodeOperands+extra { return false; }
+        for (var k = before+1; k < id; ++k) {
+            if read_visit(old,k).site != 0 { return false; }
+        }
+    }
     var call = read_visit(old,id);
     var distance = convert(u32,call.value&0xffffffff);
     if convert(usize,distance) < s.call_block_rows || convert(usize,distance) < VisitBlockRows ||
-        distance > limit.last-id || convert(usize,call.site) != s.lane.pc || call.control != s.lane.control { return false; }
+        distance > limit.last-id || convert(usize,call.site) != s.lane.pc || moved_id(shift,call.control) != s.lane.control ||
+        convert(usize,distance)+convert(usize,id-before) > s.limit-after { return false; }
     var last = id+distance;
+    if last > shift.through { return false; }
     var r = &old.ranges.returns;
     var lo: usize = 0;
     var hi = r.length;
@@ -5506,20 +5547,29 @@ fn rejoin_call(s: Serial*, before: u32, limit: ReturnRange*): bool {
     }
     if lo == r.length || r.data[lo].last != last || r.data[lo].nested { return false; }
     var end = &r.data[lo];
-    var m: CallShift = {before:before,after:before,..default};
-    if !inputs_match(s,&call,&m) || !same_call_gap(s,before,end) { return false; }
+    var m = *shift;
+    m.before = before;
+    m.after = after;
+    var count = scan.dirty.count;
+    if !inputs_match(s,&call,&m) || !same_call_gap(s,&m,end,&scan.dirty) {
+        scan.dirty.count = count;
+        return false;
+    }
     // Link the last occurrence in the edited gap to its first successor
     // inside the borrowed call. retain_bindings installs its exit links.
     foreach (var first in &t.first) {
         var b = site_binding(s.lane,read_visit(t,first).site);
         if b == null { return true; }
         if b.latest == 0 { fail(s,"Missing retained definition"); return true; }
-        var next = saved_row(old,b.latest).next;
-        if next > before && next <= last && !link_visit(t,b,next) {
+        // The prefix map reconnects sites with no intervening visit.
+        if m.before != m.after && b.latest <= shift.after { continue; }
+        var next = saved_row(old,b.latest-after+before).next;
+        if next > before && next <= last && !link_visit(t,b,moved_id(&m,next)) {
             fail(s,"Cannot link retained call"); return true;
         }
     }
     if !reuse_range(s,end,&m) { fail(s,"Cannot retain later call"); }
+    shift.cut = last;
     return true;
 }
 
@@ -5541,6 +5591,14 @@ fn validate_order(s: Serial*): bool {
         }
     }
     var selected = range_candidate(s);
+    var scan: CallScan;
+    scan.shift = default;
+    defer {
+        if scan.shift.bindings != null {
+            s.scratch_bytes -= (convert(usize,scan.shift.prefix)+1)*sizeof(u32);
+            free(scan.shift.bindings);
+        }
+    }
     var entry: u32 = selected == null ? 0 : t.ranges.boundary;
     var site: u32 = entry == 0 ? 0 : read_visit(t,t.ranges.call).site;
     foreach (var &step in &s.order) {
@@ -5554,7 +5612,7 @@ fn validate_order(s: Serial*): bool {
                 pending_visit(lane,site) == t.ranges.call {
                 var first = entry;
                 entry = 0;
-                if s.share_calls(s,first,selected) { continue; }
+                if s.share_calls(s,first,selected,&scan) { continue; }
             }
             if lane.pc == 0 || lane.pc >= s.sites || lane.returned { fail(s,"Invalid continuation"); return false; }
             var d = &s.steps[lane.pc];
@@ -5580,8 +5638,8 @@ fn validate_order(s: Serial*): bool {
             } else {
                 var tag = bits(NativeOpcode,convert(u64,d.tag-1));
                 if tag == NativeOpcode.Call && lane.calls.length == 0 && s.shared_through != 0 &&
-                    s.rejoined == 0 && s.relocated == 0 && selected != null &&
-                    s.share_calls(s,convert(u32,draft_count(&s.draft)),selected) { continue; }
+                    selected != null &&
+                    s.share_calls(s,convert(u32,draft_count(&s.draft)),selected,&scan) { continue; }
                 if terminal(tag) {
                     if !terminal(step.kind) { fail(s,"Return bypassed synchronization"); return false; }
                     // Only a different terminal site executes. The scheduled

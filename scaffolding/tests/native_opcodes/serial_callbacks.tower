@@ -113,15 +113,19 @@ fn check_siblings(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
     }
 }
 
-fn sibling_return(r: RangeIndex*, count: usize): u32 {
+fn root_return(r: RangeIndex*, count: usize, total: usize): u32 {
     var roots: usize = 0;
     var last: u32 = 0;
     foreach (var &end in &r.returns) {
         if end.nested { continue; }
         if ++roots == count { last = end.last; }
     }
-    require(roots == 2,"Missing two complete root calls");
+    require(roots == total,"Wrong number of complete root calls");
     return last;
+}
+
+fn sibling_return(r: RangeIndex*, count: usize): u32 {
+    return root_return(r,count,2);
 }
 
 fn check_nested_returns(): void {
@@ -243,11 +247,70 @@ fn check_rejoined_call(): void {
     require(report(s,&totals) == 0,"Sibling repairs exceeded the edit budget");
 }
 
+// A return points back to its call. Count guest operations in this
+// invocation, excluding both the gap before it and any literal rows.
+fn call_operations(t: Trace*, last: u32): usize {
+    var first = read_visit(t,last).inputs[1];
+    require(first != 0 && first < last,"Missing root invocation");
+    var count: usize = 0;
+    for (var id = first; id <= last; ++id) {
+        if read_visit(t,id).site != 0 { ++count; }
+    }
+    return count;
+}
+
+fn check_shifted_calls(): void {
+    var s = tw_native_open();
+    require(s != null,"Cannot open shifted call guest");
+    defer tw_native_close(s);
+    index_calls(s,SparseVisitGrowth);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    var seed = "2b0123456789ab";
+    require(bytes_assign_text(&input,seed,strlen(seed)),"Cannot seed three calls");
+    record(s,&input,&totals);
+    var r = &s.old.ranges;
+    // Repeat the insertion and deletion with three sources for the
+    // final load. It reads an unchanged neighbour, the changed store
+    // itself, or a copy of the changed byte across transfer growth.
+    var steps: Splice[9] = {
+        {"2b0123456789abc",14,0},{seed,14,0},
+        {"2b01H3456789ab",4,9},{"2b01H3456789abc",14,0},
+        {"2b01H3456789ab",14,0},{"2b01C3456789ab",4,9},
+        {"2b01C3456789abc",14,0},{"2b01C3456789ab",14,0},{seed,4,9}
+    };
+    for (var i: usize = 0; i < countof(steps); ++i) {
+        var step = &steps[i];
+        var previous = r.boundary;
+        var length = s.old.input.length;
+        require(bytes_assign_text(&input,step.text,strlen(step.text)),"Cannot edit three calls");
+        edit(s,&input,&totals,step.prefix,step.suffix,1,i == 0 || i == 3 || i == 6);
+        if length == input.length { continue; }
+        require(s.old.transfers.length > 2*sizeof(u64),"Missing both bulk copies");
+        var first = root_return(r,1,3);
+        var second = root_return(r,2,3);
+        var third = root_return(r,3,3);
+        require(s.shared_through == first && previous != r.boundary && s.shared_blocks != 0,
+            "Missing shifted prefix");
+        require(s.skipped+s.old.stats.inspected == s.old.stats.occurrences &&
+            s.relocated >= convert(usize,first-r.boundary)+s.rejoined,"Lost displaced occurrences");
+        var later = call_operations(&s.old,second);
+        if input.data[4] == seed[4] { later += call_operations(&s.old,third); }
+        require(s.rejoined == later,"Wrong set of calls after a changed store");
+        require(s.skipped == call_operations(&s.old,first)+later,"Counted the gap as shared work");
+    }
+    edit(s,&input,&totals,0,0,0,false);
+    require(s.rejoined == 0 && s.relocated == 0 && report(s,&totals) == 0,
+        "Shifted calls carried stale work or missed the edit budget");
+}
+
 fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
     if slots {
         check_call_ranges();
         check_nested_returns();
         check_rejoined_call();
+        check_shifted_calls();
     }
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);

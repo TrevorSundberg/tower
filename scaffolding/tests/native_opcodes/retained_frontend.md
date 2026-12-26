@@ -33,26 +33,38 @@ in active callers. Allocation births identify which recorded stores still
 own live bytes. The next operation can change the remaining path, including
 whether those callers ever return.
 
-After an unshifted interval, the recorder can also reuse a later complete
-call from the top level. It follows the site's next occurrence and the
-call's return distance. This second match requires the same control and
-operand links through the intervening work, compatible allocation
-lifetimes and unchanged write locations. The recorder checks the call's
-arguments and the bytes its readers consumed from stdin, moves and
-reallocations. The draft keeps the intervening operations and their new
-results. Only complete blocks within the matched call can be borrowed.
+After a matched interval, the recorder can also reuse later complete
+top-level calls. It follows each site's next occurrence and the call's
+return distance. If the prefix grew or shrank, the recorder maps links
+into the prefix to their current producers. Later links move by the
+change in occurrence count. Literal operands can first appear just
+before a call. They move with it and cost zero guest dispatches.
+
+For each match, the recorder checks control and operand links across the
+intervening work, allocation lifetimes, write locations, call arguments
+and the bytes consumed from stdin, moves and reallocations. The draft
+keeps the intervening operations and their new results. A changed writer
+can reach several later calls. The recorder keeps its identity across
+matches and stores offsets into the old and new transfer buffers so that
+growing a buffer cannot invalidate a comparison.
 
 The [linked tests](serial_callbacks.tower) change a byte in a bulk copy
 between two calls to the same function. The second call can read from
 another location, the changed byte or its unchanged neighbour. Only the
-changed byte requires individual validation in that call. The tests
-also cover recursion, aliases, shifts, cancellation and traps.
+changed byte requires individual validation in that call. A separate
+three-call case grows and shrinks a loop before the first call. A store
+between the first two calls changes. The second call stays reusable.
+The third reads either the store, a copy of its byte after buffer
+growth, or the unchanged neighbour. Only the neighbour permits sharing
+the third call. Each edit checks the accepted history against a fresh
+run, including after cancellation.
 
-This optimization covers one later root call within two indexing strides
-of the first interval. A change of path, a shifted interval or an
-unverified input leaves ordinary validation at the current operation.
-Checking links and reinstalling memory producers also take host time.
-They do not dispatch guest operations.
+Each match allows a gap of up to two indexing strides after the last
+matched return. A changed path, an unverified input or a full table of
+changed writers leaves ordinary validation at the current operation.
+This bounds the gap examined for one match. Checking the call's memory
+edges, relocating history blocks and reinstalling producers still take
+host time. They do not dispatch guest operations.
 
 This is a manual Linux x64 experiment through Foundation. Code generation
 and linking are still separate stages. The standard `towerc` command does
@@ -152,7 +164,7 @@ dispatches and `inspected` counts visits examined individually during
 validation. On a match, `shared_ops` counts guest operations whose
 individual validation was skipped. `shared_through` is the return ending
 the initial interval. `rejoined_ops` counts the part of `shared_ops` in
-the later call. `relocated_rows` counts occurrences that
+later calls. `relocated_rows` counts occurrences that
 changed logical position, including literal rows. `shared_blocks` and
 `shared_rows` count storage retained directly from the previous history,
 excluding private copies. For a shifted interval, subtract `shared_rows`
