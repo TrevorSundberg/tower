@@ -51,6 +51,7 @@ syntax_nested_property
 syntax_selector_import
 syntax_selector_field
 syntax_selector_name
+syntax_selector_argument
 run_report
 run_call_statement
 run_emitted_check

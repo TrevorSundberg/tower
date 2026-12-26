@@ -350,11 +350,15 @@ fn sem_signature_ready(c: SemanticContext*, declaration: void*, waiting: usize*)
 }
 
 fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, layout: void**, depth: usize): FoundationType* {
+    return sem_location_projection(c, node, waiting, layout, depth, false);
+}
+
+fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, layout: void**, depth: usize, syntax_receiver: bool): FoundationType* {
     if node == null || depth > SemanticProjectionDepthLimit { return null; }
     node = sem_surface_unwrap(node);
     var label = sem_label(node);
     if sem_equal(label, "CoreRequiredValue") {
-        return sem_declaration_location(c, sem_member(node, "value"), waiting, layout, depth + 1);
+        return sem_location_projection(c, sem_member(node, "value"), waiting, layout, depth + 1, syntax_receiver);
     }
     if sem_equal(label, "CoreSyntaxCapture") { return sem_explicit_capture_type(c, node); }
     if sem_equal(label, "CoreSyntaxOperand") { return sem_syntax_operand_type(c, node); }
@@ -488,8 +492,12 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
         if !sem_signature_ready(c, declaration, waiting) { return null; }
         return metatype ? sem_type_new(c, SType, 0, null) : &sem_get(declaration).type;
     }
-    var type = sem_declaration_location(c, base, waiting, layout, depth + 1);
+    var type = sem_location_projection(c, base, waiting, layout, depth + 1, syntax_receiver);
     if type == null { return null; }
+    // Fields and indices on syntax handles always yield handles. To decide
+    // whether to capture source, the receiver suffices. The operand checker
+    // resolves each child and diagnoses the first invalid selection.
+    if syntax_receiver && type.scalar == SSyntax && type.pointers == 0 { return type; }
     if sem_member(node, "index") != null {
         if type.pointers == 0 && type.scalar == SSyntax {
             var element = sem_syntax_list_element(bits(SyntaxRuleView*, type.record)) ?? sem_syntax_any_view(c, node);

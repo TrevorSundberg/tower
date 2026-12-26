@@ -266306,3 +266306,49 @@ qualification helper can keep unchanged timestamps when the
 optional Lean audit list changes. Registration and build rules
 remain exact inputs. Every run still uses the fresh audit file
 and the full required recipe.
+
+### 2026-12-26 · Discover and check named syntax fields
+
+On 166f442f5 a record completion listed both fields. A typed
+`syntax(Recipe)` offered none, even though the checker could read
+`dish.items[0].unit`. An imported grammar is available through the
+query's pinned rule. Walk its productions, filter by prefix and ask
+the same checker that resolves a field whether the alternatives agree.
+Use the decoded key for deduplication and the declaration spelling for
+insertion. An optional field can still be absent at a particular use.
+A generic handle or an unindexed list provides no element fields.
+
+A separate failure appeared when passing a selected child to a
+`syntax(Attribute)` parameter. With a typo in `.atributes[1]`, the
+checker tried to capture the entire location again. The old fallback
+looked back just one step. During the capture decision, walk the
+receivers to the first syntax handle and let the operand checker
+validate the chain. The diagnostic in `syntax_selector_argument.tower`
+moves from 6:15 to the field at 6:60. Normal location projection still
+computes each child's type.
+
+The first new IDE assertion failed on the parent. The editor change
+passed thirteen Chromium cases in both threaded and portable workers.
+The checker alone changed one of eleven Graph and Fast probes. Eight
+focused CTests passed in 179.71 seconds, including diagnostics with
+one and four workers. The combined change on 23fa74f14 passed the IDE
+fixtures and matched all 337 preflighted compiler inputs. Reproduce
+with the Linux x64 release build, LLVM 19, the IDE fixtures in
+`scaffolding/tests/ide_completion_checks.tower` and
+`ctest -R '^tower-fixture-diagnostics-(1|4)$' --output-on-failure`.
+
+The first full local attempt on tree 1f6939e28 overlapped another
+release build on the same host. The native artifact lane hit its
+595-second deadline. All 162 language checks and 27 native tests had
+passed, but the recipe reached its 900-second limit before Playwright.
+No commit followed. Keep the separate storage and scheduling checks,
+wait for the host to clear, fetch main and rerun the full recipe.
+
+After that build exited, I repeated the measurement against 725dbf3a2.
+For a two-module vertex grammar with a staged attribute, ten alternating
+single-worker pairs after warmup used the same executable path and
+resources with `--jobs 1 --timings --emit object`. Median complete
+compiles took 1162.24 ms on the parent and 1174.74 ms with both changes.
+All object hashes agreed. The ranges overlap. This does not measure
+completion latency on grammars with many alternatives. Check that
+separately before introducing a name index.

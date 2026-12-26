@@ -196,6 +196,10 @@ test() {
 }
 
 test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_selector_argument.tower", "syntax_selector_argument.expected", 302, 6, 60);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_call_statement.tower", "run_call_statement.expected", 174, 6, 1);
 }
 

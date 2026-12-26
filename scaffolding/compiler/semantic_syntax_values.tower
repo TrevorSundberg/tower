@@ -379,7 +379,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
     var revision = sem_syntax_revision(c, node);
     var waiting: usize = 0;
     var layout: void* = null;
-    var declared = sem_declaration_location(c, node, &waiting, &layout, 0);
+    var declared = sem_location_projection(c, node, &waiting, &layout, 0, true);
     if !sem_ok(c) { return null; }
     var location = sem_surface_unwrap(node);
     // An assignment to a syntax slot yields the stored handle. In a = b = ...
@@ -390,14 +390,6 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
             declared = sem_declaration_location(c, left, &waiting, &layout, 0);
             if !sem_ok(c) { return null; }
         }
-    }
-    // A member or item of an existing handle is a value even when the access
-    // is invalid. Checking it reports the specific problem.
-    var base = sem_is(location, "CoreLocation") ? sem_member(location, "base") : null;
-    if declared == null && base != null && sem_namespace(c, location) == null {
-        var handle = sem_declaration_location(c, base, &waiting, &layout, 0);
-        if !sem_ok(c) { return null; }
-        if handle != null && handle.pointers == 0 && handle.scalar == SSyntax { declared = handle; }
     }
     if declared != null && declared.pointers == 0 && declared.scalar == SSyntax {
         var value = sem_operand_impl(c, node, null);

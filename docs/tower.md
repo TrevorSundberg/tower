@@ -1043,6 +1043,13 @@ span and owning snapshot. The index runs once. Selecting a child of an
 expression does not evaluate the captured expression. A handle already
 bound to a variable supports the same selections without this import.
 
+The editor suggests capture names after a dot on a typed handle. For
+example, after `.items[1].` it offers `amount` and `unit`. A repeated
+capture needs an index before you can select a field of its element.
+The suggestions preserve backticks and omit names whose alternatives
+disagree on the child rule or on whether the child is a list. A generic
+`syntax()` handle has no statically known fields.
+
 When an expression uses a grammar replacement, its type and layout come
 from checking the replacement in the surrounding scope. The handle still
 refers to the original parser entity. Its named children and source span

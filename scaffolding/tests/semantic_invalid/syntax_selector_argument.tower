@@ -1,0 +1,6 @@
+import tower;
+import library.syntax_selectors;
+parse Attribute = $slot:Number $semantic:Identifier;
+parse Format = 'vertex' '{' $attributes:Attribute* '}';
+fn inspect(value: syntax(Attribute)): usize { return syntax_info(value).child_count; }
+print(inspect(syntax(Format, vertex { 0 position 1 tint }).atributes[1]));

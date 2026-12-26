@@ -27,6 +27,30 @@ fn ide_completion_checks(): void {
     q_offer(&f, "import foundation;\nfn other(secret: i32): void { var private: i32 = 1; } |", "secret", false);
     q_offer(&f, "import foundation;\nfn demo(parameter: i32): void { var local: i32 = 1; loc|", "local", true);
 
+    q_case(&f, "completion: named syntax captures");
+    q_file(&f, "lib/recipe.tower", "import tower; parse Quantity = $amount:Number $unit:Identifier; parse Recipe = 'recipe' $name:Identifier '{' $items:Quantity* '}';");
+    q_labels(&f, "import tower; import lib.recipe; fn show(dish: syntax(Recipe)): void { dish.| }", "name|items");
+    q_labels(&f, "import tower; import lib.recipe; import library.syntax_selectors; var result = syntax(Recipe, recipe pasta { 6 oz }).|", "name|items");
+    q_labels(&f, "import tower; import lib.recipe; import library.syntax_selectors; var result = syntax(Recipe, recipe pasta { 6 oz }).items[0].|", "amount|unit");
+    q_labels(&f, "import tower; import lib.recipe; import library.syntax_selectors; fn take(q: syntax(Quantity)): void {} take(syntax(Recipe, recipe pasta { 6 oz }).i|[0]);", "items");
+    names = q_complete(&f, "import tower; import lib.recipe; var dish = syntax(Recipe, recipe pasta {}); dish.i|");
+    q_suggestions(names, "items");
+    var at: usize = 1;
+    var field = q_next(q_field(names, "options"), &at);
+    q_expect(field, "type", "property");
+    q_expect(field, "detail", "syntax(Quantity*)");
+    q_labels(&f, "import tower; import lib.recipe; var dish = syntax(Recipe, recipe pasta {}); dish.items.|", "");
+    q_labels(&f, "import tower; import lib.recipe; var dish: syntax() = syntax(Recipe, recipe pasta {}); dish.|", "");
+    q_labels(&f, "import tower;\nvar item = syntax(Identifier, sample);\nitem.|", "");
+    q_labels(&f, "import tower;\nparse Note = 'note' $label:Identifier $body:String\n           | 'code' $label:Identifier $body:Number;\nvar note_value = syntax(Note, note tag \"sample\");\nnote_value.|", "label");
+    q_labels(&f, "import tower;\nparse Row = 'row' $table:Identifier $amount:Number?;\nvar row_value = syntax(Row, row entry);\nrow_value.|", "table|amount");
+
+    q_labels(&f, "import tower; parse Row = 'row' $table:Identifier $amount:Number* | 'cell' $table:Identifier $amount:Number; var row_value = syntax(Row, row entry); row_value.|", "table");
+
+    q_case(&f, "completion: quoted syntax captures");
+    q_labels(&f, "import tower; parse Box = 'box' $`paper size`:Identifier; var carton = syntax(Box, box large); carton.|", "`paper size`");
+    q_labels(&f, "import tower; parse Box = 'box' $label:Identifier | 'tag' $`label`:Identifier; var carton = syntax(Box, tag green); carton.|", "label");
+
     q_case(&f, "completion: typed member declarations");
     q_offer(&f, "import tower; fn box(T: type): type { struct Box { value: T; } return Box; } fn payload(T: type): type { return box(T); } var Packet: type = payload(i32); [implicit] fn unpack(p: Packet): i32 { return p.val|; }", "value", true);
     q_offer(&f, "import tower; import library.float_vectors; struct Inspect {} [init(Inspect){}] fn inspect(p: f32_4*): f32 { return p.r|; }", "r", true);

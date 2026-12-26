@@ -3,6 +3,8 @@ import semantic_program_types;
 import semantic_context_types;
 import tower;
 import syntax_session_types;
+import syntax_view;
+import semantic_syntax_values;
 import language_grammar;
 import foundation_tags;
 import frontend_compilation;
@@ -691,6 +693,10 @@ fn completion_fold(byte: u8): u8 {
 }
 
 export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8*, category: u32): void {
+    completion_candidate(q, name, kind, detail, category, null);
+}
+
+fn completion_candidate(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8*, category: u32, capture: u8*): void {
     if completion_semantic_failed(q) { return; }
     if q.hidden {
         return;
@@ -858,16 +864,27 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
             return;
         }
     }
+    // Quoting a capture in another production does not create a new field.
+    var key = capture ?? name;
     i = 0;
     for(; i != q.names.length; i++) {
-        if sem_equal(name, q.names.data[i]) {
+        if sem_equal(key, q.names.data[i]) {
             return;
         }
     }
     if q.count >= 128 {
         return;
     }
-    sem_require(q.names.push(name));
+    // Ask the checker about compatible alternatives only for visible names.
+    if capture != null {
+        var rule = bits(SyntaxRuleView*, q.editor.receiver.record);
+        var child = sem_syntax_member_rule(&q.context, q.editor.node, rule, capture, null);
+        if child == null { return; }
+        var type = sem_type_value(&q.context, SSyntax, 0, child);
+        detail = sem_type_name(&q.context, &type);
+        if detail == null { return; }
+    }
+    sem_require(q.names.push(key));
     if q.count != 0 {
         completion_text(&q.output, ",");
     }
@@ -1030,6 +1047,26 @@ fn completion_types(q: CompletionQuery*): void {
     }
 }
 
+// Capture names belong to the parser revision pinned by this query.
+fn completion_syntax_members(q: CompletionQuery*): void {
+    var rule = bits(SyntaxRuleView*, q.editor.receiver.record);
+    if rule == null { return; }
+    for (var i: usize = 0 .. rule.count) {
+        var sequence = language_syntax(rule.alternatives[i]);
+        if sequence == null { continue; }
+        foreach (var item in &sequence.items) {
+            var term = language_syntax(item);
+            if term == null || term.capture.length == 0 { continue; }
+            // Lookup uses the decoded key. Insert the declaration's spelling.
+            var source = sem_member(sem_member(item, "atom"), "capture");
+            var name = sem_label(source);
+            if name[0] == 0 { name = term.capture.data; }
+            completion_candidate(q, name, "property", null, 3, term.capture.data);
+            if completion_semantic_failed(q) { return; }
+        }
+    }
+}
+
 export fn completion_symbols(q: CompletionQuery*): void {
     if completion_semantic_failed(q) { return; }
     if !q.editor.found {
@@ -1061,6 +1098,10 @@ export fn completion_symbols(q: CompletionQuery*): void {
         editor_condition25 = true;
     }
     if editor_condition25 {
+        if !enum_members && q.editor.receiver.scalar == SSyntax && q.editor.receiver.pointers == 0 {
+            completion_syntax_members(q);
+            return;
+        }
         var editor_condition26 = q.editor.receiver.scalar != SStruct;
         if enum_members {
             editor_condition26 = semantic_enum(&q.editor.receiver) == false;
