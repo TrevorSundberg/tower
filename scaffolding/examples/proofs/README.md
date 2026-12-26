@@ -3185,6 +3185,16 @@ The tests `tower-proof-guarded-changes` and
 instructions. They include both comparisons and the original
 instructions for the skipped copy.
 
+The second test also follows the bytes of `previous` from the
+initial allocation through the first guarded write. For any three
+prices that fit the target word, the first copy after a successful
+allocation leaves the original first price in `previous`. The first
+two array elements now hold the second price. The comparison reads
+that price through `sale`. If it is below 40, the first element gets
+the third price. Either way `previous` still holds the first price.
+This check of the stack bytes ends just before the first print.
+It runs in the optional proof suite. The program needs no annotations.
+
 ### Read prices by index
 
 [Read prices](stronghold_access/read_price.tower) needs no saved

@@ -45,7 +45,7 @@ fn lean_shared_instruction(): void {
     puts("  split at ok");
     puts("  · obtain ⟨s,hit,eq⟩ := bound ok");
     puts("    cases eq");
-    puts("    obtain ⟨ready,shape⟩ := SharedRead.selected hit");
+    puts("    obtain ⟨ready,shape,_⟩ := SharedRead.selected hit");
     puts("    have valid := (planned ready.1).1");
     puts("    have left : validRequest m.live s.left.arg = true := valid _ (.head _)");
     puts("    have right : validRequest m.live s.right.arg = true := valid _ (.tail _ (.head _))");
@@ -142,7 +142,7 @@ fn lean_shared_positions(): void {
     puts("  split at ok");
     puts("  · obtain ⟨s,hit,eq⟩ := bound ok");
     puts("    cases eq");
-    puts("    obtain ⟨ready,shape⟩ := SharedRead.selected hit");
+    puts("    obtain ⟨ready,shape,_⟩ := SharedRead.selected hit");
     puts("    have valid := (planned ready.1).1");
     puts("    have left : validRequest m.live s.left.arg = true := valid _ (.head _)");
     puts("    have right : validRequest m.live s.right.arg = true := valid _ (.tail _ (.head _))");

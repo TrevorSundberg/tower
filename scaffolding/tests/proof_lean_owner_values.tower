@@ -1,5 +1,7 @@
 import tower;
 import utility_checks;
+import proof_lean_owner_entry;
+import proof_lean_owner_sale;
 
 // Relate the original owner instructions to both type tags and byte storage.
 // Guard choices, call targets and cleanup remain obligations of admitGroups.
@@ -477,19 +479,6 @@ export fn lean_owner_values(): void {
     puts("  ⟨verifiedSound Sequence.guards.1 (by decide +kernel),");
     puts("   verifiedSound Sequence.guards.2 (by decide +kernel)⟩");
     puts("");
-    puts("#print axioms verifiedSound");
-    puts("#print axioms checkedBoth");
-    puts("end OwnerLayout");
-}
-
-// These controls additionally refer to specific instructions in guarded_changes.
-export fn lean_owner_examples(): void {
-    puts("namespace OwnerLayout");
-    puts("open OwnerKinds");
-    puts("set_option backward.match.sparseCases false");
-    puts("set_option maxRecDepth 32768");
-    puts("set_option maxHeartbeats 8000000");
-    puts("");
     puts("def image (ss : List SlotShape) (base w i : Nat) (m : Bytes) : Option Nat :=");
     puts("  (getItem ss i).map fun s => getLE m (base+s.offset) w");
     puts("");
@@ -505,6 +494,21 @@ export fn lean_owner_examples(): void {
     puts("  rw [hit]");
     puts("  rw [sw] at read");
     puts("  exact congrArg some read");
+    puts("");
+    puts("#print axioms Safe.imageOf");
+    puts("#print axioms verifiedSound");
+    puts("#print axioms checkedBoth");
+    puts("end OwnerLayout");
+    owner_entry();
+}
+
+// These controls additionally refer to specific instructions in guarded_changes.
+export fn lean_owner_examples(): void {
+    puts("namespace OwnerLayout");
+    puts("open OwnerKinds");
+    puts("set_option backward.match.sparseCases false");
+    puts("set_option maxRecDepth 32768");
+    puts("set_option maxHeartbeats 8000000");
     puts("");
     puts("def Save (k w : Nat) (ss : List SlotShape) (ids raw : List Nat) : Prop :=");
     puts("  OwnerKinds.Safe k ss ids raw ∧ (raw.drop 44).take 9 = [5,17,1,8,18,17,5,2,18] ∧");
@@ -556,7 +560,6 @@ export fn lean_owner_examples(): void {
     puts("  ⟨save bothFrames.1 (by decide +kernel) rfl (identifies 20 rfl) (identifies 21 rfl) (identifies 22 rfl),");
     puts("   save bothFrames.2 (by decide +kernel) rfl (identifies 20 rfl) (identifies 21 rfl) (identifies 22 rfl)⟩");
     puts("");
-    puts("#print axioms Safe.imageOf");
     puts("#print axioms save");
     puts("#print axioms savedBoth");
     puts("end OwnerLayout");
@@ -664,4 +667,6 @@ export fn lean_owner_examples(): void {
     puts("      if s.id = 5 then {s with id := 4} else s) = false := by decide +kernel");
     puts("#print axioms rejectsChanges");
     puts("end OwnerLayout");
+    owner_entry_example();
+    owner_sale_example();
 }

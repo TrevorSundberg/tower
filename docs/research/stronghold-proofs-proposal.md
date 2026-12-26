@@ -16095,3 +16095,154 @@ archive SHA-256 was
 The hook withheld the commit when main advanced to `2bd37d407`.
 Keep the original timing failure visible. The cause is unresolved.
 No tests were removed or timing requirements changed.
+
+### 2026-12-26 · From allocation to a guarded overwrite
+
+**Question.** In [guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower),
+can the caller actually reach the save and the first write with the
+right references in the right bytes? Previous proofs for the stack
+fragments assumed a live array, initialized elements and a matching
+frame on entry to each fragment.
+
+**Decision.** Construct the state from a successful allocation
+and the initializers in the projected Foundation rows. An allocation
+step supplies the address bound that a live array alone lacks.
+`OwnerLayout.entry` establishes initialized heap cells, the value of
+the branch on a null pointer and on a successful allocation, and
+matching stack bytes for the owner and initializer temporaries.
+The induction runs over the original initializers. Replacing their
+values preserves operand requirements and physical slot types.
+`missSave` keeps bytes outside the touched slots unchanged through
+the save. No initial stack value is assumed.
+
+**Why an execution result matters.** The original continuation
+equation alone allows both sides to fail on a call or branch opcode.
+`ProvedSave.read` now requires an actual successful run of the
+first load. `firstOfferBoth` checks the next 27 words against the
+same slot table, the helper arguments, the tested flag and the five
+body instructions. A first version used the helper's mathematical
+result to select the arm while leaving the stored flag unread.
+The revised `storedOffer` writes the returned bit, reads it back
+from the physical one-byte slot, rejects a missing or invalid bit
+and executes the selected arm. The resulting heap and scalar
+actions agree with `GuardCopy.advance` and the exact remaining
+rows beginning at offset 80. A later proof can continue there.
+
+**Result.** For every triple of fitting unsigned prices on each of
+the two projected targets, conditional on a successful allocation
+with the required layout, slot 2 retains the first price. Elements
+0 and 1 hold the second price. Element 2 still holds the third.
+The read before the write and the copy have a safe, consumed
+heap trace and the two element permissions are compatible. The
+thirteen controls cover both flag outcomes, bad and missing bytes,
+different test and result slots, a changed store source, a changed
+arm size, absent or mistyped inputs and failed or oversized helper
+results. In particular 257 cannot be truncated to a true flag.
+
+**Two shared readers.** Separately, `SharedRead.selected` now
+entails `ReadOrder`. Each copy and load in the checked callee body
+is tied to the formal it reads and the original target identity
+and address. This covers either read order with distinct formal
+slots even if the two arguments alias. Three proof substitutions
+were rejected with one and four workers. The four registered
+reader tests passed in 253.41 s with 211 and 250 axiom-free
+queries for shared and round, respectively. Tower replayed 2,428
+and 2,611 declarations at each worker count.
+
+**Scope.** These are proofs in the projected semantics. The
+stronger stack conclusion uses the concrete instructions of the
+registered example, with arbitrary fitting initial values.
+The stack is a separate byte function with unbounded addresses.
+Physical execution still needs a sufficiently large, aligned,
+nonoverlapping stack region and a correct implementation of the
+allocation and layout rules. The proof starts at the allocated
+owner and omits header temporaries. Both comparisons, the skipped
+write and release have separate group checks. Linking those to
+this same physical frame remains open, starting with the two
+references used for the first comparison. The compiler projection
+and its correspondence with all accepted typed Foundation are
+still trusted. Normal profile builds do not replay this optional
+export. No general memory safety, race freedom or backend
+correctness claim follows.
+
+**Replay.** With Lean 4.37 and `TOWER_LEAN_KERNEL=ON`, build
+`tower-proof-check` and `tower-check-lean`. In the build directory
+run `ctest --no-tests=error -V -R '^tower-proof-((shared|round|guarded-restore|guarded-changes)|lean-guarded-changes)$'`
+and `ctest --no-tests=error -V -R '^tower-proof-((shared|round)|lean-export-stronghold_(shared|round))$'`.
+The final owner run passed five tests in 154.40 s. Lean reported
+no axioms for 1,120 names. `leanchecker --from-export recorded_guarded_changes.ndjson`
+passed and both Tower worker counts checked 6,685 declarations.
+The optional proof tests are separate from the timed full recipe.
+
+**Previous release check.** Tree `5e77be9d9` on `2bd37d407` hit
+the 900 s cap with 126 of 129 fixtures complete. The full rerun
+passed in 818.627 s including all 162 native tests, 27 drivers,
+bootstrap, sanitizer, packaging, browser (227 passes, one skip)
+and local verification of 301 assets. All 53 source files from
+39 packaged examples matched the checkout. The archive SHA-256 was
+`71d39fbab2a533f3d5e7b320a9dc8a2dce71cbe2f42d1b81bc333d0e674d734c`.
+Pushed `67b996c88`. Jenkins #1153 picked up that revision after
+265.492 s in queue. Publication requires a matching public receipt.
+
+### 2026-12-26 · From a fresh price to the first comparison join
+
+**Decision.** Read the first discounted price through the original
+caller references. `priceRows` constructs `sale` and `discount` from
+the live owner. `Safe.testAt` reads the word in slot 29, evaluates
+the target comparison, writes slot 30 and follows its stored bit.
+The proof fixes the original 49 words beginning at offset 80.
+Operand type checks by themselves forget the threshold, operation
+order and size of the arm. `comparisonSuffix` shows that replacing
+the three initializers leaves these words unchanged. An initial
+proof of the impossible fourth item used propositional
+extensionality through a natural number lemma. Distinguishing zero
+and successor by recursion removed that assumption.
+
+**Result.** `firstDecisionBoth` quantifies over fitting triples and
+admissible caller loans for both word widths. It retains the
+null-allocation case. Given success, the two new references come
+from elements zero and two. The value read through `sale` is the
+original second price. The choice made by the guarded execution
+and the choice made through the flag byte are both the test of
+that price against 40. Below 40 the checked arm copies element two
+to zero. At 40 and above it does nothing. In both cases the heap
+trace is safe and consumed, the physical frame matches the live
+locals and slot 2 still holds the original first price. A separate
+lemma preserves every byte of other declared slots during the
+discount arm. `ReadHere` identifies the load in the safe execution
+of the selected route. This connects the first choice across both
+models. It leaves the rest of the stack execution from the first
+print at offset 129 through release open.
+
+**Controls.** The seven arm controls reject missing or incorrectly
+typed references and changed copy, load or store operands. The
+choice proof failed on four independent edits, including a stale
+price, a wrong load, a different threshold and changing the
+predicted and tested threshold together while keeping the original
+program. The standalone joined proof passed both kernels at one
+and four Tower workers with 4,883 declarations and no axioms.
+
+**Integrated check.** Use the preceding Lean 4.37 configuration
+and the same five-test command. The new registered example passed
+in a run of 167.38 s. All 1,137 queries were axiom-free. The Lean
+default kernel accepted the exported evidence. Tower independently
+replayed 6,723 declarations, with identical output on one and four
+workers. This optional check still relies on the compiler's
+projection. A profile build alone does not certify every program.
+
+**Build record.** Jenkins #1153 succeeded on `67b996c88` in
+1,188.794 s, including all 162 native tests and 27 drivers,
+both sanitizers, bootstrap, platform packaging, 227 browser
+passes and one skip, and verification of 301 assets. Queue
+5011 waited 265.492 s. The job listed both artifacts. Two
+download attempts returned HTTP 404 and the public receipt
+still named `d9eec2ad2`. Publication remains unconfirmed.
+
+The first local candidate `8a914d26d` on `67b996c88` timed out
+at 900 s with all 227 browser passes, one skip and 126 of 129
+fixtures complete. The slowest browser cases covered shader,
+comment and operation edits. The latter two deliberately use
+fresh contexts to check independent transports. All checks were
+retained. I stopped the next full run after 89.42 s when main
+advanced to `edcd4875f`, drained the remaining child groups and
+reconciled both journal entries. Neither run qualified the tree.

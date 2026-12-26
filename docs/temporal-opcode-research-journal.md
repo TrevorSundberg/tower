@@ -265374,3 +265374,36 @@ correction fixture. The Linux forward plugin passed 108 imports each on
 .NET 8 and Unity 6000.3.10f1's bundled Mono. The Editor exited 198 for
 a missing license before invoking the test. Unity Player, IL2CPP and
 Burst comparisons remain open.
+
+### 2026-12-26 · Check the flag used by the first guarded array write
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--from-allocation-to-a-guarded-overwrite)
+records the allocation, saved value, actual flag read and heap
+effects through the first copy. The independent two-reader proof
+retains source identity even with aliases. Lean 4.37 and Tower
+replayed the guarded example with 1,120 axiom checks and 6,685
+declarations. The conclusion covers the projected prefix on each
+word width, subject to successful allocation and layout. Connecting
+the physical frame to both comparison branches remains open.
+These proofs change no temporal repair behavior or limits.
+
+The preceding full local recipe reached the time limit on
+`5e77be9d9` with 126 of 129 fixtures complete. The complete
+repeat passed in 818.627 s. Native and Wasm differential checks,
+splice timings, browser checks and packaging all passed. Pushed
+`67b996c88` after verifying the tested tree and current base.
+
+The [first comparison proof](research/stronghold-proofs-proposal.md#2026-12-26--from-a-fresh-price-to-the-first-comparison-join)
+now follows both arms from the byte in the tested slot for every
+fitting price triple on the two projected targets. The five-test
+run took 167.38 s. Both kernels accepted the example including
+6,723 declarations and 1,137 axiom audits. Stack execution through
+the rest of the program remains open.
+
+Jenkins #1153 passed in 1,188.794 s after 265.492 s in queue.
+Both artifact downloads returned 404 twice and the public receipt
+still identified `d9eec2ad2`. Publication remains unconfirmed.
+The next local run on `8a914d26d` reached the 900 s cap after
+227 browser passes and 126 of 129 fixtures. The repeat was stopped
+when main advanced. I preserved both journal updates on
+`edcd4875f`, leaving all timing and coverage requirements in place.
