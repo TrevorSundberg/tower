@@ -2,7 +2,7 @@ import tower;
 
 // Preserve the compiler's resource order, including the prelude and the
 // foreign grammar. Browser clients use the export from list_builtin_modules.
-struct BuiltinModuleSources { paths: u8*[154]; }
+struct BuiltinModuleSources { paths: u8*[155]; }
 
 fn builtin_module_sources(): BuiltinModuleSources {
     var modules: BuiltinModuleSources = {{
@@ -41,6 +41,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/float_text.tower",
         "library/inferred_arrays.tower",
         "library/integer_bits.tower",
+        "library/libc.tower",
         "library/match_value.tower",
         "library/module_properties.tower",
         "library/float_vectors.tower",

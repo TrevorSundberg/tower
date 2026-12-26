@@ -52,8 +52,8 @@ fn sources(files: vector(u8*)*): bool {
 fn options(args: vector(u8*)*): bool {
     var flags: u8*[7] = {"--target", "x86_64-pc-linux-gnu", "--cc", getenv("CC") ?? "clang-19",
         "--numeric-semantics", "deterministic", null};
-    var sdk = getenv("TOWER_SYSROOT");
-    return commands.arguments(args, &flags[0]) && (sdk == null || *sdk == 0
+    var sdk = getenv_or("TOWER_SYSROOT", null);
+    return commands.arguments(args, &flags[0]) && (sdk == null
         || (tool_process_argument(args, "--sysroot") && tool_process_argument(args, sdk)));
 }
 

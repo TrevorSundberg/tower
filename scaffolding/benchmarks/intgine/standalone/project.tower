@@ -22,15 +22,10 @@ var Source = "scaffolding/benchmarks/intgine/standalone";
 var Host = "build/bin/Standalone/release/Standalone.dll";
 struct Runners { dotnet: u8*; wine: u8*; batch: web.Batch*; darling: u8*; }
 
-fn setting(name: u8*, fallback: u8*): u8* {
-    var value = getenv(name);
-    return value == null || *value == 0 ? fallback : value;
-}
-
 // Preserve relative tool paths across chdir, including a linker symlink
 // whose basename selects the ELF driver. Bare names still use PATH.
 fn tool_name(path: ByteBuffer*, name: u8*, fallback: u8*): u8* {
-    var value = setting(name, fallback);
+    var value = getenv_or(name, fallback);
     if *value == 47 || strchr(value, 47) == null { return value; }
     if !tool_path_identity(path, ".") || !tool_join(path, path.data, value) { return null; }
     return path.data;
@@ -40,8 +35,8 @@ fn compile_target(out: u8*, module_name: u8*, product: u8*, options: u8**, targe
     var src: ByteBuffer = default; var dest: ByteBuffer = default;
     defer { bytes_dispose(&src); bytes_dispose(&dest); }
     if !tool_join(&src, Source, module_name) || !tool_join(&dest, out, product) { return false; }
-    var args: u8*[12] = {"/usr/bin/env", setting("TOWERC", "bootstrap/linux-x64/towerc"), src.data,
-        "--target", target, "--cc", setting("CLANG", "clang-19"), "-o", dest.data, null, null, null};
+    var args: u8*[12] = {"/usr/bin/env", getenv_or("TOWERC", "bootstrap/linux-x64/towerc"), src.data,
+        "--target", target, "--cc", getenv_or("CLANG", "clang-19"), "-o", dest.data, null, null, null};
     if sysroot != null && *sysroot != 0 { args[9] = "--sysroot"; args[10] = sysroot; }
     return commands.run(&args[0], options);
 }
@@ -127,8 +122,8 @@ fn build_oracle(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
         "-soname", "libintgine_fixture.so", "scene.o", "-o", "libintgine_fixture.so", null};
     var end: u8*[1] = {null};
     if !commands.run(&managed[0], &end[0]) || !commands.run(&link[0], &end[0]) { return false; }
-    var old = getenv("LD_LIBRARY_PATH");
-    if !bytes_append(&path, out, strlen(out)) || (old != null && *old != 0
+    var old = getenv_or("LD_LIBRARY_PATH", null);
+    if !bytes_append(&path, out, strlen(out)) || (old != null
         && (!bytes_push(&path, 58) || !bytes_append(&path, old, strlen(old)))) || !bytes_push(&path, 0)
         || setenv("LD_LIBRARY_PATH", path.data, 1) != 0 { return false; }
     var math: u8*[5] = {"/usr/bin/env", dotnet, Host, "math", null};
@@ -288,7 +283,7 @@ fn build_threads(out: u8*): bool {
         && compile_target(dest.data, "../../../host/runtime_bind.tower", "bind.o", &object[0], "x86_64-pc-linux-gnu", null)
         && compile_target(dest.data, "../../../host/memory_runtime.tower", "alloc.ll", &ir[0], web.target, null)
         && compile_target(dest.data, "worker_threaded.tower", "workers.ll", &ir[0], web.target, null)
-        && web.link_threads(dest.data, clang, setting("WASI_SDK_PATH", null));
+        && web.link_threads(dest.data, clang, getenv_or("WASI_SDK_PATH", null));
 }
 
 fn build_macos(out: u8*, name: u8*, target: u8*): bool {
@@ -373,7 +368,7 @@ fn package_host(directory: u8*, out: u8*, dotnet: u8*, linker: u8*): bool {
 fn check_darling(out: u8*): bool {
     var directory: ByteBuffer = default;
     defer bytes_dispose(&directory);
-    var path = setting("TOWER_PROJECT_MACOS", null);
+    var path = getenv_or("TOWER_PROJECT_MACOS", null);
     if path == null || !tool_path_identity(&directory, path) {
         commands.message("Set TOWER_PROJECT_MACOS to the prepared macos-x64 or macos-arm64 directory\n");
         return false;
@@ -387,14 +382,14 @@ fn check_darling(out: u8*): bool {
 }
 
 fn check(): i32 {
-    var target = setting("TOWER_PROJECT_TARGET", "native");
+    var target = getenv_or("TOWER_PROJECT_TARGET", "native");
     var package_app = strcmp(target, "package") == 0;
     var platforms = strcmp(target, "platforms") == 0;
     var darling = strcmp(target, "darling") == 0;
     var linux = platforms || strcmp(target, "linux") == 0;
     var all = package_app || strcmp(target, "all") == 0;
-    var path = getenv("TOWER_PROJECT_OUTPUT");
-    if (!all && !linux && !darling && strcmp(target, "native") != 0) || path == null || *path == 0 {
+    var path = getenv_or("TOWER_PROJECT_OUTPUT", null);
+    if (!all && !linux && !darling && strcmp(target, "native") != 0) || path == null {
         commands.message("Set TOWER_PROJECT_OUTPUT to a new directory and TOWER_PROJECT_TARGET to native, linux, platforms, darling, all or package\n");
         return 2;
     }

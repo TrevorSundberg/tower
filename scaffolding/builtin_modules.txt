@@ -33,6 +33,7 @@ library/float_constructors.tower
 library/float_text.tower
 library/inferred_arrays.tower
 library/integer_bits.tower
+library/libc.tower
 library/match_value.tower
 library/module_properties.tower
 library/float_vectors.tower

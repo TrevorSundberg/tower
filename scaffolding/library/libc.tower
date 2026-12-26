@@ -17,3 +17,10 @@ extern fn atoi(text: u8*): i32;
 extern fn getenv(name: u8*): u8*;
 extern fn exit(status: i32): void;
 extern fn abort(): void;
+
+// Borrow the nonempty environment value or the caller's fallback, which
+// may be null. Consume the result before changing the process environment.
+fn getenv_or(name: u8*, fallback: u8*): u8* {
+    var value = getenv(name);
+    return value == null || *value == 0 ? fallback : value;
+}

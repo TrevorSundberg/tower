@@ -4,6 +4,8 @@ import libc;
 // The shared declarations call the platform C library; a module that keeps
 // its own identical declaration links beside them.
 extern fn strlen(text: u8*): usize;
+extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
+extern fn unsetenv(name: u8*): i32;
 
 test() {
     assert(strlen("abcd") == 4, "strlen counts bytes before the terminator");
@@ -12,5 +14,15 @@ test() {
     assert(memcmp("ab", "ab", 2) == 0, "memcmp compares bytes");
     assert(strstr("haystack", "st") != null && strstr("haystack", "zz") == null, "strstr finds text");
     assert(atoi("42") == 42, "atoi reads a decimal");
-    assert(getenv("TOWER_LIBC_TEST_UNSET_VARIABLE") == null, "getenv reports an unset variable");
+    var name = "TOWER_LIBC_TEST_UNSET_VARIABLE";
+    var fallback = "default";
+    assert(getenv(name) == null, "getenv reports an unset variable");
+    assert(getenv_or(name, fallback) == fallback && getenv_or(name, null) == null, "missing setting borrows the fallback");
+    assert(setenv(name, "", 1) == 0, "install an empty setting");
+    defer { assert(unsetenv(name) == 0, "remove the test setting"); }
+    assert(getenv_or(name, fallback) == fallback && getenv_or(name, null) == null, "empty setting borrows the fallback");
+    assert(setenv(name, " 0 ", 1) == 0, "replace the empty setting");
+    var value = getenv_or(name, null);
+    assert(value != null && strcmp(value, " 0 ") == 0, "preserve nonempty values verbatim");
+    assert(setenv(name, "0", 1) == 0 && strcmp(getenv_or(name, fallback), "0") == 0, "read the current value on each call");
 }

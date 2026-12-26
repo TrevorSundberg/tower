@@ -14,10 +14,10 @@ var target = "x86_64-pc-windows-msvc";
 // Resolve before changing directories. Leave the path empty only when no
 // runner was requested and neither executable is on PATH.
 fn find_wine(path: ByteBuffer*): bool {
-    var requested = getenv("WINE64");
+    var requested = getenv_or("WINE64", null);
     var file: ByteBuffer = default;
     defer bytes_dispose(&file);
-    if requested != null && *requested != 0 {
+    if requested != null {
         if !tools.find_executable(&file, requested) {
             commands.message("Cannot execute WINE64 "); commands.message(requested); commands.message("\n");
             return false;

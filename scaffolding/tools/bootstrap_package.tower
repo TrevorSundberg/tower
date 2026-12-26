@@ -8,6 +8,7 @@ import tool_streams_posix;
 import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
+import .library.libc as libc;
 import .library.sha256;
 import .library.zip_archive;
 import .compiler.host_text;
@@ -37,7 +38,6 @@ struct BootstrapInputs {
 }
 
 extern fn chmod(path: u8*, mode: u32): i32;
-extern fn getenv(name: u8*): u8*;
 extern fn puts(text: u8*): i32;
 extern fn memcmp(left: u8*, right: u8*, length: usize): i32;
 
@@ -261,8 +261,7 @@ fn bootstrap_profile_name(release: ByteBuffer*, llvm: ByteBuffer*, host: ByteBuf
 }
 
 fn bootstrap_host_profile(host: ByteBuffer*, llvm: ByteBuffer*): bool {
-    var config = getenv("LLVM_CONFIG");
-    if config == null || *config == 0 { config = "llvm-config-19"; }
+    var config = libc.getenv_or("LLVM_CONFIG", "llvm-config-19");
     var args: u8*[5] = default;
     args[0] = "/usr/bin/env"; args[1] = "--"; args[2] = config; args[3] = "--version";
     var limit: usize = 65536;

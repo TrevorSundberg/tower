@@ -1604,6 +1604,24 @@ C and a Tower declaration has a fixed parameter list, so each module still
 declares the shape it calls. These functions run in native programs; the
 interpreters bind none of them.
 
+Use [`getenv_or(name, fallback)`](../scaffolding/library/libc.tower) when
+both an absent variable and an empty string should select a default.
+Pass a NUL-terminated name. The fallback may be null. A nonempty value
+is returned unchanged, including whitespace and `"0"`. The result borrows
+storage from the environment or the caller. Do not free or modify it.
+Copy a value you need to keep across further environment calls.
+
+```tower
+import tower;
+import library.libc;
+
+var jobs = getenv_or("TOWER_BUILD_JOBS", "4");
+puts(jobs);
+```
+
+Use `getenv(name)` directly for a presence check or when an empty
+string has a distinct meaning.
+
 ## Reading a seekable binary file
 
 On a native POSIX host with 64-bit `off_t` and `ssize_t`, use

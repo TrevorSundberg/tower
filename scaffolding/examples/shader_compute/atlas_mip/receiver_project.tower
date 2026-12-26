@@ -4,22 +4,14 @@ import ...host.package_paths_posix;
 import ...compiler.host_text;
 import ...library.bytes;
 import ...library.bytes_types;
+import ...library.libc;
 
-extern fn getenv(name: u8*): u8*;
-extern fn puts(text: u8*): i32;
 extern fn perror(text: u8*): void;
 extern fn access(path: u8*, mode: i32): i32;
 extern fn mkdir(path: u8*, mode: u32): i32;
 extern fn chdir(path: u8*): i32;
 extern fn unlink(path: u8*): i32;
 extern fn rmdir(path: u8*): i32;
-extern fn exit(code: i32): void;
-
-fn setting(name: u8*, fallback: u8*): u8* {
-    var value = getenv(name);
-    if value == null || value[0] == 0 { return fallback; }
-    return value;
-}
 
 struct ReceiverBuild {
     compiler: u8*;
@@ -47,24 +39,24 @@ fn compile(b: ReceiverBuild*, vulkan: bool): bool {
 }
 
 fn build_receiver(): i32 {
-    var directory = setting("TOWER_PROJECT_DIR", ".");
-    var destination = setting("ATLAS_RECEIVER_OUT", null);
+    var directory = getenv_or("TOWER_PROJECT_DIR", ".");
+    var destination = getenv_or("ATLAS_RECEIVER_OUT", null);
     if destination == null { puts("Set ATLAS_RECEIVER_OUT to a new directory."); return 2; }
     var source: ByteBuffer = default; var foundation: ByteBuffer = default; var clang: ByteBuffer = default;
     defer bytes_dispose(&source); defer bytes_dispose(&foundation); defer bytes_dispose(&clang);
-    var loader = setting("VULKAN_LOADER", null);
+    var loader = getenv_or("VULKAN_LOADER", null);
     if loader == null { puts("Set VULKAN_LOADER to the Vulkan loader library."); return 2; }
     if !tool_path_identity(&source, directory) { perror(directory); return 1; }
-    if !tool_join(&clang, setting("TOWER_LLVM_ROOT", "/usr/lib/llvm-19"), "bin/clang") { return 1; }
+    if !tool_join(&clang, getenv_or("TOWER_LLVM_ROOT", "/usr/lib/llvm-19"), "bin/clang") { return 1; }
     // Both the checkout and the SDK keep the example under examples/shader_compute.
     // Detached receiver sources can still use the compiler's installed resources.
-    var resources = setting("TOWER_SHADER_RESOURCES", null);
+    var resources = getenv_or("TOWER_SHADER_RESOURCES", null);
     if !tool_join(&foundation, resources ?? source.data,
         resources != null ? "foundation.tower" : "../../../foundation.tower") { return 1; }
 
-    var build: ReceiverBuild = {compiler: setting("TOWERC", "towerc"), source: source.data,
+    var build: ReceiverBuild = {compiler: getenv_or("TOWERC", "towerc"), source: source.data,
         foundation: resources != null || access(foundation.data, 0) == 0 ? foundation.data : null,
-        clang: clang.data, sysroot: setting("TOWER_SYSROOT", "/"), loader: loader};
+        clang: clang.data, sysroot: getenv_or("TOWER_SYSROOT", "/"), loader: loader};
     if mkdir(destination, 511) != 0 { perror(destination); return 1; }
     var output: ByteBuffer = default; defer bytes_dispose(&output);
     if !tool_path_identity(&output, destination) { perror(destination); rmdir(destination); return 1; }

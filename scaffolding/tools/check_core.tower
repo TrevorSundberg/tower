@@ -5,10 +5,9 @@ import tool_streams_posix;
 import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
+import .library.libc;
 
-extern fn puts(text: u8*): i32;
 extern fn fflush(file: void*): i32;
-extern fn getenv(name: u8*): u8*;
 extern fn access(path: u8*, mode: i32): i32;
 
 enum CoreCheckExit: i32 { Success = 0, Failure = 1, Usage = 2 }
@@ -63,9 +62,7 @@ fn core_check(root: u8*, build: u8*, compiler: u8*, sdk: u8*): i32 {
             || !tool_process_argument(&args, "-DCMAKE_CXX_FLAGS=") { return failure; }
     }
     var status = core_check_run(&args); if status != 0 { return status; }
-    var default_jobs = "4";
-    var jobs = getenv("TOWER_BUILD_JOBS");
-    if jobs is null || jobs[0] == 0 { jobs = default_jobs; }
+    var jobs = getenv_or("TOWER_BUILD_JOBS", "4");
     if !core_check_command(&args, "cmake") || !tool_process_argument(&args, "--build") || !tool_process_argument(&args, build)
         || !tool_process_argument(&args, "--parallel") || !tool_process_argument(&args, jobs) { return failure; }
     if wasm {

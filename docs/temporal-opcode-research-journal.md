@@ -264712,3 +264712,37 @@ WebGPU and passed Vulkan readback. The first-edit preview measured
 hooks, `internal.sh` and Jenkins on the reconciled revision. Preserve
 commands, trees, checkpoint timings, archive hashes and the deferred
 migration under `tower-language-audit/roadmap-20261226-assignment-capture`.
+
+### 2026-12-26 · Native environment settings in library.libc
+
+On Tower ad80627c08eb3e7c11d8019a4da8133eb49215c3, the standalone
+Intgine project and atlas receiver each defined a local setting helper.
+The core build, bootstrap package and Intgine fixture options also treat
+empty and missing variables alike. They now use
+[`getenv_or`](../scaffolding/library/libc.tower). Raw lookups still
+serve presence checks and settings where an empty value is significant.
+The SDK inventory now includes the module. An external example previously
+failed to import it from the installed compiler.
+
+The [native libc test](../scaffolding/library/libc_test.tower) checks
+borrowed fallbacks, null, empty, whitespace and changes between calls.
+Four separate faults failed their checks, including treating "0" as
+empty. The test passed after restoration. Both drivers kept their
+missing-setting diagnostics. Intgine's flags preserved a sysroot with
+a space. All eleven native fixture files and eight atlas digests matched
+the original. The receiver and bootstrap package executables matched
+byte for byte.
+
+On Linux x64, i7-12700KF, the checked-in bootstrap built three probes
+with `--jobs 1 --library` and the same guest host object. Each pass
+called the lookup five times per iteration for two missing names, one
+empty, one with whitespace and one with "0". All three executables had
+SHA-256 8e229cb803551884ac0e4bc8e608bbe2abb7579deec82f817e2124fdf5f0afb6.
+Across 24 warm runs of 25 million lookups on CPU 8, median times were
+135.60 ms for the Intgine spelling, 134.97 ms for atlas and 135.33 ms
+for the shared helper. Single-process peak RSS was 1,376 KiB each.
+Twelve batches of four independent processes on CPUs 2, 4, 6 and 8
+took 1.68 s wall per variant and 6.74–6.75 s CPU. Launcher-inclusive
+peak RSS ranged from 1,376 to 1,504 KiB. Valgrind recorded zero heap
+allocations and zero errors for 50,000 lookups without timing or stdio.
+The identical code supports performance parity on this fixture.
