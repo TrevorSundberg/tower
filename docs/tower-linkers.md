@@ -133,6 +133,10 @@ startup by default, or the reactor startup with `-mexec-model=reactor`.
 inputs. The Linux tool maps immutable input bytes through completion and accepts
 the documented Wasm linker options; unsupported flags fail. Forced `--undefined=`
 roots retain archive members or permitted imports without creating exports.
+`--allow-undefined-symbol=NAME` permits one exact, nonempty symbol name.
+Repeat it for additional imports. The [guest test project](../scaffolding/tests/guest_wasm/project.tower)
+uses this form for `tower_trap` and adds `tower_print` only for the command
+fixture. `--allow-undefined-file=PATH` still reads a list of names from a file.
 Response parsing is bounded and never executes shell text. Parallel relocation
 uses the same `WorkPool`, pinned world components and deterministic publication
 as browser byte-service requests.

@@ -105,6 +105,16 @@ node playground/scripts/test-shared-compiler.mjs \
   build/browser-wasi-threads/tower-work-tests.wasm build/shared-browser.json
 ```
 
+### Freestanding Wasm heap tests
+
+The [guest project](../scaffolding/tests/guest_wasm/project.tower) selects
+the heap, allowed host symbols, required export and declaration count for
+each guest. It also compiles and links selected Foundation for wasm32.
+The Node adapter holds the source map across that build so failures retain
+the original file and position. The [example](../scaffolding/tests/README.md#guest-allocator-abi-and-wasm-memory-growth)
+uses the same Tower entry outside CTest. CMake still registers the suites,
+builds the ABI objects and supplies the linker and runtime or SDK library.
+
 ### Built-in compiler resources
 
 Edit the ordered [Tower declaration](../scaffolding/tools/builtin_module_sources.tower)
@@ -231,7 +241,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | --- | --- |
 | [CMakeLists.txt](../CMakeLists.txt) | Settings `CMAKE_CXX_LINK_EXECUTABLE`, `CMAKE_C_LINK_EXECUTABLE`, `CMAKE_LINK_DEPENDS_USE_LINKER`, `CMAKE_SYSTEM_NAME`, `LLVM_BUILD_LLVM_DYLIB`, `LLVM_BUILD_TOOLS`, `LLVM_DEFAULT_TARGET_TRIPLE`, `LLVM_ENABLE_BACKTRACES`, `LLVM_ENABLE_EH`, `LLVM_ENABLE_LIBEDIT`, `LLVM_ENABLE_LIBXML2`, `LLVM_ENABLE_PIC`, `LLVM_ENABLE_PROJECTS`, `LLVM_ENABLE_TERMINFO`, `LLVM_ENABLE_THREADS`, `LLVM_ENABLE_ZLIB`, `LLVM_ENABLE_ZSTD`, `LLVM_HOST_TRIPLE`, `LLVM_INCLUDE_BENCHMARKS`, `LLVM_INCLUDE_EXAMPLES`, `LLVM_INCLUDE_TESTS`, `LLVM_INCLUDE_TOOLS`, `LLVM_INCLUDE_UTILS`, `LLVM_TARGETS_TO_BUILD`, `TOWER_BROWSER`, `TOWER_BROWSER_CROSS`, `TOWER_BROWSER_LLVM`, `TOWER_BROWSER_THREADS`, `TOWER_COMPILER_JOBS`, `TOWER_LLVM_SOURCE_DIR`, `TOWER_NATIVE`, `TOWER_PARSER_ONLY`, `TOWER_SANITIZER`, `TOWER_SEMANTICS_JOBS`, `TOWER_TOOL`, `TOWER_TOOLS_ONLY`. Targets `tower-builtin-catalog`, `${name}`, `${target}`, `tower-browser`, `tower-parser-tests`, `tower-script-runtime`, `tower-tools`, `towerc`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--link`, `--target` |
 | [cmake/IdeImports.txt](../cmake/IdeImports.txt) | IDE foreign import names exported by the host. |
-| [cmake/TowerAllocatorTests.cmake](../cmake/TowerAllocatorTests.cmake) | Settings `TOWER_ALLOCATOR_TESTS`, `TOWER_ALLOCATOR_WASI_SDK`. Targets `runtime-abi-tests`, `tower-${suite}-benchmark-declaration`, `tower-allocator-${unit}`, `tower-allocator-tests`, `tower-allocator-wasm`, `tower-runtime-abi-tests`. Arguments `--foundation`, `--jobs`, `--link` |
+| [cmake/TowerAllocatorTests.cmake](../cmake/TowerAllocatorTests.cmake) | Settings `TOWER_ALLOCATOR_TESTS`, `TOWER_ALLOCATOR_WASI_SDK`. Targets `runtime-abi-tests`, `tower-${suite}-benchmark-declaration`, `tower-allocator-${unit}`, `tower-allocator-tests`, `tower-runtime-abi-tests`. Arguments `--foundation`, `--jobs`, `--link` |
 | [cmake/TowerBackend.cmake](../cmake/TowerBackend.cmake) | Targets `tower-backend-${flavor}`, `tower-backend-cli-linker`, `tower-backend-hosted-elf`, `tower-backend-linker`, `tower-backend-macho`, `tower-backend-test-main`, `tower-backend-tests`, `tower-backend-wasi-common`. Arguments `--foundation`, `--jobs`, `--library`, `--target` |
 | [cmake/TowerBackendSourceTests.cmake](../cmake/TowerBackendSourceTests.cmake) | Targets `tower-backend-response`, `tower-backend-response-tests`, `tower-backend-source`, `tower-backend-source-services`, `tower-backend-source-tests`, `tower-response-platform`, `tower-response-services`. Arguments `--jobs`, `--link` |
 | [cmake/TowerCompilerUtilities.cmake](../cmake/TowerCompilerUtilities.cmake) | Settings `TOWER_BACKEND_TESTS`, `TOWER_BOOTSTRAP_COMPILER`, `TOWER_MODULE_TESTS`, `TOWER_UTILITIES_TARGET`, `TOWER_WORK_TESTS`. Targets `tower-compiler-${name}`, `tower-compiler-entities`, `tower-compiler-frontend-units`, `tower-compiler-memory`, `tower-compiler-parser-format`, `tower-compiler-parser-integration`, `tower-compiler-parser-nodes`, `tower-compiler-query-checks`, `tower-compiler-semantics`, `tower-compiler-syntax-host`, `tower-compiler-template-build`, `tower-compiler-utilities`, `tower-shared-graph-components` |
@@ -244,7 +254,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [cmake/TowerFrontendFocused.cmake](../cmake/TowerFrontendFocused.cmake) | Targets `tower-emission-cases`, `tower-emission-oracle`, `tower-frontend-tests`. Arguments `--link` |
 | [cmake/TowerFrontendTests.cmake](../cmake/TowerFrontendTests.cmake) | Targets `tower-frontend-world-tests` |
 | [cmake/TowerGuestRuntime.cmake](../cmake/TowerGuestRuntime.cmake) | Targets `tower-guest-${name}`, `tower-runtime-resource-${name}`, `tower-selected-test-count`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--target` |
-| [cmake/TowerGuestRuntimeTests.cmake](../cmake/TowerGuestRuntimeTests.cmake) | Settings `TOWER_ALLOCATOR_TEST_REACTOR`. Targets `guest-runtime-${mode}-tests`, `tower-guest-runtime-${mode}-tests` |
+| [cmake/TowerGuestRuntimeTests.cmake](../cmake/TowerGuestRuntimeTests.cmake) | Settings `TOWER_ALLOCATOR_TEST_REACTOR`. Targets `tower-allocator-wasm`, `tower-guest-runtime-fixed-tests`, `tower-guest-runtime-growth-tests`. Builds the guest project and uses its `link`, `select` and `run` commands. |
 | [cmake/TowerHost.cmake](../cmake/TowerHost.cmake) | Targets `tower-compiler-host` |
 | [cmake/TowerIde.cmake](../cmake/TowerIde.cmake) | Settings `TOWER_IDE_PACKAGE_TESTS`, `TOWER_IDE_TESTS`. Targets `${object}` |
 | [cmake/TowerInterpreter.cmake](../cmake/TowerInterpreter.cmake) | Targets `tower-compiler-evaluation`, `tower-compiler-interpreter` |

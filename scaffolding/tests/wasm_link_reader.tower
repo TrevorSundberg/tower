@@ -12,6 +12,7 @@ import .backend.wasm_link_world;
 import .backend.wasm_archive;
 import .backend.wasm_names;
 import .backend.wasm_link_types;
+import .backend.wasm_link_options;
 import .backend.wasm_link_prepare;
 import .backend.wasm_link_symbols;
 import .backend.wasm_link;
@@ -182,10 +183,10 @@ fn wasm_test_relocation_patches(): void {
         && link.error == WasmLinkError.Layout, "relocation overflow diagnosed");
 }
 
-enum WasmImportCase: u32 { Unused = 0, Missing = 1, Explicit = 2, Weak = 3 }
+enum WasmImportCase: u32 { Unused = 0, Missing = 1, Explicit = 2, Weak = 3, Named = 4, Other = 5 }
 
 fn wasm_test_import_policy(): void {
-    for (var mode: u32 = 0; mode <= convert(u32, WasmImportCase.Weak); mode++) {
+    for (var mode: u32 = 0; mode <= convert(u32, WasmImportCase.Other); mode++) {
         var scenario = convert(WasmImportCase, mode);
         var flags: u32 = scenario == WasmImportCase.Unused ? 0 : convert(u32, WasmSymbolFlag.NoStrip);
         if scenario == WasmImportCase.Explicit { flags |= convert(u32, WasmSymbolFlag.ExplicitName); }
@@ -195,17 +196,30 @@ fn wasm_test_import_policy(): void {
         var link: WasmLink = default;
         utility_check(wasm_link_init(&link) && wasm_link_read_object(&link.world, wasm_text_bytes("import.o"), init(WasmBytes) { data: input.data, length: input.length }), "import policy input");
         utility_check(bytes_append(&link.output, "keep", 4), "previous output fixture");
+        if scenario == WasmImportCase.Named || scenario == WasmImportCase.Other {
+            var options: WasmLinkOptions = default;
+            var item: WasmLinkOption = default;
+            var name = scenario == WasmImportCase.Named ? "--allow-undefined-symbol=answer" : "--allow-undefined-symbol=answers";
+            utility_check(wasm_link_option(&link, &options, wasm_text_bytes(name), &item)
+                && item.action == WasmOptionAction.None && !link.allow_undefined, "one named import needs no file");
+        }
         var ok = wasm_link_run(&link);
-        if scenario == WasmImportCase.Missing {
+        if scenario == WasmImportCase.Missing || scenario == WasmImportCase.Other {
             utility_check(!ok && link.error == WasmLinkError.Undefined && wasm_bytes_text(init(WasmBytes) { data: link.output.data, length: link.output.length }, "keep"), "undefined reference fails without publishing partial output");
         } else {
-            utility_check(ok, "unused, explicit and weak import policies");
+            utility_check(ok, "unused, explicit, named and weak import policies");
+            if scenario == WasmImportCase.Named { utility_check(link.imported_functions == 1, "matching named import survives"); }
             if scenario == WasmImportCase.Unused { utility_check(link.functions.length == 0, "unused undefined declaration is collected"); }
             if scenario == WasmImportCase.Explicit { utility_check(link.imported_functions == 1, "explicit host import retains its signature and name"); }
             if scenario == WasmImportCase.Weak { utility_check(link.imported_functions == 0 && link.functions.length == 1 && link.symbols.data[0].table_index == 0, "weak undefined function gets a typed null-address trap"); }
         }
         utility_check(wasm_link_close(&link), "import policy cleanup"); bytes_dispose(&input);
     }
+    var empty: WasmLink = default;
+    var options: WasmLinkOptions = default;
+    var item: WasmLinkOption = default;
+    utility_check(wasm_link_init(&empty) && !wasm_link_option(&empty, &options, wasm_text_bytes("--allow-undefined-symbol="), &item)
+        && empty.error == WasmLinkError.Input && wasm_link_close(&empty), "empty import name rejected");
     var unsupported: WasmLink = default;
     utility_check(wasm_link_init(&unsupported), "unsupported profile world"); unsupported.shared_memory = true;
     utility_check(!wasm_link_run(&unsupported) && unsupported.error == WasmLinkError.Unsupported && unsupported.output.length == 0, "shared memory requires explicit target features");

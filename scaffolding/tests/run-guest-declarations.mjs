@@ -2,12 +2,11 @@
 // allocation provider and linear-memory limits as the exported ABI fixture.
 import {execFileSync} from 'node:child_process';
 import {readFile, writeFile} from 'node:fs/promises';
-import {fileURLToPath} from 'node:url';
 import {builtins, executeWasm, files} from '../../playground/tests/compiler-fixtures.mjs';
 import {loadTower} from '../../playground/src/tower-host.mjs';
 import {sourceLocation} from '../../playground/src/source-location.mjs';
 
-const [reactor, unit, expected, compiler, linker, ...linkArgs] = process.argv.slice(2);
+const [reactor, unit, expected, project, ...buildArgs] = process.argv.slice(2);
 const entry = '.tower/tests/' + unit + '.tower';
 const tower = await loadTower(await readFile(reactor), undefined, builtins.foundation, builtins.foundation,
   builtins.bedrock, {tower:builtins.tower, builtins, project:{entry, files}});
@@ -23,11 +22,7 @@ try {
 } finally { tower.close(); }
 
 await writeFile('selected.tower', selected.source);
-const foundation = fileURLToPath(new URL('../foundation.tower', import.meta.url));
-execFileSync(compiler, ['selected.tower', '--jobs', '1', '--foundation', foundation, '--target',
-  'wasm32-unknown-unknown', '--emit', 'object', '-o', 'selected.o'], {stdio:'inherit'});
-execFileSync(linker, ['--freestanding', '--no-entry', '--export=tower_main', 'selected.o',
-  ...linkArgs, '-o', 'selected.wasm'], {stdio:'inherit'});
+execFileSync(project, buildArgs, {stdio:'inherit'});
 
 const result = await executeWasm({wasm:await readFile('selected.wasm'), sourceMap:selected.sourceMap});
 process.stdout.write(result.output);

@@ -2759,6 +2759,19 @@ cmake --build "$B" --target tower-allocator-tests tower-allocator-wasm \
 ctest --test-dir "$B" -V -R '^tower-(allocator-wasm$|guest-)'
 ```
 
+The [guest project](guest_wasm/project.tower) sets the heap limits, imports,
+ABI exports, selected compiler arguments and expected test counts. CMake
+registers the cases and supplies the object files and tool paths. To link and
+run the growing heap directly with those inputs, start in the repository root
+with `B` set to the absolute build directory used above.
+
+```sh
+"$B/guest-wasm-project" link guest_runtime_growth "$B/link_wasi" \
+  "$B/guest-runtime-growth-tests.o" "$B/guest-wasm32.o" "$B/example.wasm"
+"$B/guest-wasm-project" run guest_runtime_growth "$(command -v node)" \
+  "$PWD/scaffolding/tests/run-allocator-wasm.mjs" "$B/example.wasm"
+```
+
 The ordinary commands call the original exports. The declaration commands use
 the default owner or direct companion selection, format the W32 test program
 as Foundation, compile it with the configured bootstrap and invoke its

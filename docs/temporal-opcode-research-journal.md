@@ -264351,3 +264351,30 @@ c355c5f7 Tower regression checked the actual Make rule and 43 object
 intervals. It rejected the old one-job grant for the Jenkins host and
 observed peak overlap three for the new configuration and one for low
 memory. The isolated timing does not predict contention on the executor.
+
+
+### 2026-12-26 · One Tower recipe for freestanding guest heap checks
+
+On `c34a68d85`, allocator and runtime tests duplicated heap flags and
+generated import lists in CMake. The Node adapter separately chose the
+selected declaration build. The [project](../scaffolding/tests/guest_wasm/project.tower)
+now owns these choices. One named import can be permitted directly by
+the Wasm linker. The reader tests exercise an exact name, a near miss
+and an empty name, including preservation of prior output on failure.
+
+Ran the [focused suite and direct invocation](../scaffolding/tests/README.md#guest-allocator-abi-and-wasm-memory-growth)
+with SDK 34, Node 22, the Linux bootstrap and a portable test reactor.
+All 19 cases passed. Three ABI images and eight sets of selected
+Foundation, object and Wasm bytes matched the previous 27 files. With
+selection disabled all 11 matching cases passed. Without the SDK all
+eight matching host cases passed. The linker suite ran natively with
+worker overlap and on the portable WASI host.
+
+In a scratch tree, raising the growing ceiling from eight to nine pages
+changed only the six growing Wasm images. An incremental Release build
+with eight jobs took 0.52 seconds and a clean edited build took 6.31
+seconds. Both produced identical files. A repeat took 0.01 seconds with
+no work after correcting the depfile output order. These are single
+build measurements. Disabling growth failed exactly six checks, and
+reversing selection counts failed all eight declarations. Restoring the
+entry recovered all 19 passes and the original bytes. No tests removed.

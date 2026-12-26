@@ -1,0 +1,83 @@
+import tower;
+import ..tools.linux_build_commands as commands;
+import ..tools.tool_process_linux;
+import ..tools.tool_words;
+import ..tools.wasi_reactor;
+import ..library.bytes_types;
+import ..library.vector;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn puts(text: u8*): i32;
+
+// Owner and direct companion selection share the same heap and imports.
+// The command fixture has no separate exported ABI test.
+struct Guest {
+    memory: WasiMemory;
+    export_option: u8*;
+    count: u8*;
+    print_output: bool;
+}
+
+fn guest_plan(unit: u8*, plan: Guest*): bool {
+    var main_owner = strcmp(unit, "guest_runtime_main") == 0;
+    var growth_owner = strcmp(unit, "guest_runtime_growth") == 0;
+    var command = main_owner || strcmp(unit, "guest_runtime_main_test") == 0;
+    var growth = growth_owner || strcmp(unit, "guest_runtime_growth_test") == 0;
+    var arena = strcmp(unit, "allocator_wasm") == 0 || strcmp(unit, "allocator_wasm_test") == 0;
+    var fixed = strcmp(unit, "guest_runtime_abi") == 0 || strcmp(unit, "guest_runtime_abi_test") == 0;
+    if !command && !growth && !arena && !fixed { return false; }
+
+    var initial: u64 = 131072;
+    plan.memory = {stack: 0, initial: initial, maximum: growth || arena ? 524288 : initial};
+    plan.count = main_owner || growth_owner ? "2" : "1";
+    plan.print_output = command;
+    plan.export_option = command ? null : (growth ? "--export=guest_runtime_growth_tests" : "--export=allocator_wasm_tests");
+    return true;
+}
+
+fn guest_link(plan: Guest*, linker: u8*, object: u8*, provider: u8*, output: u8*, selected: bool): bool {
+    var options: vector(ByteBuffer) = default;
+    var args: vector(u8*) = default;
+    defer { vector_dispose(&args); tool_words_close(&options); }
+    var prefix: u8*[6] = {linker, "--freestanding", "--no-entry",
+        selected ? "--export=tower_main" : plan.export_option, "--allow-undefined-symbol=tower_trap", null};
+    if !wasi_memory_options(&options, plan.memory) { return false; }
+    if plan.print_output && !tool_process_argument(&args, "--allow-undefined-symbol=tower_print") { return false; }
+    foreach (var &word in &options) { if !tool_process_argument(&args, word.data) { return false; } }
+    var files: u8*[5] = {object, provider, "-o", output, null};
+    return commands.arguments(&args, &files[0]) && tool_process_argument(&args, null)
+        && commands.run(&prefix[0], args.data);
+}
+
+fn guest_command(argc: i32, argv: u8**): bool {
+    var plan: Guest = default;
+    if argc < 3 || !guest_plan(argv[2], &plan) { return false; }
+    var end: u8*[1] = {null};
+    if argc == 7 && strcmp(argv[1], "link") == 0 && plan.export_option != null {
+        return guest_link(&plan, argv[3], argv[4], argv[5], argv[6], false);
+    }
+    if argc == 6 && strcmp(argv[1], "run") == 0 && plan.export_option != null {
+        var invoke: u8*[5] = {argv[3], argv[4], argv[5], plan.export_option + strlen("--export="), null};
+        return commands.run(&invoke[0], &end[0]);
+    }
+    if argc == 10 && strcmp(argv[1], "select") == 0 {
+        // Node keeps the source map live while the child builds selected.tower.
+        var select: u8*[13] = {argv[3], argv[4], argv[5], argv[2], plan.count,
+            argv[0], "compile", argv[2], argv[6], argv[7], argv[8], argv[9], null};
+        return commands.run(&select[0], &end[0]);
+    }
+    if argc == 7 && strcmp(argv[1], "compile") == 0 {
+        var compile: u8*[13] = {argv[3], "selected.tower", "--jobs", "1", "--foundation", argv[4],
+            "--target", "wasm32-unknown-unknown", "--emit", "object", "-o", "selected.o", null};
+        return commands.run(&compile[0], &end[0])
+            && guest_link(&plan, argv[5], "selected.o", argv[6], "selected.wasm", true);
+    }
+    return false;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if guest_command(argc, argv) { return 0; }
+    puts("Guest Wasm project failed. Expected link, run or select with a known test unit.");
+    return 1;
+}
