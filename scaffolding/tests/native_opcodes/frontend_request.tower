@@ -1,0 +1,116 @@
+import tower;
+import library.platform;
+import library.vector;
+import ..compiler.execution_session;
+import ..compiler.semantic_program_types;
+import ..compiler.format_types;
+import ..compiler.component_kinds;
+import ..compiler.syntax_version_types;
+import ..compiler.module_read_status;
+import {retained_diagnostic_offset,frontend_modules_source_location} from .retained_sources;
+
+extern fn compiler_world_create_workers(workers: usize): void*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn frontend_world_clear(world: void*): bool;
+extern fn frontend_modules_create(): void*;
+extern fn frontend_modules_destroy(env: void*): void;
+extern fn frontend_modules_bind_world(env: void*, world: void*): bool;
+extern fn frontend_modules_configure(env: void*, entry: u8*, library: u8*): void;
+extern fn frontend_modules_source(env: void*, file: u8*, text: u8*, length: usize): bool;
+extern fn frontend_modules_read_with(env: void*, context: void*, reader: function(u32, void*, u8*, vector(u8)*)): void;
+extern fn syntax_baseline_install(world: void*, env: void*, text: u8*, foundation: bool, error: SyntaxVersionDiagnostic*): bool;
+extern fn syntax_version_diagnostic_dispose(error: SyntaxVersionDiagnostic*): void;
+extern fn syntax_version_diagnostic_text(error: SyntaxVersionDiagnostic*): u8*;
+extern fn compiler_node_type(node: void*, kind: u32): void*;
+extern fn format_entity(out: FormatResult*, node: void*, syntax: void*, foundation: void*, parser_match: void*): void;
+extern fn format_dispose(out: FormatResult*): void;
+extern fn strlen(text: u8*): usize;
+
+// All module images are supplied by the caller. A missing path cannot
+// pick up a file from the machine running the differential test.
+fn absent(context: void*, path: u8*, data: vector(u8)*): u32 { return ModuleMissing; }
+
+fn send(stream: u32, text: u8*, length: usize): void {
+    if platform_write(stream,text,length) != convert(i64,length) { trap("Write failed",0); }
+}
+
+// The executable selects its admission policy before it reads any source.
+// The checker borrows the completed program and its world only for this call.
+var Admission: type = function(u8*, ExecutionSession*, void*, u32, usize*);
+
+fn compile_source(input: u8*, size: usize, admit: Admission): void {
+    var world = compiler_world_create_workers(1);
+    if world == null { trap("Missing world",0); }
+    defer {
+        if !frontend_world_clear(world) || !compiler_world_dispose(world) { trap("Live world",0); }
+    }
+    var env = frontend_modules_create();
+    if env == null { trap("Missing modules",0); }
+    defer frontend_modules_destroy(env);
+    if !frontend_modules_bind_world(env,world) { trap("Cannot bind modules",0); }
+    frontend_modules_configure(env,"main.tower",".");
+    frontend_modules_read_with(env,null,absent);
+    var files: u8*[6] = {"bedrock.tower","foundation.tower","foundation_syntax.tower","types.tower","tower.tower","dep.tower"};
+    var texts: u8*[countof(files)];
+    var at: usize = 0;
+    for (var i: usize = 0; i < countof(files); ++i) {
+        var n: usize;
+        if size-at < sizeof(n) { trap("Missing module length",at); }
+        copy(&n,input+at,sizeof(n));
+        at += sizeof(n);
+        if n >= size-at || input[at+n] != 0 { trap("Incomplete module",at); }
+        texts[i] = input+at;
+        if !frontend_modules_source(env,files[i],texts[i],n) { trap("Cannot install module",at); }
+        at += n+1;
+    }
+    var grammar: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&grammar);
+    if !syntax_baseline_install(world,env,texts[0],false,&grammar) ||
+        !syntax_baseline_install(world,env,texts[1],true,&grammar) {
+        var error = syntax_version_diagnostic_text(&grammar);
+        send(2,error,strlen(error));
+        trap("Invalid grammar inputs",0);
+    }
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    var source: FrontendSource = {input+at,size-at};
+    var width = convert(u32,sizeof(usize));
+    if !execution_session_compile_sources_world(&session,world,&source,1,width,env) {
+        var offset = retained_diagnostic_offset(env,session.machine.error_offset);
+        send(2,session.error.data,session.error.length);
+        send(2,bits(u8*,&offset),sizeof(offset));
+        return;
+    }
+    if admit != null {
+        var at: usize = 0;
+        var reason = admit(&session,env,width,&at);
+        if reason != null {
+            var offset = at;
+            var line: usize;
+            var column: usize;
+            var file = frontend_modules_source_location(env,at,&offset,&line,&column);
+            if file[0] == 0 { file = "main.tower"; }
+            send(2,file,strlen(file));
+            send(2,": ",2);
+            send(2,reason,strlen(reason));
+            send(2,bits(u8*,&offset),sizeof(offset));
+            return;
+        }
+    }
+    var root = session.program.root;
+    var formatted: FormatResult = default;
+    defer format_dispose(&formatted);
+    format_entity(&formatted,root,compiler_node_type(root,CompilerSyntax),null,compiler_node_type(root,CompilerParserMatch));
+    if formatted.failed { trap("Cannot format Foundation",0); }
+    send(1,formatted.text.data,formatted.text.length);
+}
+
+var InputLimit: usize = 65536;
+fn run_frontend(admit: Admission): void {
+    var packet = alloc(u8,InputLimit);
+    if packet == null { trap("Missing compiler input buffer",0); }
+    defer free(packet);
+    var read_size = platform_read(0,packet,InputLimit);
+    if read_size < 0 || read_size == convert(i64,InputLimit) { trap("Invalid test input extent",0); }
+    compile_source(packet,convert(usize,read_size),admit);
+}

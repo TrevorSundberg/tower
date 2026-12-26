@@ -1,0 +1,18 @@
+import foundation;
+
+fn put(d: i32*, s: i32*): void {
+    var destination: i32* = d;
+    var source: i32* = s;
+    var value: i32 = *source;
+    *destination = value;
+}
+
+fn operand(n: i32): i32 {
+    var x: i32 = n + 23;
+    var y: i32 = x;
+    var from_x: i32* = &x;
+    var target: i32* = &y;
+    put(target, from_x);
+    var result: i32 = *target;
+    return result;
+}

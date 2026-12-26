@@ -1,0 +1,17 @@
+import tower;
+import {run_frontend} from frontend_request;
+import ..compiler.execution_session;
+import {stronghold_check_program} from ..stronghold.profile;
+
+extern fn frontend_modules_script_count(env: void*): usize;
+
+// This in-memory frontend has no script loader, native units or target tools.
+// Check the same expanded program the formatter will read, inside the guest.
+fn admit_stronghold(session: ExecutionSession*, env: void*, width: u32, at: usize*): u8* {
+    if frontend_modules_script_count(env) != 0 {
+        return "Stronghold cannot check a separately loaded script.";
+    }
+    return stronghold_check_program(&session.program,width,session.machine.budget,at,null);
+}
+
+run_frontend(admit_stronghold);

@@ -475,6 +475,13 @@ the provisional buffer. Recycling the candidate retains its capacity and
 resets the used length. New loop visits own their provisional bytes until
 discard or publication into the session.
 
+LLVM can freeze a pair before extracting a single field, as in the
+compiler's buffer growth check. When that extraction is the only user,
+the recorder projects the field and freezes its scalar value at the
+original freeze site. Extracting the flag in a loop then observes the
+same choice on each visit. This transformation leaves shared aggregate
+freezes alone. Multiple observations must agree on the chosen value.
+
 The native and Wasm differential tests cover a generated 16-byte product
 and flag, an undersized destination, cancellation, inserted iterations,
 undo and output attribution. General aggregate loads, stores and phi

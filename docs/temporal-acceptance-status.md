@@ -25,6 +25,22 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · Stronghold in the retained Tower frontend
+
+In the [loan fixture](../scaffolding/tests/native_opcodes/retained_frontend.md#edit-a-stronghold-loan),
+changing a pointer from `&y` to `&x` leaves the ordinary output at 153.
+The retained compiler accepted the edit, reported a Stronghold conflict
+at byte 298 in the imported file and emitted no Foundation. Undo restored
+the original Foundation bytes. Deleting one digit then produced 132.
+Both valid programs matched the independently built objects and executables.
+
+All three edits matched fresh histories and storage bounds. Wrong results,
+refusals and fallbacks were each zero. No edit exercised the broad repair
+limits. [Repair took 10.81 to 17.31 seconds](temporal-opcode-research-journal.md#december-26--stronghold-admission-inside-the-retained-compiler)
+against 1.73 to 2.06 seconds for ordinary execution. This covers the
+single-worker source guest through Foundation. The CLI, backend, full
+compiler sweeps and latency target remain open.
+
 ### December 26 · Reusing later calls after a length change
 
 On the [retained compiler](../scaffolding/tests/native_opcodes/retained_frontend.md),

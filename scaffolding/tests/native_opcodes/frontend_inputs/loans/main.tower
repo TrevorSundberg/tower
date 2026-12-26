@@ -1,0 +1,12 @@
+import foundation;
+import dep as upstream;
+
+fn independent(y: i32): i32 {
+    var z: i32 = y * 7;
+    return z;
+}
+
+var a: i32 = upstream.operand(11);
+var b: i32 = independent(17);
+var c: i32 = a + b;
+print(c);

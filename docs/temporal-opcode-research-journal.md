@@ -265536,3 +265536,273 @@ free from the projected frame. The checks use the actual owner
 and last temporary on both targets. A same-address reference
 lacks the required ownership. This extends the optional proof
 audit without changing compiler admission or temporal repair.
+
+### December 26 · Stronghold admission inside the retained compiler
+
+For the Temporal frontend experiment we need to tell a valid diagnostic
+revision apart from refusing an edit. The previous guest formatted a
+checked program without invoking the Stronghold policy. We could silently
+lose the safety diagnostic even if every guest output matched the
+reference. The new [two-file test](../scaffolding/tests/native_opcodes/retained_frontend.md#edit-a-stronghold-loan)
+holds the ordinary numeric result fixed while a one-byte edit introduces
+an illegal loan. In both versions `x` and `y` hold 34. Writing through a
+pointer to `x` conflicts with a live read through another pointer to `x`.
+Writing through a pointer to `y` is valid.
+
+The [shared request](../scaffolding/tests/native_opcodes/frontend_request.tower)
+installs the in-memory modules and calls the real checked frontend.
+The executable fixes the optional policy before reading input.
+The [profile entry](../scaffolding/tests/native_opcodes/stronghold_guest.tower)
+borrows the checked program, module environment, target width and
+world budget. It runs the same `stronghold_check_program` used in
+`driver_compile_program` before formatting. The module map converts the
+failing operation's position to the name and byte offset in the source
+file. Failure sends that diagnostic and closes the session without
+emitting Foundation. The next revision uses only Temporal history.
+The guest has a fixed in-memory source inventory. This experiment covers
+source admission through Foundation. Separate scripts, importing target
+tools, foreign backend execution and linking remain outside its scope.
+
+On `addab91cb` the first attempt to instrument this guest failed in
+`native_opcode_lower` on `freeze { i64, i1 }`. Dumping the linked LLVM 19
+module after the inliner located the pair in `work_buffer_vector_reserve`.
+Only an extraction of the overflow flag of `llvm.umul.with.overflow.i64`
+consumed the frozen pair. The [recording pass](../scaffolding/backend/native_opcodes.tower)
+now moves a sole scalar projection before the freeze and freezes that field
+at the original site. Its uses share the same choice even in another
+block. A shared aggregate freeze cannot use this transformation.
+The [backend check](../scaffolding/tests/backend_recorded_load_tests.tower)
+first keeps a second extraction live to check that restriction, then
+removes it and verifies the flag, location and transformed module.
+
+The reproduction uses LLVM 19 on Linux x64, Xeon Gold 6130, one
+compiler worker on CPU 26. Use the guest build in the linked procedure,
+with the Stronghold entry, and run `taskset -c 26 /usr/bin/time -v
+./retained_frontend --check` with the four file groups there. The
+compiler runs on the same serial opcode host as ordinary guests. Release
+CLI controls used `--profile stronghold`, Graph, Fast and Foundation at
+one and four jobs. Without the policy both pointer variants print 153.
+Under the profile the conflict produces the exact CLI message at
+`dep.tower` byte 298, line 15, column 5. The first proposal was
+discarded in 11.249 s. The late acknowledgement failed, and the accepted
+parent kept its digest, bytes and output.
+
+| Revision | Guest ops | Inspected | Retained bytes | Fresh bytes | Temporal | Ordinary |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First recording | 626,821,466 | 626,821,466 | 6,228,698,020 | — | 94.849 s | 1.697 s |
+| Conflicting loan | 8,020,672 | 30,816,923 | 6,175,039,506 | 6,225,720,722 | 10.809 s | 1.729 s |
+| Undo | 8,165,094 | 30,981,406 | 6,177,429,544 | 6,228,698,020 | 11.636 s | 2.063 s |
+| Delete the 3 in 23 | 32,869 | 30,990,313 | 6,249,962,696 | 6,228,664,238 | 17.307 s | 1.843 s |
+
+These are individual samples. The timers exclude the oracles and file
+I/O. The entire verification took 652.40 s wall, 615.54 s user and
+36.75 s system and peaked at 13,394,600 KiB including both histories.
+All three accepted edits matched the fresh digest and all 626,657,920,
+626,822,446 and 626,822,269 history rows respectively, counting literals.
+Zero wrong results, refusals, fallbacks, history mismatches or storage
+violations. No edit reached 90% dispatch. The one-byte deletion still
+inspected nearly 31 million operations and moved 595,831,675 rows.
+A repair through Foundation remains much slower than ordinary compilation.
+
+The conflict emitted zero Foundation bytes. Undo restored all 1,556
+bytes. The shorter source printed 132. For both valid states, compare
+`towerc --profile stronghold --jobs 1` with `--emit object` and
+`--emit exe` separately on the source and the emitted Foundation.
+Each pair matched byte for byte and both outputs agreed with Graph and
+Fast. The CLI refused a toolchain override during the first executable
+test. Removing `--cc clang` used the configured compiler and linker.
+Neither an object nor an executable appeared for the unsafe source.
+These are external artifact comparisons. The retained guest stops
+at Foundation.
+
+The ASan backend API regression failed with exit 120 after removing just
+the new call from `native_prepare_recording` in a private export. Restoring
+it passed with leak detection enabled. The failing binary stops earlier,
+so comparing those two run times would be misleading.
+The ordinary guest's optimized object changed when the packet moved
+from top-level storage to the shared request. A private Tower driver
+used the same `source_packet` and `fresh` routines on the original,
+longer and broken import and the unprofiled loan conflict. All eight
+output and diagnostic files matched. On one core the four fresh requests
+took 7.56 s before (2.40 user, 5.16 system, 147,008 KiB peak) and 7.53 s
+after (2.43 user, 5.09 system, 147,020 KiB peak). These single samples
+do not establish a speedup. The measurements above use frozen inputs
+before the syntax changes in `2bd37d407`. The qualification tree
+includes those changes.
+
+#### Follow-up measurements and open work
+
+- The earlier independent-body probe on `028f482ad` used the same
+  recorded module as the timing experiment. The separate assertion for
+  zero dispatches in the later function failed with exit 6. Two edits
+  preserving width passed. Growing the imported number or adding a space
+  each ran 77 of 86,430 body operations and zero of 53,459 source
+  collection operations. Seven loads in `sem_offset` read shifted absolute
+  coordinates. Preserve diagnostic provenance when investigating those
+  edges. Four revisions still matched fresh histories and outputs.
+- The block accounting probe explained all 86,690,671 private rows
+  after the import grew. A change in the transfer buffer position was
+  the first failed test for 54,636,800 rows. Another 66,425 blocks with
+  relative links appear to share one displacement across a later call.
+  The 17,004,800 rows in those blocks are an upper bound on further
+  sharing. Test cross-call links, aliases, equal stores, cancellation and
+  undo against fresh histories before changing how those links move.
+- A separate CLI control accepts `x & 3` but rejects both `x % 4` and
+  `x >> 2` for unsigned 32-bit input. The shift lowers to division.
+  Before admitting a positive constant divisor, extend and test the
+  proof decoder, checker and independent evaluation together. Mutating
+  the divisor to zero or a free parameter must fail. No arithmetic
+  admission rules changed here.
+
+#### First-edit package and branch destinations
+
+The first full qualification stopped during packaging. The object
+collector reported 4,457,020 bytes, 572 over the 4,456,448-byte limit.
+In an isolated copy of the failed package I ran the Chromium collector
+with the parent version of `backend/native_opcodes.tower`. The parent
+left 32 bytes free.
+
+The join pass looked up the successors for every conditional twice.
+Keep the actual true and false sites when linking the control graph,
+before omitting any trapping edge from the paths that reach a join.
+Only distinct successors reach the later arm selection, where the
+graph already supplies both indices. Reuse the single-predecessor
+check when identifying a trapped side exit.
+
+For each version I substituted only that source in the same compiler
+project and ran `taskset -c 16-31 /usr/bin/time -v node
+scripts/package-first-edit.mjs PATH_TO_PACKAGE_PLAYGROUND_ASSETS` with
+Node 22 and the locked Chromium. All 25 objects fit after the change.
+The total fell to 4,456,266 bytes. Only `backend-wasi-common.o` changed
+from the parent, from 620,142 to 619,992 bytes. Parent and revised
+packaging took 51.89 and 48.06 seconds. The Node process used 2.72 and
+2.77 user seconds, 0.90 and 0.92 system seconds and peaked at 139,800
+and 139,300 KiB. Those process figures exclude browser workers. These
+are size checks and single samples. The full recipe must run again.
+No tests were removed and the object limit is unchanged.
+
+#### Shared read order and next diagnostic checks
+
+The full local recipe on tree `ced17ad31b` passed in 892 seconds,
+including 227 browser cases, one configured skip and 301 deployed
+assets. Main advanced to `67b996c88` during that run. The hook stopped
+before committing. Repeat the whole qualification after reconciling
+the new shared reader rules and guarded-call proof fixtures.
+
+The next diagnostic test should edit an unused export in the producer.
+Give a semantic error in that export and one in the entry the same
+local byte offset and message. Compare the owning file against the
+CLI even when both guest streams agree. Also check embedded NUL and
+invalid UTF-8 in the producer. Currently registration rejects those
+inputs before import resolution and the test guest traps. A malformed
+module should reach the ordinary module reader's invalid-source
+diagnostic when requested. Keep allocation and packet errors distinct.
+
+On the reconciled compiler, Graph, Fast and Foundation emission at
+one and four jobs gave the same 18 results as before. The full recipe
+on `849db206ed` passed all 162 and 27 tests in the two groups, 227
+Playwright checks with one configured skip, both opcode suites and
+deployment verification. The archive finished at 901 seconds, over
+the 900 second local limit. The hook rejected that run. Playwright
+took 730 seconds and deployment checks another 54. Two idle-host samples
+showed CPU 17 fully occupied. Keeping the same number of physical cores,
+move off CPU 17 and the sibling of another busy thread. The retry was
+superseded by `edcd4875f` and stopped through the release handler
+after 431 seconds. Repeat on that base with all stages and tests.
+The partial timings are in the Stronghold qualification directory.
+
+On `edcd4875f` the full recipe passed 162 native language tests, all
+27 driver cases, both sanitizer lanes, 556 Node checks (two configured
+skips), 227 browser checks (one configured skip) and all 301 deployed
+assets. The archive finished at 904 seconds and the hook rejected it.
+The longest desktop compiler checks covered a changed shader emitter
+with both object sources and a comment edit with the manifest unavailable.
+Keep their independent clean compiles, both browser profiles and all
+test cases. The CPU placement retry became obsolete at 655 seconds as
+`a20347535` added Stronghold proofs for both reader orders. The
+qualification directory has both logs. Recheck the combined tree
+with the same limits.
+
+On `a20347535` the first run timed out at 189 browser passes.
+The two longest compiler tests took 8.8 and 6.3 minutes. They check
+different generators and transports. The long storage and scheduler
+tests already share setup for three and five modules respectively.
+No assertion or platform was removed. The next run drained through
+the release handler when `166f442f5` changed compiler inputs.
+Checkpoints and commands for both are under
+`build/temporal-stronghold/evidence/qualification/1074320896-*`.
+Rebuild the combined tree before publication.
+
+#### Follow-up controls outside the staged sources
+
+A Tower generator in `build/temporal-stronghold-sweep/evidence`
+produced 321 pairs of source modules from tree `1074320896`.
+It computed expected numbers and diagnostic offsets before execution.
+At one worker per process, six independent Fast CLI processes checked
+each pair with the default policy and with Stronghold. All 642 runs
+matched. The default profile ran 289 programs and diagnosed 32 syntax
+errors. Stronghold ran 225 and diagnosed the same 32 syntax errors,
+32 loan conflicts and 32 repeated reads. For inputs 0008 and 0009
+ordinary execution prints 119 in both cases. Stronghold reports a
+repeated read only for 0009. The CLI checks and generation commands
+are in `reproduction.md` there. The draft driver compiles and reports
+dispatch after an accepted no-op separately from refusal. Run it on
+the retained host before counting any of these cases as repair evidence.
+
+The private guest in `build/temporal-source-diagnostics/cycles/evidence`
+also matched five clean Foundation outputs and eleven diagnostics
+after normalizing library paths. The reader must offer the entry file
+for back imports and keep explicit relative imports separate from
+compiler resources. Test these ordinary controls with retained
+execution before changing the guest's input boundary.
+
+On `166f442f5` the first run timed out at 187 browser passes. A second
+run completed both opcode targets before the new Stronghold sale price
+and skipped transfer proofs landed in `23fa74f14`. The superseded run
+drained after 312 seconds. The local runner reported a missing temporary
+`verify_release` during shutdown. Check both the full run and the new
+proof cases on the merged sources.
+
+On the parent, Jenkins 1156 exceeded the Wasm import scan time limit
+by 60,544 ns at 511 bytes. The local Wasm control with the merged
+Stronghold changes used the same binary throughout 72 runs. With only
+CPU 26 available both Node 22 and 24 timed out on the earlier 34-byte
+case in all 24 trials each. With 16 physical cores available to Node 24,
+23 of 24 runs passed and one exceeded the limit at 1,000 bytes. These
+trials did not reproduce the specific Jenkins failure. Commands and
+per-run timings are in `qualification/upstream-1156` under the Stronghold
+evidence directory. Keep the time bound and count each failure.
+
+Tree `43f6627cd5` on `23fa74f14` finished the native and sanitizer
+checks, 556 Node passes with two configured skips, 227 browser passes
+with one configured skip, handoffs and 302 asset checks. The 900 s
+local deadline expired in deployment verification after both page
+workflows. Main advanced to `725dbf3a2` during that run. Reconcile the
+upstream visit ordering and repeat the full recipe. No passing receipt
+carries forward.
+
+Two private browser experiments used that frozen site with six Playwright
+workers on CPUs 14–29. Running the target checks alongside the deployment
+pages took 49.94 s versus 53.39 s sequentially. Normalized reports, all
+47 file names and the bytes of all 16 downloads agreed. Defer that
+scheduler change pending failure and cleanup tests. Polling textContent
+every 50 ms in the Stronghold and Base64 workflows instead of using
+Playwright's locator assertions left all six runs showing Updating.
+The original tests passed all six both before and after, each in 15.66 s.
+Keep the original browser checks. See `evidence/verification` for the
+attempt, output, timings and deployment comparison.
+
+The run on `725dbf3a2` stopped after 605 s and 115 Playwright passes
+when `1b19e1c42` changed the proof fixtures and journal. Save the partial
+timings at `qualification/6915cb5af0-102312.checkpoints`. The 162 and 27
+test groups, sanitizer lanes and both opcode matrices passed before the
+stop. The new permission trace needs a fresh input manifest and full run.
+
+On `1b19e1c42`, tree `a3d8e7a376` passed all test stages, including
+227 Playwright passes with one configured skip, both serial splice
+timings and all 302 deployed assets. Deployment finished at 899 s and
+archive verification at 905 s. The hook rejected that overrun. A retry
+stopped at 686 s after upstream `c7009f911` changed the proof inputs.
+Keep the independent compiler rebuild comparisons. Their longest test
+finished at 551 s, well before Playwright joined at 833 s. The two timing
+logs are `a3d8e7a376-103837.checkpoints` and `a3d8e7a376-105358.checkpoints`.

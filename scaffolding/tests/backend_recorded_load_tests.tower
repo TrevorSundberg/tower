@@ -12,6 +12,7 @@ import {LLVMGetCallSiteEnumAttribute} from .backend.native_worker_calls;
 import {LLVMGetIntrinsicDeclaration} from .backend.signed_saturation;
 
 extern fn LLVMCreateConstantRangeAttribute(context: void*, kind: u32, bits_count: u32, low: u64*, high: u64*): void*;
+extern fn LLVMBuildExtractValue(builder: void*, aggregate: void*, index: u32, name: u8*): void*;
 
 enum RecordedStore: u8 { Separate, Unknown, Same }
 
@@ -126,11 +127,33 @@ fn recorded_integer_calls(): bool {
             value = LLVMBuildSelect(b.builder,nonzero,call,input,"");
         } else { value = call; }
     }
-    LLVMBuildStore(b.builder,value,cell);
+    // The compiler's vector reserve observes only the frozen overflow bit.
+    // A second projection must prevent splitting the shared freeze.
+    var name = "llvm.umul.with.overflow";
+    var id = LLVMLookupIntrinsicID(name,strlen(name));
+    if id == 0 { return false; }
+    var multiply = LLVMGetIntrinsicDeclaration(b.module,id,&b.i32,1);
+    var operands: void*[2] = {value,input};
+    var pair = native_call(b.builder,multiply,&operands[0],2);
+    var frozen = LLVMBuildFreeze(b.builder,pair,"");
+    var later = LLVMAppendBasicBlockInContext(b.context,root,"later");
+    LLVMBuildBr(b.builder,later);
+    LLVMPositionBuilderAtEnd(b.builder,later);
+    var product = LLVMBuildExtractValue(b.builder,frozen,0,"");
+    var overflow = LLVMBuildExtractValue(b.builder,frozen,1,"");
+    var choice = LLVMBuildSelect(b.builder,overflow,input,value,"");
+    LLVMBuildStore(b.builder,choice,cell);
     LLVMBuildRetVoid(b.builder);
+    native_freeze_field(b,overflow,temporal_source_key(b));
+    if LLVMGetOperand(choice,0) != overflow || LLVMGetOperand(product,0) != frozen { return false; }
+    LLVMInstructionEraseFromParent(product);
     if !backend_verify(b) || !native_opcode_lower(b) || !backend_verify(b) { return false; }
     var record = LLVMGetNamedFunction(b.module,"tower_native_record_v1");
     var repair = LLVMGetNamedFunction(b.module,"tower.repair");
+    var bit = LLVMGetOperand(choice,0);
+    if LLVMGetInstructionOpcode(bit) != NativeLLVMFreeze || LLVMGetInstructionParent(bit) != LLVMGetInstructionParent(pair) { return false; }
+    var field = LLVMGetOperand(bit,0);
+    if LLVMIsAExtractValueInst(field) == null || LLVMGetOperand(field,0) != pair || LLVMGetIndices(field)[0] != 1 { return false; }
     for (var i: usize = 0; i < countof(intrinsics); ++i) {
         var recorded = false;
         var repaired = false;

@@ -19,6 +19,7 @@ import .host.runtime_output_tags;
 
 extern fn strlen(text: u8*): usize;
 extern fn LLVMInstructionClone(inst: void*): void*;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
 extern fn LLVMGetNamedGlobal(module: void*, name: u8*): void*;
 extern fn LLVMIsAGlobalVariable(value: void*): void*;
 extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
@@ -1401,9 +1402,11 @@ fn native_solve_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*, c
             first = bits(usize,native_index_get(ids,LLVMGetSuccessor(term,0)))-1;
             second = count == 1 ? first : bits(usize,native_index_get(ids,LLVMGetSuccessor(term,1)))-1;
         }
-        // A trap terminates the candidate. Keep both real targets
-        // in the guard descriptor and find joins along completing paths.
+        // Save both real entry sites before collapsing a trapping edge.
+        // Only completing paths determine the join.
         if count == 2 && LLVMGetInstructionOpcode(term) == TemporalBranch && first != second {
+            block.targets.on_true = convert(u32,first == 0 ? 1 : blocks.data[first-1].end+1);
+            block.targets.on_false = convert(u32,second == 0 ? 1 : blocks.data[second-1].end+1);
             for (var arm: u32 = 0; arm < 2; arm++) {
                 var trap = LLVMGetFirstInstruction(LLVMGetSuccessor(term,arm));
                 var end = LLVMGetNextInstruction(trap);
@@ -1414,9 +1417,8 @@ fn native_solve_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*, c
                 if native_literal_trap(t,trap) {
                     block.terminal_trap = trap;
                     var normal = LLVMGetSuccessor(term,1-arm);
-                    var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(normal));
-                    if use != null && LLVMGetNextUse(use) == null && LLVMGetUser(use) == term {
-                        block.checked_next = &blocks.data[bits(usize,native_index_get(ids,normal))-1];
+                    if native_only_entry(normal,term) {
+                        block.checked_next = &blocks.data[arm == 0 ? second : first];
                     }
                 } else {
                     *has_other_traps=true;
@@ -1430,23 +1432,10 @@ fn native_solve_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*, c
     }
     if !control_join_solve(graph,null,joins) { return false; }
     for (var i: usize = 0; i < blocks.length; i++) {
-        var block = &blocks.data[i];
-        var term = LLVMGetBasicBlockTerminator(block.block);
-        if LLVMGetInstructionOpcode(term) == TemporalBranch && LLVMGetNumSuccessors(term) == 2 {
-            var yes = bits(usize,native_index_get(ids,LLVMGetSuccessor(term,0)))-1;
-            var no = bits(usize,native_index_get(ids,LLVMGetSuccessor(term,1)))-1;
-            if yes != no {
-                var tsite: usize = yes == 0 ? 1 : blocks.data[yes-1].end+1;
-                var fsite: usize = no == 0 ? 1 : blocks.data[no-1].end+1;
-                block.targets.on_false = convert(u32,fsite);
-                block.targets.on_true = convert(u32,tsite);
-            }
-        }
-    }
-    for (var i: usize = 0; i < blocks.length; i++) {
         if graph.blocks.data[i].first == graph.blocks.data[i].second { continue; }
         var block = &blocks.data[i];
         var term = LLVMGetBasicBlockTerminator(block.block);
+        var conditional = LLVMGetInstructionOpcode(term) == TemporalBranch && LLVMGetNumSuccessors(term) == 2;
         var join = joins.data[i];
         if completing {
             if block.join_site!=0 || join==blocks.length { continue; }
@@ -1463,7 +1452,7 @@ fn native_solve_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*, c
             if leading == TemporalPhi {
                 var entry = &blocks.data[join];
                 if entry.landing || entry.direct_predecessor != null || block.targets.optional_arm != 0
-                    || LLVMGetInstructionOpcode(term) != TemporalBranch || LLVMGetNumSuccessors(term) != 2
+                    || !conditional
                     || landing == block.block || (LLVMGetSuccessor(term,0) != landing && LLVMGetSuccessor(term,1) != landing) { continue; }
                 var other: void* = null;
                 var valid = true;
@@ -1481,15 +1470,14 @@ fn native_solve_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*, c
                 if LLVMGetInstructionOpcode(jump) != TemporalBranch || LLVMGetNumSuccessors(jump) != 1
                     || LLVMGetSuccessor(jump,0) != landing { continue; }
             }
-            var edge=LLVMGetFirstUse(LLVMBasicBlockAsValue(landing));
-            if edge!=null && LLVMGetNextUse(edge)==null && LLVMGetUser(edge)==term {
+            if native_only_entry(landing,term) {
                 var exit=LLVMGetBasicBlockTerminator(landing);
                 if LLVMGetNumSuccessors(exit)==1 { exit=LLVMGetBasicBlockTerminator(LLVMGetSuccessor(exit,0)); }
                 if LLVMGetInstructionOpcode(exit)!=TemporalReturn { continue; }
             }
         }
         var checked_predecessor: void* = null;
-        if LLVMGetInstructionOpcode(term) == TemporalBranch && LLVMGetNumSuccessors(term) == 2 {
+        if conditional {
             var yes = &blocks.data[graph.blocks.data[i].first];
             var no = &blocks.data[graph.blocks.data[i].second];
             if yes.checked_next != null || no.checked_next != null {
@@ -1509,7 +1497,7 @@ fn native_solve_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*, c
         var landing = &blocks.data[join];
         landing.landing = true;
         block.join_site = landing.body+1;
-        if LLVMGetInstructionOpcode(term) == TemporalBranch && LLVMGetNumSuccessors(term) == 2 {
+        if conditional {
             for (var j: u32 = 0; j < 2; j++) {
                 if LLVMGetSuccessor(term,j) == landing.block {
                     if landing.block == block.block { continue; }
@@ -1531,8 +1519,8 @@ fn native_solve_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*, c
                     }
                     var arm = LLVMGetSuccessor(term,1-j);
                     if native_straight_arm(t,arm,landing.block) {
-                        var sibling = &blocks.data[bits(usize,native_index_get(ids,arm))-1];
-                        block.deferred_arms[1-j] = sibling;
+                        var sibling = j == 0 ? graph.blocks.data[i].second : graph.blocks.data[i].first;
+                        block.deferred_arms[1-j] = &blocks.data[sibling];
                         if landing.direct_predecessor == block.block { landing.deferred_predecessor = true; }
                     }
                     block.targets.optional_arm = j+1;
@@ -1549,8 +1537,8 @@ fn native_solve_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*, c
                     landing.guard_site = block.end;
                     landing.deferred_predecessor = true;
                 }
-                block.deferred_arms[0] = &blocks.data[bits(usize,native_index_get(ids,yes))-1];
-                block.deferred_arms[1] = &blocks.data[bits(usize,native_index_get(ids,no))-1];
+                block.deferred_arms[0] = &blocks.data[graph.blocks.data[i].first];
+                block.deferred_arms[1] = &blocks.data[graph.blocks.data[i].second];
                 block.targets.optional_arm = NativeTwoStraightArms;
             }
             for (var j: usize = 0; j < 2; j++) {
@@ -1789,6 +1777,27 @@ fn native_define_zero_count(inst: void*): void {
     LLVMRemoveCallSiteEnumAttribute(inst,0,LLVMGetEnumAttributeKindForName("range",5));
 }
 
+// If only one field is ever observed, freeze that field at the original
+// freeze site. Keeping the site matters when the projection is in a loop.
+// Multiple extracts could observe the same choice, so never split them.
+fn native_freeze_field(b: Backend*, field: void*, key: u32): void {
+    var frozen = LLVMGetOperand(field,0);
+    if LLVMIsAInstruction(frozen) == null || LLVMGetInstructionOpcode(frozen) != NativeLLVMFreeze ||
+        native_value_width(b,LLVMTypeOf(field)) == 0 || native_single_consumer(frozen) != field { return; }
+    var input = LLVMGetOperand(frozen,0);
+    if LLVMIsAInstruction(input) == null { return; }
+    LLVMPositionBuilderBefore(b.builder,frozen);
+    var part = LLVMInstructionClone(field);
+    LLVMSetOperand(part,0,input);
+    LLVMInsertIntoBuilder(b.builder,part);
+    var result = LLVMBuildFreeze(b.builder,part,"");
+    var span = LLVMGetMetadata(frozen,key);
+    if span != null { LLVMSetMetadata(result,key,span); }
+    LLVMReplaceAllUsesWith(field,result);
+    LLVMInstructionEraseFromParent(field);
+    LLVMInstructionEraseFromParent(frozen);
+}
+
 fn native_prepare_recording(t: NativeLowering*, entry: void*): void {
     var b = t.b;
     var key = temporal_source_key(b);
@@ -1806,6 +1815,7 @@ fn native_prepare_recording(t: NativeLowering*, entry: void*): void {
                     native_expand_local_move(t,inst,key);
                 }
             }
+            else if LLVMIsAExtractValueInst(inst) != null { native_freeze_field(b,inst,key); }
             else if LLVMGetInstructionOpcode(inst) == TemporalStore && LLVMGetVolatile(inst) == 0 && LLVMGetOrdering(inst) == 0 {
                 var value = LLVMGetOperand(inst,0);
                 // Expose a combined literal store as a transfer of the same target bytes.

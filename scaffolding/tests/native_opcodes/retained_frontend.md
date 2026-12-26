@@ -1,7 +1,9 @@
 # Run the Tower frontend under Temporal
 
-[The guest](frontend_guest.tower) calls `execution_session_compile_sources_world`
-and formats the checked program as Foundation. Its single input contains
+The [ordinary guest](frontend_guest.tower) and [Stronghold guest](stronghold_guest.tower)
+use the [same frontend request](frontend_request.tower). It calls
+`execution_session_compile_sources_world`, runs the selected admission check
+and formats an admitted program as Foundation. Its single input contains
 the five language files, a producer named `dep.tower` and the entry named
 `main.tower`. The guest creates and disposes the compiler world and module
 environment. Only the opcode session survives between revisions. There
@@ -141,6 +143,47 @@ llvm-objcopy --redefine-sym=tower_main=fresh_root --redefine-sym=platform_read=f
 clang -pie -fuse-ld=lld cli.o guest.o oracle.o "$runtime" -o retained_frontend
 ln -s "$root/scaffolding" language
 ```
+
+## Edit a Stronghold loan
+
+In the build above, compile `stronghold_guest.tower` in place of
+`frontend_guest.tower` in a separate build directory. This fixes the
+profile before the first recording. The guest runs the driver's
+`stronghold_check_program` on the expanded program inside Temporal.
+It has no loader for separate scripts, native units or target tools.
+The normal CLI remains the independent check on the profile and location.
+
+The [producer](frontend_inputs/loans/dep.tower) copies `x` into `y`
+and then writes through `target` while reading through `from_x`.
+Changing `&y` to `&x` preserves the numeric output of the ordinary
+program, 153. Stronghold must diagnose the conflicting loans in the
+imported file. Accepting this revision replaces the Foundation output
+with the diagnostic. A subsequent edit repairs the same history.
+
+```bash
+loans="$t/frontend_inputs/loans"
+sed 's/target: i32\* = \&y/target: i32* = \&x/' "$loans/dep.tower" > conflict.tower
+sed 's/n + 23/n + 2/' "$loans/dep.tower" > shorter.tower
+./retained_frontend --check \
+    "$loans/dep.tower" "$loans/main.tower" base.tower base.err \
+    conflict.tower "$loans/main.tower" invalid.tower invalid.err \
+    "$loans/dep.tower" "$loans/main.tower" repair.tower repair.err \
+    shorter.tower "$loans/main.tower" shrink.tower shrink.err
+test -s base.tower && test ! -s base.err
+test ! -s invalid.tower
+head -c -8 invalid.err | grep -F 'dep.tower: Stronghold cannot write through the first argument'
+test "$(tail -c 8 invalid.err | od -An -tu8 | tr -d ' ')" = 298
+cmp base.tower repair.tower
+test ! -s repair.err
+test -s shrink.tower && test ! -s shrink.err
+```
+
+For the independent check, copy each input pair as `dep.tower` and
+`main.tower` into its own directory. Run `towerc main.tower --profile stronghold`
+with each of `--interpret`, `--interpret-fast` and `--emit foundation -o clean.tower`
+at one and four jobs. Match both valid Foundation files byte for byte.
+The shorter program prints 132. The conflict must fail at line 15,
+column 5 with the same message, empty stdout and no emitted file.
 
 ## Edit an imported producer
 
