@@ -99,10 +99,33 @@ fn check_window(): void {
         rows.next != sim.frame || window.first != 2 || stream.authority != 1 || sim.inputs.values[0].horizontal != 8 {
         trap("Stale input after second correction",1);
     }
-    confirm(&stream,2,1,1);
+    // Immediate publication repairs the retained rows once. Acknowledging
+    // the same inputs should retire the first row and record just one tick.
+    var sink: InputRepairSink = {context:&window,publish:correct_match_intervals};
+    rows = {first:2,next:2,initial:8,step:3,..default};
+    if intgine_input_submit_with_repairs(&stream,2,&packet,3,&sink) != FrameInputWrite.Changed ||
+        rows.repaired != RuntimeRetainedInputFrames || rows.next != sim.frame ||
+        intgine_input_authoritative(&stream,2,0,&packet.values[0]) != FrameInputWrite.Unchanged ||
+        intgine_input_authoritative(&stream,2,1,&packet.values[1]) != FrameInputWrite.Unchanged ||
+        !advance_match_intervals(&window) || rows.next != sim.frame || window.first != 3 ||
+        rows.repaired != RuntimeRetainedInputFrames {
+        trap("Published correction repeated on resume",1);
+    }
+    // Keep the sum constant while changing both lanes. Publishing from
+    // frame four cannot acknowledge an earlier, deferred edit at three.
+    packet.values[0].horizontal = 2;
+    packet.values[1].horizontal = 1;
+    if intgine_input_submit(&stream,3,&packet,3) != FrameInputWrite.Changed { trap("Missing deferred edit",1); }
+    packet.values[0].horizontal = 3;
+    packet.values[1].horizontal = 0;
+    rows.next = 4;
+    if intgine_input_submit_with_repairs(&stream,4,&packet,3,&sink) != FrameInputWrite.Changed ||
+        rows.next != sim.frame || stream.first_changed_frame != 3 { trap("Earlier edit lost",1); }
+    confirm(&stream,3,1,2);
     rows.stop = true;
     if !schedule_match_interval(&worker,&window) || complete_match_interval(&worker) ||
-        !window.failed || schedule_match_interval(&worker,&window) { trap("Failed observation accepted",1); }
+        !window.failed || stream.first_changed_frame != 3 ||
+        schedule_match_interval(&worker,&window) { trap("Failed observation accepted",1); }
 }
 // A shot gains a creation pose. A correction can add the fifth shot or
 // take the last one out of the live table. Neither change may move the

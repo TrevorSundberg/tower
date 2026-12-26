@@ -163,6 +163,9 @@ fn correct_match_intervals(context: void*, first: i32): bool {
         if *tail[i].address != tail[i].before { return false; }
     }
     for (var i: usize = 0; i < n; ++i) { *tail[i].address = tail[i].after; }
+    // A confirmation can publish between ticks. Only acknowledge edits
+    // covered by this successful repair, leaving earlier changes pending.
+    if w.input.first_changed_frame >= first { w.input.first_changed_frame = 2147483647; }
     return true;
 }
 

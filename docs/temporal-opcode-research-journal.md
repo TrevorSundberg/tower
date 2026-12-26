@@ -267889,3 +267889,73 @@ A 337-source comparison preserved diagnostics and Foundation output.
 In a private package probe, Chromium underlined each of four misspelled
 fields and cleared the errors after repair. Ordinary, fast and LLVM
 execution then printed true in all four cases.
+
+## Resuming live Intgine play after a retained edit
+
+The 195-frame test originally ended after a successful late packet
+repair. On the next tick the interval coordinator could visit all 195
+rows again. The original repair had updated the live heap but left
+`first_changed_frame` pointing at the published input. Clear that marker
+after the tail bytes pass validation and publication. Keep an earlier
+unpublished edit pending when the repair starts later. Authority still
+tracks any work it has to propagate separately.
+
+The Linux x64 `match_interval_scene` check in the Intgine README failed
+on the old code. It now checks that an identical acknowledgment retires
+the oldest interval and only one tick is recorded. The same fixture
+defers an earlier change while publishing a later one. Failed observation
+must leave the earlier change pending. Replacing the guard with strict
+inequality, clearing it unconditionally or consuming it before the
+observer succeeds each failed the corresponding assertion.
+
+I compared stock C# Intgine at `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+under the embedded Mono library from Unity 6000.3.10f1 with Tower before
+and after the fix. Each session built 195 predictions and applied three
+late lanes in one submission or separately. The reference sampled local
+input through the bridge, including its copy call. One, two and four
+workers ran directly and scheduled. Each setting continued for 32 ticks
+in five cases. Each override was also delivered twice to check idempotence.
+
+| Input before the next live tick | Prior interval visits | Current visits |
+| --- | ---: | ---: |
+| Acknowledgment alone | 195 | 0 |
+| Override confirmed local lane at frame 184 | 195 | 11 |
+| Override predicted remote lane at frame 71 | 195 | 124 |
+| Both orders of those two packets | 195 | 124 |
+
+All 60 sessions matched on global state, four player records, four poses
+and all eight input lanes after every predicted tick. After each late
+submission and each resumed tick the comparison covered that same bridge
+state plus the whole retained input ring. Each grouped session compared
+510,816 bytes per engine. Separate submissions compared 533,880. The two
+orders agreed, and the remote override changed 256 pose bytes across the
+32 resumed ticks. This does not check every entity, event or contact.
+The standalone Mono host invoked the original engine via its managed
+methods. The Tower host used the interval library directly. Unity Editor,
+Player, Burst and IL2CPP remain unmeasured here.
+
+The timing comparison used the recorder at `d48f6cf7d`, before the
+subsequent binding changes. On an idle i7-12700KF, Linux x64, one worker
+pinned to CPU 2, each program ran nine fresh windows with grouped late
+submissions. The table
+shows median milliseconds for the first live advance after publication,
+including the next recording. Use the median of windows four through
+eight in each process and the median across four accepted alternating
+pairs per case. Each process also produced 4,597,344 checked bytes.
+
+| Extra input | Before | After | Same recorder placement before | After |
+| --- | ---: | ---: | ---: | ---: |
+| None | 1.163 | 0.946 | 1.168 | 0.943 |
+| Local | 1.295 | 1.049 | 1.274 | 1.071 |
+| Local and remote | 3.333 | 3.284 | 3.298 | 3.248 |
+
+Two busy pairs were excluded and rerun. The whole processes took
+2.76 to 2.81 s. The initial runs were 0.5 to 0.8 percent slower overall
+and peaked 162 to 294 KiB higher. The driver change moved the shared
+recorder by 32 bytes. In a separate diagnostic I aligned the host text
+section to 4096 bytes in both builds, checked its contents and verified
+matching addresses for recording, allocation and submission. The total
+times then varied by less than 0.2 percent in either direction and peak
+RSS by at most 196 KiB. No shipping link options changed. This is a
+repeatable reduction in work at resume. Initial history production
+remains the larger cost.

@@ -1347,7 +1347,11 @@ Call `close_membership_workers` when done.
 The small `match_interval_scene` fixture links an instrumented two-lane
 accumulator, the serial host and the standalone archive. It covers direct
 confirmation, superseding authority at ring wrap, repeated correction,
-worker ownership and a failed observation. It also clones nine projectiles
+worker ownership and a failed observation. When a caller passes
+`correct_match_intervals` as the repair sink, a successful publication
+consumes the pending changes in its range. The next tick can advance
+without repairing them a second time. An earlier deferred edit stays
+pending until a repair covers it. The fixture also clones nine projectiles
 from a scene with two prefabs of the same layout and checks the table,
 pending poses and creation index for relocation. From the repository root, set
 `out` to the absolute directory containing `libintgine.a`. Use a compiler
