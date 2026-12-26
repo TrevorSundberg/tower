@@ -475,27 +475,45 @@ fn sem_syntax_build(c: SemanticContext*, node: void*, template: void*, expected_
     return sem_surface_expected(c, node, expected_type);
 }
 
+// The checker and editor share the public spellings. Internal operations
+// such as narrowing and member lookup have no property name.
+fn sem_syntax_property_label(property: SyntaxProperty): u8* {
+    if property == SyntaxProperty.StaticType { return "static_type"; }
+    if property == SyntaxProperty.LayoutType { return "layout_type"; }
+    if property == SyntaxProperty.Size { return "size"; }
+    if property == SyntaxProperty.Alignment { return "alignment"; }
+    if property == SyntaxProperty.IsArray { return "is_array"; }
+    if property == SyntaxProperty.Immediate { return "is_immediate"; }
+    if property == SyntaxProperty.Integer { return "is_integer"; }
+    if property == SyntaxProperty.Extent { return "extent"; }
+    if property == SyntaxProperty.SourceStart { return "source_start"; }
+    if property == SyntaxProperty.SourceEnd { return "source_end"; }
+    if property == SyntaxProperty.ChildCount { return "child_count"; }
+    if property == SyntaxProperty.Text { return "text"; }
+    if property == SyntaxProperty.Name { return "name"; }
+    if property == SyntaxProperty.Rule { return "rule"; }
+    return null;
+}
+
 fn sem_syntax_property_name(name: u8*): SyntaxProperty {
-    if name == "static_type" { return SyntaxProperty.StaticType; }
-    if name == "layout_type" { return SyntaxProperty.LayoutType; }
-    if name == "size" { return SyntaxProperty.Size; }
-    if name == "alignment" { return SyntaxProperty.Alignment; }
-    if name == "is_array" { return SyntaxProperty.IsArray; }
-    if name == "is_immediate" { return SyntaxProperty.Immediate; }
-    if name == "is_integer" { return SyntaxProperty.Integer; }
-    if name == "extent" { return SyntaxProperty.Extent; }
-    if name == "source_start" { return SyntaxProperty.SourceStart; }
-    if name == "source_end" { return SyntaxProperty.SourceEnd; }
-    if name == "child_count" { return SyntaxProperty.ChildCount; }
-    if name == "text" { return SyntaxProperty.Text; }
-    if name == "name" { return SyntaxProperty.Name; }
-    if name == "rule" { return SyntaxProperty.Rule; }
+    for (var i: u32 = 0; i < convert(u32, SyntaxProperty.Invalid); i++) {
+        var property = convert(SyntaxProperty, i);
+        var label = sem_syntax_property_label(property);
+        if label != null && sem_equal(name, label) { return property; }
+    }
     return SyntaxProperty.Invalid;
 }
 
 // Properties whose answer is a string: source text, capture name and rule.
 fn sem_syntax_text_property(property: SyntaxProperty): bool {
     return property == SyntaxProperty.Text || property == SyntaxProperty.Name || property == SyntaxProperty.Rule;
+}
+
+fn sem_syntax_property_type(c: SemanticContext*, property: SyntaxProperty): FoundationType {
+    if sem_syntax_text_property(property) { return sem_type_value(c, SU8, 1, null); }
+    var type_result = property == SyntaxProperty.StaticType || property == SyntaxProperty.LayoutType;
+    var boolean = property == SyntaxProperty.IsArray || property == SyntaxProperty.Immediate || property == SyntaxProperty.Integer;
+    return sem_type_value(c, type_result ? SType : (boolean ? SBool : SUSize), 0, null);
 }
 
 fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
@@ -508,15 +526,33 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
         return null;
     }
     var field = sem_member(node, "property");
+    if sem_editor_contains(c, field) {
+        // A direct capture knows its layout. A stored handle only promises
+        // its declared rule, and can change before the query runs.
+        var capture = bits(CapturedSyntax*, entity_component_data(entity_component_get(value, c.program.modules.capture_kind)));
+        var rule = bits(SyntaxRuleView*, type.record);
+        var typed = false;
+        var array = false;
+        if capture != null && !capture.projection {
+            typed = capture.typed;
+            array = typed && capture.layout_type.scalar == SArray && capture.layout_type.pointers == 0;
+        } else if rule != null && rule.count != 0 && rule.grammar != null {
+            var expressions = syntax_revision_rule(rule.grammar, "TowerExpression", 15);
+            typed = expressions != null && (sem_rule_accepts(c, rule.grammar, expressions, rule)
+                || (rule.count == 1 && sem_unit_rule(rule.grammar, rule.alternatives[0]) == expressions));
+        }
+        if sem_editor_capture(c, field, EditorSyntaxProperties, type) {
+            c.editor.syntax_typed = typed;
+            c.editor.syntax_array = array;
+            return null;
+        }
+    }
     var name = sem_identifier(c, field);
     var property = sem_syntax_property_name(name);
     if property == SyntaxProperty.Invalid { sem_fail(c, field, sem_cat(c, "Unknown syntax property '", sem_cat(c, name, "'"))); return null; }
     var result = sem_node_result(c, node, KSyntaxProperty);
     if result == null { return null; }
-    var type_result = property == SyntaxProperty.StaticType || property == SyntaxProperty.LayoutType;
-    var boolean = property == SyntaxProperty.IsArray || property == SyntaxProperty.Immediate || property == SyntaxProperty.Integer;
-    result.type = sem_type_value(c, type_result ? SType : (boolean ? SBool : SUSize), 0, null);
-    if sem_syntax_text_property(property) { result.type = sem_type_value(c, SU8, 1, null); }
+    result.type = sem_syntax_property_type(c, property);
     result.value = value;
     result.op = property;
     if sem_syntax_projection_site(c, node, result, field) == null { return null; }

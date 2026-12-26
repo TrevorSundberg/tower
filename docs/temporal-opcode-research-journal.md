@@ -267098,3 +267098,100 @@ no queue wait, checkout 4.89 s. Native inputs 100 s, ASan 250 s, TSan
 phases and drained remaining workers. The invocation exited 1 as
 expected. See prepare-ca4a3338a554.log. No commit or qualification.
 Verified the patch and base. Run the full timed commit command above.
+
+## 2026-12-26 — Completing syntax reflection properties
+
+A query such as `syntax_info(node).si` had no completion even for a known
+expression. The semantic pass tried to resolve the editor's placeholder
+as a real property. A missing separator exposed a bare token expectation.
+The checker now recognizes a hole after checking the receiver. Completion
+uses the checker's property names and result types and keeps the parser's
+identifier filter. A direct capture can provide its recorded array layout.
+For stored handles the rule supplies only a conservative estimate. A
+statement, token or opaque handle still offers text, source and child
+queries. This leaves the run-time checks for missing type and extent intact.
+
+A repair must uniquely identify the final property or its preceding
+literal in an active CoreSyntaxProperty production. An imported grammar
+can choose another separator. Explicit expected_before and selector
+diagnostics take precedence. Existing grammar and syntax handles stay
+unchanged. The initial diagnostic experiment failed on absent hints.
+The final path checks each optional hint before constructing the message.
+
+The combined compiler initially needed 4,457,837 bytes in the browser
+object test. Compacting completion filters alone exceeded the limit.
+A trial loop over builtin names also grew the package. Classifying
+checked operations once per call and sharing the zero-argument cases
+brought the probe to 4,455,799 bytes for 25 objects, within 4,456,448.
+The IDE fixtures caught a pointer comparison in an early spelling filter.
+The final filter uses text equality. A test helper called label collided
+with an existing builtin and became describe.
+
+Focused Linux x64 checks used 5601f56e8 with Release native tests, the
+WASI SDK, build-wasm.sh --ide-test-only, npm run test:ide, build-threads.sh
+and Chromium. The old IDE failed the new size assertion. The revised
+suite passed. Chromium supplied size and text, including the custom rule.
+CTest passed fixture diagnostics and run_blocks with one and four jobs
+plus module-cache regressions. Both interpreters retained the outcomes
+of 23 controls with seven more specific messages. A preflighted 337-file
+Foundation comparison found no differences. On an idle host, alternating
+the compilers at one path with --jobs 1 --timings --emit object gave
+median totals of 1153.97 and 1156.43 ms over ten measured pairs. All
+objects matched, including the warmup. The ranges overlapped.
+
+Full qualification follows through both tracked hooks on the reconciled
+tree. A separate follow-up can examine checked_info completions. Its
+receiver and availability rules differ from syntax_info.
+
+### Expression captures and hexadecimal digits
+
+Flexbox reported that `var published: u32 = 0x3efff2b0;` required a
+floating type. The pinned Linux bootstrap and the local compiler both
+failed at 2:22 with Graph and Fast. A capture of `0x1e2` inferred f64
+before reflection could return a size. The lexer already accepts both
+cases of hexadecimal E. The checker scanned for decimal exponent markers
+on every token beginning with a digit. It now applies that scan only
+to decimal spellings using the existing radix helper.
+
+Both interpreters accepted the original bit pattern, preserved the
+binary32 bits, reported four bytes for captured 0x1e2 and eight for 1e2,
+and diagnosed the u8 range error for 0x1E2. The existing number fixture
+now covers both uses of E, grouping, a negative literal and a typed
+right operand. The WASI IDE suite includes a completion on the original
+hexadecimal spelling. Changed compiler objects totalled 4,455,864 bytes
+in the focused browser probe. All 337 original sources including the old
+number fixture matched in the Foundation comparison. This leaves the
+pinned bootstrap unchanged.
+
+### Avoid rebuilding independent compilers after standalone fixture edits
+
+Fresh rebuilds after other work reached the local budget with 222 to
+227 browser passes. With identical inputs the hooks reached Playwright
+roughly three minutes sooner. Upstream 1bab4835c changed four additional
+standalone test inputs. The qualification helper now treats those files
+like the serial receipt, retaining timestamps for byte-identical sources
+only when module names and modes match. It refuses to carry browser
+objects if a dependency record names any of the four. Both differential
+targets hash the full scaffolding sources and configured executable.
+The release script compiles that driver from source on every invocation.
+No stage, threshold or test was removed.
+
+On Linux x64 I built both versions of qualification_inputs.tower using
+the pinned compiler with --library --emit object and linked with clang 19.
+Against the same prior source tree the original declined retention. The
+new helper preserved the fresh contents of all four files. Adding each
+path to a private .d file blocked only the dependent lane. A .ninja_deps
+entry for the configured driver also blocked its lane. A changed compiler
+source, an added module and a removed module each prevented all retention.
+The first synthetic test omitted rsync's source-directory trailing slash.
+I repeated all controls with the exact directory arguments from the hook.
+
+### Flexbox regression
+
+The layout test on 94ce75eb0 listed 1056961200 beside two hexadecimal
+bit patterns. It can now spell all three alike. I checked the fused
+and separate rounding assertions with the source compiler and the
+registered native runtime and libraries. The older registration expected
+42 tests and reported a summary mismatch after 44 passed. With the
+new upstream registration all 44 passed with both one and four jobs.
+The expected bits, rounding cases and layout implementation are unchanged.

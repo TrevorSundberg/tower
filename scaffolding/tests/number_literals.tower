@@ -19,3 +19,11 @@ print(0x10 + 0b11);
 print(mask >> 0x8);
 print(bits(f32, quiet_nan) != bits(f32, quiet_nan));
 print(scale);
+
+// A hexadecimal E is a digit even when the expression supplies its own type.
+var published: u32 = 0x3efff2b0;
+var inferred = 0X1E2;
+var negative = -0xe;
+print(published == 1056961200 && bits(u32, bits(f32, 0x3EFF_F2B0)) == published);
+print(inferred == 482 && negative == -14 && 0xe + flags == 179);
+print(syntax_info(syntax(Expression, 0x1e2)).size == 4 && 1e2 == 100.0);

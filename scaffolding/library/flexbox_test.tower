@@ -49,7 +49,7 @@ test() {
     var widths: f32[3] = {10, 13, 0.5};
     var bases: f32[3] = {100, 37, 3496};
     var separate: u32[3] = {0x41200000, 0x41500002, 0x3f000000};
-    var fused: u32[3] = {0x41200002, 0x41500001, 1056961200}; // Last value is 0x3efff2b0.
+    var fused: u32[3] = {0x41200002, 0x41500001, 0x3efff2b0};
     for (var i: usize = 0; i < 3; i++) {
         flex_edit(&tree, root).width = flex_points(widths[i]);
         flex_edit(&tree, child).width = flex_points(bases[i]);

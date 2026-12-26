@@ -1,0 +1,2 @@
+import tower;
+var width = syntax_info(syntax(Expression, 42));

@@ -4,6 +4,7 @@ import semantic_context_types;
 import tower;
 import syntax_session_types;
 import syntax_view;
+import syntax_reflection;
 import semantic_syntax_values;
 import language_grammar;
 import foundation_tags;
@@ -716,138 +717,33 @@ fn completion_candidate(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8*, 
         }
     }
     if keyword {
-        var value_literal = name == "true";
-        if name == "false" {
-            value_literal = true;
-        }
-        if name == "null" {
-            value_literal = true;
-        }
-        if value_literal {
-            if !q.editor.found {
-                return;
-            }
-            if q.editor.kind == 2 {
-                return;
-            }
-            if q.editor.require_pointer {
-                if name != "null" {
-                    return;
-                }
-            }
-        }
-        if q.editor.found {
-            if name == "return" {
-                var scope_node = q.editor.node;
-                while scope_node != null {
-                    if sem_is(scope_node, "TowerDefer") {
-                        return;
-                    }
-                    scope_node = sem_parent(scope_node);
-                }
-            }
-            var loop_control = name == "break";
-            if name == "continue" {
-                loop_control = true;
-            }
-            if loop_control {
-                if q.editor.loops == 0 {
-                    return;
-                }
-            }
-            if q.editor.current != q.program.root {
-                if name == "fn" {
-                    return;
-                }
-                if name == "struct" {
-                    return;
-                }
-                if name == "enum" {
-                    return;
-                }
-                if name == "export" {
-                    return;
-                }
-                if name == "extern" {
-                    return;
-                }
-            }
-        }
-        // LR legality is necessary; literal values also obey the expected type.
-        if q.editor.found {
+        // Literal options must also satisfy the receiving expression.
+        var boolean = sem_equal(name, "true") || sem_equal(name, "false");
+        if boolean || sem_equal(name, "null") {
+            if !q.editor.found || q.editor.kind == 2 || (boolean && q.editor.require_pointer) { return; }
             if q.editor.has_expected {
-                var boolean = name == "true";
-                if name == "false" {
-                    boolean = true;
-                }
-                if boolean {
-                    if q.editor.type.scalar != SBool {
-                        return;
-                    }
-                    if q.editor.type.pointers != 0 {
-                        return;
-                    }
-                }
-                if name == "null" {
-                    if q.editor.type.pointers == 0 {
-                        return;
-                    }
+                if boolean && (q.editor.type.scalar != SBool || q.editor.type.pointers != 0) { return; }
+                if !boolean && q.editor.type.pointers == 0 { return; }
+            }
+        }
+        if q.editor.found {
+            if sem_equal(name, "return") {
+                for (var scope = q.editor.node; scope != null; scope = sem_parent(scope)) {
+                    if sem_is(scope, "TowerDefer") { return; }
                 }
             }
+            if q.editor.loops == 0 && (sem_equal(name, "break") || sem_equal(name, "continue")) { return; }
+            if q.editor.current != q.program.root && (sem_equal(name, "fn") || sem_equal(name, "struct")
+                || sem_equal(name, "enum") || sem_equal(name, "export") || sem_equal(name, "extern")) { return; }
         }
-    } else if category != 2 {
-        if !q.editor.found {
-            return;
-        }
-    }
-    var mode = q.mode;
-    if keyword {
-        mode = 4;
-    }
-    if q.editor.found {
-        if !keyword {
-            mode = 0;
-            if q.editor.kind == 2 {
-                mode = 1;
-            }
-            var editor_condition17 = q.editor.kind == 3;
-            if q.editor.kind == EditorEnumMembers {
-                editor_condition17 = true;
-            }
-            if editor_condition17 {
-                mode = 3;
-            }
-        }
-    }
-    if mode == 3 {
-        var wrong = category != 3;
-        if wrong {
-            return;
-        }
-    }
-    if mode == 2 {
-        var wrong = category != 2;
-        if wrong {
-            return;
-        }
-    }
-    if mode == 1 {
-        var wrong = category != 1;
-        if wrong {
-            return;
-        }
-    }
-    if mode == 0 {
-        var wrong = category == 2;
-        if category == 3 {
-            wrong = true;
-        }
-        if category == 1 && q.editor.kind != EditorTypeOrValue {
-            wrong = true;
-        }
-        if wrong {
-            return;
-        }
+    } else if !q.editor.found {
+        if q.mode != 2 || category != 2 { return; }
+    } else if q.editor.kind == 2 {
+        if category != 1 { return; }
+    } else if q.editor.kind == 3 || q.editor.kind == EditorEnumMembers || q.editor.kind == EditorSyntaxProperties {
+        if category != 3 { return; }
+    } else if category == 2 || category == 3 || (category == 1 && q.editor.kind != EditorTypeOrValue) {
+        return;
     }
     var size = sem_length(name);
     if size == 0 {
@@ -1070,6 +966,18 @@ fn completion_syntax_members(q: CompletionQuery*): void {
 export fn completion_symbols(q: CompletionQuery*): void {
     if completion_semantic_failed(q) { return; }
     if !q.editor.found {
+        return;
+    }
+    if q.editor.kind == EditorSyntaxProperties {
+        for (var i: u32 = 0; i < convert(u32, SyntaxProperty.Invalid); i++) {
+            if syntax_property_needs_type(i) && !q.editor.syntax_typed { continue; }
+            var property = convert(SyntaxProperty, i);
+            if property == SyntaxProperty.Extent && !q.editor.syntax_array { continue; }
+            var label = sem_syntax_property_label(property);
+            if label == null { continue; }
+            var type = sem_syntax_property_type(&q.context, property);
+            completion_offer(q, label, "property", sem_type_name(&q.context, &type), 3);
+        }
         return;
     }
     if q.editor.module == null {

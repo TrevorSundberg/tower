@@ -979,6 +979,13 @@ length. The `extent` property requires an array. At run time these errors
 point to the property name. During `comptime` they point to the staging
 expression.
 
+After `syntax_info(node).`, the editor offers `source_start`, `source_end`,
+`child_count`, `text`, `name` and `rule`. For a typed capture or a handle
+declared with an expression rule, it also offers type and layout queries.
+For example, `syntax_info(syntax(Expression, data)).ex` completes to
+`extent` when `data` is a fixed array. A stored handle can change before
+the query runs, so the editor leaves `extent` out of that menu.
+
 `import library.reflection as reflection;` makes `reflection.layout_of(T)` available as
 an ordinary function returning a `Layout` with `size` and `alignment`
 fields. `reflection.expression_layout(e)` accepts a syntax handle and
@@ -1707,6 +1714,12 @@ for pipes or files that generate their contents on demand.
 separate digit groups in any of them, as in `1_000_000` or `0xff00_ff00`.
 Like a decimal literal, each takes the integer type its context expects and
 is `i32` otherwise, and Foundation spells the value in decimal.
+
+An `e` or `E` after a hexadecimal prefix is a digit. For example, `0x1e2`
+is the integer 482, while `1e2` is a decimal floating literal equal to
+100. A capture keeps that distinction. With no other type context,
+`syntax_info(syntax(Expression, 0x1e2)).size` is 4 and
+`syntax_info(syntax(Expression, 1e2)).size` is 8.
 
 ```tower
 var mask: u32 = 0xff00_ff00;

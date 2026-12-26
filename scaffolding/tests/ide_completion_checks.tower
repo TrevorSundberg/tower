@@ -27,6 +27,17 @@ fn ide_completion_checks(): void {
     q_offer(&f, "import foundation;\nfn other(secret: i32): void { var private: i32 = 1; } |", "secret", false);
     q_offer(&f, "import foundation;\nfn demo(parameter: i32): void { var local: i32 = 1; loc|", "local", true);
 
+    q_case(&f, "completion: syntax properties");
+    q_file(&f, "lib/inspection.tower", "import tower; parse CoreSyntaxProperty |= 'inspect' '[' $operand:TowerExpression ']' ':' $property:Identifier;");
+    q_labels(&f, "import tower; var node: syntax(Expression) = syntax(Expression, 42); var width = syntax_info(node).si|", "size");
+    q_labels(&f, "import tower; var width = syntax_info(syntax(Expression, 0x3efff2b0)).si|;", "size");
+    q_labels(&f, "import tower; var data: i32[2]; var n = syntax_info(syntax(Expression, data)).ex|;", "extent");
+    q_labels(&f, "import tower; var i = 0; var n = syntax_info(syntax(Expression, i++)).|;", "static_type|layout_type|size|alignment|is_array|source_start|source_end|child_count|text|name|rule|is_immediate|is_integer");
+    q_labels(&f, "import tower; var n = syntax_info(syntax(Identifier, item)).si|;", "");
+    q_labels(&f, "import tower; import lib.inspection; var node = syntax(CoreReturn, return 42;); var text = inspect[node]:te|;", "text");
+    q_labels(&f, "import tower; var node = syntax(CoreReturn, return 42;); var n = syntax_info(node).|", "source_start|source_end|child_count|text|name|rule");
+    q_labels(&f, "import tower; fn describe(node: syntax()): void { var n = syntax_info(node).so|; }", "source_start|source_end");
+
     q_case(&f, "completion: named syntax captures");
     q_file(&f, "lib/recipe.tower", "import tower; parse Quantity = $amount:Number $unit:Identifier; parse Recipe = 'recipe' $name:Identifier '{' $items:Quantity* '}';");
     q_labels(&f, "import tower; import lib.recipe; fn show(dish: syntax(Recipe)): void { dish.| }", "name|items");

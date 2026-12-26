@@ -76,11 +76,25 @@ fn sem_run_actual(c: SemanticContext*, node: void*): void* {
     return node;
 }
 
-fn sem_checked_builtin_name(name: u8*): bool {
-    return name == "checked_info" || name == "checked_output" || name == "checked_item"
-        || name == "checked_parameter" || name == "checked_local" || name == "checked_attribute"
-        || name == "report" || name == "run_result_type" || name == "run_block_depth" || name == "checked_operand" || name == "fresh_identifier";
+// Resolve the spelling once for both argument checking and projection.
+enum CheckedCall: u32 { None, Info, Output, Item, Parameter, Local, Attribute, Report, ResultType, BlockDepth, Operand, Fresh }
+
+fn sem_checked_builtin(name: u8*): CheckedCall {
+    if name == "checked_info" { return CheckedCall.Info; }
+    if name == "checked_output" { return CheckedCall.Output; }
+    if name == "checked_item" { return CheckedCall.Item; }
+    if name == "checked_parameter" { return CheckedCall.Parameter; }
+    if name == "checked_local" { return CheckedCall.Local; }
+    if name == "checked_attribute" { return CheckedCall.Attribute; }
+    if name == "report" { return CheckedCall.Report; }
+    if name == "run_result_type" { return CheckedCall.ResultType; }
+    if name == "run_block_depth" { return CheckedCall.BlockDepth; }
+    if name == "checked_operand" { return CheckedCall.Operand; }
+    if name == "fresh_identifier" { return CheckedCall.Fresh; }
+    return CheckedCall.None;
 }
+
+fn sem_checked_builtin_name(name: u8*): bool { return sem_checked_builtin(name) != CheckedCall.None; }
 
 fn sem_checked_shadowed(c: SemanticContext*, site: void*, name: u8*): bool {
     if sem_call_uses_value(c, site) { return true; }
@@ -96,7 +110,7 @@ fn sem_checked_info_call(c: SemanticContext*, base: void*): bool {
     var callee = sem_member(base, "name");
     if callee == null || sem_member(callee, "base") != null || sem_member(callee, "field") != null { return false; }
     var name = sem_identifier(c, callee);
-    if !sem_ok(c) || name != "checked_info" { return false; }
+    if !sem_ok(c) || sem_checked_builtin(name) != CheckedCall.Info { return false; }
     return !sem_checked_shadowed(c, callee, name);
 }
 
@@ -131,33 +145,24 @@ fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): v
 }
 
 fn sem_checked_call(c: SemanticContext*, n: void*, name: u8*, args: vector(void*)*): bool {
-    if !sem_checked_builtin_name(name) { return false; }
+    var call = sem_checked_builtin(name);
+    if call == CheckedCall.None { return false; }
     var value = sem_get(n);
     if value == null { return true; }
-    if name == "checked_info" {
+    if call == CheckedCall.Info {
         sem_fail(c, n, "checked_info requires a property access such as checked_info(node).kind");
         return true;
     }
-    if name == "checked_output" {
-        if args.length != 0 {
-            sem_fail(c, n, "checked_output takes no arguments");
-            return true;
-        }
-        value.kind = KSyntaxProperty;
-        value.op = convert(u32, CheckedProperty.Output);
-        value.binding = null;
-        value.type = sem_type_value(c, SChecked, 0, null);
-        return true;
-    }
-    if name == "run_result_type" || name == "run_block_depth" {
+    if call == CheckedCall.Output || call == CheckedCall.ResultType || call == CheckedCall.BlockDepth {
         if args.length != 0 { sem_fail(c, n, sem_cat(c, name, " takes no arguments")); return true; }
         value.kind = KSyntaxProperty;
-        value.op = name == "run_result_type" ? CheckedProperty.RunResultType : CheckedProperty.RunBlockDepth;
+        value.op = call == CheckedCall.Output ? CheckedProperty.Output
+            : call == CheckedCall.ResultType ? CheckedProperty.RunResultType : CheckedProperty.RunBlockDepth;
         value.binding = null;
-        value.type = sem_type_value(c, name == "run_result_type" ? SChecked : SUSize, 0, null);
+        value.type = sem_type_value(c, call == CheckedCall.BlockDepth ? SUSize : SChecked, 0, null);
         return true;
     }
-    if name == "checked_operand" {
+    if call == CheckedCall.Operand {
         if args.length != 2 { sem_fail(c, n, "checked_operand requires a syntax handle and an expected type"); return true; }
         var syntax_value = sem_operand(c, args.data[0], null);
         if !sem_ok(c) || syntax_value == null { return true; }
@@ -174,7 +179,7 @@ fn sem_checked_call(c: SemanticContext*, n: void*, name: u8*, args: vector(void*
         if sem_ok(c) { sem_push_checked(c, &value.items, type_value); }
         return true;
     }
-    if name == "fresh_identifier" {
+    if call == CheckedCall.Fresh {
         if args.length != 1 { sem_fail(c, n, "fresh_identifier requires one syntax(Identifier) value"); return true; }
         var hint = sem_operand(c, args.data[0], null);
         if hint == null || !sem_ok(c) { return true; }
@@ -189,7 +194,7 @@ fn sem_checked_call(c: SemanticContext*, n: void*, name: u8*, args: vector(void*
         sem_push_checked(c, &value.items, hint);
         return true;
     }
-    if name == "checked_item" || name == "checked_parameter" || name == "checked_local" || name == "checked_attribute" {
+    if call == CheckedCall.Item || call == CheckedCall.Parameter || call == CheckedCall.Local || call == CheckedCall.Attribute {
         if args.length != 2 {
             sem_fail(c, n, sem_cat(c, name, " requires a checked_node and an index"));
             return true;
@@ -208,9 +213,9 @@ fn sem_checked_call(c: SemanticContext*, n: void*, name: u8*, args: vector(void*
             sem_fail(c, args.data[1], "Checked child index must be an integer");
             return true;
         }
-        var prop = name == "checked_item" ? CheckedProperty.Item
-            : name == "checked_parameter" ? CheckedProperty.Parameter
-            : name == "checked_local" ? CheckedProperty.Local
+        var prop = call == CheckedCall.Item ? CheckedProperty.Item
+            : call == CheckedCall.Parameter ? CheckedProperty.Parameter
+            : call == CheckedCall.Local ? CheckedProperty.Local
             : CheckedProperty.Attribute;
         value.kind = KSyntaxProperty;
         value.value = target;
@@ -220,7 +225,7 @@ fn sem_checked_call(c: SemanticContext*, n: void*, name: u8*, args: vector(void*
         value.type = sem_type_value(c, SChecked, 0, null);
         return true;
     }
-    if name == "report" {
+    if call == CheckedCall.Report {
         if args.length != 2 {
             sem_fail(c, n, "report requires a site and a message");
             return true;

@@ -200,6 +200,12 @@ test() {
 }
 
 test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_property_separator.tower", "syntax_property_separator.expected", 61, 2, 48);
+    check_fixture_rejection("tests/semantic_invalid/syntax_property_name.tower", "syntax_property_name.expected", 96, 3, 35);
+    check_fixture_rejection("tests/semantic_invalid/syntax_property_custom.tower", "syntax_property_custom.expected", 172, 4, 25);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_call_statement.tower", "run_call_statement.expected", 174, 6, 1);
 }
 

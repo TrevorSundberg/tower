@@ -1,0 +1,4 @@
+import tower;
+parse CoreSyntaxProperty |= 'inspect' '[' $operand:TowerExpression ']' ':' $property:Identifier;
+var node = syntax(Identifier, item);
+var text = inspect[node];

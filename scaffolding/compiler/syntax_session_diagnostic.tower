@@ -76,6 +76,41 @@ fn syntax_selector_hint(value: SyntaxSession*, input: SyntaxDiagnosticInput*, em
 
 // The table supplies only production numbers. Resolve the hint against the
 // current revision, so a cached table never lends text from an older edit.
+fn syntax_diagnostic_alternative(row: SyntaxEmissionProduction*, definitions: FrontendRevision*, kind: void*): SyntaxNode* {
+    if row == null { return null; }
+    var rule = syntax_revision_rule(definitions, row.name, syntax_text_length(row.name));
+    if rule == null || row.alternative >= rule.count { return null; }
+    return syntax_revision_node(rule.alternatives[row.alternative], kind);
+}
+
+// A module can spell the operation and its separator differently. Only
+// suggest a property at the final named term or the literal just before it.
+fn syntax_property_hint(input: SyntaxDiagnosticInput*, emission: SyntaxEmission*, definitions: FrontendRevision*,
+    kind: void*, writer: FormatEngine*): bool {
+    if !input.repairs || !input.complete || input.count != 1 || input.options[0].count != 1 { return false; }
+    var option = &input.options[0];
+    var position = &option.contexts[0];
+    var row = syntax_emission_find_index(emission, position.production);
+    if row == null || row.name != "CoreSyntaxProperty" { return false; }
+    var alternative = syntax_diagnostic_alternative(row, definitions, kind);
+    if alternative == null || position.term >= alternative.items.length { return false; }
+    var last = alternative.items.length - 1;
+    var field = syntax_revision_node(alternative.items.data[last], kind);
+    if field == null || field.literal || field.repetition != 0
+        || bytes_compare(field.capture.data, field.capture.length, "property", syntax_text_length("property")) != 0
+        || bytes_compare(field.text.data, field.text.length, "Identifier", syntax_text_length("Identifier")) != 0 { return false; }
+    if position.term == last {
+        format_text(writer, "Expected a syntax property name such as 'text' or 'child_count'");
+    } else {
+        var separator = syntax_revision_node(alternative.items.data[position.term], kind);
+        if position.term + 1 != last || separator == null || !separator.literal { return false; }
+        format_text(writer, "Expected ");
+        format_text(writer, option.label);
+        format_text(writer, " followed by a syntax property such as 'text' or 'child_count'");
+    }
+    return true;
+}
+
 fn syntax_expected_before(input: SyntaxDiagnosticInput*, emission: SyntaxEmission*, definitions: FrontendRevision*,
     kind: void*): SyntaxNode* {
     if !input.repairs || !input.complete || input.cursor <= input.offset || input.cursor > input.size { return null; }
@@ -84,10 +119,7 @@ fn syntax_expected_before(input: SyntaxDiagnosticInput*, emission: SyntaxEmissio
         var option = &input.options[i];
         if option.insertion || option.starter == ParserNoIndex() { continue; }
         var row = syntax_emission_find_index(emission, option.starter);
-        if row == null { continue; }
-        var rule = syntax_revision_rule(definitions, row.name, syntax_text_length(row.name));
-        if rule == null || row.alternative >= rule.count { continue; }
-        var alternative = syntax_revision_node(rule.alternatives[row.alternative], kind);
+        var alternative = syntax_diagnostic_alternative(row, definitions, kind);
         if alternative == null || alternative.attributes.length == 0 { continue; }
         var attribute = syntax_revision_node(alternative.attributes.data[0], kind);
         var before = syntax_revision_node(attribute.items.data[0], kind);
@@ -146,10 +178,13 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
     defer format_dispose(&output.result);
     var selection = syntax_selector_hint(value, &input, emission, operand);
     var hint = syntax_expected_before(&input, emission, definitions, value.pins.version.kinds.syntax);
+    var writer: FormatEngine = {result: &output.result, ..default};
     if selection != null || hint != null {
-        var writer: FormatEngine = {result: &output.result, ..default};
         if selection != null { format_text(&writer, selection); }
         else { format_bytes(&writer, &hint.text); }
+        return format_storage_finish(&output.result, text);
+    }
+    if syntax_property_hint(&input, emission, definitions, value.pins.version.kinds.syntax, &writer) {
         return format_storage_finish(&output.result, text);
     }
     format_syntax_diagnostic(&input, &output);

@@ -1,5 +1,6 @@
 import tower;
 import semantic_context_types;
+import semantic_integer_literal;
 import semantic_table_probe;
 import foundation_tags;
 import foundation_types;
@@ -203,7 +204,8 @@ fn sem_float_literal(c: SemanticContext*, node: void*): bool {
     var text = sem_token_text(c, node);
     if text == null { return false; }
     var start: usize = text[0] == FloatDecimalMinus ? 1 : 0;
-    if !float_decimal_digit(text[start]) { return false; }
+    // Only a decimal literal can contain an exponent. E is a digit in 0x1E2.
+    if !float_decimal_digit(text[start]) || semantic_literal_base(text) != 10 { return false; }
     for (var i: usize = 0; text[i] != 0; i++) {
         if text[i] == FloatDecimalPoint || text[i] == FloatDecimalExponent || text[i] == FloatDecimalUpperExponent { return true; }
     }
