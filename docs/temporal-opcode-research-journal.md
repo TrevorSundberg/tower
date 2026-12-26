@@ -267578,3 +267578,121 @@ Appending a byte to the private Metal archive made the verifier exit 1.
 These measure the existing production and restore paths under different
 loads. The effect on total Jenkins duration requires an eligible build
 after the new cache has been populated.
+
+### December 26 · Small binding tables and first Wasm edits
+
+Jenkins 1176 missed the
+limit on source_scan revision 31. Builds 1177 and 1181 missed it on
+recursive revision 2. In 1181 the empty input became `3ab`. Repair
+executed 61 of 62 operations in 863,417 ns. Fresh recording took
+159,676 ns, giving a limit of 739,514 ns. Results, history and memory
+passed. The job waited 1,259.709 s and ran for 1,190.696 s before
+failing at internal.sh line 429. The local recipe had passed in
+875.061 s. Inspect the slowest overlapping Jenkins checkpoints first,
+especially Playwright (959 s), package handoffs (939 s) and Node
+(819 s). Reduce redundant setup, simplify fixtures and share related
+assertions while retaining all distinct coverage. No checks changed.
+
+#### What first use costs
+
+On 2fc6e797b the same recursive edit in four positions of one process
+produced identical digests and dispatches. Across 32 processes the
+median was 484 µs for the first and about 30 µs thereafter. In 200
+unmarked processes three first edits exceeded the limit. One took
+1,263,104 ns against 323,227 ns fresh. Import scan also failed once.
+A separate V8 compilation trace found 17 functions compiled during
+the first edit, including growth and migration of a sparse binding
+table. There were none during the next identical transition or
+source_scan revision 31. Tracing itself perturbs the time. Both
+traced recursive runs failed their time check.
+
+The repair lane went from 3 to 30 visited sites in a 74-site module.
+The sparse table started with 15 slots and grew to 31 before moving
+into a dense block. The [serial host](../scaffolding/host/native_opcode_serial.tower)
+now chooses direct indexing when the entire table, including its
+directory pointer, costs at most 1 KiB. Larger tables retain the
+previous policy. This costs up to 1 KiB on short paths. The layout
+changes neither site identity nor eligibility for reuse. No worker
+or compiler-specific scheduling rule changed. The caller also checks
+the recorded short-read flag before calling the prefix comparison.
+A differing byte or count is already observable on that path.
+
+The first experiment priced more growth for all single-block modules.
+It removed the two table functions from the trace and reduced the
+recursive draft from 4,234 to 3,802 bytes against 6,214 fresh. A heap
+sweep missed its time limit at revision 3458 (672,858 ns against
+29,046 ns fresh). That 110-site module used sparse storage in both
+runs. Keep the failure open. A separate direct word-load experiment
+increased Wasm size and missed the latency goal. Neither experiment
+was adopted. The fixed bound preserves sparse storage on larger short
+paths, including the earlier 122-site trap.
+
+#### Paired measurements and regression
+
+Measured on abf2da56d with Xeon Gold 6130 Linux x64, Clang/LLVM
+19.1.7, Node 24.22.3, one guest lane, CPUs 16–31 and no other build.
+Compile serial_receipt.tower with towerc --jobs 1 --emit object.
+Link the same instrumented guest, ordinary oracle and runtime as
+the configured native opcode tests for both targets. Alternate order
+in fresh processes with taskset and /usr/bin/time -v, using the
+ordinary wasm_host.mjs and unmodified thresholds. See
+build/temporal-use-edges/evidence/loads for commands and all exits.
+
+In 200 pairs before the short-read change and new regression, the
+median worst recursive repair fell from 482,193 to 428,501.5 ns.
+The third source scan median moved from 623,213 to 625,103 ns.
+All 800 processes passed. Recursive wall/user/system seconds and peak
+RSS KiB were 0.07/0.11/0.02 and 58,916 before, 0.07/0.10/0.02
+and 58,910 after. The linked recursive Wasm grew 13 bytes. In
+24 additional pairs across 13 checks per target, the control had
+two Wasm recursive_slots timing misses and one on import_scan.
+The bounded version passed. This does not establish the cause of
+every timing miss.
+
+The [binding regression](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+starts at the last site and fills earlier sites on both sides of the
+byte boundary. It checks allocation, the previous occurrence and
+new definitions. It passed on both targets. The first negative
+control lacked the size constant and failed compilation. Restoring
+the constant alone failed the intended Wasm assertion about layout.
+
+With that regression linked, the intermediate version exceeded
+the callback limit by 401 ns on revision 2. Another callback timing
+miss occurred among 64 pairs against the final short-read change.
+All final runs passed. Median worst Wasm callback time fell from
+471,090.5 to 455,587.5 ns. Recursive time moved from 424,836.5 to
+426,457 ns. Source scan moved from 629,342.5 to 632,258.5 ns.
+Across 24 native pairs against abf2da56d the median worst recursive
+edit fell from 377,782 to 365,888 ns. Native recursive wall/user/system
+seconds and peak RSS KiB were 0.04/0.01/0.03 and 1,928 before,
+0.04/0.01/0.02 and 1,938 after. The final heap, recursion, trap,
+recursive slot and callback sweeps accepted 8,639 revisions per
+target with 2,548 cancellations, 1,462 broad edits, zero wrong,
+zero refused, zero fallback, zero history, storage, slow or peak
+errors. Intermittent failures in other runs still count.
+
+#### Corrected Stronghold compiler measurement
+
+Repeated the imported pointer edit `&x` to `&n` with matching peak
+sampling before prefix release and sparse trimming. The same compiler
+guest, ordinary oracle and runtime objects served both layouts.
+On CPU 26 the flat and grouped hosts respectively retained
+6,176,554,291 and 5,910,049,883 bytes. Peak drafts used 2,236,219,604
+and 1,284,563,604 bytes. This supersedes the earlier provisional
+46.2% draft reduction. The corrected savings are 42.56% of peak
+draft and 4.31% of live history. Peak process RSS was 13,315,840 and
+12,856,704 KiB. Repair took 7.746 and 7.854 s in a single pair.
+Ordinary edited compilation took 1.820 s in the grouped process.
+Both histories matched the fresh 626,774,591 rows, digest, Foundation
+and diagnostics. This measures the compiler through Foundation only.
+
+A separate timed run spent 4.810 of 7.070 s inspecting 30.6 million
+operations after the reused calls. Restoring 4,876,903 potential
+writer owners cost another 1.026 s. A further diagnostic counted
+117 large calls with no dispatch out of 135. Their non-overlapping
+union covered 19,274,814 rows in 3.016 s. One call spanning nearly
+four million rows dispatched zero while the next dispatched 1,249
+operations. A general index of the incoming values and memory versions
+of later calls could avoid many inspections. It must establish
+lifetime, control and effect dependencies before skipping anything.
+The retrospective counts alone cannot establish reuse.

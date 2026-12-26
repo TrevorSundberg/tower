@@ -88,6 +88,9 @@ struct Definition { latest: u32; prior: u32; }
 struct DefinitionBlock { slots: Definition[32]; }
 struct StackByte { writer: u32; value: u8; }
 var BindingCount: usize = 256;
+// A small module can change from a handful of sites to a full block
+// on its first edit. Bound the cost of indexing unseen sites directly.
+var SmallBindingBytes: usize = 1024;
 var SparseVisitGrowth: usize = 1024;
 var CallVisitGrowth: usize = 1024/sizeof(SavedVisit);
 // Keep small initial recordings contiguous. Above 24 MiB, doubling
@@ -4034,7 +4037,7 @@ export fn tw_native_splice_clocks(s: Serial*, base: u32, revision: u32, offset: 
 // An equal-length edit wholly inside the prefix already failed the
 // identical-input check. Compare only the possibly changed prefix.
 fn same_observations(old: Trace*, input: ByteBuffer*, offset: usize, tail: usize): bool {
-    if old.short_read || input.length < old.observed { return false; }
+    if input.length < old.observed { return false; }
     if offset >= old.observed { return true; }
     if input.length == old.input.length && tail <= old.observed { return false; }
     var n = old.observed-offset;
@@ -4071,7 +4074,9 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         if !bytes_reserve(&t.input,length) || !bytes_append(&t.input,old.data,offset) ||
             !bytes_append(&t.input,inserted,size) ||
             (tail < old.length && !bytes_append(&t.input,old.data+tail,old.length-tail)) { return false; }
-        if same_inputs && !s.plan.ready && same_observations(&s.old,&t.input,offset,tail) {
+        // A non-identical edit to a short read has already changed
+        // either an observed byte or the count. No prefix scan is needed.
+        if same_inputs && !s.plan.ready && !s.old.short_read && same_observations(&s.old,&t.input,offset,tail) {
             s.unchanged = true;
             s.replace_input = true;
         }
@@ -4233,8 +4238,10 @@ fn open_lane(s: Serial*, lane: Lane*): bool {
     var block = binding_count(s,0);
     var initial = (count+(!short && count < block ? count/2 : count/4))|1;
     if initial < 15 { initial = 15; }
+    var dense = block*sizeof(Binding);
     var sparse = (s.sites > BindingCount && short) ||
-        (count < block && (3*initial+1)*sizeof(SiteBinding) < block*sizeof(Binding));
+        (count < block && dense+sizeof(Binding*) > SmallBindingBytes &&
+            (3*initial+1)*sizeof(SiteBinding) < dense);
     if s.accepted != 0 && s.coordinator.next == null && sparse {
         if !grow_bindings(lane,initial) { return false; }
     } else {

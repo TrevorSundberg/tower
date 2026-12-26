@@ -25,16 +25,24 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · First Wasm edits
+
+Jenkins 1176, 1177 and 1181 missed the broad edit time limit.
+The [small binding table measurements](temporal-opcode-research-journal.md#december-26--small-binding-tables-and-first-wasm-edits)
+show lower median worst-case recursion time across 200 pairs. The
+source scan took about the same time. Both targets passed the five
+extended sweeps locally with the final change. The intermittent
+timing failures remain open pending independent qualification.
+
 ### December 26 · Memory producers across retained compiler calls
 
 The [Stronghold alias edit](temporal-opcode-research-journal.md#december-26--share-the-memory-producers-of-retained-calls)
-retained 5.91 GB, down from 6.18 GB. The earlier draft peak comparison
-needs repeating with the added samples before prefix release and
-sparse trimming. The compiler dispatched 4,173 guest
+retained 5.91 GB, down from 6.18 GB. The [repeat with corrected peak sampling](temporal-opcode-research-journal.md#corrected-stronghold-compiler-measurement)
+measured 1.28 GB of draft storage, down from 2.24 GB. The compiler dispatched 4,173 guest
 operations and inspected 31.1 million. All 626,774,591 rows matched
 the fresh history, including producer links. Both targets also passed
 8,639 accepted revisions each in the five extended guest sweeps.
-The compiler edit took 7.12 s versus 1.74 s for ordinary compilation.
+In the repeat the compiler edit took 7.85 s versus 1.82 s for ordinary compilation.
 The full compiler sweeps and a latency advantage remain open.
 
 ### December 26 · A shifted call and a Stronghold alias edit
