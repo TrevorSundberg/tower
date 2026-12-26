@@ -265527,3 +265527,12 @@ belong to the same checked execution. This is a result for the
 guarded array projections on both target widths. Tower and Lean
 also checked the general proof export with an extra alias.
 No runtime, compiler admission or temporal repair behavior changed.
+
+### 2026-12-26 · Check release after local slot changes
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--which-frame-owns-the-final-free)
+records the derivation of a guarded allocation's final copy and
+free from the projected frame. The checks use the actual owner
+and last temporary on both targets. A same-address reference
+lacks the required ownership. This extends the optional proof
+audit without changing compiler admission or temporal repair.

@@ -3215,6 +3215,14 @@ compiler's projection of the instructions and proves properties
 of the memory model. It gives no general guarantee for other
 Stronghold programs or generated machine code.
 
+The [general cleanup check](../../tests/proof_lean_owner_release.tower)
+follows the actual owner and final temporary when slot numbers
+change. It checks the copied address and permission to free the
+array. An extra local moves the last temporary from 62 to 64.
+The proof covers a matching frame and writes that leave the owner
+slot untouched. Connecting all body instructions to this condition
+remains an open step for arbitrary guarded programs.
+
 ### Read prices by index
 
 [Read prices](stronghold_access/read_price.tower) needs no saved

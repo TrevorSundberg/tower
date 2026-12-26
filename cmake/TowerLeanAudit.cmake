@@ -816,6 +816,26 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.advanceOffer
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.reaches
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.reachAll
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.physicalEnd
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.partEnd
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.groupEnd
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.frameEnd
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.frameOwner
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.releaseTail
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.ReleaseTail.suffix
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.mustOwn
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.cannotRepeat
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Safe.ownerCopy
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Safe.closeOwner
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.readyAfterFill
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.readyAfterBody
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.releaseOnPath
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.rootFits
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Safe.rootImage
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Safe.keepsOwner
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.afterWrites
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.releases
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.everyRelease
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.save
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.savedBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.restoreWord
@@ -891,6 +911,14 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.atSecondDisplay
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.showSecond
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.twoDisplaysBoth
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.admittedSuffixBoth
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.wrongReleaseSource
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.elementReleaseDenied
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.repriceSuffix
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.repriceSuffixBoth
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.exchangedRelease
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.exchangeControls
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.rootControls
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Bound.lastCopy
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.lastCopyBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.repriceLastCopy

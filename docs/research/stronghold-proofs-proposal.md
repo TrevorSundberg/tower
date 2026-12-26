@@ -16449,3 +16449,118 @@ skips. Playwright passed 227 with one skip in 655 s. Verification
 covered 302 assets. The archive digest, tree, base and all 53
 source files for 39 examples matched before pushing `23fa74f14`.
 Jenkins queued that revision as item 5026.
+
+### 2026-12-26 · Which frame owns the final free?
+
+**Question.** The previous full execution used slot 62 at cleanup.
+Adding a local moves that slot. Does a checked frame still release
+the same live allocation exactly once?
+
+**Decision.** Derive the cleanup from the recorded instructions,
+declaration order and branch owner. Reuse the same byte transition
+in the fixed example. The [Tower proof generator](../../scaffolding/tests/proof_lean_owner_release.tower)
+extends the optional proof export. The compiler's production
+acceptance rules, lowering and ordinary Tower syntax are unchanged.
+
+**Proved.** For any `GuardCopy.admitGroups` success, induction over
+operations, parts and groups recovers the exact final five words.
+They copy the branch owner to the last declared temporary then
+free through it. That temporary is in bounds and distinct from
+every earlier declaration. Replacing any fitting initializer words
+leaves the suffix intact. `withRelease` checks both operand tags
+against the original slot table in addition to the full structural,
+layout and operand checks.
+
+`OwnerLayout.releases` combines those facts with the guarded call
+contract, actual selected path and same permission trace. It
+covers every fitting initializer list and valid idle caller with
+the required loans, including the null return. On successful
+allocation the owner address fits the target word, even when no
+logical element exists. The initial write establishes its byte
+representation at any stack base in any initial stack. The
+proof permits any successful sequence of in-slot writes away
+from that owner, using each slot's size. On a matching frame
+with the owner tag, the decoded cleanup copies and reads the
+address and reaches the scope's released machine. Equal address
+bits alone cannot confer that tag. The permission checker requires
+ending the parent loan first. After release no continuation
+of the modeled machine can free the same identity again.
+
+**Boundary.** This checks the two actual compiler projections and
+generalizes the cleanup to every guarded projection satisfying
+these premises. The projection, abstract allocation events, layout
+inputs and separation of stack and heap remain explicit assumptions.
+For a general body the theorem still takes the successful sequence
+of writes to other slots as a premise. It does not show that every
+instruction in every admitted body performs just those writes.
+The existing example has a separate proof of its complete successful
+path. Whole-profile safety, concurrency and backends remain open.
+
+**Controls and replay.** Exchange the final two pointer temporary
+IDs in both the declaration table and the rows. The proof now
+uses slot 60 instead of 62. A one-sided exchange still passes
+operand typing and fails the joint check. Adding the extra
+`raw` alias from the previous entry moves cleanup to 64.
+The general proof exporter for that source gave 1,123 axiom-free
+queries. The default kernel and Tower with one and four workers
+accepted it. Tower agreed on 6,678 declarations through line
+2,066,096. On the original program the controls also reject a
+reference substituted for the owner, a write back to the owner
+with equal bytes and a write beyond the frame.
+
+I first ran the general proof separately. Integration exposed an
+ambiguous `fill` when the other modules were open. The integrated
+generator now names `LifetimeOfArray.fill`. A second check failed
+because the registered names were in a different order from the
+proof export. I moved the same 20 general results and eight
+example checks to their export positions, retaining exact equality
+with the expected report.
+
+On `1b19e1c42` with this increment, configure with Lean 4.37 and
+`TOWER_LEAN_KERNEL=ON`. Build `tower-proof-check` and
+`tower-check-lean`. In the build directory run
+
+```sh
+ctest --no-tests=error -V -R '^tower-proof-((shared|round|guarded-restore|guarded-changes)|lean-guarded-changes)$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+The five tests passed in 372.60 s including a 62 s pause during
+the qualification timing tests. Lean reported no axioms for all
+1,250 queries. Its default kernel accepted the export. Both Tower
+worker counts agreed at line 2,269,395 after 6,981 declarations.
+The export SHA-256 was
+`6128c4c12b490c5b00d352034a6c355d174115de2ca1be90f67766d33156a79f`.
+
+Changing one exported proof body at a time to natural zero
+(expression 2022) caused a type mismatch at the changed line
+with both worker counts. The ten targets were `releaseTail`,
+`mustOwn`, `cannotRepeat`, `releaseOnPath`, `rootFits`,
+`Safe.keepsOwner`, `afterWrites`, `releases`, `everyRelease` and
+`exchangedRelease`. Next derive the set of possible body writes
+from the instruction rows, including the alias and flag written
+before array initialization.
+
+**Qualification history.** Jenkins #1158 selected `23fa74f14`
+after 352.573 s in queue. The 1,217.558 s job included a second
+wait for the executor. Jenkins enforced its 20-minute timeout
+on the node through the archive and reported success. The gateway
+does not expose the allocation timestamp separately. It listed
+the archive and checksum but returned 404 on both attempts to
+retrieve either. The public receipt still named `d9eec2ad2`.
+
+The local hook timed out on `3d6bc36b6` after 900.76 s with 127
+of 129 language fixtures and 227 browser passes. An upstream
+advance superseded its rerun at 140.30 s. After integrating
+`725dbf3a2`, the hook reached 98 fixtures and 227 browser passes
+on `33c740357` before timing out at 900.63 s. The longest cases
+cover distinct shader, comment and mobile operation edits. I kept
+all checks. Reusing verified inputs on the same tree reduced x86
+differential from 456 to 44 s and package handoffs from 595
+to 13 s. The full local recipe passed in 843.402 s, including
+162 native tests, 27 drivers, sanitizers, bootstrap, packaging,
+Node (556 passed and two skipped), Playwright (227 passed and
+one skipped), both differential targets, SwiftShader and 302
+assets. The archive digest, 53 files across 39 examples, tested
+tree and base matched before pushing `1b19e1c42`. Jenkins queued
+it as item 5031.
