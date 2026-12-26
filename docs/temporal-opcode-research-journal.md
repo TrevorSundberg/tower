@@ -267959,3 +267959,31 @@ times then varied by less than 0.2 percent in either direction and peak
 RSS by at most 196 KiB. No shipping link options changed. This is a
 repeatable reduction in work at resume. Initial history production
 remains the larger cost.
+
+### 2026-12-26 · Which operands are live after a branch?
+
+[Stronghold's forward stack check](research/stronghold-proofs-proposal.md#2026-12-26--can-a-skipped-write-supply-an-operand)
+tracks operands across both arms of the guarded array body.
+A skipped store cannot supply a reader. Given the same path
+and writes, initially unrelated stack bytes cannot change
+any operand. This does not authorize reusing a changed
+decision. Re-execute it and compare affected bytes and
+live-ins at the join.
+
+### 2026-12-26 · Which bytes determine a guarded execution?
+
+[Stronghold's execution proof](research/stronghold-proofs-proposal.md#2026-12-26--can-initial-stack-bytes-change-a-price-or-its-release)
+now computes the choices and writes from the recorded operands for
+a forward array body. It also accounts for one release on each successful
+model execution. This proof concerns unchanged input on different
+initial stacks. Changed inputs still require re-evaluation and propagation
+through the affected bytes.
+
+### 2026-12-26 · Capture checked array ownership at admission
+
+The Stronghold proof tool now observes the selected array in the
+complete admission walk. A missing owner, an interrupted recorder
+or a later invalid entry frame leaves no selected owner. Seven proof
+exports matched the earlier tool byte for byte and all 59 native proof
+tests passed. [Evidence and assumptions](research/stronghold-proofs-proposal.md#2026-12-26--record-the-array-during-the-admission-walk)
+distinguish this comparison from the separate single-array theorem.

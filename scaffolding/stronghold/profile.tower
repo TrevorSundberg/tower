@@ -743,6 +743,34 @@ fn stronghold_array_frame(program: SemanticProgram*, owner: ArrayOwner*, at: usi
 
 fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
                    trace: StrongholdObserver*): u8* {
+    return stronghold_admit(program, width, budget, at, exports, trace, null);
+}
+
+// Capture the top-level owner or a unique exported owner during admission.
+// Only a successful return supplies a result. The frame belongs to this
+// semantic world and cannot be reused after the program is released.
+struct StrongholdArrayAudit {
+    exported: bool;
+    events: ArrayEvents;
+    frame: FoundationNode*;
+    owner: ArrayOwner;
+}
+
+fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
+                    trace: StrongholdObserver*, array: StrongholdArrayAudit*): u8* {
+    // An export can finish before another export or the initializer fails.
+    // Invalidate that tentative result on every unsuccessful exit.
+    var admitted = false;
+    defer {
+        if array != null && !admitted {
+            array.frame = null;
+            array.owner = default;
+        }
+    }
+    if array != null {
+        array.frame = null;
+        array.owner = default;
+    }
     var pending: work_vector(StrongholdVisit) = default;
     var live: work_vector(void*) = default;
     defer live.dispose();
@@ -869,10 +897,15 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
         // Slot-only proof observers cannot represent its heap operations.
         if node == program.root && trace == null && array_candidate(n) {
             var owner: ArrayOwner = default;
+            if array != null && !array.exported { owner.events = array.events; }
             var issue = check_array_owner(program, budget, at, &owner);
             if issue != null { return issue; }
             var helper_issue = stronghold_array_frame(program, &owner, at);
             if helper_issue != null { return helper_issue; }
+            if array != null && !array.exported {
+                array.frame = n;
+                array.owner = owner;
+            }
             continue;
         }
         if trace == null && n.kind == KFunction && array_function_candidate(n) {
@@ -881,8 +914,16 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
             var signature = stronghold_operation(n, width);
             if signature != null { return signature; }
             var owner: ArrayOwner = default;
+            if array != null && array.exported {
+                if array.frame != null { return "Choose one exported array function for this proof."; }
+                owner.events = array.events;
+            }
             var issue = stronghold_array_function(program, n, budget, at, &owner);
             if issue != null { return issue; }
+            if array != null && array.exported {
+                array.frame = n;
+                array.owner = owner;
+            }
             continue;
         }
         if n.kind == KFunction {
@@ -1068,5 +1109,10 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
         }
         foreach (var param in &n.parameters) { if !stronghold_visit(&pending, budget, param) { return full; } }
     }
+    if array != null && array.frame == null {
+        return array.exported ? "This proof needs an exported function with a scoped array."
+            : "This proof needs a scoped array in the program initializer.";
+    }
+    admitted = true;
     return null;
 }

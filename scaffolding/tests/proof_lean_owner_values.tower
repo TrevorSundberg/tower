@@ -7,14 +7,24 @@ import proof_lean_owner_move;
 import proof_lean_owner_transfer;
 import proof_lean_owner_comparison;
 import proof_lean_owner_join;
+import proof_lean_owner_display;
 import proof_lean_owner_restore;
 import proof_lean_owner_close;
 import proof_lean_owner_release;
 import proof_lean_owner_allocation;
+import proof_lean_owner_stack_rows;
+import proof_lean_owner_stack_future;
+import proof_lean_owner_stack_control;
+import proof_lean_owner_stack_flow;
+import proof_lean_owner_run_execution;
+import proof_lean_owner_run_heap;
+import proof_lean_owner_run_access;
+import proof_lean_owner_run_history;
+import proof_lean_owner_run_example;
 
 // Relate the original owner instructions to both type tags and byte storage.
 // Guard choices, call targets and cleanup remain obligations of admitGroups.
-export fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update: bool): void {
+export fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update: bool, has_display: bool): void {
     puts("namespace OwnerLayout");
     puts("set_option backward.match.sparseCases false");
     puts("");
@@ -531,8 +541,25 @@ export fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update
     if has_test {
         owner_comparison_byte();
         owner_compare();
-        if has_update { owner_join(); }
+        if has_update {
+            owner_join();
+            if has_display { owner_display_path(); }
+        }
     }
+    owner_stack_rows();
+    owner_stack_future();
+    owner_stack_walk();
+    owner_stack_preserve();
+    owner_stack_checked();
+    owner_stack_route();
+    owner_stack_order();
+    owner_stack_flow();
+    owner_stack_slots();
+    owner_stack_prices();
+    owner_run_execution();
+    owner_run_heap();
+    owner_run_access();
+    owner_run_history();
 }
 
 // These controls additionally refer to specific instructions in guarded_changes.
@@ -700,6 +727,8 @@ export fn lean_owner_examples(): void {
     puts("      if s.id = 5 then {s with id := 4} else s) = false := by decide +kernel");
     puts("#print axioms rejectsChanges");
     puts("end OwnerLayout");
+    owner_stack_route_examples();
+    owner_run_example();
     owner_entry_example();
     owner_sale_example();
     owner_print_example();
@@ -710,5 +739,6 @@ export fn lean_owner_examples(): void {
     owner_transfer_example();
     owner_compare_example();
     owner_join_controls();
+    owner_display_controls();
     owner_close_example();
 }

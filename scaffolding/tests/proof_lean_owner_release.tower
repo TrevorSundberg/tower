@@ -1378,13 +1378,6 @@ fn owner_release_example(): void {
     puts("namespace OwnerLayout");
     puts("open OwnerKinds GuardCopy");
     puts("");
-    puts("theorem projectedWrites :");
-    puts("    coversFrame 32 source32Branch frame32Ids frame32Rows = true ∧");
-    puts("    coversFrame 64 source64Branch frame64Ids frame64Rows = true :=");
-    puts("  by decide +kernel");
-    puts("");
-    puts("#print axioms projectedWrites");
-    puts("");
     puts("-- Includes the skipped transfer, whose flag still executes.");
     puts("-- A destination in its skipped body cannot be the live owner.");
     puts("theorem placedWrites :");

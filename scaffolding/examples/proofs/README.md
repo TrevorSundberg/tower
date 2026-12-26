@@ -3286,7 +3286,30 @@ sale price in this example. Try changing 37 to 40. Now the
 assignment is skipped and the sale price stays 40. The
 [join proof](../../tests/proof_lean_owner_join.tower) matches
 the actual accesses to the permissions of the selected path.
-This general stack result reaches the end of the first branch.
+When the very next statement prints through the same
+reference, `OwnerLayout.displayBoth` connects its output
+to the update. The [print proof](../../tests/proof_lean_owner_display.tower)
+checks the borrowed read on either path. Printing the discount
+instead can give the same answer here. It does not give the same
+proof about the sale price.
+
+There is a separate check for the rest of the stack.
+`OwnerLayout.anyPricesBoth` checks the [source of each operand](../../tests/proof_lean_owner_stack_flow.tower)
+on every modeled path for fitting prices of this length. A skipped
+write cannot initialize a slot. Changing unrelated initial stack
+bytes cannot change an operand read given the same path and
+writes.
+
+The [execution proof](../../tests/proof_lean_owner_run_execution.tower)
+then derives the branch choices and writes from the operands. For
+the single array, `OwnerLayout.freshResultBoth` proves that changing
+any initial stack bytes cannot change the optional result. A checked
+stop is possible in this model. The [example proof](../../tests/proof_lean_owner_run_example.tower)
+also proves success on both widths for the original prices and the
+two boundary inputs. The original prints 12, 55, 55. Replacing 37 with
+40 prints 40 three times. Replacing 12 with 20 instead prints 20 three
+times. Each successful execution [releases the array exactly once](../../tests/proof_lean_owner_run_history.tower).
+
 If you change which reference the test reads, check the
 exported theorem names again to see how far the proof goes.
 

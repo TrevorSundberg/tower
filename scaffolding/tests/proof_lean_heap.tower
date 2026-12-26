@@ -1254,6 +1254,46 @@ fn heap_namespace(example: HeapExample, width: u32): void {
     puts(width == 4 ? "32" : "64");
 }
 
+// Stop by the second initializer so rejection also covers partial records.
+fn stop_array_record(data: void*, value: u64, site: ArrayCopySite*): bool {
+    var remaining = bits(usize*, data);
+    if site != null { return true; }
+    if *remaining == 0 { return false; }
+    *remaining = *remaining - 1;
+    return *remaining != 0;
+}
+
+// These are the exported loan examples. Start with successful evidence.
+// Neither a missing initializer owner nor a recorder failure can reuse it.
+fn array_admission_controls(program: SemanticProgram*, audit: StrongholdArrayAudit*, budget: WorkBudget*): bool {
+    var at: usize = 0;
+    if !audit.exported || audit.frame == null || audit.owner.count == 0 { return false; }
+    var length: usize = audit.owner.count > 1 ? 2 : 1;
+    var remaining = length;
+    var probe = *audit;
+    probe.events = {context:bits(void*, &remaining), record:stop_array_record, ..default};
+    probe.exported = false;
+    var missing = stronghold_admit(program, program.pointer_bytes, budget, &at, null, null, &probe);
+    if missing == null || !sem_equal(missing, "This proof needs a scoped array in the program initializer.")
+        || remaining != length || probe.frame != null || probe.owner.count != 0 { return false; }
+    probe.exported = true;
+    var stopped = stronghold_admit(program, program.pointer_bytes, budget, &at, null, null, &probe);
+    if stopped == null || !sem_equal(stopped, "Stronghold ran out of space while checking this array.")
+        || remaining != 0 || probe.frame != null || probe.owner.count != 0 { return false; }
+
+    // A valid exported loan can be recorded before the entry frame fails.
+    // Count every initializer to distinguish this case from early rejection.
+    var root = sem_get(program.root);
+    if root.locals.length == 0 { return true; }
+    var bytes = root.frame_size;
+    root.frame_size = 0;
+    remaining = convert(usize, audit.owner.count) + 1;
+    var late = stronghold_admit(program, program.pointer_bytes, budget, &at, null, null, &probe);
+    root.frame_size = bytes;
+    return late != null && sem_equal(late, "Stronghold found an invalid variable layout. Rebuild from source and check the declaration.")
+        && remaining == 1 && probe.frame == null && probe.owner.count == 0;
+}
+
 // Each change starts from the same admitted, typed program. Re-run
 // the production profile on the entire program. Restore the exact edge
 // before the next change, including an operand whose value can coincide
@@ -1420,26 +1460,45 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     var at: usize = 0;
     // Only the complete scoped owner crosses the production boundary.
     // Other witnesses exercise the heap model on ordinary Tower input.
-    var profile = stronghold_check(program, budget, &at);
-    if audit == HeapAudit.ArrayFunction || array_entry_audit(audit) {
-        if profile != null { return heap_problem(profile); }
-        var selected: FoundationNode* = null;
-        for (var i: usize = 1 .. program.functions.length) {
-            var f = sem_get(program.functions.data[i]);
-            if !array_function_candidate(f) { continue; }
-            if selected != null { return heap_problem("Choose one exported array function for this proof."); }
-            selected = f;
+    var exported = audit == HeapAudit.ArrayFunction || array_entry_audit(audit);
+    var capture: StrongholdArrayAudit = {exported:exported, ..default};
+    var profile: u8* = null;
+    if exported || audit == HeapAudit.Owner {
+        proof.owner.interleaved = interleaved;
+        capture.events.context = bits(void*, &proof.owner);
+        capture.events.record = record_array;
+        if last_use { capture.events.observe = record_reference; }
+        if interleaved {
+            capture.events.observe_reborrow = record_reborrow;
+            capture.events.observe_index = record_index_read;
+            capture.events.observe_word = record_word_use;
+            capture.events.observe_restore = record_restore;
+            capture.events.observe_choice = record_choice;
+            capture.events.observe_local_binding = record_local_binding;
+            capture.events.observe_local_read = record_local_price;
+            capture.events.observe_local_store = record_local_store;
+            capture.events.observe_local_call = record_local_call;
         }
-        if selected == null { return heap_problem("This proof needs an exported function with a scoped array."); }
+        profile = stronghold_admit(program, width, budget, &at, null, null, &capture);
+        if profile != null { return heap_problem(profile); }
+        if capture.frame == null || capture.owner.count == 0 || capture.owner.count != convert(u64, proof.owner.values.length) {
+            return heap_problem("Expected every initializer from the checked array frame.");
+        }
+    } else {
+        profile = stronghold_check(program, budget, &at);
+    }
+    if exported {
+        var selected = capture.frame;
         var owner = &proof.owner;
-        var observed: ArrayOwner = {context:bits(void*, owner), record:record_array, ..default};
-        var issue = stronghold_array_function(program, selected, budget, &at, &observed);
-        if issue != null { return heap_problem(issue); }
+        var observed = &capture.owner;
         owner.count = observed.count;
         owner.output = observed.output;
         project_array_test(owner, &sem_get(selected.body).items.data[1]);
         var target = observed.invocation == null ? null : observed.invocation.binding;
-        if mutate && !private_copy_controls(program, &observed, owner, budget) {
+        if mutate && !array_admission_controls(program, &capture, budget) {
+            return heap_problem("Expected missing and incomplete owner evidence to fail during admission.");
+        }
+        if mutate && !private_copy_controls(program, observed, owner, budget) {
             return heap_problem("Expected a checked private array copy and rejection of every altered call.");
         }
         if target != null {
@@ -1477,24 +1536,8 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     var expected_reads: usize = 0;
     var assignment = false;
     if audit == HeapAudit.Owner {
-        if profile != null { return heap_problem(profile); }
         var owner = &proof.owner;
-        var observed: ArrayOwner = {context:bits(void*, owner), record:record_array, ..default};
-        owner.interleaved = interleaved;
-        if last_use { observed.observe = record_reference; }
-        if interleaved {
-            observed.observe_reborrow = record_reborrow;
-            observed.observe_index = record_index_read;
-            observed.observe_word = record_word_use;
-            observed.observe_restore = record_restore;
-            observed.observe_choice = record_choice;
-            observed.observe_local_binding = record_local_binding;
-            observed.observe_local_read = record_local_price;
-            observed.observe_local_store = record_local_store;
-            observed.observe_local_call = record_local_call;
-        }
-        var issue = check_array_owner(program, budget, &at, &observed);
-        if issue != null { return heap_problem(issue); }
+        var observed = &capture.owner;
         owner.count = observed.count;
         owner.output = observed.output;
         if observed.restored != owner.restored { return heap_problem("Use --record-bindings to check writes from saved numbers."); }

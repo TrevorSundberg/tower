@@ -1,6 +1,8 @@
 import tower;
 import utility_checks;
 import proof_lean_owner_update;
+import proof_lean_owner_print;
+import proof_lean_owner_display;
 
 // Derive the first comparison after a saved read and guarded copy.
 // The value comes from the post-copy heap, the branch from the stack.
@@ -12,6 +14,8 @@ fn owner_compare(): void {
     owner_arm_rows();
     owner_arm_refs();
     owner_arm_apply();
+    owner_print_rows();
+    owner_display_rows();
     compare_call();
     compare_projection();
 }
@@ -486,7 +490,17 @@ fn compare_call(): void {
     puts("        c.Updated arm k w bytes ss ids (reprice vs raw) join a base out stack written b.owner (s r) x z second ∧");
     puts("        Segment a.width heap (((read ++ copies) ++ peek) ++ actions) changed ∧");
     puts("        KeepsSlot k w bytes ss base b.owner st endStack ∧");
-    puts("        KeepsSlot k w bytes ss base (s r) saved endStack");
+    puts("        KeepsSlot k w bytes ss base (s r) saved endStack ∧");
+    puts("          ∀ tmp dst suffix, join = printRows c.via tmp dst ++ suffix →");
+    puts("            c.displayShape arm (s r) tmp dst →");
+    puts("            let amount := if z < c.limit then second else z");
+    puts("            let shown := [HeapAction.scalar (op changed a c.first amount false)]");
+    puts("            let finalStack := printStack ss base w endStack c.via tmp dst amount");
+    puts("            c.Displayed arm k w bytes ss ids (reprice vs raw) join suffix a base out stack");
+    puts("              written b.owner (s r) x z second tmp dst ∧");
+    puts("            Segment a.width heap ((((read ++ copies) ++ peek) ++ actions) ++ shown) changed ∧");
+    puts("            KeepsSlot k w bytes ss base b.owner st finalStack ∧");
+    puts("            KeepsSlot k w bytes ss base (s r) saved finalStack");
     puts("");
     puts("theorem throughComparison {call : Sequence.Invoke} {k w bytes ss b} {p : Program}");
     puts("    {ids raw slots gs ts fin h q i j vs rest} {c : Inspection}");
@@ -529,7 +543,16 @@ fn compare_call(): void {
     puts("    result body shape ready init stride left right cell other");
     puts("  have after := updated.2.2.2");
     puts("  obtain ⟨steps,_,_,_,_,_,_,_,_,_,keptOwner,keptValue,_⟩ := after");
-    puts("  exact ⟨updated,compose prefixTrace steps,root.thenKeep keptOwner,preserved.thenKeep keptValue⟩");
+    puts("  have full := compose prefixTrace steps");
+    puts("  have rootKept := root.thenKeep keptOwner");
+    puts("  have wordKept := preserved.thenKeep keptValue");
+    puts("  refine ⟨updated,full,rootKept,wordKept,?_⟩");
+    puts("  intro addr dst suffix rows apart");
+    puts("  have shown := bound.displayRemainder (repriceTypes accepted types len) (releaseTail later)");
+    puts("    updated shape apart rows left stride");
+    puts("  refine ⟨shown,?_⟩");
+    puts("  obtain ⟨_,_,_,access,_,_,_,_,_,_,_,_,_,_,_,_,_,_,rootAfter,savedAfter,_⟩ := shown");
+    puts("  exact ⟨compose full access,rootKept.thenKeep rootAfter,wordKept.thenKeep savedAfter⟩");
     puts("");
     puts("#print axioms throughComparison");
     puts("end OwnerLayout");

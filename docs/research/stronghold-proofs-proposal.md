@@ -17267,3 +17267,254 @@ passes, one skip and 302 verified assets. Pushed as
 `03455a9f5` and observed queue 5067. Earlier Jenkins #1172
 for `b915630a2` aborted at the 20-minute limit during Wasm
 differential testing, with no verified archive.
+
+### 2026-12-26 · Can a skipped write supply an operand?
+
+**Decision.** Check definite initialization on the actual path.
+Lexical order alone permits a read after a conditional assignment
+when the writer is on just one arm. For the guarded array
+owner, start with the four entry slots. Decode the 14 instruction
+forms and add a destination only when the path executes its
+instruction. Check the arguments before adding that destination.
+Follow branch distances in instructions, including an empty
+alternative or a transfer without a marker. Both arms must pass.
+The [flow check](../../scaffolding/tests/proof_lean_owner_stack_flow.tower)
+explores both successors of a conditional, including an arm
+that a specific price cannot take. Repeated branches may
+expand the search. No cost bound is established.
+
+**Mechanized result.** The [decoder](../../scaffolding/tests/proof_lean_owner_stack_rows.tower),
+[frame proof](../../scaffolding/tests/proof_lean_owner_stack_future.tower)
+and [paths](../../scaffolding/tests/proof_lean_owner_stack_control.tower)
+establish the following for both projected widths.
+
+- `OwnerLayout.readyStackBoth` proves stack progress at any
+  reached instruction or the end of the body. Each source is
+  an entry slot or an actual earlier result on this path.
+  Operand requirements hold. Any destination is a correctly
+  laid out slot inside the frame, separate from the owner
+  and from earlier values. Future writes preserve the owner.
+- `matchingReadsBoth` allows different initial bytes outside
+  the four entry slots. For the same path and writes, every
+  operand read at the next instruction agrees, byte for byte.
+  Later stack writes preserve that operand.
+- `anyPricesBoth` extends the two results to all fitting
+  replacements of the initial prices with the same count.
+  They concern stack effects of a validated projection.
+  Branch choices and result values are abstract. These
+  theorems do not assume that this one example is the only
+  input and do not prove that an arbitrary heap access works.
+
+**Connecting an output.** In
+[guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+the array receives 37 through the first transfer. That is
+below 40 so the sale becomes 12. With 40 in place of 37,
+the assignment is skipped and the program prints 40.
+[The display proof](../../scaffolding/tests/proof_lean_owner_display.tower)
+connects the reference move, indirect load and print to
+the same allocation and selected write or skip. It checks
+the temporary read permission and its return. The saved
+price and reference survive. This result uses both physical
+layouts and every fitting price list of the checked length.
+It reaches the first print. Connecting the subsequent operations
+to release on that same general stack remains open.
+
+**Reproduction.** With the optional Lean 4.37.0 kernel build,
+run the following from the build directory.
+
+```sh
+cmake --build . --target tower-proof-check tower-check-lean --parallel 2
+ctest --no-tests=error -V --stop-on-failure -R '^tower-proof-((shared|round|guarded-restore|guarded-changes)|lean-guarded-changes)$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+ctest --no-tests=error -V --stop-on-failure -R '^tower-proof-lean-export-(scoped_calls|mixed|saved|branch)$'
+```
+
+The first combined audit printed three controls after the
+saved-word lemmas. Matched the expected order to the emitter,
+leaving the names and generated source unchanged. Five tests
+passed in 338.28 s. Four call exports passed in 280.96 s
+after moving the shared emitter to keep compilation within
+the bootstrap budget. The 1,486 axiom reports were empty.
+Lean's default kernel and Tower with one and four workers
+accepted the same 7,643 declarations, SHA-256
+`e49ce30d6a42bb9e6200b707b8be020794419f325333341b42505480f5fd3986`.
+Replacing the value expression of each of 89 theorems
+individually with the natural literal zero at expression
+2022 gave 178 rejections. After a name collision in the
+shell's final batch count, I rechecked every full name,
+changed declaration, record number, exit status and error
+message against all nine batches. Each pair of workers
+reported the same type mismatch on the changed record.
+
+**Scope controls.** On the same 15 callers as the print
+experiment, ordinary `--record-bindings` exports without
+the example flag now include the three stack results.
+All passed both kernels. The heap-specific proof stops
+at the strongest supported point. Six exports reach
+`displayBoth`. Printing the discount or saved word,
+indexing the element directly, inserting a skipped copy
+or omitting the first print leaves the proof at the join.
+An alternative arm or a saved source stops it at the
+comparison. Testing another reference stops it at the
+transfer. A stale alias fails before export. Graph and
+Fast, both widths and both profiles matched expectations
+on these five changed print callers and the stale alias
+in 48 runs. Stronghold rejected all four stale reads
+before output. Ordinary Tower printed 12, 55, 55.
+
+These are optional proof exports. They trust the compiler's
+translation to the model, the specified operations and
+the kernels. There is still no theorem deriving full type
+and memory safety or race freedom from profile acceptance.
+
+**Prior qualification.** Main advanced during attempts
+405 and 407 and after testing the base for 409. Attempt
+409 passed locally in 803.24 s but did not commit. Attempts
+406, 408 and 410 timed out. The last stopped at fixture
+100 of 129 with 227 browser passes and one skip. Retained
+the distinct slow browser cases and reused verified build
+inputs on the complete repeat. Attempt 411 qualified tree
+`c55a0f0ea` on `f773f2e3a` in 861.790 s with 227 browser
+passes, one skip and 302 verified assets. Pushed as
+`1c9f8b8ee`. Queue 5067 for the preceding revision was
+cancelled before allocation. Queue 5081 waited 336.437 s
+before Jenkins #1179 started on `1c9f8b8ee`.
+
+### 2026-12-26 · Can initial stack bytes change a price or its release?
+
+**Decision.** Derive the arguments and next branch at every executed
+instruction. Compare the two stacks by induction through the remaining
+body. Start before the allocation result and owner move, including the
+alias and test. No assumption about equal future choices or future writes
+remains. Use a deterministic step function that can see the decoded
+operation, its arguments and its external state. It cannot inspect the
+caller's other stack bytes. Each step strictly shortens the remaining
+instruction list. A checked stop is a result.
+
+The [execution proof](../../scaffolding/tests/proof_lean_owner_run_execution.tower)
+is parametric in that function. The [array interpreter](../../scaffolding/tests/proof_lean_owner_run_heap.tower)
+uses a single uninitialized allocation, byte reads and writes, the
+recorded guard dispatch and a live flag. The [access proof](../../scaffolding/tests/proof_lean_owner_run_access.tower)
+requires every successful word read to use initialized bytes within
+both the allocation and address space, at the correct alignment.
+It bounds the decoded value by maintaining the byte range invariant
+from the empty heap. Every successful store reads back the exact value
+and leaves every byte outside its destination unchanged. A general
+match split pulled in propositional extensionality and choice. Explicit
+cases on the operation and argument list removed both dependencies.
+
+The [path proof](../../scaffolding/tests/proof_lean_owner_run_history.tower)
+links a successful observation to the actual stack arguments, heap
+effects, successor and writes. The starting live count equals the final
+live count plus executed releases. A successful observation requires
+one release of the original base and no checked stop. Even an unchanged
+heap cannot be read or written through the released array.
+
+For any fitting replacements of the same length on this validated body
+and the same positive representable allocation address, `freshResultBoth`
+proves equal optional observations from *any* initial stacks. That allows
+two stops. At address 4194304 the [registered example](../../scaffolding/tests/proof_lean_owner_run_example.tower)
+also proves success, the full access path and exactly one release on
+both widths for all initial stack bytes.
+
+| Prices | Printed values |
+| --- | --- |
+| 55, 37, 12 | 12, 55, 55 |
+| 55, 40, 12 | 40, 40, 40 |
+| 55, 37, 20 | 20, 20, 20 |
+
+**Check.** Repeat the five registered tests and `leanchecker` command
+above. The isolated build on tree `6faaea2c6` plus the seven proof
+input files passed in 508.49 s for the five tests. The Lean audit
+reported 1,529 results with empty axiom lists. The default kernel and
+Tower with one and four workers accepted 7,776 declarations in 2,823,389
+records. SHA-256 of the registered export was
+`2b0452062d5f49fedf44224e0b988f3575887296aa8509d15b2d9a136f2e6f83`.
+The earlier 1,486-result run above predates these 43 additions. All 15
+ordinary variants requested the 34 general additions. None requested
+the nine example checks. The stale alias still failed before export.
+In separate replays each worker count rejected ten changed execution
+proofs and 23 changed path proofs at their respective altered records.
+
+**Boundary.** This interpreter handles one forward owner body. The
+pointer tests are numeric, the helper case stops, and the projection,
+instruction semantics and kernels remain trusted. The trace is a model
+of access. Multi-object provenance, full permission correspondence past
+the first display, successful cleanup for every input, concurrency and
+the actual compiler acceptance theorem remain open. A separate experiment
+proved initialized, typed operand sources, valid accesses and at most
+one release through an explicit stop on both projections for every fitting
+list of this length. It does not guarantee cleanup when a stop occurs
+while live. Its ten results used no axioms and replayed in Lean and Tower
+with 2,426 declarations. Both worker counts rejected all ten altered terms.
+Integrating this stronger result with the successful path is next.
+
+**Qualification.** Jenkins #1179 on `1c9f8b8ee` aborted after
+1201.364 s during deployment verification. It had 227 browser passes
+and one skip. There was no archive. Main advanced during local attempts
+412, 414 and 416. Attempts 413 and 415 timed out after 227 and 223
+browser passes. The slowest first compiler edits exercise a shader,
+a desktop comment with a 503 response and a mobile operation with a
+missing index. The last two need independent transports. The first
+shares its four inputs across compiler candidates. Kept all cases.
+Reuse only verified build inputs and rerun every phase on the new base.
+
+### 2026-12-26 · Record the array during the admission walk
+
+**Decision.** In the [profile](../../scaffolding/stronghold/profile.tower)
+the driver and [proof exporter](../../scaffolding/tests/proof_lean_heap.tower)
+now use the same admitting walk. The exporter requests one top-level
+or one exported array frame. There is no second lookup and check of
+the selected owner. The walk starts with fresh ownership state. Only
+[callbacks](../../scaffolding/stronghold/array_owner.tower) and a context
+enter from the observer. The production driver supplies no observer.
+It retains the same checks on every public root, the initializer, frame
+layout, the owner and any private helper. Only a successful complete
+walk can return a selected frame and owner. Failed walks clear both
+outputs. Callbacks can already have run. Discard their partial records
+on failure and keep the frontend alive until all frame reads finish.
+
+**Controls.** The loan mutations start with a successful capture.
+Request the other kind of owner, stop accepting events during
+initialization, then let all initializers through and invalidate the
+program frame after checking the exported function. Each must fail
+with no selected owner. Restore the frame and recheck the unobserved
+profile. The first test callback incorrectly signaled failure on a
+transfer. Counting only initializer events fixed the control. The
+ordinary checker still rejects a stale alias. A second exported owner
+still makes the proof request ambiguous.
+
+**Checks.** Build `tower-proof-check` and run
+`ctest --no-tests=error -j 6 -R '^tower-proof-' -E '^tower-proof-lean-'`.
+All 59 tests passed in 26.88 s in the isolated Clang 19 build, including
+the three private loan mutations at both widths. Seven exports matched
+the original byte for byte (prices, lent, relay, restock, saved_price,
+last_use and guarded_changes with `--guarded-example`). The guarded
+source SHA-256 was
+`fa821d16c71f3245395e81d17847b2e244062a5dc63afc3ab7b972cf6e4d9f62`,
+identical to the 1,529-result audit. All 15 ordinary variants matched
+their earlier exports. Five negative requests emitted no proof. The
+Linux driver and the Stronghold guest both compiled to objects.
+Adding observation controls exceeded the bootstrap semantic memory
+budget. Moving the transfer generator alone was insufficient. Grouped
+the array call and loan emitters in the existing decision proof object,
+keeping the same two compilation budgets and the same proof text.
+
+**Boundary.** This removes a second pass in the proof tool. The driver
+does not run Lean. The two invocations can still be given different
+programs. The extraction of the raw rows and the correspondence to
+Foundation remain trusted. In a separate experiment a single Boolean
+decision combining the release, order and initialized-source checks
+implied progress up to a checked stop and valid accesses for every
+supported forward body. This includes the submitted instructions,
+with their original initializers. The body starts with one live array.
+The nine axiom audits passed. Lean and Tower accepted 1,735 declarations.
+Each Tower worker configuration rejected all nine altered terms.
+Next connect this decision to the captured frame and check the full
+instruction list against the same typed input.
+
+**Qualification.** The preceding proof tree passed the full local
+recipe in 847.728 s with 227 browser passes and one skip, 162 native
+and 27 driver tests. Main advanced to `5d9e0d876` during verification,
+so the hook refused that commit. Earlier runs 417 and 418 timed out
+and 419 was superseded. Rerun the entire recipe on the combined tree.

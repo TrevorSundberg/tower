@@ -43,6 +43,23 @@ struct ArrayCopySite {
     second: u64;
 }
 
+// The recorder only supplies callbacks. It cannot preload a checked
+// length, owner, reference count or decision into the walk.
+struct ArrayEvents {
+    observe_local_binding: function(bool, void*, usize, u64);
+    observe_local_read: function(bool, void*, usize, u64);
+    observe_local_store: function(bool, void*, usize, u64, usize);
+    observe_local_call: function(bool, void*, ArrayCopySite*);
+    observe_choice: function(bool, void*, u32, usize, u64, bool, void*);
+    observe: function(bool, void*, bool, u64, usize);
+    observe_reborrow: function(bool, void*, usize, usize, u64);
+    observe_index: function(bool, void*, u64);
+    observe_word: function(bool, void*, bool, usize);
+    observe_restore: function(bool, void*, usize, u64, bool, usize);
+    context: void*;
+    record: function(bool, void*, u64, ArrayCopySite*);
+}
+
 struct ArrayOwner {
     // Only a checked direct call can suspend the owner.
     invocation: FoundationNode*;
@@ -58,23 +75,12 @@ struct ArrayOwner {
     saved_words: usize;
     printed_words: usize;
     restored: bool;
-    observe_local_binding: function(bool, void*, usize, u64);
-    observe_local_read: function(bool, void*, usize, u64);
-    observe_local_store: function(bool, void*, usize, u64, usize);
-    observe_local_call: function(bool, void*, ArrayCopySite*);
-    observe_choice: function(bool, void*, u32, usize, u64, bool, void*);
     after_read: bool;
     late_binding: bool;
-    observe: function(bool, void*, bool, u64, usize);
     indexed: bool;
-    observe_reborrow: function(bool, void*, usize, usize, u64);
-    observe_index: function(bool, void*, u64);
-    observe_word: function(bool, void*, bool, usize);
-    observe_restore: function(bool, void*, usize, u64, bool, usize);
     // Only the proof exporter retains the checked values. The driver
     // needs no second copy and makes no observer calls.
-    context: void*;
-    record: function(bool, void*, u64, ArrayCopySite*);
+    events: ArrayEvents;
 }
 
 // The caller checks the containing frame for width, alignment, bounds and
@@ -632,7 +638,7 @@ fn consume_array_word(use: void*, value: void*, w: u32, layout: ArrayLayout*,
     layout.seen.data[slot] = ArraySavedWord;
     // The branch projection counts only prints on the selected path.
     if !in_arm { result.saved_words++; }
-    if result.observe_word != null && !result.observe_word(result.context, true, slot) {
+    if result.events.observe_word != null && !result.events.observe_word(result.events.context, true, slot) {
         return "Stronghold ran out of space while checking this array.";
     }
     return null;
@@ -669,7 +675,7 @@ fn check_saved_print(row: void*, use: void*, w: u32, layout: ArrayLayout*, resul
         || !array_local(row, w, SUSize, 0, false, layout)
         || !array_typed(use, KPrint, w, SVoid, 0)
         || !array_refers(sem_get(use).value, row, w, SUSize, 0) { return saved_print_issue(); }
-    if result.observe_word != null && !result.observe_word(result.context, false, named) {
+    if result.events.observe_word != null && !result.events.observe_word(result.events.context, false, named) {
         return "Stronghold ran out of space while checking this array.";
     }
     return null;
@@ -760,10 +766,10 @@ fn arm_restore(rows: void**, w: u32, layout: ArrayLayout*, result: ArrayOwner*, 
         || !array_store(end, via, w) || !array_refers(sem_get(end).value, temp, w, SUSize, 0) { return invalid; }
     result.restored = true;
     if grouped {
-        if result.observe_local_store != null
-            && !result.observe_local_store(result.context, slot, convert(u64, index), source) { return full; }
-    } else if result.observe_restore != null
-        && !result.observe_restore(result.context, source, convert(u64, index), true, slot) { return full; }
+        if result.events.observe_local_store != null
+            && !result.events.observe_local_store(result.events.context, slot, convert(u64, index), source) { return full; }
+    } else if result.events.observe_restore != null
+        && !result.events.observe_restore(result.events.context, source, convert(u64, index), true, slot) { return full; }
     return null;
 }
 
@@ -810,11 +816,11 @@ fn arm_copy(rows: void**, owner: void*, assignment: bool, w: u32, layout: ArrayL
         assignment:assignment, saved_source:!indexed, source_slot:source, read:index, write:convert(u64, refs[dest].index), ..default};
     var problem = array_element_transfer(rows, owner, w, layout, result, &site, assignment ? 3 : 2);
     if problem != null { return problem; }
-    if result.record != null {
+    if result.events.record != null {
         var full = "Stronghold ran out of space while checking this array.";
         if local != null {
-            if result.observe_local_call == null || !result.observe_local_call(result.context, &site) { return full; }
-        } else if !result.record(result.context, 0, &site) { return full; }
+            if result.events.observe_local_call == null || !result.events.observe_local_call(result.events.context, &site) { return full; }
+        } else if !result.events.record(result.events.context, 0, &site) { return full; }
     }
     return null;
 }
@@ -838,8 +844,8 @@ fn local_price_read(rows: void**, length: usize, owner: void*, w: u32, layout: A
     var full = "Stronghold ran out of space while checking this array.";
     var name = rows[2];
     var slot = sem_get(name).index;
-    if result.record != null
-        && (result.observe_local_binding == null || !result.observe_local_binding(result.context, slot, index)) { return full; }
+    if result.events.record != null
+        && (result.events.observe_local_binding == null || !result.events.observe_local_binding(result.events.context, slot, index)) { return full; }
     // Any current alias can read the same word first. Only a read
     // through this name discharges its pending use. The first
     // write to the element still ends every local reader.
@@ -883,8 +889,8 @@ fn local_price_read(rows: void**, length: usize, owner: void*, w: u32, layout: A
         *at = sem_get(rows[next]).start;
         if !saved_array_read(&rows[next], layout.frame.locals.data[ref], w, layout)
             || !array_refers(sem_get(rows[next+2]).value, rows[next+1], w, SUSize, 0) { return invalid; }
-        if result.record != null
-            && (result.observe_local_read == null || !result.observe_local_read(result.context, ref, element)) { return full; }
+        if result.events.record != null
+            && (result.events.observe_local_read == null || !result.events.observe_local_read(result.events.context, ref, element)) { return full; }
         next += 3;
     }
     if !reader.used { return invalid; }
@@ -943,7 +949,7 @@ fn arm_write_index(rows: void**, span: usize, owner: void*, w: u32, layout: Arra
             return "Stronghold needs a saved number for this write. Save an initialized array value in a local first.";
         }
         result.restored = true;
-        if result.observe_restore != null && !result.observe_restore(result.context, source, index, false, 0) { return full; }
+        if result.events.observe_restore != null && !result.events.observe_restore(result.events.context, source, index, false, 0) { return full; }
     } else {
         var site: ArrayCopySite = {assignment:true, ..default};
         var operand = sem_get(rows[2]).value;
@@ -970,7 +976,7 @@ fn arm_write_index(rows: void**, span: usize, owner: void*, w: u32, layout: Arra
             return issue;
         }
         index = site.write;
-        if result.record != null && !result.record(result.context, 0, &site) { return full; }
+        if result.events.record != null && !result.events.record(result.events.context, 0, &site) { return full; }
     }
     var dest = convert(usize, index);
     if readers != null {
@@ -1064,7 +1070,7 @@ fn arm_reader(rows: void**, owner: void*, w: u32, layout: ArrayLayout*, refs: Sa
     var slot = sem_get(rows[2]).index;
     var element = convert(usize, index);
     arm_bind(slot, element, layout, refs, readers, result);
-    if result.observe != null && !result.observe(result.context, true, index, slot) {
+    if result.events.observe != null && !result.events.observe(result.events.context, true, index, slot) {
         return "Stronghold ran out of space while checking this array.";
     }
     return null;
@@ -1113,10 +1119,10 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
             var element = refs[source].index;
             arm_bind(slot, element, layout, refs, readers, result);
             result.late_binding = true;
-            if result.record != null && result.observe_reborrow == null {
+            if result.events.record != null && result.events.observe_reborrow == null {
                 return "Use --record-bindings to prove a copy of a saved reference.";
             }
-            if result.observe_reborrow != null && !result.observe_reborrow(result.context, slot,
+            if result.events.observe_reborrow != null && !result.events.observe_reborrow(result.events.context, slot,
                 source, convert(u64, element)) { return full; }
             i += 2;
             continue;
@@ -1146,7 +1152,7 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
                 return problem;
             }
             result.indexed = true;
-            if result.observe_index != null && !result.observe_index(result.context, index) { return full; }
+            if result.events.observe_index != null && !result.events.observe_index(result.events.context, index) { return full; }
             problem = consume_array_word(rows[i+2], rows[i+1], w, layout, result, at, true);
             if problem != null { return problem; }
             if array_typed(rows[i+2], KDeclare, w, SUSize, 0) { copied = true; }
@@ -1244,7 +1250,7 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
             }
         } else {
             if !saved_array_read(&rows[i], layout.frame.locals.data[slot], w, layout) { return invalid; }
-            if result.observe != null && !result.observe(result.context, false, convert(u64, saved.ordinal-1), slot) { return full; }
+            if result.events.observe != null && !result.events.observe(result.events.context, false, convert(u64, saved.ordinal-1), slot) { return full; }
             issue = consume_array_word(end, temp, w, layout, result, at, true);
             if issue != null { return issue; }
             if array_typed(end, KDeclare, w, SUSize, 0) { copied = true; }
@@ -1314,7 +1320,7 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
         // Its result feeds only this comparison. Leave it unnamed.
         source = sem_get(input).index;
         result.saved_words++;
-        if result.observe_word != null && !result.observe_word(result.context, true, source) { return full; }
+        if result.events.observe_word != null && !result.events.observe_word(result.events.context, true, source) { return full; }
     } else if !saved_word_slot(sem_get(input).value, w, layout, &source)
         || !array_local(input, w, SUSize, 0, false, layout) { return invalid; }
     if !array_local(test, w, SBool, 0, false, layout)
@@ -1334,19 +1340,19 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
         fill(storage.data, 0, count * sizeof(ArmWriters));
     }
     var writers = bits(ArmWriters*, storage.data);
-    if result.record != null && result.observe_choice == null {
+    if result.events.record != null && result.events.observe_choice == null {
         return "Use --record-bindings to prove both paths of the array comparison.";
     }
-    if result.observe_choice != null && !result.observe_choice(result.context, 0, source, sem_get(compare.right).bits, direct, choice) { return full; }
+    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 0, source, sem_get(compare.right).bits, direct, choice) { return full; }
     var issue = check_price_arm(branch.body, owner, false, nodes, w, layout, refs, scratch, writes, writers, touched, budget, result, at);
     if issue != null { return issue; }
-    if result.observe_choice != null && !result.observe_choice(result.context, 1, 0, 0, false, choice) { return full; }
+    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 1, 0, 0, false, choice) { return full; }
     // With no else the skipped path makes no writes or local bindings.
     if branch.otherwise != null {
         issue = check_price_arm(branch.otherwise, owner, true, nodes, w, layout, refs, scratch, writes, writers, touched, budget, result, at);
         if issue != null { return issue; }
     }
-    if result.observe_choice != null && !result.observe_choice(result.context, 2, 0, 0, false, choice) { return full; }
+    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 2, 0, 0, false, choice) { return full; }
     // A reference survives only if every arm that wrote this element
     // used that very same slot. No data or condition values enter the join.
     foreach (var index in touched) {
@@ -1452,10 +1458,10 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 refs[saved_slot].index = element;
                 refs[saved_slot].write = refs[destination].write;
                 result.late_binding = true;
-                if result.record != null && result.observe_reborrow == null {
+                if result.events.record != null && result.events.observe_reborrow == null {
                     return "Use --record-bindings to prove a copy of a saved reference.";
                 }
-                if result.observe_reborrow != null && !result.observe_reborrow(result.context, saved_slot,
+                if result.events.observe_reborrow != null && !result.events.observe_reborrow(result.events.context, saved_slot,
                     destination, convert(u64, element)) { return full; }
                 started = true;
                 i += 2;
@@ -1500,8 +1506,8 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 if retained { refs[destination].write = stamp; }
                 result.after_read = true;
                 result.restored = true;
-                if result.observe_restore != null
-                    && !result.observe_restore(result.context, named, write, retained, destination) { return full; }
+                if result.events.observe_restore != null
+                    && !result.events.observe_restore(result.events.context, named, write, retained, destination) { return full; }
                 started = true;
                 i = stamp + 1;
                 continue;
@@ -1542,7 +1548,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                     // Only the destination named by this write can be renewed.
                     // All other aliases must finish their uses beforehand.
                     if retained { refs[site.destination_slot].write = i + finish; }
-                    if result.record != null && !result.record(result.context, 0, &site) { return full; }
+                    if result.events.record != null && !result.events.record(result.events.context, 0, &site) { return full; }
                     if result.reads != 0 { result.after_read = true; }
                     started = true;
                     i += finish + 1;
@@ -1574,7 +1580,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 binding.index = element;
                 binding.write = writes.data[element];
                 if started { result.late_binding = true; }
-                if result.observe != null && !result.observe(result.context, true, index, saved_slot) { return full; }
+                if result.events.observe != null && !result.events.observe(result.events.context, true, index, saved_slot) { return full; }
                 i += 3;
                 continue;
             }
@@ -1587,7 +1593,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 if invalid != null { return invalid; }
                 result.output = index;
                 result.indexed = true;
-                if result.observe_index != null && !result.observe_index(result.context, index) { return full; }
+                if result.events.observe_index != null && !result.events.observe_index(result.events.context, index) { return full; }
             } else {
                 var slot: usize = 0;
                 var issue = array_saved_access(nodes, sem_get(row).value, w, layout, refs, writes.data, false, &slot, at);
@@ -1606,7 +1612,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 // including when several bindings name the very same element.
                 var saved = refs[slot];
                 result.output = convert(u64, saved.index);
-                if result.observe != null && !result.observe(result.context, false, convert(u64, saved.ordinal - 1), slot) { return full; }
+                if result.events.observe != null && !result.events.observe(result.events.context, false, convert(u64, saved.ordinal - 1), slot) { return full; }
             }
             result.reads++;
             if length-i >= 6 && array_typed(nodes[i+2], KDeclare, w, SBool, 0) {
@@ -1636,7 +1642,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 // wrap, since its body is already in this block.
                 writes.data[convert(usize, site.write)] = i + 1;
             }
-            if result.record != null && !result.record(result.context, 0, &site) { return full; }
+            if result.events.record != null && !result.events.record(result.events.context, 0, &site) { return full; }
             if result.reads != 0 { result.after_read = true; }
             i += 2;
         }
@@ -1723,7 +1729,7 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
             || !array_store(nodes[i+2], nodes[i+1], w) { return incomplete; }
         var rhs = sem_get(nodes[i+2]).value;
         if !array_literal(rhs, w, SUSize) { return incomplete; }
-        if result.record != null && !result.record(result.context, sem_get(rhs).bits, null) { return full; }
+        if result.events.record != null && !result.events.record(result.events.context, sem_get(rhs).bits, null) { return full; }
         i += 3;
     }
     var tail: usize = top ? 5 : 6;
@@ -1775,7 +1781,7 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         if site.count != result.count || site.read != site.source || site.write != site.destination {
             return array_copy_issue(nodes, i, length, at);
         }
-        if result.record != null && !result.record(result.context, 0, &site) { return full; }
+        if result.events.record != null && !result.events.record(result.events.context, 0, &site) { return full; }
         i += size;
     }
     if length-i != tail { return unsupported; }
@@ -1804,8 +1810,8 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         *at = sem_get(end[2]).start;
         return "Stronghold cannot read past the array. Choose an index smaller than the allocated length.";
     }
-    if top && result.observe_index != null {
-        if !result.observe_index(result.context, result.output) { return full; }
+    if top && result.events.observe_index != null {
+        if !result.events.observe_index(result.events.context, result.output) { return full; }
         result.reads++;
         result.indexed = true;
     }

@@ -3,7 +3,7 @@ import utility_checks;
 
 // Check both layouts. Track the result through copies and calls. A guard
 // and its branch-local copies must leave the tracked value intact.
-fn lean_call_paths(): void {
+export fn lean_call_paths(): void {
     puts("open Reentrant Recover StaticWalk");
     puts("namespace LocalRows");
     puts("open RuntimeAccess OperandTarget AccessLog OrderedAccess NestedAccess");
