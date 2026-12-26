@@ -1,0 +1,36 @@
+import tower;
+import library.float_vectors;
+import library.graphics.fragment_color;
+
+// The driver checks that unsupported locals point here, including the
+// temporary introduced by projecting a field directly from a call.
+fn tint(): f32_3 { return {0.25, 0.5, 1.0}; }
+
+export fn stored(x: u32, y: u32, color: FragmentColor*): void {
+    var pixel: f32_3 = {0.25, 0.5, 1.0};
+    color.r = pixel.x;
+    color.g = pixel.y;
+    color.b = pixel.z;
+    color.a = 1.0;
+}
+
+export fn projected(x: u32, y: u32, color: FragmentColor*): void {
+    color.r = tint().x;
+    color.g = 0.5;
+    color.b = 1.0;
+    color.a = 1.0;
+}
+
+export fn table(x: u32): u32 {
+    var values: u32[2] = {x, x};
+    return values[0];
+}
+
+export fn missing(x: u32): u32 {
+    var value: u32;
+    return x;
+}
+
+export fn narrow(x: u32): u32 {
+    return convert(u32, convert(u16, x));
+}

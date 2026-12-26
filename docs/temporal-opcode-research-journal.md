@@ -268069,3 +268069,41 @@ separate split was inlined back into the large Wasm function. None
 of these experiments ships. No speed or threshold exception is claimed.
 The logs, hashes, rejected experiments and build commands are under
 `build/temporal-gap-rows/evidence` on the measurement host.
+
+### 2026-12-26 · Locate unsupported fragment locals
+
+A fragment reading an RGBA16F texel into a color and saving three
+components in an `f32_3` failed with “unsupported Foundation statement”.
+Packaged Vulkan and WGSL located the entry header and direct Vulkan
+omitted the file. The same problem affected a generated temporary
+when projecting a field of a returned record.
+
+After the existing fragment paths decline a declaration, use its
+source span for a record, array or missing scalar initializer. Report
+a materialized scalar at its expression when available, sharing the
+indexed type formatter. The Vulkan driver uses the module-aware
+reporter for resolved fragments. A missing export still has no
+declaration. An embedded Vulkan fragment can now report the local in
+the imported module as well as the selector in the consumer. No new
+shader operations are admitted.
+
+On 67d71f724 with Linux x64 Release and LLVM 19, built towerc and the
+shader compute README's check_driver.tower. The five new checks in
+the driver failed as a group against the parent, then passed along with
+the previous indexed tests. In the RGBA16F probe, both shader packages
+located the vector at 9:5, the projected call at 9:16 and a folded u16
+operand at 10:29. Direct Vulkan also located imported word-fragment
+declarations in their own file. Ran 17 inputs with `--emit shader
+--shader-asset fragment --shader-stage fragment` on Linux Vulkan and
+wasm32 WebIDL with one and four workers. All 12 successful shader and
+manifest pairs matched. The same 14 inputs per configuration were
+rejected, seven with revised diagnostics. Validated SPIR-V for Vulkan
+1.1. A raw color accessor could not consume the history image interface,
+so used the color columns example to compare a supported embedded
+artifact. Its ELF and Wasm files matched the parent byte for byte.
+
+After warmup, eight alternating single-worker pairs on CPU 5 with
+the same executable path gave median full WebIDL compile times of
+545.5 and 548 ms on the scalar form, 544.5 and 547.5 ms for the local
+vector and 548 and 550.5 ms for u16. All three medians increased by
+less than one percent and their ranges overlap. No speedup claimed.

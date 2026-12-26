@@ -154,7 +154,13 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         }
         driver_message(2, "Vulkan ", stage == WordShaderStage.Compute ? "word" : stage == WordShaderStage.Vertex ? "vertex" : "fragment", false);
         driver_message(2, " shader entry ", sem_name(selected), false);
-        driver_error(": ", error);
+        if stage == WordShaderStage.Fragment && offset != selected.start {
+            var input = &request.text[DriverSourceText];
+            driver_message(2, ": ", "", false);
+            driver_report(error, offset, input.data, input.length, options.source, request.modules);
+        } else {
+            driver_error(": ", error);
+        }
         return "Cannot lower the requested entry under the requested Vulkan shader profile";
     }
     if selector == null && !span && parameters.push_bytes == 0 { return "Parameter shader import requires a checked ComputeParameters declaration"; }

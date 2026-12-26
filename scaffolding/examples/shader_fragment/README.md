@@ -83,6 +83,22 @@ the same flat fragment with independent vertex-buffer position and color inputs.
 Its [Vulkan f32 variant](../shader_vertex_color/README.md#one-interpolated-f32-on-vulkan)
 pairs a scalar vertex return with a smooth fragment input and checks hardware interpolation.
 
+### Locating an unsupported local
+
+The [driver check](../shader_compute/check_driver.tower) uses
+[five fragment entries](locals.tower) to check diagnostics. For example,
+this command rejects the declaration of `pixel` at line 10, column 5.
+
+```sh
+"$TC" locals.tower --target vulkan1.1 --shader-stage fragment --entry stored -o color.spv
+```
+
+That entry stores an entire `f32_3` in a local. Write the scalar
+components directly to `color.r`, `color.g` and `color.b`, or use initialized
+scalar locals. In `projected`, extracting `tint().x` also needs a temporary
+for the returned vector. The diagnostic points at the call to `tint`.
+Failed exports leave the previous shader in place.
+
 ### Try the two-coordinate fragment
 
 Use a writable extraction of the Linux window shader kit. From the repository

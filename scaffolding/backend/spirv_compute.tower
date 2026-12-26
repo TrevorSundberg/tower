@@ -1790,6 +1790,10 @@ fn image_copy_block(out: ComputeEmission*, entity: void*): bool {
 
 fn indexed_local_error(out: ComputeEmission*, n: FoundationNode*, message: u8*): bool {
     if out.projection != null { n = out.projection; }
+    return statement_error_at(out, n, message);
+}
+
+fn statement_error_at(out: ComputeEmission*, n: FoundationNode*, message: u8*): bool {
     if out.error_offset != null { *out.error_offset = n.start; }
     out.error = message;
     return false;
@@ -1804,7 +1808,8 @@ fn compute_statement_error(out: ComputeEmission*, result: ByteBuffer*): u8* {
     if name[0] == 0 { return out.error; }
     var start = result.length;
     defer { result.length = start; }
-    if !shader_text(result, "Indexed compute cannot store a runtime ") || !shader_text(result, name) { return out.error; }
+    var prefix = out.stage == WordShaderStage.Fragment ? "Fragment shader cannot store a runtime " : "Indexed compute cannot store a runtime ";
+    if !shader_text(result, prefix) || !shader_text(result, name) { return out.error; }
     for (var i: u32 = 0 .. t.pointers) {
         if !bytes_push(result, b'*') { return out.error; }
     }
@@ -2268,6 +2273,21 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         if id == 0 { return false; }
         out.returned = id;
         return true;
+    }
+    if out.stage == WordShaderStage.Fragment && n.kind == KDeclare {
+        if n.type.pointers == 0 && n.type.scalar == SStruct {
+            return statement_error_at(out, n, "Fragment shader cannot store this local vector or record. Use individual scalar components");
+        }
+        if n.type.pointers == 0 && n.type.scalar == SArray {
+            return statement_error_at(out, n, "Fragment shader does not support local arrays");
+        }
+        if n.value == null && (shader_word(out, n) || shader_scalar(n, SBool)) {
+            return statement_error_at(out, n, "Fragment shader requires an initializer for this local");
+        }
+        out.unsupported_local = &n.type;
+        // An implicit conversion may introduce a temporary with only the block's location.
+        var value = n.value == null ? n : sem_get(n.value);
+        return statement_error_at(out, value.start < value.end ? value : n, "Fragment shader does not support this local type");
     }
     if out.indexed != null && n.kind == KDeclare {
         if n.type.pointers == 0 && n.type.scalar == SStruct {
@@ -3519,7 +3539,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     }
     if stage == WordShaderStage.Fragment {
         if out.rgba_output && !fragment_word_locals(&out, selected.body) { return out.error; }
-        if !fragment_body(&out, selected.body) { return out.error; }
+        if !fragment_body(&out, selected.body) { return compute_statement_error(&out, result); }
         if out.volume_array != null && !out.volume_read { return "bound volume array requires a sample or extent query"; }
         if out.uniform_parameter != null && !out.uniform_read { return "bound uniform requires a scalar field read"; }
         if out.storage_parameter != null && !out.storage_read { return "bound storage image requires a texel read"; }

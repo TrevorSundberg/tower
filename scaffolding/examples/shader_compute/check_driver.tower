@@ -106,13 +106,25 @@ export fn main(argc: i32, argv: u8**): i32 {
         && tool_process_status(tool_process(argv[3], &validate[0])) == 0 && driver_read_file(output, &next)
         && (next.length != original.length || memcmp(original.data, next.data, next.length) != 0),
         "Second export should produce a different valid shader") { return 1; }
-    var copies: ByteBuffer = default;
-    defer bytes_dispose(&copies);
+    var fixture: ByteBuffer = default;
+    defer bytes_dispose(&fixture);
     var prefix = strlen(argv[2]);
     while prefix != 0 && argv[2][prefix - 1] != 47 { prefix--; }
-    var relative = "indexed_frame/copies.tower";
-    if !bytes_append(&copies, argv[2], prefix) || !bytes_append(&copies, relative, strlen(relative) + 1) { return 1; }
-    indexed[1] = copies.data;
+    var relative = "../shader_fragment/locals.tower";
+    if !bytes_append(&fixture, argv[2], prefix) || !bytes_append(&fixture, relative, strlen(relative) + 1) { return 1; }
+    var fragment: u8*[11] = {argv[1], fixture.data, "--target", "vulkan1.1", "--entry", null,
+        "--shader-stage", "fragment", "-o", output, null};
+    if !shader_check(shader_local_error(&fragment[0], "stored", "locals.tower:10:5: Fragment shader cannot store this local vector or record")
+        && shader_local_error(&fragment[0], "projected", "locals.tower:18:15: Fragment shader cannot store this local vector or record")
+        && shader_local_error(&fragment[0], "table", "locals.tower:25:5: Fragment shader does not support local arrays")
+        && shader_local_error(&fragment[0], "missing", "locals.tower:30:5: Fragment shader requires an initializer")
+        && shader_local_error(&fragment[0], "narrow", "locals.tower:35:25: Fragment shader cannot store a runtime u16\n")
+        && shader_file_matches(output, next.data, next.length),
+        "Fragment errors should locate the declaration or expression and preserve the previous shader") { return 1; }
+    fixture.length = prefix;
+    relative = "indexed_frame/copies.tower";
+    if !bytes_append(&fixture, relative, strlen(relative) + 1) { return 1; }
+    indexed[1] = fixture.data;
     indexed[5] = "read_copy";
     if !shader_check(tool_process_status(tool_process(argv[1], &indexed[0])) == 0
         && tool_process_status(tool_process(argv[3], &validate[0])) == 0 && driver_read_file(output, &next)
