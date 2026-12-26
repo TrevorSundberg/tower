@@ -149,6 +149,79 @@ fn check_retained_heap(): void {
     }
 }
 
+// A store into an earlier owner and a wide resize both survive the
+// call. The source address is recycled before the join. The replacement
+// must get neither its previous contents nor its writer.
+fn check_retained_bytes(): void {
+    var steps: CompiledEntryStep[3] = default;
+    steps[1].tag = convert(u32,NativeOpcode.Store)+1;
+    steps[1].width = 8;
+    steps[2].tag = convert(u32,NativeOpcode.Reallocate)+1;
+    var base = InterpreterStackBytes;
+    var s: Serial = {steps:&steps[0],sites:countof(steps),isolated:true,limit:64,heap_end:base,..default};
+    s.lane = &s.coordinator;
+    s.lane.pc = 1;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    var old = &s.old;
+    var t = &s.draft;
+    var owner = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    var source = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    t.ranges.enabled = true;
+    var stores: Binding = default;
+    var byte: u8 = 73;
+    var source_store = append(&s,{site:1,value:byte,inputs:{0,source,0},..default},&stores);
+    transfer(&s,base+16,1,&byte,source_store);
+    var updated = append(&s,{site:1,value:91,inputs:{0,owner,0},..default},&stores);
+    byte = 91;
+    transfer(&s,base,1,&byte,updated);
+    var moved = heap_visit(&s,NativeOpcode.Reallocate,base+16,32);
+    var replacement = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    require(s.problem == null && t.ranges.writes.length == 3 && t.transfers.length == 16 &&
+        t.transfers.data[0] == 73 && saved_word(t,replacement) == base+16,"Missing recorded resize payload");
+    *old = *t;
+    *t = default;
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        s.heap_end = base;
+        s.free_bytes = 0;
+        var shift: CallShift = default;
+        require(retain_allocations(&s,&shift,source,null) && extend_rows(&t.visits,&old.visits,source),
+            "Lost resize source");
+        var prefix: u32[5] = default;
+        for (var i: u32 = 1; i <= source; ++i) { prefix[i] = i; }
+        // Place the new births beyond the interval bitmap's absolute reach.
+        for (var i = 0; i < 8; ++i) { append(&s,{value:5,..default},null); }
+        shift = {before:source,after:convert(u32,draft_count(t)),prefix:source,
+            bindings:&prefix[0],transfers:1,..default};
+        require(bytes_push(&t.transfers,0) && bytes_append(&t.transfers,old.transfers.data,old.transfers.length),
+            "Missing shifted transfer pool");
+        var bindings: Binding[3] = default;
+        for (var i = source+1; i <= replacement; ++i) {
+            var row = read_visit(old,i);
+            if i == moved { row.site = 2; }
+            row.inputs[0] = moved_id(&shift,row.inputs[0]);
+            require(append(&s,row,&bindings[row.site]) == moved_id(&shift,i),"Missing shifted resize visit");
+        }
+        t.ranges.enabled = true;
+        var last = moved_id(&shift,replacement);
+        var ok = pass == 0 ? retain_producers(&s,&shift,last) : restore_writers(&s,&shift,last,null);
+        require(ok && s.problem == null && s.scratch_bytes == 0 && t.ranges.enabled &&
+            t.ranges.writes.length == 3,"Lost retained writers");
+        transfer(&s,base,1,&byte,0);
+        require(byte == 91 && t.uses.length == 1 && t.uses.data[0].writer == moved_id(&shift,updated),
+            "Earlier owner lost its shifted writer");
+        transfer(&s,base+32,1,&byte,0);
+        require(byte == 73 && t.uses.length == 2 && t.uses.data[1].writer == moved_id(&shift,moved),
+            "Shifted resize lost payload or writer");
+        transfer(&s,base+16,1,&byte,0);
+        require(s.problem == null && byte == 0 && t.uses.length == 3 && t.uses.data[2].writer == 0,
+            "Replacement inherited the source writer");
+        dispose(t);
+        *t = default;
+    }
+}
+
 // A released span and its live neighbor share a line. Force both the
 // single-writer mask and a dense row, then grow the index between uses.
 fn check_heap_generations(): void {
@@ -2011,6 +2084,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if heap || strcmp(argv[1],"heap-sweep") == 0 {
         check_heap_join();
         check_retained_heap();
+        check_retained_bytes();
         check_heap_generations();
         check_wide_moves();
         return check_heap_splices(s,heap ? 4 : 200);

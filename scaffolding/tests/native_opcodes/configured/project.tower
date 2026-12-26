@@ -2,10 +2,13 @@ import tower;
 import plain;
 import retained;
 import splice_checks;
+import {fork,_exit,tool_process_wait,tool_process_status} from ...tools.tool_process_linux;
+import {atoi} from library.libc;
 
 extern fn getenv(key: u8*): u8*;
 extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn exit(code: i32): void;
+extern fn puts(message: u8*): i32;
 
 fn build(): bool {
     var tool = getenv("TOWERC") ?? "towerc";
@@ -21,8 +24,23 @@ fn build(): bool {
     // native default through the normal driver entry point.
     var plain_options: u8*[6] = {"--numeric-semantics", "deterministic", "--optimized-ir", "plain.ll", option, null};
     var retained_options: u8*[8] = {"--numeric-semantics", "deterministic", "--raw-ir", "retained.raw.ll", "--optimized-ir", "retained.cells.ll", option, null};
-    return plain_object(tool, source, target, "plain.o", &plain_options[0])
-        && retained_object(tool, source, target, "retained.o", &retained_options[0], -1, isolated) == 0;
+    // Both compilers use one worker. They read immutable inputs and
+    // write separate products. Join the oracle even if recording fails.
+    var jobs = getenv("TOWER_BUILD_JOBS");
+    var child: i32 = 0;
+    if jobs != null && atoi(jobs) >= 2 {
+        child = fork();
+        if child < 0 { puts("Cannot start ordinary opcode build"); return false; }
+        if child == 0 {
+            _exit(plain_object(tool, source, target, "plain.o", &plain_options[0]) ? 0 : 1);
+            return false;
+        }
+    } else if !plain_object(tool, source, target, "plain.o", &plain_options[0]) { return false; }
+    var recorded = retained_object(tool, source, target, "retained.o", &retained_options[0], -1, isolated) == 0;
+    var ordinary = child == 0 || tool_process_status(tool_process_wait(child)) == 0;
+    if !ordinary { puts("Ordinary opcode build failed"); }
+    if !recorded { puts("Retained opcode build failed"); }
+    return ordinary && recorded;
 }
 
 var checks = getenv("TOWER_SPLICE_TESTS");

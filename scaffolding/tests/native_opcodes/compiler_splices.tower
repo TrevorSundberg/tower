@@ -9,6 +9,7 @@ import {require,compare,project} from serial_checks;
 import oracle;
 
 extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
+extern fn fflush(stream:void*):i32;
 
 fn mix(h: u64, x: u64): u64 { return (h ^ x)*1099511628211; }
 
@@ -195,7 +196,12 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
     }
     repaired = digest_suffix(s,repaired);
     recorded = digest_suffix(r,recorded);
-    require(repaired == recorded,"Wrong live compiler digest");
+    if repaired != recorded {
+        printf("history=1 revision=%lu actual=%lu cold=%lu rows=%lu fresh_rows=%lu\n",
+            s.accepted,repaired,recorded,visit_count(t),visit_count(cold),0,0,0);
+        if sizeof(usize) == sizeof(u64) { fflush(null); }
+        trap("Wrong live compiler digest",1);
+    }
     if t.stats.executed >= cold.stats.occurrences-cold.stats.occurrences/10 {
         ++stats.broad;
         require(s.repair_bytes != 0,"Unmeasured broad repair");

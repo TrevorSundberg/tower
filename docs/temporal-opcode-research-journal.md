@@ -266791,3 +266791,126 @@ flag and the surviving saved value in ordinary Foundation.
 When an edit changes that decision, temporal execution must
 still re-execute through the join and compare the affected
 bytes. The proof supplies no reason to refuse an edit.
+
+### December 26 · Bound allocation tracking to each reused call
+
+The serial host used the last absolute visit ID to size a temporary
+bitmap. A short call late in a run paid for all the earlier visits.
+[Writer restoration](../scaffolding/host/native_opcode_serial.tower)
+now uses one bit per visit in the reused interval. The first bit is
+the first visit after the cut. Before relocation the released owner's
+birth is relative to the old cut. A live owner's birth is relative to
+the new cut. Stores to owners from earlier calls still need the exact
+address and lifetime check. A generation can die and another object can
+occupy the same address. A matching address alone cannot revive a writer.
+
+The candidate owns the scratch until restoration returns. Charge it
+through workspace storage and restore range indexing on every exit.
+If scratch allocation fails, resolve each owner individually against
+the same recorded lifetimes. Neither path re-executes a prefix. This
+change reduces temporary memory during a match. It leaves the retained
+representation and the decision to reuse a call unchanged.
+
+#### Which writer reached the caller
+
+The [recursive guest](../scaffolding/tests/native_opcodes/recursive_slots.tower)
+grows a 16-byte caller allocation to 32 bytes inside the middle call.
+The caller reuses the old address and reads the moved byte. The test
+checks that the resize occurred inside the reused call, released the
+right owner and produced a byte consumed after return. The first and
+middle calls stay reusable across the insertions and deletions. The
+last call may need new work when its incoming bytes change. Both
+streams, the exact set of reused calls, new occurrence order and the
+fresh digest are checked across edit, cancellation, undo and repeat.
+
+A separate [small history](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+checks an earlier owner, the moved payload and the recycled address
+both with scratch and with exact lookups. An early test draft left
+the source store outside the interval. Moving it inside and enabling
+writer tracking before that store made the negative control fail.
+Removing the owner check now exits 1 with “Replacement inherited the
+source writer”. A diagnostic build logged 1 byte of scratch for six
+visits after cut 12, previously 3. In the linked guest, cut 4643 to
+visit 6853 used 277 bytes, previously 857. These are the temporary
+bitmap sizes for individual joins.
+
+#### Edit in an imported Stronghold function
+
+On Linux x64, Xeon Gold 6130, LLVM 19, one worker on CPU 26, run the
+[retained frontend check](../scaffolding/tests/native_opcodes/retained_frontend.md)
+with the Stronghold guest on the ordered and alias inputs 0007 and
+0008. Only the imported pointer changes from `&x` to `&n`. Both
+projects contain 536 bytes. The independent Graph and Fast runs at
+one and four workers printed 96 then 119. Foundation and diagnostics
+matched. Compiling the retained Foundation and the clean source
+produced identical x64 objects and executables for each revision.
+LLVM emission remains a whole backend invocation.
+
+| One checked sequence | d07beaa1b host | Interval bitmap |
+| --- | ---: | ---: |
+| Initial recording, s | 88.610 | 91.040 |
+| Accepted repair, s | 7.597 | 7.597 |
+| Ordinary compilation of edited project, s | 1.658 | 1.676 |
+| Live bytes | 6,176,555,283 | 6,176,554,555 |
+| Fresh recorded bytes | 6,227,209,023 | 6,227,208,295 |
+| Peak draft bytes | 2,060,332,180 | 2,060,332,236 |
+| Whole check wall / user / system, s | 253.64 / 235.20 / 18.40 | 257.41 / 238.92 / 18.45 |
+| Whole check peak RSS, KiB | 13,315,440 | 13,314,636 |
+
+Each process recorded once, discarded a candidate, rejected a late
+acknowledgement and dispatched 4,173 guest operations on acceptance.
+It inspected 31,107,853 and skipped 595,665,762. All 626,774,591
+rows including links and the digest agreed with the fresh recording
+within that process. Wrong results, refusals, fallbacks, history and
+storage errors were each zero. No edit met the broad-work threshold.
+The whole check includes both oracles. Neither host rejoined a later
+call on this input. Halving the minimum interval size still inspected
+31,107,853 operations and took 8.156 s. Discard that experiment. Look
+next at the cost of validating the remaining reads and translating
+their producers. There is no demonstrated compiler speedup here.
+
+#### Differential checks and timing failures
+
+The native Linux and Wasm heap, recursive, slot, callback and trap
+sweeps each covered 8,639 accepted revisions per target in total.
+Each target had zero wrong results, refusals, fallbacks, history
+failures, slow edits and excess peaks. Five runs of the configured
+splice driver on the candidate each checked 1,964 revisions and 562
+cancellations across both targets. All five passed. A comparison
+build with the earlier guest missed the Wasm source scan deadline
+on revision 24 in run three (1,563,401 ns vs 566,069 ns fresh).
+Memcheck found no errors or remaining allocations in heap, recursion
+or source scan. Heap and recursion each exceeded one timing bound
+under Memcheck and exited 3. Keep those failures separate from the
+uninstrumented timing results.
+
+The reported intermittent trap, recursion and bulk parser misses on
+70ba40ca remain open. A trial split of the compact visit linker grew
+the emitted Wasm body from 955 to 1,050 bytes. A second variant failed
+to improve the cold recursion median across 60 paired Node runs.
+Neither change ships. The digest check now prints the revision, row
+counts and both digests on a mismatch. The wall-time and memory
+thresholds, per-edit assertions and sequential timing runs are unchanged.
+
+#### Reducing the cold opcode build time
+
+Jenkins 1171 spent about 627 s and 368 s on the two opcode targets.
+The [configured fixture driver](../scaffolding/tests/native_opcodes/configured/project.tower)
+can now use two of the allocated build slots for the two independent
+single-worker compiler processes. Each reads the same frozen source
+and emits its own IR and object. The parent waits for the ordinary
+build even when the retained one fails. With one worker or an unset
+budget it still builds serially. In a private output directory,
+making each object path a directory in turn forced exit 1 and the
+other object was complete before return.
+
+Compare `TOWER_BUILD_JOBS=1` and `2` on CPUs 24 and 26, three pairs
+each for recursive slots, bulk expression and unoptimized Base64 on
+Linux x64 and Wasm. Across these 18 builds per setting, elapsed time
+totalled 29.29 s and 15.80 s, user plus system time 29.19 s and
+30.15 s, CPU utilization 99–100% and 182–198%. Maximum individual
+process RSS was 119,616 and 119,192 KiB. Those peaks exclude the sum
+of concurrent processes. Every object and all three IR products per
+pair matched by SHA-256. This measures fixture preparation only. Run
+the full recipe on the integrated tree and keep its stage timings
+separate from these isolated builds. No test was removed.

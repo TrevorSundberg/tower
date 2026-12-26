@@ -4944,6 +4944,8 @@ fn generation_bit(birth: u32): u8 {
 // An allocation born and released entirely inside it cannot own a byte
 // at the join. Keep both requests and their first-fit accounting in order,
 // but avoid inserting the temporary span into the live address table.
+// Bit zero belongs to the first visit after the cut. A shift changes
+// the absolute IDs of those visits, never their relative order.
 fn retain_allocations(s: Serial*, m: CallShift*, last: u32, marks: u8*): bool {
     var old = &s.old;
     var first = s.draft.heap.length;
@@ -4951,7 +4953,7 @@ fn retain_allocations(s: Serial*, m: CallShift*, last: u32, marks: u8*): bool {
     while end < old.heap.length && old.heap.data[end].row <= last {
         var birth = old.heap.data[end++].birth;
         if marks != null && birth > m.before {
-            var id = moved_id(m,birth);
+            var id = birth-m.before-1;
             marks[id/8] |= generation_bit(id);
         }
     }
@@ -4978,10 +4980,11 @@ fn retain_allocations(s: Serial*, m: CallShift*, last: u32, marks: u8*): bool {
             s.free_bytes += convert(usize,event.released);
         }
         if size != 0 {
-            if marks != null && (marks[event.row/8]&generation_bit(event.row)) != 0 {
+            var id = h.row-m.before-1;
+            if marks != null && (marks[id/8]&generation_bit(id)) != 0 {
                 // Consume the mark. The same scratch now starts empty
                 // for the live-writer pass, including address reuse.
-                marks[event.row/8] &= ~generation_bit(event.row);
+                marks[id/8] &= ~generation_bit(id);
             } else { claim(s,addr,size,Area.Fresh,event.row); }
             if convert(usize,event.released) > sizeof(event.copied) { event.copied = convert(u64,convert(usize,event.copied)+m.transfers); }
         }
@@ -4995,12 +4998,13 @@ fn retain_allocations(s: Serial*, m: CallShift*, last: u32, marks: u8*): bool {
 // A release retires every writer belonging to that allocation, even if
 // a later allocation claims the same address. Compute membership from
 // the lifetime operations at this join. No memory contents are retained.
-fn mark_generations(bits_at: u8*, spans: vector(Span)*, through: u32): void {
+fn mark_generations(bits_at: u8*, spans: vector(Span)*, after: u32, through: u32): void {
     foreach (var &span in spans) {
         if span.kind != Area.Fresh && span.kind != Area.Stack { continue; }
         var birth = span.generation;
-        if birth <= through {
-            bits_at[birth/8] |= generation_bit(birth);
+        if birth > after && birth <= through {
+            var id = birth-after-1;
+            bits_at[id/8] |= generation_bit(id);
         }
     }
 }
@@ -5015,6 +5019,17 @@ fn after_writer(writers: vector(WriterOccurrence)*, lo: usize, id: u32): usize {
 }
 
 fn retain_producers(s: Serial*, m: CallShift*, last: u32): bool {
+    if last <= m.after { return last == m.after; }
+    var bytes = convert(usize,(last-m.after-1)/8)+1;
+    var alive = alloc(u8,bytes);
+    if alive == null { return restore_writers(s,m,last,null); }
+    s.scratch_bytes += bytes;
+    defer { s.scratch_bytes -= bytes; free(alive); }
+    fill(alive,0,bytes);
+    return restore_writers(s,m,last,alive);
+}
+
+fn restore_writers(s: Serial*, m: CallShift*, last: u32, alive: u8*): bool {
     var t = &s.draft;
     var writers = &s.old.ranges.writes;
     var through = last-m.after+m.before;
@@ -5027,26 +5042,25 @@ fn retain_producers(s: Serial*, m: CallShift*, last: u32): bool {
         if !vector_reserve(&t.ranges.writes,writers.length) ||
             !extend_rows(&t.ranges.writes,writers,end) { return false; }
     }
-    var bytes = convert(usize,last)/8+1;
-    var alive = alloc(u8,bytes);
-    defer free(alive);
-    if alive != null { fill(alive,0,bytes); }
     var heap = t.heap.length;
     if !retain_allocations(s,m,through,alive) { return false; }
     if alive != null {
-        mark_generations(alive,&t.live,last);
-        mark_generations(alive,&s.stack_spans,last);
+        mark_generations(alive,&t.live,m.after,last);
+        mark_generations(alive,&s.stack_spans,m.after,last);
     }
     var indexed = t.ranges.enabled;
     t.ranges.enabled = false;
+    defer { t.ranges.enabled = indexed; }
     for (var i = start; i < end; ++i) {
         var item = &writers.data[i];
         var id = moved_id(m,item.id);
         var birth = moved_id(m,item.birth);
         if shifted && !vector_push(&t.ranges.writes,init(WriterOccurrence){id,birth}) { return false; }
-        if alive != null && birth != 0 && birth <= last &&
-            (alive[birth/8]&generation_bit(birth)) == 0 {
-            continue;
+        // Owners from the prefix have no bit in the interval. Resolve
+        // them by the same address and lifetime check as an unmarked run.
+        if alive != null && birth > m.after && birth <= last {
+            var slot = birth-m.after-1;
+            if (alive[slot/8]&generation_bit(slot)) == 0 { continue; }
         }
         var v = read_visit(t,id);
         var d = &s.steps[v.site];
@@ -5087,9 +5101,7 @@ fn retain_producers(s: Serial*, m: CallShift*, last: u32): bool {
         } else { transfer(s,addr,n,src,id); }
         if s.problem != null { return false; }
     }
-    t.ranges.enabled = indexed;
-    var size = alive == null ? 0 : bytes;
-    var peak = draft_storage(t)+workspace_storage(s)+size;
+    var peak = draft_storage(t)+workspace_storage(s);
     if peak > s.repair_bytes { s.repair_bytes = peak; }
     return true;
 }

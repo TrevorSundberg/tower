@@ -25,6 +25,25 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · A shifted call and a Stronghold alias edit
+
+The [recursive allocation fixture](../scaffolding/tests/native_opcodes/recursive_slots.tower)
+checks which resize produced the byte read by the caller after the old
+address was reused. Both native LLVM and Wasm passed 8,639 accepted
+revisions each across the extended heap, recursion, trap and callback
+sweeps. Wrong results, refusals, fallbacks, history failures, slow edits
+and excess peaks were each zero on those runs. Intermittent deadline
+misses in other runs remain open.
+
+In a separate [retained compiler measurement](temporal-opcode-research-journal.md#december-26--bound-allocation-tracking-to-each-reused-call),
+changing an imported Stronghold pointer from `&x` to `&n` changed the
+guest output from 96 to 119. The compiler dispatched 4,173 operations
+and matched the fresh history, Foundation, diagnostics and native products.
+It still inspected 31.1 million operations, retained 6.18 GB and took
+7.60 s against 1.68 s for ordinary compilation. The smaller allocation
+bitmap saves temporary space inside a reused call. Compiler latency,
+live storage and instruction-level reuse inside LLVM remain open.
+
 ### December 26 · Heap lifetimes in the retained Tower frontend
 
 Changing an imported operand from 2 to 23 through an alias dispatched
