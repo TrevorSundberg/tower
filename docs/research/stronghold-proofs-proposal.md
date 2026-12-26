@@ -15351,3 +15351,349 @@ deadline after the browser suite. The retry passed the complete
 recipe in 821.013 s, including 227 browser passes and one skip.
 The hook refused to commit after main advanced. Integrated
 a76e521a1 before qualifying the combined changes.
+
+### 2026-12-26 · May the update be skipped?
+
+[Optional offer](../../scaffolding/examples/proofs/stronghold_access/optional_offer.tower)
+uses a normal `if` to update a price through a reference when an offer is
+below a limit. The earlier rule required an `else` block. On successful
+allocation the example prints 37. Lowering the limit from 40 to 30 leaves
+the original 55. No lifetime, permission or proof annotations are needed.
+
+**Build rule.** After type checking, [the array checker](../../scaffolding/stronghold/array_owner.tower)
+checks the comparison, every present arm and the continuation. Only a
+price comparison admits the optional alternative here. A missing
+alternative contributes no writes and introduces no names. The join
+still considers every possible write. A later use through another
+name fails even if the branch would be skipped on this input or both
+prices are equal. A write through the same reference preserves it.
+Borrowing the updated element afresh remains valid.
+
+A comparison and a guarded transfer can both have a five-instruction
+body. Distinguish them by following the typed condition to the
+comparison or guard call. A stale use after a comparison points to
+the use. A conflicting guarded transfer points to the store. The
+[driver tests](../../scaffolding/tests/driver_stronghold.tower)
+include consecutive comparisons, a copied number, a stale reader
+and an out-of-bounds read in an untaken arm, from source and
+emitted Foundation.
+
+**Proof.** The exporter matches each decision to its comparison node
+while the frontend is live. The owner rows independently include
+`[0,0]` for an absent alternative and `[12,0]` for a present empty
+block. The checker reconstructs both arms, with no operation allowed
+behind the absence tag. `skipFork` and `skipChain` prove that taking
+the false path at such a decision goes directly from the common
+prefix to the continuation. The lifetime and cleanup theorems still
+cover all paths, including paths that the sample numbers never take.
+
+* [One comparison](../../scaffolding/tests/proof_lean_conditional.tower).
+  For fixed program, operations, slot indices and rows,
+  `projectedTest` proves the comparison is unique. Split at the last
+  load. A direct use has a comparison next. A saved value has an
+  operand declaration next. Use decidable inequality for these two
+  tags. Dependent elimination on the different numerals introduced
+  propositional extensionality in the first draft.
+* [Consecutive comparisons](../../scaffolding/tests/proof_lean_decision_chain.tower).
+  Recover the compared slot and literal, then the branch boundary
+  after the left arm. The same marker and the same next slot leave
+  identical remaining rows. Induction proves `projectedTests` for
+  the full sequence, even when two results would print the same
+  number. These statements do not assume equal final slot counts.
+
+**Replay.** With LLVM 19, Lean 4.37.0 and the proof build enabled,
+run the following from the repository root.
+
+```sh
+LEAN_NUM_THREADS=2 ctest --test-dir build/proofs -V --no-tests=error -R '^tower-proof-(lean-)?optional-offer$'
+build/proofs/tower-proof-check "$PWD/scaffolding" --record-bindings "$PWD/both.tower" > Both.lean
+lean -o Both.olean Both.lean
+```
+
+Create `both.tower` from this driver fixture before the last two commands.
+
+```tower
+import tower;
+var a = alloc(usize, 2);
+if a != null {
+    defer free(a);
+    a[0] = 55;
+    a[1] = 37;
+    var p = &a[0];
+    var q = &a[1];
+    var old = *p;
+    if *q < 30 { *p = *q; }
+    print(*p);
+    if old < 60 { *p = *q; }
+    print(*p);
+    print(old);
+}
+```
+
+With successful allocation it prints 55, 37 and 55. The first comparison
+skips a copy, the second performs it and a saved number survives.
+Both registered tests passed in 112.93 s. Lean audited 823 and 986
+names without axioms. Standalone Lean and Tower with one and four
+workers accepted 5,743 and 6,226 declarations. Replacing 30 and
+38 theorem bodies individually with expression 1523 gave 136
+rejections at the changed declarations. The final diagnostic
+change reproduced both exports and replay reports byte for byte.
+
+The preliminary row checks used each position in these two
+examples at both widths. Genuine input and consistent insertion of
+an empty block passed. All 60 negative checks passed, including a
+proposal to put a store behind an absent alternative, wrong tags
+and lengths, a changed operand, threshold or direct flag and
+missing rows. Both kernels checked all 70 results. The earlier
+version also passed the ten export and replay tests for choose-price,
+local-offer, price-changes, capped-price and trial-price.
+
+**Behavioral evidence.** Both native driver tests passed in 173.26 s.
+Nineteen fixtures, source and Foundation, both interpreters, one and
+four workers and both profiles gave 232 expected successes and 72
+expected rejections with no output. The ten valid fixtures produced
+40 correct native runs. Optimized LLVM and machine code sections
+matched in all 20 profile pairs. These tests leave backend correctness
+and performance on arbitrary programs open. The proofs rely on
+faithful extraction of the typed program, the operations, frame
+layout, executable semantics and proof kernels. General soundness of
+profile admission remains open.
+
+**Prior qualification.** The first shared byte change on tree
+`aa33dd494` over `a76e521a1` reached the 900 s limit with 223
+browser passes. Retained the distinct tests. A complete retry with
+verified inputs passed in 864.856 s with 227 browser passes and one
+skip. Checked all 300 assets, the archive and 40 example files
+before pushing `c34a68d85`. Jenkins #1136 selected the revision
+after 1 ms in the queue. Its native and sanitizer stages passed in
+386 s. The full remote result was pending at the time of writing.
+
+### 2026-12-26 · Which function borrows the two prices?
+
+[Offer helper](../../scaffolding/examples/proofs/stronghold_access/offer_helper.tower)
+passes two distinct saved addresses to a private function. A public
+`can_transfer` is present in the same build. Neither reference needs
+a lifetime annotation. The public function occupies index 3, so the
+private helper is at 4. Without that export the helper is at 3.
+
+**Decision.** An imported guard and a call to that guard are separate
+facts. Use the actual guard definitions from both typed programs when
+present. Reserve the independent library for programs without that
+export. The new `importedGuard` theorem verifies both public headers
+and the private function index together with `GuardExecution.anyRequests`.
+The private body check, argument decoder, branch-local call decoder
+and physical row reconstruction agree on the target. All require the
+same two-argument copy body as before. The profile is unchanged.
+
+**Evidence.** With the earlier exporter nine of twelve probes were
+admitted by the profile but left a partial module and an error.
+Five of those now replay. The 32-bit and 64-bit module for the
+private call passed 824 axiom queries and both Tower checker runs
+accepted 5,746 declarations. The two-comparison variant passed
+987 queries and 6,229 declarations. Import only, saved store and
+skipped comparison passed 824, 472 and 824 queries and 5,746,
+4,816 and 5,746 declarations respectively. Lean's export checker
+also accepted all five. Run `tower-proof-offer-helper` and
+`tower-proof-lean-offer-helper` with the proof build above. On each
+width 19 altered caller and helper records failed the executable
+check by kernel reduction, including changing the instruction and
+function declaration to index 3 together. The three initial replay
+errors identified a second hard-coded index in the local body
+decoder and two controls that wrongly assumed 4 was always invalid.
+The revised controls substitute the other index in both layouts.
+
+The four registered export and replay tests passed in 237.04 s.
+The separate export matches the registered one after normalizing
+the Lean module name. Both checker reports match byte for byte.
+The import-only export initially started before the end of the
+axiom log. The counts above use a fresh export from all 824 names.
+With threshold 40 the example printed 37 and with 30 it printed 55.
+Passing the same address twice failed at the second argument.
+
+**Limits.** Four programs that combine an actual guard invocation
+with a comparison still lack a caller proof. The exporter reports
+this before writing any module, even for a guard known to return
+false. The profile accepts all four. A fifth program with a stale
+read is rejected by both. Two existing straight-line exports still
+work. In a separate experiment Lean checked the decoding and safety
+of one guarded transfer including a skipped arm that leaves memory
+untouched. Connecting these five temporary slots to the surrounding
+caller remains open. The argument assumes faithful projection of the
+typed program and the existing Foundation memory and frame semantics.
+This gives no general theorem for every profile build or backend.
+
+**Local qualification.** Two full runs before adding the helper
+reached the 900 s limit, the first during the browser suite, the
+second during the language checks. The next run completed the full
+recipe on tree `995fdd278` in 800.60 s including deployment verification.
+Upstream moved from `dddd875bc` to `685da729c`, so the hook declined
+the commit. Preserve all test cases and qualify the combined tree
+again on the new base.
+
+**Prior qualification.** Jenkins #1136 passed on `c34a68d85`
+in 1,159.883 s after 1 ms in the queue. It verified 300 deployed
+assets and listed the archive and checksum. Both download attempts
+returned HTTP 404 for both files. The public receipt still named
+`d9eec2ad2`. Publication of this revision remains unverified.
+
+### 2026-12-26 · Does an index check protect the actual copy?
+
+[Guarded offer](../../scaffolding/examples/proofs/stronghold_access/guarded_offer.tower)
+checks the indices before taking references. A copy changes 55 to
+37 and makes the comparison true, so the program prints 12. Changing
+the source to 3 in both places skips the read and write, leaves 55
+and makes the comparison false. No lifetime or proof annotation is
+required.
+
+**Decision.** Bind the guard to the original Foundation caller rows,
+frame and transfer site before interpreting the comparison. The
+exporter supplies the candidate location. `GuardCopy.located` checks
+the prefix, function, arguments, checked indices, load, store, frame
+capacity and distinct slot identities. `GuardCopy.exactRun` and
+`continueAt` justify replacing a successful guard by its single copy
+or a failed guard by no access, for an arbitrary continuation. A
+taken copy removes only the temporary predicate from the projected
+frame. A skipped one removes all five temporaries. Check the
+surviving rows against their original identities and the original
+frame capacity. A leading copy can change the comparison operand.
+`operandRun` and `guardedRun` account for this in the original
+program. `recordedGuard` uses the proved dispatch for each target
+and the checked branch path. The projection passes and proof
+generators remain untrusted. The correspondence between the typed
+compiler structures and exported raw facts, the modeled Foundation
+operations and the checking kernels remain trusted.
+
+**Checks.** Run CTest with
+`-R '^tower-proof-(lean-)?(guarded-offer|optional-offer|offer-helper)$'`
+in the proof build with Lean and Tower replay enabled. In four
+additional exports a guard precedes or follows the comparison, or
+fails for an out-of-range or equal index. Each covers both widths.
+Lean reported 838 axiom-free declarations per audit. Tower checked
+5,821 declarations per export with one and four workers. Splitting
+the generators across the existing compilation units kept the
+exporter within the compiler's memory budget.
+
+**Limits.** One guard directly after initialization or at the
+comparison join is covered. Multiple guards, arbitrary interleaving
+and other control flow require more work. This proves properties of
+the modeled operations on the checked projections. General safety
+of all profile builds, the compiler and machine code remains open.
+
+**Qualification before this extension.** Local runs on `685da729c`
+and `ad80627c0` timed out during the language checks. The repeat on
+`ad80627c0` failed the recursive Wasm repair time bound at revision 2.
+Repair took 1.100357 ms for 61 of 62 operations against 0.317734 ms
+fresh. The bound was 0.976601 ms. Retain that failure and the timing
+check. No tests or platforms were removed. Requalify on the current
+base after integrating the guard proof.
+
+### 2026-12-26 · Can a borrowed price survive several guarded writes?
+
+[Guarded sequence](../../scaffolding/examples/proofs/stronghold_access/guarded_sequence.tower)
+saves a word before a successful transfer, takes a reference to
+the destination, skips a second transfer that would read outside
+the array, conditionally discounts the price and copies it after
+the last read. The output is 12, 37, 12. No proof annotations.
+Changing the second source to 2 in both places enables a write
+through the array while `price` is still needed. Stronghold rejects
+it. Taking the reference after the write restores the same output.
+All 48 source and emitted Foundation executions across Graph and
+Fast, one and four jobs and both profiles matched, including eight
+rejections before output. Output alone would miss this conflict.
+
+**Decision.** Replace the single leading or trailing guard rule.
+`GuardCopy.original` reconstructs a sequence of ordinary instructions
+and checked transfers on either side of the comparison. The original
+slots and every encoded operation are checked even for a skipped
+guard. A false guard omits its access from the realized program.
+A true guard contributes exactly one transfer. `stepsRun`,
+`beforeTestRun` and `sequenceRun` compose the equivalences, keeping
+the actual state, output and trace. They allow arbitrary continuation
+operations. The two arms still use the existing branch checker.
+`runGuarded` relates the checked sequence back to the original calls.
+
+**Proof scope.** `GuardCopy.anyPrices` transports the caller theorem
+to those operations for every fitting initial list of the declared
+length. `forEveryGuardedOffer` instantiates both target widths.
+Given the checked projections, valid idle caller state and admissible
+loans, allocation failure preserves the caller. After successful
+allocation the test reads a fitting value and both paths have a
+framed execution with protected accesses. The theorem covers the
+modeled operations. It does not prove that the compiler exports all
+typed facts faithfully, that machine code implements them or that
+every accepted Stronghold program has this shape. Runtime indices,
+arbitrary branch nesting and calls inside these arms remain open.
+The generators supply evidence. The model, the bridge from typed
+Foundation and the replay kernels remain trusted.
+
+**Reproduce.** In the proof build with Lean and Tower replay enabled,
+run CTest with `-R '^tower-proof-(lean-)?guarded-(offer|sequence)$'`.
+All four tests passed in 292.23 s. Each emitted proof contained
+842 axiom checks. Tower checked 5,857 declarations each with one
+and four workers. Import the three-transfer projection and call
+`GuardCopy.original`, `verify` and `forkCheck` with the unmodified
+frame and 80 alterations per width. Both genuine frames passed.
+All 160 alterations failed, including swapped guards, omission of
+the skipped access, changed indices in the guard and copy together,
+a substituted predicate slot and changed cleanup. Both replay
+configurations checked the 18 control theorems (813 declarations).
+The intermediate single-transfer export had six passing tests and
+96 rejected row and identity alterations across the two widths.
+The earlier 17-program comparison required 272 interpreter results
+including 56 rejections. In 20 native pairs the normalized optimized
+IR and relocatable code bytes matched. In each linked pair four
+different bytes in the Tower text section were PC-relative fixups
+after the export prefix moved data. All 160 displacements resolved
+to their intended targets. This last comparison is empirical.
+
+### 2026-12-26 · Retain unchanged inputs across recorder edits
+
+The qualification runs over `18ab61545` and `e2b7ec5b9` reached
+900 seconds at fixtures 85 and 108 of 129. The move to `92d308bef`
+changed two standalone recorder files besides documentation.
+Both native opcode targets already hash the entire scaffolding
+tree before object reuse. Keep testing and rebuilding the changed
+recorder on both targets. Permit the local checkout helper to retain
+identical files across content edits to just these two additional
+paths. Keep modes, names, stage, clean tree and byte checks. A text
+depfile or Ninja dependency on either file excludes that reactor.
+Compiler, admission and proof driver edits still require fresh inputs.
+No checks, fixtures, time bounds or platforms removed.
+
+**Controls.** Compare detached checkouts at the latter two revisions.
+The old helper withheld both lanes. The new helper reproduced the
+exact candidate with both recorder files replaced and unchanged
+sources linked. Independent text and binary dependencies withheld
+just the affected lanes. A dirty previous tree, rename, mode change,
+or change to the owner checker, proof driver, profile tests or
+packager withheld all inputs. Both Linux and Wasm recorder manifests
+included both changed hashes. This is a local build optimization
+and carries no proof authority.
+
+The repeat on `e2b7ec5b9` passed the complete recipe in 828.082 s
+with 227 browser passes and one skip. The target advanced while it
+ran. The hook withheld the commit. Requalify the combined tree on
+`92d308bef` with the ordered transfer proofs and all suites.
+
+### 2026-12-26 · Keep package verification current across the new base
+
+While qualifying the new proof, main advanced from `92d308bef`
+to `092ef4a8b`. Its core lane runs directly from the fresh checkout.
+The `tower-tools` target always builds and links `verify_release`.
+Allow identical unrelated sources to keep their timestamps when
+only those two package inputs change. Preserve the previous
+path, mode, stage, cleanliness and dependency checks. Keep both
+package tests and all other stages. In two disposable checkouts
+the previous helper withheld all inputs. The new helper kept the
+candidate byte-identical, withheld each lane with a matching text
+or binary dependency and rejected seven negative controls. Building
+`bash playground/scripts/build-bootstrap.sh --tools verify_release`
+twice in one build directory across the edit changed both the object
+and the executable. The second executable contains the new
+`--native-packages` option.
+
+The complete run over `92d308bef` stopped at the 900 s limit on
+fixture 99 of 129 after 227 browser passes and one skip. The
+native suite passed all 160 cases including both guarded examples.
+The timed-out run has no passing result. Retain all tests and rerun
+on the updated base.

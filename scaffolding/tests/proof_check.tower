@@ -69,6 +69,8 @@ import .library.bytes_types;
 
 // The decision proofs are a separate Tower object. The driver supplies
 // the same typed projections between the body and its audit.
+extern fn lean_guard_rules(): void;
+extern fn lean_guarded_fork(): void;
 extern fn lean_decision_chain(): void;
 extern fn lean_chain_recorded(): void;
 extern fn lean_chain_audit(): void;
@@ -441,6 +443,21 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
     if narrow.unguarded != wide.unguarded || narrow.helper.target != wide.helper.target || (narrow.helper.slots == 0) != (wide.helper.slots == 0) {
         return heap_problem("The two layouts must agree on whether the copy calls a helper.");
     }
+    var conditional = narrow.owner.comparisons.length != 0;
+    var multiple = narrow.owner.comparisons.length > 1;
+    var guards = narrow.owner.guards;
+    if audit == HeapAudit.BindingTime {
+        if narrow.owner.comparisons.length != wide.owner.comparisons.length || narrow.owner.restored != wide.owner.restored {
+            return heap_problem("The layouts disagree on conditional array access or saved values.");
+        }
+        if guards != wide.owner.guards {
+            return heap_problem("The layouts disagree on the number of guard calls.");
+        }
+        if (conditional || narrow.owner.restored) && guards != 0
+            && (!conditional || multiple || narrow.unguarded) {
+            return heap_problem("For this proof, put can_transfer calls before or after one comparison.");
+        }
+    }
     puts("namespace Cells");
     lean_heap_rules(true, true);
     lean_element_copy(false);
@@ -466,15 +483,7 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
             lean_reference_groups();
             lean_last_use();
             if audit == HeapAudit.BindingTime {
-                if narrow.owner.comparisons.length != wide.owner.comparisons.length {
-                    return heap_problem("The layouts disagree on conditional array access.");
-                }
-                var conditional = narrow.owner.comparisons.length != 0;
-                var multiple = narrow.owner.comparisons.length > 1;
-                if conditional || narrow.owner.restored || wide.owner.restored {
-                    if !direct || (!conditional && (!narrow.owner.restored || !wide.owner.restored)) {
-                        return heap_problem("A saved number proof requires direct array operations on both widths.");
-                    }
+                if conditional || narrow.owner.restored {
                     lean_restore_rules();
                     // Even with only indices, both arms and the comparison
                     // must reach the kernel. Straight-line words omit those rows.
@@ -490,8 +499,9 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
                         emit_private_pair(&narrow, &wide);
                         lean_helper_record();
                         puts("end OwnerInput.Runtime.BindingTime");
-                        lean_loan_rules(!conditional);
+                        lean_loan_rules(!conditional, !direct);
                         if conditional { lean_conditional_rules(); }
+                        if conditional && guards != 0 { lean_guard_rules(); }
                         if multiple { lean_decision_chain(); }
                         if !emit_pointer_words(&narrow.owner, &narrow.observed.values, "input32")
                             || !emit_pointer_words(&wide.owner, &wide.observed.values, "input64") {
@@ -501,7 +511,10 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
                             lean_chain_recorded();
                             lean_conditional_audit();
                             lean_chain_audit();
-                        } else if conditional { lean_conditional_recorded(); }
+                        } else if conditional {
+                            if guards != 0 { lean_guarded_fork(); }
+                            lean_conditional_recorded(guards != 0);
+                        }
                         else { lean_loan_recorded(); }
                         return true;
                     }

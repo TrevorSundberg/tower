@@ -62,7 +62,7 @@ struct ArrayOwner {
     observe_local_read: function(bool, void*, usize, u64);
     observe_local_store: function(bool, void*, usize, u64, usize);
     observe_local_call: function(bool, void*, ArrayCopySite*);
-    observe_choice: function(bool, void*, u32, usize, u64, bool);
+    observe_choice: function(bool, void*, u32, usize, u64, bool, void*);
     after_read: bool;
     late_binding: bool;
     observe: function(bool, void*, bool, u64, usize);
@@ -101,8 +101,8 @@ fn array_edges(n: FoundationNode*, kind: u32, public_function: bool, items: usiz
     return array_edges_with_else(n, kind, public_function, items, false);
 }
 
-fn array_edges_with_else(n: FoundationNode*, kind: u32, public_function: bool, items: usize, has_else: bool): bool {
-    if n == null || n.kind != kind || n.third != null || (n.otherwise != null) != has_else
+fn array_edges_with_else(n: FoundationNode*, kind: u32, public_function: bool, items: usize, allow_else: bool): bool {
+    if n == null || n.kind != kind || n.third != null || (n.otherwise != null && (!allow_else || kind != KIf))
         || n.external || n.script_call || n.indirect != (kind == KIndex)
         || n.exported != public_function { return false; }
     var binary = kind == KBinary || kind == KIndex;
@@ -566,17 +566,21 @@ fn array_saved_access(nodes: void**, operand: void*, w: u32, layout: ArrayLayout
     var conflict = writes[refs[id].index];
     if conflict != refs[id].write {
         var write = sem_get(nodes[conflict]);
-        if write.kind == KIf && write.otherwise != null {
-            *at = sem_get(operand).start;
-            return "Stronghold found a write through another reference on a path to this use. Use the writing reference or take a fresh address after the branch.";
-        } else if write.kind == KCall {
+        if write.kind == KCall {
             *at = write.start;
         } else if write.kind == KAssign {
             *at = array_assignment_start(nodes, conflict);
-        } else {
+        } else if write.kind == KIf {
+            // Follow the checked condition. Only array_copy's guard
+            // call has a fixed body with the store in the fifth row.
+            var test = sem_get(sem_get(write.value).binding);
             var arm = sem_get(write.body);
+            if sem_get(test.value).kind != KCall || arm.items.length != 5 {
+                *at = sem_get(operand).start;
+                return "Stronghold found a write through another reference on a path to this use. Use the writing reference or take a fresh address after the branch.";
+            }
             *at = sem_get(arm.items.data[4]).start;
-        }
+        } else { return stale; }
         if writing {
             return "Stronghold found that this write invalidates a saved destination used later. Take a fresh reference after this write or use the same destination for both writes.";
         }
@@ -1278,7 +1282,7 @@ fn check_price_arm(item: void*, owner: void*, right: bool, nodes: void**, w: u32
 }
 
 fn price_test_issue(): u8* {
-    return "Stronghold needs a number and a constant limit. Use if price < 20 or if prices[0] < 20 with an else block.";
+    return "Stronghold needs a number and a constant limit. Use if price < 20 or if prices[0] < 20.";
 }
 
 // A second read on the right introduces extra declarations before
@@ -1333,13 +1337,16 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
     if result.record != null && result.observe_choice == null {
         return "Use --record-bindings to prove both paths of the array comparison.";
     }
-    if result.observe_choice != null && !result.observe_choice(result.context, 0, source, sem_get(compare.right).bits, direct) { return full; }
+    if result.observe_choice != null && !result.observe_choice(result.context, 0, source, sem_get(compare.right).bits, direct, choice) { return full; }
     var issue = check_price_arm(branch.body, owner, false, nodes, w, layout, refs, scratch, writes, writers, touched, budget, result, at);
     if issue != null { return issue; }
-    if result.observe_choice != null && !result.observe_choice(result.context, 1, 0, 0, false) { return full; }
-    issue = check_price_arm(branch.otherwise, owner, true, nodes, w, layout, refs, scratch, writes, writers, touched, budget, result, at);
-    if issue != null { return issue; }
-    if result.observe_choice != null && !result.observe_choice(result.context, 2, 0, 0, false) { return full; }
+    if result.observe_choice != null && !result.observe_choice(result.context, 1, 0, 0, false, choice) { return full; }
+    // With no else the skipped path makes no writes or local bindings.
+    if branch.otherwise != null {
+        issue = check_price_arm(branch.otherwise, owner, true, nodes, w, layout, refs, scratch, writes, writers, touched, budget, result, at);
+        if issue != null { return issue; }
+    }
+    if result.observe_choice != null && !result.observe_choice(result.context, 2, 0, 0, false, choice) { return full; }
     // A reference survives only if every arm that wrote this element
     // used that very same slot. No data or condition values enter the join.
     foreach (var index in touched) {

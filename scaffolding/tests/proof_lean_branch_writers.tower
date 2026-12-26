@@ -3,7 +3,7 @@ import utility_checks;
 
 // Model the two writer slots per element used by check_price_arm.
 // Relate the resulting permissions to the last uses on both paths.
-fn lean_branch_writers(): void {
+export fn lean_branch_writers(): void {
     puts("-- The outer option records whether the element was written. Only a");
     puts("-- named write has an inner slot. An indexed store ends all old loans.");
     puts("abbrev Writer := Option (Option Nat)");

@@ -1,0 +1,24 @@
+import tower;
+import can_transfer as access;
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+    prices[2] = 12;
+
+    var offer = &prices[1];
+    var previous = *offer;
+    if access.can_transfer(3, 1, 0) { prices[0] = prices[1]; }
+    var price = &prices[0];
+    // Index 3 is outside the array. The guard skips the write while price is live.
+    if access.can_transfer(3, 3, 0) { prices[0] = prices[3]; }
+    var discount = &prices[2];
+    if *price < 40 { *price = *discount; }
+    print(*price);
+    // The last read through price is over. The copy can use both slots again.
+    if access.can_transfer(3, 0, 1) { prices[1] = prices[0]; }
+    print(previous);
+    print(prices[1]);
+}

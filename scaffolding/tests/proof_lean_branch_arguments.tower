@@ -3,7 +3,7 @@ import utility_checks;
 
 // Project the two instruction streams from the caller before
 // checking argument origins with the straight-line slot reader.
-fn lean_branch_arguments(): void {
+export fn lean_branch_arguments(): void {
     puts("-- Decode both paths from physical rows, independently of the proposed");
     puts("-- operand names, indices and selected path. An indexed destination");
     puts("-- adds an address row. Never look for delimiters in data.");
@@ -65,11 +65,33 @@ fn lean_branch_arguments(): void {
     puts("    return (relayRows tmp slot src ++ more,rest)");
     puts("  | _, _ => none");
     puts("");
+    puts("-- Only the absence of an else block uses tag 0. An explicit");
+    puts("-- block keeps its Foundation tag even if it has no instructions.");
+    puts("def Test.marker (t : Test) (ops : List Op) : List Nat :=");
+    puts("  [if t.hasElse then 12 else 0,armLength ops]");
+    puts("");
+    puts("def Test.consistent (t : Test) (ops : List Op) := t.hasElse || ops.isEmpty");
+    puts("");
+    puts("def rightTag (tag len : Nat) := tag == 12 || (tag == 0 && len == 0)");
+    puts("");
+    puts("theorem noHiddenArm {t : Test} {ops : List Op}");
+    puts("    (ok : t.consistent ops = true) (missing : t.hasElse = false) : ops = [] := by");
+    puts("  rw [Test.consistent,missing] at ok");
+    puts("  cases ops with");
+    puts("  | nil => rfl");
+    puts("  | cons => cases ok");
+    puts("");
+    puts("theorem absentRows (rest : List Nat) :");
+    puts("    rightTag 0 0 = true ∧ rightTag 12 0 = true ∧ takeArm 0 rest = some ([],rest) ∧");
+    puts("    ∀ n, rightTag 0 (n+1) = false := by");
+    puts("  refine ⟨rfl,rfl,rfl,fun n => ?_⟩");
+    puts("  rfl");
+    puts("");
     puts("def linearRows (leftRows rightRows : Nat) (choice : Bool) : Nat → List Nat → Option (List Nat)");
     puts("  | _+1, 6::flag::10::_::_::13::cond::count::xs => do");
     puts("    guard (flag = cond ∧ count = leftRows)");
-    puts("    let (left,12::len::laterRows) ← takeArm count xs | none");
-    puts("    guard (len = rightRows)");
+    puts("    let (left,tag::len::laterRows) ← takeArm count xs | none");
+    puts("    guard (len = rightRows ∧ rightTag tag len = true)");
     puts("    let (right,tail) ← takeArm len laterRows");
     puts("    return (if choice then left else right) ++ tail");
     puts("  | fuel+1, 5::u::s::xs => do");
@@ -119,17 +141,18 @@ fn lean_branch_arguments(): void {
     puts("def argRows := [2,5,8,0,7,9,8,0,4,9,1,16,5,10,0,7,11,10,1,4,11,1,31,");
     puts("  5,12,0,7,13,12,0,5,1,13,5,14,0,7,15,14,0,5,2,15,5,16,0,7,17,16,1,5,3,17,");
     puts("  5,18,3,8,19,18,5,4,19,5,20,4,6,21,10,20,40,13,21,3,");
-    puts("  5,22,1,5,23,3,11,3,22,23,12,3,5,24,2,8,25,24,17,25,");
+    puts("  5,22,1,5,23,3,11,privateTarget,22,23,12,3,5,24,2,8,25,24,17,25,");
     puts("  5,26,1,8,27,26,17,27,5,28,3,8,29,28,17,29,5,30,0,28,30]");
     puts("");
     puts("theorem slotsInArms :");
     puts("    let code := argRows");
     puts("    let args := pathArguments argBranch argProgram helper argFork");
-    puts("    let rhs := code.take 85 ++ [5,24,3,5,25,1,11,3,24,25] ++ code.drop 93");
+    puts("    let rhs := code.take 85 ++ [5,24,3,5,25,1,11,privateTarget,24,25] ++ code.drop 93");
     puts("    args true code = some [(0,1)] ∧ args false code = some [] ∧");
     puts("    args true rhs = some [(0,1)] ∧ args false rhs = some [(1,0)] ∧");
     puts("    args true (code.set 78 1) = none ∧ args true (code.set 78 4) = none ∧");
     puts("    args true (code.set 78 0) = none ∧ args true (code.set 80 2) = none ∧");
+    puts("    args true (code.set 80 otherTarget) = none ∧");
     puts("    args false (rhs.set 94 4) = none ∧ args false (rhs.set 91 4) = none ∧");
     puts("    args true (code.set 72 0) = none ∧ args false (code.set 84 0) = none ∧");
     puts("    args false (code.set 71 5) = none ∧ args false (code.set 67 0) = none ∧");

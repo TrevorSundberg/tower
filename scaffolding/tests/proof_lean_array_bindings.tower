@@ -67,6 +67,11 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
                 var alternative = sem_get(node.otherwise);
                 if !code.rows.push(convert(u64, alternative.kind)) || !code.rows.push(convert(u64, alternative.items.length))
                     || !owner_rows(code, alternative, 0) { return false; }
+            } else if sem_get(sem_get(sem_get(node.value).binding).value).kind == KBinary {
+                // A missing alternative has its own marker. An explicit
+                // empty block uses KBlock,0. A guarded transfer uses a
+                // call for its test and keeps its original fixed rows.
+                if !code.rows.push(0) || !code.rows.push(0) { return false; }
             }
         } else if node.kind == KCall && (node.items.length == 2 || node.items.length == 3) && node.binding != null {
             if !code.rows.push(convert(u64, node.kind)) || !code.rows.push(convert(u64, sem_get(node.binding).index)) { return false; }

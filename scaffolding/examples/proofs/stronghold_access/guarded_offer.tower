@@ -1,0 +1,23 @@
+import tower;
+import can_transfer as access;
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+    prices[2] = 12;
+
+    // Try 3 in place of 1 in both the guard and the source index.
+    // The failed check then leaves the price at 55.
+    if access.can_transfer(3, 1, 0) {
+        prices[0] = prices[1];
+    }
+
+    var price = &prices[0];
+    var discount = &prices[2];
+    if *price < 40 {
+        *price = *discount;
+    }
+    print(*price);
+}

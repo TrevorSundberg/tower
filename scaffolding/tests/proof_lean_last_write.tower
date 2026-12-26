@@ -5,12 +5,28 @@ import utility_checks;
 // program. Include assignments and calls with indexed or saved addresses.
 // Branch-local bindings have their own scan. Generate the extra
 // operation only for the straight-line permission language.
-fn lean_loan_rules(copies: bool): void {
+fn lean_loan_rules(copies: bool, has_guard: bool): void {
     puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement ElementCall CallerFlow");
     puts("set_option maxHeartbeats 8000000");
     puts("set_option maxRecDepth 32768");
     puts("set_option backward.match.sparseCases false");
+    puts("");
+    if has_guard {
+        puts("-- The guard and the private helper occupy different function slots.");
+        puts("def privateTarget := 3 + flow32Decls.length");
+        puts("theorem importedGuard :");
+        puts("    flow32Decls = [⟨3,GuardExecution.symbol,[32,32,32],some 2⟩] ∧");
+        puts("    flow64Decls = [⟨3,GuardExecution.symbol,[64,64,64],some 2⟩] ∧");
+        puts("    privateTarget = 3 + flow64Decls.length ∧ privateTarget = 4 ∧");
+        puts("    Series narrow flow32Decls 32 ∧ Series wide flow64Decls 64 :=");
+        puts("  ⟨rfl,rfl,rfl,rfl,GuardExecution.anyRequests⟩");
+        puts("#print axioms importedGuard");
+    } else {
+        puts("def privateTarget := 3");
+    }
+    puts("");
+    puts("def otherTarget := if privateTarget = 3 then 4 else 3");
     puts("");
     puts("-- Physical pointer slots are distinct from array indices. Each operation");
     puts("-- carries a row count so that the store's stamp is its assignment row.");
@@ -364,7 +380,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("def Access.rows (id : Nat → Nat) (d : Nat) : Access → List Nat");
     puts("  | .load src _ => [5,id d,src,8,id (d+1),id d,17,id (d+1)]");
     puts("  | .put dst value _ => [5,id d,dst,5,id (d+1),value,4,id d,0,id (d+1)]");
-    puts("  | .call dst src _ _ => [5,id d,dst,5,id (d+1),src,11,3,id d,id (d+1)]");
+    puts("  | .call dst src _ _ => [5,id d,dst,5,id (d+1),src,11,privateTarget,id d,id (d+1)]");
     puts("");
     puts("-- Check the copy with the row interpreter for every continuation.");
     puts("-- A word with matching bits cannot act as the source address.");
@@ -443,8 +459,8 @@ fn lean_loan_rules(copies: bool): void {
     puts("      let (xs,tail) ← bodySources ns n rest");
     puts("      return (.put s w i :: xs,tail)");
     puts("    else none");
-    puts("  | n+1,5::q::d::5::v::s::11::3::p::u::rest =>");
-    puts("    if q = p ∧ v = u then do");
+    puts("  | n+1,5::q::d::5::v::s::11::callee::p::u::rest =>");
+    puts("    if callee = privateTarget ∧ q = p ∧ v = u then do");
     puts("      let j ← ns d");
     puts("      let i ← ns s");
     puts("      let (xs,tail) ← bodySources ns n rest");
@@ -475,8 +491,8 @@ fn lean_loan_rules(copies: bool): void {
     puts("    | call dst src i j =>");
     puts("      obtain ⟨toSlot,fromSlot⟩ := of_decide_eq_true step");
     puts("      change bodySources ns (xs.length+1)");
-    puts("        (5::id d::dst::5::id (d+1)::src::11::3::id d::id (d+1)::(bodyRows id (d+2) xs ++ tail)) = _");
-    puts("      rw [bodySources,ite_eq_left ⟨rfl,rfl⟩,toSlot,fromSlot,ih more]");
+    puts("        (5::id d::dst::5::id (d+1)::src::11::privateTarget::id d::id (d+1)::(bodyRows id (d+2) xs ++ tail)) = _");
+    puts("      rw [bodySources,ite_eq_left ⟨rfl,rfl,rfl⟩,toSlot,fromSlot,ih more]");
     puts("      rfl");
     puts("");
     puts("theorem uniqueBody {ns xs ys} (ok : List.all xs (Access.bound ns) = true)");
@@ -711,7 +727,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("    guard (agrees env i via)");
     puts("    let next := d + (if dest.isSome then 1 else 2) + (if via.isSome then 1 else 2)");
     puts("    let (tail,last) ← physicalPart s release direct next env rest");
-    puts("    return (transferRows s 3 d true dest via i j ++ tail,last)");
+    puts("    return (transferRows s privateTarget d true dest via i j ++ tail,last)");
     puts("  | d,env,.copyTo dest via i j :: rest => do");
     puts("    guard (env dest = some j)");
     puts("    guard (agrees env i via)");
@@ -760,7 +776,7 @@ fn lean_loan_rules(copies: bool): void {
     puts("  | .localRead _ _ k :: rest => !((bodyCalls k).isEmpty) || invokes rest");
     puts("  | _ :: rest => invokes rest");
     puts("");
-    puts("abbrev MatchesBody (h : Helper) := h.target = 3 ∧ h.arity = 2 ∧ h.slots = 5 ∧");
+    puts("abbrev MatchesBody (h : Helper) := h.target = privateTarget ∧ h.arity = 2 ∧ h.slots = 5 ∧");
     puts("  h.ids = [2,3,4] ∧ h.rows = ElementCall.body");
     puts("");
     puts("def privateBody (h : Helper) (ops : List Op) :=");

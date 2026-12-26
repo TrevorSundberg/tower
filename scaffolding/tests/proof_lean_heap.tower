@@ -840,16 +840,20 @@ fn array_entry_audit(audit: HeapAudit): bool {
 }
 
 struct HeapOutput {
+    comparisons: ArrayComparison*;
+    count: usize;
     choices: vector(u8);
     values: vector(u64);
     failed: bool;
 }
 
-// Only the inner comparisons have else arms. Preserve every decision.
+// Match the actual comparison nodes while the frontend is alive.
+// Ignore the allocation test and any conditions inside transfer helpers.
 // Capture the actual choice separately from both prints and heap events.
 fn capture_price_choice(m: Meaning*, node: void*, decision: bool): void {
-    if sem_get(node).otherwise == null { return; }
     var output = bits(HeapOutput*, m.context);
+    var i = output.choices.length;
+    if i >= output.count || output.comparisons[i].branch != node { return; }
     if !output.choices.push(convert(u8, decision ? 1 : 0)) { output.failed = true; }
 }
 
@@ -1549,7 +1553,11 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     if inferred || audit == HeapAudit.Owner {
         meaning.context = bits(void*, observed);
         meaning.after_print = capture_heap_output;
-        if proof.owner.comparisons.length != 0 { meaning.after_condition = capture_price_choice; }
+        if proof.owner.comparisons.length != 0 {
+            observed.comparisons = proof.owner.comparisons.data;
+            observed.count = proof.owner.comparisons.length;
+            meaning.after_condition = capture_price_choice;
+        }
     }
     if permissions {
         meaning.context = bits(void*, borrows);
@@ -1557,6 +1565,8 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         meaning.after_print = borrow_print;
     }
     foundation_meaning(meaning, program.root, convert(usize, width), 12000);
+    observed.comparisons = null;
+    foreach (var &comparison in &proof.owner.comparisons) { comparison.branch = null; }
     var returned = meaning.outcome == MeaningOutcome.Returned;
     var output = meaning.output.length == 3 && meaning.output.data[0] == 52
         && meaning.output.data[1] == 50 && meaning.output.data[2] == 10;
@@ -1764,10 +1774,11 @@ fn emit_heap_pair(audit: HeapAudit, example: HeapExample, narrow: HeapProof*, wi
     }
     if audit == HeapAudit.Owner {
         puts("namespace OwnerInput");
-        emit_array_projection(&narrow.owner, "input32", narrow.owner.references.length == 0);
-        emit_array_projection(&wide.owner, "input64", wide.owner.references.length == 0);
-        emit_owner_code(&narrow.code, narrow.owner.words ? "physical32" : "input32");
-        emit_owner_code(&wide.code, wide.owner.words ? "physical64" : "input64");
+        var guarded = narrow.owner.comparisons.length != 0 && narrow.owner.guards != 0;
+        emit_array_projection(&narrow.owner, guarded ? "source32" : "input32", narrow.owner.references.length == 0);
+        emit_array_projection(&wide.owner, guarded ? "source64" : "input64", wide.owner.references.length == 0);
+        emit_owner_code(&narrow.code, guarded ? "frame32" : (narrow.owner.words ? "physical32" : "input32"));
+        emit_owner_code(&wide.code, guarded ? "frame64" : (wide.owner.words ? "physical64" : "input64"));
         puts("end OwnerInput");
         puts("namespace Guest");
         puts("open Cells");

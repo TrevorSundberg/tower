@@ -94,6 +94,14 @@ add_test(NAME tower-proof-branch-price COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/branch_price.tower")
 add_test(NAME tower-proof-choose-price COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/choose_price.tower")
+add_test(NAME tower-proof-optional-offer COMMAND tower-proof-check
+  "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/optional_offer.tower")
+add_test(NAME tower-proof-offer-helper COMMAND tower-proof-check
+  "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/offer_helper.tower")
+add_test(NAME tower-proof-guarded-offer COMMAND tower-proof-check
+  "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_offer.tower")
+add_test(NAME tower-proof-guarded-sequence COMMAND tower-proof-check
+  "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_sequence.tower")
 add_test(NAME tower-proof-local-offer COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/local_offer.tower")
 add_test(NAME tower-proof-local-price COMMAND tower-proof-check
@@ -395,6 +403,26 @@ if(TOWER_LEAN_EXECUTABLE)
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DCHOOSE_PRICE=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/choose_price.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-optional-offer
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DOPTIONAL_OFFER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/optional_offer.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-offer-helper
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DOFFER_HELPER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/offer_helper.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-guarded-offer
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DGUARDED_OFFER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/guarded_offer.tower"
+      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  add_test(NAME tower-proof-lean-guarded-sequence
+    COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+      "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
+      "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DGUARDED_SEQUENCE=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/guarded_sequence.tower"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-local-offer
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

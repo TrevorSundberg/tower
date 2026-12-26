@@ -197,6 +197,18 @@ fn profile_array(compiler: u8*): void {
     profile_output(compiler, "choose_price.foundation", "--interpret-fast", null, "37\n55\n");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=37; a[1]=37; var p=&a[0]; var q=p; if a[1]<40 {*q=a[1];} else {*p=a[1];} var r=q;}", stale_copy);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", stale_copy);
+    // Neither a skipped assignment nor a taken one needs a dummy
+    // else. The writer survives both paths. The saved word is a copy.
+    driver_units_fixture("optional_offer.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=37; var p=&a[0]; var q=&a[1]; var old=*p; if *q<30 {*p=*q;} print(*p); if old<60 {*p=*q;} print(*p); print(old);}\n");
+    profile_build(compiler, "optional_offer.tower", "4", true, "optional_offer.foundation", null);
+    profile_output(compiler, "optional_offer.tower", "--interpret", null, "55\n37\n55\n");
+    profile_output(compiler, "optional_offer.foundation", "--interpret-fast", null, "55\n37\n55\n");
+    // A short, untaken arm can invalidate a reader. Storing identical
+    // bytes through a different reference still counts as a write.
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=37; a[1]=37; var p=&a[0]; var q=p; var x=a[1]; if x<30 {*q=x;} print(*p);}", "on a path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "on a path to this use");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=55; a[1]=37; var p=&a[0]; if *p<30 {print(a[2]);} print(*p);}", "read past the array");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "read past the array");
     // A local copy can be the writer. Reading the old name later
     // is invalid even when the wrong arm happens not to execute.
     driver_units_fixture("offer.tower", "import tower; var a=alloc(usize,3); if a!=null {defer free(a); a[0]=55; a[1]=37; a[2]=81; var p=&a[0]; if a[1]<40 {var q=p; print(*q); *q=a[1]; var r=q; print(*r);} else {var other=p; *other=a[2]; print(*other);} print(a[0]);}");

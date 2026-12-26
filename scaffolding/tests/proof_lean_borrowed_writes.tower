@@ -369,7 +369,7 @@ export fn lean_borrowed_writes(): void {
     puts("    reachCall live repr checked path");
     puts("  obtain ⟨inside,clear⟩ := (permitted ready _ _).mp permittedWrite");
     puts("  have source := has u (of_decide_eq_true legal).1");
-    puts("  have returned := returns (h := ⟨3,2,5,[2,3,4],ElementCall.body⟩)");
+    puts("  have returned := returns (h := ⟨privateTarget,2,5,[2,3,4],ElementCall.body⟩)");
     puts("    ⟨rfl,rfl,rfl,rfl,rfl⟩ has legal ran");
     puts("  have carried := keepsCopy ready has permittedWrite legal ran");
     puts("  -- Even a last-use source stays readable until the helper has");

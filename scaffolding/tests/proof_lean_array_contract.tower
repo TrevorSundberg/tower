@@ -149,6 +149,8 @@ fn lean_array_contract(): void {
 }
 
 struct ArrayComparison {
+    branch: void*;
+    has_else: bool;
     slot: usize;
     limit: u64;
     direct: bool;
@@ -158,6 +160,9 @@ struct ArrayComparison {
 }
 
 struct ArrayProjection {
+    // 0 for ordinary calls, 1 before the prefix, 2 after the join.
+    // 3 denotes an unsupported placement or more than one call.
+    guards: usize;
     count: u64;
     values: vector(u64);
     sites: vector(ArrayCopySite);
@@ -179,6 +184,9 @@ struct ArrayProjection {
 fn record_array(data: void*, value: u64, site: ArrayCopySite*): bool {
     var projection = bits(ArrayProjection*, data);
     if site == null { return projection.values.push(value); }
+    if projection.interleaved && !site.via_call && !site.assignment {
+        projection.guards++;
+    }
     if (projection.interleaved || projection.references.length != 0) && !projection.order.push(0) { return false; }
     return projection.sites.push(*site);
 }
@@ -244,11 +252,12 @@ fn record_word_use(data: void*, save: bool, slot: usize): bool {
 
 // Separate the prefix, both arms and continuation in declaration order.
 // The independent row projection records the actual branch and arm sizes.
-fn record_choice(data: void*, part: u32, slot: usize, limit: u64, direct: bool): bool {
+fn record_choice(data: void*, part: u32, slot: usize, limit: u64, direct: bool, branch: void*): bool {
     var d = bits(ArrayProjection*, data);
     if d.arm != part || part > 2 { return false; }
     if part == 0 {
-        var test: ArrayComparison = {slot:slot, limit:limit, direct:direct, ..default};
+        var test: ArrayComparison = {slot:slot, limit:limit, direct:direct,
+            branch:branch, has_else:sem_get(branch).otherwise != null, ..default};
         if !d.comparisons.push(test) { return false; }
     }
     d.arm = part == 2 ? 0 : part+1;
@@ -312,7 +321,9 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
     var count = d.comparisons.length;
     var completed: usize = 0;
     if count > 1 { lean_text("Steps : List Decision := [⟨["); }
-    else if count == 1 { lean_text("Fork : Fork := ⟨["); }
+    else if count == 1 {
+        lean_text(d.guards == 0 ? "Fork : Fork := ⟨[" : "Body : GuardCopy.Guarded := ⟨[.instructions [");
+    }
     else { lean_text("Ops : List Op := ["); }
     var copies: usize = 0;
     var pos: usize = 0;
@@ -334,7 +345,9 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
                     continue;
                 }
             }
-            lean_text("],[");
+            if d.guards != 0 && use == 9 { lean_text("]],["); }
+            else if d.guards != 0 && use == 11 { lean_text("],[.instructions ["); }
+            else { lean_text("],["); }
             continue;
         }
         if use == 0 {
@@ -346,7 +359,18 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
                     lean_text("(some "); lean_index(site.destination_slot); lean_text(") ");
                 } else { lean_text("none "); }
             } else if !site.assignment {
-                return false;
+                // Save the actual call and both memory operands in order.
+                // A guard splits an ordinary block, including a possibly
+                // empty block before the first or after the last guard.
+                if count != 1 || stage != 9 { return false; }
+                lean_text("],.transfer ⟨"); lean_decimal(site.count);
+                lean_text(","); lean_decimal(site.source);
+                lean_text(","); lean_decimal(site.destination);
+                lean_text(","); lean_decimal(site.read);
+                lean_text(","); lean_decimal(site.write);
+                lean_text("⟩,.instructions [");
+                copies++;
+                continue;
             } else if site.saved_destination {
                 lean_text(".copyTo "); lean_index(site.destination_slot); lean_text(" ");
             } else { lean_text(".copy "); }
@@ -439,7 +463,8 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
         lean_text("def "); lean_text(name); lean_text("Tests : List Test := [");
         foreach (var &t in &d.comparisons) {
             lean_text("⟨"); lean_index(t.slot); lean_text(","); lean_decimal(t.limit);
-            lean_text(t.direct ? ",true⟩," : ",false⟩,");
+            lean_text(t.direct ? ",true," : ",false,");
+            lean_text(t.has_else ? "true⟩," : "false⟩,");
         }
         puts("]");
         lean_text("def "); lean_text(name); lean_text("Choices : List Bool := [");
@@ -447,9 +472,10 @@ fn emit_pointer_words(d: ArrayProjection*, output: vector(u64)*, name: u8*): boo
         puts("]");
     } else if count == 1 {
         var test = &d.comparisons.data[0];
-        puts("]⟩");
+        puts(d.guards == 0 ? "]⟩" : "]]⟩");
         lean_text("def "); lean_text(name); lean_text("Test : Test := ⟨");
-        lean_index(test.slot); lean_text(","); lean_decimal(test.limit); puts(test.direct ? ",true⟩" : ",false⟩");
+        lean_index(test.slot); lean_text(","); lean_decimal(test.limit); lean_text(test.direct ? ",true," : ",false,");
+        puts(test.has_else ? "true⟩" : "false⟩");
         lean_text("def "); lean_text(name); lean_text("Decision : Bool := "); puts(test.decision ? "true" : "false");
     } else { puts("]"); }
     lean_text("def "); lean_text(name); lean_text("Output : List Nat := [");

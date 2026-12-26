@@ -542,7 +542,38 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.LastUse.controls)
                   if(UPDATE_PRICES OR WRITE_THROUGH OR RETURN_PRICE OR RESTORE_PRICE OR BRANCH_PRICE)
                     if(BRANCH_PRICE)
-                      if(LOCAL_OFFER)
+                      if(GUARDED_OFFER OR GUARDED_SEQUENCE)
+                        if(GUARDED_SEQUENCE)
+                          set(module "recorded_guarded_sequence")
+                        else()
+                          set(module "recorded_guarded_offer")
+                        endif()
+                        list(APPEND THEOREM
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.importedGuard
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.parsed
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.run
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.safety
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.exactRun
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.continueAt
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.joinSteps
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.stepsRun
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.upToTest
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.beforeTestRun
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.lowerAppend
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.sequenceRun
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.checked
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.runGuarded
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.anyPrices
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.guarded32
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.guarded64
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recordedGuard
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forEveryGuardedOffer)
+                      elseif(OFFER_HELPER)
+                        set(module "recorded_offer_helper")
+                        list(APPEND THEOREM OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.importedGuard)
+                      elseif(OPTIONAL_OFFER)
+                        set(module "recorded_optional_offer")
+                      elseif(LOCAL_OFFER)
                         set(module "recorded_local_offer")
                       elseif(CHOOSE_PRICE)
                         set(module "recorded_choose_price")
@@ -789,6 +820,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.initialBytes
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.forkRead
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directOperands
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.noHiddenArm
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.absentRows
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.skipFork
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.closedForkCopies
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.initialSlots
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.initialWordsUnique
@@ -935,6 +969,15 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.loadControls
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.decisionLoads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedLoads
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.stripRows
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.conditionOperands
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directSource
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.conditionKind
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.testOperands
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sameMarker
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.testBoundary
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.uniqueForkTest
+                        OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedTest
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recordedLoads
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.readsAdvanced
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.priceOfStep
@@ -974,6 +1017,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countedArm
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countedStores
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directRows
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.absentDecisions
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.skipChain
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countExact
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.countJoinExact
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.accessBudget
@@ -1105,6 +1150,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainEvents
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainLoads
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedChainLoads
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sameComparisons
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.uniqueChainTests
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedTests
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.priceOfChoices
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.pricesChosen
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.computePrices

@@ -264870,3 +264870,59 @@ counts. It rejected serial execution and an incomplete restricted report.
 Omitting the LLVM license failed only Debian packaging. A failing clang
 first on PATH failed only development. Both returned 1 and the independent
 check finished in each case. Local times do not predict executor load.
+
+### 2026-12-26 · Optional Stronghold array updates
+
+A checked array comparison may omit the else block. Retain a
+distinct record for an absent alternative. Checked reconstruction
+determines the operand, limit, direct or saved input and presence
+of the alternative for a fixed operation list, layout and rows.
+A later read through another name still conflicts with a possible
+write. Both interpreters agreed on all 304 runs across source and
+Foundation. See the [proof journal](research/stronghold-proofs-proposal.md#2026-12-26--may-the-update-be-skipped)
+for assumptions, replay and the limits of this result. The temporal
+repair engines are unchanged.
+
+### 2026-12-26 · Borrowing two prices in a project with a public guard
+
+The [Stronghold proof journal](research/stronghold-proofs-proposal.md#2026-12-26--which-function-borrows-the-two-prices)
+records how the new example distinguishes an imported public guard
+from the private function that actually reads and writes the prices.
+Both target layouts passed proof replay. Four programs calling the
+guard alongside a comparison still need a proof of the caller.
+There is no change to temporal execution.
+
+### 2026-12-26 · Stronghold checks a guard and the later borrowed update
+
+[Guarded offer](research/stronghold-proofs-proposal.md#2026-12-26--does-an-index-check-protect-the-actual-copy)
+connects an imported index guard to the exact copy and the next
+comparison on both layouts. A failed guard performs no access. A
+successful one can change the next comparison. The proof covers one
+guard in either of two positions. The previous local qualification
+failed the recursive Wasm repair time bound. Keep the bound and rerun
+the complete recipe. Temporal execution is unchanged.
+
+### 2026-12-26 · Check the skipped transfer while a price is borrowed
+
+The Stronghold proof exporter now checks ordered transfers before
+and after a comparison, including the physical rows for a guard
+that skips its copy. A write enabled while the destination is
+borrowed fails even when the printed values would be identical.
+See [the proof and its limits](research/stronghold-proofs-proposal.md#2026-12-26--can-a-borrowed-price-survive-several-guarded-writes).
+No execution, scheduling or repair policy changed.
+
+### 2026-12-26 · Recorder input reuse during local qualification
+
+The serial recorder and its receipt are rebuilt from content-hashed
+inputs on Linux and Wasm. Permit reuse of identical checkout files
+when only their contents change at the same tracked paths. Withhold
+each dependent reactor and keep all recorder and repair checks.
+See the [isolation controls](research/stronghold-proofs-proposal.md#2026-12-26--retain-unchanged-inputs-across-recorder-edits).
+
+### 2026-12-26 · Verifying package inputs for the Stronghold run
+
+On `92d308bef` the local qualification reached the 900 s limit at
+fixture 99 of 129. The new `092ef4a8b` core lane is read fresh.
+The verifier was recompiled across the change in a reused build
+directory. See [the isolation checks](research/stronghold-proofs-proposal.md#2026-12-26--keep-package-verification-current-across-the-new-base).
+Neither package test has been removed.

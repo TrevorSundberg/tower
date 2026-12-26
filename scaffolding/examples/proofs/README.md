@@ -3041,6 +3041,95 @@ program in the Playground. To check it with the profile and
 replay the proof locally, use the commands above with
 `stronghold_access/local_offer.tower`.
 
+### Change a price only if an offer qualifies
+
+[Optional offer](stronghold_access/optional_offer.tower) updates
+the first price only when the second price is below 40.
+
+```tower
+var price = &prices[0];
+var offer = &prices[1];
+if *offer < 40 {
+    *price = *offer;
+}
+print(*price);
+```
+
+On successful allocation this prints 37. Change 40 to 30 and it
+prints the original 55. The final read works on either path. The
+only possible writer is `price`, and `offer` reads a different
+element. The skipped path has no writes.
+
+Try adding `var earlier = price;` before the test and changing
+the final line to `print(*earlier);`. Stronghold rejects the
+later read even with the limit set to 30. To keep the original
+number, save the value with `var earlier = *price;` and use
+`print(earlier);`. To read the current price, use `*price` or
+take a fresh address after the test.
+
+Run the example in the Playground. Check the source with
+`--profile stronghold` locally. The registered tests
+`tower-proof-optional-offer` and `tower-proof-lean-optional-offer`
+export and check both target widths. The proof covers this
+array program form, including the unchosen path.
+
+### Borrow two prices for a call
+
+[Offer helper](stronghold_access/offer_helper.tower) passes the
+destination and source to a private function. If allocation succeeds,
+it prints 37. Change 40 to 30 to skip the call and print 55.
+
+```tower
+fn copy_price(destination: usize*, source: usize*): void {
+    *destination = *source;
+}
+```
+
+The call borrows the destination for writing and the source for
+reading. Try passing `price` twice. The references would overlap,
+so Stronghold rejects the call. The example also imports
+[can_transfer](stronghold_access/can_transfer.tower). That public
+function has its own safety proof. The private copy uses two
+statically known indices and needs no call to the public guard.
+
+Run `tower-proof-offer-helper` to export the two target layouts
+and `tower-proof-lean-offer-helper` to replay them. The checker
+uses the declaration order to distinguish the two functions and
+checks the helper body and arguments against the caller's rows.
+
+### Check before borrowing a price
+
+[Guarded offer](stronghold_access/guarded_offer.tower) starts with
+three prices, 55, 37 and 12. The imported guard checks that the
+source and destination are different and within the array. It allows
+the first copy, so the first price becomes 37. The comparison then
+applies the discount. The program prints 12.
+
+Try changing the source from 1 to 3 in both the guard and the copy.
+The guard returns false. The program leaves the first price at 55,
+skips the discount and prints 55. Neither branch reads element 3.
+
+Run `tower-proof-guarded-offer` to export the program and
+`tower-proof-lean-guarded-offer` to replay its proof. The proof
+checks the guard's actual arguments, the copy and the subsequent
+borrowed accesses for both target layouts.
+
+[Guarded sequence](stronghold_access/guarded_sequence.tower)
+prints 12, 37 and 12. It saves a value before a copy, checks
+another index while a reference is live and makes a final copy
+after the last read through that reference.
+
+Change both uses of index 3 in the second transfer to 2. Keep
+the array size at 3. The write now runs while `price` still refers
+to the destination. Stronghold points to the write. Move
+`var price = &prices[0];` below that copy to read the new value
+safely. Run `tower-proof-guarded-sequence` and
+`tower-proof-lean-guarded-sequence` to export and check the
+original program. The proof covers interleaved guards before
+and after one comparison. It checks both comparison paths for
+every initial price list of the same size that fits the target.
+Guards still use constant indices.
+
 ### Read prices by index
 
 [Read prices](stronghold_access/read_price.tower) needs no saved

@@ -1,0 +1,21 @@
+import tower;
+import can_transfer as access;
+
+// This helper takes a write borrow and a read borrow for one call.
+fn copy_price(destination: usize*, source: usize*): void {
+    *destination = *source;
+}
+
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+
+    var price = &prices[0];
+    var offer = &prices[1];
+    if *offer < 40 {
+        copy_price(price, offer);
+    }
+    print(*price);
+}
