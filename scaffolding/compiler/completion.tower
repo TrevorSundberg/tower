@@ -1005,10 +1005,8 @@ export fn completion_symbols(q: CompletionQuery*): void {
             return;
         }
         for (var i: u32 = 0; i < convert(u32, SyntaxProperty.Invalid); i++) {
-            if syntax_property_needs_type(i) && !q.editor.syntax_typed { continue; }
             var property = convert(SyntaxProperty, i);
-            if property == SyntaxProperty.Extent && !q.editor.syntax_array { continue; }
-            var label = sem_syntax_property_label(property);
+            var label = sem_syntax_property_option(property, q.editor.syntax_typed, q.editor.syntax_array);
             if label == null { continue; }
             var type = sem_syntax_property_type(&q.context, property);
             completion_offer(q, label, "property", sem_type_name(&q.context, &type), 3);

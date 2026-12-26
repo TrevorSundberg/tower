@@ -137,7 +137,12 @@ fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): v
     if !sem_ok(c) { return n; }
     var prop = checked_property_lookup(property_name);
     if prop == CheckedProperty.Invalid {
-        sem_fail(c, field, sem_cat(c, "Unknown checked_info property '", sem_cat(c, property_name, "'")));
+        var suggestion = sem_suggestion_begin(property_name);
+        for (var i = convert(u32, CheckedProperty.Valid); i < convert(u32, CheckedProperty.Invalid); i++) {
+            sem_suggest_member(&suggestion, checked_property_label(convert(CheckedProperty, i)));
+        }
+        var message = sem_cat(c, "Unknown checked_info property '", sem_cat(c, property_name, "'"));
+        sem_fail(c, field, sem_cat(c, message, sem_suggestion_text(c, &suggestion)));
         return n;
     }
     var value = sem_node_result(c, n, KSyntaxProperty);

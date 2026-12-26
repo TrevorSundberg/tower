@@ -181,6 +181,7 @@ test() {
 
 test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_nested_property.tower", "syntax_nested_property.expected", 83, 2, 70);
+    check_fixture_rejection("tests/semantic_invalid/syntax_array_hint.tower", "syntax_array_hint.expected", 98, 3, 53);
 }
 
 test() {

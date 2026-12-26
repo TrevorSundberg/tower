@@ -1949,7 +1949,14 @@ Unknown function 'compute_totl'; did you mean 'compute_total'?
 Unknown local 'countr'; did you mean 'counter'?
 Unknown type 'usise'; did you mean 'usize'?
 Unknown field 'hieght' in 'Box'; did you mean 'height'?
+Unknown checked_info property 'parmeter_count'; did you mean 'parameter_count'?
+Unknown syntax property 'extnt'; did you mean 'extent'?
 ```
+
+Property suggestions use the same names as editor completion. For example,
+`checked_info(checked_output()).parmeter_count` points to `parmeter_count`.
+For `syntax_info(syntax(Expression, pixels)).extnt`, a fixed array named
+`pixels` makes `extent` available. A scalar gives no such suggestion.
 
 A missing record field or method points to its name. For example,
 `offsetof(Box, hieght)` points to `hieght`, as does `sizeof box.hieght`.

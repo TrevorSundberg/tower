@@ -495,6 +495,14 @@ fn sem_syntax_property_label(property: SyntaxProperty): u8* {
     return null;
 }
 
+// Restrict suggestions and completion to properties known to be available.
+// Explicit queries still use the full lookup and normal availability checks.
+fn sem_syntax_property_option(property: SyntaxProperty, typed: bool, array: bool): u8* {
+    if !typed && syntax_property_needs_type(convert(u32, property)) { return null; }
+    if !array && property == SyntaxProperty.Extent { return null; }
+    return sem_syntax_property_label(property);
+}
+
 fn sem_syntax_property_name(name: u8*): SyntaxProperty {
     for (var i: u32 = 0; i < convert(u32, SyntaxProperty.Invalid); i++) {
         var property = convert(SyntaxProperty, i);
@@ -526,7 +534,10 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
         return null;
     }
     var field = sem_member(node, "property");
-    if sem_editor_contains(c, field) {
+    var name = sem_identifier(c, field);
+    if !sem_ok(c) { return null; }
+    var property = sem_syntax_property_name(name);
+    if property == SyntaxProperty.Invalid || sem_editor_contains(c, field) {
         // A direct capture knows its layout. A stored handle only promises
         // its declared rule, and can change before the query runs.
         var capture = bits(CapturedSyntax*, entity_component_data(entity_component_get(value, c.program.modules.capture_kind)));
@@ -546,10 +557,16 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
             c.editor.syntax_array = array;
             return null;
         }
+        if property == SyntaxProperty.Invalid {
+            var suggestion = sem_suggestion_begin(name);
+            for (var i: u32 = 0; i < convert(u32, SyntaxProperty.Invalid); i++) {
+                sem_suggest_member(&suggestion, sem_syntax_property_option(convert(SyntaxProperty, i), typed, array));
+            }
+            var message = sem_cat(c, "Unknown syntax property '", sem_cat(c, name, "'"));
+            sem_fail(c, field, sem_cat(c, message, sem_suggestion_text(c, &suggestion)));
+            return null;
+        }
     }
-    var name = sem_identifier(c, field);
-    var property = sem_syntax_property_name(name);
-    if property == SyntaxProperty.Invalid { sem_fail(c, field, sem_cat(c, "Unknown syntax property '", sem_cat(c, name, "'"))); return null; }
     var result = sem_node_result(c, node, KSyntaxProperty);
     if result == null { return null; }
     result.type = sem_syntax_property_type(c, property);

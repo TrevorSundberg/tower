@@ -1,0 +1,12 @@
+import tower;
+import library.checked;
+
+parse Inspect = 'inspect' $decl:CoreFunction
+    => replace { $decl }
+    check {
+        var arity = checked_info(checked_output()).parmeter_count;
+        if arity == 0 { report(checked_output(), "Expected a parameter"); }
+    };
+parse Statement |= Inspect;
+inspect fn twice(x: i32): i32 { return x * 2; }
+print(twice(21) == 42);

@@ -267865,3 +267865,27 @@ that preparation. No credit. See prepare-f563f5a5f2a9.log. Separately,
 Jenkins 1183 on abf2da56 passed both binding-era flexbox jobs but
 failed the Temporal splice timing check on revision 36. This precedes
 9908abc5. No archive. Verify the current candidate independently.
+
+### Property suggestions on checked nodes and captured syntax
+
+A module reading `checked_info(checked_output()).parmeter_count` in a
+grammar handler used to get the misspelling repeated. In the new
+`scaffolding/tests/check_hooks_cases/suggest_property.tower` fixture,
+the field at 7:52 gets a suggestion for `parameter_count`. Both the
+function and its argument must still resolve before field diagnostics.
+
+The checker reuses the bounded spelling search for record fields.
+It considers only checked operations with a public property name.
+For syntax, the checker and completion use one availability test. A
+direct array capture can suggest `extent` for `extnt`. An identifier
+token cannot use `size`, so the existing `syntax_nested_property` case
+still rejects `sizes` without offering that change. Known properties
+retain their own type and stage diagnostics.
+
+On the parent, both new message checks failed. The changed compiler
+passed check hooks, fixture diagnostics and run blocks with one and
+four workers, module cache checks, type smoke and the IDE fixtures.
+A 337-source comparison preserved diagnostics and Foundation output.
+In a private package probe, Chromium underlined each of four misspelled
+fields and cleared the errors after repair. Ordinary, fast and LLVM
+execution then printed true in all four cases.

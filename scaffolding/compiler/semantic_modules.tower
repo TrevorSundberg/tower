@@ -485,6 +485,12 @@ fn sem_suggestion_take(s: SemanticSuggestion*, candidate: u8*, distance: usize):
     s.distance = distance;
 }
 
+// Field and property callers already know which names the receiver exposes.
+fn sem_suggest_member(s: SemanticSuggestion*, name: u8*): void {
+    var distance = sem_suggestion_closer(s, name);
+    if distance <= s.limit { sem_suggestion_take(s, name, distance); }
+}
+
 // A module the owner opens directly or through the type preludes of its
 // unaliased imports. The walk reads only import edges, so it reports nothing.
 fn sem_suggestion_reaches(c: SemanticContext*, owner: void*, module: void*, transitive: bool): bool {
