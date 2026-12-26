@@ -150,11 +150,13 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
         if s.accepted != 0 { puts("refused=1"); }
         puts(tw_native_problem(s) ?? "record or repair failed");
         printf("sites=%lu rows=%lu executed=%lu uses=%lu heap=%lu pc=%lu reads=%lu out=%lu\n",
-            s.sites,visit_count(&s.draft),s.draft.stats.executed,s.draft.uses.length,s.heap_end,
+            s.sites,visit_count(&s.draft),s.draft.stats.executed,stored_uses(&s.draft),s.heap_end,
             s.coordinator.pc,s.draft.read_ids.length,s.draft.output.length);
         return false;
     }
     var stats = &s.old.stats;
+    printf("uses=%lu groups=%lu bytes=%lu directory=%lu tail=%lu\n",s.old.use_count,s.old.groups.length,
+        s.old.group_bytes,s.old.groups.capacity*sizeof(UseGroup*),s.old.uses.capacity*sizeof(ByteUse),0,0,0);
     printf("rev=%lu recordings=%lu rows=%lu executed=%lu inspected=%lu bytes=%lu writes=%lu ns=%lu\n",
         convert(u64,s.accepted),s.recordings,stats.occurrences,stats.executed,stats.inspected,
         stats.history,stats.writes,elapsed);

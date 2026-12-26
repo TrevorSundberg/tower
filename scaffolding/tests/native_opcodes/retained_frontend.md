@@ -227,6 +227,16 @@ Those rows include partial blocks and any blocks copied to patch a link.
 The recorder still visits block headers, translates extended operands
 and reinstalls memory producers. The revision timer includes that work.
 
+The `uses` line counts memory producer links, including reads of
+initial bytes. `groups` counts complete immutable groups. On this
+line `bytes` covers their headers, full writer IDs and short or full
+reader IDs. Add `directory` and `tail` to include the reserved space for
+the index and the remaining pairs. The `rev` line already includes all
+three in its history total. An unchanged call can keep complete groups
+alive across publication. A shifted call translates the occurrence IDs
+before storing its links. Compare decoded links with the fresh history
+even if the two recordings have different physical layouts.
+
 To exercise insertion, syntax error, recovery
 and undo in the same session, append groups with the producers
 `longer.tower`, `broken.tower`, `longer.tower` and `original.tower`.

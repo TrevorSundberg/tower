@@ -88,7 +88,8 @@ fn digest_row(s: Serial*, h: u64, row: Visit*): u64 {
 
 fn digest_suffix(s: Serial*, h: u64): u64 {
     var t = &s.old;
-    foreach (var &edge in &t.uses) {
+    for (var k: usize = 0; k < stored_uses(t); ++k) {
+        var edge = use_at(t,k);
         h = mix(mix(h,convert(u64,edge.reader)),convert(u64,edge.writer));
     }
     foreach (var &effect in &t.effects) {
@@ -168,9 +169,9 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
     require(t.stats.history == history_storage(s,t) && cold.stats.history == history_storage(r,cold),
         "Stale history accounting");
     require(t.stats.history <= cold.stats.history+cold.stats.history/8+4096,"Excess retained history");
-    require(t.uses.length == t.use_count && cold.uses.length == cold.use_count,
+    require(stored_uses(t) == t.use_count && stored_uses(cold) == cold.use_count,
         "Missing compiler memory producers");
-    require(t.uses.length == cold.uses.length && t.stats.edges == cold.stats.edges,"Changed dependency count");
+    require(t.use_count == cold.use_count && t.stats.edges == cold.stats.edges,"Changed dependency count");
     require(t.read_ids.length == cold.read_ids.length && t.read_ids.length == t.stats.reads,"Lost compiler reads");
     for (var i: usize = 0; i < t.read_ids.length; ++i) {
         require(t.read_ids.data[i] == cold.read_ids.data[i],"Changed read order");
@@ -189,9 +190,9 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
         repaired = digest_row(s,repaired,&a);
         recorded = digest_row(r,recorded,&b);
     }
-    for (var i: usize = 0; i < t.uses.length; ++i) {
-        var a = &t.uses.data[i];
-        var b = &cold.uses.data[i];
+    for (var i: usize = 0; i < t.use_count; ++i) {
+        var a = use_at(t,i);
+        var b = use_at(cold,i);
         require(a.reader == b.reader && a.writer == b.writer,"Wrong compiler memory producer");
     }
     repaired = digest_suffix(s,repaired);
@@ -476,7 +477,8 @@ fn check_heap_byte(s: Serial*, input: ByteBuffer*, stats: Totals*, at: usize, mo
         var used: usize = 0;
         var writers: usize = 0;
         var output = t.effects.data[0].row;
-        foreach (var &edge in &t.uses) {
+        for (var k: usize = 0; k < stored_uses(t); ++k) {
+            var edge = use_at(t,k);
             var row = read_visit(t,edge.reader);
             if row.site == 0 { continue; }
             if s.steps[row.site].tag == convert(u32,NativeOpcode.Move)+1 {

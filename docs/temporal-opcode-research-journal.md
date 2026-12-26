@@ -267204,3 +267204,147 @@ heap and permissions of the selected execution. It identifies
 the surviving owner and saved value on each path. Temporal
 repair still re-executes a changed decision and compares
 the affected bytes and live-ins at the join.
+
+### December 26 · Share the memory producers of retained calls
+
+An unchanged call can reuse its visits while still copying millions
+of reader and writer IDs. The [serial recorder](../scaffolding/host/native_opcode_serial.tower)
+used to keep all such pairs in a single growing array. On the imported
+Stronghold alias edit, 119,751,374 pairs alone occupy 958,010,992 bytes,
+before spare capacity. Copying them also charged the draft.
+
+The first private experiment split the pairs into groups of 256.
+It kept short distances between writers and readers with a table
+for distant writers. The edited case needed 63,405,992 exceptions
+plus 72,156 full-width groups. A round trip of both IDs gave an
+estimated 821,486,136 bytes including the directory. Discard that
+layout. Reader positions alone are much more local.
+
+For sessions that index calls the recorder now closes immutable
+groups of 1,024 pairs as later reads arrive. Keep the writer ID
+including zero in full. A 16-bit offset from the first reader locates
+each reader unless the span is too wide. Then all readers in that
+group keep full IDs. The unfilled tail stays private. An aligned,
+unchanged interval acquires the old complete groups. A partial
+group or an interval whose IDs move takes the translated pairs.
+All decisions about reuse still belong to the existing call check.
+The dependency plan, incoming reader index and digest checks consume
+the same logical pairs through the directory.
+
+Each trace owns its directory and tail. The serial coordinator adds
+a reference when borrowing a complete group. It counts that payload
+once across the accepted and pending traces. Discarding a candidate
+releases just its references. Accepting it releases the previous
+trace's references. The final release frees the group. A standalone
+history still exposes all producers after heap projection.
+
+#### Imported Stronghold operand, same compiler objects
+
+Use the [retained frontend](../scaffolding/tests/native_opcodes/retained_frontend.md#edit-a-stronghold-loan)
+and the ordered and alias cases 0007 and 0008 on Linux x64, Xeon
+Gold 6130, LLVM 19, one worker on CPU 26. Build the Stronghold
+guest once as on 1bab4835c and relink the host only. Check the
+hashes of the guest, runtime and ordinary object between runs.
+Each process starts cold, records the first project once, discards
+a preview, rejects a late publication, accepts the change from
+`&x` to `&n` in the imported function and checks an independent
+fresh recording. The processes used the same two input files.
+
+| One checked sequence per host | Flat pairs | Grouped pairs |
+| --- | ---: | ---: |
+| Initial recording, s | 93.492 | 93.080 |
+| Repair, s | 9.162 | 7.119 |
+| Ordinary edited compilation, s | 2.033 | 1.735 |
+| Live history bytes | 6,176,553,883 | 5,910,037,667 |
+| Fresh history bytes | 6,227,207,623 | 5,874,899,623 |
+| Peak draft bytes | 2,060,331,908 | 1,108,362,092 |
+| Whole check wall / user / system, s | 277.22 / 256.92 / 20.19 | 260.83 / 244.16 / 16.50 |
+| Whole check peak RSS, KiB | 13,315,660 | 12,857,312 |
+
+The 116,944 groups used 720,375,040 bytes plus 1,048,576 bytes
+of directory and 5,744 bytes of tail. This saved 4.3% of live
+history and 46.2% of peak draft storage. Both hosts dispatched
+4,173 compiler operations and inspected 31,107,853. Each shared
+595,665,762 operations. Both matched all 626,774,591 rows, the
+digest in the same process, Foundation and diagnostics. Each had
+zero wrong results, refusals, fallbacks, history and storage errors.
+No edit reached the broad threshold. The prototype before enabling
+the plan cursor took 7.152 s. The previous flat host had also taken
+7.597 s in an earlier run. These single measurements show that
+repair is still slower than ordinary compilation. They do not
+establish a stable percentage improvement in time.
+
+#### Verify grouping independently of output
+
+The [direct regression](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+checks a group spanning exactly 65,535 reader positions and another
+spanning 65,536. Check absent, earlier and nearby producers, a
+partially retained group, insertion, undo, cancellation and disposal
+of the parent. In a private negative control, zeroing every grouped
+writer exited 1 with “Changed a grouped memory producer”.
+
+The five extended serial sweeps on each of x64 and Wasm accepted
+8,639 revisions, discarded 2,548 candidates and included 1,462
+broad edits. Each target reported zero wrong results, refusals,
+fallbacks, history or storage errors, slow edits and excess peaks.
+Run the configured driver with `TOWER_SPLICE_TESTS` on both targets
+together, one process at a time. Five paired runs of both layouts
+passed unchanged thresholds. Memcheck found zero leaks or errors in
+the four linked checks. The heap and recursion checks each reported
+one timing failure under Memcheck. Both returned 3. Source scan
+and recursive slots passed under Memcheck.
+
+The preceding local qualification for 1bab4835c took 888.619 s.
+Jenkins 1175 waited 805.545 s in the queue and timed out at 20
+minutes. Playwright took 955 s, platform handoffs 935 s and Node
+803 s concurrently. The two opcode targets took 429 s and 331 s.
+It did not reach final artifact verification. No tests or limits
+were removed. Keep the slowest checkpoint timings and investigate
+repeated setup before changing fixtures. For compiler repair the
+next measurement is the cost of inspecting the 31.1 million
+remaining visits and reinstalling their memory producers.
+
+#### Lifetime and peak checks after review
+
+The paired Stronghold figures above precede two additional peak
+samples. Treat both draft figures and the derived 46.2% reduction
+as provisional. Live capacity after publication is a separate
+measurement. The prefix can release private groups and their tail
+before a later sample. Measure just before releasing them and again
+before trimming single-lane repairs, including sparse edits.
+
+The direct group test now calls the serial discard and accept
+interfaces, checks a stale acknowledgement while a newer candidate
+is pending and verifies ownership of both groups after publication.
+Writer 1 stays at 1 while the later writers move. Replacing the
+binding lookup with a uniform displacement in a private build failed
+the recursive comparison with “Wrong compiler memory producer”.
+Running the direct check alone on that mutation failed with “Shift
+changed a reader or writer”. Both exited 1. The corrected source
+scan and recursive slots checks passed on x64 and Wasm.
+
+#### Wasm source scan timing
+
+Jenkins 1176 on 94ce75eb0 reached the third source scan history
+and missed the deadline by 114,030 ns. Revision 31 grew a one-byte
+input to 1,000 bytes, the ninth growth edit. It executed 8,005 of
+8,023 operations in 1,319,748 ns against 470,479 ns fresh. The
+history, storage and result comparisons passed. The intermittent
+timing failure remains open.
+
+On the local host, run the full three-history source scan once per
+fresh Node 24.22.3 process with affinity 16–31. Thirty processes
+using the original candidate and thirty after extending the peak
+checks all exited 0, each with 162 accepted edits and 17 discarded
+previews. The maximum across the ten growth edits in each process
+ranged from 588,837 to 955,925 ns and from 576,665 to 773,138 ns,
+respectively. These local maxima cannot identify the cause on the
+Jenkins worker. No timing threshold or test changed to accommodate
+that miss.
+
+On 94ce75eb0 the full local hook finished the recipe on tree
+f19c4ef4cb in 888 s including deployment and archive verification.
+Playwright took 713 s and Node 568 s concurrently. The hook then
+blocked the commit because main had advanced to f773f2e3a. Preserve
+the checkpoint log, integrate the upstream compiler changes and
+repeat the full recipe. No tests were removed.

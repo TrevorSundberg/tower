@@ -137,6 +137,10 @@ enum Area: u32 { Loan, Constant, Stack, Fresh, Global }
 // lives for the whole session, so its address already identifies the owner.
 struct Span { start: usize; end: usize; kind: Area; generation: u32; }
 struct ByteUse { reader: u32; writer: u32; }
+// Indexed calls can have millions of reader/writer pairs. Full groups
+// are immutable. The current tail and directory belong to one revision.
+var UseRows: usize = 1024;
+struct UseGroup { owners: usize; first: u32; writers: u32[UseRows]; }
 var LineSize: usize = 64;
 struct Line {
     base: usize;
@@ -367,6 +371,8 @@ struct Trace {
     // The block retains its encoded operands and transfer positions.
     // Each borrowing revision owns both offsets, including on undo.
     offsets: vector(BlockOffsets);
+    groups: vector(UseGroup*);
+    group_bytes: usize;
     uses: vector(ByteUse);
     pages: PageMap;
     input: ByteBuffer;
@@ -488,6 +494,15 @@ fn release_block(p: VisitBlock*): void {
     compiler_host_deallocate(p);
 }
 
+fn drop_uses(t: Trace*): void {
+    foreach (var p in &t.groups) {
+        if --p.owners == 0 { compiler_host_deallocate(p); }
+    }
+    vector_dispose(&t.groups);
+    t.group_bytes = 0;
+    vector_dispose(&t.uses);
+}
+
 fn dispose(t: Trace*): void {
     vector_dispose(&t.ranges.readers);
     vector_dispose(&t.ranges.heap_readers);
@@ -509,7 +524,7 @@ fn dispose(t: Trace*): void {
     free(t.packed);
     vector_dispose(&t.tails);
     vector_dispose(&t.offsets);
-    vector_dispose(&t.uses);
+    drop_uses(t);
     clear_map(&t.pages);
     bytes_dispose(&t.input);
     vector_dispose(&t.read_ids);
@@ -758,12 +773,52 @@ fn original(s: Serial*, area: Span*, addr: usize): u8 {
     return *bits(u8*,addr);
 }
 
+fn stored_uses(t: Trace*): usize { return t.groups.length*UseRows+t.uses.length; }
+
+fn group_size(first: u32): usize {
+    return sizeof(UseGroup)+UseRows*(first == 0 ? sizeof(u32) : sizeof(u16));
+}
+
+fn use_at(t: Trace*, index: usize): ByteUse {
+    var slot = index/UseRows;
+    if slot >= t.groups.length { return t.uses.data[index-t.groups.length*UseRows]; }
+    var p = t.groups.data[slot];
+    var i = index%UseRows;
+    var reader = p.first == 0 ? bits(u32*,p+1)[i] : p.first+convert(u32,bits(u16*,p+1)[i]);
+    return {reader,p.writers[i]};
+}
+
+// Edges arrive in occurrence order. Retain full-width reader IDs if the
+// group spans too many occurrences. A writer can be arbitrarily distant.
+fn seal_uses(t: Trace*): bool {
+    var rows = t.uses.data;
+    var first = rows[0].reader;
+    if rows[UseRows-1].reader-first > maxof(u16) { first = 0; }
+    var bytes = group_size(first);
+    var p = bits(UseGroup*,compiler_host_reallocate(null,bytes));
+    if p == null { return false; }
+    if !vector_push(&t.groups,p) { compiler_host_deallocate(p); return false; }
+    p.owners = 1;
+    p.first = first;
+    for (var i: usize = 0; i < UseRows; ++i) {
+        p.writers[i] = rows[i].writer;
+        if first == 0 { bits(u32*,p+1)[i] = rows[i].reader; }
+        else { bits(u16*,p+1)[i] = convert(u16,rows[i].reader-first); }
+    }
+    t.group_bytes += bytes;
+    t.uses.length = 0;
+    return true;
+}
+
 // A later load consumes these writers even when two stores wrote equal
 // bytes. Consecutive bytes from a single writer share one use.
 fn read_use(s: Serial*, reader: u32, prior: u32*, from: u32): bool {
     if *prior == from || s.lane.pc == 0 { return true; }
     *prior = from;
     var uses = &s.draft.uses;
+    if uses.length == UseRows && s.call_block_rows != 0 && !seal_uses(&s.draft) {
+        fail(s,"Cannot retain memory producers"); return false;
+    }
     // A previous use count can seed a non-power-of-two capacity. Resume
     // ordinary growth at the next power of two instead of doubling it.
     if uses.length == uses.capacity && uses.capacity >= 8 && (uses.capacity & (uses.capacity-1)) != 0 {
@@ -3230,7 +3285,7 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
             var stride = nested ? s.call_block_rows : SparseVisitGrowth;
             if (r.length == 0 || (!nested && r.data[r.length-1].nested) || id-r.data[r.length-1].last >= stride) &&
                 !vector_push(r,init(ReturnRange){id,nested,t.stats.occurrences,t.stats.edges,t.arguments.length,
-                    t.aggregates.length,t.transfers.length,t.tails.length,t.uses.length,complete_columns(t)}) {
+                    t.aggregates.length,t.transfers.length,t.tails.length,stored_uses(t),complete_columns(t)}) {
                 t.ranges.enabled = false;
             }
         }
@@ -3516,7 +3571,12 @@ fn reserve_dependencies(s: Serial*, old: Trace*): void {
     var t = &s.draft;
     if reserve_previous(s,old) {
         vector_reserve(&t.first,old.first.length);
-        vector_reserve(&t.uses,old.use_count+old.use_count/32);
+        var count = old.use_count+old.use_count/32;
+        if s.call_block_rows != 0 && count > UseRows {
+            vector_reserve(&t.groups,count/UseRows);
+            count = UseRows;
+        }
+        vector_reserve(&t.uses,count);
         vector_reserve(&t.tails,old.tails.length+old.tails.length/32);
     }
     var lines = old.pages.lines.length;
@@ -3601,6 +3661,11 @@ fn trim_slots(p: PageMap*): void {
     reindex_lines(p);
 }
 
+fn measure_draft(s: Serial*): void {
+    var peak = draft_storage(&s.draft)+workspace_storage(s);
+    if peak > s.repair_bytes { s.repair_bytes = peak; }
+}
+
 fn finish(s: Serial*): bool {
     if s.problem != null { return false; }
     for (var lane = &s.coordinator; lane != null; lane = lane.next) { if !lane.returned { return false; } }
@@ -3620,13 +3685,8 @@ fn finish(s: Serial*): bool {
             }
         }
     }
-    // Single-lane validation grows these buffers monotonically until
-    // trimming. Measure before release_work drops the bindings and maps.
-    if s.accepted != 0 && s.coordinator.next == null &&
-        t.stats.executed >= t.stats.occurrences-t.stats.occurrences/10 {
-        var total = draft_storage(t)+workspace_storage(s);
-        if total > s.repair_bytes { s.repair_bytes = total; }
-    }
+    // Include sparse edits. More rows can arrive after the last reused call.
+    if s.accepted != 0 && s.coordinator.next == null { measure_draft(s); }
     // A repair reserves these vectors from the previous revision. After
     // a deletion even a small reservation can dwarf the remaining trace.
     // Avoid reallocating a vector for less than 1 KiB of slack.
@@ -3636,6 +3696,7 @@ fn finish(s: Serial*): bool {
     trim_history(&t.repair,threshold);
     trim_history(&t.links,threshold);
     trim_history(&t.uses,threshold);
+    trim_history(&t.groups,threshold);
     trim_history(&t.tails,threshold);
     trim_history(&t.offsets,threshold);
     trim_history(&t.ranges.writes,threshold);
@@ -3653,7 +3714,7 @@ fn finish(s: Serial*): bool {
     t.stats.inspected = t.stats.occurrences-s.skipped;
     s.shared_blocks = t.borrowed-t.copies.length;
     t.stats.validated = t.stats.occurrences-t.stats.executed;
-    t.use_count = t.uses.length;
+    t.use_count = stored_uses(t);
     t.stats.edges += t.use_count;
     t.stats.history = history_storage(s,t);
     return true;
@@ -4101,8 +4162,8 @@ export fn tw_native_project_heap(s: Serial*, revision: u32, regions: Region*, ma
     // Standalone traces expose the reader and writer pairs for history
     // comparisons. A projected interval in a chain needs only its plan
     // and byte versions. Validation rebuilds the pairs from current loads.
-    if (s.prior != null || s.follows != null) && s.old.uses.capacity != 0 {
-        vector_dispose(&s.old.uses);
+    if (s.prior != null || s.follows != null) && (s.old.uses.capacity != 0 || s.old.groups.capacity != 0) {
+        drop_uses(&s.old);
         s.old.stats.history = history_storage(s,&s.old);
     }
     s.projected = revision;
@@ -4641,6 +4702,34 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     return true;
 }
 
+// A cancelled revision drops its references. On publication the old
+// revision does so instead. A shifted call needs freshly translated IDs.
+fn extend_uses(t: Trace*, old: Trace*, m: CallShift*, end: usize): bool {
+    var at = stored_uses(t);
+    if m != null { at -= m.uses; }
+    if at > end || end > stored_uses(old) { return false; }
+    if m == null && old.groups.length == 0 && t.groups.length == 0 {
+        return extend_rows(&t.uses,&old.uses,end);
+    }
+    while at < end {
+        if t.uses.length == UseRows && !seal_uses(t) { return false; }
+        if m == null && t.uses.length == 0 && at/UseRows < old.groups.length && end-at >= UseRows {
+            var p = old.groups.data[at/UseRows];
+            if !vector_push(&t.groups,p) { return false; }
+            ++p.owners;
+            var bytes = group_size(p.first);
+            t.group_bytes += bytes;
+            t.shared_bytes += bytes;
+            at += UseRows;
+        } else {
+            var edge = use_at(old,at++);
+            if m != null { edge = {moved_id(m,edge.reader),moved_id(m,edge.writer)}; }
+            if !vector_push(&t.uses,edge) { return false; }
+        }
+    }
+    return true;
+}
+
 // Keep the prefix produced by this edit. Re-encode partial blocks
 // and words crossing the prefix boundary.
 fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
@@ -4649,7 +4738,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
     var r = &t.ranges;
     var end = shifted_end(m,range);
     if !vector_reserve(&t.visits,old.visits.length-m.before+m.after) ||
-        !vector_reserve(&t.arguments,range.arguments) || !vector_reserve(&t.uses,end.uses) ||
+        !vector_reserve(&t.arguments,range.arguments) ||
         !vector_reserve(&t.tails,end.tails) ||
         !vector_reserve(&t.blocks,(range.last-old.visits.length)/VisitBlockRows+1) { return false; }
     if t.aggregates.length < range.aggregates && !bytes_append(&t.aggregates,
@@ -4659,10 +4748,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
     for (var i = t.arguments.length; i < range.arguments; ++i) {
         t.arguments.data[t.arguments.length++] = moved_id(m,old.arguments.data[i]);
     }
-    for (var i = t.uses.length-m.uses; i < range.uses; ++i) {
-        var use = &old.uses.data[i];
-        t.uses.data[t.uses.length++] = {moved_id(m,use.reader),moved_id(m,use.writer)};
-    }
+    if !extend_uses(t,old,m,range.uses) { return false; }
     for (var i: u32 = 1; i <= m.prefix; ++i) {
         var next = old.visits.data[i-1].next;
         if next > m.before && next <= range.last { t.visits.data[m.bindings[i]-1].next = moved_id(m,next); }
@@ -4741,7 +4827,7 @@ fn range_candidate(s: Serial*): ReturnRange* {
         s.coordinator.next != null || s.coordinator.roots.length != 0 || s.loans.length != 0 ||
         !r.enabled || r.boundary == 0 || r.returns.length == 0 || old.read_ids.length != 1 ||
         old.block_rows == 0 || old.repair.length != 0 || old.packed != null ||
-        old.clocks.length != 0 || old.uses.length != old.use_count { return null; }
+        old.clocks.length != 0 || stored_uses(old) != old.use_count { return null; }
     var candidate = &r.returns.data[r.returns.length-1];
     if candidate.last > s.limit { return null; }
     return candidate;
@@ -4767,7 +4853,9 @@ fn complete_columns(t: Trace*): usize {
     return t.column_bytes-upper_size(partial.high)-convert(usize,partial.capacity)*sizeof(u32);
 }
 
-fn retain_prefix(t: Trace*, old: Trace*): bool {
+fn retain_prefix(s: Serial*): bool {
+    var t = &s.draft;
+    var old = &s.old;
     // Preserve values already evaluated by this revision, using the old
     // operand representation only after checking it occurrence by occurrence.
     var active = t.visits.length;
@@ -4777,7 +4865,10 @@ fn retain_prefix(t: Trace*, old: Trace*): bool {
         t.visits.data[i] = old.visits.data[i];
         t.visits.data[i].value = value;
     }
-    t.uses.length = 0;
+    // Matching compared each prefix edge. Account for the private groups
+    // and reserved tail before replacing them with references to old groups.
+    measure_draft(s);
+    drop_uses(t);
     t.tails.length = 0;
     t.arguments.length = 0;
     return extend_rows(&t.visits,&old.visits,old.visits.length);
@@ -4797,15 +4888,17 @@ fn retain_partial(t: Trace*, old: Trace*, count: usize): bool {
     return true;
 }
 
-fn retain_visits(t: Trace*, old: Trace*, range: ReturnRange*): bool {
-    if t.block_rows == 0 && !retain_prefix(t,old) { return false; }
+fn retain_visits(s: Serial*, range: ReturnRange*): bool {
+    var t = &s.draft;
+    var old = &s.old;
+    if t.block_rows == 0 && !retain_prefix(s) { return false; }
     // Earlier operations can publish different bytes at the same offsets.
     // Only append transfers from the calls that actually matched.
     var used = t.transfers.length;
     if used > range.transfers { return false; }
     if !extend_rows(&t.tails,&old.tails,range.tails) ||
         !extend_rows(&t.arguments,&old.arguments,range.arguments) ||
-        !extend_rows(&t.uses,&old.uses,range.uses) ||
+        !extend_uses(t,old,null,range.uses) ||
         (t.aggregates.length < range.aggregates && !bytes_append(&t.aggregates,
             old.aggregates.data+t.aggregates.length,range.aggregates-t.aggregates.length)) ||
         (used < range.transfers && !bytes_append(&t.transfers,old.transfers.data+used,range.transfers-used)) { return false; }
@@ -5101,8 +5194,7 @@ fn restore_writers(s: Serial*, m: CallShift*, last: u32, alive: u8*): bool {
         } else { transfer(s,addr,n,src,id); }
         if s.problem != null { return false; }
     }
-    var peak = draft_storage(t)+workspace_storage(s);
-    if peak > s.repair_bytes { s.repair_bytes = peak; }
+    measure_draft(s);
     return true;
 }
 
@@ -5120,7 +5212,7 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
         if !move_visits(s,m,range) { return false; }
     } else {
         r.returns.length = 0;
-        if !retain_visits(t,old,range) { return false; }
+        if !retain_visits(s,range) { return false; }
         foreach (var &prev in &old.ranges.returns) {
             if prev.last > last { break; }
             if !vector_push(&r.returns,*prev) { return false; }
@@ -5227,7 +5319,7 @@ fn index_incoming(s: Serial*, t: Trace*): void {
     if t.read_ids.length != 1 || t.block_rows == 0 || t.repair.length != 0 { return; }
     var end = &r.returns.data[r.returns.length-1];
     var first = range_entry(t,end.last,s.call_block_rows);
-    if first == 0 || s.input_id == 0 || s.input_id > first || end.uses > t.uses.length { return; }
+    if first == 0 || s.input_id == 0 || s.input_id > first || end.uses > stored_uses(t) { return; }
     var extent = convert(usize,first)+1;
     if extent == 0 || t.observed > maxof(usize)-extent { return; }
     var n = extent+t.observed;
@@ -5254,10 +5346,10 @@ fn index_incoming(s: Serial*, t: Trace*): void {
     var hi = end.uses;
     while lo < hi {
         var mid = lo+(hi-lo)/2;
-        if t.uses.data[mid].reader <= after { lo = mid+1; } else { hi = mid; }
+        if use_at(t,mid).reader <= after { lo = mid+1; } else { hi = mid; }
     }
     for (var i = lo; i < end.uses; ++i) {
-        var edge = &t.uses.data[i];
+        var edge = use_at(t,i);
         if edge.writer == 0 || edge.writer > first || table[edge.writer] != 0 { continue; }
         if edge.writer == s.input_id && index_observed_slice(s,t,edge.reader,table+extent) { continue; }
         table[edge.writer] = edge.reader;
@@ -5280,11 +5372,11 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
         t.read_ids.length != 1 || s.input_id != old.read_ids.data[0] ||
         t.effects.length != 0 || t.clocks.length != 0 || s.align_visits ||
         t.aggregates.length > old.aggregates.length || t.transfers.length > old.transfers.length ||
-        t.uses.length > old.uses.length || t.arguments.length > old.arguments.length ||
+        stored_uses(t) > stored_uses(old) || t.arguments.length > old.arguments.length ||
         t.heap.length > old.heap.length { return false; }
     if t.aggregates.length != 0 && bytes_compare(t.aggregates.data,t.aggregates.length,
         old.aggregates.data,t.aggregates.length) != 0 { return false; }
-    if range.uses > old.uses.length || t.ranges.readers.length != old.ranges.readers.length ||
+    if range.uses > stored_uses(old) || t.ranges.readers.length != old.ranges.readers.length ||
         !align_prefix(s,m) { return false; }
     var literals = &old.ranges.literals;
     var n = t.ranges.literals.length;
@@ -5313,13 +5405,13 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
         }
     }
     var count: usize = 0;
-    while count < old.uses.length && old.uses.data[count].reader <= first { ++count; }
-    m.uses = t.uses.length-count;
+    while count < stored_uses(old) && use_at(old,count).reader <= first { ++count; }
+    m.uses = stored_uses(t)-count;
     if m.before == m.after {
         if m.uses != 0 { return false; }
         for (var i: usize = 0; i < count; ++i) {
-            var a = &t.uses.data[i];
-            var b = &old.uses.data[i];
+            var a = use_at(t,i);
+            var b = use_at(old,i);
             if a.reader != b.reader || a.writer != b.writer { return false; }
         }
     }
@@ -5478,8 +5570,8 @@ fn compare_payload(s: Serial*, dirty: CallChanges*, writer: u32, addr: usize, of
 fn call_reads_match(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChanges*): bool {
     var old = &s.old;
     var cut = s.shared_through-m.after+m.before;
-    for (var k = s.draft.uses.length-m.uses; k < end.uses; ++k) {
-        var edge = &old.uses.data[k];
+    for (var k = stored_uses(&s.draft)-m.uses; k < end.uses; ++k) {
+        var edge = use_at(old,k);
         if edge.writer > m.before || (edge.writer <= cut && edge.writer != s.input_id) { continue; }
         for (var i: usize = 0; i < dirty.count; ++i) {
             var item = &dirty.items[i];
@@ -5505,7 +5597,7 @@ fn same_call_gap(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChange
     var old = &s.old;
     var before = m.before;
     var cut = m.cut;
-    var uses = t.uses.length-m.uses;
+    var uses = stored_uses(t)-m.uses;
     m.transfer_start = t.transfers.length-m.transfers;
     if !t.ranges.enabled || t.effects.length != 0 || t.clocks.length != 0 ||
         t.read_ids.length != 1 || s.different_spans.length != 0 || uses > end.uses ||
@@ -5524,11 +5616,11 @@ fn same_call_gap(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChange
         if t.arguments.data[k] != moved_id(m,old.arguments.data[k]) { return false; }
     }
     for (var k = base.uses; k < uses; ++k) {
-        var a = &old.uses.data[k];
-        var b = &t.uses.data[k+m.uses];
+        var a = use_at(old,k);
+        var b = use_at(t,k+m.uses);
         if moved_id(m,a.reader) != b.reader || moved_id(m,a.writer) != b.writer { return false; }
     }
-    if uses < end.uses && old.uses.data[uses].reader <= before { return false; }
+    if uses < end.uses && use_at(old,uses).reader <= before { return false; }
     var literals = &old.ranges.literals;
     var count = t.ranges.literals.length;
     if count > literals.length || (count < literals.length && literals.data[count].id <= before) { return false; }
@@ -5783,6 +5875,7 @@ fn trace_storage(t: Trace*): usize {
         + t.copies.capacity*sizeof(usize)
         + (t.packed == null ? 0 : t.packed.storage)
         + t.tails.capacity*sizeof(VisitTail)+t.offsets.capacity*sizeof(BlockOffsets)+t.uses.capacity*sizeof(ByteUse)
+        + t.groups.capacity*sizeof(UseGroup*)+t.group_bytes
         + page_storage(&t.pages)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
         + t.transfers.capacity+t.heap.capacity*sizeof(HeapEffect)+t.clocks.capacity*sizeof(ClockObservation)
@@ -5890,10 +5983,15 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
     defer free(taint);
     taint[0] = 0;
     var at: usize = 0;
+    var count = stored_uses(t);
+    // Carry the next reader past unrelated occurrences. Decode a new
+    // pair only after the previous reader has been consumed.
+    var edge: ByteUse = default;
     var seen = false;
     var selection: usize = 0;
     for (var j: usize = 1; j <= t.visits.length; ++j) {
         taint[j] = 0;
+        if at < count && edge.reader < j { edge = use_at(t,at); }
         // Check ordinary compact operands before scanning byte writers.
         // Each select must consume its alternate in order, even if both
         // active inputs are quiet. Mixed byte uses need the full check.
@@ -5901,15 +5999,15 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
         if saved.header < SelectHeader {
             if saved.first >= j || saved.second >= j { return false; }
             if (taint[saved.first] | taint[saved.second]) == 0 {
-                if at == t.uses.length || t.uses.data[at].reader > j { continue; }
-                var writer = t.uses.data[at].writer;
-                if t.uses.data[at].reader == j && writer < j && taint[writer] == 0 &&
-                    (at+1 == t.uses.length || t.uses.data[at+1].reader > j) {
+                if at == count || edge.reader > j { continue; }
+                var writer = edge.writer;
+                if edge.reader == j && writer < j && taint[writer] == 0 &&
+                    (at+1 == count || use_at(t,at+1).reader > j) {
                     ++at;
                     continue;
                 }
             }
-        } else if saved.header != ExtendedVisit && (at == t.uses.length || t.uses.data[at].reader > j) {
+        } else if saved.header != ExtendedVisit && (at == count || edge.reader > j) {
             // The condition and the chosen arm are the only live producers.
             // Still consume the alternate so the next select sees its own.
             var chosen = saved.second & VisitSiteMask;
@@ -5920,9 +6018,9 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
                 continue;
             }
         }
-        while at < t.uses.length && t.uses.data[at].reader < j {
-            if t.uses.data[at].writer != 0 { return false; }
-            ++at;
+        while at < count && edge.reader < j {
+            if edge.writer != 0 { return false; }
+            if ++at < count { edge = use_at(t,at); }
         }
         var v = read_visit(t,convert(u32,j));
         if v.site == 0 { continue; }
@@ -5955,8 +6053,9 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
         }
         var begin = at;
         var touched: u32 = 0;
-        while at < t.uses.length && t.uses.data[at].reader == j {
-            var src = t.uses.data[at++].writer;
+        while at < count && edge.reader == j {
+            var src = edge.writer;
+            if ++at < count { edge = use_at(t,at); }
             if src >= j { return false; }
             if taint[src] != 0 { touched = taint[src]; active = true; }
         }
@@ -6000,7 +6099,7 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
             taint[j] = convert(u32,p.items.length);
         }
     }
-    if at != t.uses.length || selection != p.other.length || p.prefix > t.input.length { return false; }
+    if at != count || selection != p.other.length || p.prefix > t.input.length { return false; }
     for (var i:usize=0;i<t.pages.lines.length;++i) {
         var line = &t.pages.lines.data[i];
         if line.generation != 0 {

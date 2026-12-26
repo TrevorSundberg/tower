@@ -25,6 +25,18 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · Memory producers across retained compiler calls
+
+The [Stronghold alias edit](temporal-opcode-research-journal.md#december-26--share-the-memory-producers-of-retained-calls)
+retained 5.91 GB, down from 6.18 GB. The earlier draft peak comparison
+needs repeating with the added samples before prefix release and
+sparse trimming. The compiler dispatched 4,173 guest
+operations and inspected 31.1 million. All 626,774,591 rows matched
+the fresh history, including producer links. Both targets also passed
+8,639 accepted revisions each in the five extended guest sweeps.
+The compiler edit took 7.12 s versus 1.74 s for ordinary compilation.
+The full compiler sweeps and a latency advantage remain open.
+
 ### December 26 · A shifted call and a Stronghold alias edit
 
 The [recursive allocation fixture](../scaffolding/tests/native_opcodes/recursive_slots.tower)

@@ -1026,7 +1026,7 @@ fn check_borrowed_blocks(): void {
     *site_binding(lane,7) = {4,2,6};
     *site_binding(lane,last) = {5,8,0};
     lane.phi = 3;
-    require(retain_visits(next,old,&uneven) && next.borrowed == 2 &&
+    require(retain_visits(s,&uneven) && next.borrowed == 2 &&
         next.blocks.data[2] != old.blocks.data[2] && next.blocks.data[1] == second &&
         next.column_bytes == uneven.complete_columns+VisitMaskBytes+
             convert(usize,next.blocks.data[2].capacity)*sizeof(u32) &&
@@ -1054,7 +1054,7 @@ fn check_borrowed_blocks(): void {
     require(tw_native_discard(s,2) && !tw_native_accept(s,2) && trace_storage(old) == prior_size &&
         old.blocks.data[0] == original && block_row(old,2).value == dense &&
         old.blocks.data[1] == second && block_row(old,aligned.last).next == 0,"Discard lost a borrowed row");
-    require(retain_visits(next,old,&aligned),"Cannot retain aligned call");
+    require(retain_visits(s,&aligned),"Cannot retain aligned call");
     var sparse = workspace_storage(s);
     index_shared_sites(s);
     require(lane.map != null && lane.sparse.data == null && pending_visit(lane,7) == 6 &&
@@ -1071,7 +1071,7 @@ fn check_borrowed_blocks(): void {
     require(tw_native_accept(s,3) && old.blocks.data[1] == second && old.borrowed == 0 &&
         block_row(old,2).value == 0x7ff8000000000008 && block_row(old,aligned.last+1).value == other,
         "Lost block ownership at publication");
-    require(retain_visits(next,old,&aligned) && link_resume(next,2,13),"Cannot close pending candidate");
+    require(retain_visits(s,&aligned) && link_resume(next,2,13),"Cannot close pending candidate");
     s.pending = 4;
 }
 
@@ -1117,7 +1117,7 @@ fn check_streaming_blocks(): void {
     var accepted = trace_storage(old);
     var second = old.blocks.data[1];
     for (var revision: u32 = 2; revision <= 3; ++revision) {
-        require(retain_visits(next,old,&range) && link_resume(next,2,9) &&
+        require(retain_visits(s,&range) && link_resume(next,2,9) &&
             add_block_fields(next,nan,7,1,0,&inner),"Cannot change a packed prefix");
         pack_blocks(next);
         var first = next.blocks.data[0];
@@ -1144,7 +1144,7 @@ fn check_streaming_blocks(): void {
     var first = old.blocks.data[0];
     range.last = convert(u32,VisitBlockRows+1);
     range.complete_columns = block_upper(first)+convert(usize,first.capacity)*sizeof(u32);
-    require(retain_visits(next,old,&range),"Cannot shrink a packed prefix");
+    require(retain_visits(s,&range),"Cannot shrink a packed prefix");
     pack_blocks(next);
     s.pending = 4;
     require(next.copies.length == 1 && next.book_bytes == 0 && next.shared_bytes == 0 &&
@@ -1221,9 +1221,81 @@ fn check_rejoined_blocks(): void {
 }
 
 fn check_shifted_blocks(): void {
+    check_grouped_uses();
     check_rejoined_blocks();
     check_shifted_moves(false);
     check_shifted_moves(true);
+}
+
+// The first group fits exactly in 16 reader bits. The second exceeds
+// that range by one. Mix null, prefix and interior writers in both.
+fn check_grouped_uses(): void {
+    var s: Serial = {call_block_rows:SparseVisitGrowth,..default};
+    s.lane = &s.coordinator;
+    s.lane.pc = 1;
+    var old = &s.old;
+    var draft = &s.draft;
+    defer dispose(old);
+    defer dispose(draft);
+    var count = 2*UseRows+3;
+    var prior = maxof(u32);
+    for (var i: usize = 0; i < count; ++i) {
+        var first: u32 = i < UseRows ? 8 : i < 2*UseRows ? 80000 : 160000;
+        var delta = i%UseRows == UseRows-1 ? convert(u32,maxof(u16))+(i < UseRows ? 0 : 1) : 0;
+        var writer = i%3 == 2 ? first-1 : convert(u32,i%3);
+        require(read_use(&s,first+delta,&prior,writer),"Cannot record grouped uses");
+    }
+    require(stored_uses(draft) == count && draft.groups.length == 2 && draft.groups.data[0].first == 8 &&
+        draft.groups.data[1].first == 0 && use_at(draft,UseRows-1).reader == 65543 &&
+        use_at(draft,2*UseRows-1).reader == 145536,"Wrong narrow or full-width reader");
+    require(use_at(draft,0).writer == 0 && use_at(draft,1).writer == 1 &&
+        use_at(draft,2).writer == 7 && use_at(draft,UseRows+1).writer == 79999 &&
+        use_at(draft,2*UseRows).writer == 159999,"Changed a grouped memory producer");
+    s.pending = 1;
+    require(tw_native_accept(&s,1),"Cannot publish grouped memory producers");
+    var size = trace_storage(old);
+    require(extend_uses(draft,old,null,UseRows-1) && draft.groups.length == 0 &&
+        extend_uses(draft,old,null,count) && stored_uses(draft) == count && draft.groups.length == 2 &&
+        draft.groups.data[0] != old.groups.data[0] && draft.groups.data[1] == old.groups.data[1] &&
+        draft_storage(draft)+group_size(0) == trace_storage(draft),"Shared a private or partial reader group");
+    s.pending = 2;
+    require(tw_native_discard(&s,2) && !tw_native_accept(&s,2) && draft.shared_bytes == 0 &&
+        trace_storage(old) == size && old.groups.data[1].owners == 1,"Discard lost a reader group");
+    // Writer 1 survives in place. Only the interior writers move by one.
+    var bindings: u32[2] = {0,1};
+    var m: CallShift = {before:2,after:3,prefix:1,bindings:&bindings[0],uses:1,..default};
+    require(vector_push(&draft.uses,init(ByteUse){3,2}) && extend_uses(draft,old,&m,count) &&
+        stored_uses(draft) == count+1,"Missing inserted dependency");
+    for (var i: usize = 0; i < count; ++i) {
+        var a = use_at(old,i);
+        var b = use_at(draft,i+1);
+        require(b.reader == a.reader+1 && b.writer == (a.writer <= 1 ? a.writer : a.writer+1),
+            "Shift changed a reader or writer");
+    }
+    var restored: Trace = default;
+    defer dispose(&restored);
+    var reverse: u32[3] = {0,1,0};
+    var undo: CallShift = {before:3,after:2,prefix:2,bindings:&reverse[0],uses:maxof(usize),..default};
+    require(extend_uses(&restored,draft,&undo,count+1) && stored_uses(&restored) == count,
+        "Cannot withdraw the inserted dependency");
+    for (var i: usize = 0; i < count; ++i) {
+        var a = use_at(old,i);
+        var b = use_at(&restored,i);
+        require(b.reader == a.reader && b.writer == a.writer,"Undo changed a reader or writer");
+    }
+    dispose(draft);
+    require(extend_uses(draft,old,null,UseRows-1) && extend_uses(draft,old,null,UseRows+1),
+        "Cannot build private prefix");
+    var private_bytes = draft_storage(draft)+workspace_storage(&s);
+    var range: ReturnRange = {uses:count,..default};
+    require(retain_visits(&s,&range) && s.repair_bytes == private_bytes &&
+        draft.shared_bytes == old.group_bytes && draft.groups.data[0] == old.groups.data[0] &&
+        draft.groups.data[1].owners == 2 && draft_storage(draft) < private_bytes,"Wrong prefix peak or ownership");
+    s.pending = 3;
+    require(!tw_native_accept(&s,2) && tw_native_accept(&s,3) && old.shared_bytes == 0 &&
+        old.groups.data[0].owners == 1 && old.groups.data[1].owners == 1 && draft_storage(old) == trace_storage(old) &&
+        use_at(old,UseRows-1).reader == 65543 && use_at(old,2*UseRows-1).reader == 145536 &&
+        use_at(old,UseRows+1).writer == 79999,"Parent retirement lost a memory producer");
 }
 
 // Insert one occurrence and one transfer byte before a matched call.
@@ -1315,7 +1387,7 @@ fn check_shifted_moves(packed: bool): void {
     s.pending = 3;
     require(tw_native_accept(&s,3) && old.blocks.data[1] == shared,"Lost shifted block on publication");
     var end = &old.ranges.returns.data[0];
-    require(retain_visits(next,old,end) && next.blocks.data[1] == shared &&
+    require(retain_visits(&s,end) && next.blocks.data[1] == shared &&
         read_visit(next,moved).control == moved-2 && link_resume(next,moved+1,moved+3) &&
         next.blocks.data[1] != shared && read_visit(next,moved).inputs[1] == moved-1 &&
         next.blocks.data[2] == original && read_visit(next,wide).value == 1 &&
@@ -1329,9 +1401,9 @@ fn check_shifted_moves(packed: bool): void {
     // the match in a second step must not apply that displacement again.
     var part = *end;
     part.last = wide+3;
-    require(retain_visits(next,old,&part) && next.blocks.data[2] != original &&
+    require(retain_visits(&s,&part) && next.blocks.data[2] != original &&
         read_visit(next,wide).value == 1 && saved_word(next,wide) == 1 &&
-        retain_visits(next,old,end) && read_visit(next,wide).value == 1 &&
+        retain_visits(&s,end) && read_visit(next,wide).value == 1 &&
         read_visit(next,wide+2).value == 8 && read_visit(next,wide+3).value == 8,
         "Partial retention moved a transfer twice");
     s.pending = 5;

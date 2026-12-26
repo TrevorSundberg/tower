@@ -299,7 +299,8 @@ fn check_shifted_calls(): void {
             heap.data[3].row > second && saved_word(&s.old,heap.data[3].row) == saved_word(&s.old,heap.data[1].row),
             "Rejoined call lost the resize or the recycled address");
         var observed = false;
-        foreach (var &use in &s.old.uses) {
+        for (var k: usize = 0; k < stored_uses(&s.old); ++k) {
+            var use = use_at(&s.old,k);
             if use.reader > second && use.writer == heap.data[2].row { observed = true; break; }
         }
         require(observed,"Caller lost the byte produced by the retained resize");
@@ -413,7 +414,8 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
 fn producers(s: Serial*, output: usize): Producers {
     var store: u32 = 0;
     var result: u32 = 0;
-    foreach (var &edge in &s.old.uses) {
+    for (var k: usize = 0; k < stored_uses(&s.old); ++k) {
+        var edge = use_at(&s.old,k);
         if edge.reader != output { continue; }
         if store == 0 { store = edge.writer; }
         else { result = edge.writer; }

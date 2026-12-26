@@ -81,7 +81,8 @@ fn check_revision(s: Serial*, samples: Samples*, totals: Totals*, dispatches: us
         if clock.status == 0 { writer = clock.row; }
     }
     var consumers: usize = 0;
-    foreach (var &edge in &t.uses) {
+    for (var k: usize = 0; k < stored_uses(t); ++k) {
+        var edge = use_at(t,k);
         if edge.writer != 0 && s.steps[read_visit(t,edge.writer).site].tag == convert(u32,NativeOpcode.Clock)+1 {
             require(edge.writer == writer,"Timestamp read from a failed or superseded call");
             ++consumers;
