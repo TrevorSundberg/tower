@@ -89,7 +89,7 @@ fn record_group(context: void*): void { trap("Unexpected concurrent worker",1); 
 // Use adjacent transfers from the compiled loop. Site numbers and the
 // incoming edge can differ between the native and Wasm guests.
 fn check_phi_group(recorded: Serial*): void {
-    var s: Serial = {sites:recorded.sites, steps:recorded.steps, limit:6, ..default};
+    var s: Serial = {sites:recorded.sites, steps:recorded.steps, limit:8, ..default};
     defer dispose(&s.draft);
     defer release_work(&s);
     var lane = &s.coordinator;
@@ -127,13 +127,35 @@ fn check_phi_group(recorded: Serial*): void {
         var y = read_visit(&s.draft,6);
         expect(x.site == a.site && x.inputs[0] == 1 && x.value == 17 && x.control == 3 &&
             y.site == b.site && y.inputs[0] == 2 && y.value == 29 && y.control == 3,"Lost phi producer");
+        // Reuse the first transfer and change the second. Both must
+        // advance their prior chains and keep the current incoming edges.
+        var prior: SavedVisit[6];
+        copy(&prior[0],s.draft.visits.data,sizeof(prior));
+        prior[1].value = 31;
+        prior[5].value = 31;
+        s.old.visits = {&prior[0],6,6};
+        s.accepted = 1;
+        site_binding(lane,a.site).first = 5;
+        site_binding(lane,b.site).first = 6;
         lane.pc = a.site;
         tower_native_serial_phis_v1(lane,a.site,2);
-        expect(s.problem != null && p.exits == 2 && s.cancelled && s.draft.visits.length == 6 &&
-            s.draft.stats.occurrences == 3,"Continued past a failed phi");
+        expect(s.problem == null && p.exits == 2 && lane.pc == b.site+1 &&
+            s.draft.visits.length == 8 && s.draft.stats.edges == 4 && s.draft.stats.executed == 3 &&
+            s.draft.stats.occurrences == 4 && site_binding(lane,a.site).first == 0 &&
+            site_binding(lane,b.site).first == 0,"Wrong grouped phi reuse");
+        x = read_visit(&s.draft,7);
+        y = read_visit(&s.draft,8);
+        expect(x.inputs[0] == 1 && x.value == 17 && y.inputs[0] == 2 && y.value == 29,
+            "Lost repaired phi producer");
+        s.old.visits = default;
+        s.accepted = 0;
         lane.pc = a.site;
         tower_native_serial_phis_v1(lane,a.site,2);
-        expect(p.exits == 3 && s.draft.stats.occurrences == 3,"Ran phis after a failure");
+        expect(s.problem != null && p.exits == 3 && s.cancelled && s.draft.visits.length == 8 &&
+            s.draft.stats.occurrences == 5,"Continued past a failed phi");
+        lane.pc = a.site;
+        tower_native_serial_phis_v1(lane,a.site,2);
+        expect(p.exits == 4 && s.draft.stats.occurrences == 5,"Ran phis after a failure");
         return;
     }
     expect(false,"Expected adjacent loop phis");

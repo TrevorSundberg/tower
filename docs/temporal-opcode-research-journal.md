@@ -265151,3 +265151,59 @@ sweeps. Next measure how much of the remaining validation and memory
 traffic can be avoided by locating live producers directly, and check
 which operations in the independent function actually run. The broad
 compiler cost bound and end-to-end speed target remain open.
+
+### 26 December 2026 · Share single and grouped phi visits
+
+Jenkins #1142 on e2b7ec5b9 failed Wasm import_scan ticket 9. Restoring
+the 34-byte source took 3,454,829 ns for 429 of 456 operations against
+341,622 ns fresh. The parent and reported guests built here matched
+after excluding the Wasm name section. On the President host with
+LLVM 19 and default Node 24.22.3, 15 of 500 fresh processes missed
+that edit. In a separate local replay, the main thread slept for 1
+and 2 ms in Abseil frequency calibration while V8 acquired a lock to
+tier up visit. The process's perf map placed the Wasm caller in visit.
+Jenkins recorded no thread trace, so its exact delay is unknown.
+
+Extracting just the cold word handler increased the compiled visitor
+size and still missed four times in 400 trials. Instead, route grouped
+and individual phis through one helper. A fresh group still skips the
+old chain. Both paths resolve the definition before the incoming edge
+and record one occurrence per phi. The Wasm visit body shrank from
+4,912 to 4,411 bytes on the reported base. The existing final_iteration
+check now also repairs two adjacent phis, reusing one and replacing
+one. It passed on x64 and Wasm, as did local_resize. Deliberately
+ignoring the old chain failed the new reuse assertion.
+
+On 092ef4a8b, 500 alternating pairs of fresh processes using
+node scaffolding/tests/native_opcodes/wasm_host.mjs FILE.wasm import_scan
+gave 21 ticket 9 misses before and zero after. The 1,000-byte table
+undo at ticket 6 missed once before and five times after. Overall
+failures fell from 22 to five. The table delay remains open. A separate
+clock replay passed exactly at 1,012,433 ns, rejected one ns more and
+reproduced the reported failure on both versions. No timing rule,
+guest, runtime flag or edit was removed. Evidence and checkpoints are
+in operations/incident-b825eee5 on the President host.
+
+The first full local recipe passed in 877.155 s but main had advanced.
+After integrating 0d1d36a9f the full run passed 227 browser tests with
+one skip and then missed a different timing check at 847 s. Native
+x86-64 source_scan on the 384-byte growth edit took 765,953 ns against
+748,701 ns allowed. Of 100 further launches on the unchanged executable,
+96 passed. Three failed at the 1,000-byte undo and one on the short
+source. None repeated the 384-byte miss. No thread trace identified
+the cause. These failures remain in the local2 evidence.
+
+Later full runs passed the native source case. Two failed on separate
+native timings in recursive and recursive_slots. On 5c7bf7298 the
+seventh run missed the 1,000-byte Wasm undo at 3,620,282 ns against
+958,166 ns allowed. An additional 1,000 pairs on the earlier binaries
+gave 23 failures on the short undo before and 15 on the long undo after.
+Both lengths need checking whenever the recorder changes.
+
+On 028f482ad with the shifted-call and binding changes, I rebuilt the
+two serial hosts and relinked import_scan. In 500 pairs and then 1,000
+more the 34-byte undo missed 16 and 26 times before the change and
+zero times after. The long undo missed once on each side in the second
+set. The deterministic clock replay still accepted the exact bound and
+rejected one nanosecond over. These samples leave a risk of intermittent
+timing failures. Keep every check under the normal runtime.
