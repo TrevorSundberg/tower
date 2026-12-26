@@ -1483,8 +1483,18 @@ and `finish_match_loans`. The recorded tick starts and joins its own
 workers. No thread handle survives the tick. Callers that already own a
 complete list of regions can provide it directly without the wrappers.
 
+For a recorded tick, the caller handles the last movement range and the
+last bot job. The two stages share the same pool and join separately.
+With more than two lanes available, size the pool from the larger of the
+enabled bot count and the number of pairs of enabled players, rounding
+up. Keep at least two lanes when threading was requested, so players
+activated during the tick can run alongside the caller. Each stage reads
+the current roster again before dividing the work. On Linux a two-lane
+tick needs only one background thread. An inline slot still runs on the
+caller alone. Sweep ordering keeps its original budget.
+
 Join the scheduled job and close the interval window before calling
-`resume_match_workers` to return to ordinary ticks. Keep the borrowed
+`resume_match_workers` to restore the requested lanes for live play. Keep the borrowed
 world alive until the last job and recording have closed. The example
 requires at least two available CPUs and the Linux worker transport.
 

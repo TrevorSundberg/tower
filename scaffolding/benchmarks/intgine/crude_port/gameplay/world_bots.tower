@@ -17,6 +17,7 @@ import ....library.intgine.navigation_abi;
 import .immutable_asset_types;
 import .immutable_asset_api;
 import player;
+import player_motion_stage;
 import world_types;
 import .abstractions;
 import .asset_bytes;
@@ -221,8 +222,9 @@ fn run_bot_controls(payload: void*): void {
 // Each descriptor owns one distinct ECS bot row and an output. Several authored
 // rows can target the same input lane. Publish in query order after the join.
 fn finish_bot_controls(pool: WorkPool*, jobs: BotControlJob*, count: usize, inputs: PlayerSlots(SimulationInputs)*): void {
+    var lanes = player_motion_lanes(pool);
     for (var i: usize = 0; i < count; ++i) {
-        if pool.threaded && pool.running + 1 < pool.count && i + 1 < count &&
+        if pool.threaded && pool.running + 1 < lanes && i + 1 < count &&
             work_pool_admit_execute(pool, bits(void*, &jobs[i]), run_bot_controls) { continue; }
         run_bot_controls(bits(void*, &jobs[i]));
     }

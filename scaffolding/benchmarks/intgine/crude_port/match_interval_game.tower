@@ -6,6 +6,7 @@ import match_interval_worker;
 import match_intervals;
 import gameplay.world_types;
 import gameplay.world_api;
+import gameplay.world_bots_api;
 import gameplay.world_assets_api;
 import gameplay.world_scene;
 import gameplay.world_reflection_api;
@@ -24,6 +25,7 @@ import runtime_inputs;
 import runtime_input_api;
 import runtime_input_types;
 import ...library.entity_api;
+import ...library.work_pool;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.components;
 import ...library.intgine.simulation_entities;
@@ -110,6 +112,9 @@ fn collect_poses(sim: Simulation(GameplayWorld)*, poses: i64*): void {
 }
 
 fn check_match(): void {
+    if interval_motion_lanes(1, 8, 8) != 1 || interval_motion_lanes(4, 4, 2) != 2 ||
+        interval_motion_lanes(4, 5, 1) != 3 || interval_motion_lanes(4, 2, 3) != 3 ||
+        interval_motion_lanes(4, 10, 7) != 4 { trap("Incorrect interval lane budget",1); }
     var start: MatchStart = {match_mode:4, game_mode:CrudeGameMode.DeathMatch, round_seconds:30, version:5, ..default};
     start.bots.values[2] = default_bot_settings();
     start.bots.values[3] = default_bot_settings();
@@ -127,7 +132,8 @@ fn check_match(): void {
     var sim = alloc(Simulation(GameplayWorld), 1);
     if sim == null { trap("Missing simulation",1); }
     defer { intgine_world_close(sim); free(sim); }
-    open_game(sim, &start, 2);
+    var lanes: usize = work_thread_pool_capacity() >= 4 ? 4 : 2;
+    open_game(sim, &start, lanes);
     window.sim = sim;
     visits.sim = sim;
     if !release_interval_workers(sim) || !prepare_match_intervals(&window) { trap("Cannot prepare game",1); }
@@ -181,13 +187,20 @@ fn check_match(): void {
     }
     if !moved || sim.events.count != reference.events.count { trap("Missing movement or events",1); }
     var live: PlayerSlots(SimulationInputs) = default;
-    if !resume_match_workers(sim) || !sim.world.motion.pool.threaded || resume_match_workers(sim) ||
+    if !resume_match_workers(sim) || sim.world.motion.pool.count != lanes ||
+        !sim.world.motion.pool.threaded || resume_match_workers(sim) ||
         !intgine_world_tick(sim,&live) || !intgine_world_tick(&reference,&live) ||
         sim.frame != 6 || sim.events.count != reference.events.count { trap("Cannot resume live play",1); }
     collect_poses(sim, &actual[0]);
     collect_poses(&reference, &direct[0]);
     for (var i: usize = 0; i < countof(actual); ++i) {
         if actual[i] != direct[i] { trap("Live pose mismatch",1); }
+    }
+    var pool = &sim.world.motion.pool;
+    if !release_interval_workers(sim) || !open_match_workers(sim,true) || open_match_workers(sim,true) ||
+        pool.count != 1 || !pool.threaded || !intgine_bots_inputs(sim) || pool.peak != 1 || pool.running != 0 ||
+        !release_interval_workers(sim) || pool.count != 0 || sim.world.sweep_workers.lanes != lanes {
+        trap("Interval bot worker lifetime mismatch",1);
     }
 }
 check_loans();

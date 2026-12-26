@@ -2,7 +2,9 @@ import tower;
 import gameplay.world_api;
 import gameplay.world_types;
 import gameplay.player_motion_stage;
+import ...library.entity_api;
 import ...library.intgine.physics.sweep_workers;
+import ...library.work_pool;
 import simulation;
 import inputs;
 import metadata;
@@ -22,21 +24,43 @@ fn release_interval_workers(sim: Simulation(GameplayWorld)*): bool {
     return open_sweep_workers(&w.sweep_workers, lanes);
 }
 
-// The caller must have closed the window before resuming live play.
-fn resume_match_workers(sim: Simulation(GameplayWorld)*): bool {
+// Bot controls and pairs of player rows use the same pool in sequence.
+// Keep a partner for round transitions. The stages partition their actual
+// rows after the transition, even when the roster grows during this tick.
+fn interval_motion_lanes(requested: usize, players: usize, bots: usize): usize {
+    var lanes = players / 2 + players % 2;
+    if bots > lanes { lanes = bots; }
+    if lanes < 2 { lanes = 2; }
+    return lanes < requested ? lanes : requested;
+}
+
+fn open_match_workers(sim: Simulation(GameplayWorld)*, interval: bool): bool {
     if sim == null || !sim.started { return false; }
     var w = &sim.world;
     var lanes = w.sweep_workers.lanes;
     if lanes == 0 || w.motion.pool.count != 0 || w.sweep_workers.pool.count != 0 ||
-        w.sweep_workers.observe != null || w.sweep_workers.observation != null ||
-        !open_player_motion_workers(&w.motion, lanes) { return false; }
-    if w.motion.pool.count == lanes && (lanes == 1 || w.motion.pool.threaded) { return true; }
+        w.sweep_workers.observe != null || w.sweep_workers.observation != null { return false; }
+    if lanes == 1 { return open_player_motion_workers(&w.motion, 1); }
+    if interval && lanes > 2 {
+        if w.store == null || lanes > WorkPoolMaximumCapacity || lanes > work_thread_pool_capacity() { return false; }
+        lanes = interval_motion_lanes(lanes, entity_query_enabled_count(w.players.row.entity),
+            entity_query_enabled_count(w.bots.row.entity));
+    }
+    if interval && lanes == 2 && work_thread_retention() {
+        if !work_pool_open_background(&w.motion.pool, move_player_range) { return false; }
+    } else if !open_player_motion_workers(&w.motion, lanes) { return false; }
+    if w.motion.pool.threaded && player_motion_lanes(&w.motion.pool) == lanes { return true; }
     close_player_motion_workers(&w.motion);
     return false;
 }
 
+// The caller must have closed the window before resuming live play.
+fn resume_match_workers(sim: Simulation(GameplayWorld)*): bool {
+    return open_match_workers(sim, false);
+}
+
 fn play_match_interval(sim: Simulation(GameplayWorld)*, packet: PlayerSlots(SimulationInputs)*): bool {
-    if packet == null || !resume_match_workers(sim) { return false; }
+    if packet == null || !open_match_workers(sim, true) { return false; }
     var played = intgine_world_tick(sim, packet);
     return release_interval_workers(sim) && played;
 }

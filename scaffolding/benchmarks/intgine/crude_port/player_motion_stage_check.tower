@@ -11,6 +11,7 @@ import simulation;
 import switchable_components;
 import transform_store;
 import .fixed_point.fixed_q32;
+import ...library.work_pool;
 import ...host.memory;
 import ...host.work_dispatch;
 import ...host.work_linux;
@@ -39,8 +40,17 @@ fn check_motion_partitions(): void {
     }
     var workers: PlayerMotionWorkers = default;
     if !open_player_motion_workers(&workers, 4) || !workers.pool.threaded { trap("motion workers unavailable", 1); }
-    var masks: u32[10] = {0, 1, 65, 69, 85, 117, 126, 127, 65, 0};
+    // Reuse the world for two, three and seven enabled rows on a single
+    // background slot. Only the last two batches should dispatch a job.
+    var masks: u32[13] = {0, 1, 65, 69, 85, 117, 126, 127, 65, 0, 65, 69, 127};
+    var limit: usize = 3;
     for (var tick: usize = 0; tick < countof(masks); ++tick) {
+        if tick == countof(masks) - 3 {
+            close_player_motion_workers(&workers);
+            if !work_pool_open_background(&workers.pool, move_player_range) || !workers.pool.threaded ||
+                workers.pool.count != 1 { trap("missing interval motion worker", 1); }
+            limit = 1;
+        }
         workers.pool.peak = 0;
         sim.frame = convert(i32, tick);
         if !record_match_inputs(sim, matches, &history) { trap("missing motion input", 1); }
@@ -66,7 +76,7 @@ fn check_motion_partitions(): void {
         if !try_update_player_motion(sim, matches, &history, &world.transforms, &world.nodes, players, owners,
             &workers, &rows[0], countof(rows), &updated) || updated != count { trap("incorrect movement roster", 1); }
         var expected_workers = count == 0 ? convert(usize, 0) : (count - 1) / 2;
-        if expected_workers >= workers.pool.count { expected_workers = workers.pool.count - 1; }
+        if expected_workers > limit { expected_workers = limit; }
         if workers.pool.peak != expected_workers || workers.pool.running != 0 { trap("incorrect movement worker count", 1); }
         for (var i: usize = 0; i < countof(members); ++i) {
             var actual = crude_transform_store_get_local(&world.transforms, members[i].id);

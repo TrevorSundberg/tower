@@ -265314,3 +265314,63 @@ passed after 822 s including exit. The maximum measured broad
 repair on that guest was 738,254 ns. The first failure remains
 unexplained. The hook rejected the superseded base. Reconciled
 with the direct syntax captures change on `2bd37d407`.
+
+## 2026-12-26 — Worker starts during Intgine interval recording
+
+In a four-player, 195-frame correction fixture the caller moved one pair
+of players. The other pair needed just one remote job. With four lanes
+requested, the Linux recorder started 780 workers inside those ticks.
+Only 195 issued completion signals. Retaining idle worker handles across
+the borrowed world boundary would violate the interval lifetime.
+
+For a recorded tick, take the larger of the enabled bot count and half
+the enabled player count rounded up. Respect the requested and available
+lane limits. With threading requested, keep at least one partner for the
+caller as the roster can change in the tick. Both stages divide their
+actual rows when they run. A single threaded slot now represents the
+background partner in both stages. A single inline slot still has just
+the caller. The sweep budget and live pool width stay unchanged.
+
+The first version counted all registered rows. The stock match caught
+the extra slot caused by a fifth, disabled player. I switched to enabled
+counts and reran with two and four available CPUs. Restoring the old
+movement loop independently failed the peak worker assertion in
+`player_motion_stage_check.tower`. Linking the old bot object failed
+the corresponding assertion in `match_interval_game.tower`.
+
+I built `scaffolding/benchmarks/intgine/crude_port/project.tower` with
+`bootstrap/linux-x64/towerc`, Clang 19 and `INTGINE_EMIT_BITCODE=1`.
+I followed the port README for `instrument_recovery --serial`,
+`opt-19 -passes=verify`, `llc-19 -O1` and the stock match. The compiler
+update from `addab91cb` to `2bd37d407` produced identical instrumented
+bitcode from the new interval module. The control and candidate use the
+same recorder. Reference input revision
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` remains private.
+
+All 12 combinations of one, two or four lanes, direct or scheduled,
+grouped or separate corrections matched the control state and visit
+streams. The grouped correction re-executed 41,495 operations. With four
+lanes, `strace -f -e trace=clone,clone3` counted 199 direct starts
+including four at setup. GDB probes at `run_lane` and `work_signal_post`
+confirmed 195 recorded workers, all 195 completing a job. The scheduled
+path added its outer worker. I also compared the 60 shorter and ten
+through-end runs with the pinned outputs, covering 545,120 frames and
+8,390 corrected visits. Forward play matched 32 configurations at each
+width, 1,020,319 frames per width.
+
+On the i7-12700KF, I alternated four accepted pairs per mode on CPUs
+0,2,4,6, running nine 195-frame histories per process. I excluded one
+two-lane scheduled pair for background load. Four-lane direct and
+scheduled medians fell from 3.426 to 3.105 s and 3.468 to 3.115 s.
+Peak RSS fell 2.2% and 2.9%. Two-lane elapsed times fell 3.3% and 3.7%.
+One lane remained fastest, with small increases of 0.3% direct and
+0.5% scheduled. The timing runs excluded tracing and debugging.
+
+In a separate comparison on CPU 2, grouped corrections took 7.66 ms in
+Tower and 12.63 ms in .NET 8 Release. Separate edits took 14.72 and
+37.49 ms. The full Tower processes still took 36% and 24% longer.
+Initial recording remains expensive. These timings cover the standalone
+correction fixture. The Linux forward plugin passed 108 imports each on
+.NET 8 and Unity 6000.3.10f1's bundled Mono. The Editor exited 198 for
+a missing license before invoking the test. Unity Player, IL2CPP and
+Burst comparisons remain open.
