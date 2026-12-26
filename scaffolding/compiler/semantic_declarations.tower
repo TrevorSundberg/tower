@@ -1974,14 +1974,14 @@ fn sem_declaration_dispatch(c: SemanticContext*, batch: SemanticDeclaration**, c
 }
 
 // Discover on demand, before the batch opens its read view. This excludes
-// uninstantiated generics and discarded comptime branches. A capture is a
-// leaf here, even if its data contains something that looks like code.
+// uninstantiated generics and discarded comptime branches. Follow only
+// an expression requested for checking, leaving inert syntax alone.
 fn sem_prepare_captures(c: SemanticContext*, result: SemanticDeclaration*, roots: vector(DeclarationScan)*): void {
     sem_declaration_roots(c, result, roots);
     while roots.length != 0 && sem_ok(c) {
         var site = roots.data[--roots.length].node;
         if sem_is(site, "CoreSyntaxOperand") {
-            sem_check_capture_copy(c, site);
+            sem_declaration_scan_push(c, roots, sem_check_capture_copy(c, site), false);
             continue;
         }
         for (var i = sem_child_count(site); i != 0;) { sem_declaration_scan_push(c, roots, sem_child(site, --i), false); }

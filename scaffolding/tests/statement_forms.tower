@@ -247,8 +247,7 @@ fn check_captures(): bool {
     var list: syntax()[_] = {words[i++], syntax(Expression, (i++, i)), words[i++], syntax(Identifier, seed),};
     var pair = f32_2(1, 2);
     var point = syntax(CoreCall, f32_3(pair, next_lane(&i)));
-    var widened = syntax(Expression, widen[i++]);
-    if syntax_info(point).size != 12 || syntax_info(widened).size != 8
+    if syntax_info(point).size != 12 || syntax_info(syntax(Expression, widen[i++])).size != 8
         || syntax_info(point.a).source_start != syntax_info(point).source_start + 6
         || syntax_info(point.b).text[0] != b'n' { return false; }
     if i != 2 || list[2] != snippet.body { return false; }

@@ -137,6 +137,7 @@ parse CoreLocation |= $base:CoreRequiredValue '.' $field:Identifier | $base:Core
 // extent needs only its type identity, so the operand has no value effects.
 parse TowerExpression |= TowerTypeProperty;
 parse CoreSyntaxProperty = 'syntax_info' '(' $operand:TowerExpression ')' '.' $property:Identifier;
+parse CoreSyntaxProperty |= 'syntax_info' '(' $capture:SyntaxOperand ')' '.' $property:Identifier;
 parse TowerExpression |= CoreSyntaxProperty;
 parse TowerExpression |= 'alignof' '(' $type:CoreType ')'
     => replace { type_layout($type).alignment };

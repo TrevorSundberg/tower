@@ -14,7 +14,19 @@ fn selected_fields(source: syntax(Recipe)): SavedQuantity* {
 
 var dish = syntax(Recipe, recipe lentils {});
 
+fn nested_property(): syntax(CoreSyntaxProperty) {
+    return syntax(CoreSyntaxProperty, syntax_info(syntax(Expression, sizeof(42))).size);
+}
+
+fn property_input(tree: syntax(CoreSyntaxProperty)): syntax(TowerExpression) {
+    return tree.operand;
+}
+
 fn staged_children(): usize {
+    var property = syntax(CoreSyntaxProperty, syntax_info(dish).child_count);
+    var nested = comptime(nested_property());
+    if syntax_info(property_input(property)).text[0] != b'd'
+        || syntax_info(nested.capture).child_count != 6 { return 0; }
     var name = comptime(dish.name);
     var saved = comptime(selected_fields(syntax(Recipe, recipe soup { 12 oz 2 ml })));
     var amount = saved[15].fields[0];

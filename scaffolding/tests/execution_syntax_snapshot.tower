@@ -77,6 +77,15 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*): 
         "Read parser match components from the same ECS entities");
 }
 
+fn check_nested_property(session: ExecutionSession*, other: ExecutionSession*): void {
+    var property = captured_member_result(session, other, "nested_property", 0, 0);
+    execution_check(property != null, "Resolve the query in its owning parser snapshot");
+    var operand = entity_child_at(property, entity_member_index(property, "capture"));
+    execution_check(operand != null && entity_parent(operand) == property && entity_child_count(operand) == 6
+        && entity_member_index(operand, "rule") == 2 && entity_member_index(operand, "tree") == 4,
+        "Nested syntax_info keeps the original parser edges after checking a replacement");
+}
+
 // Counts generated syntax lookups that compare identities, and those that only
 // trap because no run-time code reaches their queries.
 fn syntax_lookup_counts(session: ExecutionSession*, rows: usize*, stubs: usize*): void {
@@ -150,6 +159,8 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     defer execution_session_close(&dsl_fast);
     execution_compile(&dsl_graph, dsl_source, 4, modules);
     execution_compile(&dsl_fast, dsl_source, 8, modules);
+    check_nested_property(&dsl_graph, &dsl_fast);
+    check_nested_property(&dsl_fast, &dsl_graph);
     execution_check(execution_session_fast(&dsl_fast), "Prepare the Fast imported DSL captures");
     execution_run(&dsl_graph, 1000, 100000);
     execution_run(&dsl_fast, 1000, 100000);

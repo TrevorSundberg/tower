@@ -143,6 +143,9 @@
 //                             ^^^^^^ support.function.tower
     var parsed = syntax(Expression, lanes);
 //               ^^^^^^ support.function.tower
+    var bytes = syntax_info(syntax(Expression, lanes)).size;
+//              ^^^^^^^^^^^ support.function.tower
+//                          ^^^^^^ support.function.tower
     var tag = inspect_operand(lanes).static_type;
 //            ^^^^^^^^^^^^^^^ support.function.tower
     var seed = init_bytes(u16, 1);

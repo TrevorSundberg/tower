@@ -1016,7 +1016,8 @@ parenthesis. Its parse uses a table rooted at the rule, which inherits the
 module grammar's productions and tokens, so the text reads as it would where
 the rule is expected. Use the call as a complete initializer, argument,
 field value, positional array or struct element, return value or right
-side of `=`. The destination checks the handle type. For a subexpression
+side of `=`. You can also give the capture directly to `syntax_info`.
+The destination checks the handle type. For a subexpression
 such as a comparison, capture into a local first. An unknown rule or
 invalid operand is reported at the call. The formatter lays out the
 operand's tokens.
@@ -1031,11 +1032,15 @@ import tower;
 import library.float_constructors;
 var uv = f32_2(1, 2);
 var z: f32 = 3;
-var point = syntax(Expression, f32_3(uv, z));
 var call = syntax(CoreCall, f32_3(uv, z));
-print(syntax_info(point).size == 12);
+print(syntax_info(syntax(Expression, f32_3(uv, z))).size == 12);
 print(syntax_info(call.a).text[0] == b'u' && syntax_info(call.b).text[0] == b'z');
 ```
+
+If you capture the query itself as `syntax(CoreSyntaxProperty)`, use
+`.operand` for the expression in `syntax_info(call)` and `.capture` for
+the explicit capture in `syntax_info(syntax(Expression, f32_3(uv, z)))`.
+The latter keeps its original `rule` and `tree` children in source order.
 
 A plain assignment can replace a handle in a variable, field or array
 element. Chained assignments store the same handle. The target index

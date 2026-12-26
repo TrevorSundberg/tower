@@ -265207,3 +265207,66 @@ zero times after. The long undo missed once on each side in the second
 set. The deterministic clock replay still accepted the exact bound and
 rejected one nanosecond over. These samples leave a risk of intermittent
 timing failures. Keep every check under the normal runtime.
+
+### 2026-12-26 · Direct explicit captures in syntax_info
+
+On 028f482ad, reflection.expression_layout accepted an explicit Expression
+capture. The same capture in syntax_info failed at the vector constructor
+at 6:38. Tower's CoreSyntaxProperty took only TowerExpression. The added
+alternative names its SyntaxOperand child capture. Reusing operand in an
+experiment broke the existing syntax(TowerExpression) projection at 5:17.
+The checker accepts either. The formatter already reads the tokens.
+The highlighting fixture checks both nested functions.
+
+A nested operand can build a parser table while its caller is reading
+a prefix. Return the retry to the session before reporting a source error.
+Restore the caller's parser and grammar on both paths. Reuse the session's
+rewind operation to forget speculative highlights.
+
+Follow a demanded expression's checking copy during declaration preparation.
+An early prototype put a constant and sometimes the checked replacement on
+the inner parser entity. Plain and rewritten queries then exposed seven
+and eight children. A private copy for the containing expression keeps both
+at six. Only static replacements trigger copying on their own. Including
+computed handlers broke run_blocks.tower at 45:30. A captured deferred
+call remains inert. No extension to expression run handlers is implied.
+
+The imported staged-children fixture checks both the old typed projection
+and a query returned through comptime. Ordinary Tower uses named projection
+and syntax_info for the count. A compiler client resolves the returned
+identity through syntax_result_entity on the owning program while its
+session is open. The other program rejects the identity. Both widths check
+the original parent, count, rule index 2 and tree index 4 after invocation
+disposal. No new general ECS access or graph relocation is introduced.
+The larger JSON fixture hit Fast's step limit when extended. Sharing the
+smaller imported DSL setup keeps the JSON checks and step budgets intact.
+
+Linux x64 Release, LLVM 19, build-native.sh with driver, backend, work,
+module and execution tests enabled. Ninja built towerc, tower-lr-work-tests,
+tower-module-cache-tests and tower-execution-tests. CTest passed execution,
+module-cache-regressions, fixture-diagnostics and syntax_holes at both
+worker counts where parameterized. Graph and Fast agreed on nine valid
+cases. Eight --emit source round trips were stable. An inner invalid
+property points at sizes at 2:70. The direct replacement in statement_forms
+keeps the increment unevaluated in static_assert and at runtime. Its output
+matched on Linux x64, AArch64 under QEMU, WASI and Windows x64 under Wine.
+TextMate tests passed. Staging a direct query in the compute transform gave
+identical Vulkan and WebGPU SPIR-V and the expected 304-byte Vulkan readback.
+
+Across 337 existing sources with --jobs 1 --emit foundation, 66 successes
+and 271 rejections agree with the published compiler. The only diagnostic
+difference is an installation path. A 99-space control reproduced all 30
+changed outputs and all three raw linker fixtures. Object section layouts
+are unchanged. Rebuilt parent and candidate with matching settings and
+alternated --jobs 1 --timings --emit object on the existing
+reflection.expression_layout(f32_3(uv, z)) call at one executable path.
+Excluding a warm-up pair, ten-run medians were 954.58 and 965.99 ms total,
+894.80 and 905.73 ms parsing. Ranges overlap and all objects match.
+The first-edit package probe measured 4,456,416 bytes across 25 objects,
+32 bytes below the limit. Check that headroom before further additions.
+
+The tracked hooks run internal.sh on the staged tree and check main again.
+Keep the final tree, timing tables, browser and package receipts with the
+release evidence in tower-language-audit/roadmap-20261226-direct-syntax-info.
+A direct query is a specific operand position. Comparisons of explicit
+captures still need bindings.

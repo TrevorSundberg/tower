@@ -507,7 +507,7 @@ fn sem_syntax_text_property(property: SyntaxProperty): bool {
 }
 
 fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
-    var operand = sem_member(node, "operand");
+    var operand = sem_member(node, "operand") ?? sem_member(node, "capture");
     var value = sem_operand(c, operand, null);
     if !sem_ok(c) || value == null { return null; }
     var type = &sem_get(value).type;

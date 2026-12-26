@@ -322,14 +322,17 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
         if root != null { entity_release(root); }
         root = next;
     }
+    value.recognizer = enclosing;
+    value.pins.version = outer;
     if root == null {
-        value.recognizer = enclosing;
-        value.pins.version = outer;
         var failure = parser_recognizer_resource_error(recognizer);
         if failure != WorkBudgetError.None { parser_stream_resource_fail(stream, failure); return null; }
+        // A deeper operand just built its table. Propagate the retry without
+        // publishing a source diagnostic on the enclosing session.
+        if value.operand_built { parser_stream_set_error(stream, parser_recognizer_get_error(bits(void*, recognizer))); return null; }
         // Text that is not the rule at all, such as an existing handle, is
         // declined; text that starts as the rule and then breaks is an error.
-        if speculative && !value.operand_built && !lr_parser_shifted(recognizer.control) {
+        if speculative && !lr_parser_shifted(recognizer.control) {
             syntax_session_rewind(value, start);
             *declined = true;
             return null;
@@ -345,8 +348,6 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
             && bytes_append(&message, name.data, name.length) && bytes_append(&message, after, syntax_text_length(after) + 1);
         return syntax_session_operand_fail(stream, value, recognizer.read_start, known ? message.data : reason);
     }
-    value.recognizer = enclosing;
-    value.pins.version = outer;
     defer entity_release(root);
     var tree = root;
     while tree != null && !syntax_session_label_is(tree, name.data) {
@@ -355,10 +356,7 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
     var span = tree == null ? null : bits(ParserMatchData*, compiler_node_get(tree, CompilerParserMatch));
     if span == null { return syntax_session_operand_fail(stream, value, start, "The operand did not parse as its rule"); }
     // The prefix parser read one token past the operand; it is read again next.
-    value.cursor = span.start + span.length;
-    while value.highlights.items.length != 0 && value.highlights.items.data[value.highlights.items.length - 1].start >= value.cursor {
-        value.highlights.items.length--;
-    }
+    syntax_session_rewind(value, span.start + span.length);
     entity_retain(tree);
     var detached = entity_attach_result(tree, null, null);
     if detached != WorkBudgetError.None { entity_release(tree); parser_stream_resource_fail(stream, detached); return null; }
