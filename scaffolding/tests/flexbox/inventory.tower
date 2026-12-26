@@ -2,6 +2,7 @@
 // Run from the pinned read-only Yoga checkout. The native run's XML
 // supplies the actual expanded names, including parameter values.
 import tower;
+import binding_reports;
 import input;
 import ..library.libc;
 
@@ -149,7 +150,12 @@ fn native_names(results: Results*, data: u8*, prefix: u8*, registrations: usize,
     if count != registrations || skipped != skips { trap("Unexpected reference registration inventory", 0); }
 }
 
-fn jvm(path: u8*, data: u8*): void {
+fn binding_case_record(reports: BindingReports*, group: u8*, path: u8*, suite: u8*, name: u8*, disabled: bool): void {
+    var outcome = check_binding(reports, path, name, disabled, same_text(suite, "JVM"));
+    record_case(group, disabled ? "skip" : (reports == null ? "unrun" : "run"), path, suite, name, outcome);
+}
+
+fn jvm(reports: BindingReports*, path: u8*, data: u8*): void {
     var generated = strstr(path, "/generated/") != null;
     var group = generated ? "java-generated" : "kotlin";
     var ignored = false;
@@ -162,14 +168,14 @@ fn jvm(path: u8*, data: u8*): void {
         var marker = generated ? "public void " : "fun ";
         if !starts(line, marker) { continue; }
         var method = line + strlen(marker);
-        record(group, ignored ? "skip" : "unrun", path, "JVM", take(&method, 40));
+        binding_case_record(reports, group, path, "JVM", take(&method, 40), ignored);
         pending = false;
         ignored = false;
     }
     if pending || ignored { trap("Missing annotated test", 0); }
 }
 
-fn javascript(path: u8*, data: u8*): void {
+fn javascript(reports: BindingReports*, path: u8*, data: u8*): void {
     var group = strstr(path, "/generated/") != null ? "js-generated" : "js";
     while data != null {
         var line = trim_start(take(&data, 10));
@@ -186,19 +192,22 @@ fn javascript(path: u8*, data: u8*): void {
             var prefix = take(&pattern, 37);
             if !starts(pattern, "s'") { trap("Unexpected test matrix", 0); }
             foreach (var key in &keys) {
-                printf("%s\t%s\t%s\tjest\t%s%s\t%s\n", group, "unrun", path, prefix, key, "open");
+                var label: u8[256] = default;
+                append_text(&label[0], sizeof(decltype(label)), prefix);
+                append_text(&label[0], sizeof(decltype(label)), key);
+                binding_case_record(reports, group, path, "jest", &label[0], false);
             }
             data = pattern;
         } else if starts(line, "test(") || starts(line, "test.skip(") || starts(line, "YGBENCHMARK(") {
             var benchmark = starts(line, "YGBENCHMARK(");
             var name = after_text(line, "'");
-            record(benchmark ? "benchmark" : group, starts(line, "test.skip(") ? "skip" : "unrun",
-                path, benchmark ? "JS" : "jest", take(&name, 39));
+            binding_case_record(reports, benchmark ? "benchmark" : group, path,
+                benchmark ? "JS" : "jest", take(&name, 39), starts(line, "test.skip("));
         } else if starts(line, "test.") { trap("Unclassified JavaScript test", 0); }
     }
 }
 
-fn extra(path: u8*, data: u8*): void {
+fn extra(reports: BindingReports*, path: u8*, data: u8*): void {
     if starts(path, "fuzz/") {
         after_text(data, "LLVMFuzzerTestOneInput");
         record("fuzz", "unrun", path, "libFuzzer", "LLVMFuzzerTestOneInput");
@@ -210,8 +219,8 @@ fn extra(path: u8*, data: u8*): void {
                 record("benchmark", "unrun", path, "C", take(&name, 34));
             }
         }
-    } else if starts(path, "java/tests/") { jvm(path, data); }
-    else if starts(path, "javascript/tests/") { javascript(path, data); }
+    } else if starts(path, "java/tests/") { jvm(reports, path, data); }
+    else if starts(path, "javascript/tests/") { javascript(reports, path, data); }
     else { trap("Unknown inventory input", 0); }
 }
 
@@ -221,18 +230,37 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer free(log);
     var results: Results = default;
     read_results(log, &results);
+    var reports: BindingReports = default;
+    var platform: BindingReports* = null;
+    var logs: u8*[4] = default;
+    if same_text(argv[5], "--bindings") {
+        if argc < 11 { return 2; }
+        platform = &reports;
+        for (var i: usize = 0; i < sizeof(decltype(logs)) / sizeof(u8*); i++) {
+            logs[i] = fixture_file(argv[6 + i]);
+        }
+        junit_report(&reports.junit, logs[0]);
+        jest_report(&reports.jest, logs[1]);
+        binding_log(&reports.java, logs[2], true);
+        binding_log(&reports.js, logs[3], false);
+    }
     puts("source\tbaseline\tfile\tsuite\tcase\ttower");
     for (var i = 2; i < argc; i++) {
+        if i == 5 && platform != null { i = 10; }
         var path = argv[i];
         var data = fixture_file(path);
         defer free(data);
         if i == 2 { native_names(&results, data, "/tests/", 1686, 1); }
         else if i == 3 { native_names(&results, data, "/test/", 5, 0); }
         else if i == 4 { native_names(&results, data, "/java/jni/tests/", 5, 0); }
-        else { extra(path, data); }
+        else { extra(platform, path, data); }
     }
     foreach (var &result in &results.rows) {
         if !result.matched { trap("Missing generated registration", 0); }
+    }
+    if platform != null {
+        require_consumed(platform);
+        foreach (var entry in &logs) { free(entry); }
     }
     return 0;
 }

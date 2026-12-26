@@ -267348,3 +267348,100 @@ Playwright took 713 s and Node 568 s concurrently. The hook then
 blocked the commit because main had advanced to f773f2e3a. Preserve
 the checkpoint log, integrate the upstream compiler changes and
 repeat the full recipe. No tests were removed.
+
+### Flexbox generated binding layouts on host 6
+
+The previous local hook passed tree bf02faacd38147453c89c438604a3d8f8d24b6fc
+on 1bab4835c96cbd8737b2ff64814fd61b78412cac in 828,324 ms. The push of
+94ce75eb02f00fe506cff8a61956d62f2737a196 succeeded. Jenkins 1176 and
+1177 passed both flexbox groups but failed the Wasm edit time check on
+source_scan and recursive respectively. Neither produced a site archive.
+Sent both logs to Temporal. See ../flexbox-evidence/host6-handoff.md
+for the toolchain, receipts, local isolated reruns and deployment check.
+
+After pulling f773f2e3 on Flexbox, the source-built Release compiler
+passed all 44 tests with one and four jobs. The older bootstrap still
+rejects 0x3efff2b0. Use the compiler from the build of tower-language-tests.
+Before changes, the four-job build of the fixture and inventory programs
+using that compiler reproduced the old inventory byte for byte. On this
+Linux x64 worker, /usr/bin/time -v recorded 0.15 s and 4,700 KiB for
+the native HTML run and 0.02 s and 1,820 KiB for inventory.
+
+At d2023f77 the generated Java and JavaScript cases omit the AutoFlow,
+AutoRepeat, IntrinsicTrack, Lanes and TemplateAreas grid files. Both
+include test1 without HTML. TestParametrization.kt lists one JNI factory.
+YGJNIVanilla.cpp reads direction from the root style. The JavaScript
+cases pass owner direction without editing that style. Both measure
+strings by UTF-16 units, unlike the byte-based C++ test helper. Use
+separate input records from each binding, verify every named rectangle
+and compare against live C++ as well. Keep original platform runs open.
+
+Implemented the two Tower comparisons and extended the existing
+inventory. No library, compiler or reference changes. See
+[the coverage ledger](flexbox.md) and [binding commands](flexbox-bindings.md).
+The input records describe each node, configuration, track, edge,
+intrinsic string and expected rectangle. Each direction checks every
+node against the pinned native library and each enabled value against
+the named node and field. Also tightened C++ rectangle checks to
+resolve every recorded path through the tree. The new tools use
+caller-owned storage and borrowed iteration where supported. Pointers
+into mutable source buffers and C++ handles remain ordinary Tower.
+
+Evidence is under ../flexbox-evidence/binding-layout on host 6.
+The first compile used reserved names expected and later skip in
+inventory. Renamed both. The first Java probe expected a float suffix
+on padding. Reading the 730 integer padding declarations separately
+fixed it. The first Jest launch tried the wrong working directory.
+The subsequent run passed 1,134 with one skip and failed to load the
+playground case because the temporary archive lacked FlexStyle.ts.
+Retained that JSON and log, included the pinned website helper and ran
+the entire suite again. Node 22.23.5 and Emscripten 4.0.23 with Jest
+finished in 44.422 s with 1,135 passes and one skip, including four
+benchmark entries. The unmodified JVM tests on OpenJDK 17.0.21.1 with
+Kotlin 2.1.20 and the original JNI library passed 1,214 with one skip
+in 459 ms of JUnit time. Repeated successfully with the documented
+classpath. The reference checkout stayed clean.
+
+Built with the f773f2e3 compiler using --library --emit object and
+--jobs 1 and 4 after integrating 1c9f8b8e. Output logs and inventory
+matched byte for byte. The binding tool build took 3.44 s wall,
+3.33 s user, 0.10 s system and 235,328 KiB at one job, versus 3.57 s,
+3.79 s, 0.19 s and 242,780 KiB at four. No demonstrated speedup.
+With the four-job binaries, HTML took 0.15 s wall and 4,688 KiB.
+Java took 0.18 s wall, 0.17 s user, 0.01 s system and 4,628 KiB.
+JavaScript took 0.17 s, 0.15 s, 0.01 s and 4,468 KiB. Native-only
+inventory stayed at 0.02 s and 1,820 KiB. With both platform reports
+it took 0.05 s and 3,084 KiB. These single samples include file input.
+The one source buffer per file is released after its last layout.
+Inventory keeps the four additional result buffers until the join ends.
+
+Each binding matched 1,094 enabled cases with 40,024 assertions,
+preserving one skip. Each also matched 10,012 live visits. The HTML
+log stayed identical with 1,182 passes, one skip and 10,878 visits.
+Repeated all three with the Clang 19 x64 and emulated Arm64 builds
+in both rounding modes. All 12 logs matched. Twelve negative controls
+in controls/check.log returned 1, including swapping equal-coordinate
+siblings, changing a width or direction, incorrect skip, wrong file,
+duplicate case and the failed Jest report. The native and interpreted
+smoke outputs matched and all 44 library tests passed in both job modes.
+
+Of 4,043 test registrations, 561 remain open. Next address handwritten
+lifecycle and invalidation semantics, including callback order and
+reset, and compare mutations against live C++. Platform-specific runs,
+proof coverage and GPU work remain open. The local hook and Jenkins
+results for this tree are separate from these focused checks.
+
+The first full hook on dfb426070d7e5ee72a519324faf36131fb796780
+against 1c9f8b8e reached the 900 s limit during hosted ELF checks
+and returned timeout 124. Retained gate-dfb426070d7e-172337.log.
+All 162 native tests, ASan, TSan, both opcode comparisons and both
+flexbox jobs passed. Playwright passed 227 with one skip in 670 s.
+No commit. Integrated 2fc6e797 and verified the eight non-journal
+paths against the first tree. Repeat the unmodified full recipe.
+
+On 2fc6e797 the new checkout required a cold build. Used git hook
+run pre-commit on b10fd4562bfd for preparation and stopped that
+process group after native artifacts completed at 407 s in their lane.
+This interrupted run earns no qualification. Drained it and retained
+prepare-b10fd4562bfd.log. Start the normal commit hook in a fresh
+checkout. The tracked hook decides which inputs it can reuse.

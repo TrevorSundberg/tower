@@ -36,6 +36,22 @@ fn trim_start(text: u8*): u8* {
     return text;
 }
 
+fn require_text(cursor: u8**, field: u8*): void {
+    if !starts(*cursor, field) {
+        puts("Expected field");
+        puts(field);
+        trap("Unexpected generated fixture record", 0);
+    }
+    *cursor = trim_start(*cursor + strlen(field));
+}
+
+fn append_text(target: u8*, capacity: usize, part: u8*): void {
+    var n = strlen(target);
+    if n + strlen(part) >= capacity { trap("Fixture name too long", 0); }
+    while *part != 0 { target[n] = *part; n++; part++; }
+    target[n] = 0;
+}
+
 fn trim(text: u8*): u8* {
     text = trim_start(text);
     var n = strlen(text);

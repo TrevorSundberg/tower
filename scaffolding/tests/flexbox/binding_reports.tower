@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MIT
+// Join original runner records and independent Tower runs to source
+// registrations. Match the file too, since names repeat across suites.
+import tower;
+import input;
+import ..library.libc;
+
+struct BindingResult { file: u8*; name: u8*; disabled: bool; matched: bool; }
+struct BindingReport { rows: BindingResult[1215]; count: usize; used: usize; }
+struct BindingReports { junit: BindingReport; jest: BindingReport; java: BindingReport; js: BindingReport; }
+
+fn add_result(report: BindingReport*, file: u8*, name: u8*, disabled: bool): void {
+    if file == null || *file == 0 || *name == 0 || report.count == sizeof(decltype(report.rows)) / sizeof(BindingResult) {
+        trap("Invalid binding result", 0);
+    }
+    report.rows[report.count++] = { file: file, name: name, disabled: disabled, matched: false };
+}
+
+fn binding_log(report: BindingReport*, data: u8*, java: bool): void {
+    var file: u8* = null;
+    while data != null {
+        var line = take(&data, 10);
+        if starts(line, "FILE ") { file = line + strlen("FILE "); }
+        else if starts(line, "PASS ") || starts(line, "SKIP ") {
+            add_result(report, file, line + strlen("PASS "), starts(line, "SKIP "));
+        } else if starts(line, java ? "java " : "js ") {
+            if !same_text(after_text(line, " "), "cases=1095 pass=1094 skipped=1 assertions=40024 visits=10012")
+                || (data != null && *data != 0) || report.count != 1095 {
+                trap("Incomplete generated binding run", 0);
+            }
+            return;
+        } else { trap("Failed or invalid generated binding run", 0); }
+    }
+    trap("Missing generated binding summary", 0);
+}
+
+fn junit_report(report: BindingReport*, data: u8*): void {
+    if strstr(data, "<failure") != null || strstr(data, "<error") != null || strstr(data, "</testsuite>") == null ||
+        strstr(data, "tests=\"1215\" skipped=\"1\" failures=\"0\" errors=\"0\"") == null {
+        trap("Failed or incomplete JUnit suite", 0);
+    }
+    while data != null {
+        var line = trim_start(take(&data, 10));
+        if !starts(line, "<testcase ") { continue; }
+        var class_name = after_text(line, "classname=\"com.facebook.yoga.");
+        var label = after_text(line, "name=\"");
+        var file = take(&class_name, 34);
+        var name = take(&label, 34);
+        if class_name == null || label == null { trap("Unterminated JUnit attribute", 0); }
+        var parameter = strstr(name, "[");
+        var single = same_text(file, "YogaLoggerTest") || same_text(file, "YogaValueTest");
+        if single != (parameter == null) { trap("Wrong JUnit parameter count", 0); }
+        if parameter != null {
+            if !same_text(parameter, "[JNI]") { trap("Unexpected JUnit parameter", 0); }
+            *parameter = 0;
+        }
+        if data == null { trap("Unterminated JUnit result", 0); }
+        add_result(report, file, name, starts(trim_start(data), "<skipped"));
+    }
+    if report.count != 1215 { trap("Missing JUnit results", 0); }
+}
+
+fn jest_field(data: u8**, field: u8*): u8* {
+    *data = after_text(*data, field);
+    var value = take(data, 34);
+    if *data == null { trap("Unterminated Jest field", 0); }
+    return value;
+}
+
+// Jest 29 --json emits a flat list of assertion records followed by
+// the absolute source path. The pinned titles contain no JSON escapes.
+fn jest_report(report: BindingReport*, data: u8*): void {
+    if !starts(data, "{\"numFailedTestSuites\":0,\"numFailedTests\":0,") ||
+        strstr(data, "\"numTotalTests\":1136,") == null || strstr(data, "\"success\":true,") == null {
+        trap("Failed or incomplete Jest suite", 0);
+    }
+    var prefix = "\"assertionResults\":[";
+    var suite = strstr(data, prefix);
+    while suite != null {
+        var entries = suite + strlen(prefix);
+        suite = strstr(entries, prefix);
+        if suite != null { *suite = 0; }
+        var header = entries;
+        var path = jest_field(&header, "\"name\":\"");
+        var file = strstr(path, "/javascript/tests/");
+        if file == null { trap("Missing Jest file path", 0); }
+        file++;
+        while strstr(entries, "\"fullName\":\"") != null {
+            var name = jest_field(&entries, "\"fullName\":\"");
+            var status = jest_field(&entries, "\"status\":\"");
+            var title = jest_field(&entries, "\"title\":\"");
+            if !same_text(title, name) || (!same_text(status, "passed") && !same_text(status, "pending")) {
+                trap("Unexpected Jest result", 0);
+            }
+            add_result(report, file, name, same_text(status, "pending"));
+        }
+    }
+    if report.count != 1136 { trap("Missing Jest results", 0); }
+}
+
+fn consume_result(report: BindingReport*, file: u8*, name: u8*, disabled: bool): void {
+    for (var i: usize = 0; i < report.count; i++) {
+        var row = &report.rows[i];
+        if same_text(row.name, name) && same_text(row.file, file) {
+            if row.disabled != disabled || row.matched { trap("Duplicate or conflicting binding result", 0); }
+            row.matched = true;
+            report.used++;
+            return;
+        }
+    }
+    puts(file);
+    puts(name);
+    trap("Missing by-name binding result", 0);
+}
+
+fn check_binding(reports: BindingReports*, path: u8*, name: u8*, disabled: bool, java: bool): u8* {
+    if reports == null { return "open"; }
+    if java {
+        var file = path;
+        var slash = strchr(file, 47);
+        while slash != null { file = slash + 1; slash = strchr(file, 47); }
+        var dot = strchr(file, 46);
+        if dot == null { trap("Missing JVM file extension", 0); }
+        *dot = 0;
+        consume_result(&reports.junit, file, name, disabled);
+        *dot = 46;
+    } else { consume_result(&reports.jest, path, name, disabled); }
+    if strstr(path, "/generated/") == null { return "open"; }
+    consume_result(java ? &reports.java : &reports.js, path, name, disabled);
+    return disabled ? "SKIP" : "PASS";
+}
+
+fn require_consumed(reports: BindingReports*): void {
+    if reports.java.used != reports.java.count || reports.js.used != reports.js.count ||
+        reports.junit.used != reports.junit.count || reports.jest.used != reports.jest.count {
+        trap("Unmatched binding results", 0);
+    }
+}

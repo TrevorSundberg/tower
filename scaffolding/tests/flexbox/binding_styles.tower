@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: MIT
+// Read only the fixed vocabulary of declarative values in the two
+// generated suites. Never load a binding or run the source as code.
+import tower;
+import input;
+import styles;
+import ..library.flexbox.model;
+import ..library.libc;
+
+struct BindingInput { cursor: u8*; java: bool; }
+
+fn accept_field(src: BindingInput*, field: u8*): bool {
+    if !starts(src.cursor, field) { return false; }
+    src.cursor = trim_start(src.cursor + strlen(field));
+    return true;
+}
+
+fn require_field(src: BindingInput*, field: u8*): void {
+    require_text(&src.cursor, field);
+}
+
+fn binding_token(src: BindingInput*, delimiter: i32): u8* {
+    var part = take(&src.cursor, delimiter);
+    if src.cursor == null || *part == 0 { trap("Missing generated fixture value", 0); }
+    src.cursor = trim_start(src.cursor);
+    return part;
+}
+
+// The pinned producers use plain decimal numbers. Consume only a
+// number here so the caller can check the exact surrounding syntax.
+fn binding_number(src: BindingInput*, float_suffix: bool): f32 {
+    var start = src.cursor;
+    var p = start;
+    if *p == 45 { p++; }
+    while (*p >= 48 && *p <= 57) || *p == 46 { p++; }
+    var end = *p;
+    *p = 0;
+    var ok = true;
+    var result = css_length(start, &ok);
+    *p = end;
+    if !ok { trap("Invalid decimal in generated fixture", 0); }
+    src.cursor = p;
+    if float_suffix { require_field(src, "f"); }
+    return result.value;
+}
+
+fn binding_int(src: BindingInput*): i32 {
+    var value = binding_number(src, false);
+    if value < -32767 || value > 32767 || convert(f32, convert(i32, value)) != value {
+        trap("Invalid fixture index", 0);
+    }
+    return convert(i32, value);
+}
+
+fn binding_enum(src: BindingInput*, type_name: u8*, more: bool): u8* {
+    if src.java { require_field(src, "Yoga"); }
+    require_field(src, type_name);
+    require_field(src, ".");
+    var start = src.cursor;
+    var write = start;
+    var p = start;
+    while (*p >= 65 && *p <= 90) || (*p >= 97 && *p <= 122) || *p == 95 {
+        if *p != 95 {
+            *write = *p <= 90 ? *p + 32 : *p;
+            write++;
+        }
+        p++;
+    }
+    if write == start || *p != (more ? 44 : 41) { trap("Invalid fixture enum", 0); }
+    *write = 0;
+    src.cursor = trim_start(p + 1);
+    return start;
+}
+
+fn binding_edge(name: u8*): FlexEdge {
+    if same_text(name, "start") { return FlexEdge.Start; }
+    if same_text(name, "end") { return FlexEdge.End; }
+    if same_text(name, "all") { return FlexEdge.All; }
+    if same_text(name, "horizontal") { return FlexEdge.Horizontal; }
+    if same_text(name, "vertical") { return FlexEdge.Vertical; }
+    var ok = true;
+    var edge = css_edge(name, &ok);
+    if !ok { trap("Unknown generated edge", 0); }
+    return edge;
+}
+
+fn binding_align(key: u8*): FlexAlign {
+    if same_text(key, "flexstart") { return FlexAlign.Start; }
+    if same_text(key, "flexend") { return FlexAlign.End; }
+    if same_text(key, "spacebetween") { return FlexAlign.Between; }
+    if same_text(key, "spacearound") { return FlexAlign.Around; }
+    if same_text(key, "spaceevenly") { return FlexAlign.Evenly; }
+    var ok = true;
+    var align = css_align(key, &ok);
+    if !ok { trap("Unknown generated alignment", 0); }
+    return align;
+}
+
+fn binding_keyword(src: BindingInput*, key: u8*, style: FlexStyle*, grid: FlexGrid*): void {
+    if starts(key, "Justify") || starts(key, "Align") {
+        var align = binding_align(binding_enum(src, starts(key, "Justify") ? "Justify" : "Align", false));
+        if same_text(key, "JustifyContent") { style.justify = align; }
+        else if same_text(key, "AlignContent") { style.content = align; }
+        else if same_text(key, "AlignSelf") { style.align = align; }
+        else if same_text(key, "AlignItems") { style.items = align; }
+        else if same_text(key, "JustifyItems") { style.grid = grid; grid.justify_items = align; }
+        else if same_text(key, "JustifySelf") { style.grid = grid; grid.justify_self = align; }
+        else { trap("Unknown alignment field", 0); }
+        return;
+    }
+    if same_text(key, "FlexWrap") { key = "Wrap"; }
+    var value = binding_enum(src, key, false);
+    if same_text(key, "Wrap") {
+        if same_text(value, "wrap") { style.wrap = FlexWrap.Wrap; return; }
+        if same_text(value, "wrapreverse") { style.wrap = FlexWrap.Reverse; return; }
+    } else if same_text(key, "FlexDirection") {
+        if same_text(value, "row") { style.axis = FlexAxis.Row; return; }
+        if same_text(value, "rowreverse") { style.axis = FlexAxis.RowReverse; return; }
+        if same_text(value, "columnreverse") { style.axis = FlexAxis.ColumnReverse; return; }
+    } else if same_text(key, "Display") {
+        if same_text(value, "none") { style.hidden = true; return; }
+        if same_text(value, "contents") { style.contents = true; return; }
+        if same_text(value, "grid") { style.grid = grid; style.display_grid = true; return; }
+    } else if same_text(key, "PositionType") {
+        if same_text(value, "absolute") { style.position = FlexPosition.Absolute; return; }
+        if same_text(value, "static") { style.position = FlexPosition.Static; return; }
+    } else if same_text(key, "Overflow") {
+        if same_text(value, "hidden") { style.overflow = FlexOverflow.Hidden; return; }
+        if same_text(value, "scroll") { style.overflow = FlexOverflow.Scroll; return; }
+        if same_text(value, "clip") { style.overflow = FlexOverflow.Clip; return; }
+    } else if same_text(key, "BoxSizing") && same_text(value, "contentbox") {
+        style.content_box = true;
+        return;
+    }
+    trap("Unknown generated style keyword", 0);
+}
+
+fn strip_suffix(key: u8*, suffix: u8*): bool {
+    var tail = strstr(key, suffix);
+    if tail == null || !same_text(tail, suffix) { return false; }
+    *tail = 0;
+    return true;
+}
+
+fn binding_length(src: BindingInput*, unit: FlexUnit, padding: bool): FlexLength {
+    if unit == FlexUnit.Auto { return flex_auto(); }
+    if unit == FlexUnit.Stretch || unit == FlexUnit.MaxContent { return { unit: unit, value: 0 }; }
+    if !src.java && accept_field(src, "\"") {
+        if accept_field(src, "auto\"") { return flex_auto(); }
+        if accept_field(src, "stretch\"") { return { unit: FlexUnit.Stretch, value: 0 }; }
+        if accept_field(src, "max-content\"") { return { unit: FlexUnit.MaxContent, value: 0 }; }
+        var percent = binding_number(src, false);
+        require_field(src, "%\"");
+        return flex_percent(percent);
+    }
+    // Only the Java padding setters use integer literals for lengths.
+    return { unit: unit, value: binding_number(src, src.java && !padding) };
+}
+
+fn binding_property(src: BindingInput*, key: u8*, style: FlexStyle*, grid: FlexGrid*): void {
+    if starts(key, "Align") || starts(key, "Justify") || same_text(key, "FlexDirection") ||
+        same_text(key, "Wrap") || same_text(key, "FlexWrap") || same_text(key, "Display") ||
+        same_text(key, "BoxSizing") || same_text(key, "PositionType") || same_text(key, "Overflow") {
+        binding_keyword(src, key, style, grid);
+        require_field(src, ";");
+        return;
+    }
+    if same_text(key, "Order") {
+        style.order = binding_int(src);
+    } else if starts(key, "Grid") {
+        style.grid = grid;
+        var axis = &grid.rows;
+        var span = strip_suffix(key, "Span");
+        if starts(key, "GridColumn") { axis = &grid.columns; key += strlen("GridColumn"); }
+        else if starts(key, "GridRow") { key += strlen("GridRow"); }
+        else { trap("Unexpected generated grid field", 0); }
+        var index: FlexLineIndex = { value: binding_int(src), span: span };
+        if same_text(key, "Start") { axis.start = index; }
+        else if same_text(key, "End") { axis.end = index; }
+        else { trap("Unknown generated grid line", 0); }
+    } else {
+        var unit = FlexUnit.Points;
+        if strip_suffix(key, "Auto") { unit = FlexUnit.Auto; }
+        else if src.java && strip_suffix(key, "Percent") { unit = FlexUnit.Percent; }
+        else if src.java && strip_suffix(key, "MaxContent") { unit = FlexUnit.MaxContent; }
+        else if src.java && strip_suffix(key, "Stretch") { unit = FlexUnit.Stretch; }
+        if same_text(key, "Gap") {
+            var gutter = binding_enum(src, "Gutter", true);
+            var gap = binding_length(src, unit, false);
+            if same_text(gutter, "all") { style.row_gap = gap; style.column_gap = gap; }
+            else if same_text(gutter, "column") { style.column_gap = gap; }
+            else if same_text(gutter, "row") { style.row_gap = gap; }
+            else { trap("Unexpected fixture gutter", 0); }
+        } else if same_text(key, "Margin") || same_text(key, "Padding") ||
+            same_text(key, "Border") || same_text(key, "Position") {
+            var edge = binding_edge(binding_enum(src, "Edge", unit != FlexUnit.Auto));
+            var edges = &style.inset;
+            if same_text(key, "Margin") { edges = &style.margin; }
+            if same_text(key, "Padding") { edges = &style.padding; }
+            if same_text(key, "Border") { edges = &style.border; }
+            flex_set(edges, edge, binding_length(src, unit, edges == &style.padding));
+            if unit == FlexUnit.Auto { require_field(src, ";"); return; }
+        } else {
+            var value = binding_length(src, unit, false);
+            if same_text(key, "Width") { style.width = value; }
+            else if same_text(key, "Height") { style.height = value; }
+            else if same_text(key, "MinWidth") { style.min_width = value; }
+            else if same_text(key, "MinHeight") { style.min_height = value; }
+            else if same_text(key, "MaxWidth") { style.max_width = value; }
+            else if same_text(key, "MaxHeight") { style.max_height = value; }
+            else if same_text(key, "FlexBasis") { style.basis = value; }
+            else if same_text(key, "FlexGrow") { style.grow = value.value; }
+            else if same_text(key, "FlexShrink") { style.shrink = value.value; }
+            else if same_text(key, "AspectRatio") { style.ratio = value.value; }
+            else { trap("Unknown generated style field", 0); }
+        }
+    }
+    require_field(src, ");");
+}
+
+fn track_value(src: BindingInput*): FlexTrackSize {
+    if accept_field(src, src.java ? "auto()" : "Auto}") { return default; }
+    var unit = FlexTrackUnit.Points;
+    if accept_field(src, src.java ? "fr" : "Fr") { unit = FlexTrackUnit.Fr; }
+    else if accept_field(src, src.java ? "percent" : "Percent") { unit = FlexTrackUnit.Percent; }
+    else { require_field(src, src.java ? "points" : "Points"); }
+    require_field(src, src.java ? "(" : ", value: ");
+    var value = binding_number(src, src.java);
+    require_field(src, src.java ? ")" : "}");
+    return { unit: unit, value: value };
+}
+
+fn binding_track(src: BindingInput*): FlexTrack {
+    var kind = src.java ? "YogaGridTrackValue." : "{type: GridTrackType.";
+    require_field(src, kind);
+    if !accept_field(src, src.java ? "minMax(" : "Minmax, min: ") {
+        var size = track_value(src);
+        return { min: size, max: size, range: false };
+    }
+    require_field(src, kind);
+    var low = track_value(src);
+    require_field(src, src.java ? "," : ", max: ");
+    require_field(src, kind);
+    var high = track_value(src);
+    require_field(src, src.java ? ")" : "}");
+    return { min: low, max: high, range: true };
+}
+
+fn binding_tracks(src: BindingInput*, name: u8*, pool: FixtureGrid*): void {
+    var label = binding_token(src, 32);
+    require_field(src, src.java ? "= new YogaGridTrackList();" : "= [];");
+    var first = pool.used;
+    while accept_field(src, label) {
+        require_field(src, src.java ? ".addTrack(" : ".push(");
+        if pool.used >= sizeof(decltype(pool.cells)) / sizeof(FlexTrack) { trap("Too many fixture tracks", 0); }
+        pool.cells[pool.used++] = binding_track(src);
+        require_field(src, ");");
+    }
+    if first == pool.used { trap("Missing track values", 0); }
+    require_field(src, name);
+    require_field(src, ".set");
+    var key = binding_token(src, 40);
+    require_field(src, label);
+    require_field(src, ");");
+    var tracks: FlexTracks = { data: &pool.cells[first], count: pool.used - first };
+    if same_text(key, "GridTemplateColumns") { pool.value.columns.tracks = tracks; }
+    else if same_text(key, "GridTemplateRows") { pool.value.rows.tracks = tracks; }
+    else if same_text(key, "GridAutoColumns") { pool.value.columns.automatic = tracks; }
+    else if same_text(key, "GridAutoRows") { pool.value.rows.automatic = tracks; }
+    else { trap("Unknown generated track list", 0); }
+}

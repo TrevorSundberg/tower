@@ -85,10 +85,16 @@ fuzz entry. Counts refer to the pinned source, including skips.
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
 | AssertFatal and JNI outside tests/CMakeLists.txt | 10 | 5 + 5 passed separately | 10 open |
-| Generated Java | 1,095 | 1 ignored, rest unrun | open |
-| Kotlin | 120 | unrun | open |
-| Generated JavaScript | 1,095 | 1 skipped, rest unrun | open |
-| Handwritten JavaScript | 37 | unrun | open |
+| Generated Java | 1,095 | 1,094 passed, 1 ignored | 1,094 matched, 1 matching skip |
+| Kotlin | 120 | 120 passed | 120 open |
+| Generated JavaScript | 1,095 | 1,094 passed, 1 skipped | 1,094 matched, 1 matching skip |
+| Handwritten JavaScript | 37 | 37 passed | 37 open |
+
+The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
+matches, 109 companions, 3 preserved skips and 561 open registrations.
+Repeated inputs in different suites count once per registration. The
+Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
+Jest also runs four benchmark entries. They stay outside the 4,043 tests.
 
 The native XML has zero disabled tests. `grid_percent_items_nested_moderate`
 is skipped in C++, Java and JavaScript. The JNI checks use OpenJDK headers
@@ -164,6 +170,17 @@ in the owner suite. `open` has no credited equivalent.
   and the XML result by name. Preserve `SKIP` even when the extra
   live comparison succeeds. A difference in that comparison fails
   the run. The unreachable browser assertions earn no coverage.
+- [x] Validate the exact node path on every enabled HTML assertion.
+  Rebuild each generated Java and JavaScript case from its own inputs
+  in Tower. Each suite matched 40,024 enabled assertions in both
+  directions combined and 10,012 live node visits including six
+  supplemental visits on the skipped case. Compare both directions on
+  the same tree, including Java's explicit change to root style.
+- [x] Match file, name and disposition to JUnit and Jest reports for
+  every generated and handwritten binding registration. Verify both
+  rounding modes against Clang 19 on x64 and under Arm64 emulation.
+- [ ] Cover the handwritten Kotlin and JavaScript behavior in Tower.
+  Verify platform-specific exceptions, callbacks and lifetime rules.
 - [x] Cover 56 cases in `tests/grid` by name. The line,
   track and placement matrices in `flexbox/grid_test.tower` check
   origins, extreme spans, implicit bounds and track types. Whole-tree
@@ -197,12 +214,13 @@ in the owner suite. `open` has no credited equivalent.
 Start in Tower. Keep the read-only reference next to it. This example
 uses a separate build directory and an evidence directory. The recorded
 run used `../yoga-baseline.4MsuRH`, GCC 12.2, GTest 1.12.1, OpenJDK 17,
-LLVM 19 and the checked-in Linux bootstrap.
+LLVM 19 and a source-built Linux compiler. Use the source compiler
+for the hexadecimal binary32 literals in the library tests.
 
 ```sh
 test "$(git -C ../yoga rev-parse HEAD)" = d2023f775376c1e8bf7895983a0f2d34052d22c1
-base=../yoga-baseline.4MsuRH
-out=../flexbox-evidence
+base="$PWD/../yoga-baseline.4MsuRH"
+out="$PWD/../flexbox-evidence"
 mkdir -p "$out"
 cmake -S ../yoga/tests -B "$base" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DYOGA_USE_SYSTEM_GTEST=ON
 cmake --build "$base" --parallel 8
@@ -223,7 +241,15 @@ cmake --build "$base" --parallel 8
 Run the 44 library tests and the executable example without Yoga.
 
 ```sh
-tc=bootstrap/linux-x64/towerc
+export PATH=/usr/lib/llvm-19/bin:"$PATH"
+b="$out/native"
+cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PROJECT_scaffolding_INCLUDE="$PWD/cmake/TowerBackend.cmake" \
+  -DTOWER_NATIVE=ON -DTOWER_DRIVER_TESTS=ON -DTOWER_EXECUTION_TESTS=ON -DTOWER_FORMAT_TESTS=ON \
+  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang \
+  -DCMAKE_CXX_COMPILER=/usr/lib/llvm-19/bin/clang++ -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+cmake --build "$b" --target tower-language-tests --parallel 7
+tc="$b/towerc"
 src=scaffolding/tests/flexbox
 "$tc" --test scaffolding/library/flexbox.tower --test-details --jobs 1
 "$tc" --test scaffolding/library/flexbox.tower --test-details --jobs 4
@@ -241,14 +267,16 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures inventory; do
+for name in differential measure cache_cases fixtures bindings inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
 for name in differential measure cache_cases; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
-clang++-19 "$out/fixtures.o" "$out/host.o" "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" \
-  "$base/yoga/libyogacore.a" -o "$out/fixtures"
+for name in fixtures bindings; do
+  clang++-19 "$out/$name.o" "$out/host.o" "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" \
+    "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
+done
 clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/differential"
 "$out/differential" 298
@@ -257,16 +285,22 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
+"$out/bindings" java java/tests/generated/com/facebook/yoga/*.java > "$out/java.log"
+"$out/bindings" js javascript/tests/generated/*.test.ts > "$out/js.log"
 ```
 
 The full run should report 1,183 cases, 1,182 passes, zero failures,
-zero unsupported inputs and one skip. The inventory reader rejects
-incomplete logs, duplicate or missing names and inconsistent skips.
+zero unsupported inputs and one skip for HTML. Each binding should
+report 1,095 cases, 1,094 passes and one skip. The native-only
+inventory below deliberately leaves all bindings open. To reproduce
+the full table, [run both original suites](flexbox-bindings.md) and
+provide all four binding reports. The reader rejects incomplete logs,
+duplicate or missing names and inconsistent skips.
 
 ```sh
 "$out/inventory" "$out/fixtures.log" "$base/yoga.xml" "$out/asserts.xml" "$out/jni.xml" \
-  $(git ls-files 'java/tests/*.java' 'java/tests/*.kt' 'javascript/tests/*.test.*' 'benchmark/*.c' 'fuzz/*.cpp') > "$out/inventory.tsv"
-cut -f1,2,6 "$out/inventory.tsv" | sort | uniq -c
+  $(git ls-files 'java/tests/*.java' 'java/tests/*.kt' 'javascript/tests/*.test.*' 'benchmark/*.c' 'fuzz/*.cpp') > "$out/native-only.tsv"
+cut -f1,2,6 "$out/native-only.tsv" | sort | uniq -c
 ```
 
 Return to Tower for the independent worker check. The counter reports
@@ -354,13 +388,15 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures cache_cases measure; do
+  for name in differential grid_cases fixtures bindings cache_cases measure; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   (
     export FLEXBOX_FUSED_SIZES="$mode"
     cd ../yoga || exit 1
     "$out/fixtures-$mode" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures-$mode.log" || exit 1
+    "$out/bindings-$mode" java java/tests/generated/com/facebook/yoga/*.java > "$out/java-$mode.log" || exit 1
+    "$out/bindings-$mode" js javascript/tests/generated/*.test.ts > "$out/js-$mode.log" || exit 1
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
     for name in differential grid_cases; do
       "$out/$name-$mode" 1 1048576 || exit 1

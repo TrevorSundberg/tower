@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MIT
+// Rebuild each binding's generated layout from its own fixture data.
+// Names identify nodes in both the child lists and recorded rectangles.
+// This exercises Tower on those inputs, independently of HTML and of
+// the original language runtimes.
+import tower;
+import binding_styles;
+import input;
+import oracle;
+import styles;
+import text;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.libc;
+
+struct BindingNode { label: u8*; children: usize; grid: FixtureGrid; text: FixtureText; }
+struct BindingCounts { cases: usize; passed: usize; skips: usize; visits: usize; assertions: usize; }
+
+fn binding_config(src: BindingInput*, tree: FlexTree*): void {
+    require_field(src, src.java ? "YogaConfig config = YogaConfigFactory.create();" : "const config = Yoga.Config.create();");
+    while accept_field(src, "config.set") {
+        if accept_field(src, "ExperimentalFeatureEnabled(") {
+            require_field(src, src.java ? "YogaExperimentalFeature.WEB_FLEX_BASIS" : "ExperimentalFeature.WebFlexBasis");
+            require_field(src, ", true);");
+            tree.web_basis = true;
+        } else {
+            require_field(src, "Errata(");
+            var key = binding_enum(src, "Errata", false);
+            if same_text(key, "none") { tree.errata = 0; }
+            else if same_text(key, "stretchflexbasis") { tree.errata = FlexStretchBasis; }
+            else if same_text(key, "minsizeundefinedinsteadofauto") { tree.errata = FlexLegacyMinimum; }
+            else if same_text(key, "flexfirstpassusesrunningtotals") { tree.errata = FlexRunningTotals; }
+            else { trap("Unexpected fixture errata", 0); }
+            require_field(src, ";");
+        }
+    }
+}
+
+// Each non-space UTF-16 unit occupies one advance in both suites.
+// The only multibyte character here is U+200B. Represent it by one
+// non-space byte for the byte-oriented C++ test font as well.
+fn binding_text(src: BindingInput*, label: u8*, column: bool): FixtureText {
+    require_field(src, src.java ? ".setData(\"" : ".setMeasureFunc(intrinsicSizeMeasureFunc.bind({text: \"");
+    var bytes = binding_token(src, 34);
+    if src.java {
+        require_field(src, ");");
+        require_field(src, label);
+        require_field(src, ".setMeasureFunction(new TestUtils.intrinsicMeasureFunction());");
+    } else {
+        require_field(src, ", flexDirection: FlexDirection.");
+        require_field(src, column ? "Column" : "Row");
+        require_field(src, "}));");
+    }
+    var end = bytes;
+    for (var p = bytes; *p != 0; p++) {
+        if *p == 226 && p[1] == 128 && p[2] == 139 {
+            *end = 120;
+            p += 2;
+        } else {
+            if *p < 32 || *p >= 127 || *p == 92 { trap("Unexpected text in binding input", 0); }
+            *end = *p;
+        }
+        end++;
+    }
+    *end = 0;
+    var input = text_input(bytes, end, column);
+    if bytes + input.length != end { trap("Binding input would lose whitespace", 0); }
+    return input;
+}
+
+fn has_tracks(src: BindingInput*, label: u8*): bool {
+    if src.java { return accept_field(src, "YogaGridTrackList "); }
+    var next = src.cursor;
+    if accept_field(src, "const ") && starts(src.cursor, label) && starts(src.cursor + strlen(label), "Grid") {
+        return true;
+    }
+    src.cursor = next;
+    return false;
+}
+
+fn binding_nodes(src: BindingInput*, tree: FlexTree*, records: BindingNode*): void {
+    while accept_field(src, src.java ? "final YogaNode " : "const ") {
+        if tree.count == tree.capacity { trap("Too many binding nodes", 0); }
+        var entry = &records[tree.count];
+        *entry = default;
+        var label = binding_token(src, 32);
+        entry.label = label;
+        for (var i: usize = 0; i < tree.count; i++) {
+            if same_text(records[i].label, label) { trap("Duplicate binding node", 0); }
+        }
+        require_field(src, src.java ? "= createNode(config);" : "= Yoga.Node.create(config);");
+        var style: FlexStyle = default;
+        while true {
+            if has_tracks(src, label) {
+                binding_tracks(src, label, &entry.grid);
+                style.grid = &entry.grid.value;
+            } else {
+                if !starts(src.cursor, label) { break; }
+                var next = src.cursor + strlen(label);
+                if !starts(next, ".set") || starts(next, ".setDirection(") || starts(next, ".setData(") ||
+                    starts(next, ".setMeasure") { break; }
+                src.cursor = next + strlen(".set");
+                var key = binding_token(src, 40);
+                binding_property(src, key, &style, &entry.grid.value);
+            }
+        }
+        var parent: usize = 0;
+        if tree.count == 0 {
+            if !same_text(label, "root") { trap("Missing binding root", 0); }
+        } else {
+            var owner = binding_token(src, 46);
+            while parent < tree.count && !same_text(records[parent].label, owner) { parent++; }
+            if parent == tree.count { trap("Unknown binding parent", 0); }
+            require_field(src, src.java ? "addChildAt(" : "insertChild(");
+            require_field(src, label);
+            require_field(src, ",");
+            if binding_int(src) != convert(i32, records[parent].children) { trap("Wrong child index", 0); }
+            records[parent].children++;
+            parent++;
+            require_field(src, ");");
+        }
+        var id = flex_add(tree, parent);
+        *flex_edit(tree, id) = style;
+        if starts(src.cursor, label) {
+            var next = src.cursor + strlen(label);
+            if starts(next, src.java ? ".setData(" : ".setMeasureFunc(") {
+                src.cursor = next;
+                entry.text = binding_text(src, label, style.axis == FlexAxis.Column);
+                flex_set_measure(tree, id, bits(usize, &entry.text), text_measure);
+            }
+        }
+    }
+}
+
+fn binding_assert(src: BindingInput*, c: Comparison*, label: u8*, field: u8*, actual: f32, disabled: bool): void {
+    var want: f32 = 0;
+    if src.java {
+        require_field(src, "assertEquals(");
+        want = binding_number(src, true);
+        require_field(src, ",");
+        require_field(src, label);
+        require_field(src, ".getLayout");
+        require_field(src, field);
+        require_field(src, "(), 0.0f);");
+    } else {
+        require_field(src, "expect(");
+        require_field(src, label);
+        require_field(src, ".getComputed");
+        require_field(src, field);
+        require_field(src, "()).toBe(");
+        // All recorded JavaScript values are small exact integers.
+        want = convert(f32, binding_int(src));
+        require_field(src, ");");
+    }
+    if disabled { return; }
+    compare_number(c, field, actual, want);
+    if !src.java && actual == 0 && want == 0 {
+        compare_flag(c, "zero-sign", bits(u32, actual) == bits(u32, want));
+    }
+}
+
+fn binding_case(src: BindingInput*, totals: BindingCounts*, disabled: bool): void {
+    var name = binding_token(src, src.java ? 40 : 39);
+    require_field(src, src.java ? ") {" : ", () => {");
+    var storage: FlexNode[256];
+    var records: BindingNode[256];
+    var refs: ReferenceNode*[257];
+    var tree = flex_tree(&storage[0], sizeof(decltype(storage)) / sizeof(FlexNode));
+    binding_config(src, &tree);
+    binding_nodes(src, &tree, &records[0]);
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    for (var i: usize = 0; i < tree.count; i++) {
+        if records[i].text.bytes != null { reference_text(refs[i + 1], &records[i].text); }
+    }
+    var c: Comparison = { name: name, verbose: getenv("FLEXBOX_TRACE") != null, ..default };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
+    foreach (var dir in &directions) {
+        var ltr = dir == FlexDirection.Ltr;
+        if src.java {
+            require_field(src, "root.setDirection(YogaDirection.");
+            require_field(src, ltr ? "LTR);" : "RTL);");
+            require_field(src, "root.calculateLayout(YogaConstants.UNDEFINED, YogaConstants.UNDEFINED);");
+            flex_edit(&tree, 1).direction = dir;
+            YGNodeStyleSetDirection(refs[1], convert(u32, dir));
+        } else {
+            require_field(src, "root.calculateLayout(undefined, undefined, Direction.");
+            require_field(src, ltr ? "LTR);" : "RTL);");
+        }
+        compare_tree(&tree, &refs[0], &c, owner, dir);
+        for (var i: usize = 0; i < tree.count; i++) {
+            c.node = i + 1;
+            var box = &flex_node(&tree, c.node).layout;
+            var label = records[i].label;
+            binding_assert(src, &c, label, src.java ? "X" : "Left", box.position.left, disabled);
+            binding_assert(src, &c, label, src.java ? "Y" : "Top", box.position.top, disabled);
+            binding_assert(src, &c, label, "Width", box.size.width, disabled);
+            binding_assert(src, &c, label, "Height", box.size.height, disabled);
+            if !disabled { totals.assertions += 4; }
+        }
+    }
+    require_field(src, src.java ? "}" : "});");
+    totals.visits += c.visits;
+    totals.cases++;
+    if c.errors != 0 { return; }
+    if disabled {
+        totals.skips++;
+        printf("SKIP %s\n", name, 0, 0, 0, "", 0, 0);
+    } else {
+        totals.passed++;
+        printf("PASS %s\n", name, 0, 0, 0, "", 0, 0);
+    }
+}
+
+fn binding_file(path: u8*, java: bool, totals: BindingCounts*): void {
+    var data = fixture_file(path);
+    defer free(data);
+    var src: BindingInput = { cursor: data, java: java };
+    var marker = java ? "\n  @Test" : "\ntest";
+    var start = strstr(data, marker);
+    if start == null { trap("Missing generated tests", 0); }
+    src.cursor = trim_start(start);
+    while accept_field(&src, java ? "@Test" : "test") {
+        var disabled = accept_field(&src, java ? "@Ignore" : ".skip");
+        require_field(&src, java ? "public void " : "('");
+        binding_case(&src, totals, disabled);
+    }
+    if java {
+        require_field(&src, "private YogaNode createNode(YogaConfig config) {");
+        require_field(&src, "return mNodeFactory.create(config);");
+        require_field(&src, "}");
+        require_field(&src, "}");
+    }
+    if *src.cursor != 0 { trap("Unrecognized binding registration", 0); }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 3 || (!same_text(argv[1], "java") && !same_text(argv[1], "js")) { return 2; }
+    var totals: BindingCounts = default;
+    for (var i = 2; i < argc; i++) {
+        printf("FILE %s\n", argv[i], 0, 0, 0, "", 0, 0);
+        binding_file(argv[i], same_text(argv[1], "java"), &totals);
+    }
+    printf("%s cases=%zu pass=%zu skipped=%zu %s=%u visits=%u\n", argv[1], totals.cases, totals.passed,
+        totals.skips, "assertions", convert(u32, totals.assertions), convert(u32, totals.visits));
+    if totals.cases == 0 || totals.cases != totals.passed + totals.skips { return 1; }
+    return 0;
+}

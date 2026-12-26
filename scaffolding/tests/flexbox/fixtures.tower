@@ -13,13 +13,6 @@ import ..library.flexbox.pixels;
 
 struct FixtureCounts { cases: usize; passed: usize; failed: usize; missing: usize; visits: usize; skipped: usize; }
 
-fn append_text(target: u8*, capacity: usize, part: u8*): void {
-    var n = strlen(target);
-    if n + strlen(part) >= capacity { trap("Fixture name too long", 0); }
-    while *part != 0 { target[n] = *part; n++; part++; }
-    target[n] = 0;
-}
-
 fn generated_results(path: u8*): u8* {
     var file: u8[512] = default;
     var base = path;
@@ -36,8 +29,31 @@ fn generated_results(path: u8*): u8* {
     return fixture_file(&file[0]);
 }
 
-fn recorded_value(cursor: u8**, label: u8*): f32 {
-    var data = after_text(*cursor, "ASSERT_FLOAT_EQ(");
+// Resolve the recorded path through the original child links. Many
+// neighboring boxes share coordinates, especially hidden descendants.
+fn recorded_node(cursor: u8**, tree: FlexTree*): usize {
+    require_text(cursor, "root");
+    var id: usize = 1;
+    while starts(*cursor, "_child") {
+        require_text(cursor, "_child");
+        var p = *cursor;
+        var index: usize = 0;
+        while *p >= 48 && *p <= 57 {
+            index = 10 * index + convert(usize, *p - 48);
+            if index >= tree.count { trap("Invalid recorded node index", 0); }
+            p++;
+        }
+        if p == *cursor { trap("Missing recorded node index", 0); }
+        *cursor = p;
+        id = flex_node(tree, id).first;
+        for (var i: usize = 0; i < index; i++) { id = flex_node(tree, id).sibling; }
+    }
+    return id;
+}
+
+fn recorded_value(cursor: u8**, tree: FlexTree*, id: usize, label: u8*): f32 {
+    require_text(cursor, "ASSERT_FLOAT_EQ(");
+    var data = *cursor;
     var comma = strchr(data, 44);
     if comma == null { trap("Missing fixture assertion value", 0); }
     *comma = 0;
@@ -45,7 +61,9 @@ fn recorded_value(cursor: u8**, label: u8*): f32 {
     var value = css_length(data, &ok);
     *comma = 44;
     *cursor = trim_start(comma + 1);
-    if !ok || !starts(*cursor, label) { trap("Unexpected fixture rectangle", 0); }
+    require_text(cursor, label);
+    if !ok || recorded_node(cursor, tree) != id { trap("Unexpected fixture rectangle", 0); }
+    require_text(cursor, "));");
     return value.value;
 }
 
@@ -78,14 +96,17 @@ fn run_fixture(tree: FlexTree*, name: u8*, data: u8*, disabled: bool, totals: Fi
         // The disabled registration has unreachable browser assertions.
         // Its additional live C++ comparison can fail but earns no pass.
         if disabled { continue; }
-        cursor = after_text(cursor, dir == FlexDirection.Ltr ? "YGDirectionLTR);" : "YGDirectionRTL);");
+        if dir == FlexDirection.Ltr { cursor = after_text(cursor, "YGNodeCalculateLayout("); }
+        else { require_text(&cursor, "YGNodeCalculateLayout("); }
+        require_text(&cursor, "root, YGUndefined, YGUndefined, ");
+        require_text(&cursor, dir == FlexDirection.Ltr ? "YGDirectionLTR);" : "YGDirectionRTL);");
         for (var id: usize = 1; id <= tree.count; id++) {
             c.node = id;
             var box = &flex_node(tree, id).layout;
-            compare_number(&c, "fixture-left", box.position.left, recorded_value(&cursor, "YGNodeLayoutGetLeft("));
-            compare_number(&c, "fixture-top", box.position.top, recorded_value(&cursor, "YGNodeLayoutGetTop("));
-            compare_number(&c, "fixture-width", box.size.width, recorded_value(&cursor, "YGNodeLayoutGetWidth("));
-            compare_number(&c, "fixture-height", box.size.height, recorded_value(&cursor, "YGNodeLayoutGetHeight("));
+            compare_number(&c, "fixture-left", box.position.left, recorded_value(&cursor, tree, id, "YGNodeLayoutGetLeft("));
+            compare_number(&c, "fixture-top", box.position.top, recorded_value(&cursor, tree, id, "YGNodeLayoutGetTop("));
+            compare_number(&c, "fixture-width", box.size.width, recorded_value(&cursor, tree, id, "YGNodeLayoutGetWidth("));
+            compare_number(&c, "fixture-height", box.size.height, recorded_value(&cursor, tree, id, "YGNodeLayoutGetHeight("));
         }
     }
     if !disabled && strstr(cursor, "ASSERT_") != null { trap("Unchecked fixture assertion", 0); }
