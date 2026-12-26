@@ -757,7 +757,7 @@ fn span_lookups(): void {
 // a value change calls this entry, including a change above bit 32.
 fn corrected_sum(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
     require(site == 1 && size == sizeof(u64),"Wrong scalar entry");
-    *bits(u64*,slots[0]) = *bits(u64*,slots[1]) + *bits(u64*,slots[2]);
+    *bits(u64*,slots[0]) = *bits(u64*,slots[1]) + *bits(u64*,slots[2]) + *bits(u64*,slots[3]);
     *written = sizeof(u64);
 }
 
@@ -1056,6 +1056,43 @@ fn check_indexed_preview(): void {
     require(!evaluate(&s,&packet[0]) && s.problem == null,"Preview followed a stale index");
 }
 
+// Recording can use the observed scalar. Changing only the third input
+// must invalidate that result even when the first two values still match.
+fn check_third_input(): void {
+    var entry: function(void,u32,void**,void*,usize,usize*) = corrected_sum;
+    var steps: CompiledEntryStep[5] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,inputs:{2,3,4},..default};
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:8,..default};
+    var lane = &s.coordinator;
+    lane.owner = &s;
+    s.lane = lane;
+    defer dispose(&s.draft);
+    defer dispose(&s.old);
+    defer vector_dispose(&s.order);
+    defer release_work(&s);
+    for (var pass: u32 = 0; pass < 2; ++pass) {
+        require(open_lane(&s,lane),"No three-input scalar lane");
+        append(&s,{site:2,value:7,..default},site_binding(lane,2));
+        append(&s,{site:3,value:11,..default},site_binding(lane,3));
+        append(&s,{site:4,value:pass == 0 ? 13 : 17,..default},site_binding(lane,4));
+        if pass == 0 {
+            require(visit(&s,NativeOpcode.Scalar,31) == 31 && s.problem == null &&
+                read_visit(&s.draft,4).inputs[2] == 3,"Lost third scalar input during recording");
+            s.old = s.draft;
+            s.draft = default;
+            s.accepted = 1;
+            release_work(&s);
+        } else {
+            steps[1].callback = bits(void*,entry);
+            require(vector_push(&s.order,init(Boundary){lane:lane,site:2,kind:NativeOpcode.Return,..default}) &&
+                validate_order(&s) && s.problem == null && lane.returned,"Could not repair three-input scalar");
+            var v = read_visit(&s.draft,4);
+            require(v.inputs[0] == 1 && v.inputs[1] == 2 && v.inputs[2] == 3 && v.value == 35 &&
+                s.draft.stats.edges == 3 && s.draft.stats.executed == 1,"Ignored third scalar input during repair");
+        }
+    }
+}
+
 fn check_corrected_words(): void {
     var entry: function(void,u32,void**,void*,usize,usize*) = corrected_sum;
     var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
@@ -1350,6 +1387,7 @@ fn check_serial_preview(): i32 {
     check_writer_masks();
     check_line_indices();
     check_corrected_words();
+    check_third_input();
     check_indexed_load();
     check_indexed_preview();
     check_field_store(false);

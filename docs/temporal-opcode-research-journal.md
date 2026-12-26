@@ -265477,3 +265477,44 @@ independent one- and four-worker Tower checks accepted the
 37 or 55 in two altered-operand controls. Both changes passed
 scalar type checks and failed validation against the original
 instruction group.
+
+### 26 December 2026 · Record scalar and load visits before control flow
+
+Intgine's first recording used to pass the branch and phi checks before
+reaching the word path. Check the common scalar and load conditions
+once, immediately after looking up the binding. Both recording and
+repair enter here. Create the visit only in the path that uses it.
+Loads still read the address and index, check bytes and retain every
+reaching store. Scalars with a third operand record all three edges
+and go through the general interpreter on repair.
+
+The serial preview test records 7 + 11 + 13, changes only 13 to 17,
+then requires 35 and three current edges. It passed with the old
+and new hosts. Dropping the last input on recording and validating
+only two inputs on repair each failed the corresponding assertion.
+No test, timing bound or platform was removed.
+
+Against a20347535 on the same i7-12700KF, four alternating quiet pairs
+on CPU 2 used the same compiled Intgine guest, inputs and allocator
+probes. Each process built nine 195-tick histories. Median wall time
+with grouped edits fell from 2.494 to 2.462 s, CPU from 2.493 to
+2.461 s. Peak RSS was 377,290 and 377,410 KiB. Separate edits took
+2.548 and 2.515 s. In a second four-pair run with phase timers,
+recording took 255.97 and 251.18 ms per window. This includes the
+guest's execution. Grouped repair took 7.60 and 7.67 ms. Four scheduled
+lanes still took longer than one, and their median repair rose from
+7.70 to 7.93 ms with overlapping samples. No repair speedup claimed.
+The 12 worker, scheduling and edit combinations matched in state
+and correction traces. All 70 recorded cases matched prior receipts
+and visit streams. The rebuilt host on 166f442f5 was byte-identical.
+
+In alternating runs of `node scaffolding/tests/native_opcodes/wasm_host.mjs
+FILE.wasm import_scan` with the same guest and added test on both
+hosts, Node 22.23.5 passed 100 fresh processes per version. On Node
+24.22.3, revision 6 exceeded its time limit once before and three
+times after in 500 processes per version. The worst table edit's
+median fell from 509 to 499 µs. Its occasional 3.7–3.8 ms delay
+remains open. Recursive and source_scan passed 100 per version.
+A separate word helper was faster in a short x64 screen but grew
+the Wasm visit body to 7,067 bytes and missed the small import edit.
+The selected change moves that body from 4,411 to 4,420 bytes.

@@ -2876,16 +2876,47 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var t = &s.draft;
     var pc = s.lane.pc;
     var d = &s.steps[pc];
-    var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
     var b = visit_binding(s.lane,pc);
     if b == null { return 0; }
-    // Enter through the same site lookup on recording and repair. Wasm
-    // can then reuse this dispatch code on the first change.
-    if s.accepted != 0 && d.width <= 64 && d.inputs[2] == 0 && (kind == NativeOpcode.Scalar ||
-        (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0)) {
-        return validate_word(s,d,b,kind == NativeOpcode.Load);
+    // Share the site lookup and word dispatch with the first Wasm repair.
+    // Recording can take a scalar's observed result with all three inputs.
+    // Repair needs the general interpreter to check the third input.
+    if d.width <= 64 && (kind == NativeOpcode.Scalar ||
+        (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[2] == 0)) {
+        if s.accepted != 0 {
+            if d.inputs[2] != 0 { return visit_general(s,kind,observed,b); }
+            return validate_word(s,d,b,kind == NativeOpcode.Load);
+        }
+        var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
+        var operands = operand_map(s.lane);
+        for (var i: usize = 0; i < 3; ++i) {
+            if d.inputs[i] == 0 { continue; }
+            var from = bound_input(s,d.inputs[i],operands);
+            if from == 0 { return 0; }
+            v.inputs[i] = from;
+            t.stats.edges++;
+        }
+        // Check the observed load against tracked bytes and keep each
+        // reaching store as a dependency.
+        if kind == NativeOpcode.Load {
+            var index = v.inputs[1] == 0 ? convert(u64,0) : draft_word(t,v.inputs[1]);
+            var addr = convert(usize,field_address(s,pc,draft_word(t,v.inputs[0]),index,CompiledLoadOffset));
+            var captured: u64 = 0;
+            if d.width == 64 { transfer(s,addr,sizeof(captured),&captured,0); }
+            else if d.width == 32 { transfer(s,addr,sizeof(u32),bits(u32*,&captured),0); }
+            else { transfer(s,addr,convert(usize,d.width/8),bits(u8*,&captured),0); }
+            if s.isolated { observed = captured; }
+            else if captured != observed { fail(s,"Load differs from captured bytes"); }
+        }
+        v.value = observed;
+        t.stats.executed++;
+        t.stats.occurrences++;
+        record_visit(s,&v,b,false);
+        s.lane.pc = pc+1;
+        return observed;
     }
     if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
+        var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
         // Keep the selected edge and its current inputs together. A
         // comparison callback keeps its own constant right operand.
         var prior = s.accepted == 0 ? 0 : previous_visit(s,b,v.site);
@@ -2938,35 +2969,6 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     }
     if kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi {
         return visit_phi(s,b);
-    }
-    // The guest already supplied the word. Loads also have to match
-    // the recorded bytes and keep each reaching store as a dependency.
-    if s.accepted == 0 && d.width <= 64 && (kind == NativeOpcode.Scalar ||
-        (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[2] == 0)) {
-        var operands = operand_map(s.lane);
-        for (var i: usize = 0; i < 3; ++i) {
-            if d.inputs[i] == 0 { continue; }
-            var from = bound_input(s,d.inputs[i],operands);
-            if from == 0 { return 0; }
-            v.inputs[i] = from;
-            t.stats.edges++;
-        }
-        if kind == NativeOpcode.Load {
-            var index = v.inputs[1] == 0 ? convert(u64,0) : draft_word(t,v.inputs[1]);
-            var addr = convert(usize,field_address(s,pc,draft_word(t,v.inputs[0]),index,CompiledLoadOffset));
-            var captured: u64 = 0;
-            if d.width == 64 { transfer(s,addr,sizeof(captured),&captured,0); }
-            else if d.width == 32 { transfer(s,addr,sizeof(u32),bits(u32*,&captured),0); }
-            else { transfer(s,addr,convert(usize,d.width/8),bits(u8*,&captured),0); }
-            if s.isolated { observed = captured; }
-            else if captured != observed { fail(s,"Load differs from captured bytes"); }
-        }
-        v.value = observed;
-        t.stats.executed++;
-        t.stats.occurrences++;
-        record_visit(s,&v,b,false);
-        s.lane.pc = pc+1;
-        return observed;
     }
     return visit_general(s,kind,observed,b);
 }
