@@ -78,7 +78,7 @@ extern fn lean_group_rows(): void;
 extern fn lean_checked_groups(): void;
 extern fn lean_call_witness(): void;
 extern fn lean_owner_layout(): void;
-extern fn lean_owner_values(has_saved_transfer: bool): void;
+extern fn lean_owner_values(has_saved_transfer: bool, has_test: bool): void;
 extern fn lean_owner_examples(): void;
 extern fn lean_chain_recorded(guarded: bool): void;
 extern fn lean_chain_audit(): void;
@@ -451,6 +451,28 @@ fn starts_saved_transfer(d: ArrayProjection*): bool {
         && site.source < d.count && site.destination < d.count && site.source != site.destination;
 }
 
+// A reference, any chain of copies of that reference, a second
+// reference, then a direct test of the first. The proof checks the
+// actual instruction rows and the bytes read by the test.
+fn tests_after_transfer(d: ArrayProjection*): bool {
+    if d.order.length < 7 || d.order.data[3] != 1 || d.slots.length < 7
+        || d.comparisons.length == 0 || !d.comparisons.data[0].direct { return false; }
+    // The initial binding and the saved read account for three slots.
+    var source = d.slots.data[3];
+    var pos: usize = 4;
+    var row: usize = 4;
+    while row < d.order.length && d.order.data[row] == 13 {
+        if d.slots.length - pos < 2 || d.slots.data[pos+1] != source { return false; }
+        source = d.slots.data[pos];
+        pos += 2;
+        row++;
+    }
+    return d.order.length - row >= 3 && d.order.data[row] == 1
+        && d.order.data[row+1] == 5 && d.order.data[row+2] == 9
+        && d.slots.length - pos >= 3 && d.slots.data[pos+1] == source
+        && d.slots.data[pos+2] == convert(u64, d.comparisons.data[0].slot);
+}
+
 fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: bool): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
@@ -539,8 +561,9 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                                 lean_owner_slots(narrow.batch, "owner32Shapes", "owner32Bytes");
                                 lean_owner_slots(wide.batch, "owner64Shapes", "owner64Bytes");
                                 lean_owner_layout();
-                                lean_owner_values(example || (starts_saved_transfer(&narrow.owner)
-                                    && starts_saved_transfer(&wide.owner)));
+                                var saved_copy = starts_saved_transfer(&narrow.owner) && starts_saved_transfer(&wide.owner);
+                                lean_owner_values(example || saved_copy, example || (saved_copy
+                                    && tests_after_transfer(&narrow.owner) && tests_after_transfer(&wide.owner)));
                                 if example { lean_owner_examples(); }
                             }
                             lean_conditional_audit();

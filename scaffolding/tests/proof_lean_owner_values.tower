@@ -5,6 +5,7 @@ import proof_lean_owner_sale;
 import proof_lean_owner_print;
 import proof_lean_owner_move;
 import proof_lean_owner_transfer;
+import proof_lean_owner_comparison;
 import proof_lean_owner_restore;
 import proof_lean_owner_close;
 import proof_lean_owner_release;
@@ -12,7 +13,7 @@ import proof_lean_owner_allocation;
 
 // Relate the original owner instructions to both type tags and byte storage.
 // Guard choices, call targets and cleanup remain obligations of admitGroups.
-export fn lean_owner_values(has_saved_transfer: bool): void {
+export fn lean_owner_values(has_saved_transfer: bool, has_test: bool): void {
     puts("namespace OwnerLayout");
     puts("set_option backward.match.sparseCases false");
     puts("");
@@ -482,6 +483,14 @@ export fn lean_owner_values(has_saved_transfer: bool): void {
     puts("  obtain ⟨layout,types⟩ := heapSplitBool _ _ rest");
     puts("  exact ⟨(ofGroups actual groups layout).1,OwnerKinds.safe types,GuardCopy.repeatGroups actual groups⟩");
     puts("");
+    puts("theorem verifiedBoth :");
+    puts("    verified 32 4 owner32Bytes owner32Shapes source32Branch source32 frame32Slots");
+    puts("      frame32Ids frame32Rows input32Groups input32Tests input32Rest helper32 = true ∧");
+    puts("    verified 64 8 owner64Bytes owner64Shapes source64Branch source64 frame64Slots");
+    puts("      frame64Ids frame64Rows input64Groups input64Tests input64Rest helper64 = true :=");
+    puts("  ⟨by decide +kernel,by decide +kernel⟩");
+    puts("");
+    puts("#print axioms verifiedBoth");
     puts("theorem checkedBoth :");
     puts("    Verified (Sequence.dispatch narrow flow32Decls 32) 32 4 owner32Bytes owner32Shapes");
     puts("      source32Branch source32 frame32Slots frame32Ids frame32Rows");
@@ -489,8 +498,8 @@ export fn lean_owner_values(has_saved_transfer: bool): void {
     puts("    Verified (Sequence.dispatch wide flow64Decls 64) 64 8 owner64Bytes owner64Shapes");
     puts("      source64Branch source64 frame64Slots frame64Ids frame64Rows");
     puts("      input64Groups input64Tests input64Rest helper64 :=");
-    puts("  ⟨verifiedSound Sequence.guards.1 (by decide +kernel),");
-    puts("   verifiedSound Sequence.guards.2 (by decide +kernel)⟩");
+    puts("  ⟨verifiedSound Sequence.guards.1 verifiedBoth.1,");
+    puts("   verifiedSound Sequence.guards.2 verifiedBoth.2⟩");
     puts("");
     puts("def image (ss : List SlotShape) (base w i : Nat) (m : Bytes) : Option Nat :=");
     puts("  (getItem ss i).map fun s => getLE m (base+s.offset) w");
@@ -518,6 +527,10 @@ export fn lean_owner_values(has_saved_transfer: bool): void {
     owner_move();
     owner_transfer();
     if has_saved_transfer { owner_transfer_projected(); }
+    if has_test {
+        owner_comparison_byte();
+        owner_compare();
+    }
 }
 
 // These controls additionally refer to specific instructions in guarded_changes.
@@ -693,5 +706,6 @@ export fn lean_owner_examples(): void {
     owner_release_example();
     owner_allocation_example();
     owner_transfer_example();
+    owner_compare_example();
     owner_close_example();
 }

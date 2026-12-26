@@ -1,9 +1,8 @@
 import tower;
 import utility_checks;
 
-// Follow the first price comparison through its physical stack slots and
-// relate its decision to the checked loan and heap trace on either path.
-fn owner_sale_example(): void {
+// Shared by the generic read proof and the example's concrete branch.
+fn owner_comparison_byte(): void {
     puts("namespace OwnerLayout");
     puts("open OwnerKinds");
     puts("set_option backward.match.sparseCases false");
@@ -45,6 +44,11 @@ fn owner_sale_example(): void {
     puts("");
     puts("#print axioms Safe.testAt");
     puts("end OwnerLayout");
+}
+
+// Follow the first price comparison through its physical stack slots and
+// relate its decision to the checked loan and heap trace on either path.
+fn owner_sale_example(): void {
     puts("");
     puts("namespace OwnerLayout");
     puts("open OwnerKinds");

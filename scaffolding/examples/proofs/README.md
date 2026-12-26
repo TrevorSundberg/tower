@@ -3263,7 +3263,24 @@ edited file. Look for `OwnerLayout.followsBoth` in the axiom audit.
 The [transfer proof](../../tests/proof_lean_owner_transfer.tower)
 checks the saved read and the first taken copy for both target
 widths, including when the copy overwrites the element you saved.
-The general proof ends at that copy.
+Now look for `OwnerLayout.inspectBoth` too. The
+[comparison proof](../../tests/proof_lean_owner_comparison.tower)
+checks the next direct test through the first reference or
+a chain of copies of it. For example, try replacing the sale
+binding with these three lines.
+
+```tower
+var raw = &prices[0];
+var budget = raw;
+var sale = budget;
+```
+
+The test reads 37 from the updated array while the saved
+price stays 55. Both target widths check the value and the
+branch flag for every fitting list of the same length. This
+general result ends at the flag. If you change which reference
+the test reads, check the exported theorem names again to see
+how far the proof goes.
 
 ### Read prices by index
 

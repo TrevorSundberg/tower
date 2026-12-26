@@ -612,9 +612,9 @@ fn owner_transfer_projected(): void {
     puts("    FollowsTransfer (Sequence.dispatch wide flow64Decls 64) 64 8 owner64Bytes owner64Shapes");
     puts("      source64Branch source64 frame64Ids frame64Rows :=");
     puts("  ⟨followTransfer (slots := frame32Slots) (gs := input32Groups) (ts := input32Tests)");
-    puts("     (fin := input32Rest) (h := helper32) Sequence.guards.1 (by decide +kernel) (by decide +kernel),");
+    puts("     (fin := input32Rest) (h := helper32) Sequence.guards.1 verifiedBoth.1 (by decide +kernel),");
     puts("   followTransfer (slots := frame64Slots) (gs := input64Groups) (ts := input64Tests)");
-    puts("     (fin := input64Rest) (h := helper64) Sequence.guards.2 (by decide +kernel) (by decide +kernel)⟩");
+    puts("     (fin := input64Rest) (h := helper64) Sequence.guards.2 verifiedBoth.2 (by decide +kernel)⟩");
     puts("");
     puts("#print axioms followsBoth");
     puts("end OwnerLayout");

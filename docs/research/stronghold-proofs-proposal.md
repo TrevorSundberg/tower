@@ -17106,3 +17106,86 @@ inputs, attempt 399 passed the recipe in 852.84 s wall time
 with 227 browser passes, one skip and 302 verified assets.
 The hook correctly refused the commit on a changed base.
 The combined changes require a new full run.
+
+### 2026-12-26 · Which value controls the first comparison after a copy?
+
+In [guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+the saved price is 55. The first transfer puts 37 into its old
+place. The next test must compare **37** with 40 while the
+saved value stays **55**. A proof that the original read and
+the later copy both succeeded leaves this question open.
+
+**Check.** The [exporter](../../scaffolding/tests/proof_check.tower)
+looks for the transfer followed by a reference, zero or more
+linked reference copies, a second reference and a direct
+comparison through the last link of the first. This search
+only requests a theorem. The [proof](../../scaffolding/tests/proof_lean_owner_comparison.tower)
+reconstructs the rows and the first projected test including
+the operand, comparison mode and literal. Both projections
+must pass. The checked projection is shared in `verifiedBoth`.
+
+`OwnerLayout.inspectBoth` applies to the emitted literals and
+every fitting list of the same length. Given a successful
+allocation event with the prescribed layout, one stack
+witness runs from allocation through filling, saving, the
+helper, the transfer and the first test. For a copy from i to
+j and a comparison reading q, the load gets the original word
+at i if q equals j, otherwise the original word at q. The
+heap segment includes the fresh load. The operand slot and
+flag agree with that word and its comparison with the limit.
+Both the owner bytes and saved bytes survive. Checking only
+the final output would miss a stale read that picked the same
+branch. The proof checks the bytes and the decision itself.
+
+**Reproduction.** Run the shared, round, guarded-restore,
+guarded-changes and lean-guarded-changes proof tests with
+Lean 4.37.0 and the Tower kernel enabled. The strict audit
+first caught two unused arguments and an ordering mismatch
+for `verifiedBoth` and `Safe.testAt`. Removed the arguments,
+corrected the order and ran all five again. They passed in
+238.27 s. All 1,371 printed axiom checks were empty. Lean
+replay and Tower with one and four workers accepted 7,264
+declarations. The export SHA-256 was
+`ba8d03f675bbacc8de57e2d1fc497dd508f9e990e648cedec978d51f71e890ce`.
+Both worker counts rejected each of 12 independently replaced
+proof terms. `inspectionControls` accepts both original
+projections and rejects 12 changes to rows or test evidence.
+
+Without the example flag, use `--record-bindings` on the
+extra-reference and four-word variants above. For a third
+variant replace the sale binding by `var raw = &prices[0];`,
+`var budget = raw;` and `var sale = budget;`. Each variant
+passed 1,215 axiom checks and both kernels accepted 6,911
+declarations. Reading an earlier link or the other reference
+instead retained the preceding transfer theorem in the
+export. All 24 runs of the linked and two alternative reads
+printed 12, 55 and 55 across both widths, interpreters and
+profiles. These runs test behavior. Only the linked one of
+those three received the new comparison proof.
+
+**Scope.** This advances the general transfer proof to the
+flag. Branch extent, execution of the arms, the permission
+schedule and final release still need a single connection
+for arbitrary layouts. Existing proofs for the fixed example
+remain separate. This optional export trusts the compiler
+projection and the checking kernels. It does not establish
+that every Stronghold program has such a proof.
+
+**Qualification and next work.** Attempt 400 reached 900 s
+after 104 of 129 fixture builds. With verified inputs, 401
+qualified tree `1dcb32575` on `724e2a8ac` in 825.392 s with
+227 browser passes, one skip and 302 verified assets. Pushed
+as `b915630a2` and observed Jenkins queue 5060. The next proof
+obligation is to carry the same state into the taken and
+skipped updates.
+
+**Queued compatibility report.** Reproduced the President's
+Flexbox case on this tree. With deterministic numeric
+semantics, ordinary interpretation of
+`scaffolding/tests/flexbox/layout_smoke.tower` succeeds.
+Stronghold stops at line 7, the fixed array initialized with
+`default`. Emitted Foundation declares it before the separate
+fill. The profile reports a missing initial value at that
+declaration before reaching the named tree literal on line 8.
+Check the complete initialization sequence and the lifetime
+of the borrowed storage separately before admitting this case.

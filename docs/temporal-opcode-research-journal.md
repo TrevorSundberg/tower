@@ -266782,3 +266782,12 @@ remaining 29 million inspected rows. Exercise the separate Stronghold
 loan corpus and compiler edit suites under the same host. These tests
 do not establish instruction reuse inside the backend or a retained
 CLI and do not complete the compiler sweeps.
+
+### 2026-12-26 · Reading the right word after an array update
+
+The [Stronghold comparison proof](research/stronghold-proofs-proposal.md#2026-12-26--which-value-controls-the-first-comparison-after-a-copy)
+tracks the word selected after a guarded copy, the comparison
+flag and the surviving saved value in ordinary Foundation.
+When an edit changes that decision, temporal execution must
+still re-execute through the join and compare the affected
+bytes. The proof supplies no reason to refuse an edit.
