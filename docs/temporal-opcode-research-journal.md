@@ -266638,3 +266638,147 @@ both reached the end of the first copy on both target widths
 with the old value intact. This is a result about ordinary
 Foundation execution. Temporal repair still has to re-execute
 changed decisions and compare the live bytes at the join.
+
+### December 26 · Release the right allocation at a reused call
+
+#### What the compiler edit spends time on
+
+I profiled the [retained Tower frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)
+on `417982195`. Growing an imported operand from 2 to 23 through an
+alias executed 8,270 guest operations. Undo executed 7,982. The guest
+compiled the two modules through Foundation. I linked the same guest,
+ordinary reference and runtime into each host below. The guest,
+instrumenter and test inputs stayed fixed while the recorder changed.
+A separate Google CPU profiler run around just the edits attributed
+43.2% and 37.7% of samples respectively to `reuse_range` including
+its callees. The libc symbol names in this sample cannot identify the
+individual copy operations. The full measurements below omit profiling.
+
+A free or moving resize now records the ID of the allocation it released.
+This occupies padding before the copied payload in the x64 heap record.
+The isolated allocator takes the ID from the current live span even
+when it reuses an equal address. The call matcher checks the translated
+ID along with request order and sizes. A mismatch leaves the ordinary
+opcode path responsible for the next instruction.
+
+For a verified call the recorder reads the release edges and marks
+births inside that call. It retains the entire request sequence and
+updates the high water mark and free byte count in request order.
+A marked allocation dies before the join, so it never enters the live
+span table. A release of an earlier owner still removes that exact owner.
+The marks share the writer filter's scratch space. Without that space
+the recorder installs and removes each span. Neither case changes guest
+dispatch. Two upper bounds locate the old writers for the matched
+interval. Reallocation writers start from the first heap request of the
+interval. Isolated bytes already have a private initial value and no
+longer search the previous live table for a second source.
+
+The [heap test](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+allocates the same address four times, grows an object into a separate
+span and releases an earlier owner across a call boundary. It checks
+positive and negative shifts, including a release that moves while its
+owner stays put, the translated transfer offset, first fit at the next
+operation and both scratch paths. An interval containing only a birth
+and its release must leave the live table unallocated with scratch.
+
+#### Verification and cost
+
+The [checker](../scaffolding/tests/native_opcodes/compiler_splices.tower)
+used to decode each of the two histories three times for a compiler edit.
+It now compares the control and operand links directly while hashing
+each decoded visit once per history. It still compares the memory edges,
+reads, requests, bounds, digests and aggregate data. The new birth ID
+participates in both the exact comparison and the digest. Cancellation
+uses the standalone digest before and after discard. The clock fixture
+compares the paired results with both standalone digests in one process.
+A no-op that dispatches guest work has its own failure counter.
+
+Linux x64, Xeon Gold 6130, CPU 26, one compiler worker. LLVM 19, O1
+ordinary object, O0 recorded object, one process per version. The same
+`--check` schedule first recorded, discarded an edit, rejected the
+late ticket, accepted the same edit and verified against both oracles.
+Checked wall and CPU include all reference and verification work.
+Repair time covers the accepted splice and publication.
+
+| Host | Initial s | Repair s | Ordinary edited s | Peak draft bytes | Live bytes | Checked wall s | CPU s | Peak KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Parent | 91.404 | 13.179 | 2.242 | 2,405,181,697 | 6,185,409,223 | 329.43 | 329.38 | 13,304,740 |
+| Release edges and writer bounds | 91.870 | 9.643 | 1.883 | 2,405,181,849 | 6,185,408,455 | 310.83 | 310.78 | 13,304,820 |
+| Also bound the resize search and combine the checks | 91.907 | 9.438 | 1.721 | 2,405,181,065 | 6,185,410,703 | 266.89 | 266.85 | 13,304,540 |
+
+In all three runs the accepted and cold histories agreed on 624,999,830
+rows and their semantic digest. The repair inspected 29,341,435 guest
+operations and reused 595,657,434 without inspecting them individually.
+582,067,968 rows shared storage. Foundation and diagnostics matched
+across processes. An extra comparison of the printed digest between
+executables failed. As in the earlier experiment the raw values include
+addresses, so the digest comparison belongs inside each process.
+The verification speedup is separate from the change in repair time.
+These samples show no material reduction in retained bytes. Ordinary
+compilation still wins on latency.
+
+#### Short edits on Linux and Wasm
+
+A report from the Flexbox host identified missed deadlines in
+`serial_trap`, `recursive` and `bulk_expression.serial`. The measured
+interval includes acceptance and releasing the retired buffers.
+I counted mappings on Linux x64 separately with `strace -c`. Putting
+the compact repair rows on the checked compiler host heap, like private
+site bindings, reduced the counts below. Wasm32 retains its own
+allocator. Reserve, growth, shrink, failed growth and release must all
+use the same allocator. The original typed resize failed to compile
+for a second history column. The shared resize now takes its type from
+the vector. The existing short-link test checks empty disposal, shrink,
+overflow and regrowth with promoted operand links.
+
+| x64 fixture | Mappings before → after | Median repair total ms before → after |
+|---|---:|---:|
+| Terminal trap | 2,936 → 2,786 | 6.277 → 5.589 |
+| Recursion | 5,745 → 5,396 | 16.457 → 13.085 |
+| Bulk expression | 4,556 → 4,146 | 7.901 → 8.540 |
+
+Mapping counts include setup, cancellation and both oracles. I ran five
+processes per version with the configured project driver, each alternated
+with the prior release on CPUs 16–31. Each process checked x64 and Wasm
+under Node 24.22.3. The 13 fixture pairs covered 1,964 accepted edits,
+562 cancellations, 326 no-ops and 260 broad edits per process. All
+passed. Median suite wall time was 1.98 and 2.00 s. Maximum RSS was
+81,008 and 81,604 KiB. Bulk expression timing varied in both directions.
+This reduces allocator traffic. The source of the intermittent misses on
+the other host remains open. No deadline, runtime flag or fixture changed.
+
+Long heap, recursive, trap, recursive slot and callback sweeps on each
+target checked 8,639 accepted edits, 2,548 cancellations, 660 no-ops and
+1,462 broad edits. Per target, wrong results 0, refusals 0, fallbacks 0,
+history failures 0, slow repairs 0 and peak violations 0. Separate
+Valgrind runs on the source, heap and recursion tests reported zero
+memory errors and zero live allocations at exit. Under Valgrind the heap
+and recursion processes exited 3 with one timing failure each. Keep
+those diagnostic failures separate from the normal runs.
+
+#### Repeated compiler input and remaining work
+
+The final host on `5601f56e8` used the same frozen compiler guest and
+added an identical revision after the imported edit. Initial recording
+took 92.573 s, the cancelled edit 9.669 s, the accepted edit 10.378 s
+and the repeat 25,271 ns. Ordinary compilation of the edit took 1.660 s.
+The new history occupied 6,185,407,759 bytes versus 6,210,914,843 fresh.
+Peak draft bytes were 2,405,180,865 on the edit and zero on the repeat.
+Both revisions matched the fresh digest 14124141072510910352, all
+624,999,830 rows, Foundation and diagnostics. The repeat inspected and
+executed zero guest operations. Wrong, refused, fallback, history,
+storage and no-op failures were each zero. Neither edit was broad.
+Including both independent recordings the process used 382.70 s wall,
+356.43 s user, 26.10 s system and 13,304,768 KiB peak RSS.
+
+Reproduce with the [frontend build and edit](../scaffolding/tests/native_opcodes/retained_frontend.md#build)
+and the inputs and commands in `build/temporal-memory-edges/evidence`.
+The `repeat` directory includes the extra comparison. The linked runs
+use the configured project with `TOWER_SPLICE_TESTS`, then the five
+[sweep modes](../scaffolding/tests/native_opcodes/README.md#compiler-splices-on-the-serial-llvm-host).
+The full release runs through the tracked hook separately. Keep the
+timing reports from the other machine open. Next measure more of the
+remaining 29 million inspected rows. Exercise the separate Stronghold
+loan corpus and compiler edit suites under the same host. These tests
+do not establish instruction reuse inside the backend or a retained
+CLI and do not complete the compiler sweeps.

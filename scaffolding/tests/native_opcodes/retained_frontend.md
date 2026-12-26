@@ -20,9 +20,11 @@ discarded ticket and verifies that the accepted history survived. Every
 revision runs an ordinary reference. Every edit also gets an independent
 fresh recording. The [shared verifier](compiler_splices.tower) checks
 the producer edges, occurrence order, heap requests, digest, retained
-storage and broad repair limits. The host includes the aggregate bytes in
-its additional digest. The verifier never supplies a result to the next
-edit. Omit `--check` to run just the retained compiler.
+storage and broad repair limits. One worker walks the two histories
+together, comparing each pair of links while accumulating
+each digest independently. The host extends both digests with their
+respective aggregate bytes. The verifier never supplies a result to the
+next edit. Omit `--check` to run just the retained compiler.
 
 The host asks the shared serial recorder to index complete calls. On a
 single lane after one read, the recorder can reuse consecutive calls
@@ -34,6 +36,15 @@ completed siblings and derives the surviving definitions from operations
 in active callers. Allocation births identify which recorded stores still
 own live bytes. The next operation can change the remaining path, including
 whether those callers ever return.
+
+Each release records the allocation occurrence it consumed. The recorder
+keeps the complete request sequence in a matched interval, including
+temporary allocations. It uses those birth IDs to avoid inserting a span
+into the live address table when the same interval releases it. A release
+of an earlier allocation still removes that owner. A later allocation at
+the same address has its own birth. The recorder applies first-fit space
+accounting in request order, then installs the writers of surviving
+objects before the next guest operation.
 
 After a matched interval, the recorder can also reuse later complete
 top-level calls. It follows each site's next occurrence and the call's

@@ -25,6 +25,23 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · Heap lifetimes in the retained Tower frontend
+
+Changing an imported operand from 2 to 23 through an alias dispatched
+8,270 of 624,998,869 guest operations. The [serial recorder](../scaffolding/host/native_opcode_serial.tower)
+kept every release linked to the allocation it consumed. A temporary
+object born and released inside a reused call required no live table
+entry. The checked edit matched the fresh digest, all 624,999,830
+recorded rows, Foundation and diagnostics. Repeating the input executed
+and inspected zero operations.
+
+The [measurement](temporal-opcode-research-journal.md#december-26--release-the-right-allocation-at-a-reused-call)
+includes cancellation and a rejected late acknowledgement. The edited
+compiler took 10.38 s to repair versus 1.66 s for ordinary compilation
+and retained 6.19 GB. Memory and latency remain open. This is the
+single-worker frontend through Foundation. The backend and normal CLI
+still need retained execution.
+
 ### December 26 · Stronghold in the retained Tower frontend
 
 In the [loan fixture](../scaffolding/tests/native_opcodes/retained_frontend.md#edit-a-stronghold-loan),

@@ -54,7 +54,7 @@ fn check_adjacent_addresses(): void {
     require(value_digest(&s,0,256) == mix(mix(0,0),256),"Normalized an isolated address");
 }
 
-fn digest(s: Serial*): u64 {
+fn digest_prefix(s: Serial*): u64 {
     var t = &s.old;
     var h = mix(14695981039346656037,convert(u64,visit_count(t)));
     foreach (var &r in &t.births) {
@@ -62,6 +62,7 @@ fn digest(s: Serial*): u64 {
     }
     foreach (var &event in &t.heap) {
         h = mix(mix(h,convert(u64,event.row)),convert(u64,event.claimed));
+        h = mix(h,convert(u64,event.birth));
         h = mix(mix(h,convert(u64,event.released)),event.copied);
     }
     for (var i: usize = 0; i < t.transfers.length; ++i) { h = mix(h,convert(u64,t.transfers.data[i])); }
@@ -73,14 +74,19 @@ fn digest(s: Serial*): u64 {
         h = mix(mix(h,bits(u64,clock.stamp.seconds)),bits(u64,clock.stamp.nanos));
     }
     foreach (var id in &t.arguments) { h = mix(h,convert(u64,id)); }
-    for (var i: u32 = 1; i <= visit_count(t); ++i) {
-        var row = read_visit(t,i);
-        h = mix(h,convert(u64,row.site));
-        h = mix(h,convert(u64,row.control));
-        h = mix(h,convert(u64,row.next));
-        foreach (var id in &row.inputs) { h = mix(h,convert(u64,id)); }
-        h = value_digest(s,h,row.value);
-    }
+    return h;
+}
+
+fn digest_row(s: Serial*, h: u64, row: Visit*): u64 {
+    h = mix(h,convert(u64,row.site));
+    h = mix(h,convert(u64,row.control));
+    h = mix(h,convert(u64,row.next));
+    foreach (var id in &row.inputs) { h = mix(h,convert(u64,id)); }
+    return value_digest(s,h,row.value);
+}
+
+fn digest_suffix(s: Serial*, h: u64): u64 {
+    var t = &s.old;
     foreach (var &edge in &t.uses) {
         h = mix(mix(h,convert(u64,edge.reader)),convert(u64,edge.writer));
     }
@@ -97,6 +103,17 @@ fn digest(s: Serial*): u64 {
     }
     return h;
 }
+
+fn digest(s: Serial*): u64 {
+    var h = digest_prefix(s);
+    for (var i: u32 = 1; i <= visit_count(&s.old); ++i) {
+        var row = read_visit(&s.old,i);
+        h = digest_row(s,h,&row);
+    }
+    return digest_suffix(s,h);
+}
+
+struct HistoryDigests { repaired: u64; recorded: u64; }
 
 struct Totals {
     repair: u64; ordinary: u64; recording: u64; dispatches: u64; inspected: u64;
@@ -126,7 +143,7 @@ fn verify(s: Serial*, b: ByteBuffer*, stats: Totals*, elapsed: u64): void {
     verify_history(s,r,stats,elapsed,recording);
 }
 
-fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recording: u64): void {
+fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recording: u64): HistoryDigests {
     var t = &s.old;
     var cold = &r.old;
     require(s.isolated == r.isolated,"Different guest address models");
@@ -141,7 +158,7 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
         for (var i: usize = 0; i < t.heap.length; ++i) {
             var a = &t.heap.data[i];
             var b = &cold.heap.data[i];
-            require(a.row == b.row && a.released == b.released && a.claimed == b.claimed &&
+            require(a.row == b.row && a.birth == b.birth && a.released == b.released && a.claimed == b.claimed &&
                 a.copied == b.copied && saved_word(t,a.row) == saved_word(cold,b.row),"Different guest allocation");
         }
     }
@@ -157,6 +174,10 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
     for (var i: usize = 0; i < t.read_ids.length; ++i) {
         require(t.read_ids.data[i] == cold.read_ids.data[i],"Changed read order");
     }
+    // Decode each compressed history once. Keep both digests independent
+    // and check every producer link directly before comparing the digests.
+    var repaired = digest_prefix(s);
+    var recorded = digest_prefix(r);
     for (var i: u32 = 1; i <= visit_count(t); ++i) {
         var a = read_visit(t,i);
         var b = read_visit(cold,i);
@@ -164,13 +185,17 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
         for (var j: usize = 0; j < countof(a.inputs); ++j) {
             require(a.inputs[j] == b.inputs[j],"Wrong compiler operand producer");
         }
+        repaired = digest_row(s,repaired,&a);
+        recorded = digest_row(r,recorded,&b);
     }
     for (var i: usize = 0; i < t.uses.length; ++i) {
         var a = &t.uses.data[i];
         var b = &cold.uses.data[i];
         require(a.reader == b.reader && a.writer == b.writer,"Wrong compiler memory producer");
     }
-    require(digest(s) == digest(r),"Wrong live compiler digest");
+    repaired = digest_suffix(s,repaired);
+    recorded = digest_suffix(r,recorded);
+    require(repaired == recorded,"Wrong live compiler digest");
     if t.stats.executed >= cold.stats.occurrences-cold.stats.occurrences/10 {
         ++stats.broad;
         require(s.repair_bytes != 0,"Unmeasured broad repair");
@@ -195,6 +220,7 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
     stats.inspected += convert(u64,t.stats.inspected);
     stats.operations += convert(u64,cold.stats.occurrences);
     stats.reads += t.read_dispatches;
+    return init(HistoryDigests){repaired,recorded};
 }
 
 fn record(s: Serial*, b: ByteBuffer*, stats: Totals*): void {

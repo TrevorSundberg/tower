@@ -18,7 +18,7 @@ var Fields: usize = 4;
 
 // One splice describes the observed file change. No module or phase
 // boundaries participate in the recorder's choice of what to execute.
-fn change_input(s: Serial*, input: ByteBuffer*, discard: bool): bool {
+fn change_input(s: Serial*, input: ByteBuffer*, discard: bool, identical: bool*): bool {
     var old = &s.old.input;
     var common = old.length < input.length ? old.length : input.length;
     var start: usize = 0;
@@ -28,14 +28,13 @@ fn change_input(s: Serial*, input: ByteBuffer*, discard: bool): bool {
     var ticket = s.latest+1;
     var remove = old.length-start-tail;
     var add = input.length-start-tail;
+    *identical = remove == 0 && add == 0;
     if !tw_native_splice(s,s.accepted,ticket,start,remove,input.data+start,add) { return false; }
     if discard { return tw_native_discard(s,ticket) && !tw_native_accept(s,ticket); }
-    if !tw_native_accept(s,ticket) { return false; }
-    return remove != 0 || add != 0 || (s.old.stats.executed == 0 && s.old.stats.inspected == 0);
+    return tw_native_accept(s,ticket);
 }
 
-fn history_digest(s: Serial*): u64 {
-    var h = digest(s);
+fn with_aggregates(s: Serial*, h: u64): u64 {
     var pool = &s.old.aggregates;
     h = mix(h,convert(u64,pool.length));
     for (var i: usize = 0; i < pool.length; ++i) {
@@ -67,14 +66,14 @@ fn check_revision(s: Serial*, input: ByteBuffer*, elapsed: u64): bool {
     if tw_native_trap(reference) != null { puts("Unexpected fresh trap"); return false; }
     compare(reference);
     project(reference,null,0);
-    var actual = history_digest(s);
-    var cold = history_digest(reference);
+    var stats: Totals = default;
+    var checked = verify_history(s,reference,&stats,elapsed,recorded);
+    var actual = with_aggregates(s,checked.repaired);
+    var cold = with_aggregates(reference,checked.recorded);
     printf("actual=%lu cold=%lu rows=%lu fresh_rows=%lu bytes=%lu fresh_bytes=%lu ordinary_ns=%lu fresh_ns=%lu\n",
         actual,cold,visit_count(&s.old),visit_count(&reference.old),s.old.stats.history,
         reference.old.stats.history,ordinary,recorded);
     if actual != cold { puts("history=1"); return false; }
-    var stats: Totals = default;
-    verify_history(s,reference,&stats,elapsed,recorded);
     printf("history=0 storage=0 broad=%lu slow=%lu excess=%lu peak_draft=%lu wrong=0 refused=0 fallback=0\n",
         stats.broad,stats.slow,stats.excess,s.repair_bytes,0,0,0,0);
     return stats.slow == 0 && stats.excess == 0;
@@ -120,17 +119,18 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
     puts(paths[0]);
     puts(paths[1]);
     if !source_packet(&input,paths[0],paths[1]) { puts("Cannot assemble compiler input"); return false; }
+    var identical = false;
     if action == Action.Cancel || action == Action.PreviewAndEdit {
         var accepted = s.accepted;
-        var parent = history_digest(s);
+        var parent = with_aggregates(s,digest(s));
         var size = s.old.stats.history;
         var start = now();
-        if !change_input(s,&input,true) || s.pending != 0 || s.accepted != accepted || s.recordings != 1 {
+        if !change_input(s,&input,true,&identical) || s.pending != 0 || s.accepted != accepted || s.recordings != 1 {
             puts("Discard or stale acknowledgement failed");
             return false;
         }
         var elapsed = now()-start;
-        if size != history_storage(s,&s.old) || parent != history_digest(s) {
+        if size != history_storage(s,&s.old) || parent != with_aggregates(s,digest(s)) {
             puts("Discard changed the accepted history");
             return false;
         }
@@ -143,7 +143,8 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
         return false;
     }
     var start = now();
-    var ok = s.accepted == 0 ? tw_native_record_next(null,s,input.data,input.length,null,0) : change_input(s,&input,false);
+    var ok = s.accepted == 0 ? tw_native_record_next(null,s,input.data,input.length,null,0) :
+        change_input(s,&input,false,&identical);
     var elapsed = now()-start;
     if !ok {
         if s.accepted != 0 { puts("refused=1"); }
@@ -157,6 +158,13 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
     printf("rev=%lu recordings=%lu rows=%lu executed=%lu inspected=%lu bytes=%lu writes=%lu ns=%lu\n",
         convert(u64,s.accepted),s.recordings,stats.occurrences,stats.executed,stats.inspected,
         stats.history,stats.writes,elapsed);
+    if identical {
+        if stats.executed != 0 || stats.inspected != 0 {
+            puts("noop_failures=1");
+            return false;
+        }
+        puts("noop_failures=0");
+    }
     // A shifted row has a new logical ID. Report how many complete
     // blocks kept the same storage through publication, excluding copies.
     if stats.inspected != 0 && s.shared_through != 0 {

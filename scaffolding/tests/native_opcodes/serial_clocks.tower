@@ -136,7 +136,8 @@ fn compare_live(s: Serial*, data: u8*, n: usize, elapsed: u64): void {
     var recording = now()-start;
     project(cold,null,0);
     compare(cold);
-    verify_history(s,cold,&totals,elapsed,recording);
+    var pair = verify_history(s,cold,&totals,elapsed,recording);
+    require(pair.repaired == digest(s) && pair.recorded == digest(cold),"Paired and standalone digests differ");
     require(totals.slow == 0 && totals.excess == 0,"Live sample exceeded repair budget");
 }
 

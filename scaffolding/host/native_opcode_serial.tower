@@ -18,8 +18,9 @@ extern fn tower_native_sources_v1(): u32*;
 
 struct Region { start: usize; size: usize; }
 // An isolated allocator request can retire one span and create one.
-// Addresses are already the first operand and the result of the visit.
-struct HeapEffect { row: u32; released: u32; claimed: u32; copied: u64; }
+// The release consumes the birth of its actual owner, even when a new
+// allocation has the same address and size. Addresses stay on the visit.
+struct HeapEffect { row: u32; released: u32; claimed: u32; birth: u32; copied: u64; }
 // The Linux x64 and Tower Wasm clock imports both write two i64s.
 struct NativeTimespec { seconds: i64; nanos: i64; }
 struct ClockObservation { row: u32; selector: i32; status: i32; stamp: NativeTimespec; }
@@ -499,7 +500,7 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.first);
     vector_dispose(&t.runs);
     vector_dispose(&t.visits);
-    vector_dispose(&t.repair);
+    release_private(t.repair.data);
     vector_dispose(&t.links);
     foreach (var index in &t.copies) { release_block(t.blocks.data[index]); }
     vector_dispose(&t.copies);
@@ -708,13 +709,14 @@ fn locate(s: Serial*, ptr: usize, size: usize): Span* {
     return null;
 }
 
-fn drop_span(s: Serial*, ptr: usize, stack: bool, size: usize): void {
+fn drop_span(s: Serial*, ptr: usize, stack: bool, size: usize): u32 {
     var area = locate(s,ptr,1);
-    if area == null { return; }
+    if area == null { return 0; }
     if area.start != ptr || (stack ? (area.kind != Area.Stack || area.end-ptr != size)
                                     : (area.kind != Area.Fresh && area.kind != Area.Loan)) {
-        fail(s,"Release does not match its allocation"); return;
+        fail(s,"Release does not match its allocation"); return 0;
     }
+    var birth = area.generation;
     var ranges = &s.draft.live;
     if stack && s.stack_spans.length != 0 {
         var end = span_index(&s.stack_spans,ptr);
@@ -723,6 +725,7 @@ fn drop_span(s: Serial*, ptr: usize, stack: bool, size: usize): void {
     var at = span_index(ranges,ptr);
     if at < ranges.length { copy(ranges.data+at-1,ranges.data+at,(ranges.length-at)*sizeof(Span)); }
     --ranges.length;
+    return birth;
 }
 
 fn survives(t: Trace*, owner: usize, generation: u32): bool {
@@ -872,7 +875,8 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
     }
     var pages = stack ? &s.locals : &s.draft.pages;
     var private_heap = area.kind == Area.Fresh && s.isolated;
-    var temporary = s.accepted != 0 && area.kind == Area.Fresh && !survives(&s.old,area.start,area.generation);
+    var temporary = s.accepted != 0 && !private_heap && area.kind == Area.Fresh &&
+        !survives(&s.old,area.start,area.generation);
     var reader = convert(u32,draft_count(&s.draft)+1);
     var prior = ~convert(u32,0);
     for (var done: usize = 0; done < n;) {
@@ -1201,7 +1205,7 @@ fn isolated_heap(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, prior: u32
             bytes = move_input(s,old,previous,&event.copied,*reuse ? &before.copied : null,reuse);
             if bytes == null || s.problem != null { return 0; }
         }
-        drop_span(s,old,false,0);
+        event.birth = drop_span(s,old,false,0);
         s.free_bytes += previous;
     }
     if n != 0 {
@@ -1339,8 +1343,9 @@ fn projected(s: Serial*): bool {
     return true;
 }
 
-// Only the lane sees these addresses. On x64 use the host heap like the
-// visit blocks. The Linux guest allocator maps each block separately.
+// Neither site bindings nor compact repair rows have guest addresses.
+// On x64 use the host heap like the visit blocks. The Linux guest
+// allocator maps each block separately.
 // Keep the Wasm32 allocator. Its standalone runtime has no calloc for
 // the combined allocation and zero fill emitted by LLVM.
 fn allocate_bindings(T: type, count: usize): T* {
@@ -1348,9 +1353,24 @@ fn allocate_bindings(T: type, count: usize): T* {
     return bits(T*,compiler_memory_reallocate(null,null,count,sizeof(T)));
 }
 
-fn free_bindings(data: void*): void {
+fn release_private(data: void*): void {
     if sizeof(usize) == sizeof(u32) { free(data); }
     else { compiler_host_deallocate(data); }
+}
+
+fn resize_history(T: type, rows: vector(T)*, capacity: usize): bool {
+    if capacity == 0 || capacity < rows.length { return false; }
+    var data = T == RepairVisit && sizeof(usize) != sizeof(u32)
+        ? bits(T*,compiler_memory_reallocate(null,rows.data,capacity,sizeof(T)))
+        : realloc(T,rows.data,capacity);
+    if data == null { return false; }
+    rows.data = data;
+    rows.capacity = capacity;
+    return true;
+}
+
+fn reserve_repair(rows: vector(RepairVisit)*, count: usize): bool {
+    return count <= rows.capacity || resize_history(rows,vector_growth(rows.capacity,count,sizeof(RepairVisit)));
 }
 
 // Allocate a block on the first visit to any of its sites. All pointers
@@ -1372,9 +1392,9 @@ fn sparse_slot(rows: SiteBinding*, n: usize, site: u32): SiteBinding* {
 
 fn release_map(s: Serial*, map: Binding**): void {
     for (var i: usize = 0; i < binding_blocks(s); ++i) {
-        if map[i] != null { free_bindings(map[i]); }
+        if map[i] != null { release_private(map[i]); }
     }
-    free_bindings(map);
+    release_private(map);
 }
 
 fn ensure_binding(s: Serial*, map: Binding**, site: usize): Binding* {
@@ -1408,7 +1428,7 @@ fn densify_bindings(lane: Lane*): bool {
     lane.map = map;
     var peak = draft_storage(&s.draft)+workspace_storage(s);
     if peak > s.repair_bytes { s.repair_bytes = peak; }
-    free_bindings(table.data);
+    release_private(table.data);
     *table = default;
     return true;
 }
@@ -1439,7 +1459,7 @@ fn grow_bindings(lane: Lane*, n: usize): bool {
         // Both tables are live during migration.
         var peak = draft_storage(&s.draft)+workspace_storage(s)+n*sizeof(SiteBinding);
         if peak > s.repair_bytes { s.repair_bytes = peak; }
-        free_bindings(table.data);
+        release_private(table.data);
     }
     table.data = data;
     table.capacity = n;
@@ -1998,7 +2018,7 @@ fn store_short_row(row: RepairVisit*, value: u64, header: u32, first: u32, secon
 
 fn add_repair_row(t: Trace*, v: SavedVisit): bool {
     var rows = &t.repair;
-    if rows.capacity == rows.length && !vector_reserve(rows,rows.length+1) { return false; }
+    if rows.capacity == rows.length && !reserve_repair(rows,rows.length+1) { return false; }
     var r = &rows.data[rows.length];
     if !store_short_row(r,v.value,v.header,v.first,v.second) {
         r.value = v.value;
@@ -2229,13 +2249,8 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
         while target <= capacity { target *= 2; }
         var step = s.coordinator.sparse.capacity != 0 ? capacity/16 : capacity/8;
         if bounded && capacity+step < target { target = capacity+step; }
-        if t.repair.data != null {
-            var data = realloc(RepairVisit,t.repair.data,target);
-            if data != null { t.repair = {data,capacity,target}; }
-        } else {
-            var data = realloc(SavedVisit,t.visits.data,target);
-            if data != null { t.visits = {data,capacity,target}; }
-        }
+        if t.repair.data != null { resize_history(&t.repair,target); }
+        else { resize_history(&t.visits,target); }
     }
     var entry: SavedVisit = {v.value,header,v.inputs[0],second,0};
     if !(overflow ? add_block_row(t,entry) :
@@ -3450,10 +3465,10 @@ fn begin(s: Serial*): bool {
 fn release_work(s: Serial*): void {
     for (var lane = &s.coordinator; lane != null; lane = lane.next) {
         vector_dispose(&lane.calls);
-        foreach (var block in &lane.definitions) { free_bindings(block); }
+        foreach (var block in &lane.definitions) { release_private(block); }
         vector_dispose(&lane.definitions);
         lane.local_count = 0;
-        free_bindings(lane.sparse.data);
+        release_private(lane.sparse.data);
         lane.sparse = default;
         if lane.map == null { continue; }
         release_map(s,lane.map);
@@ -3559,17 +3574,18 @@ fn prepare_dependencies(s: Serial*, delta: Edit*, count: usize): bool {
 // moving small buffers or trimming normal growth and preview allowances.
 fn trim_history(T: type, rows: vector(T)*, threshold: usize): void {
     var spare = rows.capacity-rows.length;
-    if rows.length == 0 { vector_dispose(rows); return; }
+    if rows.length == 0 {
+        if T == RepairVisit { release_private(rows.data); *rows = default; }
+        else { vector_dispose(rows); }
+        return;
+    }
     if spare < threshold/sizeof(T) || spare <= rows.length/8 { return; }
     var target = rows.length;
     if T == Line && target >= 32 {
         target = line_reservation(target);
         if target >= rows.capacity || rows.capacity-target < threshold/sizeof(T) { return; }
     }
-    var data = realloc(T,rows.data,target);
-    if data == null { return; }
-    rows.data = data;
-    rows.capacity = target;
+    resize_history(rows,target);
 }
 
 // A small successor may have reserved a much larger index. Rebuild
@@ -4051,8 +4067,8 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         var count = previous == 0 ? 1 : previous+extra;
         if previous <= s.sites && s.sites <= BindingCount &&
             s.sites*(sizeof(Binding)+sizeof(RepairVisit)) > sizeof(Serial) { count = 1; }
-        if !vector_reserve(&t.repair,count) &&
-            (count <= previous || !vector_reserve(&t.repair,previous)) { return false; }
+        if !reserve_repair(&t.repair,count) &&
+            (count <= previous || !reserve_repair(&t.repair,previous)) { return false; }
     } else if !vector_reserve(&t.visits,previous+extra) &&
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
     if !prepare_dependencies(s,delta,n) { return false; }
@@ -4920,25 +4936,53 @@ fn retain_bindings(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
     return true;
 }
 
-fn retain_allocations(s: Serial*, m: CallShift*, last: u32): bool {
+fn generation_bit(birth: u32): u8 {
+    return convert(u8,convert(u32,1)<<(birth%8));
+}
+
+// Both call checks matched the heap requests preceding this interval.
+// An allocation born and released entirely inside it cannot own a byte
+// at the join. Keep both requests and their first-fit accounting in order,
+// but avoid inserting the temporary span into the live address table.
+fn retain_allocations(s: Serial*, m: CallShift*, last: u32, marks: u8*): bool {
     var old = &s.old;
-    foreach (var &h in &old.heap) {
-        if h.row <= m.before { continue; }
-        if h.row > last { break; }
-        var addr = convert(usize,saved_word(old,h.row));
-        if h.claimed != 0 {
-            if addr == s.heap_end { s.heap_end += convert(usize,h.claimed); }
-            else { s.free_bytes -= convert(usize,h.claimed); }
+    var first = s.draft.heap.length;
+    var end = first;
+    while end < old.heap.length && old.heap.data[end].row <= last {
+        var birth = old.heap.data[end++].birth;
+        if marks != null && birth > m.before {
+            var id = moved_id(m,birth);
+            marks[id/8] |= generation_bit(id);
         }
-        if h.released != 0 {
-            var row = read_visit(old,h.row);
-            drop_span(s,convert(usize,saved_word(old,row.inputs[0])),false,0);
-            s.free_bytes += convert(usize,h.released);
-        }
+    }
+    for (var i = first; i < end; ++i) {
+        var h = &old.heap.data[i];
         var event = *h;
         event.row = moved_id(m,h.row);
-        if event.claimed != 0 {
-            claim(s,addr,convert(usize,h.claimed),Area.Fresh,event.row);
+        event.birth = moved_id(m,h.birth);
+        var addr: usize = 0;
+        var size = convert(usize,event.claimed);
+        if size != 0 {
+            addr = convert(usize,saved_word(old,h.row));
+            if addr == s.heap_end { s.heap_end += size; }
+            else { s.free_bytes -= size; }
+        }
+        if event.released != 0 {
+            if marks == null || h.birth <= m.before {
+                var ptr = convert(usize,saved_word(old,h.birth));
+                if drop_span(s,ptr,false,0) != event.birth {
+                    fail(s,"Wrong allocation at retained release");
+                    return false;
+                }
+            }
+            s.free_bytes += convert(usize,event.released);
+        }
+        if size != 0 {
+            if marks != null && (marks[event.row/8]&generation_bit(event.row)) != 0 {
+                // Consume the mark. The same scratch now starts empty
+                // for the live-writer pass, including address reuse.
+                marks[event.row/8] &= ~generation_bit(event.row);
+            } else { claim(s,addr,size,Area.Fresh,event.row); }
             if convert(usize,event.released) > sizeof(event.copied) { event.copied = convert(u64,convert(usize,event.copied)+m.transfers); }
         }
         if s.problem != null || !vector_push(&s.draft.heap,event) { return false; }
@@ -4956,46 +5000,52 @@ fn mark_generations(bits_at: u8*, spans: vector(Span)*, through: u32): void {
         if span.kind != Area.Fresh && span.kind != Area.Stack { continue; }
         var birth = span.generation;
         if birth <= through {
-            bits_at[birth/8] |= convert(u8,convert(u32,1)<<(birth%8));
+            bits_at[birth/8] |= generation_bit(birth);
         }
     }
+}
+
+fn after_writer(writers: vector(WriterOccurrence)*, lo: usize, id: u32): usize {
+    var hi = writers.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if writers.data[mid].id <= id { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
 }
 
 fn retain_producers(s: Serial*, m: CallShift*, last: u32): bool {
     var t = &s.draft;
     var writers = &s.old.ranges.writes;
+    var through = last-m.after+m.before;
+    var start = after_writer(writers,0,m.before);
+    var end = after_writer(writers,start,through);
     // The prefix check matched every writer and lifetime in order.
     // Copy the verified references together when their IDs did not move.
     var shifted = m.before != m.after;
     if !shifted {
-        var lo = t.ranges.writes.length;
-        var hi = writers.length;
-        while lo < hi {
-            var mid = lo+(hi-lo)/2;
-            if writers.data[mid].id <= last { lo = mid+1; } else { hi = mid; }
-        }
         if !vector_reserve(&t.ranges.writes,writers.length) ||
-            !extend_rows(&t.ranges.writes,writers,lo) { return false; }
+            !extend_rows(&t.ranges.writes,writers,end) { return false; }
     }
     var bytes = convert(usize,last)/8+1;
     var alive = alloc(u8,bytes);
     defer free(alive);
+    if alive != null { fill(alive,0,bytes); }
+    var heap = t.heap.length;
+    if !retain_allocations(s,m,through,alive) { return false; }
     if alive != null {
-        fill(alive,0,bytes);
         mark_generations(alive,&t.live,last);
         mark_generations(alive,&s.stack_spans,last);
     }
-    var heap: usize = 0;
     var indexed = t.ranges.enabled;
     t.ranges.enabled = false;
-    foreach (var &item in writers) {
-        if item.id > last-m.after+m.before { break; }
-        if item.id <= m.before { continue; }
+    for (var i = start; i < end; ++i) {
+        var item = &writers.data[i];
         var id = moved_id(m,item.id);
         var birth = moved_id(m,item.birth);
         if shifted && !vector_push(&t.ranges.writes,init(WriterOccurrence){id,birth}) { return false; }
         if alive != null && birth != 0 && birth <= last &&
-            (alive[birth/8]&convert(u8,convert(u32,1)<<(birth%8))) == 0 {
+            (alive[birth/8]&generation_bit(birth)) == 0 {
             continue;
         }
         var v = read_visit(t,id);
@@ -5085,7 +5135,7 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
         var slot = convert(usize,moved_id(m,convert(u32,i)));
         remember_heap_reader(r,slot,id <= m.before ? m.after+1 : moved_id(m,id));
     }
-    if !retain_allocations(s,m,last) || !retain_producers(s,m,end.last) { return false; }
+    if !retain_producers(s,m,end.last) { return false; }
     index_shared_sites(s);
     return true;
 }
@@ -5264,7 +5314,8 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
     for (var i: usize = 0; i < t.heap.length; ++i) {
         var a = &t.heap.data[i];
         var b = &old.heap.data[i];
-        if b.row > first || a.row != moved_id(m,b.row) || a.released != b.released || a.claimed != b.claimed ||
+        if b.row > first || a.row != moved_id(m,b.row) || a.birth != moved_id(m,b.birth) ||
+            a.released != b.released || a.claimed != b.claimed ||
             saved_word(t,a.row) != saved_word(old,b.row) { return false; }
         if a.released != 0 {
             var av = read_visit(t,a.row);
@@ -5479,7 +5530,8 @@ fn same_call_gap(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChange
     for (var k = t.heap.length; k != 0 && old.heap.data[k-1].row > cut; --k) {
         var a = &old.heap.data[k-1];
         var b = &t.heap.data[k-1];
-        if moved_id(m,a.row) != b.row || a.released != b.released || a.claimed != b.claimed { return false; }
+        if moved_id(m,a.row) != b.row || moved_id(m,a.birth) != b.birth ||
+            a.released != b.released || a.claimed != b.claimed { return false; }
         var size = convert(usize,a.released);
         if a.claimed != 0 && size > sizeof(a.copied) {
             if convert(usize,a.copied)+m.transfers != convert(usize,b.copied) || !compare_payload(s,dirty,a.row,

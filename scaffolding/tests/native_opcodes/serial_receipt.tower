@@ -62,6 +62,93 @@ fn check_heap_join(): void {
     }
 }
 
+fn heap_visit(s: Serial*, kind: NativeOpcode, first: usize, size: usize): u32 {
+    var args: u64[3] = {convert(u64,first),convert(u64,size),1};
+    var input = append(s,{value:args[0],..default},null);
+    var id = input+1;
+    var reuse = false;
+    var addr = isolated_heap(s,kind,&args[0],id,0,&reuse);
+    require(s.problem == null && append(s,{value:addr,inputs:{input,0,0},..default},null) == id,
+        "Missing heap request");
+    return id;
+}
+
+// Each interval starts with the live owners left by the preceding one.
+// The same address belongs to four different allocations. Only the last
+// survives the resize interval, and the next interval releases it.
+fn check_retained_heap(): void {
+    var base = InterpreterStackBytes;
+    var s: Serial = {isolated:true,limit:32,heap_end:base,..default};
+    s.lane = &s.coordinator;
+    s.lane.pc = 1;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    var dead = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    var empty = heap_visit(&s,NativeOpcode.Free,base,0);
+    var first = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    append(&s,{value:7,..default},null);
+    append(&s,{value:9,..default},null);
+    var second = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    heap_visit(&s,NativeOpcode.Free,base,0);
+    var source = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    var moved = heap_visit(&s,NativeOpcode.Reallocate,base,32);
+    var last = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    heap_visit(&s,NativeOpcode.Free,base+16,0);
+    var neighbor = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    var end = heap_visit(&s,NativeOpcode.Free,base,0);
+    s.old = s.draft;
+    s.draft = default;
+    var events = s.old.heap.data;
+    require(events[1].birth == dead && events[4].birth == first && events[6].birth == source &&
+        events[8].birth == second && events[10].birth == last,"Release lost its actual producer");
+    var marks: u8[4] = default;
+    var prefix: u32[8] = default;
+    for (var id: u32 = 1; id <= first; ++id) { prefix[id] = id; }
+    for (var pass: usize = 0; pass < 4; ++pass) {
+        s.heap_end = base;
+        s.free_bytes = 0;
+        var scratch = pass%2 == 0 ? &marks[0] : null;
+        var shrink = pass >= 2;
+        var shift: CallShift = {after:shrink ? 0 : 2,transfers:8,..default};
+        require(retain_allocations(&s,&shift,empty,scratch) && s.draft.live.length == 0 &&
+            (s.draft.live.capacity == 0) == (scratch != null) && s.free_bytes == 16,
+            "Temporary owner reached the live table");
+        shift.before = empty;
+        shift.after += empty;
+        if shrink {
+            // Delete two intervening visits. The earlier owner stays
+            // put even though its release moves back by two rows.
+            require(retain_allocations(&s,&shift,first,scratch),"Missing prefix owner");
+            shift = {before:first+2,after:first,prefix:first,bindings:&prefix[0],transfers:8,..default};
+        }
+        require(retain_allocations(&s,&shift,second,scratch),"Missing retained prefix");
+        var delta = shift.after-shift.before;
+        shift.before = second;
+        shift.after = second+delta;
+        require(retain_allocations(&s,&shift,neighbor,scratch) && s.heap_end == base+64 &&
+            s.free_bytes == 0 && s.draft.live.length == 3 && s.draft.live.data[0].generation == last+delta &&
+            s.draft.live.data[1].generation == neighbor+delta && s.draft.live.data[2].generation == moved+delta &&
+            s.draft.heap.data[6].copied == events[6].copied+8,"Wrong retained resize or address reuse");
+        shift.before = neighbor;
+        shift.after = neighbor+delta;
+        require(retain_allocations(&s,&shift,end,scratch) && s.draft.live.length == 2 &&
+            s.draft.heap.length == s.old.heap.length && isolated_address(&s,16) == base,
+            "Lost a hole across retained calls");
+        for (var i: usize = 0; i < s.old.heap.length; ++i) {
+            var event = &s.draft.heap.data[i];
+            var old = &events[i];
+            var row = shrink && old.row <= first ? old.row : old.row+delta;
+            var owner = old.birth == 0 || (shrink && old.birth <= first) ? old.birth : old.birth+delta;
+            require(event.row == row && event.birth == owner,
+                "Wrong translated release");
+        }
+        for (var i: usize = 0; i < countof(marks); ++i) { require(marks[i] == 0,"Stale generation mark"); }
+        dispose(&s.draft);
+        s.draft = default;
+    }
+}
+
 // A released span and its live neighbor share a line. Force both the
 // single-writer mask and a dense row, then grow the index between uses.
 fn check_heap_generations(): void {
@@ -638,6 +725,9 @@ fn check_visit_storage(): void {
 fn check_repair_links(): void {
     var t: Trace = default;
     defer dispose(&t);
+    require(reserve_repair(&t.repair,8),"Missing empty reservation");
+    trim_history(&t.repair,0);
+    require(t.repair.data == null && t.repair.capacity == 0,"Leaked empty repair rows");
     var chain: Binding = default;
     var full: u64 = 0xfff8000087654321;
     for (var id: u32 = 1; id <= 511; ++id) {
@@ -650,6 +740,11 @@ fn check_repair_links(): void {
     }
     require(t.links.length == 3 && saved_row(&t,1).next == 256 && saved_row(&t,2).header == 65535 &&
         saved_row(&t,3).first == 65536 && read_visit(&t,511).inputs[2] == 4,"Lost wide operands");
+    require(reserve_repair(&t.repair,1024),"Cannot grow repair links");
+    trim_history(&t.repair,0);
+    require(t.repair.length == t.repair.capacity && !reserve_repair(&t.repair,maxof(usize)) &&
+        reserve_repair(&t.repair,512) && read_visit(&t,511).inputs[2] == 4 &&
+        saved_row(&t,1).next == 256,"Repair growth or trim lost links");
     require(add_block_row(&t,{full,7,511,2,0}) && link_visit(&t,&chain,512),"Long gap failed");
     var row = saved_row(&t,256);
     require(row.header == ((254<<24)|65534) && row.first == 65535 && row.second == 6 && row.next == 512 &&
@@ -695,7 +790,7 @@ fn check_short_repeats(): void {
     var scalar: Binding = default;
     var choice: Binding = default;
     var full: u64 = 0x8000000012345678;
-    require(vector_reserve(&t.repair,8) && append(&s,{site:7,value:1,..default},&scalar) == 1 &&
+    require(reserve_repair(&t.repair,8) && append(&s,{site:7,value:1,..default},&scalar) == 1 &&
         append(&s,{site:7,value:2,..default},&scalar) == 2 &&
         append(&s,{site:7,value:full,control:1,inputs:{2,1,0},..default},&scalar) == 3,
         "Cannot record short visits");
@@ -1915,6 +2010,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var heap = strcmp(argv[1],"isolated_heap") == 0;
     if heap || strcmp(argv[1],"heap-sweep") == 0 {
         check_heap_join();
+        check_retained_heap();
         check_heap_generations();
         check_wide_moves();
         return check_heap_splices(s,heap ? 4 : 200);
