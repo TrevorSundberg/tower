@@ -3248,6 +3248,23 @@ the output, changes to the heap and checked permissions agree
 on both target widths. The proof is separate from compilation
 and does not establish safety for arbitrary array programs.
 
+When the example saves `*listed`, the [read proof](../../tests/proof_lean_owner_allocation.tower)
+uses the address in the actual reference slot. It checks that
+all the bytes are present, the read is allowed and the saved
+number reaches its own slot. The following helper changes the
+array, and the proof shows the saved number still has its old
+value. The example needs no lifetime annotation or proof text.
+
+Try changing the first saved index and the two arguments of the
+first copy. Keep the copy in bounds with distinct source and
+destination indices, and update its assignment to match. Run
+`tower-proof-check scaffolding --record-bindings SOURCE` on the
+edited file. Look for `OwnerLayout.followsBoth` in the axiom audit.
+The [transfer proof](../../tests/proof_lean_owner_transfer.tower)
+checks the saved read and the first taken copy for both target
+widths, including when the copy overwrites the element you saved.
+The general proof ends at that copy.
+
 ### Read prices by index
 
 [Read prices](stronghold_access/read_price.tower) needs no saved

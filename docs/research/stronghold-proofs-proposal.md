@@ -16902,3 +16902,207 @@ matched. I compared 53 packaged sources from 39 examples,
 the tested tree, base and recipe before pushing `52255b1cb`.
 Jenkins queue 5047 selected it. This is still local qualification
 evidence until that job finishes.
+
+### 2026-12-26 · Does the saved price reach the helper?
+
+**What changed.** In [the guarded example](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+the statement `var previous = *listed;` copies a number before
+the first helper overwrites the element. The reference and the
+saved word have different types and lifetimes. The earlier
+stack proof named the relevant operands separately. I wanted
+the ordered rows themselves to supply those operands, including
+when other declarations change the compiler's slot numbers.
+
+The [new proof](../../scaffolding/tests/proof_lean_owner_allocation.tower)
+starts at the allocation count. `RowRemainder.start` collects
+the type obligations, the ordered destinations and the suffix of
+the original rows. `afterFill` consumes the initializer for every
+element. `advance` transfers both projections to the tail of an
+instruction. Move, address and load use this same rule. No slot
+in those three rules is specific to this program. A move reads
+the old source image even on a self-copy. A load uses the
+address in the current stack to read the actual heap bytes.
+The permission check uses the same allocation and word.
+
+`Bound.listedRemainder` builds the reference. `Bound.savedRemainder`
+uses the three subsequent instructions to save the word. Each
+segment computes its own writes, matches the resulting locals
+and preserves every byte of the owner. The writes compose even
+with arbitrary further writes. They do not make an arbitrary
+continuation safe. `badListedLinks`, `badSavedLinks` and
+`missingReadByte` exclude broken operand links, an index outside
+the array and a failed heap read in the proof decoder.
+
+**A claim that needed strengthening.** The first combined
+statement equated a scalar run including the remaining rows
+with a run of that suffix on the updated locals. The proof
+checked, but review found both sides were `none` on the example.
+Row word 53 starts opcode 11. The [scalar evaluator](../../scaffolding/tests/proof_lean_element_invocations.tower)
+leaves calls to a different evaluator. An equality allowing
+two failures proves no progress. I retained the byte statements,
+required a successful isolated read, and added `stopsAtCall`
+to demonstrate the exact boundary. The positive conclusion
+includes the typed live owner, a successful `some` result with
+one read, the segment of the heap trace and the general
+continuation equality.
+
+**Now proved.** `savedPrefixBoth` establishes the six decoded
+operations on both target widths for every fitting triple, any
+stack base and initial bytes, and a successful modeled
+allocation. The header and initialization supply the incoming
+stack. The decoded writes leave the saved value in slot 2.
+`acrossCallBoth` applies the checked helper and copy to this
+same stack and heap. The helper returns one. The guarded
+advance, physical flag and arm evaluation agree. The next
+unconsumed rows begin at word 80. The trace reads the first
+price, reads the second and writes the second into the first
+element. Slot 2 still reads the original price. The owner
+remains live. This is an execution result even when the two
+prices coincide.
+
+**Limits.** This uses the typed Foundation projection, the
+separate frame and heap models, a checked frame and the modeled
+allocator. The generic statement takes the prefix shape and
+index bound. Both recorded projections discharge them. The
+first helper has a program-specific frame and call contract.
+The row suffix invariant alone does not show an arbitrary suffix
+is reachable. No theorem here quantifies over all Stronghold
+programs, native layouts or schedulers. The next step is to
+consume the helper's checked rows using the same generic
+invariant and carry it through the conditional arms.
+
+**Replay.** The preliminary 18 checks passed a standalone
+export with 4,912 declarations. The registered version passed
+1,337 axiom checks and five tests in 359.76 s. Lean and both
+Tower worker counts accepted 7,142 declarations. The equality
+limitation above applies to that intermediate statement.
+
+Use LLVM 19, Lean 4.37, `TOWER_LEAN_KERNEL=ON`, the explicit
+Lean executable and the Linux x64 bootstrap. Omitting the
+bootstrap path failed configuration. Omitting the Lean executable
+registered only four tests. With both paths and
+`TOWER_PARSER_ONLY=ON`, build `tower-proof-check` and
+`tower-check-lean`. In the build directory run
+
+```sh
+ctest --no-tests=error -V --stop-on-failure -R '^tower-proof-((shared|round|guarded-restore|guarded-changes)|lean-guarded-changes)$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+The final five tests passed in 397.94 s, including a 98 s pause
+for unrelated timing checks. All 1,340 queries reported no
+axioms, including the 21 new names required by the audit.
+Lean's default kernel and Tower's one and four worker reports
+accepted 7,146 declarations through line 2,431,605. The Tower
+reports matched byte for byte. The export SHA-256 was
+`63c5c84f0dcbe7eebbce7d8483bae28375b29d21293f5b066a7fb723a216bb05`.
+
+**Alternative layout.** Replacing `var sale = &prices[0];`
+with `var raw = &prices[0]; var sale = raw;` moves the first
+temporary from 15 to 16 and the load destination from 18 to
+19. Export the generic declarations with `--record-bindings`
+without `--guarded-example`. Check `coversFrame` on both new
+projections, then apply the same `savedPrefixBoth` proof using
+the projected slot table. The layout check confirmed both
+changes. All 1,188 axiom checks passed. Lean and both Tower
+worker counts accepted 6,797 declarations through line 2,200,271.
+The altered example establishes the six-operation prefix only.
+The later fixed helper proof does not apply to that layout.
+
+**Negative controls.** In separate copies of the export, replace
+the proof of each of the 21 new declarations with the natural
+literal zero (expression 2022 at line 2634). Run `tower-check-lean`
+with `--require-theorems` on the changed name and
+`TOWER_LEAN_JOBS` set to 1 and 4. All 42 runs rejected the
+alteration with a declaration type mismatch at the exact
+edited line. Both reports matched for every change.
+
+**Qualification history.** Jenkins #1166 selected
+`52255b1cb` after 794.694 s in queue. The next local run
+retained verified inputs across the audit change. Its
+checkout took 12.65 s and core checks took 369 s. A cold
+build on an earlier tree took 536 s for core checks. The
+comparison is observational. Both still built and ran all
+required suites. The local recipe on `35ba5ff5c` passed in
+885.777 s with 162 native tests, 27 drivers, sanitizers, bootstrap,
+Windows and Apple packaging, both differential targets, Node
+(556 passed and two skipped), Playwright (227 passed and one
+skipped), SwiftShader and 302 verified assets. The pre-push
+checks matched tree, recipe, base and 53 example sources.
+The archive SHA-256 was
+`9552ea425d2fd4805cbfe3eea1e967fef8a043937439228b99837f5a9e373a4e`.
+Jenkins queue 5049 selected `417982195`.
+
+### 2026-12-26 · Inferring the saved read and the first transfer
+
+**Question.** Does the saved value survive a helper that overwrites
+the original array element when its index, the array size and
+the compiler's choice of locals change? The earlier proof used
+fixed helper positions. The new
+[transfer proof](../../scaffolding/tests/proof_lean_owner_transfer.tower)
+checks those positions from the projected instructions.
+
+**Decision.** The Tower exporter uses the observed order of a
+reference, saved read and direct guarded copy to request an
+additional theorem. `inferTransfer` takes three candidate indices
+from the rows. A missing word can look like zero. For this
+reason `readThenTransfer` checks the entire prefix, starting
+with the initializers, the two reference moves and the load.
+It checks the call, branch, indexed operands and store, along
+with bounds, unequal transfer indices, representability and
+the slot order. Wrong guesses cannot establish `followsBoth`.
+Which programs get the extra theorem still depends on the
+exporter. The regular profile does not require this optional
+proof export.
+
+**Proven.** Given the verified projection and dispatch, a
+successful allocation and the stated frame and heap premises,
+the prefix consumes the expected rows and leaves the remaining
+instructions. The read and taken copy produce an allowed
+access trace. The flag and four arm locals account for the
+helper's stack writes. The owner still denotes the original
+array, and its stack bytes and the saved word survive. The
+heap contains the copied element at the destination, even
+when that was the source of the earlier read. The result
+covers the actual initializers and every fitting replacement
+list of the same length. `followsBoth` checks both target
+widths. The proof uses the existing Foundation operation
+model and trusts the compiler projection and the checking
+kernel. The later comparisons, untaken helpers and cleanup
+remain separate obligations for arbitrary layouts.
+
+**Replay.** Use the preceding five-test recipe on this tree.
+For another program replace the source path in
+`tower-proof-check scaffolding --record-bindings SOURCE`.
+Keep the imported helper beside the source. Check for
+`OwnerLayout.followsBoth` in the generated source and the axiom
+audit, then replay the export with Lean and both Tower worker
+counts. The registered suite passed in 526.94 s under load.
+It reported 1,359 axiom-free queries including 19 new ones.
+The three checks accepted 7,184 declarations. The Tower reports
+matched through line 2,486,636. The export SHA-256 was
+`8359bc8d8e78fb2ba723586e125594bece39251f1e109761dff615eb2213d8fd`.
+
+**Changing the layout.** The extra-reference variant above now
+gets the transfer theorem automatically. A second variant
+initializes four words to 55, 37, 12 and 89, saves index 3,
+then transfers from 2 to 3. Change the remaining guard counts
+to 4 and use 4 for the deliberately skipped source. The first
+transfer spans words 64 to 91 in place of 53 to 80. Each
+variant passed 1,203 axiom checks including the 16 general
+checks, and both kernels accepted 6,832 declarations each.
+The four-word variant printed 55, 89 and 89 in eight runs
+across ordinary Tower and Stronghold, both interpreters and
+both target widths. These executions test the later output.
+The generic proof stops at the end of the first transfer.
+
+**Build record.** Jenkins #1166 passed after 794.694 s in
+queue and a duration of 1,196.294 s. The gateway returned 404
+for both artifacts and the public receipt stayed at
+`d9eec2ad2`. Queue 5049 was cancelled before allocation.
+Local attempts 395 and 397 stopped when the target advanced.
+396 and 398 hit 900 s in fixture builds. Reusing verified
+inputs, attempt 399 passed the recipe in 852.84 s wall time
+with 227 browser passes, one skip and 302 verified assets.
+The hook correctly refused the commit on a changed base.
+The combined changes require a new full run.

@@ -1,9 +1,8 @@
 import tower;
 import utility_checks;
 
-// Follow the accepted copy, rejected index and test through the
-// corresponding byte locations. Instantiate both recorded layouts.
-fn owner_move_example(): void {
+// The helper and both operands are independent of the caller's local numbers.
+fn owner_move(): void {
     puts("namespace OwnerLayout");
     puts("open OwnerKinds");
     puts("set_option backward.match.sparseCases false");
@@ -164,6 +163,10 @@ fn owner_move_example(): void {
     puts("");
     puts("#print axioms Bound.transferSlots");
     puts("end OwnerLayout");
+}
+
+// Follow rejected indices and tests on both recorded layouts.
+fn owner_move_example(): void {
     puts("");
     puts("namespace OwnerLayout");
     puts("open OwnerKinds");

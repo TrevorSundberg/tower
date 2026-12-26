@@ -78,7 +78,7 @@ extern fn lean_group_rows(): void;
 extern fn lean_checked_groups(): void;
 extern fn lean_call_witness(): void;
 extern fn lean_owner_layout(): void;
-extern fn lean_owner_values(): void;
+extern fn lean_owner_values(has_saved_transfer: bool): void;
 extern fn lean_owner_examples(): void;
 extern fn lean_chain_recorded(guarded: bool): void;
 extern fn lean_chain_audit(): void;
@@ -440,6 +440,17 @@ fn emit_private_pair(narrow: HeapProof*, wide: HeapProof*): void {
     lean_text("def helper64Arity : Nat := "); lean_index(wide.helper.arguments); puts("");
 }
 
+// Only request a theorem for a saved read followed by a taken guarded
+// copy. The kernel reconstructs both of them independently from the raw
+// instructions and requires a successful execution on each target.
+fn starts_saved_transfer(d: ArrayProjection*): bool {
+    if d.order.length < 3 || d.order.data[0] != 1 || d.order.data[1] != 5
+        || d.order.data[2] != 0 || d.sites.length == 0 { return false; }
+    var site = &d.sites.data[0];
+    return !site.assignment && !site.via_call && !site.saved_source && !site.saved_destination
+        && site.source < d.count && site.destination < d.count && site.source != site.destination;
+}
+
 fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: bool): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
@@ -528,7 +539,8 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                                 lean_owner_slots(narrow.batch, "owner32Shapes", "owner32Bytes");
                                 lean_owner_slots(wide.batch, "owner64Shapes", "owner64Bytes");
                                 lean_owner_layout();
-                                lean_owner_values();
+                                lean_owner_values(example || (starts_saved_transfer(&narrow.owner)
+                                    && starts_saved_transfer(&wide.owner)));
                                 if example { lean_owner_examples(); }
                             }
                             lean_conditional_audit();

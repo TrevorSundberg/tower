@@ -266618,3 +266618,23 @@ and 7.23 s. Site 73 s, WASI 177 s, linker and platform handoffs
 runs passed in 528, 428, 379, 664 (227 passed, one skipped), 431
 and 259 s. No commit. Fetched unchanged main and verified the patch.
 Repeat the full gate after adding this timing entry.
+
+### 2026-12-26 · Check a successful read before the helper
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--does-the-saved-price-reach-the-helper)
+records a case where equality of two scalar evaluations allowed
+both to fail at a helper call. The proof now establishes one
+successful read, then uses the helper interpreter for the call.
+It checks the next heap, saved value and the remaining instructions.
+An extra reference changed the compiler's slot numbers and the
+generic six-operation proof passed on that projection too.
+
+### 2026-12-26 · Tracking the saved value through the transfer
+
+The [Stronghold proof](research/stronghold-proofs-proposal.md#2026-12-26--inferring-the-saved-read-and-the-first-transfer)
+now reconstructs a guarded array copy from the projected
+instructions. The extra-reference and four-element variants
+both reached the end of the first copy on both target widths
+with the old value intact. This is a result about ordinary
+Foundation execution. Temporal repair still has to re-execute
+changed decisions and compare the live bytes at the join.
