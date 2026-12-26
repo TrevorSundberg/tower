@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: MIT
+// Read declarative input from Yoga's HTML fixtures. Unsupported declarations
+// reject the entire case so a partial tree cannot count as a success.
+import tower;
+import input;
+import ..library.libc;
+import ..library.flexbox.model;
+
+fn css_length(text: u8*, ok: bool*): FlexLength {
+    if same_text(text, "max-content") { return { unit: FlexUnit.MaxContent, value: 0 }; }
+    if same_text(text, "-webkit-fill-available") { return { unit: FlexUnit.Stretch, value: 0 }; }
+    if same_text(text, "auto") { return flex_auto(); }
+    var negative = *text == 45;
+    if negative { text++; }
+    var value: f64 = 0;
+    var divisor: f64 = 1;
+    var fraction = false;
+    var digits = false;
+    while *text != 0 {
+        if *text == 46 && !fraction { fraction = true; }
+        else if *text >= 48 && *text <= 57 {
+            digits = true;
+            value = value * 10 + convert(f64, *text - 48);
+            if fraction { divisor *= 10; }
+        } else { break; }
+        text++;
+    }
+    var number = convert(f32, (negative ? -value : value) / divisor);
+    if !digits { *ok = false; }
+    if same_text(text, "%") { return flex_percent(number); }
+    if *text != 0 && !same_text(text, "px") { *ok = false; }
+    return flex_points(number);
+}
+
+fn css_align(text: u8*, ok: bool*): FlexAlign {
+    if same_text(text, "auto") { return FlexAlign.Auto; }
+    if same_text(text, "flex-start") || same_text(text, "start") { return FlexAlign.Start; }
+    if same_text(text, "flex-end") || same_text(text, "end") { return FlexAlign.End; }
+    if same_text(text, "center") { return FlexAlign.Center; }
+    if same_text(text, "baseline") { return FlexAlign.Baseline; }
+    if same_text(text, "stretch") || same_text(text, "normal") { return FlexAlign.Stretch; }
+    if same_text(text, "space-between") { return FlexAlign.Between; }
+    if same_text(text, "space-around") { return FlexAlign.Around; }
+    if same_text(text, "space-evenly") { return FlexAlign.Evenly; }
+    *ok = false;
+    return FlexAlign.Auto;
+}
+
+fn css_edge(name: u8*, ok: bool*): FlexEdge {
+    if same_text(name, "left") { return FlexEdge.Left; }
+    if same_text(name, "right") { return FlexEdge.Right; }
+    if same_text(name, "top") { return FlexEdge.Top; }
+    if same_text(name, "bottom") { return FlexEdge.Bottom; }
+    if same_text(name, "inline-start") { return FlexEdge.Start; }
+    if same_text(name, "inline-end") { return FlexEdge.End; }
+    if same_text(name, "inline") { return FlexEdge.Horizontal; }
+    if same_text(name, "block") { return FlexEdge.Vertical; }
+    *ok = false;
+    return FlexEdge.All;
+}
+
+fn css_edges(group: FlexEdges*, name: u8*, value: u8*, ok: bool*): void {
+    var suffix = strchr(name, 45);
+    if suffix != null && !same_text(suffix, "-width") {
+        suffix++;
+        var width = strstr(suffix, "-width");
+        if width != null { *width = 0; }
+        flex_set(group, css_edge(suffix, ok), css_length(value, ok));
+        return;
+    }
+    var sides: FlexLength[4] = default;
+    var count: usize = 0;
+    while value != null && *value != 0 {
+        if count == sizeof(decltype(sides)) / sizeof(FlexLength) { *ok = false; return; }
+        sides[count] = css_length(take(&value, 32), ok);
+        count++;
+        if value != null { value = trim_start(value); }
+    }
+    if count == 0 { *ok = false; return; }
+    if count == 1 { flex_set(group, FlexEdge.All, sides[0]); return; }
+    flex_set(group, FlexEdge.Top, sides[0]);
+    flex_set(group, FlexEdge.Right, sides[1]);
+    flex_set(group, FlexEdge.Bottom, count > 2 ? sides[2] : sides[0]);
+    flex_set(group, FlexEdge.Left, count > 3 ? sides[3] : sides[1]);
+}
+
+struct FixtureGrid { value: FlexGrid; cells: FlexTrack[32]; used: usize; names: FlexArea[32]; }
+
+fn css_areas(pool: FixtureGrid*, value: u8*, ok: bool*): void {
+    var areas = &pool.value.areas;
+    areas.names = &pool.names[0];
+    while *value != 0 {
+        if *value != 34 { *ok = false; return; }
+        value++;
+        var row = trim(take(&value, 34));
+        if value == null { *ok = false; return; }
+        value = trim_start(value);
+        areas.height++;
+        var col = 0;
+        while row != null && *row != 0 {
+            var name = take(&row, 32);
+            if row != null { row = trim_start(row); }
+            col++;
+            if *name == 46 { continue; }
+            var index: usize = 0;
+            while index < areas.count && !same_text(areas.names[index].name, name) { index++; }
+            if index == areas.count {
+                if index >= sizeof(decltype(pool.names)) / sizeof(FlexArea) { *ok = false; return; }
+                areas.count++;
+                areas.names[index] = { name: name, top: areas.height, left: col, ..default };
+            }
+            var area = &areas.names[index];
+            area.bottom = areas.height + 1;
+            if area.right <= col { area.right = col + 1; }
+        }
+        if areas.width > 0 && areas.width != col { *ok = false; return; }
+        areas.width = col;
+    }
+}
+
+fn css_track(text: u8*, ok: bool*): FlexTrackSize {
+    text = trim(text);
+    if same_text(text, "auto") { return default; }
+    if same_text(text, "max-content") { return { unit: FlexTrackUnit.MaxContent, value: 0 }; }
+    if starts(text, "fit-content(") {
+        text += 12;
+        var bound = css_length(take(&text, 41), ok);
+        if text == null || *text != 0 || bound.unit != FlexUnit.Points { *ok = false; }
+        return { unit: FlexTrackUnit.FitContent, value: bound.value };
+    }
+    var length = strlen(text);
+    if length > 2 && same_text(text + length - 2, "fr") {
+        text[length - 2] = 0;
+        return { unit: FlexTrackUnit.Fr, value: css_length(text, ok).value };
+    }
+    var measure = css_length(text, ok);
+    if measure.unit != FlexUnit.Points && measure.unit != FlexUnit.Percent { *ok = false; }
+    return { unit: measure.unit == FlexUnit.Points ? FlexTrackUnit.Points : FlexTrackUnit.Percent,
+        value: measure.value };
+}
+
+fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, value: u8*, ok: bool*): void {
+    var first = pool.used;
+    while value != null && *value != 0 {
+        if starts(value, "repeat(") {
+            if repeat == null || repeat.mode != FlexRepeatMode.None { *ok = false; return; }
+            value += 7;
+            var mode = trim(take(&value, 44));
+            if value == null { *ok = false; return; }
+            if same_text(mode, "auto-fill") { repeat.mode = FlexRepeatMode.Fill; }
+            else if same_text(mode, "auto-fit") { repeat.mode = FlexRepeatMode.Fit; }
+            else { *ok = false; return; }
+            var group = value;
+            var depth = 1;
+            while *value != 0 {
+                if *value == 40 { depth++; }
+                if *value == 41 { depth--; }
+                if depth == 0 { break; }
+                value++;
+            }
+            if depth != 0 { *ok = false; return; }
+            *value = 0;
+            value = trim_start(value + 1);
+            repeat.start = pool.used - first;
+            var pattern: FlexTracks = default;
+            css_tracks(pool, &pattern, null, trim(group), ok);
+            repeat.count = pattern.count;
+            continue;
+        }
+        if pool.used >= sizeof(decltype(pool.cells)) / sizeof(FlexTrack) { *ok = false; return; }
+        var item = &pool.cells[pool.used++];
+        if starts(value, "minmax(") {
+            value += 7;
+            var args = take(&value, 41);
+            if value == null { *ok = false; return; }
+            item.range = true;
+            item.min = css_track(take(&args, 44), ok);
+            if args == null { *ok = false; return; }
+            item.max = css_track(args, ok);
+        } else {
+            item.min = css_track(take(&value, 32), ok);
+            item.max = item.min;
+        }
+        if value != null { value = trim_start(value); }
+    }
+    if pool.used == first { *ok = false; return; }
+    tracks.data = &pool.cells[first];
+    tracks.count = pool.used - first;
+}
+
+fn css_index(text: u8*, ok: bool*): FlexLineIndex {
+    text = trim(text);
+    if same_text(text, "auto") { return default; }
+    var span = starts(text, "span ");
+    if span { text = trim_start(text + 5); }
+    var suffix = strstr(text, " span");
+    if suffix != null && same_text(suffix, " span") { span = true; *suffix = 0; }
+    var number = css_length(text, ok);
+    if number.unit != FlexUnit.Points || number.value < -32767 || number.value > 32767 ||
+        number.value == 0 || (span && number.value < 0) { *ok = false; return default; }
+    return { value: convert(i32, number.value), span: span };
+}
+
+fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
+    var grid = &pool.value;
+    if same_text(name, "grid-auto-flow") {
+        grid.by_column = starts(value, "column");
+        grid.dense = same_text(value, "dense") || same_text(value, "row dense") || same_text(value, "column dense");
+        if !grid.dense && !same_text(value, "column") && !same_text(value, "row") { *ok = false; }
+    }
+    else if same_text(name, "justify-items") { grid.justify_items = css_align(value, ok); }
+    else if same_text(name, "justify-self") { grid.justify_self = css_align(value, ok); }
+    else if same_text(name, "grid-area") { grid.area = value; }
+    else if same_text(name, "grid-template-areas") { css_areas(pool, value, ok); }
+    else if same_text(name, "grid-template-columns") { css_tracks(pool, &grid.columns.tracks, &grid.columns.repeat, value, ok); }
+    else if same_text(name, "grid-template-rows") { css_tracks(pool, &grid.rows.tracks, &grid.rows.repeat, value, ok); }
+    else if same_text(name, "grid-auto-columns") { css_tracks(pool, &grid.columns.automatic, null, value, ok); }
+    else if same_text(name, "grid-auto-rows") { css_tracks(pool, &grid.rows.automatic, null, value, ok); }
+    else {
+        var axis = &grid.rows;
+        if starts(name, "grid-column") { axis = &grid.columns; name += 11; }
+        else if starts(name, "grid-row") { name += 8; }
+        else { *ok = false; return; }
+        if same_text(name, "-start") { axis.start = css_index(value, ok); }
+        else if same_text(name, "-end") { axis.end = css_index(value, ok); }
+        else if *name == 0 {
+            axis.end = default;
+            axis.start = css_index(take(&value, 47), ok);
+            if value != null { axis.end = css_index(value, ok); }
+        } else { *ok = false; }
+    }
+}
+
+fn css_property(style: FlexStyle*, pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
+    if same_text(name, "fit-tolerance") && same_text(value, "0") { return; }
+    // The generated C++ fixture uses an ordinary horizontal callback.
+    if same_text(name, "writing-mode") && same_text(value, "vertical-lr") { return; }
+    if starts(name, "grid-") || same_text(name, "justify-items") || same_text(name, "justify-self") {
+        style.grid = &pool.value;
+        css_grid(pool, name, value, ok);
+        return;
+    }
+    if same_text(name, "background-color") || same_text(name, "background") ||
+        same_text(name, "outline") || same_text(name, "border-color") || same_text(name, "alignItems") ||
+        (same_text(name, "border-style") && same_text(value, "solid")) { return; }
+    if *value == 39 { return; }
+    // The browser discards nonzero unitless CSS lengths, including in
+    // border and padding shorthands. Only unitless numbers like order,
+    // factors and ratios survive. Percentages cannot be border widths.
+    if starts(name, "border") {
+        if strchr(value, 37) != null { return; }
+        if starts(value, "solid black ") { value += strlen("solid black "); }
+        var solid = strstr(value, " solid");
+        if solid != null { *solid = 0; }
+    }
+    var numeric = same_text(name, "order") || same_text(name, "flex-grow") || same_text(name, "flex-shrink")
+        || same_text(name, "flex") || same_text(name, "aspect-ratio");
+    if !numeric && *value >= 48 && *value <= 57 && !same_text(value, "0")
+        && strstr(value, "px") == null && strchr(value, 37) == null && strchr(value, 32) == null { return; }
+    if same_text(name, "width") { style.width = css_length(value, ok); }
+    else if same_text(name, "height") { style.height = css_length(value, ok); }
+    else if same_text(name, "min-width") { style.min_width = css_length(value, ok); }
+    else if same_text(name, "min-height") { style.min_height = css_length(value, ok); }
+    else if same_text(name, "max-width") { style.max_width = css_length(value, ok); }
+    else if same_text(name, "max-height") { style.max_height = css_length(value, ok); }
+    else if same_text(name, "flex-basis") { style.basis = css_length(value, ok); }
+    else if same_text(name, "flex-grow") { style.grow = css_length(value, ok).value; }
+    else if same_text(name, "flex-shrink") { style.shrink = css_length(value, ok).value; }
+    else if same_text(name, "flex") && same_text(value, "1") {
+        style.grow = 1;
+        style.shrink = 1;
+        style.basis = flex_percent(0);
+    } else if same_text(name, "aspect-ratio") {
+        // The fixture producer serializes the leading number of a ratio.
+        style.ratio = css_length(take(&value, 32), ok).value;
+    }
+    else if same_text(name, "order") { style.order = convert(i32, css_length(value, ok).value); }
+    else if same_text(name, "justify-content") { style.justify = css_align(value, ok); }
+    else if same_text(name, "align-items") { style.items = css_align(value, ok); }
+    else if same_text(name, "align-content") { style.content = css_align(value, ok); }
+    else if same_text(name, "align-self") { style.align = css_align(value, ok); }
+    else if same_text(name, "flex-direction") {
+        if same_text(value, "row") { style.axis = FlexAxis.Row; }
+        else if same_text(value, "row-reverse") { style.axis = FlexAxis.RowReverse; }
+        else if same_text(value, "column") { style.axis = FlexAxis.Column; }
+        else if same_text(value, "column-reverse") { style.axis = FlexAxis.ColumnReverse; }
+        else { *ok = false; }
+    } else if same_text(name, "flex-wrap") {
+        if same_text(value, "wrap") { style.wrap = FlexWrap.Wrap; }
+        else if same_text(value, "wrap-reverse") { style.wrap = FlexWrap.Reverse; }
+        else if !same_text(value, "nowrap") { *ok = false; }
+    } else if same_text(name, "position") {
+        if same_text(value, "relative") { style.position = FlexPosition.Relative; }
+        else if same_text(value, "absolute") { style.position = FlexPosition.Absolute; }
+        else if same_text(value, "static") { style.position = FlexPosition.Static; }
+        else { *ok = false; }
+    } else if same_text(name, "overflow") {
+        if same_text(value, "hidden") { style.overflow = FlexOverflow.Hidden; }
+        else if same_text(value, "scroll") { style.overflow = FlexOverflow.Scroll; }
+        else if same_text(value, "clip") { style.overflow = FlexOverflow.Clip; }
+        else if !same_text(value, "visible") { *ok = false; }
+    } else if same_text(name, "display") {
+        if same_text(value, "none") { style.hidden = true; }
+        else if same_text(value, "grid") { style.display_grid = true; style.grid = &pool.value; }
+        else if same_text(value, "grid-lanes") { style.display_lanes = true; style.grid = &pool.value; }
+        else if same_text(value, "contents") { style.contents = true; }
+        else if !same_text(value, "flex") { *ok = false; }
+    } else if same_text(name, "box-sizing") {
+        if same_text(value, "content-box") { style.content_box = true; }
+        else if !same_text(value, "border-box") { *ok = false; }
+    } else if same_text(name, "gap") {
+        style.row_gap = css_length(take(&value, 32), ok);
+        style.column_gap = value == null ? style.row_gap : css_length(trim(value), ok);
+    } else if same_text(name, "column-gap") { style.column_gap = css_length(value, ok); }
+    else if same_text(name, "row-gap") { style.row_gap = css_length(value, ok); }
+    else if starts(name, "margin") { css_edges(&style.margin, name, value, ok); }
+    else if starts(name, "padding") { css_edges(&style.padding, name, value, ok); }
+    else if starts(name, "border") { css_edges(&style.border, name, value, ok); }
+    else {
+        if starts(name, "inset-") { name += strlen("inset-"); }
+        flex_set(&style.inset, css_edge(name, ok), css_length(value, ok));
+    }
+}
+
+fn css_node(style: FlexStyle*, pool: FixtureGrid*, tag: u8*): bool {
+    *pool = default;
+    var ok = true;
+    while *tag != 0 {
+        var name = trim(take(&tag, 61));
+        if tag == null || (*tag != 34 && *tag != 39) { return false; }
+        var quote = convert(i32, *tag);
+        tag++;
+        var value = take(&tag, quote);
+        if tag == null { return false; }
+        tag = trim_start(tag);
+        if same_text(name, "style") {
+            while value != null {
+                var rule = trim(take(&value, 59));
+                if *rule == 0 { continue; }
+                var key = trim(take(&rule, 58));
+                if rule == null { return false; }
+                css_property(style, pool, key, trim(rule), &ok);
+            }
+        } else if same_text(name, "layout") || same_text(name, "has-custom-measure") { continue; }
+        else if same_text(name, "data-disabled") && same_text(value, "true") { continue; }
+        else if same_text(name, "data-test-rounding") && same_text(value, "false") { continue; }
+        else if same_text(name, "data-experiments") && (same_text(value, "WebFlexBasis") ||
+            same_text(value, "GridLanes")) { continue; }
+        else if !same_text(name, "id") && !(same_text(name, "data-errata") && (same_text(value, "None")
+            || same_text(value, "StretchFlexBasis") || same_text(value, "MinSizeUndefinedInsteadOfAuto")
+            || same_text(value, "FlexFirstPassUsesRunningTotals"))) {
+            ok = false;
+        }
+    }
+    return ok;
+}

@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: MIT
+// Run from the pinned read-only Yoga checkout. The native run's XML
+// supplies the actual expanded names, including parameter values.
+import tower;
+import input;
+import ..library.libc;
+
+extern fn printf(format: u8*, group: u8*, state: u8*, path: u8*, suite: u8*, name: u8*, coverage: u8*): i32;
+
+struct Outcome { name: u8*; status: u8*; matched: bool; }
+// 1,184 generated registrations. One has no HTML and runs directly in
+// the companion suite. Require every remaining input, including the skip.
+struct Results { rows: Outcome[1183]; }
+
+fn read_results(data: u8*, results: Results*): void {
+    var count: usize = 0;
+    while data != null {
+        var line = take(&data, 10);
+        if *line == 0 || starts(line, "FILE ") || starts(line, "fixtures ") { continue; }
+        var status = take(&line, 32);
+        if count >= sizeof(decltype(results.rows)) / sizeof(Outcome) || line == null ||
+            !(same_text(status, "PASS") || same_text(status, "DIFF") || same_text(status, "UNSUPPORTED")
+                || same_text(status, "SKIP")) {
+            trap("Unexpected fixture output", 0);
+        }
+        results.rows[count] = { name: take(&line, 32), status: status, matched: false };
+        count++;
+    }
+    if count != sizeof(decltype(results.rows)) / sizeof(Outcome) { trap("Incomplete fixture output", 0); }
+}
+
+fn status_for(results: Results*, group: u8*, name: u8*): u8* {
+    if same_text(group, "cpp-generated") {
+        if same_text(name, "test1") { return "companion"; }
+        foreach (var &result in &results.rows) {
+            if same_text(result.name, name) {
+                if result.matched { trap("Duplicate fixture name", 0); }
+                result.matched = true;
+                return result.status;
+            }
+        }
+    } else if same_text(group, "cpp") {
+        var checks: u8*[30] = {"computed_layout_margin", "computed_layout_padding",
+            "start_overrides", "end_overrides", "horizontal_overridden", "vertical_overridden",
+            "horizontal_overrides_all", "vertical_overrides_all", "all_overridden",
+            "rounding_measured_height_is_exact_across_float_steps",
+            "exactly_measure_stretched_child_column", "exactly_measure_stretched_child_row",
+            "at_most_main_axis_column", "at_most_main_axis_row", "at_most_cross_axis_row",
+            "at_most_cross_axis_column", "overflow_scroll_column", "overflow_scroll_row",
+            "flex_child", "flex_child_with_flex_basis",
+            "margin_side_overrides_all", "padding_side_overrides_all",
+            "margin_side_overrides_horizontal_and_vertical", "padding_side_overrides_horizontal_and_vertical",
+            "margin_horizontal_and_vertical_overrides_all", "padding_horizontal_and_vertical_overrides_all",
+            "scale_change_invalidates_layout", "order_change_lays_out_again", "zero_out_layout", "rounding_value"};
+        foreach (var check in &checks) {
+            if same_text(name, check) { return "companion"; }
+        }
+    }
+    return "open";
+}
+
+fn record_case(group: u8*, state: u8*, path: u8*, suite: u8*, name: u8*, coverage: u8*): void {
+    if *name == 0 || printf("%s\t%s\t%s\t%s\t%s\t%s\n", group, state, path, suite, name, coverage) < 0 {
+        trap("Cannot write inventory", 0);
+    }
+}
+
+fn record(group: u8*, state: u8*, path: u8*, suite: u8*, name: u8*): void {
+    record_case(group, state, path, suite, name, "open");
+}
+
+fn native_names(results: Results*, data: u8*, prefix: u8*, registrations: usize, skips: usize): void {
+    if strstr(data, "<failure") != null || strstr(data, "disabled=\"0\"") == null {
+        trap("Unsuccessful native test input", 0);
+    }
+    var count: usize = 0;
+    var skipped: usize = 0;
+    while data != null {
+        var line = trim_start(take(&data, 10));
+        if !starts(line, "<testcase ") { continue; }
+        var state = strstr(line, "result=\"skipped\"") != null ? "skip" : "run";
+        if same_text(state, "skip") { skipped++; }
+        else if strstr(line, "result=\"completed\"") == null { trap("Unexpected native test result", 0); }
+        var suite = after_text(line, "classname=\"");
+        var path = after_text(line, "file=\"");
+        var name = after_text(line, "name=\"");
+        var suite_name = take(&suite, 34);
+        // Locate the test directory independently of the absolute prefix.
+        var file = strstr(path, prefix);
+        if file == null { trap("Missing native test path", 0); }
+        file++;
+        var source = take(&file, 34);
+        var label = take(&name, 34);
+        var group = starts(source, "tests/generated/") ? "cpp-generated" : "cpp";
+        if !starts(source, "tests/") { group = "cpp-extra"; }
+        var outcome = status_for(results, group, label);
+        if same_text(group, "cpp-generated") && same_text(state, "skip") != same_text(outcome, "SKIP") {
+            trap("Fixture and reference XML skip disagree", 0);
+        }
+        record_case(group, state, source, suite_name, label, outcome);
+        count++;
+    }
+    if count != registrations || skipped != skips { trap("Unexpected reference registration inventory", 0); }
+}
+
+fn jvm(path: u8*, data: u8*): void {
+    var generated = strstr(path, "/generated/") != null;
+    var group = generated ? "java-generated" : "kotlin";
+    var ignored = false;
+    var pending = false;
+    while data != null {
+        var line = trim(take(&data, 10));
+        if starts(line, "@Ignore") { ignored = true; }
+        if starts(line, "@Test") { pending = true; }
+        if !pending { continue; }
+        var marker = generated ? "public void " : "fun ";
+        if !starts(line, marker) { continue; }
+        var method = line + strlen(marker);
+        record(group, ignored ? "skip" : "unrun", path, "JVM", take(&method, 40));
+        pending = false;
+        ignored = false;
+    }
+    if pending || ignored { trap("Missing annotated test", 0); }
+}
+
+fn javascript(path: u8*, data: u8*): void {
+    var group = strstr(path, "/generated/") != null ? "js-generated" : "js";
+    while data != null {
+        var line = trim_start(take(&data, 10));
+        if starts(line, "test.each(") {
+            // The pinned four-row matrix has a single %s in the name.
+            var keys: u8*[4] = default;
+            foreach (var &key in &keys) {
+                data = after_text(data, "'");
+                *key = take(&data, 39);
+                data = after_text(data, "],");
+            }
+            data = after_text(data, "as const)(");
+            var pattern = after_text(data, "'");
+            var prefix = take(&pattern, 37);
+            if !starts(pattern, "s'") { trap("Unexpected test matrix", 0); }
+            foreach (var key in &keys) {
+                printf("%s\t%s\t%s\tjest\t%s%s\t%s\n", group, "unrun", path, prefix, key, "open");
+            }
+            data = pattern;
+        } else if starts(line, "test(") || starts(line, "test.skip(") || starts(line, "YGBENCHMARK(") {
+            var benchmark = starts(line, "YGBENCHMARK(");
+            var name = after_text(line, "'");
+            record(benchmark ? "benchmark" : group, starts(line, "test.skip(") ? "skip" : "unrun",
+                path, benchmark ? "JS" : "jest", take(&name, 39));
+        } else if starts(line, "test.") { trap("Unclassified JavaScript test", 0); }
+    }
+}
+
+fn extra(path: u8*, data: u8*): void {
+    if starts(path, "fuzz/") {
+        after_text(data, "LLVMFuzzerTestOneInput");
+        record("fuzz", "unrun", path, "libFuzzer", "LLVMFuzzerTestOneInput");
+    } else if starts(path, "benchmark/") {
+        while data != null {
+            var line = trim_start(take(&data, 10));
+            if starts(line, "YGBENCHMARK(\"") {
+                var name = after_text(line, "\"");
+                record("benchmark", "unrun", path, "C", take(&name, 34));
+            }
+        }
+    } else if starts(path, "java/tests/") { jvm(path, data); }
+    else if starts(path, "javascript/tests/") { javascript(path, data); }
+    else { trap("Unknown inventory input", 0); }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 6 { return 2; }
+    var log = fixture_file(argv[1]);
+    defer free(log);
+    var results: Results = default;
+    read_results(log, &results);
+    puts("source\tbaseline\tfile\tsuite\tcase\ttower");
+    for (var i = 2; i < argc; i++) {
+        var path = argv[i];
+        var data = fixture_file(path);
+        defer free(data);
+        if i == 2 { native_names(&results, data, "/tests/", 1686, 1); }
+        else if i == 3 { native_names(&results, data, "/test/", 5, 0); }
+        else if i == 4 { native_names(&results, data, "/java/jni/tests/", 5, 0); }
+        else { extra(path, data); }
+    }
+    foreach (var &result in &results.rows) {
+        if !result.matched { trap("Missing generated registration", 0); }
+    }
+    return 0;
+}

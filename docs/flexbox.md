@@ -1,0 +1,268 @@
+# flexbox
+
+This is a partial, standalone Tower implementation of flex layout under
+the [MIT license](../scaffolding/library/flexbox/LICENSE). The reference
+is [Yoga at d2023f775376c1e8bf7895983a0f2d34052d22c1](https://github.com/react/yoga/tree/d2023f775376c1e8bf7895983a0f2d34052d22c1).
+The [style overview](https://www.yogalayout.dev/docs/styling/),
+[flex factors](https://www.yogalayout.dev/docs/styling/flex-basis-grow-shrink)
+and [incremental layout guide](https://www.yogalayout.dev/docs/advanced/incremental-layout)
+describe the intended usage. Resolve differences against the pinned C++.
+Only the hosted comparison programs link a separate reference archive.
+
+## Using the library
+
+See [the executable example](../scaffolding/tests/flexbox/layout_smoke.tower)
+for the imports relative to a test directory. Give `flex_tree` a caller-owned
+array of `FlexNode` and its capacity. Keep this storage live and stationary
+until the last use of the tree. Use `flex_add` with parent 0 for a root,
+then add children by ID. IDs start at one. A tree is a non-owning view.
+Separate trees need separate writable storage.
+
+Call `flex_edit` for each edit session. This dirties the ancestor chain.
+Finish edits before calling `flex_layout` and reacquire the style pointer
+for the next edit. Use `flex_set_order` for a no-op comparison. Pass
+`FlexUndefined` for unconstrained dimensions. Coordinates are relative to
+the parent. Read `layout.size` for published dimensions, `layout.raw` for
+unrounded dimensions and `layout.position` for the four edges. Callers can
+clear `new_layout` after consuming a result. Measured leaves take a context
+and two constraints. Call `flex_dirty` when their external inputs change.
+Do not mutate the tree during measurement. Node storage includes line
+scratch, a layout record and one reusable measurement. Recursion uses the
+host stack. The library currently has no remove, clone or reset operation.
+
+For grid layout set `style.display_grid` and optionally point `style.grid`
+at a `FlexGrid`. Its two axes hold explicit and implicit tracks and the
+item's start and end lines. Positive lines start at 1. Negative lines
+count from the trailing edge. Keep the declarations, track arrays and
+tree alive while attached. Shared styles are read-only during layout.
+After changing a shared declaration, dirty every node that uses it.
+For named rectangles, fill the parent's `grid.areas` with one-based
+lines, exclusive ends and the template dimensions. Set the child's
+`grid.area` to a zero-terminated name. Keep names alive with the tracks.
+Set `tree.grid_lanes` and `style.display_lanes` together to enable
+shortest-lane placement. See [the library tests](../scaffolding/library/flexbox_test.tower)
+for both modes, dense packing, repetition, spans, absolute overlays and RTL.
+
+Grid uses a local array for up to 16 total tracks and one temporary
+allocation per larger grid pass. The current implementation caps each
+axis at 1,048,576 tracks and auto-repetition at 10,000 groups. The
+comparison reader accepts at most 256 nodes per tree and 32 authored
+tracks per node. The library and fixture reader both have gaps below.
+
+The optional `flexbox.batch` module uses Tower's worker pool. Call
+`flex_open_workers`, supply disjoint requests and pointer scratch to
+`flex_batch`, then release the pool with `work_pool_close` after the last
+batch. The caller participates in dispatch. Keep every tree, request,
+callback context and scratch buffer alive through the join. Never share
+mutable state across requests. A failed batch may have produced partial
+results. Discard those results.
+
+## Coverage ledger
+
+The commands below generate the by-name inventory outside Tower. The
+columns are source family, reference disposition, file, suite, case and
+Tower coverage. Case names include expanded native parameters and the
+four JavaScript matrix rows. A shared name in another binding has its
+own row. There are 4,043 test registrations plus 22 benchmarks and one
+fuzz entry. Counts refer to the pinned source, including skips.
+
+| Suite | Cases | Reference on Linux x64 | Tower evidence |
+| --- | ---: | --- | --- |
+| C++ handwritten | 502 | 502 passed | 30 mapped to companion tests, 472 open |
+| C++ generated top-level HTML | 723 | 723 passed | 723 matched |
+| C++ generated without HTML | 1 | 1 passed | 1 companion |
+| C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
+| AssertFatal and JNI outside tests/CMakeLists.txt | 10 | 5 + 5 passed separately | 10 open |
+| Generated Java | 1,095 | 1 ignored, rest unrun | open |
+| Kotlin | 120 | unrun | open |
+| Generated JavaScript | 1,095 | 1 skipped, rest unrun | open |
+| Handwritten JavaScript | 37 | unrun | open |
+
+The native XML has zero disabled tests. `grid_percent_items_nested_moderate`
+is skipped in C++, Java and JavaScript. The JNI checks use OpenJDK headers
+on Linux. Android and Windows need separate validation of logging, default
+config and exception behavior. Check death tests with exceptions enabled
+and disabled. Compile-time checks outside registration cover LP64 non-ASan
+CachedMeasurement (28 bytes), LayoutResults (396) and Node (688, without
+debug vectors), LP64 or Win64 Style (at most 160), pointer-sized
+GridStyleStorage and the non-Windows default config address. Tower storage
+has a different representation. These checks remain open for equivalent
+size and identity contracts.
+
+Each HTML input supplies a tree, styles and configuration.
+For enabled cases the Tower reader checks recorded left, top, width and height in both
+directions against the generated expectations and compares every node
+with the live C++ library. The result includes raw dimensions, all four
+positions, published dimensions, six margin, padding and border getters,
+direction, overflow, dirty and new-layout flags, order, owner and ordered
+children. Numeric comparisons use equality with paired NaNs considered
+equal. The first mismatch identifies the case, pass, one-based node and
+field. Numeric results are printed as binary32 bits. `UNSUPPORTED` and
+`DIFF` both fail the command. `companion` identifies an independent test
+in the owner suite. `open` has no credited equivalent.
+
+- [x] Run all 33 top-level files. 723 matches across 6,174 node visits.
+  The generated `YogaTest.test1` in `YGDisplayContentsTest.cpp` has no
+  HTML input at this revision. A direct Tower test checks its rectangles
+  for both directions, including the zero-sized wrapper.
+- [x] Compare seeds 1 through 65,536 across initial layout, reuse, a child
+  width edit, RTL and scale change. 2,947,005 node visits, zero differences.
+  Includes reverse flow, wrapping, gaps, order, nested percentages,
+  hidden and absolute children. Also 43,218 pixel samples including NaNs,
+  infinities and large magnitudes. Reductions of seeds 4, 298 and the
+  cache boundary from seed 8570 live in `flexbox_test.tower`.
+- [x] Compare 64 measured trees over six passes each. 768 visits and 236
+  reference calls matched including modes, available space and counts.
+  The callback bridge uses the Linux x64 SysV return convention.
+- [x] Compare scalar and three-worker layouts for the five seeded passes.
+  All 44,775 visits matched bitwise on geometry and agreed on flags,
+  order and links. Callbacks in parallel trees remain to be checked.
+- [x] Run all 206 grid files. Across all 239 files combined there were
+  1,182 matches, 1 skip and 10,878 visits, including the extra six
+  comparisons against live C++ on the skipped input.
+  All 28 grid-lanes cases and 7 template-area cases matched.
+  For complete diagnostics rerun a file with `FLEXBOX_TRACE=all` or set
+  the variable to one fixture name. Use the standard log for inventory.
+- [x] Cross-check the disabled HTML attribute against the C++ skip
+  and the XML result by name. Preserve `SKIP` even when the extra
+  live comparison succeeds. A difference in that comparison fails
+  the run. The unreachable browser assertions earn no coverage.
+- [ ] Extend grid testing beyond the upstream inputs. Check invalid
+  placement, cache reuse across edits, large track sets and callbacks.
+- [ ] Implement remaining API and configuration semantics, callbacks,
+  lifecycle, events, error paths and complete observable state checks.
+  Reconcile every binding, platform guard, generated skip and benchmark.
+- [ ] Extend generated work to deeper trees, arbitrary edits, invalid
+  inputs and extreme layout dimensions. Verify dirty propagation and
+  multiple cached measurements. Strengthen storage lifetimes with proofs.
+- [ ] Extend allocation, memory and throughput checks to irregular, measured
+  and grid trees. Verify threaded callbacks and cache changes. After
+  correctness, implement compute shaders and validate on supported hardware.
+
+## Reproduction on Linux x64
+
+Start in Tower. Keep the read-only reference next to it. This example
+uses a separate build directory and an evidence directory. The recorded
+run used `../yoga-baseline.4MsuRH`, GCC 12.2, GTest 1.12.1, OpenJDK 17,
+LLVM 19 and the checked-in Linux bootstrap.
+
+```sh
+test "$(git -C ../yoga rev-parse HEAD)" = d2023f775376c1e8bf7895983a0f2d34052d22c1
+base=../yoga-baseline.4MsuRH
+out=../flexbox-evidence
+mkdir -p "$out"
+cmake -S ../yoga/tests -B "$base" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DYOGA_USE_SYSTEM_GTEST=ON
+cmake --build "$base" --parallel 8
+"$base/yogatests" --gtest_list_tests > "$base/list.txt"
+"$base/yogatests" --gtest_output="xml:$base/yoga.xml"
+(
+  cd "$out" || exit 1
+  c++ -std=gnu++20 -DDEBUG -I../yoga ../yoga/test/AssertFatalTest.cpp "$base/yoga/libyogacore.a" -lgtest_main -lgtest -pthread -o asserts
+  ./asserts --gtest_output=xml:asserts.xml
+  jdk=/usr/lib/jvm/java-17-openjdk-amd64/include
+  c++ -std=gnu++20 -DDEBUG -include cstdint -DJNINativeInterface=JNINativeInterface_ -DJNIInvokeInterface=JNIInvokeInterface_ \
+    -I"$jdk" -I"$jdk/linux" -I../yoga -I../yoga/java/jni ../yoga/java/jni/{tests/corefunctionsTest,corefunctions,YogaJniException,common}.cpp \
+    "$base/yoga/libyogacore.a" -lgtest_main -lgtest -pthread -o jni
+  ./jni --gtest_output=xml:jni.xml
+)
+```
+
+Run the twenty library tests and the executable example without Yoga.
+
+```sh
+tc=bootstrap/linux-x64/towerc
+src=scaffolding/tests/flexbox
+"$tc" --test scaffolding/library/flexbox.tower --test-details --jobs 1
+"$tc" --test scaffolding/library/flexbox.tower --test-details --jobs 4
+"$tc" "$src/layout_smoke.tower" --numeric-semantics deterministic --interpret
+"$tc" "$src/layout_smoke.tower" --numeric-semantics deterministic --cc clang-19 -o "$out/smoke"
+"$out/smoke"
+```
+
+For the independent comparisons use the hosted runtime's allocation and
+trap functions. The comparison programs each supply their own entry point.
+The HTML test uses an independent Tower word wrapping callback and links
+the baseline test utility for the reference callback. Its symbol spelling
+requires the pinned Linux C++ ABI.
+
+```sh
+opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
+  bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
+for name in differential measure fixtures inventory; do
+  "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
+done
+for name in differential measure; do
+  clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
+done
+clang++-19 "$out/fixtures.o" "$out/host.o" "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" \
+  "$base/yoga/libyogacore.a" -o "$out/fixtures"
+clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
+"$out/differential"
+"$out/differential" 298
+"$out/measure"
+cd ../yoga
+"$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
+"$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
+```
+
+The full run should report 1,183 cases, 1,182 passes, zero failures,
+zero unsupported inputs and one skip. The inventory reader rejects
+incomplete logs, duplicate or missing names and inconsistent skips.
+
+```sh
+"$out/inventory" "$out/fixtures.log" "$base/yoga.xml" "$out/asserts.xml" "$out/jni.xml" \
+  $(git ls-files 'java/tests/*.java' 'java/tests/*.kt' 'javascript/tests/*.test.*' 'benchmark/*.c' 'fuzz/*.cpp') > "$out/inventory.tsv"
+cut -f1,2,6 "$out/inventory.tsv" | sort | uniq -c
+```
+
+Return to Tower for the independent worker check. The counter reports
+how many requests ran on threads other than the caller. That count can
+vary across runs. The test requires actual worker participation.
+
+```sh
+cd ../tower
+opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer \
+  bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/worker-host.o"
+for unit in work_linux work_dispatch memory; do
+  "$tc" "scaffolding/host/$unit.tower" --library --emit object --jobs 2 -o "$out/$unit.o" || exit 1
+done
+"$tc" "$src/threads.tower" --numeric-semantics deterministic --emit object --library --jobs 3 -o "$out/threads.o"
+clang-19 "$out"/{threads,work_linux,work_dispatch,memory,worker-host}.o \
+  -Wl,--export-dynamic-symbol=work_thread_entry -pthread -ldl -o "$out/threads"
+"$out/threads"
+```
+
+## Wider corpus and single-thread measurements
+
+Build a separate Clang 19 Release archive. On Debian 12 the warning
+exception applies to the upstream code against libstdc++ 12. The archive
+links only to the comparison tools. Check both engines on 10, 137 and
+1,057 nodes before timing them. Alternate process order and use a CPU
+in the host's affinity mask.
+
+```sh
+cmake -S ../yoga/yoga -B "$out/release" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_C_COMPILER=clang-19 \
+  -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_CXX_FLAGS=-Wno-error=deprecated-declarations
+cmake --build "$out/release" --target yogacore -j 3
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{differential,host}.o "$out/release/libyogacore.a" -o "$out/wide"
+"$out/wide" 1 65536
+"$tc" "$src/benchmark.tower" --emit object --jobs 2 -o "$out/bench.o"
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{bench,host}.o "$out/release/libyogacore.a" \
+  -Wl,--wrap=tower_allocate,--wrap=_Znwm,--wrap=_ZnwmRKSt9nothrow_t -o "$out/benchmark"
+"$out/benchmark" check
+for n in 1 2 3 4 5; do
+  order='tower cpp'
+  if ((n % 2 == 0)); then order='cpp tower'; fi
+  for mode in $order; do
+    /usr/bin/time -v taskset --cpu-list 12 "$out/benchmark" "$mode" > "$out/benchmark-$mode-$n.log" 2>&1 || exit 1
+  done
+done
+```
+
+The benchmark counts requested bytes from Tower allocation and the two
+wrapped forms of C++ scalar new. It excludes allocator overhead, stacks,
+other allocation entry points and the reference handle table. Setup includes
+the first layout. The change loop alternates a cell width between 21 and
+16 points. Each process runs all sizes. Peak RSS includes the executable,
+libraries and the temporary input tree used to configure the C++ run.

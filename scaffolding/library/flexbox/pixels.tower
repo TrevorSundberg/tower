@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+import tower;
+
+enum FlexSnap: u8 { Nearest, Down, Up }
+var FlexUndefined: f32 = bits(f32, 2143289344);
+var FlexPixelTolerance: f64 = 0.0001;
+
+// Above 2^52 every finite binary64 value is already integral. Checking
+// this before converting also keeps non-finite inputs out of the cast.
+fn flex_pixel(value: f64, scale: f64, mode: FlexSnap): f64 {
+    var x = value * scale;
+    var integer_limit: f64 = 4503599627370496.0;
+    if !(x < integer_limit && x > -integer_limit) {
+        if x - x != 0 { return convert(f64, FlexUndefined); }
+        return x / scale;
+    }
+    var whole = convert(f64, convert(i64, x));
+    if x < whole { whole -= 1; }
+    var part = x - whole;
+    var up = mode == FlexSnap.Up || (mode == FlexSnap.Nearest && 0.5 - part < FlexPixelTolerance);
+    if 1 - part < FlexPixelTolerance || (part >= FlexPixelTolerance && up) { whole += 1; }
+    return whole / scale;
+}
+
+fn flex_round(value: f64, scale: f64, mode: FlexSnap): f32 {
+    return convert(f32, flex_pixel(value, scale, mode));
+}
+
+// Positions are local. Lengths span two absolute grid lines. Keep their
+// difference in double precision even when an ancestor is very far away.
+fn flex_extent(origin: f64, size: f32, scale: f64, text: bool): f32 {
+    var length = convert(f64, size);
+    if text {
+        var snapped = flex_pixel(length, scale, FlexSnap.Nearest);
+        var drift = (snapped - length) * scale;
+        if drift > -FlexPixelTolerance && drift < FlexPixelTolerance { return convert(f32, snapped); }
+    }
+    var start = flex_pixel(origin, scale, text ? FlexSnap.Down : FlexSnap.Nearest);
+    var end = flex_pixel(origin + length, scale, text ? FlexSnap.Up : FlexSnap.Nearest);
+    return convert(f32, end - start);
+}

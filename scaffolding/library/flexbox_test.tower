@@ -1,0 +1,550 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import flexbox;
+import flexbox.model;
+import flexbox.pixels;
+
+fn flex_square(tree: FlexTree*, size: f32): usize {
+    var root = flex_add(tree, 0);
+    var style = flex_edit(tree, root);
+    style.width = flex_points(size);
+    style.height = flex_points(size);
+    return root;
+}
+
+fn flex_unbounded(tree: FlexTree*, id: usize, direction: FlexDirection): void {
+    flex_layout(tree, id, FlexUndefined, FlexUndefined, direction);
+}
+
+// YogaTest.scale_change_invalidates_layout
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    var root = flex_square(&tree, 50);
+    flex_edit(&tree, root).axis = FlexAxis.Row;
+    var a = flex_add(&tree, root);
+    var b = flex_add(&tree, root);
+    flex_edit(&tree, a).grow = 1;
+    flex_edit(&tree, b).grow = 1;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, a).layout.position.left == 0);
+    assert(flex_node(&tree, b).layout.position.left == 25);
+    tree.scale = 1.5;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, a).layout.position.left == 0);
+    assert(flex_node(&tree, b).layout.position.left == 25.333334);
+    assert(flex_node(&tree, b).layout.raw.width == 25);
+}
+
+// YogaTest.zero_out_layout
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    var root = flex_square(&tree, 200);
+    flex_edit(&tree, root).axis = FlexAxis.Row;
+    var id = flex_add(&tree, root);
+    var style = flex_edit(&tree, id);
+    style.width = flex_points(100);
+    style.height = flex_points(100);
+    flex_set(&style.margin, FlexEdge.Top, flex_points(10));
+    flex_set(&style.padding, FlexEdge.Top, flex_points(10));
+    flex_layout(&tree, root, 100, 100, FlexDirection.Ltr);
+    var result = &flex_node(&tree, id).layout;
+    assert(result.margin.top == 10 && result.padding.top == 10);
+    flex_edit(&tree, id).hidden = true;
+    flex_layout(&tree, root, 100, 100, FlexDirection.Ltr);
+    assert(result.margin.top == 0 && result.padding.top == 0);
+    assert(result.raw.width == 0 && result.size.height == 0);
+}
+
+// YogaTest.order_change_lays_out_again
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    var root = flex_add(&tree, 0);
+    flex_edit(&tree, root).axis = FlexAxis.Row;
+    var a = flex_add(&tree, root);
+    var b = flex_add(&tree, root);
+    flex_edit(&tree, a).width = flex_points(10);
+    flex_edit(&tree, b).width = flex_points(20);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, b).style.order == 0 && flex_node(&tree, b).layout.position.left == 10);
+    flex_set_order(&tree, b, 0);
+    assert(!flex_node(&tree, root).dirty);
+    flex_set_order(&tree, b, -1);
+    assert(flex_node(&tree, root).dirty && flex_node(&tree, b).style.order == -1);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, b).layout.position.left == 0 && flex_node(&tree, a).layout.position.left == 20);
+    assert(flex_node(&tree, root).first == a);
+    flex_edit(&tree, a).width = flex_points(20);
+    *flex_edit(&tree, a) = flex_node(&tree, b).style;
+    assert(flex_node(&tree, a).style.order == -1);
+}
+
+// YogaTest.computed_layout_margin and YogaTest.computed_layout_padding
+test() {
+    var nodes: FlexNode[1];
+    var tree = flex_tree(&nodes[0], 1);
+    var root = flex_square(&tree, 100);
+    var style = flex_edit(&tree, root);
+    flex_set(&style.padding, FlexEdge.Start, flex_percent(10));
+    flex_set(&style.margin, FlexEdge.Start, flex_percent(10));
+    var result = &flex_node(&tree, root).layout;
+    flex_layout(&tree, root, 100, 100, FlexDirection.Ltr);
+    assert(result.padding.left == 10 && result.padding.right == 0);
+    assert(result.margin.left == 10 && result.margin.right == 0);
+    flex_layout(&tree, root, 100, 100, FlexDirection.Rtl);
+    assert(result.padding.left == 0 && result.padding.right == 10);
+    assert(result.margin.left == 0 && result.margin.right == 10);
+}
+
+fn flex_check_override(broad: FlexEdge, narrow: FlexEdge, read: FlexEdge, value: f32): void {
+    var nodes: FlexNode[1];
+    var tree = flex_tree(&nodes[0], 1);
+    var root = flex_square(&tree, 100);
+    var style = flex_edit(&tree, root);
+    flex_set(&style.margin, broad, flex_points(10));
+    flex_set(&style.margin, narrow, flex_points(value));
+    // Reverse the declaration order to check specificity in both orders.
+    flex_set(&style.padding, narrow, flex_points(value));
+    flex_set(&style.padding, broad, flex_points(10));
+    flex_layout(&tree, root, 100, 100, FlexDirection.Ltr);
+    var result = &flex_node(&tree, root).layout;
+    assert(flex_side(result.margin, read, false) == value);
+    assert(flex_side(result.padding, read, false) == value);
+}
+
+// YogaTest.{margin,padding}_side_overrides_horizontal_and_vertical
+// YogaTest.{margin,padding}_side_overrides_all
+// YogaTest.{margin,padding}_horizontal_and_vertical_overrides_all
+test() {
+    for (var i: u32 = 0; i <= convert(u32, FlexEdge.End); i++) {
+        var side = convert(FlexEdge, i);
+        var axis = side == FlexEdge.Top || side == FlexEdge.Bottom ? FlexEdge.Vertical : FlexEdge.Horizontal;
+        var values: f32[2] = {0, 1};
+        foreach (var value in &values) {
+            flex_check_override(axis, side, side, value);
+            flex_check_override(FlexEdge.All, side, side, value);
+            flex_check_override(FlexEdge.All, axis, side, value);
+        }
+    }
+}
+
+// A sole growable and shrinkable child need not move its sibling to
+// another line. Reduced from differential seed 298.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_square(&tree, 100);
+    var row = flex_edit(&tree, root);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    var a = flex_add(&tree, root);
+    var b = flex_add(&tree, root);
+    var first = flex_edit(&tree, a);
+    first.grow = 1;
+    first.shrink = 1;
+    first.width = flex_points(60);
+    first.height = flex_points(20);
+    flex_edit(&tree, b).width = flex_points(50);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, a).layout.size.width == 50);
+    assert(flex_node(&tree, b).layout.position.left == 50);
+    assert(flex_node(&tree, b).layout.position.top == 0);
+}
+
+// Reduced from seed 4. Moving a cached subtree by half a point must
+// preserve the already published width of its untouched descendant.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var root = flex_square(&tree, 100);
+    flex_edit(&tree, root).axis = FlexAxis.Row;
+    var a = flex_add(&tree, root);
+    var b = flex_add(&tree, root);
+    var c = flex_add(&tree, b);
+    flex_edit(&tree, a).width = flex_points(1);
+    flex_edit(&tree, b).width = flex_points(5);
+    flex_edit(&tree, c).width = flex_percent(50);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    var leaf = flex_node(&tree, c);
+    assert(leaf.layout.size.width == 3 && leaf.layout.raw.width == 2.5);
+    leaf.new_layout = false;
+    flex_edit(&tree, a).width = flex_points(1.5);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(!leaf.new_layout && leaf.layout.size.width == 3);
+    assert(flex_node(&tree, b).layout.position.left == 2);
+}
+
+fn check_layout_edges(axis: FlexAxis, direction: FlexDirection, margins: FlexEdges, want: FlexSides): void {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_square(&tree, 100);
+    flex_edit(&tree, root).axis = axis;
+    var id = flex_add(&tree, root);
+    var item = flex_edit(&tree, id);
+    item.grow = 1;
+    item.margin = margins;
+    flex_unbounded(&tree, root, direction);
+    var got = flex_node(&tree, id).layout.position;
+    assert(got.left == want.left && got.right == want.right);
+    assert(got.top == want.top && got.bottom == want.bottom);
+}
+
+// YogaTest.start_overrides, end_overrides, horizontal_overridden,
+// vertical_overridden, horizontal_overrides_all, vertical_overrides_all,
+// all_overridden. Include both directions for each logical override.
+test() {
+    var ten = flex_points(10);
+    var twenty = flex_points(20);
+    var edges: FlexEdges = default;
+    flex_set(&edges, FlexEdge.Left, twenty);
+    flex_set(&edges, FlexEdge.Right, twenty);
+    var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
+    foreach (var direction in &directions) {
+        var logical = edges;
+        flex_set(&logical, FlexEdge.Start, ten);
+        var start: FlexSides = { left: 10, right: 20, ..default };
+        var end: FlexSides = { left: 20, right: 10, ..default };
+        check_layout_edges(FlexAxis.Row, direction, logical, direction == FlexDirection.Rtl ? end : start);
+        logical = edges;
+        flex_set(&logical, FlexEdge.End, ten);
+        check_layout_edges(FlexAxis.Row, direction, logical, direction == FlexDirection.Rtl ? start : end);
+    }
+    var pair: FlexEdge[2] = {FlexEdge.Horizontal, FlexEdge.Vertical};
+    foreach (var edge in &pair) {
+        edges = default;
+        flex_set(&edges, edge, ten);
+        var row = edge == FlexEdge.Horizontal;
+        var first = edges;
+        flex_set(&first, row ? FlexEdge.Left : FlexEdge.Top, twenty);
+        var want: FlexSides = { left: 20, right: 10, ..default };
+        if !row { want = { top: 20, bottom: 10, ..default }; }
+        check_layout_edges(row ? FlexAxis.Row : FlexAxis.Column, FlexDirection.Ltr, first, want);
+        flex_set(&edges, FlexEdge.All, twenty);
+        var x: f32 = row ? 10 : 20;
+        var y: f32 = row ? 20 : 10;
+        want = { left: x, right: x, top: y, bottom: y };
+        check_layout_edges(FlexAxis.Column, FlexDirection.Ltr, edges, want);
+    }
+    edges = default;
+    for (var i: u32 = 0; i < 4; i++) { flex_set(&edges, convert(FlexEdge, i), ten); }
+    flex_set(&edges, FlexEdge.All, twenty);
+    var uniform: FlexSides = { left: 10, right: 10, top: 10, bottom: 10 };
+    check_layout_edges(FlexAxis.Column, FlexDirection.Ltr, edges, uniform);
+}
+
+fn flex_two_lines(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 292, height: 44 };
+}
+
+// YogaTest.rounding_measured_height_is_exact_across_float_steps
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = 3;
+    var root = flex_add(&tree, 0);
+    flex_edit(&tree, root).width = flex_points(300);
+    var spacer = flex_add(&tree, root);
+    var text = flex_add(&tree, root);
+    flex_set_measure(&tree, text, 0, flex_two_lines);
+    var origins: f32[5] = {3037, 3038, 6013, 6086, 12158};
+    foreach (var pixels in &origins) {
+        flex_edit(&tree, spacer).height = flex_points(pixels / 3);
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        assert(flex_node(&tree, text).layout.size.height == 44);
+    }
+}
+
+struct FlexProbe { x: FlexConstraint[2]; y: FlexConstraint[2]; calls: usize; }
+
+fn flex_probe(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var sample = bits(FlexProbe*, context);
+    assert(sample.calls < 2);
+    sample.x[sample.calls] = x;
+    sample.y[sample.calls] = y;
+    sample.calls++;
+    // A square measured from available width deliberately yields an
+    // undefined height when only the main axis has a bound.
+    return { width: flex_or(x.value, 10), height: y.mode == FlexMode.Undefined ? 10 : x.value };
+}
+
+// YogaTest.exactly_measure_stretched_child_{row,column},
+// at_most_{main,cross}_axis_{row,column} and overflow_scroll_{row,column}.
+test() {
+    var axes: FlexAxis[2] = {FlexAxis.Row, FlexAxis.Column};
+    foreach (var axis in &axes) {
+        for (var mode = 0; mode < 3; mode++) {
+            var nodes: FlexNode[2];
+            var tree = flex_tree(&nodes[0], 2);
+            var root = flex_square(&tree, 100);
+            var style = flex_edit(&tree, root);
+            style.axis = axis;
+            if mode >= 1 { style.items = FlexAlign.Start; }
+            if mode == 2 { style.overflow = FlexOverflow.Scroll; }
+            var probe: FlexProbe = default;
+            var leaf = flex_add(&tree, root);
+            flex_set_measure(&tree, leaf, bits(usize, &probe), flex_probe);
+            flex_unbounded(&tree, root, FlexDirection.Ltr);
+            assert(probe.calls == 1);
+            var main = axis == FlexAxis.Row ? probe.x[0] : probe.y[0];
+            var cross = axis == FlexAxis.Row ? probe.y[0] : probe.x[0];
+            assert(cross.value == 100);
+            assert(cross.mode == (mode == 0 ? FlexMode.Exactly : FlexMode.AtMost));
+            if mode == 2 { assert(main.mode == FlexMode.Undefined && main.value != main.value); }
+            else { assert(main.mode == FlexMode.AtMost && main.value == 100); }
+        }
+    }
+}
+
+// YogaTest.flex_child and YogaTest.flex_child_with_flex_basis
+test() {
+    for (var i = 0; i < 2; i++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var root = flex_add(&tree, 0);
+        flex_edit(&tree, root).height = flex_points(100);
+        var id = flex_add(&tree, root);
+        var style = flex_edit(&tree, id);
+        style.grow = 1;
+        if i == 1 { style.basis = flex_points(0); }
+        var probe: FlexProbe = default;
+        flex_set_measure(&tree, id, bits(usize, &probe), flex_probe);
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        if i == 0 {
+            assert(probe.calls == 2);
+            assert(probe.y[0].mode == FlexMode.AtMost && probe.y[0].value == 100);
+        } else { assert(probe.calls == 1); }
+        var final = probe.y[probe.calls - 1];
+        assert(final.mode == FlexMode.Exactly && final.value == 100);
+    }
+}
+
+// A one-step rounding difference after shrinking a parent can leave a
+// percentage child eligible for reuse. Reduced from seeds 8570, 9298,
+// 17326, 55183 and 56999. Never use tolerance in the result comparison.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_square(&tree, 20);
+    var id = flex_add(&tree, root);
+    flex_edit(&tree, id).width = flex_percent(50);
+    var widths: f32[3] = {18.000002, 18, 18.01};
+    var results: u32[3] = {0x41100001, 0x41100001, 0x4110147b};
+    for (var i: usize = 0; i < 3; i++) {
+        flex_edit(&tree, root).width = flex_points(widths[i]);
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        assert(bits(u32, flex_node(&tree, id).layout.raw.width) == results[i]);
+    }
+}
+
+// YogaTest.test1 in YGDisplayContentsTest. The original HTML is missing
+// from the reference. Check both visual orders and the zeroed wrapper.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var root = flex_square(&tree, 100);
+    var style = flex_edit(&tree, root);
+    style.axis = FlexAxis.Row;
+    style.position = FlexPosition.Absolute;
+    var wrapper = flex_add(&tree, root);
+    flex_edit(&tree, wrapper).contents = true;
+    for (var i = 1; i <= 2; i++) {
+        var cell = flex_edit(&tree, flex_add(&tree, wrapper));
+        cell.grow = 1;
+        cell.shrink = 1;
+        cell.basis = flex_percent(0);
+        cell.height = flex_points(convert(f32, i * 10));
+    }
+    var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
+    foreach (var dir in &directions) {
+        flex_unbounded(&tree, root, dir);
+        for (var id: usize = 1; id <= tree.count; id++) {
+            var box = &flex_node(&tree, id).layout;
+            var width: f32 = id == root ? 100 : (id == wrapper ? 0 : 50);
+            var height: f32 = id == root ? 100 : convert(f32, (id - wrapper) * 10);
+            var last = dir == FlexDirection.Ltr ? 4 : 3;
+            assert(box.position.left == (id == convert(usize, last) ? 50 : 0));
+            assert(box.position.top == 0 && box.size.width == width && box.size.height == height);
+        }
+    }
+}
+
+// An absolute item reserves no cell. The trailing physical position is
+// populated when mirroring the inline axis, even with a physical left.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_square(&tree, 100);
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 50 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.automatic = { data: &column, count: 1 };
+    var style = flex_edit(&tree, root);
+    style.display_grid = true;
+    style.grid = &grid;
+    var overlay = flex_add(&tree, root);
+    var floating = flex_edit(&tree, overlay);
+    floating.width = flex_points(10);
+    floating.height = flex_points(10);
+    floating.position = FlexPosition.Absolute;
+    flex_set(&floating.inset, FlexEdge.Left, flex_points(5));
+    flex_set(&floating.inset, FlexEdge.Top, flex_points(5));
+    var cell = flex_add(&tree, root);
+    var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
+    foreach (var dir in &directions) {
+        var rtl = dir == FlexDirection.Rtl;
+        flex_unbounded(&tree, root, dir);
+        var pos = flex_node(&tree, overlay).layout.position;
+        assert(pos.left == 5 && pos.top == 5 && pos.bottom == 0);
+        assert(pos.right == (rtl ? 85 : 0));
+        var placed = &flex_node(&tree, cell).layout;
+        assert(placed.position.left == (rtl ? 50 : 0) && placed.size.width == 50);
+    }
+}
+
+// A dense scan can place the third item in the hole left by two spans.
+// Turning it off leaves the hole in the first row unoccupied.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var root = flex_add(&tree, 0);
+    var pattern: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 50 },
+        max: { unit: FlexTrackUnit.Fr, value: 1 }, range: true };
+    var grid: FlexGrid = { dense: true, ..default };
+    grid.columns.tracks = { data: &pattern, count: 1 };
+    grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
+    var style = flex_edit(&tree, root);
+    style.display_grid = true;
+    style.grid = &grid;
+    style.width = flex_points(180);
+    var span: FlexGrid = default;
+    span.columns.end = { value: 2, span: true };
+    for (var i = 0; i < 3; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, root));
+        child.height = flex_points(16);
+        if i < 2 { child.grid = &span; }
+    }
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, 2).layout.size.width == 120);
+    var last = &flex_node(&tree, 4).layout;
+    assert(last.position.left == 120 && last.position.top == 0);
+    grid.dense = false;
+    flex_dirty(&tree, root);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(last.position.left == 120 && last.position.top == 16);
+    // Force the larger workspace path and resolve a negative end line.
+    flex_edit(&tree, root).width = flex_points(1000);
+    var trailing: FlexGrid = default;
+    trailing.columns.end.value = -1;
+    flex_edit(&tree, 4).grid = &trailing;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(last.position.left == 950 && last.size.width == 50);
+}
+
+// A named rectangle reserves its cells before auto placement. An unknown
+// name starts beyond the explicit template on both axes.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 20 }, ..default };
+    var name: FlexArea = { name: "aside", left: 2, right: 4, top: 1, bottom: 2 };
+    var grid: FlexGrid = default;
+    grid.areas = { names: &name, count: 1, width: 3, height: 1 };
+    grid.columns.automatic = { data: &track, count: 1 };
+    grid.rows.automatic = grid.columns.automatic;
+    var style = flex_edit(&tree, root);
+    style.display_grid = true;
+    style.grid = &grid;
+    var free_cell = flex_add(&tree, root);
+    var named = flex_add(&tree, root);
+    var placement: FlexGrid = { area: "aside", ..default };
+    flex_edit(&tree, named).grid = &placement;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    var rect = &flex_node(&tree, named).layout;
+    assert(rect.position.left == 20 && rect.size.width == 40);
+    flex_unbounded(&tree, root, FlexDirection.Rtl);
+    assert(rect.position.left == 0 && flex_node(&tree, free_cell).layout.position.left == 40);
+    placement.area = "unknown";
+    flex_dirty(&tree, named);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(rect.position.left == 80 && rect.position.top == 40 && rect.size.width == 20);
+}
+
+// Select the shortest lane again after an edit, a direction change
+// and disabling the experimental display mode on the same tree.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var root = flex_square(&tree, 80);
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+    var tracks: FlexTrack[2] = {track, track};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    var style = flex_edit(&tree, root);
+    style.display_lanes = true;
+    style.grid = &grid;
+    style.row_gap = flex_points(2);
+    for (var i = 0; i < 3; i++) {
+        flex_edit(&tree, flex_add(&tree, root)).height = flex_points(i == 0 ? 30 : 12);
+    }
+    tree.grid_lanes = true;
+    var last = &flex_node(&tree, 4).layout;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(last.position.left == 40 && last.position.top == 14);
+    flex_unbounded(&tree, root, FlexDirection.Rtl);
+    assert(last.position.left == 0 && last.position.top == 14);
+    flex_edit(&tree, 2).height = flex_points(8);
+    flex_unbounded(&tree, root, FlexDirection.Rtl);
+    assert(last.position.left == 40 && last.position.top == 10);
+    tree.grid_lanes = false;
+    flex_unbounded(&tree, root, FlexDirection.Rtl);
+    assert(last.size.width == 80 && last.position.top == 24);
+}
+
+// Overlapping two-track requests share a single unoccupied middle track.
+// Their deficits are alternatives for the middle, never additive.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    var root = flex_add(&tree, 0);
+    flex_edit(&tree, root).display_grid = true;
+    var grid: FlexGrid[4] = default;
+    var first: i32[4] = {1, 3, 1, 2};
+    var widths: f32[4] = {60, 90, 190, 230};
+    for (var i: usize = 0; i < 4; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, root));
+        child.width = flex_points(widths[i]);
+        child.height = flex_points(10);
+        grid[i].columns.start.value = first[i];
+        if i >= 2 { grid[i].columns.end = { span: true, value: 2 }; }
+        child.grid = &grid[i];
+    }
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_node(&tree, root).layout.raw.width == 290);
+    assert(flex_node(&tree, 3).layout.position.left == 200);
+    flex_edit(&tree, 5).width = flex_points(170);
+    flex_unbounded(&tree, root, FlexDirection.Rtl);
+    assert(flex_node(&tree, root).layout.raw.width == 280);
+    assert(flex_node(&tree, 2).layout.position.left == 220);
+}
+
+// A single float step above the intrinsic row height must reach the
+// final child even when the two layouts publish identical rounded sizes.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_square(&tree, 100);
+    var style = flex_edit(&tree, root);
+    style.display_grid = true;
+    style.height = flex_points(16.000002);
+    var middle = flex_add(&tree, root);
+    flex_edit(&tree, middle).display_grid = true;
+    var child = flex_add(&tree, middle);
+    var leaf = flex_edit(&tree, child);
+    flex_set(&leaf.padding, FlexEdge.All, flex_points(3));
+    flex_set(&leaf.margin, FlexEdge.All, flex_percent(5));
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    var box = &flex_node(&tree, child).layout;
+    assert(box.size.height == 6 && box.raw.height == 6.000002);
+}

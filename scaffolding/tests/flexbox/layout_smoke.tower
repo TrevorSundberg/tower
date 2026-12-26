@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+var storage: FlexNode[3] = default;
+var tree: FlexTree = { nodes: &storage[0], capacity: 3, scale: 1, errata: FlexDefaultErrata, ..default };
+var root = flex_add(&tree, 0);
+var fixed = flex_add(&tree, root);
+var fluid = flex_add(&tree, root);
+flex_edit(&tree, root).axis = FlexAxis.Row;
+flex_edit(&tree, fixed).width = flex_points(12.25);
+flex_edit(&tree, fluid).grow = 1;
+flex_layout(&tree, root, 100, 50, FlexDirection.Rtl);
+if flex_node(&tree, fixed).layout.position.left != 88 || flex_node(&tree, fluid).layout.size.width != 88 {
+    trap("Unexpected rounded RTL layout", 0);
+}

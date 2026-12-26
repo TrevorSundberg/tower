@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+import .flexbox;
+import model;
+import library.work_pool;
+
+// Each request exclusively borrows its tree and all mutable callback
+// state through the join. The caller can reuse both the pool and the
+// array of job pointers across frames.
+struct FlexRequest {
+    tree: FlexTree*;
+    root: usize;
+    width: f32;
+    height: f32;
+    direction: FlexDirection;
+}
+
+fn flex_run_request(payload: void*): void {
+    var job = bits(FlexRequest*, payload);
+    flex_layout(job.tree, job.root, job.width, job.height, job.direction);
+}
+
+fn flex_open_workers(pool: WorkPool*, workers: usize): bool {
+    return work_pool_open_kernel(pool, workers, flex_run_request);
+}
+
+fn flex_batch(pool: WorkPool*, requests: FlexRequest*, count: usize, jobs: void**, capacity: usize): bool {
+    if count == 0 { return true; }
+    if pool == null || pool.execute != flex_run_request || requests == null || jobs == null || count > capacity {
+        return false;
+    }
+    for (var i: usize = 0; i < count; i++) {
+        if requests[i].tree == null { return false; }
+        jobs[i] = bits(void*, &requests[i]);
+    }
+    return work_pool_batch(pool, jobs, count, 0, pool.count);
+}

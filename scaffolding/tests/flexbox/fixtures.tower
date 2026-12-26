@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: MIT
+// Inputs come from the declarative HTML. Independently check every
+// recorded rectangle as well as the live reference's public layout state.
+import tower;
+import input;
+import text;
+import ..library.flexbox;
+import oracle;
+import styles;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct FixtureCounts { cases: usize; passed: usize; failed: usize; missing: usize; visits: usize; skipped: usize; }
+
+fn append_text(target: u8*, capacity: usize, part: u8*): void {
+    var n = strlen(target);
+    if n + strlen(part) >= capacity { trap("Fixture name too long", 0); }
+    while *part != 0 { target[n] = *part; n++; part++; }
+    target[n] = 0;
+}
+
+fn generated_results(path: u8*): u8* {
+    var file: u8[512] = default;
+    var base = path;
+    var slash = strchr(base, 47);
+    while slash != null { base = slash + 1; slash = strchr(base, 47); }
+    var suffix = strstr(base, ".html");
+    if suffix == null { trap("Expected HTML fixture", 0); }
+    *suffix = 0;
+    var capacity = sizeof(decltype(file));
+    append_text(&file[0], capacity, "tests/generated/");
+    append_text(&file[0], capacity, base);
+    append_text(&file[0], capacity, ".cpp");
+    *suffix = 46;
+    return fixture_file(&file[0]);
+}
+
+fn recorded_value(cursor: u8**, label: u8*): f32 {
+    var data = after_text(*cursor, "ASSERT_FLOAT_EQ(");
+    var comma = strchr(data, 44);
+    if comma == null { trap("Missing fixture assertion value", 0); }
+    *comma = 0;
+    var ok = true;
+    var value = css_length(data, &ok);
+    *comma = 44;
+    *cursor = trim_start(comma + 1);
+    if !ok || !starts(*cursor, label) { trap("Unexpected fixture rectangle", 0); }
+    return value.value;
+}
+
+fn run_fixture(tree: FlexTree*, name: u8*, data: u8*, disabled: bool, totals: FixtureCounts*): void {
+    var marker: u8[512] = default;
+    var capacity = sizeof(decltype(marker));
+    append_text(&marker[0], capacity, "TEST(YogaTest, ");
+    append_text(&marker[0], capacity, name);
+    append_text(&marker[0], capacity, ")");
+    var cursor = after_text(data, &marker[0]);
+    var end = strstr(cursor, "\n}");
+    if end == null { trap("Missing generated case end", 0); }
+    *end = 0;
+    if disabled != (strstr(cursor, "GTEST_SKIP();") != null) {
+        trap("Fixture and generated skip disagree", 0);
+    }
+    var refs: ReferenceNode*[257];
+    var config = oracle_open(tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var node = flex_node(tree, id);
+        if node.measure == text_measure { reference_text(refs[id], bits(FixtureText*, node.context)); }
+    }
+    var trace = getenv("FLEXBOX_TRACE");
+    var c: Comparison = { name: name, verbose: trace != null && (same_text(trace, name) || same_text(trace, "all")), ..default };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
+    foreach (var dir in &directions) {
+        compare_tree(tree, &refs[0], &c, owner, dir);
+        // The disabled registration has unreachable browser assertions.
+        // Its additional live C++ comparison can fail but earns no pass.
+        if disabled { continue; }
+        cursor = after_text(cursor, dir == FlexDirection.Ltr ? "YGDirectionLTR);" : "YGDirectionRTL);");
+        for (var id: usize = 1; id <= tree.count; id++) {
+            c.node = id;
+            var box = &flex_node(tree, id).layout;
+            compare_number(&c, "fixture-left", box.position.left, recorded_value(&cursor, "YGNodeLayoutGetLeft("));
+            compare_number(&c, "fixture-top", box.position.top, recorded_value(&cursor, "YGNodeLayoutGetTop("));
+            compare_number(&c, "fixture-width", box.size.width, recorded_value(&cursor, "YGNodeLayoutGetWidth("));
+            compare_number(&c, "fixture-height", box.size.height, recorded_value(&cursor, "YGNodeLayoutGetHeight("));
+        }
+    }
+    if !disabled && strstr(cursor, "ASSERT_") != null { trap("Unchecked fixture assertion", 0); }
+    *end = 10;
+    totals.visits += c.visits;
+    if c.errors != 0 { totals.failed++; }
+    else if disabled {
+        totals.skipped++;
+        printf("SKIP %s\n", name, 0, 0, 0, "", 0, 0);
+    } else {
+        totals.passed++;
+        printf("PASS %s\n", name, 0, 0, 0, "", 0, 0);
+    }
+}
+
+fn read_html(path: u8*, totals: FixtureCounts*): void {
+    var html = fixture_file(path);
+    defer free(html);
+    var results = generated_results(path);
+    defer free(results);
+    var nodes: FlexNode[256];
+    var grids: FixtureGrid[256];
+    var texts: FixtureText[256];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    var current: usize = 0;
+    var cursor = html;
+    var ok = true;
+    var disabled = false;
+    var name: u8* = null;
+    while cursor != null {
+        cursor = trim_start(cursor);
+        if *cursor == 0 { break; }
+        if starts(cursor, "<!--") { cursor = after_text(cursor, "-->"); continue; }
+        if starts(cursor, "</div>") {
+            var closing = flex_node(&tree, current);
+            if closing.measure == text_measure { *cursor = 0; }
+            cursor += strlen("</div>");
+            current = flex_node(&tree, current).parent;
+            if current == 0 {
+                totals.cases++;
+                if ok { run_fixture(&tree, name, results, disabled, totals); }
+                else {
+                    totals.missing++;
+                    printf("UNSUPPORTED %s\n", name, 0, 0, 0, "", 0, 0);
+                }
+            }
+        } else if starts(cursor, "<div") {
+            cursor += strlen("<div");
+            var tag = trim(take(&cursor, 62));
+            if current == 0 {
+                tree.count = 0;
+                tree.errata = FlexDefaultErrata;
+                disabled = strstr(tag, "data-disabled=\"true\"") != null;
+                if !disabled && strstr(tag, "data-test-rounding=\"false\"") != null {
+                    trap("Unsupported rounding mode in enabled fixture", 0);
+                }
+                tree.web_basis = strstr(tag, "data-experiments=\"WebFlexBasis\"") != null;
+                tree.grid_lanes = strstr(tag, "data-experiments=\"GridLanes\"") != null;
+                if strstr(tag, "data-errata=\"None\"") != null { tree.errata = 0; }
+                if strstr(tag, "data-errata=\"StretchFlexBasis\"") != null { tree.errata = FlexStretchBasis; }
+                if strstr(tag, "data-errata=\"MinSizeUndefinedInsteadOfAuto\"") != null { tree.errata = FlexLegacyMinimum; }
+                if strstr(tag, "data-errata=\"FlexFirstPassUsesRunningTotals\"") != null { tree.errata = FlexRunningTotals; }
+                ok = true;
+                name = after_text(tag, "id=\"");
+            }
+            current = flex_add(&tree, current);
+            var style = flex_edit(&tree, current);
+            if current == 1 { style.position = FlexPosition.Absolute; }
+            if !css_node(style, &grids[current - 1], tag) { ok = false; }
+        } else {
+            if *cursor == 60 { trap("Unsupported markup in fixture file", 0); }
+            var end = strchr(cursor, 60);
+            if end == null || current == 0 { trap("Text outside a fixture", 0); }
+            var node = flex_node(&tree, current);
+            if node.first != 0 || !starts(end, "</div>") { ok = false; }
+            else {
+                var input = &texts[current - 1];
+                *input = text_input(cursor, end, node.style.axis == FlexAxis.Column);
+                flex_set_measure(&tree, current, bits(usize, input), text_measure);
+            }
+            cursor = end;
+        }
+    }
+    if current != 0 { trap("Unclosed fixture", 0); }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 { return 2; }
+    var totals: FixtureCounts = default;
+    for (var i = 1; i < argc; i++) {
+        printf("FILE %s\n", argv[i], 0, 0, 0, "", 0, 0);
+        read_html(argv[i], &totals);
+    }
+    printf("%s cases=%zu pass=%zu fail=%zu %s=%u visits=%u", "fixtures", totals.cases, totals.passed,
+        totals.failed, "unsupported", convert(u32, totals.missing), convert(u32, totals.visits));
+    printf("%s%zu\n", " skipped=", totals.skipped, 0, 0, "", 0, 0);
+    if totals.cases == 0 || totals.passed + totals.skipped != totals.cases { return 1; }
+    return 0;
+}

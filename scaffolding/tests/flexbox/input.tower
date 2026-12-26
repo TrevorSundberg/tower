@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MIT
+// Read-only fixture input shared by the hosted Tower tools.
+import tower;
+import ..library.libc;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fread(address: u8*, size: usize, count: usize, file: void*): usize;
+extern fn ferror(file: void*): i32;
+extern fn strchr(text: u8*, byte: i32): u8*;
+
+fn fixture_file(path: u8*): u8* {
+    var file = fopen(path, "rb");
+    if file == null { trap("Cannot open fixture input", 0); }
+    defer fclose(file);
+    var limit: usize = 2097152;
+    var data = alloc(u8, limit);
+    if data == null { trap("Cannot allocate fixture buffer", 0); }
+    var n = fread(data, 1, limit, file);
+    if n == 0 || n == limit || ferror(file) != 0 { trap("Invalid fixture file size or read error", 0); }
+    data[n] = 0;
+    if strlen(data) != n { trap("Expected text fixture", 0); }
+    return data;
+}
+
+fn same_text(a: u8*, b: u8*): bool { return strcmp(a, b) == 0; }
+fn starts(text: u8*, prefix: u8*): bool { return strncmp(text, prefix, strlen(prefix)) == 0; }
+fn after_text(text: u8*, prefix: u8*): u8* {
+    var found = strstr(text, prefix);
+    if found == null { trap("Missing fixture field", 0); }
+    return found + strlen(prefix);
+}
+
+fn trim_start(text: u8*): u8* {
+    while *text != 0 && *text <= 32 { text++; }
+    return text;
+}
+
+fn trim(text: u8*): u8* {
+    text = trim_start(text);
+    var n = strlen(text);
+    while n > 0 && text[n - 1] <= 32 { n--; text[n] = 0; }
+    return text;
+}
+
+// Split a mutable NUL-terminated buffer. A missing delimiter consumes
+// the final field and clears the cursor.
+fn take(cursor: u8**, delimiter: i32): u8* {
+    var part = *cursor;
+    var end = strchr(part, delimiter);
+    if end == null { *cursor = null; }
+    else { *end = 0; *cursor = end + 1; }
+    return part;
+}

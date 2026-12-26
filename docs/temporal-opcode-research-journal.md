@@ -265863,3 +265863,312 @@ records, with mean changes from −0.082% to +0.045% by configuration.
 The 60 short and ten through-end cases matched both output streams
 over 545,120 frames including 8,390 corrected visits. These tests cover
 retained intervals. First-recording cost and worker overhead remain open.
+
+## 2026-12-26 — Flexbox layout, incremental updates and reference comparisons
+
+Started on a20347535, integrated 166f442f5 and 23fa74f14 on Linux x64.
+[The flexbox ledger](flexbox.md) records the pinned C++ source, independent
+Tower entry points, exact reproduction commands, named inventory generator,
+platform conditions and remaining work. Yoga's docs and the implementation
+under yoga/algorithm informed the layout rules. The hosted tests alone
+link the external C++ archive. The library uses stable one-based IDs,
+caller-provided storage and child-local line scratch. It sorts layout links
+separately from the owner's child list.
+
+The first seeded run disagreed on 726 of 1,024 trees. Reverse wrapping and
+absolute trailing positions accounted for many failures. Cached descendants
+must keep their published lengths, and the margin box must cross the parent
+boundary at binary32 precision. Handling a single flexible child before
+line breaking fixed the remaining wrapping cases. Replaying five passes per
+seed now gives 44,775 matching visits and 43,218 matching rounding samples.
+The combined debug-oracle run took 0.46 s and peaked at 3,660 KiB RSS.
+This timing includes both engines, tree setup and checking. An overly broad
+owner cache key initially failed 32 of 64 measurement cases. Restricting
+invalidation for fixed dimensions brought all 236 callback records into
+agreement. Percentage resolution now distinguishes an indefinite height
+from the final size. Per-case evidence in ../flexbox-evidence/fixtures9.log
+still includes 16 differences and 44 unsupported inputs of 723.
+
+The C++ baseline at d2023f775376c1e8bf7895983a0f2d34052d22c1 passed
+1,685 with one grid skip. Ten separate assert and JNI tests passed after
+selecting the OpenJDK interface names and including cstdint at compile time.
+The eight library tests passed at one and four jobs (2.60 and 2.57 s).
+Deterministic native and interpreted RTL smoke runs passed. These job counts
+exercise compiler scheduling only. A Stronghold run of the same example
+with --profile stronghold --interpret stops at the initialized tree declaration
+with “Stronghold needs an initial value here”, even with a named literal.
+Keep ordinary Tower for the tree and borrowed iteration for fixed arrays.
+Revisit proof support for the storage view. The next correctness work is
+overflow propagation in stretch measurement, intrinsic row contributions
+and text measurement. No threaded layout or GPU result has been established.
+
+### Flexbox qualification and expanded comparisons
+
+On 23fa74f14fb9d044c46ae9c90c939f89520f9510 the tracked pre-commit hook ran
+the complete local recipe for 728042c82c56c9d601267768dae6328f892ab6e8
+with PATH=/opt/node-v22.23.5-linux-x64/bin:$PATH /usr/bin/time -v git commit
+-m 'Add a standalone Tower flexbox engine and pinned Yoga comparison suites'.
+Local queue wait was zero. The run failed after 751.22 seconds. No commit.
+See ../flexbox-evidence/gate-728042c82c56-094447.log and
+../flexbox-evidence/checkpoints-728042c82c56.log on the test machine.
+Checkout took 168.94 s, native inputs 208 s, language 488 s, artifacts
+353 s and ASan 364 s. Four CTest groups passed (162, 27, 6 and 1).
+The slowest checks were Stronghold units (210.04 s), references (183.84 s)
+and the main Stronghold driver (160.83 s). Inspect these for duplicate
+setup and combine related checks where possible. No checks were removed.
+
+The first WASI LLVM cache placement put runtime_bind on a noexec mount.
+Restoring the executable build root and placing only third_party build
+objects on shared memory fixed both runtime-allocate.o and runtime-trap.o
+in a direct Ninja retry. Separately, the thread lane exited 139 at 169 s.
+Clang 19 TSan requested personality(ADDR_NO_RANDOMIZE) during startup.
+The container denied it, also reproduced with setarch x86_64 -R /usr/bin/true.
+The kernel exposes read-only /proc/sys with mmap_rnd_bits 32. Retain the
+full sanitizer stage and require a fresh complete gate.
+
+Developed the next increment in isolation while this tree was frozen.
+Independent Tower text measurement now compares against the existing
+GTest utility object. Width bounds have to be applied before wrapping.
+A known outer size on an item need not be the basis of a percentage inside
+an intrinsic child. The ledger now reports 716 of 723, with six differences
+and one unsupported case. Replayed both corpora, including 236 callbacks,
+and compared 44,775 node visits across scalar and threaded runs. Of 5,120
+jobs, 3,120 ran off the calling thread in the recorded run. The native
+test-count driver built in the first gate verified all twelve library
+tests with one and four jobs (3.17 and 3.05 s). They map to 30 handwritten
+native registrations. The ledger gives the current commands. Further
+work includes grid input, overflow state across stretch measurement and
+isolated throughput and allocation measurements.
+
+### Flexbox host move and grid comparison
+
+The second tracked gate on 23fa74f14fb9d044c46ae9c90c939f89520f9510
+tested f902d52bd7bc73121e58d2dcc39f778034faf38c using the same git commit
+command as above. Queue wait 0 s, checkout 7.14 s, native inputs 248 s,
+ASan 526 s. The thread lane again failed at tsan_platform_linux.cpp:290
+after 252 s. The local time limit interrupted LLVM at step 763/1781,
+exit 124 after 900.67 s including cleanup. Logs and partial timings are
+../flexbox-evidence/gate-f902d52bd7bc-095946.log and
+../flexbox-evidence/checkpoints-f902d52bd7bc.log. Neither attempt created
+a commit. Preserve all sanitizer checks. Address the cold LLVM build cost
+with normal dependency caching before the next timed run.
+
+The workspace moved from node-a897e854 to Linux worker 6 during development
+on 725dbf3a. Checked the 3 tracked edits, 23 new files, identity and
+.githooks in /home/agent/projects/tower on Debian 12. Fast-forwarded to
+1b19e1c42ed0dd5661e991fe8ac60a5e5ce98bdc with the journal addition saved
+separately, then reapplied it after the concurrent Stronghold entry.
+The read-only Yoga revision is unchanged. Reran the copied native
+yogatests with --gtest_output=xml:../flexbox-evidence/host6-yoga.xml
+from Tower, 1,685 passed and the same single skip. Provisioned the
+Dockerfile's cross, SPIR-V, Wine and Playwright dependencies. Prepared
+pinned submodules, WASI SDK 34 and LLVM with the repository scripts in
+a clean detached checkout of the upstream base under the precommit
+workspace lock. Ran bash playground/scripts/setup-wasi.sh then
+TOWER_BUILD_JOBS=24 TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
+--reactors-only with the hook's LLVM host, WASM and reactor tools cache
+directories. See ../flexbox-evidence/host6-{setup,llvm}.log. This step
+prepares dependencies only. The tracked hook still runs the entire recipe.
+
+Added optional caller-owned grid declarations, sparse rectangle placement,
+line spans, auto-fill and auto-fit, track bounds, fractional allocation,
+baseline adjustments and ratio transfers. The HTML reader now drives
+both implementations for all 239 source files. The first connected grid
+pass had 267 matches, 114 differences and 79 unsupported. After addressing
+repeated tracks, trailing absolute edges, conflicting bounds and intrinsic
+sizing, host6-grid10.log has 371 grid matches, 52 differences and 37
+unsupported including the original skip. The combined command exits 1.
+All 723 top-level cases pass, including overflow flags for stretch and
+intrinsic sizing. Corrected the previous count of 461 grid registrations.
+There are 460 and one orphan display-contents test covered directly in
+Tower. The updated ledger gives the reproducible commands. The by-name
+host6-inventory.tsv has 4,043 registrations plus 23 benchmark/fuzz entries.
+
+Expanding to 65,536 seeds first found five one-step differences in cached
+widths at seeds 8570, 9298, 17326, 55183 and 56999. A two-node reduction
+changes 18.000002 to 18 to 18.01. The middle step reuses the half-width
+from the prior layout. Match cache keys using the reference tolerance
+and keep exact equality for numeric comparisons. The regression failed
+before the change and passed afterward. The new host confirmed 2,947,005
+node visits, 43,218 pixel checks, 768 measured visits and 236 reference
+calls with zero differences. All 16 tests passed with jobs 1 and 4 in
+4.65 and 4.72 s. The interpreted and native smoke tests passed. The
+independent scalar and three-worker runs agreed on 44,775 visits,
+3,717 of 5,120 requests running off the caller. See host6-checks10.log
+and host6-complete-flex.log under ../flexbox-evidence. Stronghold storage
+lifetimes, deeper generated trees, the remaining grid and API behavior,
+platform suites and hardware compute validation remain open.
+
+The LLVM preparation exited 0 in 680.70 s. After it finished, used the
+benchmark commands in the ledger on CPU 12. Preflight matched 21,672
+visits across three sizes. For 1,057 nodes the five-run median wall time
+for 1,024 cache hits was 71.541 microseconds in Tower and 145.245 in C++.
+For 1,024 changed layouts it was 70.062 ms and 66.667 ms respectively
+(about 14,616 and 15,360 updates/s). Both checksums agreed in all runs.
+The 752-byte Tower node gives one 794,864-byte setup request versus 1,289
+wrapped C++ requests for 752,344 bytes. Neither engine allocated on hits.
+Edits used zero Tower requests and 2,048 C++ requests for 524,288 bytes.
+Median process peaks were 4,204 and 4,944 KiB including harness and
+libraries. Results apply only to this fixed-size row workload. Raw logs
+are ../flexbox-evidence/host6-benchmark-{tower,cpp}-[1-5].log.
+
+For precommit, fetch origin main, stage the two TowerLanguage test CMake
+files, this journal, the flexbox ledger, library and hosted Tower tests.
+Record git write-tree and git rev-parse HEAD with the timed tracked
+commit command used above in ../flexbox-evidence/gate-<tree12>-<UTC>.log.
+Keep the tested index frozen and check the actual tree and fetched base
+again before the normal push. The hosted oracle suite remains separate
+from the self-contained library tests in the Jenkins recipe.
+
+### Host 6 gate diagnostics and grid tracking, 2026-12-26
+
+The tracked commit hook on b86bf3937d1259a774f522c4712cc901f6f26fb9
+based on 1b19e1c42ed0dd5661e991fe8ac60a5e5ce98bdc exited 1 after
+879.62 s, queue 0 s. No commit or push. See ../flexbox-evidence/
+gate-b86bf3937d12-110230.log and checkpoints-b86bf3937d12.log.
+Checkout took 5.75 s. With 14 build jobs the native inputs took 101 s,
+ASan 242 s and TSan 324 s, all successful. This resolves the launch
+failure on the previous machine. Native language and artifact lanes
+passed in 389 and 379 s. Native and Wasm opcode checks passed in 402 and
+254 s. Site packaging took 83 s. Node tests took 480 s, language checks
+359 s and bootstrap comparison 426 s. The release make failed twice.
+
+* Platform handoffs exited 127. A shared checkout for the Apple tools
+  lacked historical blobs in the partial clone and could not find
+  playground/scripts/build-native.sh. Collected the missing object IDs
+  from git rev-list --objects --missing=print for the three trees pinned
+  in package-macos.sh and check-platform-handoffs.sh. Used git fetch
+  --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none
+  origin --stdin with the 1,005 unique IDs in host6-handoff.missing.
+  In a fresh shared clone, verified checkout and write-tree against
+  dcd640ac37b163d1839406129ef1766ec4d32d09,
+  bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a and
+  b63a32f896a3dd8b9c00e6bf05b3751554fb891a.
+* Playwright exited 1 after 10.5 minutes with six workers, 199 passed,
+  28 graphics and compute failures and one skip. Saved failure traces
+  in host6-traces-b86bf3937d12. The NVIDIA driver lacked EGL at runtime.
+  In a private copy of the built playground, ran the mobile
+  graphics-projects.spec.mjs:183 test with DEBUG=pw:browser and the
+  required threads and backends. The original environment and loader
+  alone failed. Providing libEGL.so.1 alone fixed the test in 39.2 s.
+  Installed the Debian packages libegl1, libgles2, libvulkan1, vulkan-tools
+  and libwayland-client0 with apt-get install --no-install-recommends.
+  vulkaninfo --summary now identifies the RTX 3060 and both surface
+  extensions. These probes check the host browser environment only.
+
+Fetched and fast-forwarded to c7009f911ab633bed36e444ee2b0dcd8d2058595,
+preserving the journal and flexbox work. Developed the next grid cases
+in a separate copy while the candidate was frozen. Named rectangles
+and unknown names, optional shortest-lane placement, absolute offsets
+and resolving text and percentage edges after column sizing are now in
+Tower. A measured leaf must reconsider its constraints when available
+space changes. Setting scrollable auto tracks to their minimum regressed
+two fit-content cases. Retaining their natural sizes as growth limits
+fixed both. The new direct tests exercise direction, invalidation,
+unknown names and toggling the experimental display mode. Included
+flexbox in the existing check-language-ci.sh selection, since CTest
+registration alone did not select the group in the release script.
+
+The installed EGL retest passed in 27.4 s (host6-gpu-installed.log).
+Reran the ledger commands with the Linux x64 bootstrap and Clang 19.
+The 18 tests passed with jobs 1 and 4 in 3.60 and 3.72 s. Both smoke
+runs, all 65,536 seeds, 43,218 pixel checks, 64 measured trees and the
+21,672-visit benchmark preflight passed. The worker comparison had
+44,775 matching visits and 3,015 of 5,120 requests run off the caller.
+See host6-checks11.log. All 723 top-level cases still pass. The full
+239-file run exits 1, with 1,150 matching fixtures across 10,872 visits,
+32 grid differences and the single upstream skip. This includes matches
+for all 28 lane fixtures and 7 named-area fixtures. See host6-grid11.log
+and the regenerated host6-inventory.tsv. Next, address remaining grid
+sizing and spanning, then expand API and platform coverage. Stage the
+same paths plus playground/scripts/check-language-ci.sh and repeat the
+timed commit command, keeping the tree, base and results outside the
+candidate as before.
+
+### Host 6 selected tests and complete generated HTML run, 2026-12-26
+
+Tree e1583115516303256591a21d0f21ed9fb091e0d9 on
+c7009f911ab633bed36e444ee2b0dcd8d2058595 failed the tracked precommit.
+Queue 0 s, checkout 5.46 s. See ../flexbox-evidence/gate-e15831155163-111817.log
+and checkpoints-e15831155163.log. Native inputs passed in 103 s, ASan
+253 s, TSan 369 s, native language 423 s and native artifacts 407 s.
+WASI tests passed in 178 s. The previous platform failure is resolved.
+Windows and Apple handoffs passed in 555 s. Linker handoffs took 67 s,
+site packaging 70 s, bootstrap comparison 417 s, Node tests 523 s and
+native opcode differential tests 431 s. The Wasm opcode checks took
+247 s. Playwright passed 227 and skipped one mobile compiler-project test
+in 658 s with no failures. The hook exited 1 after 873.69 s and created
+no commit. Fetched and fast-forwarded to
+6a53f9737b5ae30602d5b9701c85fcd558072df4 before restaging.
+
+The first native CTest flexbox registration failed at the guest link in
+5.19 s (exit 8 in check-language-ci.sh). The library allocates a buffer
+when a grid exceeds its local track storage. The default bootstrap test
+runtime supplies tower_allocate. The guest runtime needs the compiler
+memory providers explicitly. Linking the archive alone then failed on
+bytes_reserve. Used the existing compiler_memory_links group for bytes,
+UTF-8 and allocator support. Replayed the command printed by ctest -N -V
+-R tower-selected-flexbox in the native build with --link for
+tower-compiler-bytes.o, tower-compiler-utf8.o and libtower-compiler-memory.a.
+All 20 tests in the development copy passed in 5.44 s with one job and
+5.40 s with four. See next-guest3-jobs-{1,4}.log.
+
+Used the pinned grid sizing and constraint behavior as a reference.
+Kept the exploratory edits in ../flexbox-evidence/host6-next until the
+hook drained. Range sizes now use the same grid line boundaries as
+placement. Bound fit-content columns before sizing dependent rows.
+Compute a common fractional size for overlapping requests. Resolve spans
+shortest first, sharing a starting size for equal spans and committing
+the greatest increase per track. Added a test that changes which span
+limits the middle column. Nested baselines use the first grid child.
+Resolving a percentage height can change an ancestor's intrinsic width.
+An early attempt to skip ratio transfers for definite sizes regressed two
+cases. Instead, preserve explicit minima independently of growth targets.
+
+The last enabled difference was at node 4 of
+grid_percent_items_nested_with_padding_margin. The height was 0x40c00000
+instead of 0x40c00004. A layout during measurement populated an otherwise
+reusable result for slightly different dimensions. Check exact requested
+sizes on revisits in one pass and keep tolerant reuse between passes.
+Reduced to three nodes with a 16.000002-point outer height and 5 percent
+leaf margins. Removing the new guard failed the raw-height assertion
+(host6-grid-before-cache.log). The rounded rectangle was identical.
+
+The HTML data-disabled attribute, generated C++ GTEST_SKIP and XML skip
+must agree. Run the extra live oracle comparison for this input in both
+directions. It fails on differences and reports SKIP on agreement.
+The unreachable browser expectations are excluded from pass counts.
+
+On the reconciled checkout, the commands in docs/flexbox.md produced
+host6-grid12.log with 723 top-level and 459 grid passes plus the one
+matching skip, no unsupported inputs and no differences over 10,878
+visits. The log matches next-skip.log byte for byte. Regenerated
+host6-inventory.tsv (4,043 tests and 23 other entries). Both bootstrap
+runs passed all 20 tests in 3.40 and 3.58 s. Both smoke runs, 65,536
+trees, 2,947,005 visits, 43,218 pixel samples and all 236 measured calls
+matched. Scalar and threaded runs agreed on 44,775 visits, with 3,011 of
+5,120 requests off the caller. Benchmark preflight agreed for all three
+sizes. See host6-checks12.log. The 472 open handwritten cases, separate
+native extras and binding, platform and API gaps are still tracked in
+the ledger. Stage the same 27 paths and rerun the timed tracked hook
+on the resulting tree. Retain the exact base and tree, per-stage output
+and archive hash in ../flexbox-evidence as above.
+
+### Host 6 qualification time limit, 2026-12-26
+
+On 6a53f9737b5ae30602d5b9701c85fcd558072df4 the timed hook for
+d9bae66d64ce75311af2a13f4fb729917fbddfa7 exited 1 at 900.64 s
+(queue 0 s, checkout 5.48 s). The 20-case flexbox CTest registrations
+both passed with the provider links, in 5.13 and 6.21 s. Native inputs,
+ASan, TSan, native language and native artifacts passed in 100, 258,
+348, 423 and 403 s. Site packaging took 76 s, WASI tests 178 s, linker
+handoffs 68 s and Windows and Apple handoffs 562 s. The two opcode runs
+passed in 431 and 260 s. Node tests took 529 s, bootstrap comparison
+432 s, Playwright 665 s (227 passed, one skipped), language checks
+376 s. The hook's 15-minute timeout returned 124 during hosted ELF.
+The final checks and archive did not complete. No commit or push.
+See ../flexbox-evidence/gate-d9bae66d64ce-113350.log and its checkpoint
+log. Main advanced during the run. Fetched and fast-forwarded to
+e26106be7eec54b74d33587b2a7f3daec2b2196e, preserving its journal changes.
+Requalify from the start using the same command and limits. Only the
+journal and upstream files differ from the prior candidate.

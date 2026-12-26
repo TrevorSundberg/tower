@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn next_number(state: u32*, limit: u32): u32 {
+    var x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x % limit;
+}
+
+fn generate(tree: FlexTree*, seed: u32): void {
+    var state = seed;
+    var root = flex_add(tree, 0);
+    var parent = flex_edit(tree, root);
+    var scales: f32[5] = {0, 1, 1.5, 2, 3};
+    tree.scale = scales[next_number(&state, 5)];
+    parent.width = flex_points(convert(f32, 50 + next_number(&state, 231)));
+    parent.height = flex_points(convert(f32, 50 + next_number(&state, 227)));
+    parent.axis = convert(FlexAxis, next_number(&state, 4));
+    parent.wrap = convert(FlexWrap, next_number(&state, 3));
+    parent.items = convert(FlexAlign, 1 + next_number(&state, 4));
+    var spacing: FlexAlign[6] = {FlexAlign.Start, FlexAlign.Center, FlexAlign.End,
+        FlexAlign.Between, FlexAlign.Around, FlexAlign.Evenly};
+    parent.justify = spacing[next_number(&state, 6)];
+    parent.content = spacing[next_number(&state, 6)];
+    parent.column_gap = flex_points(convert(f32, next_number(&state, 9)));
+    parent.row_gap = flex_points(convert(f32, next_number(&state, 7)));
+    flex_set(&parent.padding, FlexEdge.All, flex_points(convert(f32, next_number(&state, 8))));
+    flex_set(&parent.border, FlexEdge.Start, flex_points(convert(f32, next_number(&state, 4))));
+    var count = 2 + next_number(&state, 9);
+    for (var i: u32 = 0; i < count; i++) {
+        var id = flex_add(tree, root);
+        var child = flex_edit(tree, id);
+        child.width = flex_points(convert(f32, next_number(&state, 65)));
+        child.height = flex_points(convert(f32, next_number(&state, 65)));
+        child.order = convert(i32, next_number(&state, 5)) - 2;
+        if next_number(&state, 3) == 0 { child.grow = convert(f32, next_number(&state, 4)); }
+        if next_number(&state, 3) == 0 { child.shrink = 1; }
+        flex_set(&child.margin, convert(FlexEdge, next_number(&state, 9)),
+            flex_points(convert(f32, next_number(&state, 5))));
+        if next_number(&state, 9) == 0 { child.hidden = true; }
+        if next_number(&state, 11) == 0 {
+            child.position = FlexPosition.Absolute;
+            flex_set(&child.inset, FlexEdge.End, flex_percent(10));
+            flex_set(&child.inset, FlexEdge.Top, flex_points(7));
+        }
+        if next_number(&state, 3) == 0 {
+            var leaf = flex_edit(tree, flex_add(tree, id));
+            leaf.width = flex_percent(50);
+            leaf.height = flex_points(5);
+        }
+    }
+}

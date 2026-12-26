@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+// The fixture font has a ten-point advance and line height. Collapse
+// HTML whitespace before computing line breaks, retaining the original
+// buffer until both engines are done with the case.
+import tower;
+import oracle;
+import input;
+import ..library.flexbox.model;
+import ..library.libc;
+
+struct FixtureText { bytes: u8*; length: usize; longest: usize; column: bool; }
+
+fn text_input(start: u8*, end: u8*, column: bool): FixtureText {
+    var value: FixtureText = { bytes: start, column: column, ..default };
+    var word: usize = 0;
+    var cursor = start;
+    while cursor != end {
+        if *cursor > 32 {
+            if word == 0 && value.length != 0 {
+                start[value.length] = 32;
+                value.length++;
+            }
+            // The test utility measures UTF-8 bytes. Decode the HTML
+            // entity used by the vertical writing fixture before layout.
+            if *cursor == 38 && starts(cursor, "&ZeroWidthSpace;") {
+                start[value.length] = 226;
+                start[value.length + 1] = 128;
+                start[value.length + 2] = 139;
+                value.length += 3;
+                word += 3;
+                cursor += strlen("&ZeroWidthSpace;") - 1;
+            } else {
+                start[value.length] = *cursor;
+                value.length++;
+                word++;
+            }
+            if word > value.longest { value.longest = word; }
+        } else { word = 0; }
+        cursor++;
+    }
+    // For an unbroken string the caller first consumes the closing
+    // tag and then terminates the string at that boundary.
+    if start + value.length != end { start[value.length] = 0; }
+    return value;
+}
+
+fn text_limit(axis: FlexConstraint, natural: f32): f32 {
+    if axis.mode == FlexMode.Exactly || axis.value < natural { return axis.value; }
+    return natural;
+}
+
+fn text_measure(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var text = bits(FixtureText*, context);
+    var outer = text_limit(width, 10 * convert(f32, text.length));
+    var room = text.column ? outer : flex_max(outer, 10 * convert(f32, text.longest));
+    var first: usize = 0;
+    var line: usize = 0;
+    var lines: usize = 1;
+    // Test the full span from the first character on this line to the
+    // end of the next word. A single word can overflow a narrow column.
+    for (var i: usize = 0; i <= text.length; i++) {
+        if i != text.length && text.bytes[i] != 32 { continue; }
+        if first > line && 10 * convert(f32, i - line) > room {
+            line = first;
+            lines++;
+        }
+        first = i + 1;
+    }
+    return { width: outer, height: text_limit(height, 10 * convert(f32, lines)) };
+}
+
+extern fn YGNodeSetContext(node: ReferenceNode*, context: u8*): void;
+extern fn YGNodeSetMeasureFunc(node: ReferenceNode*, callback: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+
+// The pinned Linux baseline's tests/util/TestUtil.cpp.o already exports
+// this test helper. Pass the address straight to the C++ node.
+extern fn _ZN8facebook4yoga4test20IntrinsicSizeMeasureEPK6YGNodef13YGMeasureModefS5_(
+    node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64;
+
+fn reference_text(node: ReferenceNode*, text: FixtureText*): void {
+    YGNodeSetContext(node, text.bytes);
+    YGNodeSetMeasureFunc(node, _ZN8facebook4yoga4test20IntrinsicSizeMeasureEPK6YGNodef13YGMeasureModefS5_);
+}

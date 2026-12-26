@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+import pixels;
+
+enum FlexUnit: u8 { Unset, Points, Percent, Auto, MaxContent, Stretch }
+enum FlexDirection: u8 { Inherit, Ltr, Rtl }
+enum FlexAxis: u8 { Column, ColumnReverse, Row, RowReverse }
+enum FlexWrap: u8 { NoWrap, Wrap, Reverse }
+enum FlexAlign: u8 { Auto, Start, Center, End, Stretch, Baseline, Between, Around, Evenly }
+enum FlexPosition: u8 { Relative, Absolute, Static }
+enum FlexOverflow: u8 { Visible, Hidden, Scroll, Clip }
+enum FlexEdge: u8 { Left, Top, Right, Bottom, Start, End, Horizontal, Vertical, All }
+enum FlexMode: u8 { Undefined, Exactly, AtMost }
+
+// Optional grid data lives off the common flex path. Track arrays are
+// borrowed for as long as their corresponding style remains attached.
+enum FlexTrackUnit: u8 { Auto, Points, Percent, Fr, MinMax, MaxContent, FitContent }
+struct FlexTrackSize { unit: FlexTrackUnit; value: f32; }
+struct FlexTrack { min: FlexTrackSize; max: FlexTrackSize; range: bool; }
+struct FlexTracks { data: FlexTrack*; count: usize; }
+enum FlexRepeatMode: u8 { None, Fill, Fit }
+struct FlexRepeat { mode: FlexRepeatMode; start: usize; count: usize; }
+struct FlexLineIndex { value: i32; span: bool; }
+struct FlexArea {
+    name: u8*; top: i32; bottom: i32; left: i32; right: i32;
+}
+struct FlexTemplate {
+    names: FlexArea*; count: usize; width: i32; height: i32;
+}
+struct FlexTrackAxis {
+    tracks: FlexTracks; automatic: FlexTracks;
+    repeat: FlexRepeat;
+    start: FlexLineIndex; end: FlexLineIndex;
+}
+struct FlexGrid {
+    columns: FlexTrackAxis; rows: FlexTrackAxis;
+    justify_items: FlexAlign; justify_self: FlexAlign;
+    by_column: bool; dense: bool;
+    areas: FlexTemplate; area: u8*;
+}
+struct FlexRange { first: i32; span: i32; locked: bool; }
+
+// Compatibility bits use the public configuration values. See the
+// coverage ledger for the rules currently implemented.
+var FlexStretchBasis: u32 = 1;
+var FlexLegacyMinimum: u32 = 8;
+var FlexRunningTotals: u32 = 16;
+var FlexPreserveRowWidth: u32 = 32;
+var FlexIndefinitePercentHeight: u32 = 64;
+var FlexOuterBounds: u32 = 128;
+var FlexClampBasis: u32 = 256;
+var FlexLegacyPercentWidth: u32 = 512;
+var FlexBorderRatio: u32 = 1024;
+var FlexOverrideCross: u32 = 2048;
+var FlexIgnoreSmallFactors: u32 = 4096;
+var FlexDefaultErrata: u32 = 8184;
+
+struct FlexLength { value: f32; unit: FlexUnit; }
+struct FlexEdges { values: FlexLength[9]; }
+struct FlexSize { width: f32; height: f32; }
+struct FlexSides { left: f32; top: f32; right: f32; bottom: f32; }
+struct FlexConstraint { value: f32; mode: FlexMode; }
+struct FlexMeasurement {
+    x: FlexConstraint; y: FlexConstraint; size: FlexSize; frame: FlexSize;
+    direction: FlexDirection; scale: f32; errata: u32; valid: bool;
+}
+
+struct FlexStyle {
+    width: FlexLength; height: FlexLength;
+    min_width: FlexLength; min_height: FlexLength;
+    max_width: FlexLength; max_height: FlexLength;
+    basis: FlexLength; grow: f32; shrink: f32; ratio: f32;
+    column_gap: FlexLength; row_gap: FlexLength;
+    margin: FlexEdges; padding: FlexEdges; border: FlexEdges; inset: FlexEdges;
+    order: i32;
+    direction: FlexDirection; axis: FlexAxis; wrap: FlexWrap;
+    justify: FlexAlign; items: FlexAlign; content: FlexAlign; align: FlexAlign;
+    position: FlexPosition; hidden: bool; contents: bool; content_box: bool; overflow: FlexOverflow;
+    grid: FlexGrid*; display_grid: bool; display_lanes: bool;
+}
+
+struct FlexLayout {
+    position: FlexSides; size: FlexSize; raw: FlexSize;
+    margin: FlexSides; border: FlexSides; padding: FlexSides;
+    direction: FlexDirection; overflow: bool;
+}
+
+// Scratch belongs to the child. Sorting a line never rearranges the
+// caller's list of children, and a nested layout uses disjoint slots.
+struct FlexItem {
+    next: usize; basis: f32; main: f32; cross: f32; minimum: f32; hypothetical: f32; remaining: f32;
+    baseline: f32; ascent: f32; line_height: f32; violation: f32;
+    frozen: bool; auto_cross: bool; measure_cross: bool; measured: bool; align: FlexAlign;
+    column: FlexRange; row: FlexRange;
+}
+
+struct FlexNode {
+    parent: usize; first: usize; last: usize; sibling: usize;
+    style: FlexStyle; layout: FlexLayout; item: FlexItem;
+    measure: function(FlexSize, usize, FlexConstraint, FlexConstraint);
+    measurement: FlexMeasurement;
+    baseline: function(f32, usize, f32, f32);
+    baseline_child: usize; reference_baseline: bool;
+    context: usize;
+    dirty: bool; new_layout: bool; cached: bool; visited: bool; previous_overflow: bool;
+    last_owner: FlexSize; last_request: FlexSize; last_direction: FlexDirection;
+    last_scale: f32; last_errata: u32; last_web_basis: bool; last_lanes: bool; origin: FlexSides;
+}
+
+// A non-owning view. IDs are one-based, stable until the caller resets
+// the arena. All storage, including line workspace, comes from the caller.
+struct FlexTree {
+    nodes: FlexNode*; capacity: usize; count: usize; scale: f32; errata: u32; web_basis: bool; grid_lanes: bool;
+}
+
+fn flex_tree(storage: FlexNode*, count: usize): FlexTree {
+    return { nodes: storage, capacity: count, scale: 1, errata: FlexDefaultErrata, ..default };
+}
+
+fn flex_node(tree: FlexTree*, id: usize): FlexNode* {
+    if id == 0 || id > tree.count { trap("Invalid flexbox node", 0); }
+    return &tree.nodes[id - 1];
+}
+
+fn flex_dirty(tree: FlexTree*, id: usize): void {
+    while id != 0 {
+        var node = flex_node(tree, id);
+        node.measurement.valid = false;
+        if node.dirty { break; }
+        node.dirty = true;
+        id = node.parent;
+    }
+}
+
+fn flex_set_measure(tree: FlexTree*, id: usize, context: usize,
+    measure: function(FlexSize, usize, FlexConstraint, FlexConstraint)): void {
+    var node = flex_node(tree, id);
+    if measure != null && node.first != 0 { trap("A flexbox measure callback requires a leaf", 0); }
+    node.context = context;
+    node.measure = measure;
+    flex_dirty(tree, id);
+}
+
+fn flex_next_box(tree: FlexTree*, id: usize): usize {
+    var current = flex_node(tree, id);
+    while current.sibling == 0 && current.parent != 0 {
+        current = flex_node(tree, current.parent);
+        if !current.style.contents { return 0; }
+    }
+    return current.sibling;
+}
+
+// Descend through transparent nodes without reparenting their children.
+fn flex_box(tree: FlexTree*, id: usize): usize {
+    while id != 0 {
+        var node = flex_node(tree, id);
+        if !node.style.contents || node.style.hidden { break; }
+        id = node.first != 0 ? node.first : flex_next_box(tree, id);
+    }
+    return id;
+}
+
+fn flex_add(tree: FlexTree*, parent: usize): usize {
+    if tree.count == tree.capacity || parent > tree.count || tree.nodes == null {
+        trap("Invalid flexbox parent or exhausted node storage", 0);
+    }
+    if parent != 0 && flex_node(tree, parent).measure != null {
+        trap("Measured flexbox nodes must be leaves", 0);
+    }
+    tree.count++;
+    var id = tree.count;
+    var node = flex_node(tree, id);
+    *node = { parent: parent, dirty: true, new_layout: true, ..default };
+    node.layout.raw = { width: FlexUndefined, height: FlexUndefined };
+    node.layout.size = node.layout.raw;
+    if parent != 0 {
+        var owner = flex_node(tree, parent);
+        if owner.first == 0 { owner.first = id; }
+        else { flex_node(tree, owner.last).sibling = id; }
+        owner.last = id;
+        flex_dirty(tree, parent);
+    }
+    return id;
+}
+
+fn flex_edit(tree: FlexTree*, id: usize): FlexStyle* {
+    flex_dirty(tree, id);
+    return &flex_node(tree, id).style;
+}
+
+fn flex_set_order(tree: FlexTree*, id: usize, order: i32): void {
+    if flex_node(tree, id).style.order != order { flex_edit(tree, id).order = order; }
+}
+
+fn flex_points(value: f32): FlexLength { return { value: value, unit: FlexUnit.Points }; }
+fn flex_percent(value: f32): FlexLength { return { value: value, unit: FlexUnit.Percent }; }
+fn flex_auto(): FlexLength { return { value: 0, unit: FlexUnit.Auto }; }
+fn flex_resolve(length: FlexLength, parent: f32): f32 {
+    if length.unit == FlexUnit.Points { return length.value; }
+    if length.unit == FlexUnit.Percent { return length.value * parent * 0.01; }
+    return FlexUndefined;
+}
+
+fn flex_or(value: f32, fallback: f32): f32 { return value == value ? value : fallback; }
+fn flex_max(a: f32, b: f32): f32 { return a > b ? a : b; }
+fn flex_same(a: f32, b: f32): bool { return a == b || (a != a && b != b); }
+fn flex_same_size(a: FlexSize, b: FlexSize): bool {
+    return flex_same(a.width, b.width) && flex_same(a.height, b.height);
+}
+
+fn flex_set(edges: FlexEdges*, edge: FlexEdge, value: FlexLength): void {
+    edges.values[convert(usize, edge)] = value;
+}
+
+fn flex_edge(edges: FlexEdges*, edge: FlexEdge, rtl: bool): FlexLength {
+    var horizontal = edge == FlexEdge.Left || edge == FlexEdge.Right;
+    if horizontal {
+        var logical = (edge == FlexEdge.Left) != rtl ? FlexEdge.Start : FlexEdge.End;
+        var specified = edges.values[convert(usize, logical)];
+        if specified.unit != FlexUnit.Unset { return specified; }
+    }
+    var side = edges.values[convert(usize, edge)];
+    if side.unit != FlexUnit.Unset { return side; }
+    var axis = horizontal ? FlexEdge.Horizontal : FlexEdge.Vertical;
+    var pair = edges.values[convert(usize, axis)];
+    if pair.unit != FlexUnit.Unset { return pair; }
+    return edges.values[convert(usize, FlexEdge.All)];
+}
+
+fn flex_sides(edges: FlexEdges*, width: f32, rtl: bool, signed: bool): FlexSides {
+    var left = flex_or(flex_resolve(flex_edge(edges, FlexEdge.Left, rtl), width), 0);
+    var top = flex_or(flex_resolve(flex_edge(edges, FlexEdge.Top, rtl), width), 0);
+    var right = flex_or(flex_resolve(flex_edge(edges, FlexEdge.Right, rtl), width), 0);
+    var bottom = flex_or(flex_resolve(flex_edge(edges, FlexEdge.Bottom, rtl), width), 0);
+    if signed { return { left: left, top: top, right: right, bottom: bottom }; }
+    return { left: flex_max(left, 0), top: flex_max(top, 0),
+        right: flex_max(right, 0), bottom: flex_max(bottom, 0) };
+}
+
+fn flex_side(sides: FlexSides, edge: FlexEdge, rtl: bool): f32 {
+    if edge == FlexEdge.Start { return rtl ? sides.right : sides.left; }
+    if edge == FlexEdge.End { return rtl ? sides.left : sides.right; }
+    if edge == FlexEdge.Top { return sides.top; }
+    if edge == FlexEdge.Bottom { return sides.bottom; }
+    if edge == FlexEdge.Left { return sides.left; }
+    if edge == FlexEdge.Right { return sides.right; }
+    trap("A computed edge must be a single side", 0);
+    return 0;
+}

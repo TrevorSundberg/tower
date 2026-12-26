@@ -54,6 +54,7 @@ install(FILES ${scc_runtimes} DESTINATION scc-suite/share/tower ${scc_install})
 install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_components_test.tower scaffolding/library/graph_components_wrong.tower
   scaffolding/library/graph_components_expectations.tower scaffolding/library/sha256_test.tower scaffolding/library/float_bits_test.tower
   scaffolding/library/integer_bits_width_test.tower
+  scaffolding/library/flexbox.tower scaffolding/library/flexbox_test.tower
   scaffolding/library/float_text_test.tower scaffolding/library/temporal_region_test.tower
   scaffolding/library/test_data.tower scaffolding/library/work_graph_test.tower scaffolding/library/work_budget_test.tower
   scaffolding/library/entity_stage_ownership_test.tower
@@ -63,6 +64,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/crc32_test.tower scaffolding/library/zip_archive_crc_test.tower
   scaffolding/library/gzip_test.tower scaffolding/library/gzip_test_data.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})
+install(DIRECTORY scaffolding/library/flexbox DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES scaffolding/host/memory.tower scaffolding/host/memory_libc.tower scaffolding/host/memory_types.tower
   scaffolding/host/work_linux.tower scaffolding/host/work_dispatch.tower
   DESTINATION scc-suite/share/tower/host ${scc_install})

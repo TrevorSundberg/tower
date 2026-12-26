@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import pixels;
+
+// YogaTest.rounding_value. Exercise the three policies over the same
+// neighborhoods on either side of zero and of a negative half pixel.
+test() {
+    var offsets: f64[4] = {-0.01, -0.000001, 0.000001, 0.01};
+    for (var sign = -1; sign <= 1; sign += 2) {
+        var center = convert(f64, sign) * 6;
+        foreach (var delta in &offsets) {
+            var value = center + delta;
+            assert(flex_round(value, 2, FlexSnap.Nearest) == convert(f32, center));
+            assert(flex_round(value, 2, FlexSnap.Up) == convert(f32, center + (delta > 0.001 ? 0.5 : 0.0)));
+            assert(flex_round(value, 2, FlexSnap.Down) == convert(f32, center - (delta < -0.001 ? 0.5 : 0.0)));
+        }
+    }
+    var values: f64[8] = {-3.5, -3.4, -3.6, -3.499999, -3.500001, -3.5001, -3.00001, -3.0};
+    foreach (var x in &values) {
+        assert(flex_round(x, 1, FlexSnap.Down) == (x >= -3.00001 ? -3.0 : -4.0));
+        assert(flex_round(x, 1, FlexSnap.Up) == -3);
+        assert(flex_round(x, 1, FlexSnap.Nearest) == (x <= -3.5001 ? -4.0 : -3.0));
+    }
+    var missing = convert(f64, FlexUndefined);
+    var a = flex_round(missing, 1.5, FlexSnap.Nearest);
+    var b = flex_round(1.5, missing, FlexSnap.Nearest);
+    var c = flex_round(missing, missing, FlexSnap.Nearest);
+    assert(a != a && b != b && c != c);
+}

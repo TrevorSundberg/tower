@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import ..library.libc;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import trees;
+
+fn describe(tree: FlexTree*, refs: ReferenceNode**, seed: u32): void {
+    var p = &flex_node(tree, 1).style;
+    printf("%s seed=%zu axis=%zu wrap=%zu %s justify=%u content=%u\n", "root", convert(usize, seed),
+        convert(usize, p.axis), convert(usize, p.wrap), "alignment", convert(u32, p.justify), convert(u32, p.content));
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var n = flex_node(tree, id);
+        var ref = refs[id];
+        printf("%s id=%zu owner=%zu hidden=%zu %s w=%u h=%u\n", "node", id, n.parent, convert(usize, n.style.hidden),
+            n.style.position == FlexPosition.Absolute ? "absolute" : "flow", convert(u32, n.style.width.value), convert(u32, n.style.height.value));
+        printf("%s id=%zu grow=%zu shrink=%zu %s x=%08x y=%08x\n", "result", id, convert(usize, n.style.grow),
+            convert(usize, n.style.shrink), "local", bits(u32, n.layout.position.left), bits(u32, n.layout.position.top));
+        printf("%s id=%zu items=%zu align=%zu %s x=%08x y=%08x\n", "oracle", id, convert(usize, p.items),
+            convert(usize, n.style.align), "local", bits(u32, YGNodeLayoutGetLeft(ref)), bits(u32, YGNodeLayoutGetTop(ref)));
+    }
+}
+
+fn run_case(seed: u32, trace: bool): Comparison {
+    var nodes: FlexNode[24];
+    var refs: ReferenceNode*[25];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    generate(&tree, seed);
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "tree", seed: convert(usize, seed), ..default };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    if trace { describe(&tree, &refs[0], seed); }
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    flex_edit(&tree, 2).width = flex_points(71.5);
+    YGNodeStyleSetWidth(refs[2], 71.5);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
+    tree.scale = 2.5;
+    YGConfigSetPointScaleFactor(config, tree.scale);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
+    return c;
+}
+
+fn pixel_cases(): Comparison {
+    var c: Comparison = { name: "pixel", ..default };
+    var scales: f64[7] = {0, 0.5, 1, 1.5, 2, 3, 16};
+    var modes: FlexSnap[3] = {FlexSnap.Down, FlexSnap.Up, FlexSnap.Nearest};
+    var infinity = convert(f64, bits(f32, 2139095040));
+    var extreme: f64[9] = {infinity, -infinity, convert(f64, FlexUndefined),
+        4503599627370496.0, -4503599627370496.0, 16777216.25, -16777216.75,
+        0.0000000001, -0.0000000001};
+    foreach (var scale in &scales) {
+        foreach (var mode in &modes) {
+            foreach (var value in &extreme) {
+                var want = YGRoundValueToPixelGrid(value, scale, mode == FlexSnap.Up, mode == FlexSnap.Down);
+                compare_number(&c, "extreme", flex_round(value, scale, mode), want);
+                c.visits++;
+            }
+            for (var i = -1024; i <= 1024; i++) {
+                var value = convert(f64, i) / 37;
+                var want = YGRoundValueToPixelGrid(value, scale, mode == FlexSnap.Up, mode == FlexSnap.Down);
+                compare_number(&c, "round", flex_round(value, scale, mode), want);
+                c.visits++;
+            }
+        }
+    }
+    return c;
+}
+
+fn seed_value(value: u8*): u32 {
+    var result: u64 = 0;
+    while *value != 0 {
+        if *value < 48 || *value > 57 { trap("Expected an unsigned decimal seed", 0); }
+        result = result * 10 + convert(u64, *value - 48);
+        if result > 4294967295 { trap("Seed exceeds the generator state", 0); }
+        value++;
+    }
+    if result == 0 { trap("The generator needs a nonzero seed", 0); }
+    return convert(u32, result);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 { return run_case(seed_value(argv[1]), true).errors == 0 ? 0 : 1; }
+    if argc > 3 { return 2; }
+    var first: u32 = argc == 3 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 3 ? seed_value(argv[2]) : 1024;
+    if last < first { return 2; }
+    var pixels = pixel_cases();
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var total: usize = 0;
+    for (var seed = first; ; seed++) {
+        var c = run_case(seed, false);
+        visits += c.visits;
+        total++;
+        if c.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s trees=%zu visits=%zu failures=%zu %s samples=%u failures=%u\n",
+        "corpus", total, visits, failed, "pixels", convert(u32, pixels.visits), convert(u32, pixels.errors));
+    return failed != 0 || pixels.errors != 0 ? 1 : 0;
+}

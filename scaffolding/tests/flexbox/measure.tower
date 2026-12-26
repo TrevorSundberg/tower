@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct Call { width: FlexConstraint; height: FlexConstraint; }
+struct Trace { calls: Call[32]; count: usize; intrinsic: FlexSize; }
+
+extern fn YGNodeSetContext(node: ReferenceNode*, context: Trace*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Trace*;
+extern fn YGNodeMarkDirty(node: ReferenceNode*): void;
+extern fn YGNodeSetMeasureFunc(node: ReferenceNode*, callback: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+
+fn trace_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var trace = bits(Trace*, context);
+    if trace.count == sizeof(decltype(trace.calls)) / sizeof(Call) { trap("Unexpected callback count", 0); }
+    trace.calls[trace.count] = { width: x, height: y };
+    trace.count++;
+    var size = trace.intrinsic;
+    if x.mode == FlexMode.Exactly || x.value < size.width { size.width = x.value; }
+    if y.mode == FlexMode.Exactly || y.value < size.height { size.height = y.value; }
+    return size;
+}
+
+// SysV AMD64 returns a pair of floats in the low 64 bits of XMM0.
+// No double arithmetic is performed on the packed return value.
+fn reference_measure(node: ReferenceNode*, width: f32, wm: u32, height: f32, hm: u32): f64 {
+    var x: FlexConstraint = { value: width, mode: convert(FlexMode, wm) };
+    var y: FlexConstraint = { value: height, mode: convert(FlexMode, hm) };
+    var size = trace_measure(bits(usize, YGNodeGetContext(node)), x, y);
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn compare_calls(c: Comparison*, a: Trace*, b: Trace*): void {
+    compare_number(c, "call-count", convert(f32, a.count), convert(f32, b.count));
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        var x = a.calls[i];
+        var y = b.calls[i];
+        compare_number(c, "available-width", x.width.value, y.width.value);
+        compare_number(c, "available-height", x.height.value, y.height.value);
+        compare_flag(c, "width-mode", x.width.mode == y.width.mode);
+        compare_flag(c, "height-mode", x.height.mode == y.height.mode);
+    }
+}
+
+fn measure_case(seed: usize, calls: usize*): Comparison {
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    var root = flex_add(&tree, 0);
+    var text = flex_add(&tree, root);
+    var style = flex_edit(&tree, root);
+    style.axis = convert(FlexAxis, seed % 4);
+    if (seed & 4) != 0 { style.items = FlexAlign.Start; }
+    if (seed & 8) != 0 { style.overflow = FlexOverflow.Scroll; }
+    if (seed & 16) != 0 { flex_set(&flex_edit(&tree, text).padding, FlexEdge.Top, flex_percent(10)); }
+    if (seed & 32) != 0 { style.width = flex_points(100); }
+    var size: FlexSize = { width: 31.25, height: 12.5 };
+    var a: Trace = { intrinsic: size, ..default };
+    var b = a;
+    flex_set_measure(&tree, text, bits(usize, &a), trace_measure);
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[text], &b);
+    YGNodeSetMeasureFunc(refs[text], reference_measure);
+    var c: Comparison = { name: "measure", seed: seed, ..default };
+    var owner: FlexSize = { width: 100, height: 100 };
+    for (var pass = 0; pass < 6; pass++) {
+        if pass == 2 { owner.height = 60; }
+        if pass == 3 { owner.width = 150; }
+        if pass == 4 {
+            a.intrinsic.width = 21.75;
+            b.intrinsic = a.intrinsic;
+            flex_dirty(&tree, text);
+            YGNodeMarkDirty(refs[text]);
+            compare_flag(&c, "invalidated-text", flex_node(&tree, text).dirty == YGNodeIsDirty(refs[text]));
+            compare_flag(&c, "invalidated-parent", flex_node(&tree, root).dirty == YGNodeIsDirty(refs[root]));
+        }
+        compare_tree(&tree, &refs[0], &c, owner, pass == 5 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        compare_calls(&c, &a, &b);
+    }
+    *calls += b.count;
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var visits: usize = 0;
+    var bad: usize = 0;
+    var calls: usize = 0;
+    var cases: usize = 64;
+    for (var seed: usize = 0; seed < cases; seed++) {
+        var c = measure_case(seed, &calls);
+        if c.errors > 0 { bad++; }
+        visits += c.visits;
+    }
+    printf("%s trees=%zu visits=%zu failures=%zu %s=%u\n",
+        "measure", cases, visits, bad, "reference-calls", convert(u32, calls), 0);
+    return bad == 0 ? 0 : 1;
+}

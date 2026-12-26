@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MIT
+// Linux x64, single-thread benchmark. Link wrapping counts only direct
+// arena requests and C++ new calls from the reference executable.
+import tower;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import oracle;
+
+import counter;
+
+fn tick(clock: i32): usize {
+    var stamp: i64[2];
+    if clock_gettime(clock, &stamp[0]) != 0 { trap("clock_gettime failed", 0); }
+    return convert(usize, stamp[0]) * 1000000000 + convert(usize, stamp[1]);
+}
+
+// Each row has independent children. Changing a width affects that row,
+// while most siblings are eligible for reuse. Both engines start with an
+// identical column and update the same first cell in alternating steps.
+fn prepare(rows: usize, columns: usize): FlexTree {
+    var count = 1 + rows * (columns + 1);
+    var storage = alloc(FlexNode, count);
+    if storage == null { trap("Cannot allocate benchmark storage", 0); }
+    var tree = flex_tree(storage, count);
+    var root = flex_add(&tree, 0);
+    flex_edit(&tree, root).width = flex_points(convert(f32, 24 * columns));
+    flex_edit(&tree, root).height = flex_points(convert(f32, 40 * rows));
+    for (var i: usize = 0; i < rows; i++) {
+        var row = flex_add(&tree, root);
+        var style = flex_edit(&tree, row);
+        style.axis = FlexAxis.Row;
+        style.height = flex_points(40);
+        style.column_gap = flex_points(1);
+        for (var j: usize = 0; j < columns; j++) {
+            var cell = flex_edit(&tree, flex_add(&tree, row));
+            cell.grow = 1;
+            cell.width = flex_points(16);
+            cell.height = flex_points(24);
+        }
+    }
+    return tree;
+}
+
+fn check(rows: usize, columns: usize): bool {
+    var tree = prepare(rows, columns);
+    defer free(tree.nodes);
+    var refs = alloc(ReferenceNode*, tree.count + 1);
+    if refs == null { return false; }
+    defer free(refs);
+    var config = oracle_open(&tree, refs, tree.count + 1);
+    defer oracle_close(config, refs);
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var c: Comparison = { name: "benchmark", seed: tree.count, ..default };
+    for (var i: usize = 0; i < 18; i++) {
+        if i >= 2 {
+            var width: f32 = i % 2 == 0 ? 21 : 16;
+            flex_edit(&tree, 3).width = flex_points(width);
+            YGNodeStyleSetWidth(refs[3], width);
+        }
+        compare_tree(&tree, refs, &c, owner, FlexDirection.Ltr);
+    }
+    printf("%s nodes=%zu passes=%zu visits=%zu %s=%u record-bytes=%u\n",
+        "preflight", tree.count, c.pass, c.visits, "errors", convert(u32, c.errors), convert(u32, sizeof(FlexNode)));
+    return c.errors == 0;
+}
+
+fn report(engine: u8*, phase: u8*, nodes: usize, wall: usize, cpu: usize, count: Counter): void {
+    if count.calls > 4294967295 || count.bytes > 4294967295 { trap("Benchmark report overflow", 0); }
+    printf("%s nodes=%zu wall-ns=%zu cpu-ns=%zu phase=%s calls=%u bytes=%u\n", engine, nodes, wall, cpu,
+        phase, convert(u32, count.calls), convert(u32, count.bytes));
+}
+
+fn sample(engine: u8*, rows: usize, columns: usize, iterations: usize): void {
+    var reference = strcmp(engine, "cpp") == 0;
+    var count: Counter = default;
+    var tree: FlexTree = default;
+    var config: ReferenceConfig* = null;
+    var refs: ReferenceNode** = null;
+    if reference {
+        tree = prepare(rows, columns);
+        refs = alloc(ReferenceNode*, tree.count + 1);
+        if refs == null { trap("Cannot allocate reference handles", 0); }
+    }
+    var start = tick(1);
+    var cpu = tick(3);
+    session().target = &count;
+    if reference {
+        config = oracle_open(&tree, refs, tree.count + 1);
+        YGNodeCalculateLayout(refs[1], FlexUndefined, FlexUndefined, 1);
+    } else {
+        tree = prepare(rows, columns);
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    }
+    session().target = null;
+    var elapsed = tick(3) - cpu;
+    report(engine, "setup", tree.count, tick(1) - start, elapsed, count);
+    if count.calls == 0 || (!reference && (count.calls != 1 || count.bytes != tree.count * sizeof(FlexNode))) {
+        trap("Allocation counter did not observe setup", 0);
+    }
+    if reference { free(tree.nodes); }
+    for (var phase = 0; phase < 2; phase++) {
+        var checksum: usize = 0;
+        count = default;
+        start = tick(1);
+        cpu = tick(3);
+        session().target = &count;
+        for (var i: usize = 0; i < iterations; i++) {
+            var width: f32 = i % 2 == 0 ? 21 : 16;
+            if reference {
+                if phase == 1 { YGNodeStyleSetWidth(refs[3], width); }
+                YGNodeCalculateLayout(refs[1], FlexUndefined, FlexUndefined, 1);
+                checksum += convert(usize, YGNodeLayoutGetWidth(refs[3]));
+            } else {
+                if phase == 1 { flex_edit(&tree, 3).width = flex_points(width); }
+                flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+                checksum += convert(usize, flex_node(&tree, 3).layout.size.width);
+            }
+        }
+        session().target = null;
+        elapsed = tick(3) - cpu;
+        report(engine, phase == 0 ? "cache" : "change", tree.count, tick(1) - start, elapsed, count);
+        printf("%s iterations=%zu checksum=%zu nodes=%zu %s\n", engine, iterations, checksum, tree.count,
+            phase == 0 ? "cache" : "change", 0, 0);
+    }
+    if reference { oracle_close(config, refs); free(refs); }
+    else { free(tree.nodes); }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    session().target = null;
+    if argc != 2 { return 2; }
+    var mode = argv[1];
+    if strcmp(mode, "check") == 0 {
+        return check(1, 8) && check(8, 16) && check(32, 32) ? 0 : 1;
+    }
+    if strcmp(mode, "tower") != 0 && strcmp(mode, "cpp") != 0 { return 2; }
+    sample(mode, 1, 8, 32768);
+    sample(mode, 8, 16, 8192);
+    sample(mode, 32, 32, 1024);
+    return 0;
+}

@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+import tower;
+
+struct Counter { calls: usize; bytes: usize; }
+struct Session { target: Counter*; }
+fn initial_session(): Session* {
+    var state = alloc(Session, 1);
+    state.target = null;
+    return state;
+}
+fn session(): Session* { return comptime(initial_session()); }
+
+extern fn clock_gettime(clock: i32, value: i64*): i32;
+extern fn __real_tower_allocate(count: usize, size: usize): void*;
+extern fn __real__Znwm(bytes: usize): void*;
+extern fn __real__ZnwmRKSt9nothrow_t(bytes: usize, tag: void*): void*;
+
+fn account(bytes: usize): void {
+    var active_counter = session().target;
+    if active_counter != null {
+        active_counter.calls++;
+        active_counter.bytes += bytes;
+    }
+}
+
+export fn __wrap_tower_allocate(count: usize, size: usize): void* {
+    account(count * size);
+    return __real_tower_allocate(count, size);
+}
+
+export fn __wrap__Znwm(bytes: usize): void* {
+    account(bytes);
+    return __real__Znwm(bytes);
+}
+
+export fn __wrap__ZnwmRKSt9nothrow_t(bytes: usize, tag: void*): void* {
+    account(bytes);
+    return __real__ZnwmRKSt9nothrow_t(bytes, tag);
+}

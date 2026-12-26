@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: MIT
+// Test-only Linux x64 interface to the separately built reference. No
+// flexbox library module imports this file or links to the reference.
+import tower;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct ReferenceNode { opaque: u8; }
+struct ReferenceConfig { opaque: u8; }
+
+extern fn YGConfigNew(): ReferenceConfig*;
+extern fn YGConfigFree(config: ReferenceConfig*): void;
+extern fn YGConfigSetPointScaleFactor(config: ReferenceConfig*, scale: f32): void;
+extern fn YGConfigSetErrata(config: ReferenceConfig*, mask: u32): void;
+extern fn YGConfigSetExperimentalFeatureEnabled(config: ReferenceConfig*, feature: u32, enabled: bool): void;
+extern fn YGConfigGetErrata(config: ReferenceConfig*): u32;
+extern fn YGNodeNewWithConfig(config: ReferenceConfig*): ReferenceNode*;
+extern fn YGNodeFreeRecursive(node: ReferenceNode*): void;
+extern fn YGNodeInsertChild(node: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn YGNodeGetChildCount(node: ReferenceNode*): usize;
+extern fn YGNodeGetChild(node: ReferenceNode*, index: usize): ReferenceNode*;
+extern fn YGNodeGetOwner(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeCalculateLayout(node: ReferenceNode*, width: f32, height: f32, direction: u32): void;
+extern fn YGNodeLayoutGetLeft(node: ReferenceNode*): f32;
+extern fn YGNodeLayoutGetTop(node: ReferenceNode*): f32;
+extern fn YGNodeLayoutGetRight(node: ReferenceNode*): f32;
+extern fn YGNodeLayoutGetBottom(node: ReferenceNode*): f32;
+extern fn YGNodeLayoutGetWidth(node: ReferenceNode*): f32;
+extern fn YGNodeLayoutGetHeight(node: ReferenceNode*): f32;
+extern fn YGNodeLayoutGetRawWidth(node: ReferenceNode*): f32;
+extern fn YGNodeLayoutGetRawHeight(node: ReferenceNode*): f32;
+extern fn YGNodeLayoutGetMargin(node: ReferenceNode*, edge: u32): f32;
+extern fn YGNodeLayoutGetPadding(node: ReferenceNode*, edge: u32): f32;
+extern fn YGNodeLayoutGetBorder(node: ReferenceNode*, edge: u32): f32;
+extern fn YGNodeLayoutGetDirection(node: ReferenceNode*): u32;
+extern fn YGNodeLayoutGetHadOverflow(node: ReferenceNode*): bool;
+extern fn YGNodeGetHasNewLayout(node: ReferenceNode*): bool;
+extern fn YGNodeSetHasNewLayout(node: ReferenceNode*, fresh: bool): void;
+extern fn YGNodeIsDirty(node: ReferenceNode*): bool;
+extern fn YGNodeStyleGetOrder(node: ReferenceNode*): i32;
+extern fn YGNodeStyleSetDirection(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetFlexDirection(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetFlexWrap(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetJustifyContent(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetAlignItems(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetAlignContent(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetAlignSelf(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetPositionType(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetDisplay(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetOverflow(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetBoxSizing(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetOrder(node: ReferenceNode*, value: i32): void;
+extern fn YGNodeStyleSetFlexGrow(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetFlexShrink(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetAspectRatio(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetWidth(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetWidthMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetWidthStretch(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetHeightMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetHeightStretch(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetFlexBasisMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetFlexBasisStretch(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetWidthPercent(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetHeight(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetHeightPercent(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMinWidth(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMinWidthPercent(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMinHeight(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMinHeightPercent(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMaxWidth(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMaxWidthPercent(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMaxHeight(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMaxHeightPercent(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetFlexBasis(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetFlexBasisPercent(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeStyleSetMargin(node: ReferenceNode*, edge: u32, value: f32): void;
+extern fn YGNodeStyleSetMarginPercent(node: ReferenceNode*, edge: u32, value: f32): void;
+extern fn YGNodeStyleSetMarginAuto(node: ReferenceNode*, edge: u32): void;
+extern fn YGNodeStyleSetPadding(node: ReferenceNode*, edge: u32, value: f32): void;
+extern fn YGNodeStyleSetPaddingPercent(node: ReferenceNode*, edge: u32, value: f32): void;
+extern fn YGNodeStyleSetBorder(node: ReferenceNode*, edge: u32, value: f32): void;
+extern fn YGNodeStyleSetPosition(node: ReferenceNode*, edge: u32, value: f32): void;
+extern fn YGNodeStyleSetPositionPercent(node: ReferenceNode*, edge: u32, value: f32): void;
+extern fn YGNodeStyleSetPositionAuto(node: ReferenceNode*, edge: u32): void;
+extern fn YGNodeStyleSetGap(node: ReferenceNode*, gutter: u32, value: f32): void;
+extern fn YGNodeStyleSetGapPercent(node: ReferenceNode*, gutter: u32, value: f32): void;
+extern fn YGRoundValueToPixelGrid(value: f64, scale: f64, ceil: bool, floor: bool): f32;
+
+fn oracle_length(node: ReferenceNode*, value: FlexLength,
+    points: function(void, ReferenceNode*, f32), percent: function(void, ReferenceNode*, f32)): void {
+    if value.unit == FlexUnit.Points { points(node, value.value); }
+    if value.unit == FlexUnit.Percent { percent(node, value.value); }
+}
+
+fn oracle_gap(node: ReferenceNode*, gutter: u32, gap: FlexLength): void {
+    if gap.unit == FlexUnit.Points { YGNodeStyleSetGap(node, gutter, gap.value); }
+    if gap.unit == FlexUnit.Percent { YGNodeStyleSetGapPercent(node, gutter, gap.value); }
+}
+
+extern fn YGNodeStyleSetGridTemplateColumnsCount(node: ReferenceNode*, count: usize): void;
+extern fn YGNodeStyleSetGridTemplateRowsCount(node: ReferenceNode*, count: usize): void;
+extern fn YGNodeStyleSetGridAutoColumnsCount(node: ReferenceNode*, count: usize): void;
+extern fn YGNodeStyleSetGridAutoRowsCount(node: ReferenceNode*, count: usize): void;
+extern fn YGNodeStyleSetGridTemplateColumn(node: ReferenceNode*, index: usize, unit: u32, size: f32): void;
+extern fn YGNodeStyleSetGridTemplateRow(node: ReferenceNode*, index: usize, unit: u32, size: f32): void;
+extern fn YGNodeStyleSetGridAutoColumn(node: ReferenceNode*, index: usize, unit: u32, size: f32): void;
+extern fn YGNodeStyleSetGridAutoRow(node: ReferenceNode*, index: usize, unit: u32, size: f32): void;
+extern fn YGNodeStyleSetGridTemplateColumnMinMax(node: ReferenceNode*, index: usize, a: u32, x: f32, b: u32, y: f32): void;
+extern fn YGNodeStyleSetGridTemplateRowMinMax(node: ReferenceNode*, index: usize, a: u32, x: f32, b: u32, y: f32): void;
+extern fn YGNodeStyleSetGridAutoColumnMinMax(node: ReferenceNode*, index: usize, a: u32, x: f32, b: u32, y: f32): void;
+extern fn YGNodeStyleSetGridAutoRowMinMax(node: ReferenceNode*, index: usize, a: u32, x: f32, b: u32, y: f32): void;
+extern fn YGNodeStyleSetGridColumnStart(node: ReferenceNode*, line: i32): void;
+extern fn YGNodeStyleSetGridColumnEnd(node: ReferenceNode*, line: i32): void;
+extern fn YGNodeStyleSetGridRowStart(node: ReferenceNode*, line: i32): void;
+extern fn YGNodeStyleSetGridRowEnd(node: ReferenceNode*, line: i32): void;
+extern fn YGNodeStyleSetGridColumnStartSpan(node: ReferenceNode*, span: i32): void;
+extern fn YGNodeStyleSetGridColumnEndSpan(node: ReferenceNode*, span: i32): void;
+extern fn YGNodeStyleSetGridRowStartSpan(node: ReferenceNode*, span: i32): void;
+extern fn YGNodeStyleSetGridRowEndSpan(node: ReferenceNode*, span: i32): void;
+extern fn YGNodeStyleSetJustifyItems(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetJustifySelf(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetGridAutoFlow(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeStyleSetGridTemplateAreasCount(node: ReferenceNode*, rows: usize, columns: usize, count: usize): void;
+extern fn YGNodeStyleSetGridTemplateArea(node: ReferenceNode*, index: usize, name: u8*, top: i32, bottom: i32, left: i32, right: i32): void;
+extern fn YGNodeStyleSetGridArea(node: ReferenceNode*, name: u8*): void;
+extern fn YGNodeStyleSetGridTemplateColumnsAutoRepeat(node: ReferenceNode*, mode: u32, start: usize, count: usize): void;
+extern fn YGNodeStyleSetGridTemplateRowsAutoRepeat(node: ReferenceNode*, mode: u32, start: usize, count: usize): void;
+
+fn oracle_index(node: ReferenceNode*, index: FlexLineIndex,
+    line: function(void, ReferenceNode*, i32), span: function(void, ReferenceNode*, i32)): void {
+    if index.span { span(node, index.value); }
+    else if index.value != 0 { line(node, index.value); }
+}
+
+fn oracle_tracks(node: ReferenceNode*, list: FlexTracks,
+    count: function(void, ReferenceNode*, usize),
+    single: function(void, ReferenceNode*, usize, u32, f32),
+    range: function(void, ReferenceNode*, usize, u32, f32, u32, f32)): void {
+    if list.count == 0 { return; }
+    count(node, list.count);
+    for (var i: usize = 0; i < list.count; i++) {
+        var cell = &list.data[i];
+        var unit = convert(u32, cell.min.unit);
+        if cell.range { range(node, i, unit, cell.min.value, convert(u32, cell.max.unit), cell.max.value); }
+        else { single(node, i, unit, cell.min.value); }
+    }
+}
+
+fn oracle_justify(value: FlexAlign): u32 {
+    if value == FlexAlign.Start { return 8; }
+    if value == FlexAlign.End { return 9; }
+    if value == FlexAlign.Stretch { return 7; }
+    return convert(u32, value);
+}
+
+fn oracle_grid(node: ReferenceNode*, grid: FlexGrid*): void {
+    var areas = &grid.areas;
+    if areas.width > 0 {
+        YGNodeStyleSetGridTemplateAreasCount(node, convert(usize, areas.height), convert(usize, areas.width), areas.count);
+        for (var i: usize = 0; i < areas.count; i++) {
+            var area = &areas.names[i];
+            YGNodeStyleSetGridTemplateArea(node, i, area.name, area.top, area.bottom, area.left, area.right);
+        }
+    }
+    if grid.area != null { YGNodeStyleSetGridArea(node, grid.area); }
+    YGNodeStyleSetGridAutoFlow(node, convert(u32, grid.by_column) * 2 + convert(u32, grid.dense));
+    oracle_tracks(node, grid.columns.tracks, YGNodeStyleSetGridTemplateColumnsCount,
+        YGNodeStyleSetGridTemplateColumn, YGNodeStyleSetGridTemplateColumnMinMax);
+    oracle_tracks(node, grid.rows.tracks, YGNodeStyleSetGridTemplateRowsCount,
+        YGNodeStyleSetGridTemplateRow, YGNodeStyleSetGridTemplateRowMinMax);
+    oracle_tracks(node, grid.columns.automatic, YGNodeStyleSetGridAutoColumnsCount,
+        YGNodeStyleSetGridAutoColumn, YGNodeStyleSetGridAutoColumnMinMax);
+    oracle_tracks(node, grid.rows.automatic, YGNodeStyleSetGridAutoRowsCount,
+        YGNodeStyleSetGridAutoRow, YGNodeStyleSetGridAutoRowMinMax);
+    var columns = grid.columns.repeat;
+    var rows = grid.rows.repeat;
+    if columns.mode != FlexRepeatMode.None {
+        YGNodeStyleSetGridTemplateColumnsAutoRepeat(node, convert(u32, columns.mode), columns.start, columns.count);
+    }
+    if rows.mode != FlexRepeatMode.None {
+        YGNodeStyleSetGridTemplateRowsAutoRepeat(node, convert(u32, rows.mode), rows.start, rows.count);
+    }
+    oracle_index(node, grid.columns.start, YGNodeStyleSetGridColumnStart, YGNodeStyleSetGridColumnStartSpan);
+    oracle_index(node, grid.columns.end, YGNodeStyleSetGridColumnEnd, YGNodeStyleSetGridColumnEndSpan);
+    oracle_index(node, grid.rows.start, YGNodeStyleSetGridRowStart, YGNodeStyleSetGridRowStartSpan);
+    oracle_index(node, grid.rows.end, YGNodeStyleSetGridRowEnd, YGNodeStyleSetGridRowEndSpan);
+    if grid.justify_items != FlexAlign.Auto { YGNodeStyleSetJustifyItems(node, oracle_justify(grid.justify_items)); }
+    if grid.justify_self != FlexAlign.Auto { YGNodeStyleSetJustifySelf(node, oracle_justify(grid.justify_self)); }
+}
+
+fn oracle_style(node: ReferenceNode*, style: FlexStyle*): void {
+    YGNodeStyleSetFlexDirection(node, convert(u32, style.axis));
+    YGNodeStyleSetDirection(node, convert(u32, style.direction));
+    YGNodeStyleSetFlexWrap(node, convert(u32, style.wrap));
+    YGNodeStyleSetOrder(node, style.order);
+    YGNodeStyleSetDisplay(node, style.display_grid ? 3 : (style.contents ? 2 : convert(u32, style.hidden)));
+    if style.display_lanes { YGNodeStyleSetDisplay(node, 4); }
+    if style.grid != null { oracle_grid(node, style.grid); }
+    YGNodeStyleSetOverflow(node, convert(u32, style.overflow));
+    YGNodeStyleSetBoxSizing(node, convert(u32, style.content_box));
+    if style.position == FlexPosition.Absolute { YGNodeStyleSetPositionType(node, 2); }
+    if style.position == FlexPosition.Static { YGNodeStyleSetPositionType(node, 0); }
+    if style.items != FlexAlign.Auto { YGNodeStyleSetAlignItems(node, convert(u32, style.items)); }
+    if style.content != FlexAlign.Auto { YGNodeStyleSetAlignContent(node, convert(u32, style.content)); }
+    YGNodeStyleSetAlignSelf(node, convert(u32, style.align));
+    var justify = convert(u32, style.justify);
+    if justify >= convert(u32, FlexAlign.Between) { justify -= 2; }
+    if style.justify == FlexAlign.Stretch { justify = 7; }
+    if style.justify != FlexAlign.Auto { YGNodeStyleSetJustifyContent(node, justify); }
+    if style.ratio > 0 { YGNodeStyleSetAspectRatio(node, style.ratio); }
+    if style.grow != 0 { YGNodeStyleSetFlexGrow(node, style.grow); }
+    if style.shrink != 0 { YGNodeStyleSetFlexShrink(node, style.shrink); }
+    if style.width.unit == FlexUnit.MaxContent { YGNodeStyleSetWidthMaxContent(node); }
+    if style.width.unit == FlexUnit.Stretch { YGNodeStyleSetWidthStretch(node); }
+    if style.height.unit == FlexUnit.MaxContent { YGNodeStyleSetHeightMaxContent(node); }
+    if style.height.unit == FlexUnit.Stretch { YGNodeStyleSetHeightStretch(node); }
+    if style.basis.unit == FlexUnit.MaxContent { YGNodeStyleSetFlexBasisMaxContent(node); }
+    if style.basis.unit == FlexUnit.Stretch { YGNodeStyleSetFlexBasisStretch(node); }
+    oracle_length(node, style.width, YGNodeStyleSetWidth, YGNodeStyleSetWidthPercent);
+    oracle_length(node, style.height, YGNodeStyleSetHeight, YGNodeStyleSetHeightPercent);
+    oracle_length(node, style.min_width, YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent);
+    oracle_length(node, style.min_height, YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent);
+    oracle_length(node, style.max_width, YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent);
+    oracle_length(node, style.max_height, YGNodeStyleSetMaxHeight, YGNodeStyleSetMaxHeightPercent);
+    oracle_length(node, style.basis, YGNodeStyleSetFlexBasis, YGNodeStyleSetFlexBasisPercent);
+    oracle_gap(node, 0, style.column_gap);
+    oracle_gap(node, 1, style.row_gap);
+    for (var edge: u32 = 0; edge <= convert(u32, FlexEdge.All); edge++) {
+        var i = convert(usize, edge);
+        var m = style.margin.values[i];
+        var p = style.padding.values[i];
+        var b = style.border.values[i];
+        var a = style.inset.values[i];
+        if m.unit == FlexUnit.Points { YGNodeStyleSetMargin(node, edge, m.value); }
+        if m.unit == FlexUnit.Percent { YGNodeStyleSetMarginPercent(node, edge, m.value); }
+        if m.unit == FlexUnit.Auto { YGNodeStyleSetMarginAuto(node, edge); }
+        if p.unit == FlexUnit.Points { YGNodeStyleSetPadding(node, edge, p.value); }
+        if p.unit == FlexUnit.Percent { YGNodeStyleSetPaddingPercent(node, edge, p.value); }
+        if b.unit == FlexUnit.Points { YGNodeStyleSetBorder(node, edge, b.value); }
+        if a.unit == FlexUnit.Points { YGNodeStyleSetPosition(node, edge, a.value); }
+        if a.unit == FlexUnit.Percent { YGNodeStyleSetPositionPercent(node, edge, a.value); }
+        if a.unit == FlexUnit.Auto { YGNodeStyleSetPositionAuto(node, edge); }
+    }
+}
+
+struct Comparison {
+    name: u8*; seed: usize; pass: usize; node: usize; errors: usize; visits: usize; verbose: bool;
+}
+
+extern fn printf(fmt: u8*, name: u8*, seed: usize, pass: usize, node: usize,
+    field: u8*, got: u32, want: u32): i32;
+
+fn compare_number(c: Comparison*, field: u8*, actual: f32, want: f32): void {
+    if flex_same(actual, want) { return; }
+    if c.errors == 0 || c.verbose {
+        printf("DIFF %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n",
+            c.name, c.seed, c.pass, c.node, field, bits(u32, actual), bits(u32, want));
+    }
+    c.errors++;
+}
+
+fn compare_flag(c: Comparison*, field: u8*, same: bool): void {
+    if same { return; }
+    if c.errors == 0 || c.verbose {
+        printf("DIFF %s seed=%zu pass=%zu node=%zu %s mismatch\n",
+            c.name, c.seed, c.pass, c.node, field, 0, 0);
+    }
+    c.errors++;
+}
+
+fn oracle_open(tree: FlexTree*, refs: ReferenceNode**, capacity: usize): ReferenceConfig* {
+    if tree.count == 0 || tree.count >= capacity { trap("Missing oracle node storage", 0); }
+    var config = YGConfigNew();
+    if YGConfigGetErrata(config) != FlexDefaultErrata { trap("Reference defaults changed", 0); }
+    YGConfigSetErrata(config, tree.errata);
+    YGConfigSetExperimentalFeatureEnabled(config, 0, tree.web_basis);
+    YGConfigSetExperimentalFeatureEnabled(config, 2, tree.grid_lanes);
+    YGConfigSetPointScaleFactor(config, tree.scale);
+    refs[0] = null;
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var node = flex_node(tree, id);
+        var ref = YGNodeNewWithConfig(config);
+        refs[id] = ref;
+        oracle_style(ref, &node.style);
+        if node.parent != 0 {
+            var parent = refs[node.parent];
+            YGNodeInsertChild(parent, ref, YGNodeGetChildCount(parent));
+        } else if id != 1 { trap("Expected a single flexbox tree", 0); }
+    }
+    return config;
+}
+
+fn oracle_close(config: ReferenceConfig*, refs: ReferenceNode**): void {
+    YGNodeFreeRecursive(refs[1]);
+    YGConfigFree(config);
+}
+
+fn compare_tree(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, owner: FlexSize, dir: FlexDirection): void {
+    flex_layout(tree, 1, owner.width, owner.height, dir);
+    YGNodeCalculateLayout(refs[1], owner.width, owner.height, convert(u32, dir));
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        c.visits++;
+        var node = flex_node(tree, id);
+        var ref = refs[id];
+        var box = &node.layout;
+        compare_number(c, "left", box.position.left, YGNodeLayoutGetLeft(ref));
+        compare_number(c, "top", box.position.top, YGNodeLayoutGetTop(ref));
+        compare_number(c, "right", box.position.right, YGNodeLayoutGetRight(ref));
+        compare_number(c, "bottom", box.position.bottom, YGNodeLayoutGetBottom(ref));
+        compare_number(c, "width", box.size.width, YGNodeLayoutGetWidth(ref));
+        compare_number(c, "height", box.size.height, YGNodeLayoutGetHeight(ref));
+        compare_number(c, "raw-width", box.raw.width, YGNodeLayoutGetRawWidth(ref));
+        compare_number(c, "raw-height", box.raw.height, YGNodeLayoutGetRawHeight(ref));
+        compare_flag(c, "direction", convert(u32, box.direction) == YGNodeLayoutGetDirection(ref));
+        compare_number(c, "overflow", box.overflow ? 1.0 : 0.0, YGNodeLayoutGetHadOverflow(ref) ? 1.0 : 0.0);
+        compare_flag(c, "dirty", node.dirty == YGNodeIsDirty(ref));
+        compare_flag(c, "new-layout", node.new_layout == YGNodeGetHasNewLayout(ref));
+        compare_flag(c, "owner", refs[node.parent] == YGNodeGetOwner(ref));
+        compare_flag(c, "order", node.style.order == YGNodeStyleGetOrder(ref));
+        var count: usize = 0;
+        for (var child = node.first; child != 0; child = flex_node(tree, child).sibling) {
+            compare_flag(c, "child", refs[child] == YGNodeGetChild(ref, count));
+            count++;
+        }
+        compare_flag(c, "count", count == YGNodeGetChildCount(ref));
+        var rtl = box.direction == FlexDirection.Rtl;
+        for (var i: u32 = 0; i <= convert(u32, FlexEdge.End); i++) {
+            var edge = convert(FlexEdge, i);
+            compare_number(c, "margin", flex_side(box.margin, edge, rtl), YGNodeLayoutGetMargin(ref, i));
+            compare_number(c, "padding", flex_side(box.padding, edge, rtl), YGNodeLayoutGetPadding(ref, i));
+            compare_number(c, "border", flex_side(box.border, edge, rtl), YGNodeLayoutGetBorder(ref, i));
+        }
+        YGNodeSetHasNewLayout(ref, false);
+        node.new_layout = false;
+    }
+    c.pass++;
+}
