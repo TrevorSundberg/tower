@@ -46,6 +46,7 @@ syntax_operand_parse
 syntax_operand_position
 syntax_hole_rule
 syntax_hole_value
+syntax_operand_recursion
 run_report
 run_call_statement
 run_emitted_check

@@ -1021,6 +1021,22 @@ such as a comparison, capture into a local first. An unknown rule or
 invalid operand is reported at the call. The formatter lays out the
 operand's tokens.
 
+When an expression uses a grammar replacement, its type and layout come
+from checking the replacement in the surrounding scope. The handle still
+refers to the original parser entity. Its named children and source span
+describe what you wrote. Checking the expression does not execute it.
+
+```tower
+import tower;
+import library.float_constructors;
+var uv = f32_2(1, 2);
+var z: f32 = 3;
+var point = syntax(Expression, f32_3(uv, z));
+var call = syntax(CoreCall, f32_3(uv, z));
+print(syntax_info(point).size == 12);
+print(syntax_info(call.a).text[0] == b'u' && syntax_info(call.b).text[0] == b'z');
+```
+
 A plain assignment can replace a handle in a variable, field or array
 element. Chained assignments store the same handle. The target index
 is evaluated once, and the captured text remains unevaluated.

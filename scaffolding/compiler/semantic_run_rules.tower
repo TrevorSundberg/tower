@@ -52,6 +52,55 @@ fn sem_run_version(c: SemanticContext*, site: void*, revision: FrontendRevision*
     return version;
 }
 
+// Match alternatives are one-based and stable across parser tables.
+// Plain expressions need neither a second tree nor a run grammar.
+fn sem_operand_rewrites(c: SemanticContext*, tree: void*, revision: FrontendRevision*): bool {
+    defer { c.scan.length = 0; }
+    if !sem_push_checked(c, &c.scan, tree) { return false; }
+    while c.scan.length != 0 && sem_ok(c) {
+        var node = c.scan.data[--c.scan.length];
+        var span = sem_match(node);
+        if span == null || span.rule == maxof(usize) { continue; }
+        if span.alternative != 0 {
+            var name = sem_label(node);
+            var rule = sem_syntax_view(revision, name, sem_length(name));
+            if rule != null && span.alternative <= rule.count {
+                var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternatives[span.alternative - 1], CompilerSyntax));
+                if sequence != null && sequence.replacement != null { return true; }
+            }
+        }
+        sem_scan_children(c, node);
+    }
+    return false;
+}
+
+// An explicit operand retains its parser tree. Check a copy whose rule
+// numbers are mapped from the operand grammar into the module's grammar.
+fn sem_check_capture_copy(c: SemanticContext*, site: void*): void {
+    var tree = sem_member(site, "tree");
+    if tree == null || sem_member(site, "rule") == null || sem_match(tree).rule == maxof(usize) { return; }
+    var revision = sem_syntax_revision(c, site);
+    if revision == null || !sem_operand_rewrites(c, tree, revision) { return; }
+    var name = sem_label(tree);
+    var rule = sem_syntax_view(revision, name, sem_length(name));
+    if sem_captured_expression(c, revision, tree, rule) == null || !sem_ok(c) { return; }
+    var world = compiler_node_world(site);
+    var version = sem_run_version(c, site, revision);
+    if version == null { return; }
+    var result: SyntaxExpansionResult = default;
+    defer syntax_expansion_result_dispose(&result);
+    defer { if result.root != null { entity_release(result.root); } }
+    if !syntax_run_output(compiler_world_type_existing(world, CompilerParserMatch), site, tree, null, true, &result)
+        || !syntax_run_expand_literal(world, version, name, &result) {
+        if result.resource_error != WorkBudgetError.None { sem_type_resource(c, tree, result.resource_error); }
+        else { sem_fail(c, tree, result.error.length == 0 ? "Cannot check syntax operand" : sem_text(c, result.error.data, result.error.length)); }
+        return;
+    }
+    if result.replacements == 0 { return; }
+    var error = entity_attach_result(result.root, site, "__checked_operand");
+    if error != WorkBudgetError.None { sem_type_resource(c, site, error); }
+}
+
 // The coordinator borrows the defining function and caller's lexical scope
 // to build an ordinary staged call. Evaluation owns its own frame and may
 // suspend for a helper body, just like an explicit comptime expression.

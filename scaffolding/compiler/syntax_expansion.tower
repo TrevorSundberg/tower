@@ -733,6 +733,9 @@ export fn syntax_run_output(match_kind: void*, site: void*, tree: void*, trace: 
     if forwarded {
         result.root = expansion_copy_tree(&state, tree);
         if result.root == null { return false; }
+        // Checking an explicit operand keeps the existing source origins.
+        // Only a computed run result introduces another invocation.
+        if trace == null { return true; }
         var error = syntax_expansion_origin_result(trace, result.root, tree, false);
         if error != WorkBudgetError.None { entity_release(result.root); result.root = null; return expansion_resource(&state, error); }
     } else {

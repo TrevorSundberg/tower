@@ -395,12 +395,20 @@ fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, na
 // The whole call becomes one SyntaxOperand token: a CoreSyntaxOperand node
 // holding the call's own tokens and, as its `tree` member, the operand's tree.
 fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
-    *id = SyntaxTokenId.End;
     var parts: void*[7] = default;
-    defer { for (var k = 0 .. countof(parts)) { if parts[k] != null { entity_release(parts[k]); } } }
-    var begin: usize = 0;
     var name: vector(u8) = default;
-    defer name.dispose();
+    var ranges: vector(SyntaxHoleRange) = default;
+    var node = syntax_session_read_operand(stream, value, id, start, length, &parts[0], &name, &ranges);
+    ranges.dispose();
+    name.dispose();
+    foreach (var part in &parts) { if part != null { entity_release(part); } }
+    return node;
+}
+
+fn syntax_session_read_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*,
+    parts: void**, name: vector(u8)*, ranges: vector(SyntaxHoleRange)*): void* {
+    *id = SyntaxTokenId.End;
+    var begin: usize = 0;
     for (var k: usize = 0 .. 4) {
         var token_id: u32 = 0;
         var token_start: usize = 0;
@@ -410,7 +418,7 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
         parts[k] = syntax_session_read(stream, value, &input, &token_id, &token_start, &token_length);
         if parts[k] == null { return null; }
         if k == 0 { begin = token_start; }
-        if k == 2 && (!syntax_identifier_decode(&value.source[token_start], token_length, &name) || !name.push(0)) {
+        if k == 2 && (!syntax_identifier_decode(&value.source[token_start], token_length, name) || !name.push(0)) {
             parser_stream_resource_fail(stream, WorkBudgetError.Memory);
             return null;
         }
@@ -418,9 +426,7 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
     name.length--;
     syntax_session_skip(value, &value.cursor, &value.highlights);
     var begin_template = value.cursor;
-    var ranges: vector(SyntaxHoleRange) = default;
-    defer ranges.dispose();
-    var close = syntax_quote_close(bits(SyntaxLexicon*, value.pins.version.lexicon), value.source, value.source_length, begin_template, &ranges);
+    var close = syntax_quote_close(bits(SyntaxLexicon*, value.pins.version.lexicon), value.source, value.source_length, begin_template, ranges);
     if close == maxof(usize) { parser_stream_resource_fail(stream, WorkBudgetError.Memory); return null; }
     var splice = value.cursor + 1 < value.source_length && value.source[value.cursor] == b'$'
         && (value.source[value.cursor + 1] == b'(' || lexicon_identifier(bits(SyntaxLexicon*, value.pins.version.lexicon),
@@ -437,7 +443,7 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
     var operand_index: usize = splice ? 5 : 4;
     var declined = false;
     if compound {
-        parts[operand_index] = syntax_session_template_body(stream, value, &ranges, begin_template, close);
+        parts[operand_index] = syntax_session_template_body(stream, value, ranges, begin_template, close);
     } else if splice {
         var input: SyntaxScanInput;
         syntax_session_scan_input(value, value.cursor, &value.highlights, null, &input);
@@ -447,7 +453,7 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
         if size != 1 { return syntax_session_operand_fail(stream, value, from, "Expected '$' before a syntax hole"); }
         parts[operand_index] = syntax_session_splice_expression(stream, value);
     } else {
-        parts[operand_index] = syntax_session_operand_tree(stream, value, &name, begin, false, &declined);
+        parts[operand_index] = syntax_session_operand_tree(stream, value, name, begin, false, &declined);
     }
     if parts[operand_index] == null { return null; }
     var close_id: u32 = 0;
@@ -464,7 +470,7 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
     names[2] = "rule";
     if splice { names[4] = "hole_prefix"; }
     names[operand_index] = compound ? "template" : splice ? "splice" : "tree";
-    return syntax_session_operand_node(stream, value, &parts[0], &names[0], operand_index + 2, begin, close_start + close_length, id, start, length);
+    return syntax_session_operand_node(stream, value, parts, &names[0], operand_index + 2, begin, close_start + close_length, id, start, length);
 }
 
 fn syntax_quote_node(stream: ParserStream*, value: SyntaxSession*, label: u8*, start: usize, end: usize): void* {
@@ -592,6 +598,16 @@ fn syntax_session_unit_reaches(grammar: FrontendRevision*, from: u8*, from_lengt
     return false;
 }
 
+fn syntax_session_expression_rule(grammar: FrontendRevision*, name: u8*, length: usize): bool {
+    return syntax_session_unit_reaches(grammar, name, length, "TowerExpression", 15)
+        || syntax_session_unit_reaches(grammar, "TowerExpression", 15, name, length);
+}
+
+fn syntax_session_recent_spells(value: SyntaxSession*, k: usize, text: u8*): bool {
+    var item = syntax_session_recent(value, k);
+    return syntax_session_spells(value, item.start, item.end, text);
+}
+
 // After `var name : syntax ( Rule ) =`, read the initializer with Rule unless
 // a Tower expression already parses as it.
 fn syntax_session_declared_ready(value: SyntaxSession*): bool {
@@ -599,21 +615,17 @@ fn syntax_session_declared_ready(value: SyntaxSession*): bool {
     var emission = bits(SyntaxEmission*, value.pins.version.emission);
     var identifier = syntax_emission_terminal(emission, "Identifier");
     var rule = syntax_session_recent(value, 3);
-    if !syntax_session_spells(value, syntax_session_recent(value, 1).start, syntax_session_recent(value, 1).end, "=")
-        || !syntax_session_spells(value, syntax_session_recent(value, 2).start, syntax_session_recent(value, 2).end, ")")
+    if !syntax_session_recent_spells(value, 1, "=") || !syntax_session_recent_spells(value, 2, ")")
         || rule.id != identifier && rule.id != SyntaxTokenId.Name
-        || !syntax_session_spells(value, syntax_session_recent(value, 4).start, syntax_session_recent(value, 4).end, "(")
-        || !syntax_session_spells(value, syntax_session_recent(value, 5).start, syntax_session_recent(value, 5).end, "syntax")
-        || !syntax_session_spells(value, syntax_session_recent(value, 6).start, syntax_session_recent(value, 6).end, ":")
-        || !syntax_session_spells(value, syntax_session_recent(value, 8).start, syntax_session_recent(value, 8).end, "var") { return false; }
+        || !syntax_session_recent_spells(value, 4, "(") || !syntax_session_recent_spells(value, 5, "syntax")
+        || !syntax_session_recent_spells(value, 6, ":") || !syntax_session_recent_spells(value, 8, "var") { return false; }
     var operand = syntax_emission_terminal(emission, "SyntaxOperand");
     if operand == SyntaxTokenId.End || !parser_recognizer_accepts(bits(ParserRequest*, value.recognizer), operand) { return false; }
     var name = &value.source[rule.start];
     var length = rule.end - rule.start;
     var grammar = value.pins.version.grammar;
     return (syntax_revision_rule(grammar, name, length) != null || syntax_revision_token_view(grammar, name, length) != null)
-        && !syntax_session_unit_reaches(grammar, name, length, "TowerExpression", 15)
-        && !syntax_session_unit_reaches(grammar, "TowerExpression", 15, name, length);
+        && !syntax_session_expression_rule(grammar, name, length);
 }
 
 // A CoreSyntaxOperand node spanning [begin, end): one SyntaxOperand token

@@ -233,11 +233,24 @@ struct Snippet { name: syntax(Identifier); body: syntax(Statement); }
 fn right_width(expr: syntax(TowerExpression)): usize {
     return syntax_info(expr.right).source_end - syntax_info(expr.right).source_start;
 }
+// Inspect the replacement, but project the original grammar's children.
+parse CoreCall |= 'widen' '[' $value:TowerExpression ']' => replace { widen_to_i64($value) };
+fn widen_to_i64(value: i32): i64 { return convert(i64, value); }
+parse CoreCall |= 'again' '[' $item:TowerExpression ']' => replace { again[$item] };
+fn unused_capture(T: type): void {
+    var unused = syntax(CoreCall, again[1]);
+}
 fn check_captures(): bool {
     var snippet: Snippet = {syntax(Identifier, seed), syntax(Statement, return a + b;)};
     var words: syntax()[2] = {snippet.name, snippet.body};
     var i = 0;
     var list: syntax()[_] = {words[i++], syntax(Expression, (i++, i)), words[i++], syntax(Identifier, seed),};
+    var pair = f32_2(1, 2);
+    var point = syntax(CoreCall, f32_3(pair, next_lane(&i)));
+    var widened = syntax(Expression, widen[i++]);
+    if syntax_info(point).size != 12 || syntax_info(widened).size != 8
+        || syntax_info(point.a).source_start != syntax_info(point).source_start + 6
+        || syntax_info(point.b).text[0] != b'n' { return false; }
     if i != 2 || list[2] != snippet.body { return false; }
     list[i++] = snippet.name = syntax(Identifier, seed);
     return countof(list) == 4 && i == 3 && list[0] == words[0] && list[0] != snippet.name

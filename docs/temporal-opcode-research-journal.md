@@ -264926,3 +264926,57 @@ fixture 99 of 129. The new `092ef4a8b` core lane is read fresh.
 The verifier was recompiled across the change in a reused build
 directory. See [the isolation checks](research/stronghold-proofs-proposal.md#2026-12-26--keep-package-verification-current-across-the-new-base).
 Neither package test has been removed.
+
+### 2026-12-26 · Explicit expression capture through grammar replacements
+
+At 92d308bef, importing library.float_constructors and capturing
+`syntax(Expression, f32_3(uv, z))` asked the original CoreCall for a
+nonexistent name. Ordinary calls and contextual initializers already
+worked. A local replacement with one named argument reproduced it without
+vector code. The parser retains a different tree for data than the
+executable expression a replacement produces.
+
+The coordinator now prepares demanded expression operands before opening
+the declaration workers' read view. Stable, one-based alternative numbers
+identify replacement candidates in the pinned revision. The checker
+copies the expression, remaps the operand table's productions and expands
+that copy. Dependency discovery, call preparation and type inspection use
+it. The handle still identifies the original tree. Ordered children,
+capture names, source offsets and the owning snapshot stay with that
+tree. This adds no keyword, vector alias, quotation form or new runtime
+ECS operation. It does not execute the expression. The manual includes
+an executable example. The statement fixture combines an imported call,
+a user-defined integer widening rule, side effects and an unused generic.
+A separate negative fixture checks the active recursion limit and span.
+
+Expanding every operand at parse time failed an unused generic. Expanding
+inside the final type query missed producers and reported four bytes
+instead of twelve. The first demand experiment routed module values but
+missed the function worker shortcut. A temporary widening fixture used a
+misleading name and the first vector test supplied i32 where f32 was
+needed. The retained fixture uses widen[i++] and next_lane(&i).
+A diagnostic built from a counted buffer also needed a terminating zero.
+
+Focused Linux x64 Release runs used build-native.sh, Ninja towerc and
+tower-lr-work-tests, CTest tower-fixture-diagnostics at one and four
+workers, towerc --interpret, --interpret-fast and --emit source twice.
+The recursion error points to 3:29. The invalid two-pair constructor
+points to 6:31. A discarded comptime branch stays inert. Across 337
+preflighted parent inputs with --jobs 1 --emit foundation both accepted
+66 and rejected 271. The only differing diagnostic named the two install
+directories. The operator fixture ran on x64 Linux, ARM64 under QEMU,
+Windows x64 under Wine and WASI under Node. A staged coefficient from
+a named child produced byte-identical Vulkan and WebGPU SPIR-V versus
+the scalar shader. Vulkan validation and RTX 4060 Ti readback matched.
+
+Rebuilding grammar even for plain captured names increased median full
+object compilation from 979 to 1036 ms. With the alternative check,
+ten alternating warm pairs at one executable path measured 965 vs
+972 ms with overlapping ranges and identical objects. The editor
+preflight exceeded the size limit by 2092 then 1066 bytes. Sharing
+operand and declaration cleanup brought 25 objects to 4455885 bytes
+under the unchanged 4456448 limit. No test was removed. These are
+development measurements. Exact-tree release evidence is separate
+under tower-language-audit/roadmap-20261226-expression-capture.
+Follow up on syntax operands nested inside other expressions, which
+still require a local in positions outside the existing grammar.

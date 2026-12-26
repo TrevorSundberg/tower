@@ -21,6 +21,7 @@ import semantic_evaluation;
 import semantic_call_inference;
 import semantic_values;
 import semantic_syntax_values;
+import semantic_run_rules;
 import semantic_statements;
 import semantic_body_work;
 import semantic_generic_body_work;
@@ -169,7 +170,7 @@ fn sem_declaration_scan_push(c: SemanticContext*, scan: vector(DeclarationScan)*
     if node == null { return; }
     if !sem_ok(c) { return; }
     if !scan.reserve(scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
-    scan.data[scan.length].node = node;
+    scan.data[scan.length].node = sem_inspection(node) ?? node;
     scan.data[scan.length].type = type;
     scan.length++;
 }
@@ -1631,7 +1632,7 @@ fn sem_declaration_call_push(c: SemanticContext*, scan: vector(DeclarationCallSc
     if !sem_ok(c) { return; }
     if !scan.reserve(scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
     var entry = &scan.data[scan.length];
-    entry.node = node;
+    entry.node = sem_inspection(node) ?? node;
     entry.type = type;
     entry.nominal_value = false;
     entry.unevaluated = unevaluated;
@@ -1972,15 +1973,34 @@ fn sem_declaration_dispatch(c: SemanticContext*, batch: SemanticDeclaration**, c
     return error;
 }
 
+// Discover on demand, before the batch opens its read view. This excludes
+// uninstantiated generics and discarded comptime branches. A capture is a
+// leaf here, even if its data contains something that looks like code.
+fn sem_prepare_captures(c: SemanticContext*, result: SemanticDeclaration*, roots: vector(DeclarationScan)*): void {
+    sem_declaration_roots(c, result, roots);
+    while roots.length != 0 && sem_ok(c) {
+        var site = roots.data[--roots.length].node;
+        if sem_is(site, "CoreSyntaxOperand") {
+            sem_check_capture_copy(c, site);
+            continue;
+        }
+        for (var i = sem_child_count(site); i != 0;) { sem_declaration_scan_push(c, roots, sem_child(site, --i), false); }
+    }
+}
+
 export fn sem_declaration_discover(c: SemanticContext*): void {
     if !sem_ok(c) || !sem_work_query(c, c.program.root, work_ok(&c.queries)) { return; }
     var batch: work_vector(SemanticDeclaration*) = default;
+    var roots: vector(DeclarationScan) = default;
+    sem_discover_batches(c, &batch, &roots);
+    for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; result.context = null; }
+    if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
+    roots.dispose();
+    batch.dispose();
+}
+
+fn sem_discover_batches(c: SemanticContext*, batch: work_vector(SemanticDeclaration*)*, roots: vector(DeclarationScan)*): void {
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
-    defer {
-        for (var job_index = 0 .. batch.length) { var result = batch.data[job_index]; result.context = null; }
-        if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
-        batch.dispose();
-    }
     loop {
         batch.length = 0;
         var ticket: WorkTicket;
@@ -1989,6 +2009,8 @@ export fn sem_declaration_discover(c: SemanticContext*): void {
             var result = sem_declaration_state_result(c, subject);
             if result == null { return; }
             result.ticket = ticket;
+            sem_prepare_captures(c, result, roots);
+            if !sem_ok(c) { return; }
             if !sem_work_resource(c, subject, batch.push_result(budget, result)) { return; }
         }
         if !sem_work_query(c, c.program.root, work_ok(&c.queries)) { return; }

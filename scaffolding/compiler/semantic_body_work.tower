@@ -382,6 +382,10 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
         if sem_equal(label, "TowerForeach") || sem_operator_pending(c, node, label) {
             return false;
         }
+        // The coordinator prepares a checked copy of an explicit operand
+        // before any worker looks for callees in the original grammar.
+        if sem_equal(label, "CoreSyntaxOperand") && sem_member(node, "tree") != null
+            && sem_member(node, "rule") != null { return false; }
         if sem_equal(label, "CoreArrayCount") {
             return false;
         }

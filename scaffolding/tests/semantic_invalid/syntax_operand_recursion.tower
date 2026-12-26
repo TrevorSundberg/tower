@@ -1,0 +1,3 @@
+import tower;
+parse CoreCall |= 'again' '[' $item:TowerExpression ']' => replace { again[$item] };
+var expr = syntax(CoreCall, again[1]);

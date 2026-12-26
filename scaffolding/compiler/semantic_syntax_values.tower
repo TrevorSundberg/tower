@@ -269,6 +269,10 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     return sem_capture_handle(c, node, tree, revision, supplied, result_type, true);
 }
 
+fn sem_inspection(node: void*): void* {
+    return sem_is(node, "CoreSyntaxOperand") ? sem_member(node, "__checked_operand") : null;
+}
+
 fn sem_capture_handle(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
     supplied: SyntaxRuleView*, result_type: FoundationType*, inspect: bool): void* {
     var id: u64 = 0;
@@ -289,7 +293,8 @@ fn sem_capture_handle(c: SemanticContext*, node: void*, tree: void*, revision: F
     row.grammar = revision;
     // A token capture has text and a span but no expression type; its
     // identifier, for example, need not name anything.
-    var expression = !inspect || sem_syntax_token(supplied) ? null : sem_captured_expression(c, revision, tree, supplied);
+    var expression = !inspect || sem_syntax_token(supplied) ? null
+        : sem_captured_expression(c, revision, sem_inspection(node) ?? tree, supplied);
     if expression != null {
         if sem_operand_denotes_type(c, expression) {
             var type = sem_type(c, expression);
