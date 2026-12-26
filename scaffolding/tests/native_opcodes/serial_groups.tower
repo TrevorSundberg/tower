@@ -300,7 +300,7 @@ fn check_packed_visits(): void {
     start_visit_job(&job,&s);
     expect(job.handle == null,"Packed before projection");
     s.projected = 1;
-    expect(vector_push(&t.effects,init(Effect){1,1,0,1,1}),"Missing effect");
+    expect(push_private(&t.effects,init(Effect){1,1,0,1,1}),"Missing effect");
     start_visit_job(&job,&s);
     expect(job.handle == null,"Packed a write");
     t.effects.length = 0;

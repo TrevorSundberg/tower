@@ -829,13 +829,40 @@ fn check_visit_storage(): void {
         s.problem != null && t.tails.length == 15 && chain.latest == 270,"Extended visit exceeded the trace limit");
 }
 
+// A new lane starts with a single run. Grow that allocation and the
+// parallel tables across multiple capacity changes, then retire them.
+fn check_private_rows(): void {
+    var t: Trace = default;
+    defer dispose(&t);
+    require(resize_private(&t.runs,1),"Missing initial lane slot");
+    for (var i: u32 = 1; i <= 17; ++i) {
+        var index = convert(usize,i-1);
+        require(push_private(&t.runs,init(LaneRun){index,null}) && push_private(&t.first,i) &&
+            push_private(&t.read_ids,i) && push_private(&t.effects,init(Effect){index+1,1,index,0,1}),
+            "Cannot grow private trace tables");
+    }
+    require(!reserve_private(&t.first,maxof(usize)) && !resize_private(&t.first,t.first.length-1),
+        "Accepted invalid first-visit capacity");
+    trim_private(&t.first,0);
+    require(t.first.capacity == t.first.length,"Kept spare first visits");
+    foreach (var &run in &t.runs) {
+        var row = t.first.data[run.first];
+        require(convert(usize,row) == run.first+1 && t.read_ids.data[run.first] == row &&
+            t.effects.data[run.first].row == convert(usize,row),"Lost trace order during growth");
+    }
+    t.first.length = 0;
+    trim_private(&t.first,0);
+    require(t.first.data == null && t.first.capacity == 0 && push_private(&t.first,convert(u32,1)),
+        "Cannot reuse empty first-visit table");
+}
+
 // Exercise both sides of each width limit and link a short row into
 // the next block. The long link must preserve its original producers.
 fn check_repair_links(): void {
     var t: Trace = default;
     defer dispose(&t);
-    require(reserve_repair(&t.repair,8),"Missing empty reservation");
-    trim_history(&t.repair,0);
+    require(reserve_private(&t.repair,8),"Missing empty reservation");
+    trim_private(&t.repair,0);
     require(t.repair.data == null && t.repair.capacity == 0,"Leaked empty repair rows");
     var chain: Binding = default;
     var full: u64 = 0xfff8000087654321;
@@ -850,10 +877,10 @@ fn check_repair_links(): void {
     }
     require(t.links.length == 3 && saved_row(&t,1).next == 256 && saved_row(&t,2).header == 65535 &&
         saved_row(&t,3).first == 65536 && read_visit(&t,511).inputs[2] == 4,"Lost wide operands");
-    require(reserve_repair(&t.repair,1024),"Cannot grow repair links");
-    trim_history(&t.repair,0);
-    require(t.repair.length == t.repair.capacity && !reserve_repair(&t.repair,maxof(usize)) &&
-        reserve_repair(&t.repair,512) && read_visit(&t,511).inputs[2] == 4 &&
+    require(reserve_private(&t.repair,1024),"Cannot grow repair links");
+    trim_private(&t.repair,0);
+    require(t.repair.length == t.repair.capacity && !reserve_private(&t.repair,maxof(usize)) &&
+        reserve_private(&t.repair,512) && read_visit(&t,511).inputs[2] == 4 &&
         saved_row(&t,1).next == 256,"Repair growth or trim lost links");
     require(add_block_row(&t,{full,7,511,2,0}) && link_visit(&t,&chain,512),"Long gap failed");
     t.repair.data[511].value = tail;
@@ -902,7 +929,7 @@ fn check_short_repeats(): void {
     var scalar: Binding = default;
     var choice: Binding = default;
     var full: u64 = 0x8000000012345678;
-    require(reserve_repair(&t.repair,8) && append(&s,{site:7,value:1,..default},&scalar) == 1 &&
+    require(reserve_private(&t.repair,8) && append(&s,{site:7,value:1,..default},&scalar) == 1 &&
         append(&s,{site:7,value:2,..default},&scalar) == 2 &&
         append(&s,{site:7,value:full,control:1,inputs:{2,1,0},..default},&scalar) == 3,
         "Cannot record short visits");
@@ -2234,6 +2261,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_borrowed_blocks();
         if strcmp(argv[1],"source_scan") == 0 { check_streaming_blocks(); }
         check_full_links();
+        check_private_rows();
         check_repair_links();
         check_short_repeats();
         var long_scan = tw_native_open();

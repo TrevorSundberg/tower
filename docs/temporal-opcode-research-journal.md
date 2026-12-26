@@ -268107,3 +268107,76 @@ the same executable path gave median full WebIDL compile times of
 545.5 and 548 ms on the scalar form, 544.5 and 547.5 ms for the local
 vector and 548 and 550.5 ms for u16. All three medians increased by
 less than one percent and their ranges overlap. No speedup claimed.
+
+### December 26 · Private storage for the serial recorder
+
+Two reports on 67d71f724 from worker 6 showed the native
+`bulk_expression.serial` repair exceeding its deadline on revisions 81
+and 117. Each restored a deleted byte in the 11-byte expression, at
+offsets 6 and 9. Both ran 64 of 64 operations. I could not reproduce
+the deadline miss in 120 local baseline processes. No test, timing
+threshold, dispatch rule or guest allocator has changed.
+
+I marked the splice and publication boundaries in a private Tower
+driver, then used `strace -e trace=mmap,munmap,write` on CPU 26. On
+each undo, splice made 18 maps and eight unmaps, then acceptance made
+seven more unmaps. The Linux guest maps each allocation separately.
+The recorder was using it even for small private indexes. A distinct
+`private_rows(T)` now owns first visits, runs, compact repair rows,
+wide links, read order and effect metadata. Compact repair rows already
+used the host heap on x64. The other five now use that same checked
+growth and release path. Wasm keeps its standalone allocator. Each
+candidate owns the tables up to discard or transfer at publication.
+Releasing the superseded trace retires its tables. The layout and
+capacity charges are unchanged. Both undo edits now made ten maps and
+five unmaps in splice, then three unmaps on acceptance. Traced runs
+are excluded from latency results.
+
+Using the fc885fbaf release compiler and identical recorded guest,
+ordinary guest and runtime objects on the Linux Xeon Gold 6130, build
+`serial_receipt.tower` with `--target TARGET --emit object --jobs 1`
+and the repository Foundation. Use the exact links in
+`scaffolding/tests/native_opcodes/run.sh`. An initial fixed-address
+x64 link changed the number of high pointer words stored in visit
+blocks. Re-linking with Tower's position-independent executable command
+restored identical history sizes in the paired comparison. All 46
+histories across the 13 splice programs on x64 and Wasm matched in
+dispatch, inspection, occurrence and peak history counts. Each side
+reported zero wrong results, refusals, fallbacks, history failures,
+excess peak bytes and slow edits.
+
+I alternated independent processes for the parser, recursion, traps,
+source scan and import scan. Each guest passed 120 pairs on CPU 26
+and 60 Wasm pairs with Node 24.22.3 and default settings on CPUs 16–31.
+For each process I took the worst broad edit in the indicated history.
+The table gives medians over processes, in microseconds.
+
+| Guest and history | Native before | Native after | Wasm before | Wasm after |
+| --- | ---: | ---: | ---: | ---: |
+| Bulk expression | 129 | 82 | 61 | 63 |
+| Recursion | 227 | 167 | 432 | 433 |
+| Terminal traps, third | 82 | 49 | 13 | 11 |
+| Source scan, third | 595 | 550 | 629 | 630 |
+| Import scan, second | 853 | 806 | 1211 | 1160 |
+
+Two batches of 100 parser processes each took 2.40 and 2.39 seconds
+wall before, 1.74 and 1.72 after. User/system CPU seconds were
+0.71/1.69 and 0.67/1.71 before, 0.63/1.11 and 0.49/1.23 after.
+Maximum RSS across batches was 2,128 KiB before and 2,136 KiB after.
+This is a single-lane allocation improvement. The paired results do
+not establish a general Wasm speedup. Jenkins 1189 on the preceding
+base missed revision 6 of the second Wasm import scan, 2,085,447 ns
+against 921,830 ns fresh. Individual deadlines remain mandatory.
+Inspect the slowest checkpoints before simplifying fixtures or sharing
+setup across related assertions. Preserve distinct failures and platforms.
+
+The new growth test exercises empty trim, invalid capacity, retained
+order and reuse. Initial builds found a missing borrowed iteration
+protocol and a width mismatch in the test. Both were corrected.
+The additional host checks passed eight Linux and five Wasm guests.
+The three worker fixtures require the Linux frame provider, which
+the first extra Wasm link could not find. Valgrind reported zero errors
+and zero outstanding blocks on local_resize and final_iteration.
+Evidence is in `build/temporal-retire-cost/evidence`. The next work
+is the repeated cost of validating long runs on Wasm and the inspected
+but unexecuted operations in the retained Tower frontend.
