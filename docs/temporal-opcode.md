@@ -155,6 +155,15 @@ operand codes and the distance to the next visit. Separate columns hold
 high value bits and distant operands. The occurrence ID and prefix
 length locate the block and row directly.
 
+An extended row refers to a record of full-width operands in its
+revision's tail table. A changed path can move the table position of
+every later record, even when the operations in a matched block still
+consume the same inputs. The borrowing revision adds one offset per
+affected block to the stored index. The block stays immutable and the
+new table holds the current producer and control links. Offsets compose
+across edits and cancel on undo. A newly encoded row already uses its
+own table. The offset never changes a guest address or value.
+
 Every 2,048 complete blocks can share two immutable tables. One indexes
 the header and operand codes together. The other indexes the exact 64
 result bits, including signed zeros and NaN payloads. A packed row uses

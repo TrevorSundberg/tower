@@ -25,6 +25,21 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · Moving extended operands across an imported edit
+
+The [retained Tower frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)
+changed an imported producer from 2 to 23. The shared serial recorder
+kept storage for 480,278,272 of 545,298,958 shifted visits. The old
+recorder kept 81,132,288. Both dispatched 8,258 compiler operations.
+Repair fell from 47.700 s to 21.903 s and peak draft bytes fell from
+10,983,760,751 to 3,699,892,427. Live bytes rose by 10,631,276.
+The ordinary frontend still finished in 1.754 s.
+
+The local operand edit, repeat after cancellation and imported edit
+all matched fresh histories. No wrong results, refusals or fallbacks
+occurred in this small run. See the [measurements and timing failures](temporal-opcode-research-journal.md#december-26--moving-extended-operands-with-a-shared-block).
+The full retained compiler sweeps remain open.
+
 ### December 25 · Reusing a later compiler call
 
 The [serial host experiment](temporal-opcode-research-journal.md#december-25--reusing-a-later-call-in-the-retained-tower-frontend)

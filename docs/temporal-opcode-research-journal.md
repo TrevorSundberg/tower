@@ -264746,3 +264746,98 @@ took 1.68 s wall per variant and 6.74–6.75 s CPU. Launcher-inclusive
 peak RSS ranged from 1,376 to 1,504 KiB. Valgrind recorded zero heap
 allocations and zero errors for 50,000 lookups without timing or stdio.
 The identical code supports performance parity on this fixture.
+
+### December 26 · Moving extended operands with a shared block
+
+The [serial recorder](../scaffolding/host/native_opcode_serial.tower)
+stores an operand table index in each extended row. A retained compiler
+edit changed the imported producer from 2 to 23. The following interval
+shifted by 12 visits. In a separate counting build the first block at
+old occurrence 16,777,217 had old tail index 109,704 and new index
+109,705. That boundary follows the last possible 24-bit compact
+selection. A packed selection moving over the boundary can add one
+table entry. The final mismatched block still differed by one. Of
+2,127,410 attempts to borrow complete blocks, 1,759,960 failed first
+on the offset, 49,111 on reference distance and 1,345 on a transfer
+offset. No absolute link or allocation failed first. Of 316,994
+borrowed blocks, 71 later needed a private copy.
+
+After validating a matched interval, keep the adjustment for each
+borrowed block in its owning trace. Compose it with any prior adjustment.
+Both plain and packed rows apply it only to extended operand indices.
+Move the actual operand and control links into the new table. The
+existing checks still protect cross-boundary links and wide moves.
+A private copy of a borrowed block keeps the adjustment. A newly
+encoded partial block uses the current index. On discard the draft
+releases its offsets. On publication the old trace releases its own.
+The [linked test](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+adds an extended prefix, publishes a shifted call, retains it again,
+copies a block to relink a return, discards the candidate and accepts
+the inverse shift. The old host failed the new sharing assertion on
+both x64 and Wasm. The revised host passed on both.
+
+#### One worker on the retained compiler
+
+Built the [frontend](../scaffolding/tests/native_opcodes/retained_frontend.md#build)
+at ad80627c0 using LLVM 19.1.7, x64, guest llc -O0 and ordinary llc -O1.
+Recompiled only the Tower host for the second measurement, linking
+the same guest, oracle and runtime. On a Xeon Gold 6130, CPU 26, ran
+`taskset -c 26 /usr/bin/time -v ./retained_frontend --sweep` with
+three producer and entry pairs derived from frontend_inputs. In a
+copy of main.tower replace the first `return z;` in local with
+`var result: i32 = z + 20;` then `return result;` on a new four-space
+indented line. The second entry changes only 20 to 21. Use original.tower
+with each entry, then longer.tower with the second entry, each with
+fresh stdout and stderr paths. These single samples include
+one cancelled preview and rejection of the late acknowledgement.
+The sweep reports complete=0 for this short sequence.
+
+| Measure | Previous host | Revised host |
+| --- | ---: | ---: |
+| First recording | 93.813 s | 97.388 s |
+| Local edit, 1,094 dispatches | 9.050 s | 9.553 s |
+| Cancelled import including discard | 48.090 s | 22.823 s |
+| Repeat, zero dispatches and inspections | 28.407 µs | 16.970 µs |
+| Import, 8,258 dispatches | 47.700 s | 21.903 s |
+| Import, ordinary execution | 1.666 s | 1.754 s |
+| Import, shared visits | 81,132,288 | 480,278,272 |
+| Import, live bytes | 6,148,682,559 | 6,159,313,835 |
+| Import, fresh bytes | 6,211,934,555 | 6,211,937,379 |
+| Import, peak draft bytes | 10,983,760,751 | 3,699,892,427 |
+| Whole process including checks | 682.60 s | 652.79 s |
+| User plus system time | 682.49 s | 652.64 s |
+| Peak process RSS | 17,680,676 KiB | 13,273,744 KiB |
+
+Both hosts relocated 545,298,958 visits and individually checked
+79,468,081 compiler operations on the import. Each accepted edit
+matched the fresh occurrence order, input producers, memory edges,
+semantic digest and live storage bound. Wrong results, refusals and
+fallbacks were each zero. No compiler repair crossed the broad-edit
+threshold. The clean frontend and both retained builds emitted
+identical Foundation and empty diagnostics. On the original guest the
+ordinary CLI also emitted identical objects and executables from
+source and retained Foundation. They printed 152, 153 and 174.
+Native code generation and linking were separate checks.
+
+The time saved on the import came with a larger live history. The
+initial and local timings increased even with no offset allocation.
+Repeat these measurements before attributing those changes. Measure
+the cost of reconstructing live byte producers and try a smaller
+offset index. The complete compiler sweeps and CLI integration remain
+open. The experiment keeps the guest frozen. A newer syntax change on
+main has separate qualification.
+
+#### Linked checks
+
+Compiled serial_receipt.tower with one job and linked the existing
+guest and oracle objects following native_opcodes/run.sh. All 23
+x64 schedules on CPU 26 passed. With Node 24.22.3 pinned to CPU 26,
+15 broad edits missed their deadlines across ten Wasm schedules.
+On the original binary 13 missed across eight of 22 schedules
+(the local_resize control was omitted). For example the short import
+at revision 6 took 4.802 ms revised and 4.557 ms original. With CPUs
+16–31 available, the same 23 revised Wasm schedules all passed,
+including recursive_slots, local_resize and the long sweeps. Preserve
+the single-CPU failures. This comparison does not isolate a particular
+V8 cost or demonstrate parallel guest execution. No deadlines were
+changed or tests removed.

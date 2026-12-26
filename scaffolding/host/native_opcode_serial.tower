@@ -359,6 +359,9 @@ struct Trace {
     packing_peak: usize;
     packed: PackedVisits*;
     tails: vector(VisitTail);
+    // A borrowed block can keep its encoded tail indices while earlier
+    // selects grow or shrink. Each trace owns its offsets, even on undo.
+    tail_offsets: vector(u32);
     uses: vector(ByteUse);
     pages: PageMap;
     input: ByteBuffer;
@@ -500,6 +503,7 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.blocks);
     free(t.packed);
     vector_dispose(&t.tails);
+    vector_dispose(&t.tail_offsets);
     vector_dispose(&t.uses);
     clear_map(&t.pages);
     bytes_dispose(&t.input);
@@ -1488,23 +1492,30 @@ fn block_input(p: VisitBlock*, id: u32, code: u16): u32 {
     return id-p.distant[word-DistantInput];
 }
 
+fn tail_offset(t: Trace*, index: usize): u32 {
+    return index < t.tail_offsets.length ? t.tail_offsets.data[index] : 0;
+}
+
 fn block_row(t: Trace*, id: u32): SavedVisit {
     var offset = convert(usize,id-1)-prefix_count(t);
-    var p = t.blocks.data[offset/VisitBlockRows];
+    var index = offset/VisitBlockRows;
+    var p = t.blocks.data[index];
     var at = offset%VisitBlockRows;
     if p.book != null {
         var b = encoded_rows(p);
         var row = coded_row(p.book,b,at);
-        var origin = row.header == ExtendedVisit ? 0 : id;
-        return {coded_word(p.book,b,at), row.header,block_input(p,id,row.first),block_input(p,origin,row.second),
+        var second = row.header == ExtendedVisit ? block_input(p,0,row.second)+tail_offset(t,index) :
+            block_input(p,id,row.second);
+        return {coded_word(p.book,b,at), row.header,block_input(p,id,row.first),second,
             row.gap == 0 ? 0 : id+row.gap};
     }
     var r = &writable_rows(p)[at];
     var value = convert(u64,r.low);
     if p.high != null { value |= convert(u64,column_word(p.high,at))<<32; }
     // Tail indices have their own origin, independent of visit IDs.
-    var origin = r.header == ExtendedVisit ? 0 : id;
-    return {value,r.header,block_input(p,id,r.first),block_input(p,origin,r.second),
+    var second = r.header == ExtendedVisit ? block_input(p,0,r.second)+tail_offset(t,index) :
+        block_input(p,id,r.second);
+    return {value,r.header,block_input(p,id,r.first),second,
         r.gap == 0 ? 0 : id+r.gap};
 }
 
@@ -3595,6 +3606,7 @@ fn finish(s: Serial*): bool {
     trim_history(&t.links,threshold);
     trim_history(&t.uses,threshold);
     trim_history(&t.tails,threshold);
+    trim_history(&t.tail_offsets,threshold);
     trim_history(&t.ranges.writes,threshold);
     trim_history(&t.ranges.crossing,threshold);
     trim_history(&t.ranges.outer,threshold);
@@ -4527,6 +4539,17 @@ fn shifted_end(m: CallShift*, prev: ReturnRange*): ReturnRange {
     return r;
 }
 
+// Only complete blocks borrow indices. All private rows are encoded
+// against the draft's own tails. Leave a missing offset implicit.
+fn pad_offsets(t: Trace*, count: usize): bool {
+    var offsets = &t.tail_offsets;
+    if offsets.length >= count { return true; }
+    if !vector_reserve(offsets,count) { return false; }
+    fill(offsets.data+offsets.length,0,(count-offsets.length)*sizeof(u32));
+    offsets.length = count;
+    return true;
+}
+
 // The two prefixes differ in length, but the first overflow block starts
 // at the same offset in both matched intervals. Borrow only whole blocks
 // whose relative links land inside the interval and whose absolute links
@@ -4538,8 +4561,7 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     var index = t.blocks.length;
     var p = old.blocks.data[index];
     var first = convert(u32,old.visits.length+index*VisitBlockRows+1);
-    if p.reach >= first-m.before || p.absolute > m.fixed ||
-        (p.tails != 0 && prior_tail != t.tails.length) { return false; }
+    if p.reach >= first-m.before || p.absolute > m.fixed { return false; }
     // Only moves wider than a word store a byte-pool offset as the
     // result. Their length producer is the third input, always in a tail.
     if m.transfers != 0 {
@@ -4553,6 +4575,15 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     // Reserve before mutating either the directory or the tail cursor.
     if !vector_reserve(&t.tails,t.tails.length+p.tails) ||
         !vector_reserve(&t.copies,t.copies.length+index-t.borrowed) { return false; }
+    if p.tails != 0 {
+        // Subtract in the ID width so reverse shifts cancel the earlier
+        // adjustment. No absolute tail index is used as a producer ID.
+        var delta = tail_offset(old,index)+convert(u32,t.tails.length)-convert(u32,prior_tail);
+        if delta != 0 {
+            if !pad_offsets(t,index+1) { return false; }
+            t.tail_offsets.data[index] = delta;
+        }
+    }
     for (var i = t.borrowed; i < index; ++i) { t.copies.data[t.copies.length++] = i; }
     t.blocks.data[t.blocks.length++] = p;
     t.borrowed = t.blocks.length;
@@ -4742,8 +4773,12 @@ fn retain_visits(t: Trace*, old: Trace*, range: ReturnRange*): bool {
     // that block and keep the intervening rows owned by this draft.
     var start = t.blocks.length;
     if !vector_reserve(&t.blocks,blocks+1) || !retain_partial(t,old,start*VisitBlockRows) ||
-        !vector_reserve(&t.copies,t.copies.length+start-t.borrowed) ||
-        !extend_rows(&t.blocks,&old.blocks,blocks) { return false; }
+        !vector_reserve(&t.copies,t.copies.length+start-t.borrowed) { return false; }
+    // Copy the offsets for exactly the shared range. Any preceding
+    // private gap (including the completed partial block) stays unbiased.
+    var end = blocks < old.tail_offsets.length ? blocks : old.tail_offsets.length;
+    if start < end && (!pad_offsets(t,start) || !extend_rows(&t.tail_offsets,&old.tail_offsets,end)) { return false; }
+    if !extend_rows(&t.blocks,&old.blocks,blocks) { return false; }
     for (var i = t.borrowed; i < start; ++i) { t.copies.data[t.copies.length++] = i; }
     t.borrowed = blocks;
     t.directory = old.blocks.data;
@@ -5602,7 +5637,7 @@ fn trace_storage(t: Trace*): usize {
         + t.blocks.capacity*sizeof(VisitBlock*)+t.blocks.length*PlainBlockBytes+t.column_bytes-t.saved_bytes+t.book_bytes
         + t.copies.capacity*sizeof(usize)
         + (t.packed == null ? 0 : t.packed.storage)
-        + t.tails.capacity*sizeof(VisitTail)+t.uses.capacity*sizeof(ByteUse)
+        + t.tails.capacity*sizeof(VisitTail)+t.tail_offsets.capacity*sizeof(u32)+t.uses.capacity*sizeof(ByteUse)
         + page_storage(&t.pages)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
         + t.transfers.capacity+t.heap.capacity*sizeof(HeapEffect)+t.clocks.capacity*sizeof(ClockObservation)

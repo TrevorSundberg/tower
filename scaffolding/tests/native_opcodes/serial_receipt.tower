@@ -1018,6 +1018,40 @@ fn check_shifted_blocks(): void {
     require(link_resume(next,width+4,width+6) && next.copies.length == 3 &&
         tw_native_discard(&s,2) && trace_storage(old) == parent && saved_word(old,width+3) == 8,
         "Discard changed the original shifted block");
+
+    // One extra extended row moves the operand table, independently of
+    // the transfer pool. The narrow move still occupies the same block.
+    var shared = old.blocks.data[1];
+    var moved = width+3;
+    shift.tails = 1;
+    next.ranges.enabled = true;
+    require(vector_push(&next.visits,init(SavedVisit){header:ExtendedVisit,..default}) &&
+        vector_push(&next.tails,init(VisitTail){site:1,..default}) && vector_push(&next.visits,size) &&
+        bytes_push(&next.transfers,0) && move_visits(&s,&shift,&range) &&
+        next.blocks.data[1] == shared && next.blocks.data[2] != old.blocks.data[2] &&
+        saved_row(old,moved-1).second == 0 && saved_row(next,moved).second == 1 &&
+        read_visit(next,moved).inputs[2] == moved-1,"Changed operand offset prevented reuse");
+    s.pending = 3;
+    require(tw_native_accept(&s,3) && old.blocks.data[1] == shared,"Lost shifted block on publication");
+    var end = &old.ranges.returns.data[0];
+    require(retain_visits(next,old,end) && next.blocks.data[1] == shared &&
+        read_visit(next,moved).control == moved-2 && link_resume(next,moved+1,moved+3) &&
+        next.blocks.data[1] != shared && read_visit(next,moved).inputs[1] == moved-1,
+        "Copy lost the shifted operand");
+    s.pending = 4;
+    require(tw_native_discard(&s,4) && old.blocks.data[1] == shared && saved_row(old,moved).second == 1,
+        "Discard lost the shifted parent");
+    var reverse: u32[3] = {0,0,1};
+    var undo: CallShift = {before:2,after:1,bindings:&reverse[0],transfer_start:1,
+        transfers:maxof(usize),tails:maxof(usize),..default};
+    next.ranges.enabled = true;
+    require(vector_push(&next.visits,size) && move_visits(&s,&undo,end) &&
+        next.blocks.data[1] == shared && saved_row(next,moved-1).second == 0 &&
+        read_visit(next,moved-1).inputs[2] == moved-2 && saved_row(old,moved).second == 1,
+        "Undo did not restore the original operand");
+    s.pending = 5;
+    require(tw_native_accept(&s,5) && read_visit(old,moved-1).control == moved-3,
+        "Undo lost the original control edge");
 }
 
 // Only the second read can change. Its phi feeds both a store address
