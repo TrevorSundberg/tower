@@ -3238,6 +3238,16 @@ and initialization preserves the owner. Both outcomes hold for
 any initial stack contents and all fitting price triples. This
 uses the modeled allocator and a separate stack and heap.
 
+The [complete example proof](../../tests/proof_lean_owner_close.tower)
+runs the body on the bytes produced by that same initialization.
+If the second price comparison triggers a restore, the proof
+reads the first saved value after copying its destination address.
+Otherwise it skips both moves. In either case the release reads
+the original allocation address. For this particular program,
+the output, changes to the heap and checked permissions agree
+on both target widths. The proof is separate from compilation
+and does not establish safety for arbitrary array programs.
+
 ### Read prices by index
 
 [Read prices](stronghold_access/read_price.tower) needs no saved

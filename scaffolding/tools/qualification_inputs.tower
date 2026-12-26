@@ -72,9 +72,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     var scratch = argv[2];
     var rsync = argv[3];
     // The caller owns the source and target paths and holds the workspace lock.
-    var inputs: u8*[27] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
+    var inputs: u8*[28] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
         "cmake", "scaffolding", "third_party", ".gitmodules", "internal.sh", "playground/scripts",
         ":(exclude)scaffolding/benchmarks", ":(exclude)scaffolding/tools/qualification_inputs.tower",
+        ":(exclude)cmake/TowerLeanAudit.cmake",
         ":(exclude,glob)scaffolding/library/intgine/**/*.tower",
         ":(exclude,glob)scaffolding/tests/proof_lean_*.tower",
         ":(exclude,glob)scaffolding/examples/stronghold_*.tower",
@@ -101,7 +102,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     // As for the sweep, withhold a reactor if its dependencies name either.
     // internal.sh runs check-core-lane directly. Its tower-tools target
     // unconditionally compiles and links verify_release from this checkout.
-    var names: u8*[17] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
+    // The optional Lean audit runs directly with cmake -P on the fresh
+    // file. Its registration and every build rule remain exact inputs.
+    var names: u8*[18] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
+        "cmake/TowerLeanAudit.cmake",
         ":(glob)scaffolding/library/intgine/**/*.tower",
         ":(glob)scaffolding/tests/proof_lean_*.tower",
         ":(glob)scaffolding/examples/stronghold_*.tower",
@@ -134,9 +138,9 @@ export fn main(argc: i32, argv: u8**): i32 {
         var prior = argv[4 + lane];
         if access(prior, 0) != 0 { continue; }
         // Ninja can absorb a depfile into its binary dependency log.
-        var dependencies: u8*[29] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
+        var dependencies: u8*[31] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
             "-e", "scaffolding/benchmarks/", "-e", "intgine/", "-e", "proof_lean_",
-            "-e", "stronghold_", "-e", "examples/proofs/README.md",
+            "-e", "TowerLeanAudit.cmake", "-e", "stronghold_", "-e", "examples/proofs/README.md",
             "-e", "check-core-lane.", "-e", "verify_release.",
             "-e", "native_opcode_serial.", "-e", "serial_receipt.",
             "-e", "retained_frontend.", "-e", "temporal_slice/", "--", prior, null};

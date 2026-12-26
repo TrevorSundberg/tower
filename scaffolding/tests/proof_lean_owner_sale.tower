@@ -316,7 +316,7 @@ fn owner_sale_example(): void {
     puts("def SaleReached (k w : Nat) (ss : List SlotShape) (b : Branch) (p : Program)");
     puts("    (ids raw : List Nat) (m : Machine) (e : HeapEvent) (t : HeapState) :=");
     puts("  (raw.drop 80).take 49 = saleRows ∧");
-    puts("  ∀ base before,");
+    puts("  ∀ base before, Matches k ss (array e p.count) base (beforeSave ids p b) before →");
     puts("    let a := array e p.count");
     puts("    let heap := (initializeIn m e t p).1");
     puts("    let saved := inputs p 0");
@@ -324,7 +324,7 @@ fn owner_sale_example(): void {
     puts("    let y := inputs p 2");
     puts("    let xs := [HeapAction.scalar (op heap a 0 saved false)]");
     puts("    let after := Cells.ElementCopy.put heap a 0 x");
-    puts("    let flag := writeAt ss base 1 (saveStack ss base w before a ids p b) 19 1");
+    puts("    let flag := writeAt ss base 1 (saveFrom ss base w before a p b) 19 1");
     puts("    let prev := offerStack ss base w flag a x");
     puts("    let f := offerLocals (savedLocals ids p b) x");
     puts("    let locals := priceLocals f x");
@@ -355,9 +355,9 @@ fn owner_sale_example(): void {
     puts("    (width : e.elementPointerBytes = w) (ty : e.elementScalar = 8) :");
     puts("    SaleReached k w ss b p ids raw m e t := by");
     puts("  refine ⟨code,?_⟩");
-    puts("  intro base before");
+    puts("  intro base before readyStack");
     puts("  obtain ⟨_,_,_,_,_,_,safe,_,live,init,cell,middle,last,prior,got,saved,_⟩ :=");
-    puts("    reached.2 m e t step layout width ty base before");
+    puts("    reached.2 m e t step layout width ty base before readyStack");
     puts("  have valid : 2 < p.count := by rw [reached.1.2.1]; decide");
     puts("  have stride : (array e p.count).stride = w := by");
     puts("    change scalarSize e.elementPointerBytes e.elementScalar = w");

@@ -433,7 +433,7 @@ fn owner_restore_example(): void {
     puts("    let y := inputs p 2");
     puts("    let xs := [HeapAction.scalar (op heap a 0 saved false)]");
     puts("    let after := Cells.ElementCopy.put heap a 0 x");
-    puts("    let flag := writeAt ss base 1 (saveStack ss base w before a ids p b) 19 1");
+    puts("    let flag := writeAt ss base 1 (saveFrom ss base w before a p b) 19 1");
     puts("    let prev := offerStack ss base w flag a x");
     puts("    let f := offerLocals (savedLocals ids p b) x");
     puts("    let locals := priceLocals f x");
@@ -460,7 +460,7 @@ fn owner_restore_example(): void {
     puts("    (e : HeapEvent) (t : HeapState) (rest tail shown : List Nat) :=");
     puts("  ReachedRestore call k w ss b p ids raw m e t rest shown ∧");
     puts("  RestoreRows k w ss ids raw ∧ SecondPrint k w ss ids raw tail ∧");
-    puts("  ∀ base before,");
+    puts("  ∀ base before, Matches k ss (array e p.count) base (beforeSave ids p b) before →");
     puts("    let s := atFlag w ss b p ids m e t base before");
     puts("    let a := array e p.count");
     puts("    let init := (initializeIn m e t p).1");
@@ -491,8 +491,8 @@ fn owner_restore_example(): void {
     puts("    (prior : ReachedRestore call k w ss b p ids raw m e t rest shown) :");
     puts("    AtSecondDisplay call k w ss b p ids raw m e t rest tail shown := by");
     puts("  refine ⟨prior,arm,read,?_⟩");
-    puts("  intro base before");
-    puts("  obtain ⟨_,path,live,init,first,middle,third,matched,owner,saved,ptr,_,kept,_,branch⟩ := prior.2 base before");
+    puts("  intro base before readyStack");
+    puts("  obtain ⟨_,path,live,init,first,middle,third,matched,owner,saved,ptr,_,kept,_,branch⟩ := prior.2 base before readyStack");
     puts("  have stride : (array e p.count).stride = w := by");
     puts("    change scalarSize e.elementPointerBytes e.elementScalar = w");
     puts("    rw [ty]; exact width");

@@ -16761,3 +16761,144 @@ rerun. I stopped the obsolete run after 319.41 s, reconciled
 both journals and verified the inputs for the two proofs
 before qualifying them together. None of the incomplete
 runs produced a passing receipt.
+
+### 2026-12-26 · Which stack does the body actually use?
+
+**Finding.** The allocator theorem supplied a stack with the
+result, owner, alias, flag and initializer writes. The original
+fixed example installed the owner and initialized the locals
+on an independently chosen stack. Proving equivalent output
+and heap events did not identify the two stack images. For
+example, with zero starting bytes, a base of 16 and an allocation
+at 4194304, the older entry image reads zero from both the alias
+and the flag. The allocator path reads 4194304 and one.
+`entryControls` checks this difference on both targets.
+
+**Decision.** [Parameterize the body](../../scaffolding/tests/proof_lean_owner_entry.tower)
+by the initialized stack and evidence that its live locals have
+the right types and representations. Preserve the old entry as
+an instance through `Entry.matches` and `ThroughClose.fromEntry`.
+Use `saveFrom` to start the first read on those bytes. The next
+helper, both comparisons, skipped transfer, displays and cleanup
+all use this same input. Neither a blank stack nor reinstallation
+of the owner occurs between the allocator and the body.
+`wrongRoot` excludes a matching stack whose live owner slot holds
+the wrong address. `rejectStaleOwner` specializes it to a zeroed
+stack and any nonzero live array address.
+
+**Proved.** The [combined proof](../../scaffolding/tests/proof_lean_owner_close.tower)
+uses one branch result for any initial stack and base. On null
+it inherits the no-access, no-release and unchanged caller facts.
+On success, `ThroughClose.fromHeader` uses the checked branch's
+stack to initialize the locals, obtains the representation proof
+and supplies the resulting bytes directly to the body. The
+theorem's caller supplies no intermediate bytes or matches.
+`fromResultBoth` applies this to both compiler projections for
+every fitting initial triple. It returns the same execution
+result for the display, permission trace, heap updates and
+final release. The copied address in slot 62 is the original
+allocation address. The resulting heap closes the identity
+permanently under the modeled transitions.
+
+The second decision reads the flag at 50. On the taken arm,
+`restoreStoresAt` reads the address from slot 5 and copies it
+into 51. It reads the saved word in slot 2 from that updated
+stack before writing 52. The heap store adds no local write.
+On the skipped arm the write list is empty. The checked
+instructions beginning at word 215 leave the suffix starting
+at 227 in either case. Applying this list of stores yields
+exactly the joined stack, even with more writes following
+it. Each byte of the owner and cleanup temporary survives.
+This is proved for the actual initialized stack used in the
+rest of the theorem.
+
+**Trust and limits.** The exact instruction positions and
+slot identities are checked for this program. The theorem
+assumes the typed Foundation projection, the modeled heap
+event and separate stack and heap. It does not establish
+lowering correctness, unrestricted borrowing or coverage of
+every body accepted by the profile. The next generalization
+must relate each decoded operation to its local and heap
+effects without relying on example-specific slot numbers.
+
+**Replay.** With Lean 4.37 and `TOWER_LEAN_KERNEL=ON`, build
+`tower-proof-check` and `tower-check-lean`. Run in that build
+directory
+
+```sh
+ctest --no-tests=error -V -R '^tower-proof-((shared|round|guarded-restore|guarded-changes)|lean-guarded-changes)$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+Use `--guarded-example` after `--record-bindings SOURCE` for
+a standalone export of the full example. Without it, the
+generator emits only the general declarations. The generic
+preview passed 1,166 queries. The first integrated example
+passed 1,314 before the five restore lemmas were connected.
+The final registered set passed all five tests in 440.42 s.
+The 1,319 axiom checks include all fourteen new declarations.
+Lean's default kernel and Tower with one and four workers
+accepted 7,103 declarations through line 2,354,666. Both Tower
+reports were identical. Export SHA-256 was
+`c3b2efc4366cf73d8358b13d97a2d97c8824df8b1dab98750c53cb1016b00113`.
+
+I replaced each of eighteen theorem bodies independently
+with expression 2022, the natural literal zero. One and four
+workers rejected all 36 replays. The first failing record was
+always the altered declaration. The mutations cover
+`Entry.matches`, `proveSave`, `reaches`, `atSale`, `atPrint`,
+`atSecondDisplay`, `throughClose`, `Bound.restoreStores`,
+`Safe.twoMoves`, `parsedRestoreBoth`, `BodyClosed.finish`,
+`ThroughClose.fromHeader`, `ThroughClose.fromEntry`,
+`joinAllocation`, `fromResultBoth`, `entryControls`,
+`wrongRoot` and `rejectStaleOwner`.
+
+**Qualification inputs.** Editing a theorem list invalidated all
+compiler timestamps. All 41 invocations of `TowerLeanAudit.cmake`
+run the current file with `cmake -P`. The local
+[retention helper](../../scaffolding/tools/qualification_inputs.tower)
+checks that file's name and mode, requires a clean prior tree and
+retains timestamps for byte-identical sources only. Both
+registration and build rules stay in the exact comparison.
+A dependency on the audit in either a depfile or the Ninja
+database withholds that reactor. The hook still runs the entire
+recipe on the staged tree. No receipt is transferred.
+
+On two isolated copies of `42cdd109a` I changed the audit,
+an existing proof generator and the helper. The old helper
+withheld the checkout. The new one kept the fresh bytes and
+different inodes for the two edited inputs and the original
+inode for the untouched registration. Git reported no tracked
+difference from the staged candidate. Changing the registration,
+the audit's name or executable bit, the top-level CMake file,
+the set of proof modules or the cleanliness of the prior
+audit each prevented retention. Two independent reactor markers
+survived with unrelated dependencies. Naming the audit in
+`test.d` and `.ninja_deps` withheld both. The first standalone
+helper build lacked its sibling import. Building it under
+`scaffolding/tools` restored the normal module lookup.
+
+**Qualification history.** The first combined tree on
+`e26106be7` timed out at 106 of 129 language fixtures after
+900.65 s. The target changed during the rerun, after 29.49 s.
+The next complete run on `42cdd109a` timed out at 100 of 129
+fixtures after 900.61 s. Both timeouts had 227 browser passes
+and one skip. The consecutive slowest cases exercised shaders,
+comments and mobile edits. I preserved all three and tested the
+input reuse described above. With verified inputs on the latter
+tree x86 differential fell from 450 to 42 s and Windows and Apple
+handoffs from 587 to 13 s. Compressed visit blocks and their
+receipt test arrived upstream during that retry. I stopped
+the outdated attempt after 322.59 s and reconciled both journals.
+No incomplete attempt created a passing receipt or commit.
+
+On `70ba40ca8` the full recipe passed on tree `510e8e173`
+in 874.958 s. All 162 native tests, 27 drivers, sanitizers,
+both differential targets, bootstrap, handoffs, SwiftShader
+and site verification passed. Node had 556 passes and two skips.
+Playwright had 227 passes and one skip. The site archive SHA-256
+`8effb0d77d9123269fb7ce221a6b350ada58cf5330fbf7620f49de5a80356451`
+matched. I compared 53 packaged sources from 39 examples,
+the tested tree, base and recipe before pushing `52255b1cb`.
+Jenkins queue 5047 selected it. This is still local qualification
+evidence until that job finishes.

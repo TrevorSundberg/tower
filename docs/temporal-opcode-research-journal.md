@@ -266295,3 +266295,14 @@ later local slots untouched. A successful result reaches the body
 through the same move, alias and flag operations. Both paths use
 the typed Foundation projection. This proof leaves temporal
 execution and the production checker unchanged.
+
+### 2026-12-26 · Keep the actual stack from allocation to release
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--which-stack-does-the-body-actually-use)
+records why installing an owner on a new stack omitted two header
+writes, how the proof now uses the stack supplied by that branch,
+and how it recovers the optional restore's exact writes. The local
+qualification helper can keep unchanged timestamps when the
+optional Lean audit list changes. Registration and build rules
+remain exact inputs. Every run still uses the fresh audit file
+and the full required recipe.
