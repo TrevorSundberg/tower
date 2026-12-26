@@ -16338,3 +16338,114 @@ and Playwright 642 s with 227 passes and one skip. Node passed
 556 with two skips. Verification covered 301 deployed assets and
 39 examples with 53 source files. Hooks checked the tree, base
 and archive digest before the fast-forward push of `a20347535`.
+
+### 2026-12-26 · One execution from both comparisons to release
+
+**Question.** When a saved word is restored through a reference,
+do the last two prints and the deferred free use that same run?
+The previous stack argument for
+[guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+reached the conditional at offset 215. A proof of three plausible
+numbers alone could miss a stale read or an incorrect release.
+
+**Decision.** Keep one outcome for the selected route, reads, writes,
+permission check and cleanup. The two new Tower generators run in
+the optional example audit. The default exporter still accepts other
+frames without assuming these offsets. No syntax, admission rule or
+generated machine code changes.
+
+**Proved.** In [the second branch](../../scaffolding/tests/proof_lean_owner_restore.tower),
+`branchBytes` uses flag 50 to select the actual restore. In the taken
+arm the operands come from the address and saved word copied to
+slots 51 and 52. The checked write changes element one and keeps
+the values at zero and two. The other arm keeps the stack and heap.
+Both paths continue at word 227. The next print reads the updated
+word through 53 and 54 and continues at 235.
+
+[The last transfer](../../scaffolding/tests/proof_lean_owner_close.tower)
+uses the checked helper with arguments 3, 1, 2. The proof follows
+the flag and disjoint accesses through slots 55–59. The third print
+reads element two through slots 60 and 61. At 271, `closeAt` requires
+the live owner, copies its actual address into slot 62, reads that
+address back and checks the release event. The permission checker
+requires the parent loan to end before advancing across the free.
+The released identity stays closed in every valid continuation.
+
+`traceMatches` identifies the entire outcome by determinism.
+`ThroughClose` equates the writes, event log, scalar count and
+released machine to the scope used by the permission proof.
+`safeThroughReleaseBoth` combines them for both projected targets,
+every fitting triple, every valid idle caller with admissible loans
+and any starting stack contents and base. Allocation failure
+returns without array access. For initial prices `x, y, z`, success
+gives `sale = if y < 40 then z else y` and
+`final = if sale < 20 then x else sale`. The three decoded words
+are exactly `[sale, final, final]` on that execution.
+
+**Controls.** The example prints 12, 55, 55. Substituting the stale
+slot 49 in either later print can yield 12 and pass operand typing.
+The original group check rejects it. Changing the helper identifier
+or its length operand exercises different checks, even though both
+are 3 here. The release controls distinguish the owner from the
+reference to element zero and a scalar with the same bits. They
+also reject the second release, a shifted address, the wrong slot,
+a truncated row and extra cleanup.
+
+**Scope.** This is an execution proof for two compiler projections
+with variable initializer values. It relies on the projection, the
+event layout and the separate stack and heap models. It does not
+establish native output encoding, safe concurrent execution or
+the theorem for every accepted program. Next derive the release
+suffix from the group checker for arbitrary frames and connect it
+to the physical copy under a live owner.
+
+**Replay.** On `23fa74f14` with the ten proof inputs in this
+increment, configure with `TOWER_LEAN_KERNEL=ON` and Lean 4.37.
+Build `tower-proof-check` and `tower-check-lean`. In the build
+directory run
+
+```sh
+ctest --no-tests=error -V -R '^tower-proof-((shared|round|guarded-restore|guarded-changes)|lean-guarded-changes)$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+The five tests passed in 485.65 s at idle priority alongside local
+qualification. Lean reported no axioms for all 1,222 queries,
+including the 52 new checks. The default kernel accepted the export.
+Tower with one and four workers accepted the same 6,925 declarations
+through line 2,237,253. Replacing just one proof body at a time with
+the exported natural zero (expression 2022) caused both worker
+counts to stop at the changed declaration with a type mismatch.
+The eight cases were `branchBytes`, `twoDisplaysBoth`, `closeControls`,
+`bodyRun`, `doneAtEnd`, `traceMatches`, `throughClose` and
+`safeThroughReleaseBoth`.
+
+For a separate alias check replace `var sale = &prices[0];` with
+`var raw = &prices[0]; var sale = raw;` in the same directory.
+Run the ordinary and Stronghold profiles with `--interpret` and
+`--interpret-fast` targeting `x86_64-pc-linux-gnu` and
+`wasm32-wasi`. All eight runs printed 12, 55, 55. The general
+`tower-proof-check RESOURCE_ROOT --record-bindings SOURCE` path
+reported 1,103 axiom-free queries. The default kernel and both
+Tower worker counts accepted the export, with Tower agreeing at
+line 2,035,251 after 6,632 declarations. This extra alias changes
+the slots. Only the general results apply to that variant.
+
+**Previous checks.** Jenkins #1155 for `a20347535` passed in
+1,184.638 s after 1 ms in queue. The gateway returned 404 twice
+for both site files and the public receipt still named
+`d9eec2ad2`. Publication remains unverified.
+
+The local recipes for trees `6c8286167` and `d6b51dbe8` on
+`a20347535` and `166f442f5` timed out after 900.65 s and 900.63 s
+at 126 and 128 of 129 fixtures. Both had 227 browser passes and
+one skip. The longest first-edit tests exercised shader changes,
+comments and operations on different platforms. All were kept.
+After integrating the new base, a full rerun with verified build
+inputs passed on `d6b51dbe8` in 841.574 s. It included 162 native
+tests, 27 drivers and both sanitizers in 367 s. Bootstrap took
+471 s. Platform packages took 13 s. Node passed 556 cases with two
+skips. Playwright passed 227 with one skip in 655 s. Verification
+covered 302 assets. The archive digest, tree, base and all 53
+source files for 39 examples matched before pushing `23fa74f14`.
+Jenkins queued that revision as item 5026.

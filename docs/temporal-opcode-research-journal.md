@@ -265518,3 +265518,12 @@ remains open. Recursive and source_scan passed 100 per version.
 A separate word helper was faster in a short x64 screen but grew
 the Wasm visit body to 7,067 bytes and missed the small import edit.
 The selected change moves that body from 4,411 to 4,420 bytes.
+
+### 2026-12-26 · Follow the owner through the final read and release
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--one-execution-from-both-comparisons-to-release)
+records the proof that both later prints and the deferred free
+belong to the same checked execution. This is a result for the
+guarded array projections on both target widths. Tower and Lean
+also checked the general proof export with an extra alias.
+No runtime, compiler admission or temporal repair behavior changed.

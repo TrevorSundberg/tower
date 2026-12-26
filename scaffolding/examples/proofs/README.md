@@ -3200,13 +3200,20 @@ only its guard byte. The proof includes an example where unused
 space after the array holds a readable number. That space still
 belongs to no array element.
 
-For every fitting triple, the guarded execution also gives all
-three outputs. The first is the sale price. The others are the
-original listed price if the sale price is below 20, or the sale
-price otherwise. The stack check reaches the second conditional.
-The remaining outputs and cleanup are proved in the model of the
-guarded operations. These checks run in the optional proof suite.
-The program needs no annotations.
+For every fitting triple, the first print shows the sale price.
+The next two show the original listed price if the sale price is
+below 20, or the sale price otherwise. The stack check follows
+both arms through the second print, the copy to the last element
+and the final print. It checks that the owner releases the same
+allocation once. A reference to element zero has the same address
+and lacks that permission.
+
+These checks run in the optional proof suite on both target
+layouts. The program needs no annotations. The proof covers this
+program structure and its input prices. It relies on the
+compiler's projection of the instructions and proves properties
+of the memory model. It gives no general guarantee for other
+Stronghold programs or generated machine code.
 
 ### Read prices by index
 
