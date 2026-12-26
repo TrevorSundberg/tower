@@ -217,6 +217,25 @@ var selected = choose(&cursor);
 var size_probe: u8[match 1 => { 1 => 4, _ => 2 }] = default;
 print(selected == 2 && cursor == 12 && match advance(&cursor) => { _ => countof(size_probe) } == 4 && cursor == 13);
 
+// A failed guard lets a later arm try the same key. Neither an unrelated
+// pattern nor a later wildcard may advance the cursor.
+fn guarded_choice(): bool {
+    var n = 0;
+    var selected = match advance(&n) => {
+        2 if advance(&n) > 0 => 90,
+        -1 | 1 if advance(&n) == 0 => 80,
+        1 if advance(&n) == 3 => advance(&n),
+        1 => 70,
+        _ if advance(&n) > 0 => 60,
+        _ => 50,
+    };
+    if selected != 4 || n != 4 { return false; }
+    // A constant subject need not make the guard constant.
+    return match 1 => { 1 if advance(&n) == 0 => false, _ if n == 5 => true, _ => false };
+}
+static_assert(guarded_choice());
+if !guarded_choice() { trap("Expected ordered match guards", 0); }
+
 // Count only outer entries, including a forwarded initializer. Preserve
 // contextual element types and evaluate the local list once, in order.
 parse Statement |= 'palette' $name:Identifier '=' $items:TowerInitializer ';'
@@ -248,6 +267,9 @@ fn check_captures(): bool {
     var list: syntax()[_] = {words[i++], syntax(Expression, (i++, i)), words[i++], syntax(Identifier, seed),};
     var pair = f32_2(1, 2);
     var point = syntax(CoreCall, f32_3(pair, next_lane(&i)));
+    var arm = syntax(TowerValueArm, 1 if i++ == 2 => 42);
+    var condition = comptime(arm.guard.condition);
+    if syntax_info(condition).text[0] != b'i' || syntax_info(condition).source_end - syntax_info(condition).source_start != 8 { return false; }
     if syntax_info(point).size != 12 || syntax_info(syntax(Expression, widen[i++])).size != 8
         || syntax_info(point.a).source_start != syntax_info(point).source_start + 6
         || syntax_info(point.b).text[0] != b'n'

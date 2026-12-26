@@ -172,6 +172,8 @@ fn ide_completion_checks(): void {
     q_labels(&f, "import tower; var value: i32 = 1; var valid: bool = true; while va|", "valid");
     q_labels(&f, "import tower; var value: i32 = 1; var valid: bool = true; match value { 1 => { var flag: bool = va|; } _ => {} }", "valid");
     q_labels(&f, "import tower; fn f(value: i32, valid: bool): void { match value { 1 => { var flag: bool = va|; } _ => {} } }", "valid");
+    q_labels(&f, "import tower; import library.match_value; fn f(value: i32, valid: bool): i32 { return match value => { 1 if va| => 2, _ => 0 }; }", "valid");
+    q_labels(&f, "import tower; import library.match_value; fn f(value: i32, valid: bool): i32 { return match value => { _ if valid => va|, _ => 0 }; }", "value");
     q_labels(&f, "import tower; fn f(valid: bool): bool { try va|; return false; }", "valid");
     q_offer(&f, "import tower; while true { var local:i32 = 1; loc|", "local", true);
     q_case(&f, "completion: for header visibility and expected types");

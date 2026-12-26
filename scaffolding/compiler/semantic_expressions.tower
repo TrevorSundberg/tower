@@ -1274,8 +1274,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
     return sem_surface_binary(c, n, left, right, code, expected_type);
 }
 
-// Check all arms, including those excluded by a constant subject. Build
-// ordinary lazy selections only if the subject needs a run-time comparison.
+// Check every arm. A known subject can still need a run-time guard.
 fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type: FoundationType*): void* {
     var fallback = sem_member(n, "value_fallback");
     if fallback == null {
@@ -1301,7 +1300,8 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
     }
     var local: void* = null;
     var result: FoundationNode* = null;
-    var tail: void** = null;
+    var chosen: void* = null;
+    var tail = &chosen;
     if !subject.constant {
         local = sem_control_binding(c, n, input);
         if local == null { return n; }
@@ -1329,12 +1329,13 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
     var seen = sem_list(c);
     if seen == null { return n; }
     var flag = sem_type_value(c, SBool, 0, null);
-    var chosen: void* = null;
     for (var i = 0 .. arms.length) {
         var arm = arms.data[i];
         var test: void* = null;
-        var matched = arm == fallback;
-        var keys = sem_collect(c, sem_member(arm, "patterns"), "TowerMatchLiteral");
+        var patterns = sem_member(arm, "patterns");
+        var matched = patterns == null;
+        var previous = seen.length;
+        var keys = sem_collect(c, patterns, "TowerMatchLiteral");
         if keys == null { return n; }
         if keys.length > 128 { sem_fail(c, arm, "match supports at most 128 patterns per arm"); return n; }
         for (var j = 0 .. keys.length) {
@@ -1358,6 +1359,29 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
             if test == null { return n; }
         }
         if !sem_ok(c) { return n; }
+        var guard = sem_member(arm, "guard");
+        if guard != null {
+            // A guarded arm reserves its keys only inside its own list.
+            seen.length = previous;
+            var expression = sem_member(guard, "condition");
+            if expression == null {
+                sem_fail(c, guard, "A match guard needs a bool expression after 'if'");
+                return n;
+            }
+            if sem_literal(c, expression) {
+                var literal = sem_surface_unwrap(expression);
+                var text = sem_token_text(c, literal);
+                if text == null { return n; }
+                if text[0] >= b'0' && text[0] <= b'9' || text[0] == b'-' {
+                    sem_fail(c, literal, "A match guard needs a bool. Compare the number explicitly");
+                    return n;
+                }
+            }
+            var condition = sem_operand(c, expression, &flag);
+            if !sem_ok(c) { return n; }
+            test = test == null ? condition : sem_control_binary(c, arm, SurfaceAnd, 0, test, condition, &flag);
+            if test == null { return n; }
+        }
         var body = sem_member(arm, "answer");
         var answer = body == inferred ? known : sem_operand(c, body, target);
         if !sem_ok(c) { return n; }
@@ -1366,10 +1390,12 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
             sem_fail(c, body, "Match arms require a scalar result");
             return n;
         }
-        if subject.constant {
-            if matched && chosen == null { chosen = answer; }
-        } else if arm == fallback {
+        // Keep checking after a definitive answer without attaching dead arms.
+        if tail == null || subject.constant && !matched { continue; }
+        if test == null || sem_get(test).constant {
+            if test != null && sem_get(test).bits == 0 { continue; }
             *tail = answer;
+            tail = null;
         } else {
             var branch = sem_node_result(c, arm, SurfaceSelect);
             if branch == null { return n; }

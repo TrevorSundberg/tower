@@ -2,7 +2,11 @@ import tower;
 
 // The first arrow distinguishes this form from a statement with block arms.
 // Recognize incomplete lists so the checker can explain the missing fallback.
-parse TowerValueArm = $patterns:TowerMatchPatterns '=>' $answer:TowerExpression;
+// A guarded wildcard can fail, so it belongs with the ordinary arms.
+parse TowerValueGuard = 'if' $condition:TowerExpression | 'if';
+parse TowerValueArm = $patterns:TowerMatchPatterns '=>' $answer:TowerExpression
+                    | $patterns:TowerMatchPatterns $guard:TowerValueGuard '=>' $answer:TowerExpression
+                    | '_' $guard:TowerValueGuard '=>' $answer:TowerExpression;
 parse TowerValueArms = TowerValueArm | TowerValueArms ',' TowerValueArm;
 parse TowerValueFallback = '_' '=>' $answer:TowerExpression ','?;
 parse TowerExpression |= 'match' $match_subject:CoreValue '=>' '{' $value_arms:TowerValueArms ',' $value_fallback:TowerValueFallback '}'

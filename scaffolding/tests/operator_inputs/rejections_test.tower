@@ -36,6 +36,18 @@ test() {
     expect_rejection("operator_inputs/match_value_fallback", "A match expression requires a final _ => value");
     expect_error_offset("159");
     expect_rejection("operator_inputs/match_value_duplicate", "Duplicate match pattern");
+    expect_rejection("operator_inputs/guard_covered", "Duplicate match pattern");
+    expect_error_offset("123");
+    expect_rejection("operator_inputs/guard_repeated", "Duplicate match pattern");
+    expect_error_offset("103");
+    expect_rejection("operator_inputs/guard_integer", "Expected bool, got u32; use an explicit conversion");
+    expect_error_offset("115");
+    expect_rejection("operator_inputs/guard_wildcard", "A match guard needs a bool. Compare the number explicitly");
+    expect_error_offset("104");
+    expect_rejection("operator_inputs/guard_missing", "A match guard needs a bool expression after 'if'");
+    expect_error_offset("101");
+    expect_rejection("operator_inputs/guard_fallback", "A match expression requires a final _ => value");
+    expect_error_offset("123");
     expect_rejection("operator_inputs/match_value_dynamic", "Match patterns must be literals or enum members");
     expect_rejection("operator_inputs/match_value_range", "Integer literal out of range for u8");
     expect_rejection("operator_inputs/match_value_subject", "match requires an integer or bool subject");

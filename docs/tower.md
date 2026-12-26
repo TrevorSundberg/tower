@@ -2048,10 +2048,11 @@ while value < 4 {
 
 `match` evaluates an integer, bool or enum subject exactly once. Patterns
 are integer or boolean literals or enum members. Use `|` to group alternatives.
-Duplicate and out-of-range patterns are errors. Both forms require a final
+Patterns must fit the subject type. Both forms require a final unconditional
 `_` arm, even for bool or an enum with every named member listed. Converting
 an integer to an enum can produce an unnamed value. Patterns cannot call
-functions. Guards, bindings and ranges are unavailable.
+functions, introduce bindings or specify ranges. A match statement rejects
+duplicate patterns and does not accept guards.
 
 If you close a match without the wildcard arm, the diagnostic points to
 the closing brace. Add `_ => {}` before it for a statement with no
@@ -2069,24 +2070,37 @@ Import `library.match_value` to use `match` as an expression. Put `=>` between
 the subject and the opening brace. Separate the result expressions with
 commas. The final comma is optional.
 
+An expression arm can add `if` and a bool expression after the pattern list.
+The guard applies to the whole list. Tower tries arms in order and evaluates
+the guard once if any alternative matches. A false guard continues to the
+next arm. A guarded wildcard such as `_ if urgent` tests its guard whenever
+execution reaches it. It still needs a later unconditional fallback.
+
 ```tower
 import tower;
 import library.match_value;
 
 enum State: u8 { Cold, Warm, Hot }
-fn cost(state: State): u8 {
+fn cost(state: State, urgent: bool): u8 {
     return match state => {
-        State.Cold | State.Warm => 3,
+        State.Cold | State.Warm if urgent => 5,
+        State.Cold => 2,
         State.Hot => 9,
+        _ if urgent => 7,
         _ => 1,
     };
 }
-print(comptime(cost(State.Hot))); // 9
-print(cost(convert(State, 7)));   // 1
+print(cost(State.Cold, true));        // 5
+print(cost(State.Cold, false));       // 2
+print(comptime(cost(State.Warm, false))); // 1
+print(cost(convert(State, 7), true)); // 7
+print(cost(State.Hot, true));         // 9
 ```
 
-The checker validates every result, including arms excluded by a constant
-subject. Only the selected result runs. All arms must produce one common
+The second arm can try `State.Cold` again because the first arm has a guard.
+Repeating a value in one list or after an unguarded occurrence is an error.
+The checker validates every guard and result, including arms excluded by a
+constant subject. Only the selected result runs. All arms must produce one common
 scalar type, which can be a pointer. The surrounding expression supplies
 the expected type when available. Otherwise the first nonliteral result
 provides context for the literals. If all results are literals, the first

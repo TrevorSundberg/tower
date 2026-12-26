@@ -268528,3 +268528,66 @@ not establish a compiler speedup. The shifted caller still needs a
 mapping across the 25 added rows and three extra use pairs. Account
 for previously unwritten bytes and lifetime changes before rejoining.
 Evidence is in build/temporal-prefix-reads/evidence.
+
+### 2026-12-26 · Guarded match expressions
+
+The temporal neighborhood reference selected a depth with a conditional
+inside the fallback of an imported match. Express the two remaining
+cases as a guarded wildcard and the final default. This is an expression
+feature of `library.match_value`. The statement grammar is unchanged.
+
+An arm checks its bool guard once after one of its patterns matches.
+A false guard permits a later arm with the same key. The checker keeps
+the current list in the duplicate check, then releases the guarded keys
+before checking the next list. A prior unguarded occurrence is still an
+error. A guarded wildcard can fail and cannot serve as the fallback.
+Bind a dynamic subject once. Build lazy comparisons and selections with
+the existing control operations. A constant subject can still have a
+dynamic guard, so retain the unresolved choices until the first certain
+answer. Check all the remaining guards and answers even after that point.
+
+A first attempt at capturing the optional guard introduced a wrapper
+that hid the condition. Separate productions expose the actual guard
+and support a diagnostic at a bare `if`. A literal check on token rule
+names missed numeric labels. Use the checked literal classification and
+unwrapped spelling instead. Tests cover the ordered effects, literal and
+variable errors, repeated patterns, fallback, named syntax capture and
+expected types for completions in the guard and answer.
+
+Using Linux x64, LLVM 19 and the checked-in bootstrap at d2765bb20,
+built the source parent and candidate with build-native.sh and Ninja.
+Seven inputs including the manual example passed Graph with one worker,
+Fast on wasm32-wasi with four workers, two source-format passes and
+native execution. Ten invalid inputs matched errors on both paths.
+The focused operators.test.mjs cases passed at both pointer widths,
+including Foundation replay, LLVM/Wasm and six new rejections before
+execution. The IDE tests passed. Package the new grammar and compiler
+together. The old compiler does not implement the guard semantics.
+
+All 337 preflighted sources kept their outcome. One changed Foundation
+file contained source locations after the longer module. Both compilers
+emitted the same file with either grammar held fixed. Padding the old
+module by the same 315 bytes reproduced the new file exactly. Native
+sampler binaries built with --library --emit object then --link-executable
+with guest-host-library.o returned the same 61,560 bytes across all
+15 pinned cases. The disassemblies differ in a trap offset.
+
+On an idle Ryzen 5 9600X, pinned to CPU 5 with --jobs 1, discarded
+one warm-up pair and alternated six pairs at one executable path.
+Compiling the original statement_forms.tower to Foundation with the
+same resources took median 2,932 ms before and 2,880.5 ms after.
+Compiling the original and rewritten sampler to x86_64 Linux objects
+with the new compiler took 688 and 692 ms respectively. Each output
+matched its control. The ranges overlap in both comparisons. These
+measure whole compiles and do not establish a speed change.
+
+The first local gate on ee38411b0 timed out after 223 Playwright
+passes. The verified compiler build cache reduced native input
+preparation from 77 to 4 seconds and Node time from 249 to 175 seconds
+on the full retry. No tests removed. Stopped that retry when main
+advanced to e01164fbc during the browser suite. Kept the concurrent
+journal entry and verified the same feature patch on the new base.
+Separate snapshot tests stored two identically spelled guards at
+different spans, checked the copied child pointer and original parser
+handles, and left both captured increments untouched. Graph, Fast on
+wasm32-wasi, formatted replay and Linux x64 agreed.
