@@ -68,12 +68,12 @@ if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]];
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
   if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then
     executable="$TOWER_RELEASE_CHECK_DIR/verify_release"
-    "$executable" --offline-debian12 "$repo" "$repo/build/native/towerc" "$repo/build/distribution"
+    "$executable" --native-packages "$repo" "$repo/build/native/towerc" "$repo/build/distribution"
   else
     tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
     executable="$tools/verify_compiler"
+    "$executable" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
   fi
-  "$executable" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
   if [[ $mode == native ]]; then check_native_language; fi
   finish_lane 0
 fi

@@ -264841,3 +264841,32 @@ including recursive_slots, local_resize and the long sweeps. Preserve
 the single-CPU failures. This comparison does not isolate a particular
 V8 cost or demonstrate parallel guest execution. No deadlines were
 changed or tests removed.
+
+### 2026-12-26 · Verify independent native packages together
+
+[Jenkins 1140](https://kinmenkill.com/agents/jenkins/job/tower/1140/console)
+reached the 595 s core deadline. Native inputs took 101 s. The 27 driver
+checks took 304.04 s including 292.39 s for Stronghold units. Six temporal
+checks took 37.37 s and the source scan took 13.02 s. The Debian compiler
+passed. The development and restricted PATH reports had no final verdict.
+The retry on the same source took 6 s for inputs and 358 s for artifacts.
+A warm retry alone leaves the same serial work on the next cold build.
+
+After CTest, use two of the native lane's four Jenkins slots to run the
+Debian package and the relocated compiler checks together. Each creates a
+private report tree. Keep the missing Clang control after development.
+Wait for the child even on a Debian failure and propagate either failure.
+Keep the serial path with one slot or no grant. No test or timeout changed.
+
+On Linux x64 with LLVM 19, built the native compiler and verify_release
+on e2b7ec5b9 with build-native.sh and build-bootstrap.sh --tools.
+The original two commands took 9.37 and 10.98 s. The combined command
+--native-packages took 11.52 s with TOWER_BUILD_JOBS=4 and 21.03 s with
+one slot. One run per setting, with failure probes overlapping part of
+the comparison. All three reports agreed on command results and hashes
+(24 Debian, 21 development and 14 restricted checks). In incident
+9785bb74, native_packages.tower checked the fresh report intervals and
+counts. It rejected serial execution and an incomplete restricted report.
+Omitting the LLVM license failed only Debian packaging. A failing clang
+first on PATH failed only development. Both returned 1 and the independent
+check finished in each case. Local times do not predict executor load.
