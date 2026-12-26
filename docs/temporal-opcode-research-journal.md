@@ -264980,3 +264980,52 @@ development measurements. Exact-tree release evidence is separate
 under tower-language-audit/roadmap-20261226-expression-capture.
 Follow up on syntax operands nested inside other expressions, which
 still require a local in positions outside the existing grammar.
+
+## Compile the full Intgine gameplay world within the template limit
+
+The Linux x64 build from `092ef4a8b` failed after 79.55 seconds while
+instantiating `simulation_emit` through the flag-scoring branch of player
+contacts. Both the checked-in bootstrap and the locally built compiler
+reported the 65,536-node cumulative template limit. The 128 small fixture
+programs exercise subsets of this graph. They passed independently.
+
+Keep the typed ECS accessor and share its row lookup, missing-row trap and
+payload retrieval across component types. Only the pointer conversion and
+kind selection depend on the specialization. No change to the quota,
+component layout, query order or storage lifetime. The platform check now
+compiles `crude_port/gameplay/world.tower` as one Linux x64 library object.
+With only the accessor change reverted, `standalone/check.sh OUT --platforms`
+failed at the original call. With the fix it passed in 22.88 seconds and
+the object matched the direct native compile byte for byte. This adds a
+compile check. The cross-platform executions cover the smaller standalone
+scene.
+
+From the repository root I built
+`scaffolding/benchmarks/intgine/crude_port/project.tower` with
+`bootstrap/linux-x64/towerc` and `--cc clang-19`. With `INTGINE_OUTPUT`
+in a private directory and `INTGINE_EMIT_BITCODE=1`, the driver built the
+archive, both programs and three linked LLVM modules in 150.61 seconds.
+I ran `instrument_recovery.tower` on the interval module with `--serial`,
+verified it with `opt-19 -passes=verify` and lowered it with
+`llc-19 -O1 -relocation-model=pic`. The 195-frame state and visit streams
+matched the retained comparisons for one, two and four simulation workers,
+direct and scheduled execution, and batch and separate edits. The first
+attempt restricted a scheduled run to one logical CPU. Its assertion
+required a real worker and rejected the inline fallback. A separate test
+requiring inline execution matched both traces on that CPU. The full
+threaded comparison used the reference five-CPU affinity.
+The direct batch correction executed 41,495 operations and reused 9,341,715.
+
+Against the private read-only reference at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`, four alternating pairs per
+mode passed idle checks on CPU 2 of the i7-12700KF. Each process built
+nine independent 195-frame histories. Median corrections use windows
+four through eight and then the four launch medians. Batch C# and Tower
+took 12.47 and 7.60 ms respectively, separate edits 37.79 and 14.63 ms.
+Whole-process medians including setup, recording and verification were
+1.821 and 2.449 s for batch and 2.052 and 2.533 s for separate edits.
+Peak process RSS medians were 961,076 and 378,560 KiB for batch and
+929,716 and 377,172 KiB for separate edits. The managed process includes
+the .NET 8 FSI harness with tiered compilation disabled. These measurements
+cover the direct Linux replay workload. Faster correction still leaves
+prediction history construction as the next cost to reduce.

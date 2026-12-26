@@ -331,7 +331,11 @@ fn platform_checks(directory: u8*, out: u8*, platforms: bool): bool {
         var pid = fork();
         if pid < 0 { commands.perror("fork"); return false; }
         if pid == 0 { _exit(build_guests(out) ? 0 : 1); }
-        var linux_ok = build_linux(directory, out);
+        // The small fixtures specialize components in isolation. Compile the
+        // gameplay schedule as one unit as well, under the normal clone limit.
+        var library: u8*[4] = {"--library", "--emit", "object", null};
+        var linux_ok = compile_target(out, "../crude_port/gameplay/world.tower", "gameplay-world.o",
+            &library[0], "x86_64-pc-linux-gnu", getenv("TOWER_SYSROOT")) && build_linux(directory, out);
         if tool_process_status(tool_process_wait(pid)) != 0 || !linux_ok { return false; }
         commands.message("Linked standalone macOS x64 and ARM64 programs (execution separate)\n");
         if runner.data == null {

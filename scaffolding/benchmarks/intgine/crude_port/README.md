@@ -334,6 +334,11 @@ jobs and leaves a fourth row disabled.
 
 ## Compile the standalone library and driver
 
+The Intgine platform checks compile `gameplay/world.tower` as a Linux x64
+library object. This checks the combined ECS and gameplay specializations
+against the compiler's template budget. Linking the whole engine and
+running match inputs require the standalone build below.
+
 From the Tower repository root on Linux x64, compile and run the build driver.
 
 ```sh

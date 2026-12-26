@@ -45,9 +45,14 @@ fn find_sim_component(T: type, owner: Entity*, kind: ComponentKind(T)): T* {
 }
 
 fn sim_component(T: type, owner: Entity*, kind: ComponentKind(T)): T* {
-    var cell = entity_component_get(owner, kind.entity);
+    return bits(T*, required_component_data(owner, kind.entity));
+}
+
+// Keep the required-row check shared across all component specializations.
+fn required_component_data(owner: Entity*, kind: Entity*): u8* {
+    var cell = entity_component_get(owner, kind);
     if cell == null { trap("required simulation component is missing", 1); }
-    return bits(T*, entity_component_data(cell));
+    return entity_component_data(cell);
 }
 
 // A cursor belongs to one open view or one exclusive traversal with stable
