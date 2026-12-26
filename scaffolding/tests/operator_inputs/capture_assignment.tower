@@ -1,0 +1,3 @@
+import tower;
+var word = syntax(Identifier, name);
+word = syntax(Number, 42);

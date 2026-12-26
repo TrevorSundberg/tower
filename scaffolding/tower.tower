@@ -110,6 +110,8 @@ parse CoreOperand = TowerExpression;
 // accepted where a complete operand is expected.
 [contextual] token SyntaxOperand = /\x00/;
 parse CoreOperand |= SyntaxOperand;
+// Keep .right typed as TowerExpression on ordinary binary expressions.
+[precedence(10, right)] parse TowerExpression |= $left:TowerExpression '=' $capture:SyntaxOperand;
 parse Expression = TowerExpression;
 // A syntax handle uses the ordinary type-constructor grammar with a rule name.
 [contextual][keyword] token ExpectedTypeProperty = /expected_type/;

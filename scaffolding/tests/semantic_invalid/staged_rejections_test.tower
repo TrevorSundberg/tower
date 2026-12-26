@@ -222,7 +222,7 @@ test() {
 }
 
 test() {
-    check_fixture_rejection("tests/semantic_invalid/syntax_operand_position.tower", "syntax_operand_position.expected", 88, 4, 5);
+    check_fixture_rejection("tests/semantic_invalid/syntax_operand_position.tower", "syntax_operand_position.expected", 89, 4, 6);
 }
 
 test() {

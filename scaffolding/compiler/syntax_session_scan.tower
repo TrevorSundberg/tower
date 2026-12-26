@@ -172,7 +172,7 @@ fn syntax_session_operand_ready(value: SyntaxSession*): bool {
 
 fn syntax_session_operand_position(value: SyntaxSession*, offset: usize): void {
     if value.operand_error { return; }
-    syntax_session_error(value, "syntax(Rule, operand) is read where a complete operand is expected, such as an initializer, argument, field value or return; capture it into a local first");
+    syntax_session_error(value, "Use syntax(Rule, operand) as a complete initializer, argument, field value, return value or right side of '='. For a subexpression, capture into a local first.");
     value.operand_offset = offset;
     value.operand_error = true;
 }

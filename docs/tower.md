@@ -1015,9 +1015,26 @@ The operand is the longest text that the rule accepts before the closing
 parenthesis. Its parse uses a table rooted at the rule, which inherits the
 module grammar's productions and tokens, so the text reads as it would where
 the rule is expected. Use the call as a complete initializer, argument,
-field value, positional array or struct element, or return value. For an
-assignment, capture into a local first. An unknown rule or invalid operand
-is reported at the call. The formatter lays out the operand's tokens.
+field value, positional array or struct element, return value or right
+side of `=`. The destination checks the handle type. For a subexpression
+such as a comparison, capture into a local first. An unknown rule or
+invalid operand is reported at the call. The formatter lays out the
+operand's tokens.
+
+A plain assignment can replace a handle in a variable, field or array
+element. Chained assignments store the same handle. The target index
+is evaluated once, and the captured text remains unevaluated.
+
+```tower
+import tower;
+parse Pair = '<' $left:Number ',' $right:Number '>';
+var p = syntax(Pair, <1, 2>);
+var history: syntax()[2] = {p, p};
+var i = 1;
+history[i++] = p = syntax(Pair, <3, 4>);
+print(i == 2 && history[0] != p && history[1] == p);
+print(syntax_info(p.right).text[0] == b'4');
+```
 
 Each positional capture fills one slot, even when the selected rule reads
 commas. The slot's type checks the handle. Ordinary elements run in order,

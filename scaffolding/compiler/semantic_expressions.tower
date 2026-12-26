@@ -1085,6 +1085,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         }
         return sem_surface_expected(c, n, expected_type);
     }
+    if right == null && op == "=" { right = sem_member(n, "capture"); }
     var missing = right == null && sem_member(n, "result") == null;
     if missing {
         sem_fail(c, n, "A pointer type spelling cannot be used as a value");

@@ -55,8 +55,7 @@ parse TowerMatch |= 'continue_match' $subject:Identifier $boundary:MatchBoundary
     choices = arm.patterns;
     for (var j = length; j != 0; j--) {
         var last = syntax_info(choices).child_count - 1;
-        var pat = syntax(TowerMatchLiteral, $(choices[last]));
-        patterns[j - 1] = pat;
+        patterns[j - 1] = syntax(TowerMatchLiteral, $(choices[last]));
         if last != 0 { choices = choices[0]; }
     }
     var selected = fresh_identifier(syntax(Identifier, hit));
@@ -65,19 +64,17 @@ parse TowerMatch |= 'continue_match' $subject:Identifier $boundary:MatchBoundary
         var pat = patterns[j];
         var expr: syntax(TowerExpression);
         if pat is syntax(CoreLocation) {
-            var place = syntax(CoreLocation, $pat); expr = place;
+            expr = syntax(CoreLocation, $pat);
         } else {
-            var literal = syntax(TowerExpression, pattern_operand($pat)); expr = literal;
+            expr = syntax(TowerExpression, pattern_operand($pat));
         }
         var cmp = length > 1 ? fresh_identifier(selected) : selected;
         var key = syntax(MatchKey, ($expr));
         var test = syntax(Statement, compare_pattern $cmp $subject, $key $pat, $history $earlier;);
         if length > 1 {
-            var next = syntax(MatchSteps, [ $(steps.first) $(steps.items) $test if $cmp { $selected = true; } else {} ]);
-            steps = next;
-        } else { var single = syntax(MatchSteps, [ $test ]); steps = single; }
-        var seen = syntax(MatchKeys, [ $(earlier.keys) $key ]);
-        earlier = seen;
+            steps = syntax(MatchSteps, [ $(steps.first) $(steps.items) $test if $cmp { $selected = true; } else {} ]);
+        } else { steps = syntax(MatchSteps, [ $test ]); }
+        earlier = syntax(MatchKeys, [ $(earlier.keys) $key ]);
     }
     free(patterns);
     var history_next = syntax(MatchHistory, [ $(history.arms) $earlier ]);

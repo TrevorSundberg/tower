@@ -228,14 +228,20 @@ fn check_array(): bool {
     var values: i32[_] = {advance(&n), (advance(&n), advance(&n)), advance(&n),};
     return countof(values) == 3 && values[0] == 1 && values[1] == 3 && values[2] == 4 && n == 4;
 }
-// Captured commas stay inside their element. Only the two subscripts run.
+// Captured commas stay inside their element. Only the subscripts advance i.
 struct Snippet { name: syntax(Identifier); body: syntax(Statement); }
+fn right_width(expr: syntax(TowerExpression)): usize {
+    return syntax_info(expr.right).source_end - syntax_info(expr.right).source_start;
+}
 fn check_captures(): bool {
     var snippet: Snippet = {syntax(Identifier, seed), syntax(Statement, return a + b;)};
     var words: syntax()[2] = {snippet.name, snippet.body};
     var i = 0;
     var list: syntax()[_] = {words[i++], syntax(Expression, (i++, i)), words[i++], syntax(Identifier, seed),};
-    return countof(list) == 4 && i == 2 && list[0] == snippet.name && list[2] == snippet.body
+    if i != 2 || list[2] != snippet.body { return false; }
+    list[i++] = snippet.name = syntax(Identifier, seed);
+    return countof(list) == 4 && i == 3 && list[0] == words[0] && list[0] != snippet.name
+        && list[2] == snippet.name && right_width(1 + 23) == 2
         && list[3] != snippet.name && syntax_info(list[3]).source_start > syntax_info(list[0]).source_start
         && syntax_info(list[1]).text[0] == b'(' && syntax_info(snippet.body).text[0] == b'r';
 }

@@ -1,1 +1,1 @@
-syntax(Rule, operand) is read where a complete operand is expected, such as an initializer, argument, field value or return; capture it into a local first
+Use syntax(Rule, operand) as a complete initializer, argument, field value, return value or right side of '='. For a subexpression, capture into a local first.

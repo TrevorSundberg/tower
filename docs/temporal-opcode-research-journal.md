@@ -264665,3 +264665,50 @@ interval reached the same callee and dispatched 2,976 operations.
 This measures an opportunity for shifted reuse. Only validated input
 and lifetime edges can establish it. See profile/check_calls.tower and
 profile/intervals.tsv. Seven altered trace pairs failed the check.
+
+### 2026-12-26 · Assign explicit syntax operands
+
+On c34a68d85, `p = syntax(Pair, <3, 4>)` failed at 4:5 even though the
+same initializer followed by a copy worked. The imported match expansion in
+`tests/control_rewrites/match_rules.tower` used six such temporaries. It now
+assigns the expressions, patterns and accumulated steps directly. The same
+edit to the compiler's own match expansion failed bootstrap at 336:9. Leave
+that adoption for a pinned successor that understands this syntax.
+
+The new right-associative production accepts a complete syntax operand
+after plain `=`. Sharing the capture name `right` broke typed access on
+`1 + 23`. Using a general expression production conflicted with existing
+capture lists or lost their public rule. Keep a separate `capture` member
+and use the ordinary assignment checker. A store to a syntax location
+produces the handle for the next store in a chain. The parser entity,
+source and snapshot are unchanged. This adds no implicit evaluation, new
+keywords or storage format. Grouping, comparisons and compound assignments
+still need a named value.
+
+The former invalid placement fixture now exercises a grouped capture at
+4:6. The new type rejection points at the incompatible Number operand.
+`statement_forms` checks staged and runtime identity, the index side effect
+and typed binary children. IDE completion sees the assigned handle.
+The imported match and original forms produced identical Foundation with
+`--jobs 1` and `--jobs 4`. Six examples survived two source formats and
+both interpreters. The 337-input Foundation comparison on the original
+sources changed one acceptance, the old placement rejection. The other
+32 output changes reproduced with the parent executable and new resources
+after normalizing the install prefix.
+
+On the idle Language host, ten alternating measured pairs of
+`towerc input.tower --jobs 1 --timings --emit object` on the named-copy
+control gave median totals 267.49 and 271.03 ms, including parse 213.17
+and 215.98 ms. One warmup per build. All object bytes matched. Swapping
+only the grammar reproduced the three CLI image checksum updates. The 171
+added bytes shift two trap locations per image and affect Mach-O signatures.
+
+Focused CTest diagnostics at widths 1 and 4 passed in 44.70 s together.
+The IDE and 20 operator tests passed. Checked statement output on Linux
+x64, Linux ARM64 under QEMU, Windows x64 under Wine and Node WASI. The
+staged coefficient fixture matched the reference SPIR-V for Vulkan and
+WebGPU and passed Vulkan readback. The first-edit preview measured
+4,455,622 bytes for 25 objects. Full qualification uses both tracked
+hooks, `internal.sh` and Jenkins on the reconciled revision. Preserve
+commands, trees, checkpoint timings, archive hashes and the deferred
+migration under `tower-language-audit/roadmap-20261226-assignment-capture`.
