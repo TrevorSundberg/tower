@@ -1506,6 +1506,90 @@ Join the scheduled job and close the interval window before calling
 world alive until the last job and recording have closed. The example
 requires at least two available CPUs and the Linux worker transport.
 
+### Calling the retained match from a native client
+
+`retained_match.tower` exposes five C calls on Linux x64. See the
+declarations and executable example in `retained_client.tower`. Use one
+owner per loaded library and serialize calls. The 64-bit handle is a
+generation scoped to that library's lifetime. The library rejects
+overlapping calls and stale handles. All buffer sizes are bytes. No
+borrowed buffer or thread handle passes back to the client.
+
+* `intgine_retained_open_v1` takes the exact IGR3 setup block from
+  `intgine_input_open_registered`, its length, a worker count from 1
+  through the available pool capacity and a delay from 0 through 194.
+  Use the current simulation version. Setup ends after the registration
+  payload, before any tick. A zero result means open failed. The caller
+  can release the input bytes when the call returns.
+* `intgine_retained_input_v1` takes the handle, kind, frame, human lane
+  mask, data and length. Frames range from the oldest editable tick
+  through the next tick. Kind 0 confirms selected slots in a 56-byte
+  block of eight lanes. Kind 1 copies one 7-byte local sample for the
+  next tick. Kind 2 supplies one 7-byte authoritative sample. Both
+  single-lane calls use a one-bit mask. Results follow `FrameInputWrite`
+  (0 unchanged, 1 changed, 2 conflict, 3 invalid). A late confirmation
+  can publish immediately. Authority updates the input bytes first
+  and batches propagation and repair for the next tick.
+* `intgine_retained_tick_v1` takes the handle and a 0 for direct execution
+  or 1 to schedule the tick and wait for completion. It returns 1 on
+  success. A result of -1 means the window is full. Submit the missing
+  authority for the oldest tick and retry. A zero indicates failure.
+  A failed recording or repair can leave a partially published world.
+  Only close is then accepted.
+* `intgine_retained_read_v1` takes the handle, kind, index, destination
+  and capacity. It returns the full byte count or -1 without writing.
+  Read the accepted state after a confirmation or completed tick. An
+  event index addresses the current ordered ring. Reread the ring after
+  a repair. Delivery callbacks and rejection notifications are separate
+  from this interface.
+* `intgine_retained_close_v1` joins the worker, disposes the recordings
+  and releases the world. It returns 1 once for a live handle, else 0.
+
+| Read kind | Index | Little-endian output |
+| --- | --- | --- |
+| 0 | 0 | Five 32-bit words for oldest editable tick, next tick, authority through, event count and cumulative repaired interval visits |
+| 1 | 0 | 76-byte global bridge record |
+| 2 | Entity slot | 55-byte entity and 79-byte pose with the same generation |
+| 3 | First requested tick | 56 bytes per tick through the last completed tick |
+| 4 | Event index | 76-byte `EventWire` |
+
+The host owns at most 195 editable recordings. It compacts the input
+wire every full rotation after the first. Recording memory depends on
+the executed work. This build budgets 16,384 live regions during setup
+and 65,536 changed bytes per repair projection. An exhausted setup
+budget fails open without lending a partial region list.
+
+Reuse the instrumented `tick.o`, `interval-host.o`, `libintgine.a` and
+`game-runtime.o` built above. The library has its own worker entry and
+uses the platform's thread creation and join functions. Link the Linux
+transport separately so its dynamic entry lookup stays local. Keep
+`main` out of the shared runtime. The export list isolates the recording
+allocator and worker symbols from other libraries in the process.
+
+```sh
+"$tc" "$src/retained_match.tower" --target x86_64-pc-linux-gnu --cc clang-19 \
+  --emit object -o "$out/retained.o"
+"$tc" scaffolding/host/work_linux.tower --library --emit object \
+  --target x86_64-pc-linux-gnu --cc clang-19 -o "$out/linux.o"
+llvm-objcopy-19 --localize-symbol=work_thread_open "$out/linux.o" "$out/threads.o"
+exports=platform_read,platform_write,tower_allocate,tower_print,tower_trap
+exports=$exports,tower_reallocate,tower_deallocate,runtime_format_value
+opt-19 "-internalize-public-api-list=$exports" -passes='internalize,globaldce' \
+  "$kit/runtime-host-linux-x64.ll" -o "$out/retained-runtime.bc"
+llc-19 -filetype=obj -relocation-model=pic "$out/retained-runtime.bc" -o "$out/retained-runtime.o"
+printf '{ global: intgine_retained_*; local: *; };\n' > "$out/exports.map"
+clang-19 -shared -fuse-ld=lld-19 -Wl,-z,defs,-Bsymbolic,--gc-sections \
+  -Wl,--version-script="$out/exports.map",-soname,libtower_intgine_intervals.so \
+  -Wl,--wrap=tower_allocate,--wrap=tower_reallocate,--wrap=tower_deallocate \
+  "$out/retained.o" "$out/threads.o" "$out/interval-host.o" "$out/retained-runtime.o" \
+  "$out/libintgine.a" "$out/tick.o" -lm -lpthread -ldl -o "$out/libtower_intgine_intervals.so"
+"$tc" "$src/retained_client.tower" --target x86_64-pc-linux-gnu --cc clang-19 \
+  --emit object -o "$out/retained-check.o"
+clang-19 -fuse-ld=lld-19 "$out/retained-check.o" "$out/game-runtime.o" "$out/libintgine.a" \
+  -L"$out" -ltower_intgine_intervals -Wl,-rpath,'$ORIGIN' -lm -lpthread -ldl -o "$out/retained-check"
+"$out/retained-check"
+```
+
 ### Linking worker symbols
 
 Localizing the guest's `work_thread_entry` keeps its recorded jobs

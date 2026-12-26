@@ -407,11 +407,20 @@ fn register_stream_level(sim: Simulation(GameplayWorld)*, start: MatchStart*): b
     if !read_input_record(bits(u8*, &header), sizeof(RegisteredHeader)) || header.start_after > header.count ||
         header.navigation_length > header.length { return false; }
     var size = convert(usize, header.length);
-    if size == 0 { return header.count == 0 && header.animation_count == 0 && start_registered_scene(sim, start); }
+    if size == 0 { return register_level_bytes(sim, start, header, null); }
     var data = alloc(u8, size);
     if data == null { return false; }
     defer free(data);
     if !read_input_record(data, size) { return false; }
+    return register_level_bytes(sim, start, header, data);
+}
+
+// The stream and in-process callers accept the same registration block.
+fn register_level_bytes(sim: Simulation(GameplayWorld)*, start: MatchStart*, header: RegisteredHeader, data: u8*): bool {
+    if header.start_after > header.count || header.navigation_length > header.length { return false; }
+    var size = convert(usize, header.length);
+    if size == 0 { return header.count == 0 && header.animation_count == 0 && start_registered_scene(sim, start); }
+    if data == null { return false; }
     var input: RegistrationInput = {data: data, remaining: size - convert(usize, header.navigation_length)};
     if !register_stream_animations(sim, &input, convert(usize, header.animation_count)) { return false; }
     for (var i: u32 = 0; i < header.count; ++i) {

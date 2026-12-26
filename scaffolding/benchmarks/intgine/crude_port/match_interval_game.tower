@@ -31,6 +31,7 @@ import ...library.intgine.components;
 import ...library.intgine.simulation_entities;
 import ...host.memory;
 import ...host.work_dispatch;
+import ...host.work_linux;
 
 extern fn tw_native_read_heap(session: void*, revision: u32, address: usize, dst: u8*, size: usize): bool;
 extern fn tw_native_problem(session: void*): u8*;
@@ -50,6 +51,16 @@ fn check_loans(): void {
     if heap.count != 0 { trap("Empty allocation loan",1); }
     __wrap_tower_deallocate(spare);
     __wrap_tower_deallocate(empty);
+    heap.capacity = 1;
+    if !begin_match_loans(&heap) { trap("Cannot start small collection",1); }
+    p = __wrap_tower_allocate(1, 1);
+    spare = __wrap_tower_allocate(1, 1);
+    __wrap_tower_deallocate(spare);
+    if p == null || spare == null || try_finish_match_loans() || heap.count != 0 {
+        trap("Published incomplete match loans",1);
+    }
+    __wrap_tower_deallocate(p);
+    if !begin_match_loans(&heap) || !try_finish_match_loans() { trap("Lost loader after overflow",1); }
 }
 
 fn open_game(sim: Simulation(GameplayWorld)*, start: MatchStart*, lanes: usize): void {

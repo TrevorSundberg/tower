@@ -1,6 +1,6 @@
 import tower;
 import match_intervals;
-import ...host.work_linux;
+import ...library.work_gate;
 
 // Linux link wrappers for an isolated world loader. Supply all region
 // storage before opening the world. No allocation is made by the index.
@@ -10,11 +10,13 @@ extern fn __real_tower_deallocate(address: void*): void;
 
 var loading: MatchIntervalHeap*;
 var guard: void*;
+var overflowed: bool;
 
 fn begin_match_loans(heap: MatchIntervalHeap*): bool {
     if guard != null || heap == null || heap.regions == null || heap.capacity == 0 || heap.count != 0 { return false; }
     guard = work_gate_open();
     if guard == null { return false; }
+    overflowed = false;
     loading = heap;
     return true;
 }
@@ -23,6 +25,14 @@ fn begin_match_loans(heap: MatchIntervalHeap*): bool {
 // caller for the lifetime of the window.
 fn finish_match_loans(): void {
     if loading == null { return; }
+    if !try_finish_match_loans() { trap("Match region storage full", 1); }
+}
+
+// A failed collection leaves the world owned by the loader. Close it
+// normally after releasing the gate. Never lend a partial region list.
+fn try_finish_match_loans(): bool {
+    if loading == null { return false; }
+    if overflowed { loading.count = 0; }
     // A zero-sized block can have an address. Track it through setup so it
     // can be freed or grown, then lend only the nonempty extents.
     var kept: usize = 0;
@@ -34,15 +44,16 @@ fn finish_match_loans(): void {
     var held = guard;
     guard = null;
     work_gate_close(held);
+    return !overflowed;
 }
 
 fn track_loan(address: void*, length: usize): void {
     if address == null { return; }
-    if loading.count == loading.capacity { trap("Match region storage full", 1); }
+    if loading.count == loading.capacity { overflowed = true; return; }
     loading.regions[loading.count++] = {bits(u8*,address), length};
 }
 fn release_loan(address: void*): void {
-    if address == null { return; }
+    if address == null || overflowed { return; }
     for (var i: usize = 0; i < loading.count; ++i) {
         if loading.regions[i].address == bits(u8*,address) {
             --loading.count;

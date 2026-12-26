@@ -1,0 +1,138 @@
+// A pointer-free match, called through the five exported functions only.
+import tower;
+import abstractions;
+import event_abi;
+import event_payload;
+import inputs;
+import match_start;
+import runtime_input_api;
+import runtime_input_format;
+import runtime_input_types;
+import ...library.bytes;
+
+extern fn intgine_retained_open_v1(data: u8*, size: u32, workers: u32, delay: i32): u64;
+extern fn intgine_retained_close_v1(handle: u64): i32;
+extern fn intgine_retained_input_v1(handle: u64, kind: i32, frame: i32, mask: i32, data: u8*, size: u32): i32;
+extern fn intgine_retained_tick_v1(handle: u64, scheduled: u32): i32;
+extern fn intgine_retained_read_v1(handle: u64, kind: i32, index: i32, out: u8*, capacity: u32): i32;
+extern fn strlen(text: u8*): usize;
+
+fn check_retained(): void {
+    var json = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":1}}]}";
+    var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Player\"},{\"type\":\"Health\"}]}";
+    var rows: RegisteredEntity[2];
+    rows[0] = {parent:-1, enabled:true, json:json, length:strlen(json), ..default};
+    rows[1] = {slot:1, parent:-1, root:1, source:1, enabled:true, prefab_name:"Player", json:player, length:strlen(player)};
+    var scene: RegisteredScene = {rows:&rows[0], count:2, start_after:2, ..default};
+    var start: MatchStart = {match_mode:1, game_mode:CrudeGameMode.DeathMatch, round_seconds:30, ..default};
+    var setup: MatchInputStream = default;
+    if !intgine_input_open_registered(&setup, &start, &scene) { trap("Cannot encode test scene", 1); }
+    defer intgine_input_close(&setup);
+    var size = convert(u32, setup.wire.length);
+    var data = setup.wire.data;
+    if intgine_retained_open_v1(null, size, 1, 1) != 0 || intgine_retained_open_v1(data, size-1, 1, 1) != 0 ||
+        intgine_retained_open_v1(data, size, 0, 1) != 0 || intgine_retained_open_v1(data, size, 1, 195) != 0 {
+        trap("Invalid open accepted", 1);
+    }
+    // Fail during registration, after world allocation, then reuse the loader.
+    data[4] = 255;
+    if intgine_retained_open_v1(data, size, 1, 1) != 0 { trap("Invalid match mode", 1); }
+    data[4] = 1;
+    var row = sizeof(u32) + sizeof(MatchStart) + sizeof(RegisteredHeader);
+    data[row+16] = 2;
+    if intgine_retained_open_v1(data, size, 1, 1) != 0 { trap("Invalid enabled bit", 1); }
+    data[row+16] = 1;
+    var old = intgine_retained_open_v1(data, size, 1, 1);
+    if old == 0 || intgine_retained_open_v1(data, size, 1, 1) != 0 || intgine_retained_close_v1(old) != 1 {
+        trap("Loader lifetime", 1);
+    }
+    var h = intgine_retained_open_v1(data, size, 1, 1);
+    if h == 0 || h == old || intgine_retained_tick_v1(old, 0) != 0 || intgine_retained_close_v1(old) != 0 {
+        trap("Stale match handle", 1);
+    }
+    for (var i: usize = 0; i < setup.wire.length; ++i) { data[i] = 255; }
+    var block: u8[57] = default;
+    var p = &block[1];
+    if intgine_retained_input_v1(h, 0, 0, 1, p, 55) != 3 || intgine_retained_input_v1(h, 1, 0, 3, p, 7) != 3 ||
+        intgine_retained_input_v1(h, 0, 0, 4, p, 56) != 3 || intgine_retained_input_v1(h, 2, -1, 1, p, 7) != 3 ||
+        intgine_retained_input_v1(h, 1, 1, 1, p, 7) != 3 || intgine_retained_tick_v1(h, 2) != 0 {
+        trap("Rejected input changed the match", 1);
+    }
+    if intgine_retained_input_v1(h, 1, 0, 1, p, 7) != 1 || intgine_retained_tick_v1(h, 0) != 1 {
+        trap("Cannot predict", 1);
+    }
+    var event: EventWire;
+    var event_bytes = convert(u32, sizeof(event));
+    if intgine_retained_read_v1(h, 4, 0, bits(u8*, &event), event_bytes) != convert(i32, event_bytes) ||
+        event.kind[0] != convert(u8, EventKind.GameStart) { trap("Missing start event", 1); }
+    var result: u8[136] = default;
+    var out = &result[1];
+    out[0] = 177;
+    if intgine_retained_read_v1(h, 2, 0, out, 133) != -1 || out[0] != 177 ||
+        intgine_retained_read_v1(h, 2, 0, out, 134) != 134 || result[0] != 0 || result[135] != 0 ||
+        intgine_retained_read_v1(h, 1, 0, out, 76) != 76 { trap("Bridge record boundaries", 1); }
+    p[8] = 61;
+    if intgine_retained_input_v1(h, 0, 0, 2, p, 56) != 1 || intgine_retained_input_v1(h, 0, 0, 2, p, 56) != 0 {
+        trap("Late confirmation", 1);
+    }
+    p[8] = 77;
+    if intgine_retained_input_v1(h, 0, 0, 2, p, 56) != 2 ||
+        intgine_retained_read_v1(h, 3, 0, out, 56) != 56 || out[8] != 61 ||
+        intgine_retained_input_v1(h, 2, 0, 2, p+7, 7) != 1 || intgine_retained_tick_v1(h, 1) != 1 {
+        trap("Conflicting confirmation or authoritative edit", 1);
+    }
+    var progress: i32[5];
+    if intgine_retained_read_v1(h, 0, 0, bits(u8*, &progress[0]), 20) != 20 ||
+        progress[0] != 0 || progress[1] != 2 || progress[3] != 1 || progress[4] != 2 ||
+        intgine_retained_read_v1(h, 3, 0, out, 112) != 112 || out[8] != 77 || out[64] != 77 {
+        trap("Incorrect repaired history", 1);
+    }
+    var after: EventWire;
+    if intgine_retained_read_v1(h, 4, 0, bits(u8*, &after), event_bytes) != convert(i32, event_bytes) ||
+        bytes_compare(bits(u8*, &event), sizeof(event), bits(u8*, &after), sizeof(after)) != 0 ||
+        intgine_retained_read_v1(h, 4, 1, bits(u8*, &after), event_bytes) != -1 {
+        trap("Repaired event order", 1);
+    }
+    if intgine_retained_close_v1(h) != 1 || intgine_retained_close_v1(h) != 0 { trap("Already closed", 1); }
+}
+
+// Two full rotations with distinct local samples. A repair beginning at
+// the new origin must propagate to both ends of the compacted wire.
+fn check_rotation(): void {
+    var scene: RegisteredScene = default;
+    var start: MatchStart = {match_mode:1, game_mode:CrudeGameMode.DeathMatch, round_seconds:30, ..default};
+    var setup: MatchInputStream = default;
+    if !intgine_input_open_registered(&setup, &start, &scene) { trap("Empty registration", 1); }
+    defer intgine_input_close(&setup);
+    var h = intgine_retained_open_v1(setup.wire.data, convert(u32, setup.wire.length), 1, 1);
+    if h == 0 { trap("Cannot open empty level", 1); }
+    var blank: SimulationInputs = default;
+    var p = bits(u8*, &blank);
+    for (var i: i32 = 0; i < 390; ++i) {
+        if i >= 195 {
+            if intgine_retained_input_v1(h, 2, i-195, 2, p, 7) != 0 || intgine_retained_tick_v1(h, 1) != -1 {
+                trap("Evicted unacknowledged tick", 1);
+            }
+            var old: SimulationInputs = {horizontal:convert(u8, (i-195)%127), ..default};
+            if intgine_retained_input_v1(h, 2, i-195, 1, bits(u8*, &old), 7) != 0 { trap("Cannot acknowledge", 1); }
+        }
+        var sample: SimulationInputs = {horizontal:convert(u8, i%127), ..default};
+        if intgine_retained_input_v1(h, 1, i, 1, bits(u8*, &sample), 7) != 1 ||
+            intgine_retained_tick_v1(h, 0) != 1 { trap("Cannot rotate window", 1); }
+    }
+    var rows: PlayerSlots(SimulationInputs)[195];
+    var data = bits(u8*, &rows[0]);
+    if intgine_retained_read_v1(h, 3, 194, data, 10920) != -1 ||
+        intgine_retained_read_v1(h, 3, 195, data, 10920) != 10920 { trap("Wrong retained boundary", 1); }
+    for (var i: i32 = 0; i < 195; ++i) {
+        if rows[i].values[0].horizontal != convert(u8, (195+i)%127) { trap("Lost local sample", 1); }
+    }
+    blank.vertical = 81;
+    if intgine_retained_input_v1(h, 2, 195, 2, p, 7) != 1 || intgine_retained_input_v1(h, 2, 195, 1, data, 7) != 0 ||
+        intgine_retained_tick_v1(h, 1) != 1 || intgine_retained_read_v1(h, 3, 196, data, 10920) != 10920 ||
+        rows[0].values[1].vertical != 81 || rows[194].values[1].vertical != 81 ||
+        intgine_retained_close_v1(h) != 1 { trap("Lost edit across rotation", 1); }
+}
+
+check_retained();
+check_rotation();

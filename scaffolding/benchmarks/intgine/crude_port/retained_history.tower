@@ -1,0 +1,38 @@
+import tower;
+import inputs;
+import match_start;
+import runtime_input_format;
+import runtime_input_types;
+
+// Only the live interval consumer owns this recovery wire. It starts at
+// tick zero, issues no commands and never exports a chronological replay.
+// A missing acknowledgment must leave the oldest tick editable.
+fn retained_can_advance(stream: MatchInputStream*, first: i32): bool {
+    if stream.next_frame - first < RuntimeRetainedInputFrames { return true; }
+    var slot = retained_slot(stream, first);
+    return (stream.retained.data[slot].inputs.authoritative & stream.humans) == stream.humans;
+}
+
+// Discard one full rotation at a time after publication. The modulo slot
+// of every surviving frame stays stable and the setup prefix stays put.
+fn trim_retained_wire(stream: MatchInputStream*): void {
+    if stream.next_frame - stream.first_retained_frame < 2 * RuntimeRetainedInputFrames { return; }
+    var bytes = convert(usize, RuntimeRetainedInputFrames) * sizeof(RecoveryWireFrame);
+    var frames = stream.wire.data + stream.frames_offset;
+    copy(frames, frames + bytes, bytes);
+    stream.wire.length -= bytes;
+    stream.first_retained_frame += RuntimeRetainedInputFrames;
+    for (var i: usize = 0; i < stream.retained.length; ++i) { stream.retained.data[i].offset -= bytes; }
+}
+
+fn read_retained_lanes(stream: MatchInputStream*, first: i32, index: i32, out: u8*, limit: usize): i32 {
+    if index < first || index >= stream.next_frame { return -1; }
+    var width = sizeof(PlayerSlots(SimulationInputs));
+    var size = convert(usize, stream.next_frame-index) * width;
+    if limit < size { return -1; }
+    for (var frame = index; frame < stream.next_frame; ++frame) {
+        copy(out, stream.wire.data + input_wire_frame(stream, frame), width);
+        out += width;
+    }
+    return convert(i32, size);
+}

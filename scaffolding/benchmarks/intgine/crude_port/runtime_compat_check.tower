@@ -14,6 +14,7 @@ import ...library.bytes_types;
 import gameplay.world_event_types;
 import event_abi;
 import runtime_input_stream as stream;
+import retained_history;
 import runtime_input_format;
 import gameplay.animation_types;
 import runtime_inputs;
@@ -708,6 +709,41 @@ fn check_recorded_inputs(): void {
     check_recording_delay(&replay, 120);
 }
 
+fn check_retained_wire(): void {
+    var start: MatchStart = {match_mode:1, ..default};
+    var inputs: stream.MatchInputStream = default;
+    if !stream.intgine_input_open_recovery(&inputs, &start) { fail(); }
+    defer stream.intgine_input_close(&inputs);
+    var count = IntgineRuntimeMaxRewindFrames;
+    var first: i32 = 0;
+    for (var i: i32 = 0; i < 3*count; ++i) {
+        if i >= count {
+            var old: IntgineRuntimeInputs = {horizontal:convert(u8, first%127), ..default};
+            var zero: IntgineRuntimeInputs = default;
+            if stream.intgine_input_authoritative(&inputs, first, 0, &old) != FrameInputWrite.Unchanged ||
+                retained_can_advance(&inputs, first) ||
+                stream.intgine_input_authoritative(&inputs, first, 1, &zero) != FrameInputWrite.Unchanged { fail(); }
+        }
+        var sample: PlayerSlots(IntgineRuntimeInputs) = default;
+        sample.values[0].horizontal = convert(u8, i%127);
+        if !retained_can_advance(&inputs, first) ||
+            stream.intgine_input_submit(&inputs, i, &sample, 1) != FrameInputWrite.Changed ||
+            !stream.intgine_input_advance(&inputs) { fail(); }
+        if i >= count { ++first; }
+        trim_retained_wire(&inputs);
+    }
+    var data: PlayerSlots(IntgineRuntimeInputs)[195];
+    var out = bits(u8*, &data[0]);
+    if inputs.first_retained_frame != first || recovery_stream_marker(inputs.wire.data) != RecoveryStreamMagic ||
+        inputs.wire.length != inputs.frames_offset + countof(data)*sizeof(RecoveryWireFrame) ||
+        read_retained_lanes(&inputs, first, first-1, out, sizeof(data)) != -1 ||
+        read_retained_lanes(&inputs, first, first, out, sizeof(data)-1) != -1 ||
+        read_retained_lanes(&inputs, first, first, out, sizeof(data)) != convert(i32, sizeof(data)) { fail(); }
+    for (var i: i32 = 0; i < count; ++i) {
+        if data[i].values[0].horizontal != convert(u8, (first+i)%127) { fail(); }
+    }
+}
+
 fn check_retention(): void {
     var start: MatchStart = {match_mode: 1, version: 19, ..default};
     start.bots.values[1] = default_bot_settings();
@@ -775,5 +811,6 @@ check_pose_commands(true);
 check_registered_inputs();
 check_incremental_setup();
 check_retention();
+check_retained_wire();
 check_recorded_inputs();
 print(1);

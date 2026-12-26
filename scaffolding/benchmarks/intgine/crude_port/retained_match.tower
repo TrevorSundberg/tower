@@ -1,0 +1,229 @@
+import tower;
+import abstractions;
+import event_abi;
+import gameplay.presentation_types;
+import gameplay.world_api;
+import gameplay.world_presentation_api;
+import gameplay.world_types;
+import inputs;
+import match_interval_loans;
+import match_interval_play;
+import match_interval_worker;
+import match_intervals;
+import match_start;
+import metadata;
+import retained_history;
+import runtime_input_api;
+import runtime_input_format;
+import runtime_input_types;
+import runtime_inputs;
+import simulation;
+import stock_stream;
+import ...host.memory;
+import ...host.work_linked_thread;
+import ...library.intgine.runtime_bridge_compat;
+import ...library.intgine.simulation_entities;
+import ...library.intgine.simulation_limits;
+import ...library.work_pool;
+
+// One isolated library owns the registration gate, the guest and a single
+// live world. The caller only holds a generation and borrows buffers for
+// the duration of a call. Exclude reentry before looking up a generation.
+struct RetainedMatch {
+    window: MatchIntervals;
+    stream: MatchInputStream;
+    job: MatchIntervalWorker;
+    repairs: u32;
+}
+var active: RetainedMatch*;
+var generation: u64;
+var busy: u32;
+extern fn tower_atomic_exchange_acq_rel_u32(address: u32*, value: u32): u32;
+extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
+
+fn enter_retained(): bool { return tower_atomic_exchange_acq_rel_u32(&busy, 1) == 0; }
+fn leave_retained(): void { tower_atomic_store_release_u32(&busy, 0); }
+fn accepts_retained(handle: u64): bool {
+    return active != null && handle == generation && !active.window.failed;
+}
+
+fn observe_retained(context: void*, part: MatchInterval, edits: usize): bool {
+    var owner = bits(RetainedMatch*, context);
+    if part.revision > 1 { ++owner.repairs; }
+    return true;
+}
+
+fn dispose_retained(owner: RetainedMatch*): void {
+    var sim = owner.window.sim;
+    var heap = owner.window.heap;
+    close_match_interval_worker(&owner.job);
+    close_match_intervals(&owner.window);
+    if sim != null { intgine_world_close(sim); free(sim); }
+    free(heap.regions);
+    free(heap.edits[0]);
+    free(heap.edits[1]);
+    intgine_input_close(&owner.stream);
+    free(owner);
+}
+
+fn load_retained(w: MatchIntervals*, start: MatchStart*, header: RegisteredHeader, rows: u8*, workers: usize): bool {
+    var sim = alloc(Simulation(GameplayWorld), 1);
+    if sim == null { return false; }
+    *sim = default;
+    if !intgine_world_open(sim, DefaultSimulationEntityCapacity, workers) { free(sim); return false; }
+    w.sim = sim;
+    return register_level_bytes(sim, start, header, rows) &&
+        release_interval_workers(sim) && prepare_match_intervals(w);
+}
+
+// Accept exactly the registration prefix produced by intgine_input_open_registered.
+// The simulation copies the assets during registration.
+export fn intgine_retained_open_v1(data: u8*, size: u32, workers: u32, delay: i32): u64 {
+    if !enter_retained() { return 0; }
+    defer leave_retained();
+    if active != null || generation == ~convert(u64, 0) || data == null || workers == 0 ||
+        convert(usize, workers) > WorkPoolMaximumCapacity || convert(usize, workers) > work_thread_pool_capacity() { return 0; }
+    var input: RegistrationInput = {data:data, remaining:convert(usize, size)};
+    var marker: u32;
+    var start: MatchStart;
+    var format: CrudeMatchFormat;
+    var header: RegisteredHeader;
+    if !read_registration_field(&input, &marker) || marker != RecoveryRegisteredMagic ||
+        !read_registration_field(&input, &start) || start.version != IntgineSimulationVersion ||
+        !crude_match_mode_try_format(start.match_mode, &format) ||
+        !read_registration_field(&input, &header) || input.remaining != convert(usize, header.length) { return 0; }
+    var owner = alloc(RetainedMatch, 1);
+    if owner == null { return 0; }
+    *owner = default;
+    defer { if active != owner { dispose_retained(owner); } }
+    if !intgine_input_open_recovery(&owner.stream, &start) || !intgine_input_delay(&owner.stream, delay) { return 0; }
+    var w = &owner.window;
+    w.input = &owner.stream;
+    w.lanes = CrudeMaxPlayers;
+    w.observe = observe_retained;
+    w.context = owner;
+    w.heap.capacity = 16384;
+    w.heap.maximum = 65536;
+    w.heap.regions = alloc(MatchRegion, w.heap.capacity);
+    w.heap.edits[0] = alloc(MatchByteEdit, w.heap.maximum);
+    w.heap.edits[1] = alloc(MatchByteEdit, w.heap.maximum);
+    if w.heap.edits[0] == null || w.heap.edits[1] == null || !begin_match_loans(&w.heap) { return 0; }
+    var loaded = load_retained(w, &start, header, input.data, convert(usize, workers));
+    if !try_finish_match_loans() || !loaded { return 0; }
+    active = owner;
+    ++generation;
+    return generation;
+}
+
+export fn intgine_retained_close_v1(handle: u64): i32 {
+    if !enter_retained() { return 0; }
+    defer leave_retained();
+    if active == null || handle != generation { return 0; }
+    dispose_retained(active);
+    active = null;
+    return 1;
+}
+
+// Kind 0 confirms a masked eight-lane block. Kind 1 samples one local
+// lane on this tick. Kind 2 stages one authoritative lane for the next
+// tick. A failed publication makes the handle close-only.
+export fn intgine_retained_input_v1(handle: u64, kind: i32, frame: i32, mask: i32, data: u8*, size: u32): i32 {
+    var invalid = convert(i32, FrameInputWrite.Invalid);
+    if !enter_retained() { return invalid; }
+    defer leave_retained();
+    if !accepts_retained(handle) || data == null { return invalid; }
+    var stream = &active.stream;
+    var w = &active.window;
+    if frame < w.first || frame > stream.next_frame || mask == 0 || (mask & ~stream.humans) != 0 { return invalid; }
+    var lanes: PlayerSlots(SimulationInputs) = default;
+    var result: FrameInputWrite;
+    if kind == 0 {
+        if convert(usize, size) != sizeof(lanes) { return invalid; }
+        copy(&lanes, data, sizeof(lanes));
+        var sink: InputRepairSink = {context:w, publish:correct_match_intervals};
+        result = intgine_input_submit_with_repairs(stream, frame, &lanes, mask, &sink);
+    } else {
+        if (mask & (mask-1)) != 0 || convert(usize, size) != sizeof(SimulationInputs) { return invalid; }
+        var lane: i32 = 0;
+        while (1 << lane) != mask { ++lane; }
+        var value = &lanes.values[lane];
+        copy(value, data, sizeof(SimulationInputs));
+        if kind == 2 {
+            return convert(i32, intgine_input_authoritative(stream, frame, lane, value));
+        }
+        if kind != 1 || frame != stream.next_frame ||
+            (stream.local_lane >= 0 && stream.local_lane != lane) { return invalid; }
+        var prior = stream.local;
+        if !intgine_input_set_local(stream, data, sizeof(SimulationInputs)) ||
+            !intgine_input_copy_local(stream, bits(u8*, value), sizeof(SimulationInputs)) {
+            stream.local = prior;
+            return invalid;
+        }
+        result = intgine_input_submit(stream, frame, &lanes, mask);
+        if result == FrameInputWrite.Conflict { stream.local = prior; }
+    }
+    if result == FrameInputWrite.Invalid { w.failed = true; }
+    return convert(i32, result);
+}
+
+export fn intgine_retained_tick_v1(handle: u64, scheduled: u32): i32 {
+    if !enter_retained() { return 0; }
+    defer leave_retained();
+    if !accepts_retained(handle) || scheduled > 1 { return 0; }
+    var w = &active.window;
+    var stream = w.input;
+    if !retained_can_advance(stream, w.first) { return -1; }
+    if scheduled == 0 {
+        if !advance_match_intervals(w) { return 0; }
+    } else if !schedule_match_interval(&active.job, w) || !complete_match_interval(&active.job) { return 0; }
+    trim_retained_wire(stream);
+    return 1;
+}
+
+// Read fully formed, pointer-free values only. The retained history is a
+// suffix of the input wire and excludes the per-frame authority flags.
+export fn intgine_retained_read_v1(handle: u64, kind: i32, index: i32, out: u8*, capacity: u32): i32 {
+    if !enter_retained() { return -1; }
+    defer leave_retained();
+    if !accepts_retained(handle) || out == null || index < 0 { return -1; }
+    var w = &active.window;
+    var sim = w.sim;
+    var limit = convert(usize, capacity);
+    if kind == 0 {
+        var progress: i32[5] = {w.first, sim.frame, active.stream.authority, convert(i32, sim.events.count),
+            convert(i32, active.repairs)};
+        if index != 0 || limit < sizeof(progress) { return -1; }
+        copy(out, &progress[0], sizeof(progress));
+        return convert(i32, sizeof(progress));
+    }
+    if kind == 1 {
+        var state: PresentedMatch;
+        var global: IntgineGlobalStateWire;
+        if index != 0 || limit < sizeof(global) || !intgine_present_match(sim, &state) ||
+            !intgine_bridge_write_global(&global, intgine_bridge_match(state)) { return -1; }
+        copy(out, &global, sizeof(global));
+        return convert(i32, sizeof(global));
+    }
+    if kind == 2 {
+        var entity: PresentedEntity;
+        var wire: IntgineEntityStateWire;
+        var pose: PresentationState;
+        var record: IntgineEntityPresentationStateWire;
+        var size = sizeof(wire) + sizeof(record);
+        if limit < size || !intgine_present_entity(sim, index, &entity) ||
+            !intgine_present_entity_pose(sim, index, entity.generation, &pose) ||
+            !intgine_bridge_write_entity(&wire, intgine_bridge_entity(entity)) ||
+            !intgine_bridge_write_presentation(&record, intgine_bridge_presentation(pose)) { return -1; }
+        copy(out, &wire, sizeof(wire));
+        copy(out + sizeof(wire), &record, sizeof(record));
+        return convert(i32, size);
+    }
+    if kind == 3 { return read_retained_lanes(w.input, w.first, index, out, limit); }
+    if kind == 4 {
+        var event: EventWire;
+        if limit < sizeof(event) || !intgine_present_event(sim, index, &event) { return -1; }
+        copy(out, &event, sizeof(event));
+        return convert(i32, sizeof(event));
+    }
+    return -1;
+}

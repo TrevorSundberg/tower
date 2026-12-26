@@ -268180,3 +268180,74 @@ and zero outstanding blocks on local_resize and final_iteration.
 Evidence is in `build/temporal-retire-cost/evidence`. The next work
 is the repeated cost of validating long runs on Wasm and the inspected
 but unexecuted operations in the retained Tower frontend.
+
+## A retained Intgine match across native calls
+
+A detached managed client could compare forward simulations but had
+no handle for editing a live instrumented window. The Linux x64
+`retained_match.tower` library keeps one match per loaded library.
+It shares the existing IGR3 parser with stock playback. A client owns
+a generation and passes transient buffers. The library owns the world,
+loan index, worker and recordings. It refuses incomplete collections,
+matches one private worker entry to the loaded library and closes
+recordings before releasing ECS tables and world storage. The first
+link attempt using a wrapper for `work_thread_open` missed an inlined
+dynamic lookup. Compiling the platform separately and using
+`work_linked_thread` avoids reliance on global symbol visibility.
+
+Use the Linux x64 complete tick and retained client commands in
+`scaffolding/benchmarks/intgine/crude_port/README.md`. I ran them with
+the Linux x64 bootstrap, Clang/LLVM 19 and the serial recorder on
+`fa0e82740`. A clean standalone rebuild retained the exact interval
+bitcode and archive. The client recipe independently produced the
+same shared library. The existing complete game check now also
+exercises an exhausted region buffer and reuse after cleanup.
+
+During the first input check the native fixture builder picked up the
+shared library client as an independent executable. It could not link
+`intgine_input_open_registered`. I kept the complete dynamically linked
+test as `retained_client.tower` beside the other instrumented examples.
+The normal runtime compatibility fixture now also exercises the same
+history functions through three rotations, checking the setup marker,
+bounded length, partial acknowledgments and all surviving lane values.
+No existing fixture was removed.
+
+The generated client test runs directly and through a detached C#
+import assembly. Both paths checked reentry into a new generation
+after rejected setup, overwriting the setup bytes, partial output
+refusal, conflicting input, unchanged delivery, a corrected input
+suffix and the packed game-start event after publication. A second
+scene ran 391 ticks, refused advancement until both lanes of the
+oldest tick were acknowledged, verified all 195 surviving local
+samples and propagated an authority change from the compacted origin.
+Only this consumer discards historical wire bytes. It retains at most
+two rotations of input between compactions.
+
+The detached host used Unity 6000.3.10f1 Roslyn and embedded Mono
+on the same Linux x64 machine. Against C# at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`, all 60 managed runs
+matched the previously verified original and direct Tower outputs.
+One, two and four workers ran each of the five authority cases in
+both dispatch modes with grouped or separate confirmations. Each
+started with 195 predicted ticks and resumed for 32 ticks. Grouped
+runs compared 510,816 bytes each and separate runs 533,880. The 13,740
+observations covered the global record, four entities with poses and
+the eight input lanes. These scenes had no events. The generated
+game-start check does not prove general event or contact parity.
+
+On CPU 2 a separate process opened, ran 1,560 ticks with a grouped
+late confirmation and closed four times. Linux peak RSS was 385,588
+KiB for the whole Mono process. After the fourth close, RSS was
+378,116 KiB. A diagnostic glibc trim lowered it to 47,376 KiB. The
+library leaves allocator policy to the application. This measurement
+does not isolate recorder bytes. Editor batch mode exited 198 before
+the import check due to a missing license. Player, IL2CPP and Burst
+remain untested. Further work includes measuring and reducing initial
+recording cost and comparing nonempty event streams through the
+managed boundary.
+
+After integrating `06fd0bfa5`, I rebuilt the serial host with its private
+trace indexes and relinked the library. The generated native and managed
+tests passed again. The four extended matches produced byte-identical
+progress records. Peak RSS was 385,012 KiB, with 378,308 KiB resident
+after close and 47,356 KiB after the diagnostic trim.
