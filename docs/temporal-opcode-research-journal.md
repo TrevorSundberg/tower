@@ -265407,3 +265407,53 @@ The next local run on `8a914d26d` reached the 900 s cap after
 227 browser passes and 126 of 129 fixtures. The repeat was stopped
 when main advanced. I preserved both journal updates on
 `edcd4875f`, leaving all timing and coverage requirements in place.
+
+## 2026-12-26 — Selecting a parser child on an explicit capture
+
+A captured recipe already exposed its name and ordered quantities through a
+local. Writing `syntax(Recipe, recipe soup {}).name` directly stopped at
+the dot with an expected semicolon. The new `library.syntax_selectors`
+module adds the field and index productions to CoreLocation. The manual
+example selects the second quantity's unit and returns a name through
+`comptime`. Both checks print true in Graph and Fast.
+
+A shared SyntaxOperand terminal conflicted with the assignment production.
+Factoring the assignment operator changed the observable middle child of
+`name = syntax(Identifier, pear)` from the literal to a rule with one
+child. Instead the session peeks one whole token after the explicit call
+and supplies a distinct terminal before a dot or bracket. Both paths keep
+the CoreSyntaxOperand entity, including its original rule and tree edges.
+The lexical view caches the ID for the contextual SyntaxReceiver marker
+with the same unspellable NUL pattern as SyntaxOperand. Names alone would
+intercept ordinary DSL tokens. The marker spelling is a convention shared
+by the module and scanner. A module that redefines that exact marker can
+still change its grammar. The default grammar stays unchanged.
+
+The new module belongs in both built-in inventories. Omitting the Tower
+inventory left the native install unable to resolve it. The rejection
+fixtures also needed the import in the parent snapshot and one test per
+fixture. The new checks cover the missing import, an incomplete field and
+a misspelling with byte, line and column. The strict invocation test
+checks the original parser entity, parent, name, ordinal and span in both
+pointer widths. The run_blocks example now checks the selected name's
+first byte. An empty tree or execution of its deferred call fails the
+check, which previously only required a nonempty tree.
+
+On Linux x64 with LLVM 19, built Release towerc and the frontend, execution,
+LR and module cache tests with build-native.sh and Ninja. Ran
+`tower-frontend-tests scaffolding lexicon` (165 inputs),
+`tower-execution-tests scaffolding core-static` and eight focused CTests
+including fixture diagnostics, run_blocks and syntax_holes at one and
+four workers, module cache and execution. All passed, as did TextMate
+tests and four twice-formatted programs. The same selection and identity
+checks passed on Linux x64, Linux Arm64 under QEMU, WASI and Windows x64
+under Wine. The 337 preflighted inputs before fixture adoption had
+identical diagnostics or Foundation output against 2bd37d407. Ten
+alternating pairs for the unchanged f32_3 expression-layout example with
+`--jobs 1 --timings --emit object` at one executable path gave median
+total times of 959.6 ms on edcd4875f and 955.6 ms on the candidate. Object
+hashes agreed. This does not establish a speedup.
+
+Direct selection uses the existing syntax value and snapshot machinery.
+A whole capture in a comparison still needs a local. Keep broader
+expression use and arbitrary target graph materialization separate.

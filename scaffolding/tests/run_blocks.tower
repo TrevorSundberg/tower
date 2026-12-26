@@ -1,4 +1,5 @@
 import tower;
+import library.syntax_selectors;
 import run_rules;
 
 choose_block_from { print(unselected); } or { print(7); }
@@ -42,8 +43,7 @@ parse CoreCall |= 'deferred_call' '[' $name:CoreLocation ':' $args:CoreArguments
 };
 ignore_expression deferred_call[selected:3];
 fn unused(T: type, value: T): i32 { return deferred_call[selected:4]; }
-var saved = syntax(CoreCall, deferred_call[selected:5]);
-print(syntax_info(saved).child_count > 0);
+print(syntax_info(syntax(CoreCall, deferred_call[selected:5]).name).text[0] == b's');
 var item = 50;
 two_names item;
 print(item);

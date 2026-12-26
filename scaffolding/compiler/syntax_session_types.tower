@@ -91,10 +91,15 @@ struct SyntaxSession {
     operand_offset: usize;
     // This construct built a table for an operand's rule; it is parsed again.
     operand_built: bool;
-    // The construct parser's last tokens, for `var name: syntax(Rule) = operand;`.
+    // The construct parser's last tokens, for initializers and error positions.
     recent: SyntaxRecentToken[8];
     recent_next: usize;
     recent_count: usize;
+}
+
+// The k-th most recent token, counting from one.
+fn syntax_session_recent(value: SyntaxSession*, k: usize): SyntaxRecentToken* {
+    return &value.recent[(value.recent_next + countof(value.recent) - k) % countof(value.recent)];
 }
 
 // Parser stream userdata borrows this frame and its typed capture rows.

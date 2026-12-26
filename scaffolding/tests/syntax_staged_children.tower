@@ -1,5 +1,6 @@
 import tower;
 import syntax_recipe_dsl;
+import library.syntax_selectors;
 
 // Only the stage selects these children. The run-time queries read a scalar
 // result and two different handles packed into a 256-byte allocation.
@@ -14,6 +15,10 @@ fn selected_fields(source: syntax(Recipe)): SavedQuantity* {
 
 var dish = syntax(Recipe, recipe lentils {});
 
+fn staged_dish_name(): syntax(Identifier) {
+    return comptime(syntax(Recipe, recipe carrots { 12 oz }).name);
+}
+
 fn nested_property(): syntax(CoreSyntaxProperty) {
     return syntax(CoreSyntaxProperty, syntax_info(syntax(Expression, sizeof(42))).size);
 }
@@ -23,6 +28,16 @@ fn property_input(tree: syntax(CoreSyntaxProperty)): syntax(TowerExpression) {
 }
 
 fn staged_children(): usize {
+    // Complete captures keep their assignment shape even when selectors
+    // are in scope. The middle child is the '=' token itself.
+    var statement = syntax(TowerExpression, dish = syntax(Recipe, recipe bread {}));
+    if syntax_info(statement).child_count != 3 || syntax_info(statement[1]).child_count != 0
+        || syntax_info(statement[1]).text[0] != b'=' || syntax_info(statement.capture).child_count != 6 { return 0; }
+    var index: usize = 0;
+    var unit_name = syntax(Recipe, recipe lentils { 12 oz 20 g }) /* portions */ .items[index++].unit;
+    if syntax_info(staged_dish_name()).text[0] != b'c'
+        || index != 1 || syntax_info(unit_name).text[0] != b'o'
+        || syntax_info(syntax(Recipe, recipe soup {})[1]).text[0] != b's' { return 0; }
     var property = syntax(CoreSyntaxProperty, syntax_info(dish).child_count);
     var nested = comptime(nested_property());
     if syntax_info(property_input(property)).text[0] != b'd'

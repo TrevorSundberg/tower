@@ -48,6 +48,9 @@ syntax_hole_rule
 syntax_hole_value
 syntax_operand_recursion
 syntax_nested_property
+syntax_selector_import
+syntax_selector_field
+syntax_selector_name
 run_report
 run_call_statement
 run_emitted_check

@@ -57,6 +57,23 @@ export fn syntax_session_diagnostic_result(value: SyntaxSession*, recognizer: Pa
 
 extern fn compiler_buffer_allocate(bytes: usize): void*;
 
+fn syntax_selector_hint(value: SyntaxSession*, input: SyntaxDiagnosticInput*, emission: SyntaxEmission*, operand: u32): u8* {
+    if !input.repairs || !input.complete || operand == SyntaxTokenId.End || value.recent_count < 2 { return null; }
+    var receiver = emission.lexical.syntax_receiver;
+    var previous = syntax_session_recent(value, 2).id;
+    if receiver == SyntaxTokenId.End && previous == operand {
+        var next = syntax_session_recent(value, 1).id;
+        if next != SyntaxTokenId.End && (next == syntax_emission_literal(emission, ".") || next == syntax_emission_literal(emission, "[")) {
+            return "Import library.syntax_selectors to select a child of syntax(Rule, operand), or bind the capture to a local first";
+        }
+    }
+    if receiver != SyntaxTokenId.End && value.recent_count >= 3 && syntax_session_recent(value, 3).id == receiver
+        && previous == syntax_emission_literal(emission, ".") && input.count == 1 && input.options[0].id == syntax_emission_terminal(emission, "Identifier") {
+        return "Expected a field name after '.' on a syntax value";
+    }
+    return null;
+}
+
 // The table supplies only production numbers. Resolve the hint against the
 // current revision, so a cached table never lends text from an older edit.
 fn syntax_expected_before(input: SyntaxDiagnosticInput*, emission: SyntaxEmission*, definitions: FrontendRevision*,
@@ -97,14 +114,15 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
     defer frontend_revision_release(definitions);
     if definitions == null { return error; }
     var emission = bits(SyntaxEmission*, value.pins.version.emission);
-    // The session supplies SyntaxOperand for `syntax(Rule, operand)`; source
-    // text never spells it, so it is not a continuation to suggest. Rotate it
-    // past the listed options, which the diagnostic still owns and disposes.
+    // The session supplies both capture terminals. Hide them from suggested
+    // continuations, retaining the diagnostic's ownership of all options.
     var operand = syntax_emission_terminal(emission, "SyntaxOperand");
+    var receiver = emission.lexical.syntax_receiver;
     var listed = diagnostic.options.length;
     // A grammar without the token reports End, which is a real option.
     for (var i: usize = 0; operand != SyntaxTokenId.End && i < listed; ) {
-        if diagnostic.options.data[i].id != operand { i++; continue; }
+        var id = diagnostic.options.data[i].id;
+        if id != operand && (receiver == SyntaxTokenId.End || id != receiver) { i++; continue; }
         var hidden = diagnostic.options.data[i];
         for (var j = i; j + 1 < diagnostic.options.length; j++) { diagnostic.options.data[j] = diagnostic.options.data[j + 1]; }
         diagnostic.options.data[diagnostic.options.length - 1] = hidden;
@@ -126,10 +144,12 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
     var output: SyntaxDiagnosticText = default;
     format_storage_begin(&output.result, recognizer.runtime.budget);
     defer format_dispose(&output.result);
+    var selection = syntax_selector_hint(value, &input, emission, operand);
     var hint = syntax_expected_before(&input, emission, definitions, value.pins.version.kinds.syntax);
-    if hint != null {
+    if selection != null || hint != null {
         var writer: FormatEngine = {result: &output.result, ..default};
-        format_bytes(&writer, &hint.text);
+        if selection != null { format_text(&writer, selection); }
+        else { format_bytes(&writer, &hint.text); }
         return format_storage_finish(&output.result, text);
     }
     format_syntax_diagnostic(&input, &output);

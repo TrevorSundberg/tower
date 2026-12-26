@@ -1017,10 +1017,31 @@ module grammar's productions and tokens, so the text reads as it would where
 the rule is expected. Use the call as a complete initializer, argument,
 field value, positional array or struct element, return value or right
 side of `=`. You can also give the capture directly to `syntax_info`.
-The destination checks the handle type. For a subexpression
-such as a comparison, capture into a local first. An unknown rule or
+The destination checks the handle type. To use a whole capture in a
+comparison, bind it to a local first. An unknown rule or
 invalid operand is reported at the call. The formatter lays out the
 operand's tokens.
+
+Import `library.syntax_selectors` to select a child directly from an
+explicit capture. Use a field for a capture name and a zero-based index
+for a child in parser order. Here `items[1]` is the second quantity, while
+`[1]` on the recipe itself follows the literal `recipe` to its name.
+
+```tower
+import tower;
+import library.syntax_selectors;
+parse Quantity = $amount:Number $unit:Identifier;
+parse Recipe = 'recipe' $name:Identifier '{' $items:Quantity* '}';
+var unit = syntax(Recipe, recipe lentils { 12 oz 20 g }).items[1].unit;
+var name = comptime(syntax(Recipe, recipe soup {})[1]);
+print(syntax_info(unit).text[0] == b'g');
+print(syntax_info(name).text[0] == b's');
+```
+
+Selection returns a handle to the original parser child, with its source
+span and owning snapshot. The index runs once. Selecting a child of an
+expression does not evaluate the captured expression. A handle already
+bound to a variable supports the same selections without this import.
 
 When an expression uses a grammar replacement, its type and layout come
 from checking the replacement in the surrounding scope. The handle still

@@ -35,6 +35,7 @@ struct SyntaxEmissionLexical {
     identifier: u8*;
     string: u8*;
     number: u32;
+    syntax_receiver: u32;
     keyword_starts: bool;
 }
 
@@ -119,6 +120,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
     out.identifier = "declaration name";
     out.string = "quoted grammar literal";
     out.number = SyntaxTokenId.End;
+    out.syntax_receiver = SyntaxTokenId.End;
     var index: usize = 0;
     while index < value.input.token_count {
         var source = emission_node(value, value.input.tokens[index]);
@@ -144,6 +146,12 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
         row.style = node_text_get(&source.style);
         row.skipped = source.kind == SyntaxKind.Skip;
         row.contextual = source.contextual;
+        // Only the synthetic terminal declared by library.syntax_selectors.
+        // A module may use the same name for a real source token.
+        if row.contextual && lr_name_equal(entry.text.data, "SyntaxReceiver")
+            && bytes_compare(source.text.data, source.text.length, "\\x00", 4) == 0 {
+            out.syntax_receiver = row.id;
+        }
         row.before_identifier = source.before_identifier;
         var name: u8* = null;
         if !row.skipped {

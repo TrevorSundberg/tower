@@ -1,4 +1,6 @@
 import library.test_rejections;
+// The child compilers can import modules present in this source snapshot.
+import library.syntax_selectors;
 
 test() {
     check_fixture_rejection("tests/semantic_invalid/decltype_cycle.tower", "decltype_cycle.expected", 14, 2, 1);
@@ -179,6 +181,18 @@ test() {
 
 test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_nested_property.tower", "syntax_nested_property.expected", 83, 2, 70);
+}
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_selector_import.tower", "syntax_selector_import.expected", 88, 3, 37);
+}
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_selector_field.tower", "syntax_selector_field.expected", 122, 4, 38);
+}
+
+test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_selector_name.tower", "syntax_selector_name.expected", 122, 4, 38);
 }
 
 test() {

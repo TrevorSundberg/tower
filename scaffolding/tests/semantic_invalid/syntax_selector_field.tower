@@ -1,0 +1,4 @@
+import tower;
+import library.syntax_selectors;
+parse Item = 'item' $name:Identifier;
+var label = syntax(Item, item flour).;

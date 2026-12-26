@@ -3,6 +3,7 @@ import library.assertions;
 import library.stride as layout;
 import library.float_vectors;
 import library.float_constructors;
+import library.syntax_selectors;
 import library.match_value;
 import library.inferred_arrays;
 import library.vector_lanes;
@@ -249,7 +250,8 @@ fn check_captures(): bool {
     var point = syntax(CoreCall, f32_3(pair, next_lane(&i)));
     if syntax_info(point).size != 12 || syntax_info(syntax(Expression, widen[i++])).size != 8
         || syntax_info(point.a).source_start != syntax_info(point).source_start + 6
-        || syntax_info(point.b).text[0] != b'n' { return false; }
+        || syntax_info(point.b).text[0] != b'n'
+        || syntax_info(syntax(CoreCall, f32_3(pair, next_lane(&i))).a).text[0] != b'p' { return false; }
     if i != 2 || list[2] != snippet.body { return false; }
     list[i++] = snippet.name = syntax(Identifier, seed);
     return countof(list) == 4 && i == 3 && list[0] == words[0] && list[0] != snippet.name

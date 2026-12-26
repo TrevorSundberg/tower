@@ -121,6 +121,7 @@ library/sha256.tower
 library/stack.tower
 library/storage.tower
 library/stride.tower
+library/syntax_selectors.tower
 library/syntax_snapshot.tower
 library/target_artifact.tower
 library/temporal_file.tower

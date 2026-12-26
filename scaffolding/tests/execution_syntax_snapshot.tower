@@ -78,6 +78,12 @@ fn check_captured_member(session: ExecutionSession*, other: ExecutionSession*): 
 }
 
 fn check_nested_property(session: ExecutionSession*, other: ExecutionSession*): void {
+    var name = captured_member_result(session, other, "staged_dish_name", 0, 0);
+    execution_check(name != null && entity_parent(name) != null, "A staged projection retains its recipe");
+    var recipe = entity_parent(name);
+    execution_check(entity_member_index(recipe, "name") == 1 && entity_child_at(recipe, 1) == name
+        && sem_match(name).length == 7 && sem_match(name).start == sem_match(recipe).start + 7,
+        "Direct selection keeps the named parser entity at its original source position");
     var property = captured_member_result(session, other, "nested_property", 0, 0);
     execution_check(property != null, "Resolve the query in its owning parser snapshot");
     var operand = entity_child_at(property, entity_member_index(property, "capture"));
