@@ -6,7 +6,7 @@ import model;
 fn flex_reset(tree: FlexTree*, id: usize): bool {
     var node = flex_node(tree, id);
     if node.parent != 0 || node.first != 0 { return false; }
-    flex_initialize(node, 0);
+    flex_initialize(node, 0, node.config);
     return true;
 }
 

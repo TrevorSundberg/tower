@@ -2,6 +2,7 @@
 import library.testing;
 import flexbox;
 import flexbox.children;
+import flexbox.config;
 import flexbox.model;
 import flexbox.pixels;
 
@@ -1146,4 +1147,484 @@ test() {
             flex_side(box.padding, edge, false) == 0 && flex_side(box.border, edge, false) == 0;
     }
     assert(empty);
+}
+
+// YGAspectRatioTest. Check both the transferred size and every position
+// using the same constraint vocabulary for the row and column variants.
+fn flex_check_rect(node: FlexNode*, left: f32, top: f32, w: f32, h: f32): void {
+    var box = node.layout;
+    assert(box.position.left == left && box.position.top == top);
+    assert(box.size.width == w && box.size.height == h);
+}
+
+fn flex_ratio_measure(context: usize, w: FlexConstraint, h: FlexConstraint): FlexSize {
+    return { width: w.mode == FlexMode.Exactly ? w.value : 50,
+        height: h.mode == FlexMode.Exactly ? h.value : 50 };
+}
+
+struct FlexRatioExample {
+    w: f32; h: f32; ratio: f32; basis: f32;
+    min_w: f32; min_h: f32; max_w: f32; max_h: f32;
+    grow: bool; shrink: bool; stretch: bool; measured: bool; row: bool;
+    outer_w: f32; outer_h: f32; result_w: f32; result_h: f32;
+}
+
+// Zero denotes an omitted input here. Positive box sizes in the matrix
+// are points. A missing result dimension would still be checked as zero.
+fn flex_ratio_example(trial: FlexRatioExample): void {
+    var storage: FlexNode[2];
+    var tree = flex_tree(&storage[0], 2);
+    var root = flex_square(&tree, 100);
+    var parent = flex_edit(&tree, root);
+    if trial.outer_w > 0 { parent.width = flex_points(trial.outer_w); }
+    if trial.outer_h > 0 { parent.height = flex_points(trial.outer_h); }
+    if trial.row { parent.axis = FlexAxis.Row; }
+    if !trial.stretch { parent.items = FlexAlign.Start; }
+    var id = flex_add(&tree, root);
+    var child = flex_edit(&tree, id);
+    if trial.w > 0 { child.width = flex_points(trial.w); }
+    if trial.h > 0 { child.height = flex_points(trial.h); }
+    if trial.basis > 0 { child.basis = flex_points(trial.basis); }
+    if trial.min_w > 0 { child.min_width = flex_points(trial.min_w); }
+    if trial.min_h > 0 { child.min_height = flex_points(trial.min_h); }
+    if trial.max_w > 0 { child.max_width = flex_points(trial.max_w); }
+    if trial.max_h > 0 { child.max_height = flex_points(trial.max_h); }
+    if trial.grow { child.grow = 1; }
+    if trial.shrink { child.shrink = 1; }
+    if trial.measured { flex_set_measure(&tree, id, 0, flex_ratio_measure); }
+    child.ratio = trial.ratio == 0 ? 1 : trial.ratio;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    flex_check_rect(flex_node(&tree, id), 0, 0, trial.result_w, trial.result_h);
+}
+
+test() {
+    // A definite main axis takes priority under the default configuration.
+    flex_ratio_example({ w: 50, result_w: 50, result_h: 50, ..default });
+    flex_ratio_example({ h: 50, result_w: 50, result_h: 50, ..default });
+    flex_ratio_example({ row: true, w: 100, h: 50, result_w: 100, result_h: 100, ..default });
+    flex_ratio_example({ w: 100, h: 50, result_w: 50, result_h: 50, ..default });
+    flex_ratio_example({ basis: 50, result_w: 50, result_h: 50, ..default });
+    flex_ratio_example({ stretch: true, result_w: 100, result_h: 100, ..default });
+    flex_ratio_example({ stretch: true, w: 50, row: true, result_w: 50, result_h: 50, ..default });
+    flex_ratio_example({ stretch: true, h: 50, result_w: 50, result_h: 50, ..default });
+    flex_ratio_example({ measured: true, result_w: 50, result_h: 50, ..default });
+    flex_ratio_example({ h: 50, ratio: 2, result_w: 100, result_h: 50, ..default });
+    flex_ratio_example({ w: 100, ratio: 2, result_w: 100, result_h: 50, ..default });
+    flex_ratio_example({ h: 100, ratio: 0.5, result_w: 50, result_h: 100, ..default });
+    flex_ratio_example({ w: 50, ratio: 0.5, result_w: 50, result_h: 100, ..default });
+}
+
+test() {
+    // Main-axis bounds can feed a different length back into the ratio.
+    flex_ratio_example({ h: 50, max_w: 40, result_w: 40, result_h: 50, ..default });
+    flex_ratio_example({ w: 50, max_h: 40, result_w: 40, result_h: 40, ..default });
+    flex_ratio_example({ h: 30, min_w: 40, result_w: 40, result_h: 30, ..default });
+    flex_ratio_example({ w: 30, min_h: 40, result_w: 40, result_h: 40, ..default });
+    flex_ratio_example({ h: 50, grow: true, result_w: 100, result_h: 100, ..default });
+    flex_ratio_example({ h: 150, shrink: true, result_w: 100, result_h: 100, ..default });
+    flex_ratio_example({ w: 50, h: 50, grow: true, outer_w: 200, result_w: 100, result_h: 100, ..default });
+    flex_ratio_example({ w: 50, h: 50, grow: true, outer_h: 200, row: true,
+        result_w: 100, result_h: 100, ..default });
+    flex_ratio_example({ row: true, w: 50, grow: true, ratio: 0.5, result_w: 100, result_h: 200, ..default });
+    flex_ratio_example({ h: 50, grow: true, ratio: 2, result_w: 200, result_h: 100, ..default });
+}
+
+// Percent shrink and two independent transfers from cross size to basis.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var root = flex_square(&tree, mode == 0 ? 100 : 200);
+        var parent = flex_edit(&tree, root);
+        if mode != 0 { parent.items = FlexAlign.Start; }
+        if mode == 2 { parent.axis = FlexAxis.Row; }
+        for (var i = 0; i < 2; i++) {
+            var item = flex_edit(&tree, flex_add(&tree, root));
+            item.ratio = 1;
+            if mode == 0 {
+                item.height = flex_percent(100);
+                item.shrink = 1;
+            } else {
+                var length = flex_points(i == 0 ? 50 : 100);
+                if mode == 1 { item.width = length; } else { item.height = length; }
+                item.grow = 1;
+            }
+        }
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        var first: f32 = mode == 0 ? 50 : 75;
+        var second: f32 = mode == 0 ? 50 : 125;
+        flex_check_rect(&nodes[1], 0, 0, first, first);
+        flex_check_rect(&nodes[2], mode == 2 ? first : 0, mode == 2 ? 0 : first, second, second);
+    }
+}
+
+// Absolute sizing from one declared dimension or one opposite inset pair.
+test() {
+    for (var mode = 0; mode < 4; mode++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var root = flex_square(&tree, 100);
+        var item = flex_edit(&tree, flex_add(&tree, root));
+        item.position = FlexPosition.Absolute;
+        item.ratio = 1;
+        var inset: f32 = mode < 2 ? 0 : 10;
+        flex_set(&item.inset, FlexEdge.Left, flex_points(inset));
+        flex_set(&item.inset, FlexEdge.Top, flex_points(inset));
+        if mode == 0 { item.width = flex_points(50); }
+        if mode == 1 { item.height = flex_points(50); }
+        if mode == 2 { flex_set(&item.inset, FlexEdge.Right, flex_points(inset)); }
+        if mode == 3 { flex_set(&item.inset, FlexEdge.Bottom, flex_points(inset)); }
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        var side: f32 = mode < 2 ? 50 : 80;
+        flex_check_rect(&nodes[1], inset, inset, side, side);
+    }
+}
+
+test() {
+    // First allow overflow, then check the three margin orientations.
+    for (var mode = 0; mode < 4; mode++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var root = flex_add(&tree, 0);
+        var parent = flex_edit(&tree, root);
+        parent.width = flex_points(100);
+        var item = flex_edit(&tree, flex_add(&tree, root));
+        if mode < 2 { item.height = flex_points(50); } else { item.width = flex_points(50); }
+        if mode == 0 {
+            parent.items = FlexAlign.Start;
+            item.ratio = 4;
+        } else {
+            parent.height = flex_points(100);
+            parent.items = FlexAlign.Center;
+            parent.justify = FlexAlign.Center;
+            item.ratio = 1;
+            flex_set(&item.margin, mode == 3 ? FlexEdge.Top : FlexEdge.Left, flex_points(10));
+            flex_set(&item.margin, mode == 3 ? FlexEdge.Bottom : FlexEdge.Right, flex_points(10));
+        }
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        flex_check_rect(&nodes[0], 0, 0, 100, mode == 0 ? 50 : 100);
+        var offset: f32 = mode == 0 ? 0 : 25;
+        flex_check_rect(&nodes[1], offset, offset, mode == 0 ? 200 : 50, 50);
+    }
+}
+
+// Explicit height, explicit width, then a pair of nested flexed dimensions.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var web = flex_config();
+        web.web_defaults = true;
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        for (var index: usize = 0; index < 3; index++) {
+            flex_add_configured(&tree, index, &web);
+            if mode == 0 || (mode == 2 && index == 1) { nodes[index].style.axis = FlexAxis.Column; }
+        }
+        var item = &nodes[2].style;
+        if mode == 0 { item.height = flex_points(100); item.ratio = 2; }
+        if mode == 1 { item.width = flex_points(100); item.ratio = 0.5; }
+        if mode == 2 {
+            nodes[1].style.grow = 1;
+            nodes[1].style.ratio = 2;
+            item.grow = 1;
+            item.ratio = 4;
+        }
+        var w: f32 = mode == 1 ? 200 : 100;
+        var h: f32 = mode == 0 ? 200 : 100;
+        flex_layout(&tree, 1, w, h, FlexDirection.Ltr);
+        flex_check_rect(&nodes[0], 0, 0, w, h);
+        flex_check_rect(&nodes[1], 0, 0, 100, mode == 2 ? 50 : 100);
+        flex_check_rect(&nodes[2], 0, 0, mode == 1 ? 100 : 200, mode == 1 ? 200 : (mode == 2 ? 50 : 100));
+    }
+}
+
+// Changing the item's config can change its transfer box or whether an
+// explicit cross size wins. The parent keeps the original configuration.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var legacy = flex_config();
+        var modern = flex_config();
+        flex_config_remove(&modern, mode == 0 ? FlexBorderRatio : FlexOverrideCross);
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var root = flex_add_configured(&tree, 0, &legacy);
+        var id = flex_add_configured(&tree, root, &legacy);
+        var parent = flex_edit(&tree, root);
+        var item = flex_edit(&tree, id);
+        parent.width = flex_points(100);
+        parent.items = FlexAlign.Start;
+        item.ratio = 2;
+        if mode == 0 {
+            parent.height = flex_points(200);
+            item.basis = flex_points(20);
+            item.content_box = true;
+            flex_set(&item.padding, FlexEdge.Top, flex_percent(50));
+            flex_set(&item.padding, FlexEdge.Left, flex_percent(10));
+        } else {
+            parent.axis = FlexAxis.Row;
+            item.height = flex_points(40);
+            item.basis = flex_points(45);
+        }
+        for (var pass = 0; pass < 3; pass++) {
+            if pass != 0 {
+                assert(flex_set_config(&tree, id, pass == 1 ? &modern : &legacy));
+                assert(nodes[0].dirty && nodes[1].dirty);
+            }
+            flex_unbounded(&tree, root, FlexDirection.Ltr);
+            var size = nodes[1].layout.size;
+            assert(nodes[0].config == &legacy && !nodes[0].dirty && !nodes[1].dirty);
+            if mode == 0 { assert(size.width == (pass == 1 ? 50 : 140)); }
+            else { assert(size.height == (pass == 1 ? 40 : 23)); }
+        }
+    }
+}
+
+// Changing an ancestor constraint cannot turn a percentage into a
+// definite intrinsic contribution. Compare a resize with a fresh tree.
+test() {
+    for (var fresh = 0; fresh < 2; fresh++) {
+        var config = flex_config();
+        flex_config_errata(&config, 0);
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        for (var i: usize = 0; i < 3; i++) { flex_add_configured(&tree, i, &config); }
+        nodes[0].style.axis = FlexAxis.Row;
+        nodes[0].style.items = FlexAlign.Start;
+        nodes[0].style.width = flex_points(40);
+        nodes[1].style.basis = flex_points(100);
+        nodes[1].style.shrink = 1;
+        nodes[2].style.height = flex_points(100);
+        nodes[2].style.max_height = flex_percent(50);
+        nodes[2].style.ratio = 1;
+        nodes[2].style.content_box = true;
+        for (var step = fresh; step < 2; step++) {
+            flex_layout(&tree, 1, FlexUndefined, step == 0 ? 100 : 200, FlexDirection.Ltr);
+            assert(nodes[1].layout.size.width == 100);
+        }
+    }
+}
+
+// A reverse row with an absolute child establishes width next to a
+// padded reverse row. The nested ratio has no definite cross space.
+test() {
+    var config = flex_config();
+    flex_config_remove(&config, FlexOverrideCross);
+    assert(flex_config_scale(&config, 0));
+    var nodes: FlexNode[7];
+    var tree = flex_tree(&nodes[0], 7);
+    var parents: usize[7] = {0, 1, 2, 3, 1, 5, 6};
+    foreach (var id in &parents) { flex_add_configured(&tree, id, &config); }
+    nodes[2].style.axis = FlexAxis.RowReverse;
+    nodes[2].style.min_width = flex_points(75);
+    nodes[2].style.justify = FlexAlign.Around;
+    nodes[3].style.position = FlexPosition.Absolute;
+    nodes[4].style.axis = FlexAxis.RowReverse;
+    flex_set(&nodes[5].style.padding, FlexEdge.Start, flex_percent(300));
+    nodes[6].style.ratio = 1.5;
+    flex_layout(&tree, 1, FlexUndefined, 100, FlexDirection.Rtl);
+    assert(nodes[0].layout.size.height == 100 && !nodes[6].dirty);
+}
+
+// Loose percentage first uses the ratio. Re-resolve after the column
+// acquires a definite width when the governing config changes in place.
+test() {
+    var config = flex_config();
+    flex_config_remove(&config, FlexOverrideCross);
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_add_configured(&tree, 0, &config);
+    flex_add_configured(&tree, 1, &config);
+    flex_add_configured(&tree, 1, &config);
+    nodes[0].style.max_width = flex_points(100);
+    nodes[0].style.height = flex_points(100);
+    nodes[0].style.items = FlexAlign.Start;
+    nodes[1].style.width = flex_percent(50);
+    nodes[1].style.min_height = flex_points(0);
+    nodes[1].style.basis = flex_points(20);
+    nodes[1].style.ratio = 1;
+    nodes[2].style.width = flex_points(100);
+    nodes[2].style.height = flex_points(10);
+    flex_unbounded(&tree, 1, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.width == 20);
+    flex_config_remove(&config, FlexLegacyPercentWidth);
+    assert(!nodes[0].dirty && !nodes[1].dirty);
+    flex_unbounded(&tree, 1, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.width == 50);
+}
+
+// aspect.tower seeds 3 and 7. A stretched transfer and a final transfer
+// cross the margin boundary at different points in the calculation.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_add(&tree, 0);
+    nodes[0].style.axis = FlexAxis.Row;
+    var child = flex_add(&tree, root);
+    nodes[1].style.ratio = 0.5;
+    flex_set(&nodes[1].style.margin, FlexEdge.All, flex_points(5));
+    flex_layout(&tree, root, 110, 142, FlexDirection.Ltr);
+    flex_check_rect(&nodes[1], 5, 5, 56, 112);
+    flex_edit(&tree, root).items = FlexAlign.Start;
+    flex_edit(&tree, child).width = flex_points(5);
+    nodes[1].style.ratio = 0.75;
+    flex_layout(&tree, root, 110, 142, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.raw.height) == 0x40d55554);
+}
+
+// Seed 176. A limit on the declared width does not change the base
+// height projected from that width under the border-box policy.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_square(&tree, 110);
+    nodes[0].style.items = FlexAlign.Start;
+    var item = flex_edit(&tree, flex_add(&tree, root));
+    item.width = flex_points(75);
+    item.max_width = flex_points(62);
+    item.ratio = 2;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.height == 37.5);
+    flex_check_rect(&nodes[1], 0, 0, 62, 38);
+}
+
+// Seeds 210 and 858. A flexible child with no space left has a zero
+// basis before its frame is applied. Stretch uses its measured width.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_square(&tree, 80);
+    nodes[0].style.axis = FlexAxis.Row;
+    nodes[0].style.items = FlexAlign.End;
+    var item = flex_edit(&tree, flex_add(&tree, root));
+    item.grow = 1;
+    item.shrink = 1;
+    item.ratio = 1;
+    flex_set(&item.padding, FlexEdge.Left, flex_points(8));
+    var last = flex_add(&tree, root);
+    nodes[2].style.width = flex_points(90);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    flex_check_rect(&nodes[1], 0, 80, 8, 0);
+    assert(nodes[0].layout.overflow);
+    flex_edit(&tree, root).items = FlexAlign.Stretch;
+    flex_edit(&tree, last).width = flex_points(73);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    flex_check_rect(&nodes[1], 0, 0, 8, 8);
+    assert(!nodes[0].layout.overflow);
+}
+
+// Seed 242. The total shrink weight is 160. Each item gives up
+// 40 * 60 / 160, leaving ten points of overflow.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_square(&tree, 80);
+    nodes[0].style.axis = FlexAxis.Row;
+    for (var i = 0; i < 2; i++) {
+        var item = flex_edit(&tree, flex_add(&tree, root));
+        item.width = flex_points(i == 0 ? 100 : 60);
+        item.max_width = flex_points(60);
+        item.shrink = 1;
+        item.ratio = 1;
+    }
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    flex_check_rect(&nodes[1], 0, 0, 45, 45);
+    flex_check_rect(&nodes[2], 45, 0, 45, 45);
+    assert(nodes[0].layout.overflow);
+}
+
+// Seed 39109. An equivalent height transfer through a sibling's
+// content box changes the new constraint by a few float32 units.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = 0;
+    var root = flex_add(&tree, 0);
+    nodes[0].style.items = FlexAlign.Center;
+    var first = flex_add(&tree, root);
+    var one = &nodes[1].style;
+    one.width = flex_points(23);
+    one.ratio = 1.5;
+    one.content_box = true;
+    flex_set(&one.border, FlexEdge.Start, flex_points(3));
+    flex_set(&one.padding, FlexEdge.Bottom, flex_points(2));
+    flex_set(&one.margin, FlexEdge.All, flex_points(2));
+    var two = flex_edit(&tree, flex_add(&tree, root));
+    two.height = flex_points(21);
+    two.grow = 1;
+    two.ratio = 2;
+    flex_set(&two.margin, FlexEdge.All, flex_points(4));
+    flex_layout(&tree, root, 159, 88, FlexDirection.Ltr);
+    var left = nodes[2].layout.position.left;
+    assert(bits(u32, left) == 0x41a6aaac);
+    var local = flex_config();
+    flex_config_remove(&local, FlexBorderRatio | FlexOverrideCross);
+    assert(flex_set_config(&tree, first, &local));
+    flex_layout(&tree, root, 159, 88, FlexDirection.Ltr);
+    assert(nodes[2].layout.position.left == left);
+}
+
+fn flex_count_config(context: usize, w: FlexConstraint, h: FlexConstraint): FlexSize {
+    var count = bits(usize*, context);
+    *count += 1;
+    return { width: 11, height: 9 };
+}
+
+// Replacing a config with a different revision but equal inputs
+// retains both the layout and callback result.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var original = flex_config();
+    var other = flex_config();
+    flex_config_scale(&other, 0);
+    flex_config_scale(&other, 1);
+    var root = flex_square(&tree, 70);
+    nodes[0].style.items = FlexAlign.Start;
+    var id = flex_add_configured(&tree, root, &original);
+    var count: usize = 0;
+    flex_set_measure(&tree, id, bits(usize, &count), flex_count_config);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(count == 1 && nodes[1].measurement.valid);
+    assert(flex_set_config(&tree, id, &other));
+    assert(nodes[1].config == &other && !nodes[0].dirty && !nodes[1].dirty);
+    assert(nodes[1].measurement.version == other.version && nodes[1].last_version == other.version);
+    flex_edit(&tree, root).justify = FlexAlign.End;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(count == 1);
+    flex_check_rect(&nodes[1], 0, 61, 11, 9);
+    flex_config_web_basis(&other, true);
+    assert(!nodes[1].dirty);
+    flex_edit(&tree, root).justify = FlexAlign.Start;
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(count == 2 && nodes[1].measurement.version == other.version);
+    assert(flex_set_config(&tree, id, &original));
+    assert(nodes[0].dirty && nodes[1].dirty && !nodes[1].measurement.valid);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(count == 3);
+}
+
+// The no-inset padding rule and pixel grid belong to each absolute
+// child. Only the changed branch emits dirty notifications.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_square(&tree, 60);
+    flex_set(&nodes[0].style.padding, FlexEdge.All, flex_points(6));
+    var local = flex_config();
+    flex_config_scale(&local, 2);
+    flex_config_add(&local, FlexAbsoluteWithoutPadding);
+    for (var i = 0; i < 2; i++) {
+        var item = flex_edit(&tree, flex_add(&tree, root));
+        item.position = FlexPosition.Absolute;
+        item.width = flex_points(10.4);
+        item.height = flex_points(5.4);
+    }
+    var changes: FlexChanges = default;
+    flex_observe(&tree, &changes);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_set_config(&tree, 2, &local));
+    assert(changes.count == 2 && changes.ids[0] == 2 && changes.ids[1] == root);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    flex_check_rect(&nodes[1], 0, 0, 10.5, 5.5);
+    flex_check_rect(&nodes[2], 6, 6, 10, 5);
+    assert(flex_set_config(&tree, 2, &local) && changes.count == 2);
 }

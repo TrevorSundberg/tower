@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT
+import model;
+
+fn flex_config(): FlexConfig {
+    return { scale: 1, errata: FlexDefaultErrata, ..default };
+}
+
+// Set web_defaults before creating nodes. It selects the initial style
+// and does not participate in the revision counter.
+fn flex_config_scale(config: FlexConfig*, scale: f32): bool {
+    if !(scale >= 0) { return false; }
+    if config.scale != scale { config.scale = scale; config.version++; }
+    return true;
+}
+
+fn flex_config_errata(config: FlexConfig*, mask: u32): void {
+    if config.errata != mask { config.errata = mask; config.version++; }
+}
+
+fn flex_config_has(config: FlexConfig*, mask: u32): bool {
+    return (config.errata & mask) != 0;
+}
+
+fn flex_config_add(config: FlexConfig*, mask: u32): void {
+    if !flex_config_has(config, mask) { flex_config_errata(config, config.errata | mask); }
+}
+
+fn flex_config_remove(config: FlexConfig*, mask: u32): void {
+    flex_config_errata(config, config.errata & ~mask);
+}
+
+fn flex_config_web_basis(config: FlexConfig*, enabled: bool): void {
+    if config.web_basis != enabled { config.web_basis = enabled; config.version++; }
+}
+
+fn flex_config_grid_lanes(config: FlexConfig*, enabled: bool): void {
+    if config.grid_lanes != enabled { config.grid_lanes = enabled; config.version++; }
+}
+
+fn flex_config_differs(a: FlexConfig*, b: FlexConfig*): bool {
+    return a.errata != b.errata || a.scale != b.scale || a.web_defaults != b.web_defaults ||
+        a.web_basis != b.web_basis || a.grid_lanes != b.grid_lanes;
+}
+
+// Configs are borrowed. Replacing one with equivalent settings must
+// also transfer the version on the measurement entry.
+fn flex_set_config(tree: FlexTree*, id: usize, config: FlexConfig*): bool {
+    var node = flex_node(tree, id);
+    var fallback: FlexConfig = { scale: tree.scale, errata: tree.errata,
+        web_basis: tree.web_basis, grid_lanes: tree.grid_lanes, ..default };
+    var old = node.config == null ? &fallback : node.config;
+    if config == null || config.web_defaults != old.web_defaults { return false; }
+    if flex_config_differs(old, config) {
+        flex_dirty(tree, id);
+        node.last_version = 0;
+    } else {
+        node.last_version = config.version;
+        node.measurement.version = config.version;
+    }
+    node.config = config;
+    return true;
+}

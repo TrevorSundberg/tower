@@ -41,7 +41,7 @@ fn status_for(results: Results*, group: u8*, name: u8*): u8* {
             }
         }
     } else if same_text(group, "cpp") {
-        var checks: u8*[131] = {"computed_layout_margin", "computed_layout_padding",
+        var checks: u8*[176] = {"computed_layout_margin", "computed_layout_padding",
             "start_overrides", "end_overrides", "horizontal_overridden", "vertical_overridden",
             "horizontal_overrides_all", "vertical_overrides_all", "all_overridden",
             "rounding_measured_height_is_exact_across_float_steps",
@@ -109,7 +109,37 @@ fn status_for(results: Results*, group: u8*, name: u8*): u8* {
             "dirty_removed_child_nodes_when_removing_all", "dirty_propagation_through_child_set_to_display_contents",
             "hasMeasureFunc_initial", "hasMeasureFunc_with_measure_fn", "measure_with_measure_fn",
             "hasMeasureFunc_after_unset", "hasBaselineFunc_initial", "hasBaselineFunc_with_baseline_fn",
-            "baseline_with_baseline_fn", "hasBaselineFunc_after_unset"};
+            "baseline_with_baseline_fn", "hasBaselineFunc_after_unset",
+            // YGAspectRatioTest and the configuration revision and flag tests.
+            "aspect_ratio_cross_defined", "aspect_ratio_main_defined",
+            "aspect_ratio_both_dimensions_defined_row",
+            "aspect_ratio_both_dimensions_defined_column", "aspect_ratio_align_stretch",
+            "aspect_ratio_flex_grow", "aspect_ratio_flex_shrink", "aspect_ratio_flex_shrink_2",
+            "aspect_ratio_basis", "aspect_ratio_absolute_layout_width_defined",
+            "aspect_ratio_absolute_layout_height_defined", "aspect_ratio_with_max_cross_defined",
+            "aspect_ratio_with_max_main_defined", "aspect_ratio_with_min_cross_defined",
+            "aspect_ratio_with_min_main_defined", "aspect_ratio_double_cross",
+            "aspect_ratio_half_cross", "aspect_ratio_double_main", "aspect_ratio_half_main",
+            "aspect_ratio_with_measure_func", "aspect_ratio_width_height_flex_grow_row",
+            "aspect_ratio_width_height_flex_grow_column", "aspect_ratio_height_as_flex_basis",
+            "aspect_ratio_width_as_flex_basis", "aspect_ratio_overrides_flex_grow_row",
+            "aspect_ratio_overrides_flex_grow_column", "aspect_ratio_left_right_absolute",
+            "aspect_ratio_top_bottom_absolute", "aspect_ratio_width_overrides_align_stretch_row",
+            "aspect_ratio_height_overrides_align_stretch_column",
+            "aspect_ratio_allow_child_overflow_parent_size",
+            "aspect_ratio_defined_main_with_margin", "aspect_ratio_defined_cross_with_margin",
+            "aspect_ratio_defined_cross_with_main_margin",
+            "aspect_ratio_should_prefer_explicit_height",
+            "aspect_ratio_should_prefer_explicit_width",
+            "aspect_ratio_should_prefer_flexed_dimension",
+            "content_box_ratio_follows_item_config",
+            "intrinsic_ratio_bound_uses_no_ancestor_height",
+            "aspect_ratio_stretch_leaves_undefined_cross_space_indefinite",
+            "aspect_ratio_cross_size_follows_item_config",
+            "aspect_ratio_provides_cross_size_during_loose_percentage_measure",
+            "config_version_increments_only_on_actual_changes",
+            "config_update_invalidates_layout_detects_each_property",
+            "config_errata_bitmask_add_remove_operations"};
         foreach (var check in &checks) {
             if same_text(name, check) { return "companion"; }
         }

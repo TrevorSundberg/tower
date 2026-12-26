@@ -268251,3 +268251,213 @@ trace indexes and relinked the library. The generated native and managed
 tests passed again. The four extended matches produced byte-identical
 progress records. Peak RSS was 385,012 KiB, with 378,308 KiB resident
 after close and 47,356 KiB after the diagnostic trim.
+
+### Flexbox item configuration and aspect ratios
+
+The child lifecycle push dd34d696 used the complete local gate on
+0c28b19b4a0bf7d9c4dff71a47ec9149e7727875 against
+5d9e0d8768370bad0fb161e66a8c3d936fcab666. The receipt was 861,855 ms.
+Jenkins 1186 queued for 1,099.231 s and ran for 1,207.068 s including
+cancellation. Both flexbox jobs, native 162/162, ASan, TSan, both
+opcode comparisons and Playwright 227 with one skip passed. Deployment
+matched all 302 assets before timeout interrupted the profile checks.
+No archive. The live receipt still identified d9eec2ad.
+
+See ../flexbox-evidence/lifecycle-results.md on host 6 for the expanded
+post-push comparisons. The same 18 seed ranges per generator passed
+using the pushed compiler on x64 and under Arm64 QEMU, each with both
+flex rounding modes. Each configuration added 983,040 edit histories
+to reach 1,179,648, with 37,204,076 edits, 54,004,240 dirty calls and
+666,952,760 visits. The original 1,686 native tests also ran against both
+Arm64 archives. Each passed 1,685 with the one expected skip. Both x64
+exception modes passed all 29 tests in YGMeasureTest. The separate
+Tower rejection probes differ from C++ exceptions and message text.
+
+Pulled main 6949d192. Inspected the pinned YGAspectRatioTest, YGConfigTest,
+Config, Node, PixelGrid and CalculateLayout. In particular, changing a
+child's configuration can affect its cross size independently of the
+parent. A configuration switch compares layout inputs, not address or
+revision alone. Changing a shared configuration in place increments its
+revision without directly dirtying the nodes. Reset keeps the configuration.
+Collected three baseline runs in ../flexbox-evidence/aspect-config/before
+using CPU 12 and the native compiler from the dd34d696 gate.
+
+Implemented borrowed FlexConfig settings, web defaults at construction,
+version checks on layout and measurement, equivalent config swaps,
+node-specific pixel grids and policies. Config and node storage must
+remain live and stationary. No proof currently ties a stored pointer to
+the lifetime of that storage. A checked borrow through reset and worker
+join would strengthen this API. The existing tree settings remain the
+fallback for nodes created without an explicit config. Added Tower
+companions for 42 aspect ratio cases and three config cases. Updated
+the name inventory and strict library count. Compiler experiments caught
+a name collision with grid lanes and a reserved test identifier.
+
+The new hosted aspect comparison varies independent config identities,
+shared revisions, web defaults, box sizing, both axes, ratio, padding,
+border, margins, limits and flexible factors across eight layouts.
+Ran the native compiler with --library --emit object --jobs 4, linked
+with clang++-19 -fuse-ld=lld against the external archive. See
+../flexbox-evidence/aspect-config for exact runs and failures.
+35 of the first 256 histories differed. The reduced row from seed 3
+produced 66 by 132 instead of 56 by 112. Seed 7 differed by one bit in
+raw height after crossing the margin boundary. Fixing the constraints
+left 239 failures in 4,096 histories. Rechecked FlexBasis.h, FlexLine.cpp,
+BoundAxis.h and CalculateLayout.cpp. A border-box ratio can use an
+unclamped cross size. A sole flexible child can first project from zero
+even with a positive frame. Shrinking a capped 100-point item alongside
+a 60-point sibling into 80 points gave two 40s. The original weights
+total 160, but only 60 points in each box participate in the share,
+yielding two 45s with overflow. Use the two-stage allocation for the
+default policy and reselect factors if reservations reverse the sign.
+
+The first revision left 22/4,096 differences. After the sign change,
+2/65,536 and then 6/262,144 histories differed in position. Changing
+the order of the margin sum alone did not suffice. A near-equal
+constraint can return a cached size. Aligning that actual margin box
+cleared the 262,144 cases. Seed 39109 pins the exact centered position
+across a config switch. The expanded early sweep passed 1,179,648
+consecutive histories in each x64 rounding mode, 66,060,320 node
+visits per mode. The final sweep also exercises seeds near both signed
+and unsigned 32-bit boundaries. Fast-forwarded to 86880081 with the
+journal suffix and source hashes preserved.
+
+Fast-forwarded again to 67d71f72. Compared all 34 relevant Tower
+files with the input manifest after reconciliation. See
+../flexbox-evidence/aspect-config/{commands,results}.md for the Bash
+commands, tools, hashes and measurements. Ran towerc --test
+scaffolding/library/flexbox.tower --test-details --jobs 1 and --jobs 4,
+73 passes each. Compiled separate hosted .tower comparison programs
+against both Clang 19 Release archives on x64 and Arm64 via QEMU.
+The 1,182 enabled native, 1,094 Java and 1,094 JavaScript inputs all
+matched in all four runs. Same three skipped registrations. Compared
+each name and its source against the previous inventory. Totals are
+3,370 generated matches, 189 companions, three skips and 481 open.
+All four sets of 1,296,000 cache decisions matched. Both x64 modes
+matched all 797 measured visits with 245 reference calls. Repeated the
+fixture, measurement and cache checks against the GCC Debug baseline,
+plus the first 65,536 ratio histories in native and deterministic Tower.
+The smoke test ran interpreted and compiled. Five deterministic worker
+checks agreed with scalar results for 92,622 visits and 3,072 callbacks
+each with three workers.
+
+Three CPU 12 trials in each revision with alternating engine order.
+All 21,672 preflight visits agreed. Median nanoseconds per changed
+layout for 10, 137 and 1,057 nodes were 2,822/10,763/69,652 before,
+2,995/11,179/64,114 after and 3,069/10,962/61,229 for Clang Release C++.
+The cache medians rose from 66/61/61 to 75/63/64 versus 127/117/119.
+Keep investigating the edit cost on larger trees. Node storage grew
+from 752 to 768 bytes. For the largest tree, Tower requested 811,776
+bytes in one setup allocation versus 752,344 in 1,289 calls in C++.
+No measured allocations during reuse or Tower edits. The C++ edit
+loop requested 524,288 bytes in 2,048 calls. Median peak process RSS
+was 4,184 versus 4,968 KiB. These counters exclude stacks, allocator
+overhead and unwrapped APIs. This is one synthetic workload.
+
+The final x64 matrix passed in both rounding modes over 18 batches
+per generator. 1,179,648 histories each for aspect, flex, grid and
+child edits. Each aspect mode compared 66,060,304 visits, with 21
+additional visits per invocation for the reductions. Under Arm64 QEMU,
+the three 65,536-seed ranges per mode for aspect (11,010,064 visits),
+flex and grid also passed. All 162 of those summaries match their
+corresponding x64 non-contracted run. The longer Arm64 edits run on
+the already linked binaries. The compiler and every hosted test build
+are idle. As with the previous gate, prepare the build cache separately
+because cold inputs exceeded the local hook budget. The preparation
+does not count toward qualification.
+
+Preparation on 637de2c7dfa0 finished native inputs in 118 s and built
+the four reactors and compiler packages. Stopped just that preparation,
+exit 1, and checked that the workspace drained. No qualification credit.
+The prepared compiler 275371f6fa6a passed both 73-test runs, the three
+fixture suites and the three selected aspect ranges per x64 mode again.
+The six remaining Arm64 child edit tasks passed, completing all 168
+batches with matching summaries. No physical Arm64 or GPU run. Remaining
+work includes the 326 open handwritten native tests, config identity,
+logging, cloning, lifecycle and exception paths, more diverse trees,
+larger grid cases, multiple cached measurements and the binding gaps.
+The full exact-tree hook records both identifiers and all stages in
+../flexbox-evidence/gate-<tree-prefix>-<UTC>.log.
+
+The full hook on 426f99e18f754677c0799c0ebea52a1bd0546fc5 stopped
+at internal.sh line 429 after the native suite (162 passes), both
+flexbox jobs, ASan, TSan, opcode comparisons and Playwright. The
+bulk_expression.serial timing at revision 81 was 753,571 ns repair
+versus 158,241 ns fresh, over its 737,361 ns limit. No wrong results
+or history failures. The failed log is gate-426f99e18f75-204313.log.
+No commit. Verified the retained tree, rebuilt the configured runner
+with the command in check_opcode_targets, and ran the same native guest
+five times plus three complete TOWER_SPLICE_TESTS replays against the
+retained products. All passed, slow=0. Logs and hashes in
+../flexbox-evidence/splice-426f99e18f75. Left the compiler and thresholds
+untouched. Repeat the full gate after this journal entry.
+
+Second full attempt 0a5d155353c4 passed both sanitizer lanes, native
+162/162, both flexbox jobs, both opcode comparisons and Playwright
+(227 passed, one skipped) but stopped at the same timing stage. Native
+bulk_expression.serial revision 117 used 1,445,670 ns repair versus
+200,075 ns fresh on 64 ops and 11 input bytes. No wrong results,
+fallbacks, history failures or excess peak. Retained the full log
+gate-0a5d155353c4-205745.log and splice-0a5d155353c4 replay logs.
+Identical compiler, guest and runner hashes. Five more independent
+guest runs and three more complete timing replays passed. Reported
+both observations to Temporal. Timing cause remains undetermined.
+
+Fast-forwarded to fc885fba (Temporal serial history changes) with
+the journal suffix backed up. Rechecked the Flexbox and build inputs
+against the previous tree. This host exposes 32 logical CPUs under
+a 30.72 CPU quota. For the next full run use taskset -c 1-15,17-31
+on the commit process so the complete recipe uses 30 CPUs, leaving
+the first physical core available to other processes. Keep all test
+commands, stages, worker selection and limits in the hook intact.
+
+The run on 7e216f5d902b passed the native suite, sanitizers, opcode
+comparisons, language and browser checks. The timing failure moved
+to source_scan revision 6. Repair 2,156,881 ns versus fresh 890,067 ns.
+The related Jenkins build 1189 on the previous upstream revision also
+stopped in splice timings. Five isolated source scan runs passed.
+A complete replay instead failed on recursive_slots, two others passed.
+See ../flexbox-evidence/splice-7e216f5d902b/commands.md. Repeated the
+unmodified serial stage alone five times on each of four CPU masks in
+rotation. CPU 12 alone failed five times, 0-31 and 1-15,17-31 failed
+once each, 0-15,24-31 passed five times. This sample establishes neither
+a deterministic cause nor a reliable fix. Use the 24 logical CPU set
+covering all 16 physical cores for the entire next qualification.
+Preserved the failed logs, limits and checks. Fast-forwarded across
+the shader compiler changes at fa0e8274. Only the journal overlapped.
+Prepare the updated compiler before qualification.
+
+The preparation-only run on 08851d406dbb completed native inputs in
+101 s, all four reactors and compiler project packaging. Stopped this
+preparation (exit 1, no gate credit) and verified the build workspace
+had drained. Prepared compiler digest starts 99293ce05b28. Rechecked
+all twelve non-journal paths against the previous attempt.
+
+On f6e3c937640b the full splice timing suite passed in 3 s and the
+SwiftShader receiver passed in 7 s. Native 162/162, ASan (129 s),
+TSan (256 s), both flexbox jobs, both opcode comparisons and Playwright
+(227 passed, one skipped) passed. The local hook reached its 900 s
+deadline with status 124 during deployment 52 s after that stage
+started. All 302 assets matched. Both profile checks then reported
+closed browser targets. No gate credit or commit. See
+gate-f6e3c937640b-212802.log. Verified the workspace drained before
+repeating the full hook with the same CPU allocation and build cache.
+
+Main advanced during the next gate on da495ff1df2a. Stopped the
+stale run after the sanitizer and native language lanes passed.
+Verified that the workers drained, preserved the journal suffix and
+fast-forwarded to 06fd0bfa, which changes the Temporal host heap and
+its tests. Verified the twelve other paths against the prior index
+and repeated qualification on the updated main.
+
+The host changes invalidated compiler inputs as well. The cold gate
+on d309aa634e47 took 106 s for native inputs. Native 162/162, both
+flexbox jobs, ASan (244 s), TSan (362 s), opcode comparisons and
+Playwright (227 passed, one skipped) passed before the 900 s timeout
+in platform checks. Status 124, no commit, log
+gate-d309aa634e47-214946.log. Drained before retrying with the
+same settings and retained verified inputs.
+
+Stopped and drained the stale attempt on a942ba01f581 when main
+advanced again. Fast-forwarded to d2765bb2, preserving both journal
+additions. The Intgine update leaves the Flexbox files unchanged.

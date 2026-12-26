@@ -608,7 +608,7 @@ fn flex_grid_offset(node: FlexNode*, strip: FlexStrip*, lane: FlexRange, span: f
 }
 
 fn flex_grid_enabled(tree: FlexTree*, node: FlexNode*): bool {
-    return node.style.display_grid || (node.style.display_lanes && tree.grid_lanes);
+    return node.style.display_grid || (node.style.display_lanes && flex_uses_lanes(tree, node));
 }
 
 fn flex_init_lanes(tree: FlexTree*, head: usize, strip: FlexStrip*): void {

@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import config;
+import children;
+import model;
+
+// config_version_increments_only_on_actual_changes
+test() {
+    var settings = flex_config();
+    assert(settings.version == 0);
+    for (var i = 0; i < 2; i++) {
+        assert(flex_config_scale(&settings, 2));
+        assert(settings.version == 1);
+    }
+    for (var i = 0; i < 2; i++) {
+        flex_config_errata(&settings, FlexStretchBasis);
+        assert(settings.version == 2);
+    }
+    for (var i = 0; i < 2; i++) {
+        flex_config_web_basis(&settings, true);
+        assert(settings.version == 3);
+    }
+    flex_config_grid_lanes(&settings, true);
+    flex_config_grid_lanes(&settings, true);
+    assert(settings.version == 4);
+    assert(flex_config_scale(&settings, 0));
+    assert(!flex_config_scale(&settings, -1));
+    assert(settings.scale == 0 && settings.version == 5);
+}
+
+// config_update_invalidates_layout_detects_each_property
+test() {
+    var left = flex_config();
+    var right = flex_config();
+    right.context = 42;
+    assert(!flex_config_differs(&left, &right));
+    flex_config_errata(&right, FlexStretchBasis);
+    assert(flex_config_differs(&left, &right));
+    flex_config_errata(&left, FlexStretchBasis);
+    assert(!flex_config_differs(&left, &right));
+    assert(flex_config_scale(&right, 3));
+    assert(flex_config_differs(&left, &right));
+    assert(flex_config_scale(&left, 3));
+    assert(!flex_config_differs(&left, &right));
+    right.web_defaults = true;
+    assert(flex_config_differs(&left, &right));
+    left.web_defaults = true;
+    assert(!flex_config_differs(&left, &right));
+    flex_config_web_basis(&right, true);
+    assert(flex_config_differs(&left, &right));
+    flex_config_web_basis(&right, false);
+    assert(right.version != left.version && !flex_config_differs(&left, &right));
+    flex_config_grid_lanes(&left, true);
+    assert(flex_config_differs(&left, &right));
+}
+
+// config_errata_bitmask_add_remove_operations
+test() {
+    var settings = flex_config();
+    var defaults = FlexLegacyMinimum | FlexRunningTotals | FlexPreserveRowWidth |
+        FlexIndefinitePercentHeight | FlexOuterBounds | FlexClampBasis |
+        FlexLegacyPercentWidth | FlexBorderRatio | FlexOverrideCross | FlexIgnoreSmallFactors;
+    assert(settings.errata == defaults);
+    flex_config_remove(&settings, defaults);
+    var a = FlexStretchBasis;
+    var b = FlexAbsoluteWithoutPadding;
+    assert(!flex_config_has(&settings, a | b));
+    flex_config_add(&settings, a);
+    assert(flex_config_has(&settings, a) && !flex_config_has(&settings, b));
+    flex_config_add(&settings, b);
+    assert(flex_config_has(&settings, a) && flex_config_has(&settings, b));
+    flex_config_remove(&settings, a);
+    assert(!flex_config_has(&settings, a) && flex_config_has(&settings, b));
+    flex_config_remove(&settings, b);
+    assert(settings.errata == 0 && settings.version == 5);
+}
+
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var web = flex_config();
+    web.web_defaults = true;
+    var id = flex_add_configured(&tree, 0, &web);
+    var node = flex_node(&tree, id);
+    assert(node.style.axis == FlexAxis.Row && node.style.content == FlexAlign.Stretch);
+    assert(node.style.shrink == 1);
+    var other = flex_config();
+    assert(!flex_set_config(&tree, id, &other));
+    assert(!flex_set_config(&tree, id, null));
+    node.style.shrink = 0;
+    node.style.axis = FlexAxis.Column;
+    assert(flex_reset(&tree, id));
+    assert(node.config == &web && node.style.axis == FlexAxis.Row && node.style.shrink == 1);
+    var child = flex_node(&tree, flex_add(&tree, id));
+    assert(child.config == null && child.style.axis == FlexAxis.Column && child.style.shrink == 0);
+}

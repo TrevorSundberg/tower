@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: MIT
+// Separate and shared configs, cross-size transfer and cache invalidation.
+// The native reference lives only in the hosted comparison executable.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.config;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
+extern fn YGNodeGetConfig(node: ReferenceNode*): ReferenceConfig*;
+extern fn YGConfigSetUseWebDefaults(config: ReferenceConfig*, value: bool): void;
+extern fn YGConfigGetUseWebDefaults(config: ReferenceConfig*): bool;
+extern fn YGConfigGetPointScaleFactor(config: ReferenceConfig*): f32;
+
+fn native_settings(local: FlexConfig*): ReferenceConfig* {
+    var native = YGConfigNew();
+    YGConfigSetUseWebDefaults(native, local.web_defaults);
+    YGConfigSetErrata(native, local.errata);
+    YGConfigSetPointScaleFactor(native, local.scale);
+    return native;
+}
+
+fn fraction(state: u32*): f32 {
+    var values: f32[6] = {0.5, 0.75, 1, 1.5, 2, 4};
+    return values[next_number(state, 6)];
+}
+
+fn item_shape(state: u32*, item: FlexStyle*, horizontal: bool): void {
+    item.ratio = fraction(state);
+    item.content_box = next_number(state, 2) == 1;
+    item.grow = next_number(state, 3) == 0 ? 1 : 0;
+    item.shrink = next_number(state, 2) == 0 ? 1 : 0;
+    var size = next_number(state, 7);
+    var main = flex_points(convert(f32, 5 + next_number(state, 107)));
+    var cross = flex_points(convert(f32, 5 + next_number(state, 79)));
+    if size == 0 || size == 1 || size == 5 {
+        if horizontal { item.width = main; } else { item.height = main; }
+    }
+    if size == 1 || size == 2 || size == 3 {
+        if horizontal { item.height = cross; } else { item.width = cross; }
+    }
+    if size >= 3 && size <= 5 { item.basis = flex_points(convert(f32, 7 + next_number(state, 77))); }
+    var edge = convert(FlexEdge, next_number(state, 9));
+    flex_set(&item.padding, edge, flex_points(convert(f32, next_number(state, 6))));
+    flex_set(&item.margin, FlexEdge.All, flex_points(convert(f32, next_number(state, 6))));
+    flex_set(&item.border, FlexEdge.Start, flex_points(convert(f32, next_number(state, 4))));
+    if next_number(state, 4) == 0 { item.max_width = flex_points(62); }
+    if next_number(state, 4) == 0 { item.min_height = flex_points(21); }
+}
+
+fn show_shape(tree: FlexTree*, id: usize): void {
+    var node = flex_node(tree, id);
+    var s = &node.style;
+    printf("%s id=%zu axis=%zu items=%zu %s w=%u h=%u\n", "style", id, convert(usize, s.axis),
+        convert(usize, s.items), s.content_box ? "content" : "border", convert(u32, s.width.value), convert(u32, s.height.value));
+    printf("%s grow=%zu shrink=%zu basis=%zu %s ratio=%08x errata=%u\n", "distribution", convert(usize, s.grow),
+        convert(usize, s.shrink), convert(usize, s.basis.value), "options", bits(u32, s.ratio), node.config.errata);
+    printf("%s max-w=%zu min-h=%zu margin=%zu %s start=%u scale=%08x\n", "limits", convert(usize, s.max_width.value),
+        convert(usize, s.min_height.value), convert(usize, s.margin.values[8].value), "border",
+        convert(u32, s.border.values[4].value), bits(u32, node.config.scale));
+    for (var e: usize = 0; e < 9; e++) {
+        var p = s.padding.values[e];
+        if p.unit != FlexUnit.Unset { printf("%s id=%zu edge=%zu points=%zu\n", "padding", id, e, convert(usize, p.value), "", 0, 0); }
+    }
+}
+
+fn aspect_history(seed: u32, verbose: bool): Comparison {
+    var state = seed;
+    var summary: Comparison = { name: "aspect", seed: convert(usize, seed), verbose: verbose, ..default };
+    var nodes: FlexNode[5];
+    var native: ReferenceNode*[6] = default;
+    var tree = flex_tree(&nodes[0], 5);
+    tree.fused_sizes = oracle_fused_sizes();
+    var shared = flex_config();
+    shared.web_defaults = next_number(&state, 2) == 1;
+    var choice = next_number(&state, 4);
+    var scales: f32[4] = {0, 1, 1.5, 3};
+    flex_config_scale(&shared, scales[choice]);
+    var local = shared;
+    flex_config_remove(&local, FlexOverrideCross | FlexBorderRatio);
+    flex_config_scale(&local, scales[(choice + 1) % 4]);
+    var equal = local;
+    flex_config_add(&equal, FlexOverrideCross);
+    flex_config_remove(&equal, FlexOverrideCross);
+    var base = native_settings(&shared);
+    var alternate = native_settings(&local);
+    var duplicate = native_settings(&equal);
+    YGConfigSetErrata(duplicate, equal.errata | FlexOverrideCross);
+    YGConfigSetErrata(duplicate, equal.errata);
+
+    var root = flex_add_configured(&tree, 0, &shared);
+    var parent = flex_edit(&tree, root);
+    parent.axis = convert(FlexAxis, next_number(&state, 4));
+    parent.width = flex_points(convert(f32, 53 + next_number(&state, 162)));
+    parent.height = flex_points(convert(f32, 43 + next_number(&state, 172)));
+    parent.items = convert(FlexAlign, 1 + next_number(&state, 4));
+    var horizontal = parent.axis == FlexAxis.Row || parent.axis == FlexAxis.RowReverse;
+    var children = convert(usize, next_number(&state, 4) + 1);
+    for (var i: usize = 0; i < children; i++) {
+        var child = flex_add_configured(&tree, root, &shared);
+        item_shape(&state, flex_edit(&tree, child), horizontal);
+    }
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var node = flex_node(&tree, id);
+        var ref = YGNodeNewWithConfig(base);
+        native[id] = ref;
+        oracle_style(ref, &node.style);
+        YGNodeStyleSetFlexShrink(ref, node.style.shrink);
+        if id != root { YGNodeInsertChild(native[root], ref, id - 2); }
+        if verbose { show_shape(&tree, id); }
+    }
+    var selected = 2 + convert(usize, next_number(&state, convert(u32, children)));
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var dir = FlexDirection.Ltr;
+    var current = base;
+    for (var pass: usize = 0; pass < 8; pass++) {
+        summary.pass = pass * 2;
+        if pass == 2 || pass == 3 || pass == 5 {
+            var policy = pass == 2 ? &local : (pass == 3 ? &equal : &shared);
+            current = pass == 2 ? alternate : (pass == 3 ? duplicate : base);
+            if !flex_set_config(&tree, selected, policy) { trap("Valid config rejected", 0); }
+            YGNodeSetConfig(native[selected], current);
+        }
+        if pass == 4 {
+            var ratio = fraction(&state);
+            var node = flex_node(&tree, selected);
+            if node.style.ratio != ratio { flex_edit(&tree, selected).ratio = ratio; }
+            YGNodeStyleSetAspectRatio(native[selected], ratio);
+            dir = FlexDirection.Rtl;
+        }
+        if pass == 6 {
+            flex_config_remove(&shared, FlexBorderRatio | FlexOverrideCross);
+            YGConfigSetErrata(base, shared.errata);
+        }
+        if pass == 7 {
+            flex_config_scale(&shared, scales[(choice + 2) % 4]);
+            YGConfigSetPointScaleFactor(base, shared.scale);
+        }
+        if verbose { printf("%s pass=%zu selected=%zu web=%zu\n", "step", pass, selected, convert(usize, shared.web_defaults), "", 0, 0); }
+        for (var id: usize = 1; id <= tree.count; id++) {
+            summary.node = id;
+            var cfg = flex_node(&tree, id).config;
+            var ref = YGNodeGetConfig(native[id]);
+            compare_flag(&summary, "reference-owner", ref == (id == selected ? current : base));
+            compare_flag(&summary, "config-identity", cfg == (ref == alternate ? &local : (ref == duplicate ? &equal : &shared)));
+            compare_flag(&summary, "web-defaults", cfg.web_defaults == YGConfigGetUseWebDefaults(ref));
+            compare_flag(&summary, "errata", cfg.errata == YGConfigGetErrata(ref));
+            compare_number(&summary, "scale", cfg.scale, YGConfigGetPointScaleFactor(ref));
+        }
+        compare_nodes(&tree, &native[0], &summary, false);
+        compare_tree(&tree, &native[0], &summary, owner, dir);
+    }
+    oracle_close(base, &native[0]);
+    YGConfigFree(alternate);
+    YGConfigFree(duplicate);
+    return summary;
+}
+
+fn aspect_reductions(): Comparison {
+    var result: Comparison = { name: "margin-transfer", verbose: true, ..default };
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_add(&tree, 0);
+    var child = flex_add(&tree, root);
+    nodes[0].style.axis = FlexAxis.Row;
+    nodes[1].style.ratio = 0.5;
+    flex_set(&nodes[1].style.margin, FlexEdge.All, flex_points(5));
+    var config = oracle_open(&tree, &refs[0], 3);
+    var space: FlexSize = { width: 110, height: 142 };
+    compare_tree(&tree, &refs[0], &result, space, FlexDirection.Ltr);
+    flex_edit(&tree, root).items = FlexAlign.Start;
+    YGNodeStyleSetAlignItems(refs[root], 1);
+    flex_edit(&tree, child).width = flex_points(5);
+    nodes[1].style.ratio = 0.75;
+    YGNodeStyleSetWidth(refs[child], 5);
+    YGNodeStyleSetAspectRatio(refs[child], 0.75);
+    compare_tree(&tree, &refs[0], &result, space, FlexDirection.Ltr);
+    oracle_close(config, &refs[0]);
+    result.name = "cross-limit";
+    tree = flex_tree(&nodes[0], 2);
+    flex_add(&tree, 0);
+    flex_add(&tree, 1);
+    nodes[0].style.items = FlexAlign.Start;
+    nodes[1].style.width = flex_points(75);
+    nodes[1].style.max_width = flex_points(62);
+    nodes[1].style.ratio = 2;
+    config = oracle_open(&tree, &refs[0], 3);
+    compare_tree(&tree, &refs[0], &result, space, FlexDirection.Ltr);
+    oracle_close(config, &refs[0]);
+
+    var siblings: FlexNode[3];
+    var native: ReferenceNode*[4];
+    result.name = "zero-basis";
+    tree = flex_tree(&siblings[0], 3);
+    flex_add(&tree, 0);
+    flex_add(&tree, 1);
+    flex_add(&tree, 1);
+    siblings[0].style.axis = FlexAxis.Row;
+    siblings[0].style.items = FlexAlign.End;
+    siblings[1].style.grow = 1;
+    siblings[1].style.shrink = 1;
+    siblings[1].style.ratio = 1;
+    flex_set(&siblings[1].style.border, FlexEdge.Start, flex_points(2));
+    siblings[2].style.width = flex_points(120);
+    config = oracle_open(&tree, &native[0], 4);
+    compare_tree(&tree, &native[0], &result, space, FlexDirection.Ltr);
+    oracle_close(config, &native[0]);
+
+    result.name = "shrink-weights";
+    siblings[1].style.grow = 0;
+    siblings[1].style.width = flex_points(100);
+    siblings[1].style.max_width = flex_points(60);
+    siblings[2].style.width = flex_points(60);
+    siblings[2].style.shrink = 1;
+    flex_dirty(&tree, 2);
+    flex_dirty(&tree, 3);
+    space.width = 80;
+    config = oracle_open(&tree, &native[0], 4);
+    compare_tree(&tree, &native[0], &result, space, FlexDirection.Ltr);
+    oracle_close(config, &native[0]);
+
+    result.name = "frame-reservation";
+    tree = flex_tree(&siblings[0], 3);
+    flex_add(&tree, 0);
+    flex_add(&tree, 1);
+    flex_add(&tree, 1);
+    siblings[0].style.axis = FlexAxis.Row;
+    siblings[1].style.grow = 1;
+    siblings[1].style.shrink = 1;
+    siblings[1].style.ratio = 1;
+    flex_set(&siblings[1].style.padding, FlexEdge.Left, flex_points(8));
+    siblings[2].style.width = flex_points(73);
+    config = oracle_open(&tree, &native[0], 4);
+    compare_tree(&tree, &native[0], &result, space, FlexDirection.Ltr);
+    oracle_close(config, &native[0]);
+
+    result.name = "cache-alignment";
+    tree = flex_tree(&siblings[0], 3);
+    tree.scale = 0;
+    flex_add(&tree, 0);
+    flex_add(&tree, 1);
+    flex_add(&tree, 1);
+    siblings[0].style.items = FlexAlign.Center;
+    siblings[1].style.width = flex_points(23);
+    siblings[1].style.ratio = 1.5;
+    siblings[1].style.content_box = true;
+    flex_set(&siblings[1].style.border, FlexEdge.Start, flex_points(3));
+    flex_set(&siblings[1].style.padding, FlexEdge.Bottom, flex_points(2));
+    flex_set(&siblings[1].style.margin, FlexEdge.All, flex_points(2));
+    siblings[2].style.height = flex_points(21);
+    siblings[2].style.ratio = 2;
+    siblings[2].style.grow = 1;
+    flex_set(&siblings[2].style.margin, FlexEdge.All, flex_points(4));
+    space = { width: 159, height: 88 };
+    config = oracle_open(&tree, &native[0], 4);
+    compare_tree(&tree, &native[0], &result, space, FlexDirection.Ltr);
+    var local = flex_config();
+    flex_config_remove(&local, FlexBorderRatio | FlexOverrideCross);
+    var altered = native_settings(&local);
+    if !flex_set_config(&tree, 2, &local) { trap("Valid config rejected", 0); }
+    YGNodeSetConfig(native[2], altered);
+    compare_tree(&tree, &native[0], &result, space, FlexDirection.Ltr);
+    oracle_close(config, &native[0]);
+    YGConfigFree(altered);
+    result.name = "aspect-reductions";
+    return result;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var reduced = aspect_reductions();
+    printf("%s visits=%zu errors=%zu\n", reduced.name, reduced.visits, reduced.errors, 0, "", 0, 0);
+    if reduced.errors != 0 { return 1; }
+    var bad: usize = 0;
+    var count: usize = 0;
+    var visits: usize = 0;
+    for (var seed = first; ; seed++) {
+        var result = aspect_history(seed, argc == 2);
+        visits += result.visits;
+        count++;
+        if result.errors != 0 { bad++; }
+        if seed == last { break; }
+    }
+    printf("%s trees=%zu visits=%zu failures=%zu\n", "aspect", count, visits, bad, "", 0, 0);
+    return bad == 0 ? 0 : 1;
+}

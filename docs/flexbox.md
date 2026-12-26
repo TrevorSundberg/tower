@@ -38,6 +38,24 @@ uses outer constraints for reuse and content dimensions for callbacks.
 The cached result includes padding and border. Recursion uses the
 host stack.
 
+Import `flexbox.config` for per-node options. Create a value with
+`flex_config()`, choose `web_defaults` before creating any nodes, then
+pass its address to `flex_add_configured`. Keep that value alive and
+stationary through the last use, including a reset or a worker join.
+Multiple nodes may share one config. A child created with `flex_add`
+uses tree settings even if its parent has an explicit config. Web
+defaults select row flow, stretched content and a shrink factor of one.
+
+Use `flex_set_config` to switch a node. It rejects a null pointer or
+a change of web defaults. Equal layout settings preserve both caches
+across the switch. Changing settings through `flex_config_scale`,
+`flex_config_errata`, `flex_config_web_basis` or `flex_config_grid_lanes`
+updates a revision checked when layout visits the node. A shared
+configuration change in place does not dirty clean ancestors. Call
+`flex_dirty` on affected nodes if their parents could reuse a cached
+layout. Do not modify a config during layout. The compiler does not
+check the lifetime of a config pointer stored in a node.
+
 Import `flexbox.children` to change a single-owner tree. Create a
 detached subtree with parent 0 and attach its root at a zero-based
 index with `flex_insert_child`. Use `flex_remove_child` for one child
@@ -103,7 +121,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 131 mapped to companion tests, 371 open |
+| C++ handwritten | 502 | 502 passed | 176 mapped to companion tests, 326 open |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
@@ -114,7 +132,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 | Handwritten JavaScript | 37 | 37 passed | 10 companions, 27 open |
 
 The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
-matches, 144 companions, 3 preserved skips and 526 open registrations.
+matches, 189 companions, 3 preserved skips and 481 open registrations.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
 Jest also runs four benchmark entries. They stay outside the 4,043 tests.
@@ -174,14 +192,30 @@ in the owner suite. `open` has no credited equivalent.
   callbacks and reset. Check 10 JavaScript cases for notifications and
   new layouts, plus JVM construction and reset. The reset test separately
   checks native undefined sizes and the JVM fallback to zero.
-- [x] Compare 196,608 additional ten-node histories per rounding mode
-  over the three ranges below. Each mode checked 6,201,806 edits,
-  8,999,428 dirty notifications and 111,170,060 node visits without
+- [x] Compare 1,179,648 ten-node histories per rounding mode over
+  the three ranges below. Each mode checked 37,204,076 edits,
+  54,004,240 dirty notifications and 666,952,760 node visits without
   differences. Check all nodes immediately after each operation and
   after layout, including detached nodes. During notifications also
   compare the owner, first child, order and flags. Regressions for
   seeds 1 and 3 pin the order read by a listener and the overflow flag
   when the last child leaves. The latter adds eight live visits per run.
+- [x] Cover all 42 cases in `YGAspectRatioTest.cpp` and the three
+  configuration tests for revision changes, layout inputs and errata
+  flags. The library tests include child-specific settings, explicit
+  and intrinsic dimensions, margins, insets, stretch and measurement.
+  Negative scale rejection returns false. The C++ exception case
+  remains open.
+- [x] Exercise shared and per-child configs in [aspect.tower](../scaffolding/tests/flexbox/aspect.tower).
+  Check all nodes before and after eight layouts, including a change
+  to a different revision with equivalent settings, an RTL edit and
+  changes to shared settings. Include both box-sizing modes, stretch,
+  limits, reverse axes, grow and shrink. In each rounding mode the x64
+  runs matched 1,179,648 histories with 66,060,304 visits. Under Arm64
+  QEMU the three 65,536-seed ranges starting at 1, 2,147,450,880 and
+  4,294,901,760 matched 11,010,064 visits per mode. Each invocation
+  first checks 21 more visits for margin transfer, cross limits, zero
+  basis, shrink weights, frame reservation and cached alignment.
 - [x] Reproduce raw width, overflow and published width differences on
   a single shrinking child. Check both rounding modes and switching on
   a clean tree. Verify 16,909,017 results against the host's `fmaf` in
@@ -193,10 +227,13 @@ in the owner suite. `open` has no credited equivalent.
   56,018,040 grid node visits. Both builds matched the 1,182 enabled
   fixtures, the measurement histories and the direct cache sweep.
 - [x] Cross-compile with Clang 19 for Linux Arm64 with default contraction
-  and with `-ffp-contract=off`. Under QEMU 7.2.22 the corresponding
-  Tower modes matched all enabled fixtures, both 65,536-tree corpora,
-  the pixel samples and the direct cache sweep. The measurement trace
-  bridge remains specific to x64. Native Arm64 hardware is untested.
+  and with `-ffp-contract=off`. Under QEMU 7.2.22 the original C++ suite
+  passed 1,685 tests with one skip in each mode. At `dd34d696` the
+  Tower modes matched all enabled fixtures, 1,179,648 trees each for
+  flex, grid and child edits, pixel samples and direct cache queries.
+  On x64, both C++ exception modes passed the 29 measurement tests.
+  The measurement trace bridge remains specific to x64. Native Arm64
+  hardware is untested.
 - [x] Run all 206 grid files. Across all 239 files combined there were
   1,182 matches, 1 skip and 10,878 visits, including the extra six
   comparisons against live C++ on the skipped input.
@@ -275,7 +312,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 52 library tests and the executable example without Yoga.
+Run the 73 library tests and the executable example without Yoga.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
@@ -304,10 +341,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure cache_cases mutations; do
+for name in differential measure cache_cases mutations aspect; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 for name in fixtures bindings; do
@@ -321,6 +358,8 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/cache_cases"
 "$out/mutations"
 "$out/mutations" 3
+"$out/aspect"
+"$out/aspect" 39109
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
@@ -427,7 +466,7 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings mutations cache_cases measure; do
+  for name in differential grid_cases fixtures bindings mutations aspect cache_cases measure; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   (
@@ -437,10 +476,7 @@ for mode in 0 1; do
     "$out/bindings-$mode" java java/tests/generated/com/facebook/yoga/*.java > "$out/java-$mode.log" || exit 1
     "$out/bindings-$mode" js javascript/tests/generated/*.test.ts > "$out/js-$mode.log" || exit 1
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
-    "$out/mutations-$mode" 1 65536 || exit 1
-    "$out/mutations-$mode" 2147450880 2147516415 || exit 1
-    "$out/mutations-$mode" 4294901760 4294967295 || exit 1
-    for name in differential grid_cases; do
+    for name in differential grid_cases mutations aspect; do
       "$out/$name-$mode" 1 1048576 || exit 1
       "$out/$name-$mode" 2147450880 2147516415 || exit 1
       "$out/$name-$mode" 4294901760 4294967295 || exit 1

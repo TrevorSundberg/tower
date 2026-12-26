@@ -43,6 +43,7 @@ struct FlexRange { first: i32; span: i32; locked: bool; }
 // Compatibility bits use the public configuration values. See the
 // coverage ledger for the rules currently implemented.
 var FlexStretchBasis: u32 = 1;
+var FlexAbsoluteWithoutPadding: u32 = 2;
 var FlexAbsoluteInnerSize: u32 = 4;
 var FlexLegacyMinimum: u32 = 8;
 var FlexRunningTotals: u32 = 16;
@@ -56,6 +57,14 @@ var FlexOverrideCross: u32 = 2048;
 var FlexIgnoreSmallFactors: u32 = 4096;
 var FlexDefaultErrata: u32 = 8184;
 
+// Node-local settings are optional. Nodes created without a config use
+// the tree fields, even if their parent has an explicit configuration.
+struct FlexConfig {
+    scale: f32; errata: u32; version: u32;
+    web_defaults: bool; web_basis: bool; grid_lanes: bool;
+    context: usize;
+}
+
 struct FlexLength { value: f32; unit: FlexUnit; }
 struct FlexEdges { values: FlexLength[9]; }
 struct FlexSize { width: f32; height: f32; }
@@ -63,7 +72,7 @@ struct FlexSides { left: f32; top: f32; right: f32; bottom: f32; }
 struct FlexConstraint { value: f32; mode: FlexMode; }
 struct FlexMeasurement {
     x: FlexConstraint; y: FlexConstraint; size: FlexSize; frame: FlexSize;
-    direction: FlexDirection; scale: f32; errata: u32; valid: bool;
+    scale: f32; errata: u32; version: u32; direction: FlexDirection; valid: bool;
 }
 
 struct FlexStyle {
@@ -103,11 +112,11 @@ struct FlexNode {
     baseline: function(f32, usize, f32, f32);
     dirtied: function(void, usize, usize);
     baseline_child: usize;
-    context: usize;
+    context: usize; config: FlexConfig*;
     reference_baseline: bool; selected: bool;
     dirty: bool; new_layout: bool; cached: bool; visited: bool; previous_overflow: bool;
     last_owner: FlexSize; last_request: FlexSize; last_direction: FlexDirection;
-    last_scale: f32; last_errata: u32; last_web_basis: bool; last_lanes: bool;
+    last_scale: f32; last_errata: u32; last_version: u32; last_web_basis: bool; last_lanes: bool;
     last_fused_sizes: bool; origin: FlexSides;
 }
 
@@ -120,6 +129,26 @@ struct FlexTree {
 
 fn flex_tree(storage: FlexNode*, count: usize): FlexTree {
     return { nodes: storage, capacity: count, scale: 1, errata: FlexDefaultErrata, ..default };
+}
+
+fn flex_errata(tree: FlexTree*, node: FlexNode*): u32 {
+    return node.config != null ? node.config.errata : tree.errata;
+}
+
+fn flex_scale(tree: FlexTree*, node: FlexNode*): f32 {
+    return node.config != null ? node.config.scale : tree.scale;
+}
+
+fn flex_web_basis(tree: FlexTree*, node: FlexNode*): bool {
+    return node.config != null ? node.config.web_basis : tree.web_basis;
+}
+
+fn flex_uses_lanes(tree: FlexTree*, node: FlexNode*): bool {
+    return node.config != null ? node.config.grid_lanes : tree.grid_lanes;
+}
+
+fn flex_version(node: FlexNode*): u32 {
+    return node.config != null ? node.config.version : 0;
 }
 
 fn flex_node(tree: FlexTree*, id: usize): FlexNode* {
@@ -177,11 +206,20 @@ fn flex_empty_layout(): FlexLayout {
     return { size: size, raw: size, ..default };
 }
 
-fn flex_initialize(node: FlexNode*, parent: usize): void {
-    *node = { parent: parent, dirty: true, new_layout: true, layout: flex_empty_layout(), ..default };
+fn flex_initialize(node: FlexNode*, parent: usize, config: FlexConfig*): void {
+    *node = { parent: parent, config: config, dirty: true, new_layout: true, layout: flex_empty_layout(), ..default };
+    if config != null && config.web_defaults {
+        node.style.axis = FlexAxis.Row;
+        node.style.content = FlexAlign.Stretch;
+        node.style.shrink = 1;
+    }
 }
 
 fn flex_add(tree: FlexTree*, parent: usize): usize {
+    return flex_add_configured(tree, parent, null);
+}
+
+fn flex_add_configured(tree: FlexTree*, parent: usize, config: FlexConfig*): usize {
     if tree.count == tree.capacity || parent > tree.count || tree.nodes == null {
         trap("Invalid flexbox parent or exhausted node storage", 0);
     }
@@ -191,7 +229,7 @@ fn flex_add(tree: FlexTree*, parent: usize): usize {
     tree.count++;
     var id = tree.count;
     var node = flex_node(tree, id);
-    flex_initialize(node, parent);
+    flex_initialize(node, parent, config);
     if parent != 0 {
         var owner = flex_node(tree, parent);
         if owner.first == 0 { owner.first = id; }
