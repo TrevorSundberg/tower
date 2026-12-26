@@ -38,6 +38,24 @@ fn ide_completion_checks(): void {
     q_labels(&f, "import tower; var node = syntax(CoreReturn, return 42;); var n = syntax_info(node).|", "source_start|source_end|child_count|text|name|rule");
     q_labels(&f, "import tower; fn describe(node: syntax()): void { var n = syntax_info(node).so|; }", "source_start|source_end");
 
+    q_case(&f, "completion: checked node properties and shadowing");
+    q_labels(&f, "import tower; import library.checked; parse InspectFunction = 'inspect_function' $decl:CoreFunction => replace { $decl } check { var count = checked_info(checked_output()).para|", "parameter_count");
+    q_file(&f, "lib/nodes.tower", "import tower; import library.checked; fn selected(n: checked_node): checked_node { return n; }");
+    q_entry(&f, "inspection.tower");
+    names = q_complete(&f, "import tower; import library.checked; import lib.nodes; parse InspectFunction = 'inspect_function' $decl:CoreFunction => replace { $decl } check { var count = checked_info(selected(checked_output())). para|; };");
+    q_suggestions(names, "parameter_count");
+    var cursor: usize = 1;
+    var count_field = q_next(q_field(names, "options"), &cursor);
+    q_expect(count_field, "type", "property");
+    q_expect(count_field, "detail", "usize");
+    q_entry(&f, "input.tower");
+    q_labels(&f, "import tower; import library.checked; parse Statement |= 'inspect' $decl:CoreFunction => replace { $decl } check { var n = checked_output(); var count = checked_info(n).item|; };", "item_count");
+    q_labels(&f, "import tower; import library.checked; fn check_node(n: checked_node): void { var test = checked_info(n).val|; }", "valid|value");
+    q_labels(&f, "import tower; import library.checked; fn check_node(n: checked_node): void { var id = checked_info(checked_info(n).binding).na|; }", "name");
+    q_labels(&f, "import tower; struct Result { parameter_label: i32; } fn checked_info(n: i32): Result { return {parameter_label: n}; } var x = checked_info(42).para|;", "parameter_label");
+    q_labels(&f, "import tower; import library.checked; var n: i32 = 42; var x = checked_info(n).para|;", "");
+    q_labels(&f, "import tower; import library.checked; fn inspect(n: checked_node): void { var x = checked_info(n, n).para|; }", "");
+
     q_case(&f, "completion: named syntax captures");
     q_file(&f, "lib/recipe.tower", "import tower; parse Quantity = $amount:Number $unit:Identifier; parse Recipe = 'recipe' $name:Identifier '{' $items:Quantity* '}';");
     q_labels(&f, "import tower; import lib.recipe; fn show(dish: syntax(Recipe)): void { dish.| }", "name|items");

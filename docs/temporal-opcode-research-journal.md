@@ -267696,3 +267696,54 @@ operations. A general index of the incoming values and memory versions
 of later calls could avoid many inspections. It must establish
 lifetime, control and effect dependencies before skipping anything.
 The retrospective counts alone cannot establish reuse.
+
+### Checked-node properties in editor completion
+
+The checker resolves fields on `checked_info(node)` in
+`scaffolding/compiler/semantic_check_builtins.tower`. In
+`scaffolding/library/graphics/shader_checks.tower` this is a common way to
+inspect function bodies. The editor previously offered no such fields.
+The goal is to share the checker's public field names and result types
+with completion while leaving indexed operations such as `checked_item`
+out of the menu. Check ordinary helpers, imported code, invalid receivers
+and shadowing against the previous compiler.
+
+The editor now asks for the receiver after the checker verifies the
+builtin, its single argument and its type. The checker and editor share
+`checked_property_label` and `sem_checked_property_type`. A field such as
+`name` has type `u8*`. The internal operations have no label. A normal
+function called `checked_info` keeps its own return type.
+
+The parser records each handler as a separate function in the module.
+For a member inside a grammar template, completion attaches the function
+whose remapped span contains the edit. This keeps the original parser
+entities and module scope. In a file ending at `.para`, the outer parser
+could close the template with a brace and semicolon while the statement
+inside still needed its own semicolon. The recovery input now terminates
+that statement before asking the parser to close the template. The actual
+suffix takes priority. This covers member expressions in handlers and
+does not attempt arbitrary error recovery inside a template.
+
+Focused checks on abf2da56d used the Linux x64 Release build, LLVM 19,
+WASI SDK 34, Node 22.23.5 and Chromium. The old compiler omitted
+`parameter_count` from the corrected inline fixture. The new
+`build-wasm.sh --ide-test-only` build passed `npm run test:ide`. The
+threaded editor showed 33 labels and result types, each checked against
+a declaration in an imported grammar module. Tab inserted the single
+match in the unfinished handler. Both interpreters matched all 16 control
+runs including diagnostic locations. The one and four worker diagnostics,
+check hooks and run blocks passed along with module cache regressions.
+
+On idle CPU 5, 16 alternating pairs after a warmup used the same binary
+path and resource tree with `--jobs 1 --timings --emit object`. Median
+total time for an imported handler reading every property moved from
+334.053 to 335.744 ms. A control with 33 locals moved from 330.039 to
+331.333 ms. The emitted objects were identical. In isolation 3.6 million
+lookups took 14.019 and 35.507 ms respectively, about 6 ns more per
+lookup. A shared two-way search restored the original native benchmark
+binary but exceeded the browser object limit by 939 bytes. The chosen
+label loop matched the syntax reflection implementation and the package
+probe used 4,451,651 of 4,456,448 bytes. The full qualification uses
+the reconciled tree and the normal release limits.
+The 337-file differential on this compiler matched diagnostics and
+Foundation output with zero changes. No test was removed.

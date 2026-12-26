@@ -5,6 +5,8 @@ import tower;
 import syntax_session_types;
 import syntax_view;
 import syntax_reflection;
+import checked_reflection;
+import semantic_check_builtins;
 import semantic_syntax_values;
 import language_grammar;
 import foundation_tags;
@@ -214,6 +216,20 @@ fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): 
         var module = syntax_completion_module(session);
         var present = module != null;
         if present {
+            // A grammar declaration contributes handler functions separately
+            // from its grammar tree. Only check the one containing the cursor.
+            if q.template_member {
+                for (var j = 0 .. frontend_module_roots(module)) {
+                    var root = frontend_module_tree(module, j);
+                    var handler = sem_unwrap(sem_child(root, 0));
+                    if !sem_check_is_definition(handler) { continue; }
+                    var span = sem_match(handler);
+                    if span != null && span.start <= q.from && q.from < span.start + span.length {
+                        if !completion_attach(q, root, base) { return false; }
+                        break;
+                    }
+                }
+            }
             var i: usize = 0;
             var total = frontend_module_count(module);
             loop {
@@ -369,6 +385,9 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
         q.bases.length = 0;
         q.input.length = 0;
         text.length = prefix_end;
+        // The outer grammar can end a template at any token. Finish the
+        // member statement first so the handler parser can check it too.
+        if q.template_member { completion_text(&text, ";"); }
         sem_require(host_text_terminate(&text));
         var probe = completion_session(q, text.data, mode, 0);
         if probe == null { text.dispose(); return; }
@@ -518,6 +537,7 @@ export fn completion_begin_world(world: void*, environment: void*, source: u8*, 
     q.to = cursor;
     var i: usize = 0;
     var grammar: bool = false;
+    var template_depth: usize = 0;
     for(; i != count; i++) {
         var s = &spans[i];
         var inside = s.start < cursor;
@@ -557,6 +577,9 @@ export fn completion_begin_world(world: void*, environment: void*, source: u8*, 
             var semi = completion_slice(source, s.start, s.end, ";");
             var brace = completion_slice(source, s.start, s.end, "{");
             var close = completion_slice(source, s.start, s.end, "}");
+            if brace && (grammar || template_depth != 0) { template_depth++; }
+            if close && template_depth != 0 { template_depth--; }
+            q.template_member = template_depth != 0 && completion_slice(source, s.start, s.end, ".");
             if semi {
                 grammar = false;
                 q.boundary = s.end;
@@ -571,7 +594,9 @@ export fn completion_begin_world(world: void*, environment: void*, source: u8*, 
             }
         }
     }
-    if grammar {
+    // A member in a handler needs normal semantic resolution. The lexer and
+    // parser still decide which identifiers can be inserted here.
+    if grammar && !q.template_member {
         q.mode = 2;
     }
     // The normal lexer reports incomplete quotes/comments as invalid tokens.
@@ -740,7 +765,7 @@ fn completion_candidate(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8*, 
         if q.mode != 2 || category != 2 { return; }
     } else if q.editor.kind == 2 {
         if category != 1 { return; }
-    } else if q.editor.kind == 3 || q.editor.kind == EditorEnumMembers || q.editor.kind == EditorSyntaxProperties {
+    } else if q.editor.kind == 3 || q.editor.kind == EditorEnumMembers || q.editor.kind == EditorQueryProperties {
         if category != 3 { return; }
     } else if category == 2 || category == 3 || (category == 1 && q.editor.kind != EditorTypeOrValue) {
         return;
@@ -968,7 +993,17 @@ export fn completion_symbols(q: CompletionQuery*): void {
     if !q.editor.found {
         return;
     }
-    if q.editor.kind == EditorSyntaxProperties {
+    if q.editor.kind == EditorQueryProperties {
+        if q.editor.receiver.scalar == SChecked {
+            for (var i = convert(u32, CheckedProperty.Valid); i < convert(u32, CheckedProperty.Invalid); i++) {
+                var prop = convert(CheckedProperty, i);
+                var label = checked_property_label(prop);
+                if label == null { continue; }
+                var type = sem_checked_property_type(&q.context, prop);
+                completion_offer(q, label, "property", sem_type_name(&q.context, &type), 3);
+            }
+            return;
+        }
         for (var i: u32 = 0; i < convert(u32, SyntaxProperty.Invalid); i++) {
             if syntax_property_needs_type(i) && !q.editor.syntax_typed { continue; }
             var property = convert(SyntaxProperty, i);

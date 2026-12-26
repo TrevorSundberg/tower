@@ -114,6 +114,10 @@ fn sem_checked_info_call(c: SemanticContext*, base: void*): bool {
     return !sem_checked_shadowed(c, callee, name);
 }
 
+fn sem_checked_property_type(c: SemanticContext*, prop: CheckedProperty): FoundationType {
+    return sem_type_value(c, checked_property_scalar(prop), prop == CheckedProperty.Name ? 1 : 0, null);
+}
+
 fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): void* {
     var args = sem_collect(c, sem_member(call, "args"), "CoreCallArgument");
     if !sem_ok(c) { return n; }
@@ -128,6 +132,7 @@ fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): v
         sem_fail(c, args.data[0], "checked_info requires a checked_node value");
         return n;
     }
+    if sem_editor_capture(c, field, EditorQueryProperties, source) { return n; }
     var property_name = sem_identifier(c, field);
     if !sem_ok(c) { return n; }
     var prop = checked_property_lookup(property_name);
@@ -140,7 +145,7 @@ fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): v
     value.value = operand;
     value.op = convert(u32, prop);
     value.binding = null;
-    value.type = sem_type_value(c, checked_property_scalar(prop), prop == CheckedProperty.Name ? 1 : 0, null);
+    value.type = sem_checked_property_type(c, prop);
     return n;
 }
 

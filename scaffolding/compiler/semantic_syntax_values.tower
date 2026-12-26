@@ -541,7 +541,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
             typed = expressions != null && (sem_rule_accepts(c, rule.grammar, expressions, rule)
                 || (rule.count == 1 && sem_unit_rule(rule.grammar, rule.alternatives[0]) == expressions));
         }
-        if sem_editor_capture(c, field, EditorSyntaxProperties, type) {
+        if sem_editor_capture(c, field, EditorQueryProperties, type) {
             c.editor.syntax_typed = typed;
             c.editor.syntax_array = array;
             return null;

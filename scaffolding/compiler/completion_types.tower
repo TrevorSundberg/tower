@@ -40,6 +40,7 @@ struct CompletionQuery {
     to: usize;
     boundary: usize;
     mode: u32;
+    template_member: bool;
     hidden: bool;
     recovered: vector(u8);
     names: vector(u8*);

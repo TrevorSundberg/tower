@@ -934,6 +934,14 @@ can read `checked_info(node).constant` and `.bits` to compare integer
 patterns without executing the caller's runtime expression. If the operand
 explicitly requests `comptime`, reading its bits waits for that stage.
 
+After `checked_info(node).`, the editor offers the properties of a
+`checked_node` and shows each result type. In a grammar's `check` block,
+type `checked_info(checked_output()).para` to complete `parameter_count`
+with type `usize`. A helper can take the same node as a parameter.
+Use `checked_info(node).item_count` to find the number of items and
+`checked_item(node, i)` to read one. The indexed operation takes an
+argument, so it is a separate call.
+
 Run [checked_successor.tower](../scaffolding/examples/checked_successor.tower)
 to see `checked_operand`, `report` and a syntax hole together. The example
 prints `2` and `255`. Change the last input to `255` and the rule rejects
