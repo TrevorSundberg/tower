@@ -1553,8 +1553,10 @@ fn prefix_count(t: Trace*): usize { return t.visits.length+t.repair.length; }
 fn draft_count(t: Trace*): usize { return prefix_count(t)+t.block_rows; }
 
 fn draft_word(t: Trace*, id: u32): u64 {
-    if id <= t.repair.length { return t.repair.data[id-1].value; }
+    // A trace has one contiguous prefix. Initial recording uses full
+    // visits, and repair may use shorter rows. Both can spill into blocks.
     if id <= t.visits.length { return t.visits.data[id-1].value; }
+    if id <= t.repair.length { return t.repair.data[id-1].value; }
     var offset = convert(usize,id-1)-prefix_count(t);
     var index = offset/VisitBlockRows;
     if index < t.offsets.length && t.offsets.data[index].transfer != 0 {

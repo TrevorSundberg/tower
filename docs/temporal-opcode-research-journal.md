@@ -267445,3 +267445,88 @@ process group after native artifacts completed at 407 s in their lane.
 This interrupted run earns no qualification. Drained it and retained
 prepare-b10fd4562bfd.log. Start the normal commit hook in a fresh
 checkout. The tracked hook decides which inputs it can reuse.
+
+### 26 December 2026 · Read the initial Temporal rows first
+
+The 195-tick Intgine case spends most of a fresh prediction window
+recording history. In four single-worker runs with google-perftools 2.10
+at 911 Hz, draft_word accounted for 298 of 9,059 flat samples. A trace
+has one contiguous prefix, either full visits or short repair rows.
+Either prefix can be followed by blocks. Try the full prefix first so
+ordinary recording can load an operand without checking the length of
+the repair array. The Linux x64 function stays at 264 bytes. The layout,
+writer tracking, scheduling, edit algorithm and guest are unchanged.
+
+The existing source scan and resize receipts now cover the last live
+row and the first spill with stale values in spare capacity, and check
+the high bits of words across both kinds of prefix. The Linux x64 and
+Wasm runs of source_scan, import_scan and local_resize passed with the
+serial_receipt.tower build and link commands from native_opcodes/run.sh.
+On x64 the receipts rejected reads bounded by either capacity, a truncated
+full value and a forced sign bit on a repair value. Using full capacity
+also broke a preexisting late-return check. Running the full-link check
+first in that private trial confirmed its new assertion fails too.
+
+Baseline 94ce75eb0, with identical recorder objects after integration
+on f773f2e3a. Linux x64 i7-12700KF, bootstrap/linux-x64/towerc
+scaffolding/host/native_opcode_serial.tower --library --emit object
+--target x86_64-pc-linux-gnu --cc clang-19 --jobs 1. Localize with
+llvm-objcopy-19, keeping tw_native_* and tower_native_*. Link both
+hosts with clang-19 -fuse-ld=lld-19 to the same timed caller, archive
+and guest. Rebuilt the crude_port/project.tower fixture with
+INTGINE_EMIT_BITCODE=1, instrumented intgine-interval.bc with
+instrument-recovery --serial, verified with opt-19 and lowered with
+llc-19 -O1. The guest bitcode and shared object both matched the previous
+fixture. The private reference revision was 5dee413fc366e7fd30d2958c08d57198a05d19e8.
+
+Tower host comparison with an exclusive measurement lock. Pin to CPU 2
+or CPUs 0,2,4,6. Alternate order per pair and compare the complete
+observation stream after each launch of nine fresh histories and edits.
+Exclude both sides of a busy pair. One pair was excluded. Process medians
+and the number of faster launches follow.
+
+| Workers and edits | Faster pairs | Wall ms, old → new | CPU ms, old → new | Peak KiB, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| 1 direct, grouped | 8/8 | 2421.0 → 2405.4 | 2420.6 → 2405.1 | 378210 → 378054 |
+| 1 direct, separate | 4/4 | 2471.6 → 2464.0 | 2471.1 → 2463.7 | 377186 → 377070 |
+| 2 direct, grouped | 4/4 | 3032.9 → 3013.8 | 3266.5 → 3248.9 | 383790 → 383366 |
+| 4 scheduled, grouped | 6/8 | 3069.7 → 3056.8 | 3288.7 → 3275.1 | 386690 → 392372 |
+
+The first four-worker group was 5.2 ms slower, the second 24.7 ms
+faster. Default four-worker peak RSS rose 5,682 KiB in the pooled
+comparison. Individual worker interleavings and capacity choices vary.
+The largest recorded history in the detailed four-worker scheduled
+group was 5,432,480 vs 5,431,456 bytes. No consistent peak memory
+improvement is established. There is no new allocation or change to
+the sizes of rows or blocks. With MALLOC_ARENA_MAX=1 for a separate
+four-pair diagnostic, peak RSS was 383,292 vs 383,266 KiB. This shows
+sensitivity to allocator settings. Leave the default settings alone.
+
+A separately linked timing caller on CPU 2 measured recording at
+248.24 → 246.42 ms and grouped repair at 7.63 → 7.66 ms per window.
+These are medians across four accepted pairs, each using the middle
+five windows of nine. The change addresses initial recording only.
+Sharing initial store operand binding and specializing store widths
+showed small gains in two-pair screens but added code. Moving the
+full-row read into each caller or splitting out branch handling lost
+time. Keep only the lookup order and the regression checks.
+
+All twelve combinations of 1/2/4 workers, direct/scheduled and
+grouped/separate edits matched output and correction traces. On 7,020
+rows, all fields except the variable retained byte counts matched.
+All 60 shorter and ten through-end runs matched both saved files per
+case, 545,120 forward frames and 8,390 corrected visits. Through-end
+uses a 121-tick instrumented interval and resumes live ECS. No Unity
+Editor run or new C# timing here. The original end-to-end time target
+remains open. Further work should reduce initial capture and investigate
+the additional cost of worker scheduling.
+
+After integrating dependency storage from 2fc6e797b, both hosts still
+matched the original outputs, corrections and seven stable fields in all
+12 configurations. All 140 files from the 70 recorded cases matched.
+On this base four more quiet pairs per one-worker mode gave 2514.5 →
+2511.2 ms grouped and 2573.3 → 2576.2 ms separate. Peak RSS was 378248 →
+378130 KiB and 377314 → 377314 KiB respectively. One busy grouped pair
+was excluded. The differences are small and point in opposite directions.
+The full-row path skips one length check during initial recording. There
+is no consistent end-to-end speedup on the combined tree.

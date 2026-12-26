@@ -753,6 +753,9 @@ fn check_full_links(): void {
     var last = read_visit(t,5);
     require(t.visits.length == 3 && t.block_rows == 2 && last.site == 7 && last.control == 2 &&
         last.inputs[0] == 3 && last.inputs[1] == 4,"Overflow visit moved into the prefix");
+    // Spare capacity can still contain a previous recording's value.
+    t.visits.data[3].value = 13;
+    require(draft_word(t,3) == 13 && draft_word(t,4) == 14,"Read past the full prefix");
     require(chain.first == 17 && chain.prior == 4 && chain.latest == 5 &&
         saved_row(t,3).next == 4 && saved_row(t,4).next == 5 && saved_row(t,5).next == 0 &&
         saved_word(t,3) == 13 && saved_word(t,4) == 14 && saved_word(t,5) == 15,
@@ -803,12 +806,13 @@ fn check_repair_links(): void {
     require(t.repair.data == null && t.repair.capacity == 0,"Leaked empty repair rows");
     var chain: Binding = default;
     var full: u64 = 0xfff8000087654321;
+    var tail: u64 = 0x7ff8000087654321;
     for (var id: u32 = 1; id <= 511; ++id) {
         var header: u32 = id == 511 ? SelectHeader|7 : (254<<24)|65534;
         var a: u32 = id == 3 ? 0x10000 : 0xffff;
         var b: u32 = id == 511 ? SelectFalse|4 : 6;
         if id == 2 { header = 0xffff; }
-        require(add_repair_row(&t,{full,header,a,b,0}),"Missing repair row");
+        require(add_repair_row(&t,{id == 511 ? tail : full,header,a,b,0}),"Missing repair row");
         if id == 1 || id == 256 { require(link_visit(&t,&chain,id),"Short gap failed"); }
     }
     require(t.links.length == 3 && saved_row(&t,1).next == 256 && saved_row(&t,2).header == 65535 &&
@@ -819,6 +823,8 @@ fn check_repair_links(): void {
         reserve_repair(&t.repair,512) && read_visit(&t,511).inputs[2] == 4 &&
         saved_row(&t,1).next == 256,"Repair growth or trim lost links");
     require(add_block_row(&t,{full,7,511,2,0}) && link_visit(&t,&chain,512),"Long gap failed");
+    t.repair.data[511].value = tail;
+    require(draft_word(&t,511) == tail && draft_word(&t,512) == full,"Read past the repair prefix");
     var row = saved_row(&t,256);
     require(row.header == ((254<<24)|65534) && row.first == 65535 && row.second == 6 && row.next == 512 &&
         row.value == full && saved_word(&t,512) == full && saved_row(&t,512).first == 511 &&
@@ -906,6 +912,8 @@ fn check_initial_columns(): void {
     var tail = read_visit(t,first);
     var middle = read_visit(t,first+1);
     var last = read_visit(t,first+2);
+    require(draft_word(t,first) == full && draft_word(t,first+1) == 7 && draft_word(t,first+2) == full,
+        "Lost high bits across the initial prefix");
     require(t.visits.capacity == InitialVisitRows && t.block_rows == 2 && t.blocks.length == 1 &&
         t.blocks.data[0].distant == null &&
         tail.next == first+1 && middle.next == first+2 && last.next == 0 &&
