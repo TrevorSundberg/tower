@@ -539,6 +539,10 @@ fn sem_scan_children(c: SemanticContext*, n: void*): void {
 }
 
 fn sem_collect(c: SemanticContext*, n: void*, wanted: u8*): vector(void*)* {
+    return sem_collect_either(c, n, wanted, null);
+}
+
+fn sem_collect_either(c: SemanticContext*, n: void*, wanted: u8*, other: u8*): vector(void*)* {
     defer { c.scan.length = 0; }
     var result = sem_list(c);
     if result == null { return null; }
@@ -547,7 +551,7 @@ fn sem_collect(c: SemanticContext*, n: void*, wanted: u8*): vector(void*)* {
     }
     var at: void* = null;
     while sem_ok(c) && stack_pop(&c.scan, &at) {
-        if sem_is(at, wanted) {
+        if sem_is(at, wanted) || other != null && sem_is(at, other) {
             sem_push_checked(c, result, at);
         } else {
             sem_scan_children(c, at);

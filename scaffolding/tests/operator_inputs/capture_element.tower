@@ -1,0 +1,2 @@
+import tower;
+var values: u32[2] = {0, syntax(Identifier, more)};

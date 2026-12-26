@@ -31,6 +31,7 @@ fn ide_completion_checks(): void {
     q_offer(&f, "import tower; fn box(T: type): type { struct Box { value: T; } return Box; } fn payload(T: type): type { return box(T); } var Packet: type = payload(i32); [implicit] fn unpack(p: Packet): i32 { return p.val|; }", "value", true);
     q_offer(&f, "import tower; import library.float_vectors; struct Inspect {} [init(Inspect){}] fn inspect(p: f32_4*): f32 { return p.r|; }", "r", true);
     q_labels(&f, "import foundation;\nstruct Point { x: i32; y: i32; } var point: Point; point.|", "x|y");
+    q_labels(&f, "import tower;\nstruct Row { word: syntax(Identifier); width: i32; } var row: Row = {syntax(Identifier, sample), 6}; row.|", "word|width");
     q_labels(&f, "import foundation;\nfn f(point: Point*): void { point.x| } struct Point { x: i32; y: i32; }", "x");
     q_labels(&f, "import foundation;\nstruct A { first: i32; } struct B { second: i32; } fn f(point: A*): void { point.| } var point: B;", "first");
 

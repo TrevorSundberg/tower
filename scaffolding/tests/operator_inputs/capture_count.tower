@@ -1,0 +1,2 @@
+import tower;
+var names: syntax()[2] = {syntax(Expression, (left, right))};

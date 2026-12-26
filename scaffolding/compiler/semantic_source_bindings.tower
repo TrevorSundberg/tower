@@ -181,10 +181,10 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
     // then visit every remaining child in order, including extension syntax.
     // Containment parents are stable for the duration of this read-only scan.
     var entry = node;
-    if sem_is(node, "TowerComma") {
+    if sem_is(node, "TowerComma") || sem_is(node, "TowerCapturedElements") {
         loop {
             var left = sem_member(entry, "left");
-            if left == null || left != sem_child(entry, 0) || !sem_is(left, "TowerComma") { break; }
+            if left == null || left != sem_child(entry, 0) || !sem_is(left, sem_label(node)) { break; }
             entry = left;
         }
     }

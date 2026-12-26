@@ -334,7 +334,8 @@ fn sem_syntax_capture_as(c: SemanticContext*, node: void*, tree: void*, revision
     }
     var value = sem_capture_entity(c, node, tree, revision, rule, type);
     if value == null { return null; }
-    return sem_surface_expected(c, value, expected_type);
+    // The generated handle has no parser span. Diagnose the capture itself.
+    return sem_surface_expected_at(c, value, expected_type, node);
 }
 
 fn sem_syntax_operand_capture(c: SemanticContext*, node: void*, tree: void*, expected_type: FoundationType*): void* {

@@ -23,6 +23,10 @@ test() {
     expect_rejection("operator_inputs/inferred_named", need_list);
     expect_rejection("operator_inputs/inferred_default", need_list);
     expect_rejection("operator_inputs/inferred_element", "Expected u32, got bool; use an explicit conversion");
+    expect_rejection("operator_inputs/capture_count", "Expected 2 array elements, got 1");
+    expect_error_offset("39");
+    expect_rejection("operator_inputs/capture_element", "Expected u32, got syntax(Identifier)");
+    expect_error_offset("39");
     expect_rejection("operator_inputs/run_global", "Use '=> replace' to declare a module variable before statement checking");
     var statement_only = "Only statement rules support '=> run'. Use '=> replace' for an expression";
     expect_rejection("operator_inputs/run_call", statement_only);

@@ -162,7 +162,14 @@ parse TowerInitializerEntry = TowerInitializerField | TowerInitializerDefault;
 parse TowerInitializerEntries = TowerInitializerEntry | TowerInitializerEntries ',' TowerInitializerEntry;
 // Reuse the comma expression prefix shared with a block's first statement.
 // Inside braces its top-level operands are separate positional elements.
-parse TowerInitializerFields = TowerInitializerEntries ','? | $elements:TowerComma ','?;
+// A capture starts a positional-only suffix. Keep the shared expression
+// prefix and leave the comma operator and assignment grammar unchanged.
+parse TowerCapturedElements = SyntaxOperand
+    | $prefix:TowerComma ',' SyntaxOperand
+    | $left:TowerCapturedElements ',' SyntaxOperand
+    | $left:TowerCapturedElements ',' $right:TowerExpression;
+parse TowerInitializerFields = TowerInitializerEntries ','? | $elements:TowerComma ','?
+    | $captures:TowerCapturedElements ','?;
 // A nonempty block starts with its first statement rather than reducing an
 // empty Statement* before that token. This lets ':' distinguish named fields.
 parse CoreBlock = '{' '}' | '{' Statement Statement* '}';

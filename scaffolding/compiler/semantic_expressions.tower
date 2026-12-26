@@ -82,6 +82,10 @@ fn sem_surface_unwrap(n: void*): void* {
 }
 
 fn sem_surface_expected(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
+    return sem_surface_expected_at(c, n, expected_type, n);
+}
+
+fn sem_surface_expected_at(c: SemanticContext*, n: void*, expected_type: FoundationType*, site: void*): void* {
     if c.program.resource.error != WorkBudgetError.None { return null; }
     if !sem_ok(c) {
         return n;
@@ -94,7 +98,7 @@ fn sem_surface_expected(c: SemanticContext*, n: void*, expected_type: Foundation
         if !semantic_type_equal(&value.type, expected_type) {
             var converted = sem_implicit_convert(c, n, expected_type);
             if converted != null || !sem_ok(c) { return converted ?? n; }
-            sem_fail(c, n, sem_cat(c, "Expected ", sem_cat(c, sem_type_name(c, expected_type),
+            sem_fail(c, site, sem_cat(c, "Expected ", sem_cat(c, sem_type_name(c, expected_type),
             sem_cat(c, ", got ", sem_type_name(c, &value.type)))));
         }
     }
@@ -189,7 +193,7 @@ fn sem_aggregate_initialization(c: SemanticContext*, n: void*, expected_type: Fo
     }
     sem_set_type(&initial.type, type);
     var list = sem_member(n, "fields");
-    var elements = sem_member(list, "elements");
+    var elements = sem_member(list, "elements") ?? sem_member(list, "captures");
     if elements != null && !semantic_aggregate(type) {
         sem_fail(c, n, "Positional initialization requires a fixed array or struct type");
         return n;
@@ -204,9 +208,9 @@ fn sem_aggregate_initialization(c: SemanticContext*, n: void*, expected_type: Fo
     if !sem_ok(c) { return n; }
     var record = sem_get(type.record);
     if elements != null {
-        // Stop at each outer expression so parentheses and nested braces keep
-        // their own grouping. Check coverage before building any stores.
-        var values = sem_collect(c, elements, "TowerExpression");
+        // Stop at the complete element. A capture can contain expressions
+        // and commas of its own, just like parentheses or nested braces.
+        var values = sem_collect_either(c, elements, "TowerExpression", "CoreSyntaxOperand");
         if !sem_ok(c) { return null; }
         var array = type.scalar == SArray;
         var count = array ? record.length : record.items.length;
@@ -219,8 +223,7 @@ fn sem_aggregate_initialization(c: SemanticContext*, n: void*, expected_type: Fo
         }
         for(var i: usize = 0; i < values.length && sem_ok(c); i++) {
             var source = values.data[i];
-            // Each comma-list production owns exactly one direct expression.
-            // Its syntax node carries the assignment alongside that expression.
+            // Each element has its own parent to carry the assignment.
             var entry = sem_parent(source);
             var item = sem_node_result(c, entry, KAssign);
             if item == null { return null; }

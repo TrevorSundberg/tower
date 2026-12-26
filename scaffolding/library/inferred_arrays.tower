@@ -16,11 +16,11 @@ fn inferred_array_length(list: syntax(InferredArraySource)): usize {
     // Only bare braces have three children. Named fields and ..base
     // use TowerInitializerEntries instead of the positional comma list.
     if syntax_info(init_list).child_count != 3 { trap(message, 0); }
-    if !(init_list.fields[0] is syntax(TowerComma)) { trap(message, 0); }
-    var elements = init_list.fields.elements;
+    var elements = init_list.fields[0];
+    if !(elements is syntax(TowerComma) || elements is syntax(TowerCapturedElements)) { trap(message, 0); }
     var length: usize = 1;
     while syntax_info(elements).child_count > 1 {
-        elements = elements.left;
+        elements = elements[0];
         length++;
     }
     return length;

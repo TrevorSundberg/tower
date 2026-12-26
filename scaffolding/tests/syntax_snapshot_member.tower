@@ -162,10 +162,11 @@ fn token_checks(): usize {
 }
 
 // syntax(Rule, operand) reads its operand with any visible rule, Tower's included.
+struct Operands { statement: syntax(Statement); grouped: syntax(Expression); }
 fn tower_operands(): usize {
-    var statement = syntax(Statement, return (1 + 2) * 3;);
-    var grouped = syntax(Expression, (1 + 2) * 3);
-    return syntax_info(statement).child_count * 100 + syntax_info(grouped).source_end - syntax_info(grouped).source_start;
+    var pair: Operands = {syntax(Statement, return (1 + 2) * 3;), syntax(Expression, (1 + 2) * 3)};
+    var length = syntax_info(pair.grouped).source_end - syntax_info(pair.grouped).source_start;
+    return syntax_info(pair.statement).child_count * 100 + length;
 }
 
 // Declarations, blocks and loop conditions read with a Tower rule keep the

@@ -1014,13 +1014,24 @@ var grouped = syntax(Expression, (1 + 2) * 3);
 The operand is the longest text that the rule accepts before the closing
 parenthesis. Its parse uses a table rooted at the rule, which inherits the
 module grammar's productions and tokens, so the text reads as it would where
-the rule is expected. The call is accepted where a complete operand is
-expected: an initializer, an argument, a field value or a return value. In
-other positions, such as the right side of an assignment, it is diagnosed;
-capture into a local first. A name that is neither a rule nor a token and an
-operand that does not parse are reported at the call. Each handle type and
-operand is checked like any other capture, and the formatter lays out the
-operand's tokens.
+the rule is expected. Use the call as a complete initializer, argument,
+field value, positional array or struct element, or return value. For an
+assignment, capture into a local first. An unknown rule or invalid operand
+is reported at the call. The formatter lays out the operand's tokens.
+
+Each positional capture fills one slot, even when the selected rule reads
+commas. The slot's type checks the handle. Ordinary elements run in order,
+while the captured text stays unevaluated. Storing an existing handle keeps
+its identity. Capturing the same spelling again identifies a different token.
+
+```tower
+import tower;
+import library.inferred_arrays;
+var first = syntax(Identifier, red);
+var words: syntax()[_] = {first, syntax(Identifier, green), syntax(Identifier, red)};
+print(countof(words) == 3 && words[0] == first && words[2] != first);
+print(syntax_info(words[1]).text[0] == b'g');
+```
 
 A token can be the operand's rule too. `syntax(String, "abc")`,
 `syntax(Number, 1234)` and `syntax(Identifier, word)` read exactly one token

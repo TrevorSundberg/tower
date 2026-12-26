@@ -264207,3 +264207,65 @@ mapping is still open. The initial local recipe timed out after
 223 browser passes. After the linker change superseded the warm
 rerun, reconciled both journals, retained the full test set
 and combined the proofs for a fresh qualification.
+
+### 2026-12-25 · Explicit syntax operands in positional initializers
+
+A syntax handle in a local already worked as a positional element. Inlining
+its initializer failed at the closing token, even in a typed field where
+the same named initializer worked. Let the first explicit capture start a
+positional suffix after an optional TowerComma. This keeps the statement
+prefix, assignment restrictions and ordinary comma operator intact. Stop
+collection at each expression or capture. Visit the left spine iteratively
+and check each handle against the corresponding element or field. Report a
+type mismatch on the original capture since the generated handle lacks a
+source span.
+
+Giving both lists the capture name elements broke ordinary inferred arrays.
+Keep that name and type for the original list. Use captures for the new
+one. The inferred array module follows ordered child zero across either
+list, counting one slot even when the operand contains commas. A separate
+IDE check initially expected alphabetical order. Members complete in
+declaration order.
+
+Focused release checks against 4cafa654a on Linux x64
+
+- Built towerc and the native test drivers with Ninja. Compared --jobs 1
+  --emit foundation on 337 existing sources. Both accepted 66 and rejected
+  271. All 32 changed results reproduced with the parent compiler using
+  the updated grammar and library, normalizing the resource path in one
+  diagnostic. Six --emit source round trips were idempotent and preserved
+  --interpret output under --interpret-fast, including handles in a
+  relocated allocation from an imported recipe grammar.
+- tower-lr-work-tests scaffolding type-errors passed. The statement_forms
+  fixture checks order, identity, span and unevaluated syntax at both
+  stages. The same expected output passed on Linux x64, Linux arm64 via
+  QEMU, Windows x64 via Wine and wasm32-wasi via Node. The IDE suite and
+  all 20 playground operator tests passed with the rebuilt Wasm compiler.
+- Replaced the three integer constants of shader_compute mix_word with
+  staged reads of a syntax(Number) array. --emit spirv and spirv-val gave
+  identical validated output for vulkan1.1 and webgpu-spirv. The native
+  Vulkan check on an RTX 4060 Ti matched the reference readback.
+- The supplemental tower-execution run stopped at 147 s when the rewritten
+  fixture tried to store syntax_info(pair.grouped) without selecting a
+  property. Read source_end and source_start directly. The core-static
+  selector passed. A 1,027-slot list with explicit captures at slots 1
+  and 1026 passed graph and fast interpretation with one and four jobs.
+- With other work stopped, alternated Release compilers at one executable
+  path, restoring each version's language files. For the earlier two-local
+  array spelling, --jobs 1 --timings --emit object gave
+  medians over ten measured pairs of 317.64 ms before and 322.50 ms after (parse 263.59 and
+  268.56 ms). All 22 objects matched. This small grammar-heavy example
+  shows about 5 ms of added cost.
+  The corrected full native tower-execution test passed in 150.82 s.
+
+The first exact-tree run (524739e84) stopped in linker handoffs after
+about 493 s overall. The three unoptimized CLI digests changed. Rebuilt
+each with one compiler and both versions of share/tower/tower.tower.
+The original grammar reproduced the previous pins. llvm-objdump -d showed
+two trap offsets per image increasing by exactly the 390 added bytes
+(33906 to 34296 on both Mach-O targets and 33644 to 34034 on Windows).
+The only other differing bytes were inside LC_CODE_SIGNATURE on Mach-O.
+Updated only those three pins. All optimized and direct linker cases
+matched. Keep all tests for the complete rerun. The slowest completed
+checkpoints were Windows and Apple packaging (253 s), native language
+(242 s) and Node (234 s). Reuse verified build inputs on the retry.
