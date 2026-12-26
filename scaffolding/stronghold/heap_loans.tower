@@ -20,6 +20,8 @@ struct HeapLoanSearch {
     // Last use first. Propagating a copy changes the binding, never the
     // allocation identity, byte range or permission of a future use.
     uses: vector(HeapUse);
+    // Index into the checked program, valid only for Conflict.
+    copy_item: usize;
     earlier: usize;
     later: usize;
 }
@@ -101,6 +103,7 @@ fn infer_heap_loans(search: HeapLoanSearch*, root: void*, m: Meaning*): HeapLoan
             var src = rhs.kind == KAddress ? loan_place(rhs.value) : loan_operand(n.value);
             var result = loan_before_copy(search, item, src);
             if result != HeapLoans.Ready {
+                if result == HeapLoans.Conflict { search.copy_item = i; }
                 search.earlier = search.earlier + cursor;
                 search.later = search.later + cursor;
                 return result;

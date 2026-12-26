@@ -27,7 +27,11 @@ import .library.work_vector_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 
+extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
+extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn competing_heap_path(): void;
+extern fn lean_copy_sites(): void;
+extern fn lean_copy_conflict(inferred: bool): void;
 extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
 extern fn strlen(value: u8*): usize;
 extern fn memcmp(a: void*, b: void*, count: usize): i32;
@@ -1049,6 +1053,7 @@ struct HeapProof {
     borrows: BorrowRun;
     observed: HeapOutput;
     search: HeapLoanSearch;
+    sites: HeapConflictRecord;
 }
 
 fn close_heap_proof(proof: HeapProof*): void {
@@ -1075,17 +1080,151 @@ fn close_heap_proof(proof: HeapProof*): void {
     if proof.batch != null { frontend_units_close(proof.batch); }
 }
 
-fn check_heap_demands(search: HeapLoanSearch*, root: void*, m: Meaning*, conflict: bool): bool {
+// Resolve these while the compiler still owns the source map. Only
+// instruction indices and access modes are exported for kernel checking.
+struct HeapUseSite {
+    instruction: usize;
+    write: bool;
+    file: u8*;
+    line: usize;
+    column: usize;
+}
+
+// This is the only part that outlives the frontend. Paths are
+// borrowed from its module map and used only during the check.
+struct HeapConflictRecord {
+    copy: usize;
+    first: usize;
+    first_write: bool;
+    second: usize;
+    second_write: bool;
+}
+
+struct HeapConflictSites {
+    copy: HeapUseSite;
+    first: HeapUseSite;
+    second: HeapUseSite;
+}
+
+fn heap_location(site: HeapUseSite*, modules: void*, pc: usize, operand: void*): void {
+    site.instruction = pc;
+    var place = sem_get(operand);
+    if modules != null && place != null && place.start < place.end {
+        site.file = frontend_modules_location(modules, place.start, &site.line, &site.column);
+    }
+}
+
+// The search numbers scalar accesses from one. The proof numbers all
+// projected instructions from zero. Do not match by address or value.
+fn heap_conflict_sites(root: void*, projection: HeapProjection*, modules: void*,
+                       search: HeapLoanSearch*, sites: HeapConflictSites*): bool {
+    if search.earlier == 0 || search.earlier >= search.later { return false; }
+    var pc: usize = 0;
+    var access: usize = 0;
+    var found_copy = false;
+    var items = &sem_get(root).items;
+    for (var i = 0 .. items.length) {
+        var n = sem_get(items.data[i]);
+        if n.kind == KFunction || n.kind == KType { continue; }
+        if pc >= projection.code.length { return false; }
+        var op = &projection.code.data[pc];
+        if i == search.copy_item {
+            if !sem_equal(op.name, ".alias") || access >= search.earlier { return false; }
+            found_copy = true;
+            // A lifted read may have no source span. The declaration
+            // is still the exact operation creating this binding.
+            heap_location(&sites.copy, modules, pc, items.data[i]);
+        }
+        var write = n.kind == KAssign;
+        if write || n.kind == KDeclare && n.type.pointers == 0 {
+            access++;
+            if access == search.earlier || access == search.later {
+                if !found_copy || !sem_equal(op.name, write ? ".store" : ".load") { return false; }
+                var site = access == search.earlier ? &sites.first : &sites.second;
+                site.write = write;
+                heap_location(site, modules, pc, write ? n.target : n.value);
+                if access == search.later { return sites.first.write || sites.second.write; }
+            }
+        }
+        pc++;
+    }
+    return false;
+}
+
+fn has_heap_location(site: HeapUseSite*): bool {
+    return site.file != null && site.file[0] != 0 && site.line != 0 && site.column != 0;
+}
+
+fn before_heap_site(a: HeapUseSite*, b: HeapUseSite*): bool {
+    return a.line < b.line || a.line == b.line && a.column < b.column;
+}
+
+fn heap_source_note(site: HeapUseSite*): void {
+    if has_heap_location(site) {
+        heap_note(site.file); heap_note(":"); heap_number(site.line); heap_note(":"); heap_number(site.column);
+        heap_note(": ");
+    }
+}
+
+fn heap_access_note(site: HeapUseSite*, ordinal: usize): void {
+    heap_source_note(site);
+    heap_note(site.write ? "Write" : "Read");
+    heap_note(" at heap access "); heap_number(ordinal);
+    heap_note(" (Foundation instruction "); heap_number(site.instruction); heap_note(")");
+}
+
+fn check_heap_demands(search: HeapLoanSearch*, root: void*, m: Meaning*, conflict: bool,
+                       projection: HeapProjection*, modules: void*, fixture: u8*, record: HeapConflictRecord*): bool {
     var result = infer_heap_loans(search, root, m);
     if result == HeapLoans.Unsupported { return heap_problem("Cannot reconstruct the heap accesses."); }
     if result == HeapLoans.Conflict {
-        if conflict { return true; }
-        heap_note("Heap access "); heap_number(search.earlier);
-        heap_note(" conflicts with a pointer needed at access "); heap_number(search.later);
-        return heap_problem(". Copy the pointer after the first access or finish using it before writing.");
+        var sites: HeapConflictSites = default;
+        if !heap_conflict_sites(root, projection, modules, search, &sites) {
+            return heap_problem("Cannot reconstruct the pointer copy and both conflicting heap accesses.");
+        }
+        if conflict {
+            // Both paired regression fixtures use three distinct
+            // source locations. Keep this out of ordinary inference.
+            if fixture != null && (!has_heap_location(&sites.copy) || !has_heap_location(&sites.first)
+                || !has_heap_location(&sites.second) || !sem_equal(sites.copy.file, fixture)
+                || !sem_equal(sites.first.file, fixture) || !sem_equal(sites.second.file, fixture)
+                || !before_heap_site(&sites.copy, &sites.first) || !before_heap_site(&sites.first, &sites.second)) {
+                return heap_problem("Missing or out-of-order source locations for the heap conflict.");
+            }
+            *record = {copy: sites.copy.instruction, first: sites.first.instruction, first_write: sites.first.write,
+                second: sites.second.instruction, second_write: sites.second.write};
+            return true;
+        }
+        heap_access_note(&sites.first, search.earlier);
+        heap_note(" conflicts with a pointer still in use.\n");
+        heap_source_note(&sites.copy);
+        heap_note("Pointer copied here (Foundation instruction "); heap_number(sites.copy.instruction); heap_note(").\n");
+        heap_access_note(&sites.second, search.later);
+        return heap_problem(" needs that pointer. Copy the pointer after the first access or finish using it before writing.");
     }
     if conflict { return heap_problem("Expected a conflict between the original pointer and a copy."); }
     return true;
+}
+
+fn emit_conflict_sites(sites: HeapConflictRecord*, search: HeapLoanSearch*, projection: HeapProjection*, m: Meaning*): void {
+    lean_text("def sites : CopyConflict.Sites := ⟨"); lean_index(sites.copy);
+    lean_text(","); lean_index(search.earlier);
+    lean_text(","); lean_index(sites.first);
+    lean_text(sites.first_write ? ",true," : ",false,"); lean_index(search.later);
+    lean_text(","); lean_index(sites.second);
+    puts(sites.second_write ? ",true⟩" : ",false⟩");
+
+    // Report the physical pointer slots, not the slots reached after
+    // propagating aliases. The theorem independently recovers both slots
+    // and the first shared byte from the checked program and history.
+    var first = &m.heap_scalars.data[search.earlier-1];
+    var second = &m.heap_scalars.data[search.later-1];
+    lean_text("def reported : CopyConflict.Contact := ⟨");
+    lean_decimal(projection.code.data[sites.first].args[sites.first_write ? 1 : 2]);
+    lean_text(","); lean_decimal(projection.code.data[sites.second].args[sites.second_write ? 1 : 2]);
+    lean_text(","); lean_decimal(first.identity);
+    lean_text(","); lean_decimal(first.address < second.address ? second.address : first.address);
+    puts("⟩");
 }
 
 fn emit_heap_demands(search: HeapLoanSearch*): void {
@@ -1482,7 +1621,8 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     }
     meaning.context = null;
     if (inferred || audit == HeapAudit.Permissions && !denied)
-        && !check_heap_demands(&proof.search, program.root, meaning, example == HeapExample.Conflict) { return false; }
+        && !check_heap_demands(&proof.search, program.root, meaning, example == HeapExample.Conflict,
+            &proof.projection, frontend_units_environment(batch, 1), mutate ? path : null, &proof.sites) { return false; }
     return true;
 }
 
@@ -1541,6 +1681,7 @@ fn emit_heap_proof(proof: HeapProof*, width: u32, audit: HeapAudit, example: Hea
         puts("    audit {c with copyBytes := c.copyBytes ++ c.copyBytes.take 1} ||");
         puts("    audit {c with copies := []} || audit {c with width := 12 - c.width} || audit (forgedRead c))");
     }
+    if example == HeapExample.Conflict && width == 4 { lean_copy_sites(); }
     lean_text("namespace "); heap_namespace(example, width);
     if permissions && !emit_borrows(&proof.borrows, meaning) { return false; }
     if inferred {
@@ -1551,6 +1692,7 @@ fn emit_heap_proof(proof: HeapProof*, width: u32, audit: HeapAudit, example: Hea
     if project { emit_heap_code(&proof.projection); }
     if permissions || inferred && example == HeapExample.Valid { emit_heap_demands(&proof.search); }
     if example == HeapExample.Conflict {
+        emit_conflict_sites(&proof.sites, &proof.search, &proof.projection, meaning);
         // Reuse the successful program's entire certificate in the theorem.
         // The alternative code must execute the same actions on the same bytes.
         lean_text("end "); heap_namespace(example, width);
@@ -1649,11 +1791,12 @@ fn heap_conflict_pair(root: u8*, source: u8*, other: u8*): bool {
     defer close_heap_proof(&bad_wide);
     var audit = HeapAudit.Inferred;
     if !check_heap_pair(root, source, false, audit, HeapExample.Valid, &narrow, &wide)
-        || !check_heap_pair(root, other, false, audit, HeapExample.Conflict, &bad_narrow, &bad_wide)
+        || !check_heap_pair(root, other, true, audit, HeapExample.Conflict, &bad_narrow, &bad_wide)
         || !emit_heap_pair(audit, HeapExample.Valid, &narrow, &wide)
         || !emit_heap_pair(audit, HeapExample.Conflict, &bad_narrow, &bad_wide) { return false; }
     inferred_entry();
     competing_heap_path();
+    lean_copy_conflict(true);
     return true;
 }
 
@@ -1696,7 +1839,7 @@ fn lean_heap(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, denied: u8*, 
             permission_theorems();
             check_access_examples();
             loan_examples();
-            if conflict != null { loan_conflicts(); }
+            if conflict != null { loan_conflicts(); lean_copy_conflict(false); }
         }
     }
     if denied != null {

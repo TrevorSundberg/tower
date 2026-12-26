@@ -961,6 +961,8 @@ fn meaning_borrow_exclusive(m: Meaning*, pointer: MeaningPointer, size: usize, a
 }
 
 fn meaning_end_borrow(m: Meaning*, pointer: MeaningPointer, size: usize, exclusive: bool, at: usize): bool {
+    // A failed access freezes the permission history at its first fault.
+    if m.outcome != MeaningOutcome.Running || m.undefined != null { return false; }
     // Grants append at the end. Match the newest loan first, like
     // returnOne in the proof, even with equal shared borrows.
     var i = m.borrows.length;

@@ -179,11 +179,50 @@ fn meaning_borrow_resize(width: usize, word: FoundationType*, size: usize, exclu
         "blocked resize preserves storage, contents and permissions");
 }
 
+// The first failed operation ends the checked history. A valid
+// return offered later must not remove the surviving reader.
+fn meaning_stopped_return(width: usize, word: FoundationType*, checked: bool, exhausted: bool): void {
+    var m: Meaning = { width: width, checked_heap: checked, ..default };
+    defer meaning_close(&m);
+    meaning_check(meaning_extend(&m, MeaningStack), "reserve stack before borrowing");
+    var p = meaning_heap_array(&m, word, 1, 40);
+    meaning_check(meaning_heap_store(&m, p, word, 42, 41)
+        && meaning_borrow_shared(&m, p, width, 42), "lend initialized word before failure");
+    meaning_check(meaning_heap_replay(&m), "initial loan must replay before failure");
+    if exhausted {
+        meaning_resource(&m);
+        meaning_check(!meaning_end_borrow(&m, p, width, false, 43) && m.borrows.length == 1
+            && m.undefined == null && m.outcome == MeaningOutcome.Resource && meaning_heap_replay(&m),
+            "return after resource failure must keep the live reader");
+        return;
+    }
+    meaning_check(!meaning_heap_store(&m, p, word, 99, 43)
+        && m.undefined == "Conflicting borrow" && m.site == 43, "refuse write through owner with live reader");
+    meaning_check(!meaning_end_borrow(&m, p, width, false, 44) && m.borrows.length == 1
+        && m.borrows.data[0].identity == p.identity && m.borrows.data[0].address == p.address
+        && m.borrows.data[0].length == width && !m.borrows.data[0].exclusive,
+        "return after failed write must keep the live reader");
+    meaning_check(m.undefined == "Conflicting borrow" && m.site == 43
+        && m.memory.data[convert(usize, p.address)] == 42 && meaning_heap_replay(&m),
+        "return must preserve the first error and protected word");
+    if checked {
+        meaning_check(m.outcome == MeaningOutcome.Undefined && m.offset == 43
+            && m.events.length == 1 && m.heap_scalars.length == 1 && m.heap_scalar_bytes.length == width,
+            "checked history ends before the rejected write");
+    } else {
+        meaning_check(m.outcome == MeaningOutcome.Running && m.events.length == 0 && m.heap_scalars.length == 0,
+            "retain the first diagnostic in transcript mode");
+    }
+}
+
 export fn meaning_lifetimes(width: usize): void {
     var m: Meaning = { width: width, ..default };
     defer meaning_close(&m);
     meaning_check(meaning_extend(&m, MeaningBase), "reserve null address");
     var word: FoundationType = { scalar: SUSize, pointer_bytes: convert(u32, width), ..default };
+    meaning_stopped_return(width, &word, true, false);
+    meaning_stopped_return(width, &word, false, false);
+    meaning_stopped_return(width, &word, true, true);
     for (var mode: usize = 0 .. 2) {
         meaning_borrow_resize(width, &word, 0, mode != 0);
         meaning_borrow_resize(width, &word, width, mode != 0);

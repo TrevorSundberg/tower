@@ -15199,3 +15199,155 @@ theorem. Substituting a different lambda for each of the 14
 new and 19 previous theorem bodies gave 66 rejections at the
 expected lines. The full [repository recipe](../../AGENTS.md#tower-jenkins-recipe)
 remains a separate check of the combined change.
+
+### 2026-12-25 · A return after failure
+
+The model's shared and exclusive grant paths already stop on a
+failed access. A matching return could still remove the loan. A
+denied write through the owner showed this in the native lifetime
+suite. Make `meaning_end_borrow` observe the same two stop
+conditions. The first undefined access can leave a running
+transcript. A resource failure can stop a run without recording an
+undefined access. Neither permits a change to live permissions.
+
+Build `tower-execution-tests` in a native Release LLVM 19 build and
+run `ctest -V --no-tests=error -R '^tower-stronghold-lifetimes$'`
+in the build directory. The initial fixture needed the reserved
+Foundation stack for checked replay. Replay now passes before the
+failed write. Removing either guard separately failed the intended
+assertion, as did removing both. The restored test passed in
+3.65 s on both modeled widths. This checks a model API directly.
+There is no evidence here of an accepted source program continuing
+after failure, nor a theorem about the evaluator implementation.
+
+### 2026-12-26 · From a rejected access to its instruction
+
+Two different checks need to explain where a loan conflicts.
+
+* For an explicit permission plan, count only the scalar actions
+  before the first failed advance. For a verified heap program,
+  `LoanReport.blamesEveryAccess` proves that an advance rejected
+  for a conflict has a site. `blamedSite` goes back from the site
+  to the first failing step, its request, a conflicting live loan
+  and the executed instruction prefix. `siteBinding` connects the
+  source slot to the requested interval. A failed grant or a plan
+  missing its last return does not accuse a load or store.
+* The [backward search](../../scaffolding/stronghold/heap_loans.tower)
+  starts at the last access. It reports a conflicting pair and
+  the copy whose destination still needs protection. This pair
+  need not be the first conflict in execution order.
+
+In the explicit example, permission prefix 12 selects a load at
+instruction 24. An extra advance after prefix 15 conflicts at store
+28, through slot 96 or 192 according to the pointer width. Lean
+rejected substitution of either adjacent position, the wrong slot,
+and swapping the load and store at the same address in either
+direction. The intermediate four-test run took 171.25 s and
+both Tower worker counts rejected all 41 replaced proof bodies.
+
+For inferred permissions, retain the index of the declaration in
+the typed program. Walk the projection once on conflict. Count
+accesses from one and instructions from zero, skipping functions
+and types. Map the store target and load operand to the source.
+Lowering often introduces a read without a span. Use the copying
+declaration for that location. Without a span, report the instruction.
+Keep source paths inside the frontend's lifetime. Export only
+numbers and access modes. The first build needed the frontend
+environment declaration. The intermediate driver passed six tests
+in 91.09 s without changing the heap proof export.
+
+[CopyConflict](../../scaffolding/tests/proof_lean_copy_conflict.tower)
+executes the prefix up to the reported alias, reconstructs the
+suffix's demands, and checks the selected pair. `protectedAt`
+proves that any legal loan assignment protects that destination.
+`verified` proves the reported positions check and there can be
+no such assignment when those demands overlap on the same
+allocation through different paths and one writes. This supplements
+the independent rejection of the whole competing program.
+The theorem checks the projected code. It trusts projection and
+does not establish the compiler's source map or a general
+correspondence between all search results and the proof.
+
+| Competing program | Copy instruction | First access | Later access |
+| --- | ---: | --- | --- |
+| [Forwarded writer](../../scaffolding/tests/proof_invalid/loan_conflict.tower) | 5 | Write 1 at 8 | Write 3 at 14 |
+| [Original writes](../../scaffolding/tests/proof_invalid/competing_update.tower) | 12 | Write 4 at 21 | Read 5 at 23 |
+
+Both standalone `--infer-heap` commands returned 1 with no proof
+output. See the [source example](../../scaffolding/examples/proofs/README.md#update-through-a-copied-pointer).
+An unchanged-value store still failed. A renamed copy with shifted
+lines, CRLF and a Unicode comment reported 12:3, 13:5 and 14:10.
+Another copy moved the report to that declaration. Writing beside
+the reserved word or through the copy passed inference and Lean.
+The build profile's restrictions on raw allocation are unchanged.
+
+With LLVM 19, Lean 4.37.0 and the parser-only proof build, run
+`ctest -V --no-tests=error -R '^tower-proof-(lean-)?(heap|inferred-heap|heap-update|offset-heap)$'`.
+Six tests passed in 92.64 s on 5afe1da20 plus the changes.
+Lean's standalone checker and Tower with one and four workers
+accepted 1,879 and 1,451 declarations. All 251 and 139 named
+audits were axiom-free. Replacing 50 and 11 theorem bodies one
+at a time produced 122 rejections at the expected lines. Lean
+also rejected five plausible substitutions of real instruction
+positions, including a different store with a matching ordinal
+and a later read of the same address through the owner.
+
+The preceding permission proof at 5f905c033 passed the full local
+recipe in 842.767 s on retry and Jenkins #1132 in 1,148.068 s
+after a 0.001 s queue wait. The gateway returned 404 for both
+artifacts on two attempts. The public receipt still named
+d9eec2ad2. Publication remains unverified.
+
+### 2026-12-26 · Which byte do the two pointers share?
+
+Keep the scalar history and positional evidence separate. The proof
+driver reports the two operand slots, allocation identity and first
+shared byte. The [checker](../../scaffolding/tests/proof_lean_copy_conflict.tower)
+recovers the slots from the actual store and load operands, before
+propagating aliases. It indexes the scalar history by the reported
+access numbers. This avoids treating equal values, or two distinct
+names for the same pointer, as interchangeable.
+
+* `boundaryClaims` relates the suffix reconstructed at the copy to
+  the complete history, dropping exactly the preceding loads and
+  stores. `realized` uses [the executed prefix](../../scaffolding/tests/proof_lean_loan_sites.tower)
+  to recover the matching access, its mode, a binding for the slot
+  and an element of the same nonzero allocation.
+* `sharedByte` requires a successful heap program check, a verified
+  competing pair and agreement with the reported details. It proves
+  that both instructions access the reported allocation, at least
+  one writes and the reported byte lies in both nonempty intervals.
+  Every address in both intervals is at least that byte.
+  `byte32` and `byte64` instantiate the theorem on each projection.
+
+| Uses | Pointer width | Slots | Allocation | First shared byte |
+| --- | ---: | --- | ---: | ---: |
+| Write/write | 4 | 44, 60 | 1 | 4194304 |
+| Write/write | 8 | 88, 120 | 1 | 4194304 |
+| Write/read | 4 | 68, 72 | 1 | 4194316 |
+| Write/read | 8 | 136, 144 | 1 | 4194328 |
+
+These are modeled addresses and frame offsets. Both ordinary
+executions have the expected output. The theorem applies to the
+checked projection and the specified copy rule. It still trusts
+the translation from typed Foundation and the source map. General
+admission and correctness of search on arbitrary programs remain open.
+
+The same six tests as above passed in 121.40 s during qualification.
+Lean 4.37.0 reported all 263 and 155 audited declarations free of
+axioms. Use a dense pattern match in `contact`. The sparse match
+introduced choice and propositional extensionality in the proof.
+Standalone Lean and Tower with one and four workers accepted
+1,917 and 1,511 declarations. For each example on each width, Lean
+rejected substituting the other slot for either operand, a different
+allocation, the next byte inside the overlap, the exclusive upper
+bound and the preceding byte. All 24 errors occurred at the
+changed application while checking the original unmodified program.
+Replacing 62 and 23 theorem bodies independently gave 170
+rejections with one and four Tower workers at the changed lines.
+
+The earlier tree 1e81890f8 on 5afe1da20 hit the 900 s local
+deadline after the browser suite. The retry passed the complete
+recipe in 821.013 s, including 227 browser passes and one skip.
+The hook refused to commit after main advanced. Integrated
+a76e521a1 before qualifying the combined changes.

@@ -269,7 +269,15 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
     if(INFER_CONFLICT)
       set(mutations --mutations)
       list(APPEND inputs --conflict "${INFER_CONFLICT}")
-      list(APPEND THEOREM conflictingPath32 conflictingPath64)
+      list(APPEND THEOREM conflictingPath32 conflictingPath64
+        LoanReport.conflictByte LoanReport.singleClaim LoanReport.findUse LoanReport.siteBinding
+        CopyConflict.protectedAt CopyConflict.earlier CopyConflict.member
+        CopyConflict.notProtected CopyConflict.rejects CopyConflict.verified
+        CopyConflict.certified CopyConflict.example32 CopyConflict.example64
+        CopyConflict.boundaryClaims CopyConflict.absolute CopyConflict.claimDrop
+        CopyConflict.nextRow CopyConflict.accessIndex CopyConflict.rowMember
+        CopyConflict.picked CopyConflict.firstByte CopyConflict.realized CopyConflict.sharedByte
+        CopyConflict.byte32 CopyConflict.byte64)
     endif()
     if(TRANSFER_SOURCE OR RECORD_ENTRY)
       list(APPEND inputs --guard "${TRANSFER_SOURCE}")
@@ -1323,14 +1331,25 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
       pairsSeparate noActiveBorrow oneReturned eventKeeps foundLive activeGrant activeDrop
       activeEvent activeScalar permissionsSafe permissionProgramSafe permissions32 permissions64
       everyPlan32 everyPlan64 rejectedPermissions
+      LoanReport.conflictByte LoanReport.singleClaim LoanReport.findUse LoanReport.siteBinding
       LoanReport.inspectExact LoanReport.diagnosisExact
       LoanReport.reportPermission LoanReport.reportProgram
       LoanReport.locateFirst LoanReport.samePrefix
       LoanReport.markedFirst LoanReport.onlyFirst
       LoanReport.rejectedAtFirst LoanReport.conflictingGrant
-      LoanReport.conflictWitness LoanReport.conflictByte
+      LoanReport.conflictWitness
       LoanReport.reportedConflict LoanReport.recordedProblems
+      LoanReport.walkClaims
+      LoanReport.accessConflict
+      LoanReport.blamesEveryAccess LoanReport.blamedSite LoanReport.recordedSites
       uses32 uses64 inferred32 inferred64 checkedBoundaries conflict32 conflict64
+      CopyConflict.protectedAt CopyConflict.earlier CopyConflict.member
+      CopyConflict.notProtected CopyConflict.rejects CopyConflict.verified
+      CopyConflict.certified CopyConflict.example32 CopyConflict.example64
+      CopyConflict.boundaryClaims CopyConflict.absolute CopyConflict.claimDrop
+      CopyConflict.nextRow CopyConflict.accessIndex CopyConflict.rowMember
+      CopyConflict.picked CopyConflict.firstByte CopyConflict.realized CopyConflict.sharedByte
+      CopyConflict.byte32 CopyConflict.byte64
       denied32 denied64 denialSafe
       firstFaultStops faultWitness faultDenies stepMore safeTail faultBlocksMore noSafeExtension
       missingWitness missingDenies reused32 reused64 replacement32 replacement64 reuseSafe

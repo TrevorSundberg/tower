@@ -264298,3 +264298,27 @@ images until it imported the companion module containing the descriptor
 growth check. The pool and both compiler runs then closed all nine workers.
 Intgine's `platforms` target retained the same threaded Wasm and output.
 The macOS check here only linked the images.
+
+### 2026-12-26 · Explaining a Stronghold borrow conflict
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--from-a-rejected-access-to-its-instruction)
+records the two checks. A failed advance in an explicit permission
+plan can now be traced to its projected load or store. For inferred
+loans the paired examples check the copy and two competing accesses
+on both widths. The standalone proof driver reports source locations
+and emits no proof on conflict. Returning a loan after a failed
+memory operation now leaves the model's permissions intact.
+The six focused proof tests passed in 92.64 s. Source locations
+and the concrete evaluator change are tested. The proofs concern
+the projected heap program. This does not change temporal repair.
+
+### 2026-12-26 · First shared byte of a Stronghold conflict
+
+The [conflict proof](research/stronghold-proofs-proposal.md#2026-12-26--which-byte-do-the-two-pointers-share)
+checks both frame offsets, the allocation and its first shared byte
+against the executed heap program. Two competing paths can agree
+on every printed value. They still need compatible permissions.
+Lean rejected 24 changes to the reported positions, identity or
+address, including a different byte in the same overlap. The
+proof applies to the projected heap instructions. The source
+mapping is tested separately.

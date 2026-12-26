@@ -688,8 +688,9 @@ build/proofs/tower-proof-check "$root" --infer-heap "$root/examples/proofs/share
 
 Try changing `values[1] = 7` to `values[0] = 7`. The fourth access
 would write the word still needed for the fifth access through `right`.
-The driver reports both access numbers and emits no proof. Move the
-write after `print(right[0])` to resolve the conflict.
+The driver reports the write, the pointer copy and the later read.
+It gives source locations where available and emits no proof on
+failure. Move the write after `print(right[0])` to resolve the conflict.
 
 The driver follows pointer copies backwards from their last uses.
 For each copy it compares later uses through that copy with intervening
@@ -787,6 +788,22 @@ print the same numbers. The heap checker rejects the edited version
 because the fourth access writes through the original while the fifth
 still needs the copy. Write through the copy until its last use.
 After that, the original can write 81.
+
+Try the [competing write](../../tests/proof_invalid/competing_update.tower)
+with `--infer-heap`. The diagnostic points to three places.
+
+| Source location | What happens |
+| --- | --- |
+| Line 13, column 1 | `cells[3] = 37` writes a word the copy still needs. |
+| Line 10, column 1 | `var handle = second` creates the copy. |
+| Line 14, column 7 | `handle[1]` reads the same word through that copy. |
+
+Heap access numbers start at one. Foundation instruction numbers
+start at zero and include the steps that compute each address.
+If a generated instruction has no source span, use its instruction
+number. The paired proof checks the copy, both instruction positions,
+the access numbers and which operation writes. The compiler supplies
+source coordinates separately.
 
 For each read the proof follows every byte back to the moment of
 copying or to the last write through the copy that covered that
