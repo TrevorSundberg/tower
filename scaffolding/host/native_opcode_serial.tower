@@ -224,14 +224,26 @@ fn write_producer(p: PageMap*, line: Line*, index: usize, width: usize, span: u6
 // Each link is a small absolute word, a distance from the occurrence
 // (top bit set), or an index into the block's full words. Reserve one
 // escape for each possible operand, including a select or tail descriptor.
-struct BlockCode { shape: u16; value: u16; gap: u16; }
-struct BlockCodes { data: BlockCode[256]; }
+struct BlockCode { shape: u16; value: u16; }
+var GapRows: usize = 256;
+struct BlockCodes { data: BlockCode[GapRows]; }
 var VisitBlockRows: usize = sizeof(BlockCodes)/sizeof(BlockCode);
+// One byte per visit and a small table of repeated 16-bit distances
+// must cost less than keeping every distance directly.
+var GapTableLimit: usize = VisitBlockRows/2;
+struct GapScratch {
+    direct: u16[GapRows];
+    codes: u8[GapRows];
+    table: u16[GapRows/2];
+    slots: u8[GapRows];
+}
 struct EncodedBlock {
     codes: BlockCodes;
     shapes: u16;
     values: u16;
-    gaps: u16;
+    // Low nine bits count full links (0..256). The other seven count
+    // table entries (0..127). Zero entries means direct 16-bit codes.
+    links: u16;
     prior_upper: u16;
 }
 var VisitMaskBytes: usize = (1+(VisitBlockRows+31)/32)*sizeof(u32);
@@ -276,10 +288,22 @@ fn encoded_rows(p: VisitBlock*): EncodedBlock* { return bits(EncodedBlock*,bits(
 fn extra_shapes(b: EncodedBlock*): BlockShape* { return bits(BlockShape*,b+1); }
 fn extra_words(b: EncodedBlock*): u64* { return bits(u64*,extra_shapes(b)+b.shapes); }
 fn extra_links(b: EncodedBlock*): u32* { return bits(u32*,extra_words(b)+b.values); }
+var LinkCountRange: usize = 2*VisitBlockRows;
+fn gap_count(b: EncodedBlock*): usize { return convert(usize,b.links)%LinkCountRange; }
+fn gap_entries(b: EncodedBlock*): usize { return convert(usize,b.links)/LinkCountRange; }
+fn gap_column(b: EncodedBlock*): u8* { return bits(u8*,extra_links(b)+gap_count(b)); }
+
+fn gap_code(b: EncodedBlock*, at: usize): usize {
+    var column = gap_column(b);
+    if gap_entries(b) == 0 { return convert(usize,bits(u16*,column)[at]); }
+    return convert(usize,bits(u16*,column+VisitBlockRows)[column[at]]);
+}
 
 fn encoded_size(b: EncodedBlock*): usize {
+    var distinct = gap_entries(b);
+    var column = distinct == 0 ? VisitBlockRows*sizeof(u16) : VisitBlockRows+distinct*sizeof(u16);
     return BlockHeaderBytes+sizeof(EncodedBlock)+convert(usize,b.shapes)*sizeof(BlockShape)+
-        convert(usize,b.values)*sizeof(u64)+convert(usize,b.gaps)*sizeof(u32);
+        convert(usize,b.values)*sizeof(u64)+gap_count(b)*sizeof(u32)+column;
 }
 
 fn book_size(book: BlockDictionary*): usize {
@@ -300,7 +324,7 @@ fn coded_row(book: BlockDictionary*, b: EncodedBlock*, at: usize): ShortVisit {
     var code = &b.codes.data[at];
     var key = convert(usize,code.shape);
     var shape = key < DictionaryEntries ? &book.shapes[key] : &extra_shapes(b)[key-DictionaryEntries];
-    var gap = convert(usize,code.gap);
+    var gap = gap_code(b,at);
     var delta = gap < DictionaryEntries ? convert(u32,gap) : extra_links(b)[gap-DictionaryEntries];
     return {convert(u32,coded_word(book,b,at)&0xffffffff),shape.header,shape.first,shape.second,delta};
 }
@@ -1701,13 +1725,37 @@ fn word_slot(book: BlockDictionary*, slots: u32*, x: u64, grow: bool): usize {
     return DictionaryEntries;
 }
 
+// Include the escape index in the key. Two pending links can both
+// contain zero and later be filled by different occurrences.
+fn gap_table(work: GapScratch*): usize {
+    fill(&work.slots[0],0,sizeof(work.slots));
+    var count: usize = 0;
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        var distance = work.direct[i];
+        var at = convert(usize,(convert(u32,distance)*2654435761)>>24);
+        var probes: usize = 0;
+        while work.slots[at] != 0 && work.table[work.slots[at]-1] != distance {
+            if ++probes >= 8 { return 0; }
+            at = (at+1)%VisitBlockRows;
+        }
+        if work.slots[at] == 0 {
+            if count+1 >= GapTableLimit { return 0; }
+            work.table[count++] = distance;
+            work.slots[at] = convert(u8,count);
+        }
+        work.codes[i] = work.slots[at]-1;
+    }
+    return count;
+}
+
 // Prepare one complete private block. No mutation until all allocations
 // for this block have succeeded. The distance column stays with the block.
 fn encode_block(p: VisitBlock*, book: BlockDictionary*, slots: u32*, grow: bool, open: bool): VisitBlock* {
     var data: EncodedBlock;
+    var work: GapScratch;
     data.shapes = 0;
     data.values = 0;
-    data.gaps = 0;
+    var full: usize = 0;
     data.prior_upper = convert(u16,upper_size(p.high));
     var shapes = bits(BlockShape*,slots+2*DictionarySlots);
     var words = bits(u64*,shapes+VisitBlockRows);
@@ -1732,11 +1780,14 @@ fn encode_block(p: VisitBlock*, book: BlockDictionary*, slots: u32*, grow: bool,
         // A pending forward link can later reach beyond the group.
         // Reserve its full distance now, while the block is still private.
         if c >= DictionaryEntries || (open && c == 0) {
-            c = DictionaryEntries+convert(usize,data.gaps);
-            gaps[data.gaps++] = row.gap;
+            c = DictionaryEntries+full;
+            gaps[full++] = row.gap;
         }
-        data.codes.data[i] = {convert(u16,a),convert(u16,b),convert(u16,c)};
+        data.codes.data[i] = {convert(u16,a),convert(u16,b)};
+        work.direct[i] = convert(u16,c);
     }
+    var distinct = full < GapTableLimit ? gap_table(&work) : 0;
+    data.links = convert(u16,full+distinct*LinkCountRange);
     var size = encoded_size(&data);
     if size >= PlainBlockBytes+convert(usize,data.prior_upper) { return null; }
     var dst = bits(VisitBlock*,compiler_host_reallocate(null,size));
@@ -1748,7 +1799,14 @@ fn encode_block(p: VisitBlock*, book: BlockDictionary*, slots: u32*, grow: bool,
     *b = data;
     if b.shapes != 0 { copy(extra_shapes(b),shapes,convert(usize,b.shapes)*sizeof(BlockShape)); }
     if b.values != 0 { copy(extra_words(b),words,convert(usize,b.values)*sizeof(u64)); }
-    if b.gaps != 0 { copy(extra_links(b),gaps,convert(usize,b.gaps)*sizeof(u32)); }
+    if full != 0 { copy(extra_links(b),gaps,full*sizeof(u32)); }
+    var column = gap_column(b);
+    if distinct == 0 {
+        copy(column,&work.direct[0],sizeof(work.direct));
+    } else {
+        copy(column,&work.codes[0],sizeof(work.codes));
+        copy(column+VisitBlockRows,&work.table[0],distinct*sizeof(u16));
+    }
     return dst;
 }
 
@@ -1868,7 +1926,7 @@ fn pack_window(t: Trace*, start: usize, n: usize, open: bool): void {
     } else { book_slots(book,slots); }
     var window: BlockWindow;
     var pending = &window.blocks[0];
-    var scratch = bytes+sizeof(window)+sizeof(EncodedBlock);
+    var scratch = bytes+sizeof(window)+sizeof(EncodedBlock)+sizeof(GapScratch);
     if grow { scratch += sizeof(BlockDictionary)+DictionaryEntries*(sizeof(BlockShape)+sizeof(u64)); }
     var saving: usize = 0;
     for (var i: usize = 0; i < n; ++i) {
@@ -2113,7 +2171,7 @@ fn link_visit(t: Trace*, b: Binding*, id: u32): bool {
         var block = t.blocks.data[index];
         if index >= t.borrowed && block.book != null {
             var payload = encoded_rows(block);
-            var gap = convert(usize,payload.codes.data[offset%VisitBlockRows].gap);
+            var gap = gap_code(payload,offset%VisitBlockRows);
             if gap >= DictionaryEntries {
                 extra_links(payload)[gap-DictionaryEntries] = id-prior;
                 b.prior = prior;

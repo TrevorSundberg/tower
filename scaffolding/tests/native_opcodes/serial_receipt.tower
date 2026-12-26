@@ -1116,6 +1116,64 @@ fn check_borrowed_blocks(): void {
     s.pending = 4;
 }
 
+// Use the streaming fixture's table and a private block. Exercise the
+// largest distance codes without creating billions of occurrences.
+fn check_distance_codes(book: BlockDictionary*): void {
+    var t: Trace = default;
+    defer dispose(&t);
+    var slots: vector(u32) = default;
+    defer vector_dispose(&slots);
+    require(vector_reserve(&slots,2*DictionarySlots+VisitBlockRows*
+        ((sizeof(BlockShape)+sizeof(u64))/sizeof(u32)+1)),"Missing packing scratch");
+    fill(slots.data,0,2*DictionarySlots*sizeof(u32));
+    book_slots(book,slots.data);
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        require(add_block_row(&t,{book.values[0],7,0,0,0}),"Cannot create distance probe");
+    }
+    var p = t.blocks.data[0];
+    var rows = writable_rows(p);
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        rows[i].header = book.shapes[0].header;
+        rows[i].first = book.shapes[0].first;
+        rows[i].second = book.shapes[0].second;
+    }
+    var limit = convert(u32,DictionaryEntries);
+    var distances: u32[7] = {0,255,256,limit-1,limit,maxof(u32),0};
+    for (var test: usize = 0; test < 4; ++test) {
+        for (var i: usize = 0; i < VisitBlockRows; ++i) {
+            rows[i].gap = test == 3 ? 0 : (test == 2 ? convert(u32,i+1) :
+                (i < countof(distances) ? distances[i] : 255));
+        }
+        var packed = encode_block(p,book,slots.data,false,test != 0);
+        require(packed != null,"Missing packed distance probe");
+        defer compiler_host_deallocate(packed);
+        var b = encoded_rows(packed);
+        var distinct: usize = test == 0 ? 6 : (test == 1 ? 7 : 0);
+        var full: usize = test == 0 ? 2 : (test == 1 ? 4 : (test == 2 ? 0 : VisitBlockRows));
+        var column = distinct == 0 ? VisitBlockRows*sizeof(u16) : VisitBlockRows+distinct*sizeof(u16);
+        require(gap_entries(b) == distinct && gap_count(b) == full &&
+            encoded_size(b) == BlockHeaderBytes+sizeof(EncodedBlock)+convert(usize,b.shapes)*sizeof(BlockShape)+
+                convert(usize,b.values)*sizeof(u64)+full*sizeof(u32)+column,"Wrong distance storage");
+        for (var i: usize = 0; i < VisitBlockRows; ++i) {
+            require(coded_row(book,b,i).gap == rows[i].gap,"Changed a forward distance");
+        }
+        if test == 1 || test == 3 {
+            t.blocks.data[0] = packed;
+            for (var i = VisitBlockRows; i != 0; --i) {
+                if rows[i-1].gap != 0 { continue; }
+                var chain: Binding = {latest:convert(u32,i),..default};
+                require(link_visit(&t,&chain,limit+convert(u32,VisitBlockRows-i)) &&
+                    t.blocks.data[0] == packed,"Reopened a private pending distance");
+            }
+            t.blocks.data[0] = p;
+            for (var i: usize = 0; i < VisitBlockRows; ++i) {
+                var distance = rows[i].gap == 0 ? limit+convert(u32,VisitBlockRows)-2*convert(u32,i+1) : rows[i].gap;
+                require(coded_row(book,b,i).gap == distance,"Shared two pending distances");
+            }
+        }
+    }
+}
+
 // Keep a call and a forward link open across the packing boundary.
 // Both the accepted history and a cancelled draft may refer to the book.
 fn check_streaming_blocks(): void {
@@ -1142,6 +1200,7 @@ fn check_streaming_blocks(): void {
         old.blocks.data[0].book != null && old.blocks.data[DictionaryBlocks].book == null &&
         old.packing_peak > plain && trace_storage(old) < plain/2,"Failed to seal completed rows");
     var book = old.blocks.data[0].book;
+    check_distance_codes(book);
     require(book.owners == DictionaryBlocks && saved_row(old,2).next == count+2 &&
         link_resume(old,2,count+2) && old.blocks.data[0].book == null &&
         book.owners == DictionaryBlocks-1,"Lost an open link or a returning call");
@@ -1386,6 +1445,9 @@ fn check_shifted_moves(packed: bool): void {
     var shift: CallShift = {before:1,after:2,prefix:1,bindings:&map[0],transfers:1,..default};
     require(vector_push(&old.ranges.returns,range) && move_visits(&s,&shift,&range) &&
         next.borrowed == blocks && (old.blocks.data[2].book != null) == packed,"Missing shifted blocks");
+    if packed {
+        require(gap_entries(encoded_rows(old.blocks.data[2])) != 0,"Missing compressed shifted distances");
+    }
     for (var id: u32 = 2; id <= range.last; ++id) {
         var a = read_visit(old,id);
         var b = read_visit(next,id+1);

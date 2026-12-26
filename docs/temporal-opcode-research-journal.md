@@ -267987,3 +267987,85 @@ or a later invalid entry frame leaves no selected owner. Seven proof
 exports matched the earlier tool byte for byte and all 59 native proof
 tests passed. [Evidence and assumptions](research/stronghold-proofs-proposal.md#2026-12-26--record-the-array-during-the-admission-walk)
 distinguish this comparison from the separate single-array theorem.
+
+### December 26 · Repeated forward distances
+
+The shared serial LLVM host now indexes repeated distances inside each
+sealed block of 256 occurrences. Prior compiler measurements found that
+41% of distances exceeded a byte. Truncating them or paying for a full
+word per long distance would lose correctness or space. The recorder
+keeps the existing exact 16-bit distance codes, including unique indices
+for future links and large distances. When fewer than 128 codes suffice,
+a byte per row selects a code. Eight unsuccessful probes or a table
+that cannot save space leave the direct column intact. Both layouts
+use the same reader and late-link update. The column follows the full
+links so earlier words retain their alignment. Scratch and live storage
+include the new tables. No decision about guest dispatch changed.
+
+The [streaming test](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+checks both layouts, the 255/256 and 65279/65280 boundaries, a maximal
+32-bit distance and 256 open links filled in reverse row order. The
+shifted-call test verifies the table survives a move. Both x64 and
+Wasm passed source_scan, import_scan, recursive, callback and serial_trap.
+Two private Wasm controls failed as intended. Sharing the zero escape
+failed the storage check and filling slot zero for every late update
+failed the producer check. Initial builds failed on a captured global
+array bound and a reserved test identifier. The array bound now has a
+dedicated immutable size and the test names the decoded distance.
+
+#### Tower frontend with Stronghold
+
+One serial pair on dd34d6961, Xeon Gold 6130 Linux x64, CPU 26, LLVM
+19.1.7, ordinary and instrumented compiler objects held fixed. Compile
+retained_frontend.tower with towerc --jobs 1 --emit object. Link with
+clang -pie -fuse-ld=lld and run taskset -c 26 /usr/bin/time -v with
+--check on inputs 0007 and 0008. The imported producer changes q from
+`&x` to `&n`. Discard its preview, reject late publication, then accept
+the new revision. Each run matched its own fresh recording on all
+626,776,113 occurrences, producer links and semantic digest. Foundation
+and diagnostics matched byte for byte between builds. Wrong results,
+refusals, fallbacks, history failures and storage failures were each
+zero. The checks cover the compiler through Foundation.
+
+| Measurement | Direct distances | Indexed when smaller |
+| --- | ---: | ---: |
+| Initial history in bytes | 5,874,856,698 | 5,293,683,242 |
+| Accepted history in bytes | 5,910,016,814 | 5,328,829,294 |
+| Fresh edited history in bytes | 5,874,876,322 | 5,293,699,332 |
+| Peak draft in bytes | 1,284,607,524 | 1,257,667,184 |
+| Peak process RSS in KiB | 12,856,876 | 11,717,176 |
+| Initial recording in seconds | 87.373 | 88.444 |
+| Accepted repair in seconds | 7.458 | 7.138 |
+| Ordinary edited compile in seconds | 1.777 | 1.637 |
+| Whole check wall / user / system seconds | 260.11 / 241.98 / 18.08 | 258.60 / 241.13 / 17.43 |
+
+The 581,187,520-byte saving is 9.83% of the previous live history.
+Both runs dispatched 4,173 operations and inspected 31,109,375.
+Repair remains slower than ordinary compilation. A later call inspected
+3,965,218 rows with zero dispatches in the prior trace. The next call
+dispatched 1,249. Before sharing such a range, validate its incoming
+values, control, lifetimes, effects and memory producers across the
+preceding length change. Any difference continues ordinary validation.
+
+#### Intermittent Wasm timing
+
+Jenkins 1176 missed source_scan revision 31 and 1177 missed recursive
+revision 2 on 94ce75eb. Jenkins 1184 missed callback revision 2 on
+9908abc5a, with 1,884,206 ns versus 589,284 ns fresh. Keep all failures
+open. Inspect slow checkpoints first, reduce redundant setup, simplify
+fixtures and combine related end-to-end assertions without dropping a
+platform, failure mode or timing check.
+
+In a separate experiment the two append paths linked short repeats
+directly. Rebuild serial_receipt.tower against the same guest, oracle,
+runtime and libc objects. Run node wasm_host.mjs on CPUs 16–31 using
+Node 24.22.3 with default settings and alternating process order.
+All 90 pairs per guest passed. A second version sharing the update
+routine across both paths reduced median worst callback and recursive
+edits from 464 and 436 µs to 427 and 389 µs in 100 pairs. The median
+worst import scan increased. The control missed three individual
+deadlines and the second version missed one callback deadline. A
+separate split was inlined back into the large Wasm function. None
+of these experiments ships. No speed or threshold exception is claimed.
+The logs, hashes, rejected experiments and build commands are under
+`build/temporal-gap-rows/evidence` on the measurement host.

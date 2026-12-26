@@ -181,12 +181,15 @@ reads the original positions directly.
 
 Every 2,048 complete blocks can share two immutable tables. One indexes
 the header and operand codes together. The other indexes the exact 64
-result bits, including signed zeros and NaN payloads. A packed row uses
-three 16-bit fields for these two indices and the next-visit distance.
-Reserved codes index full-width exceptions inside the block. A missing
-entry, collision or large distance preserves the original field. A
-private block can reserve a full distance for a future link. Compression
-keeps plain blocks if the representation would cost more or scratch
+result bits, including signed zeros and NaN payloads. Each packed row
+has two 16-bit indices. Its next-visit distance lives in a separate
+column. When distances repeat, 256 byte indices and up to 127 distinct
+16-bit codes replace the 512-byte column. If that table would cost as
+much or a lookup exceeds eight probes, the block keeps the direct codes.
+Reserved codes identify separate full-width distances, including one
+slot for each pending link. Two unresolved links can both hold zero
+and later point to different occurrences. Their slots stay independent.
+The recorder retains plain blocks if packing costs more or scratch
 allocation fails. Storage choices never decide which visits execute.
 
 The accepted revision owns its blocks until publication. If a draft

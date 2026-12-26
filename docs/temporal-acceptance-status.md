@@ -25,6 +25,17 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · Forward distances in the compiler's history
+
+On the [Stronghold import edit](temporal-opcode-research-journal.md#december-26--repeated-forward-distances)
+the shared LLVM host retained 5.33 GB after repair, down from 5.91 GB
+on the same compiler objects. Both runs dispatched 4,173 operations
+and inspected 31.1 million. All 626,776,113 occurrences and the semantic
+digest matched each fresh recording. The compressed run took 7.14 s
+to repair versus 1.64 s for an ordinary compile. This covers one pair
+through Foundation. Compiler latency, broader edits and the remaining
+backend stages are open. The Wasm timing failures remain open too.
+
 ### December 26 · First Wasm edits
 
 Jenkins 1176, 1177 and 1181 missed the broad edit time limit.
