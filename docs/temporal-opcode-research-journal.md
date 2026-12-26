@@ -266172,3 +266172,108 @@ log. Main advanced during the run. Fetched and fast-forwarded to
 e26106be7eec54b74d33587b2a7f3daec2b2196e, preserving its journal changes.
 Requalify from the start using the same command and limits. Only the
 journal and upstream files differ from the prior candidate.
+
+### December 26 · Sharing blocks across calls and wide transfers
+
+The previous Stronghold frontend increment reached main as
+`6a53f9737` after the 879 s local qualification on `c7009f911`.
+Tree `d3f2af88da83a87be78f67db8452aad85f67441f` took 887 s through
+push. The timed local log is `d3f2af88da-111031.checkpoints` under
+`build/temporal-stronghold/evidence/qualification`. Jenkins 1162
+reported SUCCESS in 1,195.365 s, with 1 ms from queue entry to
+pipeline start. It lists both site artifacts. The team endpoint
+returned HTTP 404 for the checksum and the public receipt still
+identified `d9eec2ad2` at 11:51 UTC. Publication remains unverified.
+
+The recorder was copying validated operations when an insertion moved
+an imported literal. One reason was the test for the furthest backward
+link. `moved_id` translates the original prefix individually. After
+that boundary, a retained call, an intervening operation and a second
+matched call all move by the same displacement. `borrow_moved_block`
+now checks distance against the original prefix. Absolute operands
+must still lie inside the fixed prefix. Call matching still validates
+the intervening operations, lifetimes, control and bytes read.
+
+The other reason was a move wider than eight bytes. Its stored value
+is an index into the transfer buffer. That index and the position of
+its extended operands can change independently. The draft now owns
+both offsets together. The upper bit of the tail site marks adjusted
+move positions. The compiler reserves this bit outside the instruction
+directory. Decoding clears it before returning the site. Short moves and
+other values in the same block retain their exact bits. A private link
+update preserves the encoded position. Rewriting a partial block stores
+the translated value and clears its mark. The revision owns the offset
+table until its history is released. Its capacity counts as live storage.
+
+The [receipt tests](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+cover a dependency across two matched calls, an equal value with a
+different producer, plain and dictionary storage, translated transfers,
+separate operand displacements, partial reuse, private link changes,
+rejection of a late acknowledgement, cancellation and undo. Both old
+hosts produced correct links and then failed the new physical sharing
+assertions. The new hosts passed on x64 and Wasm. Each recursive fixture
+run checked 96 accepted edits, 19 cancellations, seven no-ops and 17
+broad repairs. Wrong results, refusals, fallbacks, history mismatches,
+time and peak violations were all zero on the final layout.
+
+The first attempt added a second vector to every trace. Node 22.23.5 on
+CPU 4 exceeded the broad repair limit at recursive revision 16 in all
+three paired runs. The previous binary passed. Disabling tier-up alone
+did not resolve it. A diagnostic run disabling dynamic tiering as well
+passed. With the two offsets in one table the original trace size is
+preserved. The unmodified runtime passed three of three fresh processes
+on CPU 4, three on CPUs 16–31 with Node 22 and three there with the
+Jenkins host Node 24.22.3. These controls establish sensitivity to
+layout and runtime settings. They do not isolate the source of the
+delay. No timing limit or test changed.
+
+#### Imported operand measurement
+
+On Linux x64, Xeon Gold 6130, CPU 26, one worker, I linked the same
+recorded guest, ordinary reference and runtime from `6a53f9737` with
+four versions of the host. The [build and input format](../scaffolding/tests/native_opcodes/retained_frontend.md#build)
+use LLVM 19, the scalarized O1 pipeline, O0 recorded object and O1
+ordinary object. Each new process ran one initial recording, a discarded
+proposal, a rejected late acknowledgement and the accepted edit from 2
+to 23 through an alias. `main.tower` uses the constant 21 in `local`.
+The later integration includes the site registration work in `e26106be7`.
+
+| Host | Shared rows | Repair s | Peak draft bytes | Live bytes | Checked wall s | CPU s | Peak KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| At 6a53f9737 | 508,973,568 | 18.247 | 3,743,526,297 | 6,150,319,547 | 310.58 | 310.51 | 13,342,176 |
+| Relative links only | 525,929,216 | 15.302 | 3,415,428,385 | 6,150,529,047 | 307.04 | 306.98 | 13,285,628 |
+| Separate tables | 582,067,968 | 11.293 | 2,383,947,849 | 6,166,811,383 | 322.67 | 322.63 | 13,286,476 |
+| One table | 582,067,968 | 11.018 | 2,405,180,897 | 6,185,409,927 | 328.74 | 328.69 | 13,304,992 |
+
+For each version the live and fresh histories agreed on all 624,999,830
+occurrences and their semantic digest within that process. The checker
+also compares control flow, next links, operand IDs and memory producer
+pairs individually. Digests varied across separately linked processes.
+Foundation bytes matched across all processes and diagnostics stayed empty.
+All four edited runs dispatched 8,270 of 624,998,869 guest operations.
+Each examined 29,341,435 visits individually, reused 595,657,434 guest
+operations in matched calls and shifted 595,658,133 recorded rows.
+Wrong results 0, refusals 0, new full recordings by repair 0, history
+and storage violations 0. None met the 90% threshold.
+
+Repair time includes candidate publication. Checked process wall,
+user plus system CPU and maximum RSS from /usr/bin/time -v include the
+ordinary reference, fresh recording, cancellation and complete comparison.
+The four runs are single observations. The two storage changes
+reduce copies while keeping guest dispatches and memory dependencies
+unchanged. The final layout reduced peak draft storage by 1,338,345,400 bytes.
+The accepted history grew by 35,090,380 bytes. Initial recording
+took 94.638 s versus 91.544 s before, and the edited ordinary reference
+took 1.653 s, still 6.7 times faster than repair.
+Walking the matched memory edges, reinstalling producers and
+copying extended links are still candidates for profiling. A full pass
+over every recorded row in the checker remains expensive too.
+
+See `build/temporal-relative-rejoin/evidence`, especially
+`final/paired-commands.md`, `wide/commands.md`, `wide/timing/commands.md`,
+`wide/paired/commands.md` and the four sets of `run.log` and `time.log`
+under `final`. The compiler case covers the actual frontend through
+Foundation. Backend code generation still runs separately. The
+independent function's absolute source coordinates, compiler-wide
+mixed and length-changing sweeps, and the complete retained Stronghold
+sweep remain open. No compiler-specific reuse criterion was added.

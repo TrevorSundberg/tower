@@ -66,6 +66,10 @@ struct RepairVisit { value: u64; site: u16; control: u8; gap: u8; first: u16; se
 struct VisitLinks { header: u32; first: u32; second: u32; next: u32; }
 var WideVisit: u16 = 65535;
 struct VisitTail { site: u32; control: u32; second: u32; third: u32; }
+// Compiled instruction sites are below CompiledLiteralSite. On the
+// extended operand of a borrowed move this bit marks a pool offset.
+var ShiftedMove: u32 = convert(u32,CompiledLiteralSite);
+struct BlockOffsets { tail: u32; transfer: usize; }
 var VisitSiteMask: u32 = 0xffffff;
 var SelectHeader: u32 = 0xff000000;
 var SelectControlMask: u32 = 0x3f000000;
@@ -359,9 +363,9 @@ struct Trace {
     packing_peak: usize;
     packed: PackedVisits*;
     tails: vector(VisitTail);
-    // A borrowed block can keep its encoded tail indices while earlier
-    // selects grow or shrink. Each trace owns its offsets, even on undo.
-    tail_offsets: vector(u32);
+    // The block retains its encoded operands and transfer positions.
+    // Each borrowing revision owns both offsets, including on undo.
+    offsets: vector(BlockOffsets);
     uses: vector(ByteUse);
     pages: PageMap;
     input: ByteBuffer;
@@ -503,7 +507,7 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.blocks);
     free(t.packed);
     vector_dispose(&t.tails);
-    vector_dispose(&t.tail_offsets);
+    vector_dispose(&t.offsets);
     vector_dispose(&t.uses);
     clear_map(&t.pages);
     bytes_dispose(&t.input);
@@ -1477,7 +1481,11 @@ fn draft_word(t: Trace*, id: u32): u64 {
     if id <= t.repair.length { return t.repair.data[id-1].value; }
     if id <= t.visits.length { return t.visits.data[id-1].value; }
     var offset = convert(usize,id-1)-prefix_count(t);
-    var p = t.blocks.data[offset/VisitBlockRows];
+    var index = offset/VisitBlockRows;
+    if index < t.offsets.length && t.offsets.data[index].transfer != 0 {
+        return block_row(t,id).value;
+    }
+    var p = t.blocks.data[index];
     var at = offset%VisitBlockRows;
     if p.book != null { return coded_word(p.book,encoded_rows(p),at); }
     var value = convert(u64,writable_rows(p)[at].low);
@@ -1493,7 +1501,15 @@ fn block_input(p: VisitBlock*, id: u32, code: u16): u32 {
 }
 
 fn tail_offset(t: Trace*, index: usize): u32 {
-    return index < t.tail_offsets.length ? t.tail_offsets.data[index] : 0;
+    return index < t.offsets.length ? t.offsets.data[index].tail : 0;
+}
+
+fn block_value(t: Trace*, index: usize, header: u32, second: u32, value: u64): u64 {
+    if header == ExtendedVisit && index < t.offsets.length &&
+        (t.tails.data[second].site&ShiftedMove) != 0 {
+        return convert(u64,convert(usize,value)+t.offsets.data[index].transfer);
+    }
+    return value;
 }
 
 fn block_row(t: Trace*, id: u32): SavedVisit {
@@ -1506,7 +1522,8 @@ fn block_row(t: Trace*, id: u32): SavedVisit {
         var row = coded_row(p.book,b,at);
         var second = row.header == ExtendedVisit ? block_input(p,0,row.second)+tail_offset(t,index) :
             block_input(p,id,row.second);
-        return {coded_word(p.book,b,at), row.header,block_input(p,id,row.first),second,
+        var word = block_value(t,index,row.header,second,coded_word(p.book,b,at));
+        return {word,row.header,block_input(p,id,row.first),second,
             row.gap == 0 ? 0 : id+row.gap};
     }
     var r = &writable_rows(p)[at];
@@ -1515,7 +1532,7 @@ fn block_row(t: Trace*, id: u32): SavedVisit {
     // Tail indices have their own origin, independent of visit IDs.
     var second = r.header == ExtendedVisit ? block_input(p,0,r.second)+tail_offset(t,index) :
         block_input(p,id,r.second);
-    return {value,r.header,block_input(p,id,r.first),second,
+    return {block_value(t,index,r.header,second,value),r.header,block_input(p,id,r.first),second,
         r.gap == 0 ? 0 : id+r.gap};
 }
 
@@ -2174,7 +2191,7 @@ fn read_visit(t: Trace*, id: u32): Visit {
 fn decode_visit(t: Trace*, id: u32, v: SavedVisit): Visit {
     if v.header == ExtendedVisit {
         var tail = &t.tails.data[v.second];
-        return {v.value,tail.site,{v.first,tail.second,tail.third},tail.control,v.next};
+        return {v.value,tail.site&~ShiftedMove,{v.first,tail.second,tail.third},tail.control,v.next};
     }
     var distance = v.header>>24;
     if v.header >= SelectHeader {
@@ -3604,7 +3621,7 @@ fn finish(s: Serial*): bool {
     trim_history(&t.links,threshold);
     trim_history(&t.uses,threshold);
     trim_history(&t.tails,threshold);
-    trim_history(&t.tail_offsets,threshold);
+    trim_history(&t.offsets,threshold);
     trim_history(&t.ranges.writes,threshold);
     trim_history(&t.ranges.crossing,threshold);
     trim_history(&t.ranges.outer,threshold);
@@ -4545,10 +4562,10 @@ fn shifted_end(m: CallShift*, prev: ReturnRange*): ReturnRange {
 // Only complete blocks borrow indices. All private rows are encoded
 // against the draft's own tails. Leave a missing offset implicit.
 fn pad_offsets(t: Trace*, count: usize): bool {
-    var offsets = &t.tail_offsets;
+    var offsets = &t.offsets;
     if offsets.length >= count { return true; }
     if !vector_reserve(offsets,count) { return false; }
-    fill(offsets.data+offsets.length,0,(count-offsets.length)*sizeof(u32));
+    fill(offsets.data+offsets.length,0,(count-offsets.length)*sizeof(BlockOffsets));
     offsets.length = count;
     return true;
 }
@@ -4564,16 +4581,9 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     var index = t.blocks.length;
     var p = old.blocks.data[index];
     var first = convert(u32,old.visits.length+index*VisitBlockRows+1);
-    if p.reach >= first-m.before || p.absolute > m.fixed { return false; }
-    // Only moves wider than a word store a byte-pool offset as the
-    // result. Their length producer is the third input, always in a tail.
-    if m.transfers != 0 {
-        for (var i: usize = 0; i < p.tails; ++i) {
-            var row = &old.tails.data[prior_tail+i];
-            if row.third != 0 && s.steps[row.site].tag == convert(u32,NativeOpcode.Move)+1 &&
-                saved_word(old,row.third) > sizeof(u64) { return false; }
-        }
-    }
+    // A later call has the same displacement as the first match. Only
+    // links into the original prefix need individual translation.
+    if p.reach >= first-m.prefix || p.absolute > m.fixed { return false; }
     // Failed eligibility or allocation keeps the row encoder available.
     // Reserve before mutating either the directory or the tail cursor.
     if !vector_reserve(&t.tails,t.tails.length+p.tails) ||
@@ -4582,10 +4592,27 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
         // Subtract in the ID width so reverse shifts cancel the earlier
         // adjustment. No absolute tail index is used as a producer ID.
         var delta = tail_offset(old,index)+convert(u32,t.tails.length)-convert(u32,prior_tail);
-        if delta != 0 {
-            if !pad_offsets(t,index+1) { return false; }
-            t.tail_offsets.data[index] = delta;
+        // Only a wide move stores a pool position in its result.
+        // Short moves carry the bytes inline, even in the same block.
+        var delta_bytes = m.transfers;
+        if index < old.offsets.length { delta_bytes += old.offsets.data[index].transfer; }
+        var translated = t.tails.data+t.tails.length;
+        var wide = false;
+        for (var i: usize = 0; i < p.tails; ++i) {
+            var row = &old.tails.data[prior_tail+i];
+            var site = row.site&~ShiftedMove;
+            if delta_bytes != 0 && row.third != 0 &&
+                s.steps[site].tag == convert(u32,NativeOpcode.Move)+1 && saved_word(old,row.third) > sizeof(u64) {
+                wide = true;
+                site |= ShiftedMove;
+            }
+            translated[i] = {site,moved_id(m,row.control),moved_id(m,row.second),moved_id(m,row.third)};
         }
+        if delta != 0 || wide {
+            if !pad_offsets(t,index+1) { return false; }
+            t.offsets.data[index] = {delta,wide ? delta_bytes : 0};
+        }
+        t.tails.length += p.tails;
     }
     for (var i = t.borrowed; i < index; ++i) { t.copies.data[t.copies.length++] = i; }
     t.blocks.data[t.blocks.length++] = p;
@@ -4595,16 +4622,11 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     var columns = block_upper(p)+convert(usize,p.capacity)*sizeof(u32);
     t.column_bytes += columns;
     t.shared_bytes += PlainBlockBytes+columns;
-    for (var i: usize = 0; i < p.tails; ++i) {
-        var row = &old.tails.data[prior_tail+i];
-        t.tails.data[t.tails.length++] = {row.site,moved_id(m,row.control),
-            moved_id(m,row.second),moved_id(m,row.third)};
-    }
     return true;
 }
 
-// Keep the prefix produced by this edit. Re-encode partial blocks,
-// moved transfer offsets and words crossing the prefix boundary.
+// Keep the prefix produced by this edit. Re-encode partial blocks
+// and words crossing the prefix boundary.
 fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
     var t = &s.draft;
     var old = &s.old;
@@ -4748,6 +4770,9 @@ fn retain_prefix(t: Trace*, old: Trace*): bool {
 fn retain_partial(t: Trace*, old: Trace*, count: usize): bool {
     while t.block_rows < count {
         var row = saved_row(old,convert(u32,draft_count(t)+1));
+        // saved_row already translated the pool address into this private
+        // row. Its tail can be shared again without the former adjustment.
+        if row.header == ExtendedVisit { t.tails.data[row.second].site &= ~ShiftedMove; }
         if !add_block_row(t,row) { return false; }
         var index = t.block_rows-1;
         var id = convert(u32,draft_count(t));
@@ -4777,8 +4802,8 @@ fn retain_visits(t: Trace*, old: Trace*, range: ReturnRange*): bool {
         !vector_reserve(&t.copies,t.copies.length+start-t.borrowed) { return false; }
     // Copy the offsets for exactly the shared range. Any preceding
     // private gap (including the completed partial block) stays unbiased.
-    var end = blocks < old.tail_offsets.length ? blocks : old.tail_offsets.length;
-    if start < end && (!pad_offsets(t,start) || !extend_rows(&t.tail_offsets,&old.tail_offsets,end)) { return false; }
+    var end = blocks < old.offsets.length ? blocks : old.offsets.length;
+    if start < end && (!pad_offsets(t,start) || !extend_rows(&t.offsets,&old.offsets,end)) { return false; }
     if !extend_rows(&t.blocks,&old.blocks,blocks) { return false; }
     for (var i = t.borrowed; i < start; ++i) { t.copies.data[t.copies.length++] = i; }
     t.borrowed = blocks;
@@ -5693,7 +5718,7 @@ fn trace_storage(t: Trace*): usize {
         + t.blocks.capacity*sizeof(VisitBlock*)+t.blocks.length*PlainBlockBytes+t.column_bytes-t.saved_bytes+t.book_bytes
         + t.copies.capacity*sizeof(usize)
         + (t.packed == null ? 0 : t.packed.storage)
-        + t.tails.capacity*sizeof(VisitTail)+t.tail_offsets.capacity*sizeof(u32)+t.uses.capacity*sizeof(ByteUse)
+        + t.tails.capacity*sizeof(VisitTail)+t.offsets.capacity*sizeof(BlockOffsets)+t.uses.capacity*sizeof(ByteUse)
         + page_storage(&t.pages)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
         + t.transfers.capacity+t.heap.capacity*sizeof(HeapEffect)+t.clocks.capacity*sizeof(ClockObservation)

@@ -164,6 +164,21 @@ new table holds the current producer and control links. Offsets compose
 across edits and cancel on undo. A newly encoded row already uses its
 own table. The offset never changes a guest address or value.
 
+When an edit shifts a run of matched calls, links between them keep
+their relative distances. A later call can use the same block even if
+its first operation reads a result from an earlier call. The recorder
+still translates links into the edited prefix individually and checks
+the intervening operations and memory dependencies before each match.
+
+A move of more than eight bytes keeps its result in a transfer buffer.
+The block stores the position of those bytes. A borrowing revision
+records how far that position moved alongside its tail table offset.
+Only extended operands marked as wide moves use this adjustment.
+Short moves keep their inline bytes. If the revision needs part of a
+block, the recorder copies each current position into the new rows
+and clears the corresponding marks. An undo that cancels the shift
+reads the original positions directly.
+
 Every 2,048 complete blocks can share two immutable tables. One indexes
 the header and operand codes together. The other indexes the exact 64
 result bits, including signed zeros and NaN payloads. A packed row uses
