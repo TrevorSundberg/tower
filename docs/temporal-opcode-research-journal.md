@@ -267530,3 +267530,51 @@ On this base four more quiet pairs per one-worker mode gave 2514.5 →
 was excluded. The differences are small and point in opposite directions.
 The full-row path skips one length check during initial recording. There
 is no consistent end-to-end speedup on the combined tree.
+
+### 2026-12-26 · Preserve verified platform packages across proof edits
+
+[Jenkins #1179](https://kinmenkill.com/agents/jenkins/job/tower/1179/console)
+on 1c9f8b8ee spent 36 s in Git and 1,150 s from WASI setup to local
+deployment verification. All 302 assets matched before Jenkins cancelled
+the job. #1166 and #1167 spent 52 and 53 s on that verification alone.
+The queue wait of 336.437 s was separate. Playwright took 948 s, Node
+797 s and platform packaging 926 s concurrently. No archive was recorded.
+
+The parent f773f2e3a verified all five platform packages in #1178.
+Every digest changed again in #1179 because the shared inputs included
+the standalone proof driver, its Lean exporters, the optional audit
+script and the proof README. TowerProofTests.cmake builds that driver
+separately. Neither platform producer reads those files. Keep the
+registration, examples, compiler, supporting libraries, bootstraps,
+producer scripts and revision pins covered. The change to the selection
+script itself causes an initial rebuild. Reuse preserves the producer
+revision, outer checksums and unpacked member verification. No tests,
+target platforms or deadlines changed.
+
+I ran git diff-tree -r --raw -z --no-abbrev --no-renames
+--ignore-submodules=none from the empty tree to 94ce75eb0, f773f2e3a,
+1c9f8b8ee and 2fc6e797b with each variant's pathspecs and sha256sum.
+With the previous paths all three transitions invalidated all five
+packages. With the new paths only the middle transition matched for
+each variant. The compiler and Temporal changes still invalidate all five.
+
+The existing partial clone fixture now reuses the detached child to
+stage all four classes of proof input and then a Windows driver file.
+Compile both handoff_objects programs with the checked-in bootstrap
+and clang-19 using build_handoff_tool. Run check-handoff in an empty
+directory with the helper path and shared_inputs. Linux x64, Git 2.39.5,
+two CPUs. The original paths failed the proof check. Excluding the whole
+tests directory failed the driver check. Both exited 1. The selected
+paths passed in 0.10 s, 0.02 s user, 0.07 s system, peak RSS 4,708 KiB.
+I used a bounded argument buffer because the bootstrap tool links directly
+against libc. The first vector version required the Tower allocator.
+
+On the original 1c9f8b8ee tree bash playground/scripts/check-platform-handoffs.sh
+took 267 s to prepare all five packages during the full local replay.
+With a fresh checkout of the same revision and a private copy of that
+cache, TOWER_BUILD_JOBS=2 restored and verified them in 3.59 s, 2.73 s
+user, 0.87 s system, peak RSS 116,564 KiB. All 23 files matched by SHA-256.
+Appending a byte to the private Metal archive made the verifier exit 1.
+These measure the existing production and restore paths under different
+loads. The effect on total Jenkins duration requires an eligible build
+after the new cache has been populated.

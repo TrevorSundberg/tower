@@ -17,8 +17,17 @@ prepared=$scratch/window-inputs
 mkdir -p "$prepared/build"
 build_handoff_tool "$PWD" scaffolding/tools/handoff_objects "$prepared/handoff_objects"
 build_handoff_tool "$PWD" tests/handoff_objects "$scratch/check-handoff"
+# The Lean audit and its proof driver run separately from the native packages.
+# Keep the driver registration, compiler, shared libraries and examples in the digest.
+shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
+               ':(exclude)scaffolding/benchmarks'
+               ':(exclude)cmake/TowerLeanAudit.cmake'
+               ':(exclude)scaffolding/examples/proofs/README.md'
+               ':(exclude)scaffolding/tests/proof_check.tower'
+               ':(exclude,glob)scaffolding/tests/proof_lean_*.tower'
+               playground/scripts ':(exclude)playground/scripts/check-language-ci.sh')
 mkdir "$scratch/partial-clone"
-(cd "$scratch/partial-clone" && "$scratch/check-handoff" "$prepared/handoff_objects")
+(cd "$scratch/partial-clone" && "$scratch/check-handoff" "$prepared/handoff_objects" "${shared_inputs[@]}")
 
 prepare_macos() (
     package_macos "$prepared" "$@"
@@ -51,10 +60,6 @@ verify() (
     rm -r members
 )
 
-# Include this script because it selects package revisions and arguments.
-shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
-               ':(exclude)scaffolding/benchmarks'
-               playground/scripts ':(exclude)playground/scripts/check-language-ci.sh')
 empty_tree=$(git hash-object -t tree /dev/null)
 variants=(windows-tooling metal window bound-vertex display)
 if (( $# )); then variants=("$@"); fi

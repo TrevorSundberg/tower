@@ -6,10 +6,35 @@ extern fn puts(text: u8*): i32;
 extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
 extern fn rename(from: u8*, to: u8*): i32;
 
+// Use the same pathspecs as both the clean-tree check and the package digest.
+// A proof-only change must be invisible, even when it adds a Lean module.
+// A separate change to a driver input in the same directory must still count.
+fn check_inputs(paths: u8**, count: usize): bool {
+    var diff: u8*[8] = {"git", "-C", "child", "diff", "--quiet", "--cached", "HEAD", "--"};
+    var args: u8*[32] = default;
+    if count >= countof(args) - countof(diff) { puts("Too many package input paths"); return false; }
+    for (var i: usize = 0; i < countof(diff); ++i) { args[i] = diff[i]; }
+    for (var i: usize = 0; i < count; ++i) { args[countof(diff) + i] = paths[i]; }
+    if system("cd child && mkdir -p cmake scaffolding/examples/proofs scaffolding/tests") != 0
+        || system("cd child && touch cmake/TowerLeanAudit.cmake scaffolding/examples/proofs/README.md") != 0
+        || system("cd child && touch scaffolding/tests/proof_check.tower scaffolding/tests/proof_lean_owner_join.tower && git add cmake scaffolding") != 0
+        || tool_process_status(tool_process("/usr/bin/git", &args[0])) != 0 {
+        puts("Proof changes invalidated the native packages"); return false;
+    }
+    if system("cd child && cp example scaffolding/tests/driver_windows_unit.tower && git add scaffolding") != 0 {
+        return false;
+    }
+    var changed = tool_process("/usr/bin/git", &args[0]);
+    if changed.kind != ToolProcessKind.Exited || changed.exit_code != 1 {
+        puts("The Windows driver change did not invalidate its package"); return false;
+    }
+    return true;
+}
+
 // Run in an empty scratch directory. The tracked ref reaches the pin, but
 // its blob is promised. Remove the upstream before serving the child.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 2 { return 2; }
+    if argc < 3 { return 2; }
     if setenv("GIT_ALLOW_PROTOCOL", "file", 1) != 0
         || setenv("GIT_CONFIG_GLOBAL", "/dev/null", 1) != 0
         || setenv("GIT_CONFIG_NOSYSTEM", "1", 1) != 0 { return 1; }
@@ -33,5 +58,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("Could not serve the exact pin from the offline parent"); return 1;
     }
     puts("Verified the nested package checkout from a partial Git clone");
+    if !check_inputs(&argv[2], convert(usize, argc - 2)) { return 1; }
+    puts("Verified proof and driver inputs for the platform packages");
     return 0;
 }
