@@ -3,8 +3,8 @@ import navigation_projection;
 import navigation_bundle;
 import ..benchmarks.intgine.crude_port.asset_bytes;
 import ..benchmarks.intgine.crude_port.navigation_mesh;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
-import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import math.fixed_q32;
+import math.fixed_vec2;
 import .vector;
 import .bytes;
 

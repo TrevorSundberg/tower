@@ -2,7 +2,7 @@ import tower;
 import simulation_limits;
 import ..benchmarks.intgine.crude_port.abstractions;
 import ..benchmarks.intgine.crude_port.random;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
+import math.fixed_q32;
 
 // Compatibility names for standalone Intgine.Core callers. The implementation
 // remains in the prefixed source modules so the ECS gameplay modules keep one

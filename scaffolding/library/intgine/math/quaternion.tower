@@ -1,11 +1,10 @@
 import tower;
 import quaternion_interpolation as math;
-import ...benchmarks.intgine.crude_port.fixed_trig;
-import ...benchmarks.intgine.fixed_point.clamp;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
+import fixed_trig;
+import fixed_q32;
 import ...benchmarks.intgine.fixed_point.fixed_vec3;
 import ...benchmarks.intgine.fixed_point.interpolation;
-import ...benchmarks.intgine.fixed_point.square_root;
+import square_root;
 import ...benchmarks.intgine.fixed_point.vector_geometry;
 import ...benchmarks.intgine.fixed_point.vector_products;
 

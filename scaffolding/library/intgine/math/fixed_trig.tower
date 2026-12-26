@@ -1,6 +1,6 @@
 import tower;
-import .fixed_point.fixed_q32;
-import .fixed_point.square_root;
+import fixed_q32;
+import square_root;
 
 // Raw Q32.32 constants from the pinned FixedMathSharp implementation.
 var FixedPiRaw: i64 = 13493037705;

@@ -1,5 +1,5 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 fn check_raw(actual: FixedQ32, wanted: i64): void {
     if actual.raw != wanted { trap("Q32.32 scalar mismatch", 1); }

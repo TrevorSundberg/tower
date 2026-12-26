@@ -9,7 +9,7 @@ import physics.swept_system;
 import physics.point_queries;
 import physics.colliders;
 import gameplay.swept_filter;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...library.intgine.physics.sweep_broadphase;
 import ...library.intgine.physics.sweep_query;
 import ...library.entities;

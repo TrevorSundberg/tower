@@ -158,9 +158,15 @@ var bounded = scalar.fixed_q32_clamp(value, {raw: 0}, {raw: 2});
 print(bounded.raw);
 ```
 
-The benchmark's `fixed_q32.tower` exposes the same type and provides the
-scale constants and arithmetic functions. Its sibling `clamp.tower` retains
-the scalar entry point and applies the library clamp to each vector lane.
+The same library module provides the scale constants and arithmetic functions.
+Import `library.intgine.math.fixed_vec2`, `library.intgine.math.square_root`,
+`library.intgine.math.reciprocal` and `library.intgine.math.fixed_trig` for
+vector operations, roots, reciprocals and trigonometry. The [physics
+example](../../../library/intgine/physics/README.md) uses these modules
+without the benchmark tree.
+
+The benchmark's `clamp.tower` retains the scalar entry point and applies
+the library clamp to each vector lane.
 The pointer entry reads all three input values before storing so the
 destination can share an input's storage.
 

@@ -1,9 +1,8 @@
 import tower;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
-import ...benchmarks.intgine.fixed_point.fixed_vec2;
-import ...benchmarks.intgine.fixed_point.square_root;
-import {fixed_q32_clamp} from .math.fixed_q32;
-import ...benchmarks.intgine.crude_port.fixed_trig;
+import .math.fixed_q32;
+import .math.fixed_vec2;
+import .math.square_root;
+import .math.fixed_trig;
 
 struct RectangleAxes { x: FixedVec2; y: FixedVec2; }
 struct OrientedRectangle { center: FixedVec2; half_width: FixedQ32; half_height: FixedQ32; axes: RectangleAxes; }

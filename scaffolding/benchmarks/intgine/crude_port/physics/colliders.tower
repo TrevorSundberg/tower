@@ -1,7 +1,7 @@
 import tower;
 import ....library.intgine.inline_list;
-import ..fixed_point.fixed_q32;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_q32;
+import ....library.intgine.math.fixed_vec2;
 
 enum ShapeKind: u8 { Circle = 1, StaticCircle = 2, Rectangle = 3, StaticRectangle = 4, SweptPoint = 5 }
 struct ColliderContact { other: i16; shape: ShapeKind; normal: FixedVec2; overlap: FixedQ32; }

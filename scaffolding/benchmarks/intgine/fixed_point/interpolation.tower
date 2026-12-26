@@ -1,5 +1,5 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 fn fixed_q32_interpolate(start: FixedQ32, end_value: FixedQ32, weight: FixedQ32): FixedQ32 {
     if weight.raw <= 0 { return start; }

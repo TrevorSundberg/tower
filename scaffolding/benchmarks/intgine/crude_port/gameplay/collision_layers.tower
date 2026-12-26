@@ -1,6 +1,6 @@
 import tower;
 import .physics.colliders;
-import ..fixed_point.fixed_q32;
+import ....library.intgine.math.fixed_q32;
 
 // Stable managed bit values used by authored collider records. The gameplay
 // implementation keeps the same values in the ordinary i32 masks below.

@@ -12,7 +12,7 @@ import ....library.intgine.simulation_entities;
 import .simulation_components;
 import .switchable_components;
 import .transform_store;
-import ..fixed_point.fixed_q32;
+import ....library.intgine.math.fixed_q32;
 import ....library.entity_api;
 import ....library.entity_types;
 

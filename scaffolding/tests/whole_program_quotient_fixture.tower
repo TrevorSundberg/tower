@@ -1,6 +1,6 @@
 import tower;
 import library.platform;
-import .benchmarks.intgine.fixed_point.fixed_q32;
+import .library.intgine.math.fixed_q32;
 
 // Vary the high word across the divisor. The fractional part of the
 // quotient can require two chunks even when the integer part is zero.

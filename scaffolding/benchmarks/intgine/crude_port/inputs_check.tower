@@ -2,8 +2,8 @@ import tower;
 import inputs;
 import local_input_fixture;
 import reference_trace;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 

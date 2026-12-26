@@ -1,8 +1,8 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import fixed_vec3;
 import vector_products;
-import square_root;
+import ...library.intgine.math.square_root;
 
 var GeometryEpsilonRaw: i64 = FixedQ32Unit >> 20;
 

@@ -9,8 +9,8 @@ import .navigation_mesh;
 import .simulation_components;
 import .switchable_components;
 import .transform_store;
-import ..fixed_point.fixed_q32;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_q32;
+import ....library.intgine.math.fixed_vec2;
 import ....library.entity_api;
 import ....library.intgine.navigation_path;
 

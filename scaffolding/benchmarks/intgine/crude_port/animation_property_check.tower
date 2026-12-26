@@ -8,7 +8,7 @@ import gameplay.animation_value_types;
 import gameplay.animation_runner;
 import reference_trace;
 import simulation_components;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;

@@ -1,5 +1,5 @@
 import tower;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
+import math.fixed_q32;
 
 struct NavigationSettings {
     agent_radius_raw: i64; clearance_raw: i64; cell_size_raw: i64; portal_cost_raw: i64;

@@ -3,8 +3,8 @@ import navigation_mesh;
 import ...library.intgine.navigation_projection;
 import asset_bytes;
 import reference_trace;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
 import ...library.intgine.navigation_bundle;
 import ...library.platform;
 

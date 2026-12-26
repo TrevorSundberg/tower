@@ -6,7 +6,7 @@ import ....library.bytes_types;
 import .simulation;
 import .asset_bytes;
 import .abstractions;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_vec2;
 
 extern fn intgine_animation_open(world: GameplayWorld*): void;
 extern fn intgine_animation_source_decode(data: u8*, length: usize, clip: AuthoredAnimationClip*): bool;

@@ -1,5 +1,5 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import rounding;
 
 // The caller owns the specified contiguous range for the duration of the call.

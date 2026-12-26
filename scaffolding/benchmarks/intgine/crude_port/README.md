@@ -46,6 +46,10 @@ retiring them, while `intgine_entity_lifecycle_clear_reused` removes history
 when a slot is authored again. This mirrors the C# transform lifecycle without
 putting transform arrays in worlds that do not use presentation data.
 
+For circle contacts, rectangle sweeps and broadphase queries without a
+gameplay world, use the [standalone physics modules](../../../library/intgine/physics/README.md).
+The fixed-point operators and trigonometry live in `library.intgine.math`.
+
 ## Building and reading an immutable asset
 
 `immutable_asset_compat_check.tower` builds a recursive tree. Import

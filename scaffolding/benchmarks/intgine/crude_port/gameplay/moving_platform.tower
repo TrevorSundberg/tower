@@ -5,9 +5,9 @@ import ....library.intgine.simulation_entities;
 import .simulation_components;
 import .switchable_components;
 import .transform_store;
-import ..fixed_point.circle_contact;
-import ..fixed_point.fixed_q32;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.physics.circle_contact;
+import ....library.intgine.math.fixed_q32;
+import ....library.intgine.math.fixed_vec2;
 import ....library.entity_api;
 import ....library.intgine.physics.circle_rectangle;
 

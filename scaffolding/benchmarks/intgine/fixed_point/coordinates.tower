@@ -1,6 +1,6 @@
 import tower;
 import library.platform;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 var coordinates: i32[2];
 if platform_read(0, bits(u8*, &coordinates[0]), sizeof(decltype(coordinates))) != convert(i64, sizeof(decltype(coordinates))) {

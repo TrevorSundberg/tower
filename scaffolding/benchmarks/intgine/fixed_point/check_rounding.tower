@@ -1,5 +1,5 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import rounding;
 
 extern fn printf(format: u8*, raw: i64, mode: i32, magnitude: i64, lower: i64,

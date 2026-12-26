@@ -1,6 +1,6 @@
 import tower;
 import ..integer_bits;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
+import fixed_q32;
 
 // The managed degree conversions scale through binary64 and round the raw result
 // to even. The inputs and these three factors are finite normal binary values.

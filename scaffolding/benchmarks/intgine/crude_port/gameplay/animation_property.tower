@@ -6,8 +6,8 @@ import .abstractions;
 import .animation_rotation;
 import .animation_sampling;
 import .simulation_components;
-import ..fixed_point.fixed_q32;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_q32;
+import ....library.intgine.math.fixed_vec2;
 import ..fixed_point.fixed_vec3;
 import ....library.entity_types;
 

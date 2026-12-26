@@ -6,7 +6,7 @@ import .animation_curve;
 import .component_metadata;
 import ....library.intgine.simulation_entities;
 import .switchable_components;
-import ..fixed_point.fixed_q32;
+import ....library.intgine.math.fixed_q32;
 import ....library.entity_api;
 
 enum AnimationClock: i32 { Round, Playback, Simulation, Manual }

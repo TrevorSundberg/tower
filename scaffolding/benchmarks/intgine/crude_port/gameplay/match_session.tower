@@ -9,7 +9,7 @@ import .match_start;
 import .metadata;
 import .simulation;
 import .switchable_components;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_vec2;
 import ....library.entity_api;
 import ....library.entity_types;
 import ....library.intgine.timeline;

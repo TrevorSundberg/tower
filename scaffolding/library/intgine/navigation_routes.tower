@@ -1,6 +1,6 @@
 import tower;
 import ..benchmarks.intgine.crude_port.navigation_mesh;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
+import math.fixed_q32;
 import .bytes;
 import .bytes_types;
 

@@ -1,7 +1,6 @@
 import tower;
 import ...library.vector;
-import .fixed_point.fixed_q32;
-import {fixed_q32_clamp} from ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 enum CurveInterpolation: u8 { Step, Linear, Cubic }
 enum CurveWrap: u8 { Clamp, Loop, PingPong }

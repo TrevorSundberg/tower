@@ -1,5 +1,5 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 // The standalone implementations and these ABI adapters share one Tower module.
 export fn q32_add_raw(a: i64, b: i64): i64 {

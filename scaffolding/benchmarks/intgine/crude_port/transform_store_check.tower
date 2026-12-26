@@ -5,9 +5,9 @@ import ...host.memory;
 import ...host.work_portable;
 import entity_store;
 import transform_store;
-import fixed_trig;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
+import ...library.intgine.math.fixed_trig;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 var entities: CrudeEntityStore = default;

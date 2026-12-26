@@ -1,12 +1,11 @@
 import tower;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
-import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import fixed_q32;
+import fixed_vec2;
 import ...benchmarks.intgine.fixed_point.fixed_vec3;
-import {fixed_q32_clamp, fixed_q32_floor_to_i32} from fixed_q32;
 import ...benchmarks.intgine.fixed_point.interpolation;
 import ...benchmarks.intgine.fixed_point.planar_geometry;
 import ...benchmarks.intgine.fixed_point.rounding;
-import ...benchmarks.intgine.fixed_point.square_root;
+import square_root;
 import ...benchmarks.intgine.fixed_point.vector_geometry;
 import ...benchmarks.intgine.fixed_point.vector_interpolation;
 import ...benchmarks.intgine.fixed_point.vector_projection;
@@ -19,7 +18,7 @@ import rotation_motion as motion;
 import ...benchmarks.intgine.fixed_point.extrema;
 import ...library.intgine.math.angle_units;
 import fixed64_conversions;
-import ...benchmarks.intgine.crude_port.fixed_trig;
+import fixed_trig;
 import ...library.intgine.math.orientation;
 
 // The standalone C# project calls this Q32.32 value Fixed64. Tower keeps the

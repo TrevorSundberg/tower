@@ -1,11 +1,32 @@
 import tower;
 import reference_trace;
+import ...library.intgine.physics.circle_contact;
 import ...library.intgine.physics.circle_rectangle;
 import ...library.intgine.physics.circle_rectangle_abi;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
-import fixed_trig;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
+import ...library.intgine.math.fixed_trig;
 import swept_shape_fixture;
+
+// Reuse the same contact across coincident centers, tangency and a one-bit gap.
+var left: FixedCircle = {radius: fixed_q32_from_int(2), ..default};
+var right: FixedCircle = {radius: fixed_q32_from_int(1), ..default};
+var pair: FixedContact;
+if !fixed_circle_contact(left, right, &pair) || pair.normal.x.raw != FixedQ32Unit ||
+    pair.normal.y.raw != 0 || pair.depth.raw != 3 * FixedQ32Unit {
+    trap("coincident circles need the positive X normal", 1);
+}
+// The Q32.32 reciprocal of three rounds down before multiplication.
+right.center.y = fixed_q32_from_int(3);
+if circle_contact_raw(&left, &right, &pair) != 1 || pair.normal.x.raw != 0 ||
+    pair.normal.y.raw != 1 - FixedQ32Unit || pair.depth.raw != 0 {
+    trap("circle tangency lost the rounded normal", 1);
+}
+++right.center.y.raw;
+if circle_contact_raw(&left, &right, &pair) != 0 || pair.normal.x.raw != 0 ||
+    pair.normal.y.raw != 0 || pair.depth.raw != 0 {
+    trap("circle miss kept the previous contact", 1);
+}
 
 var sweep_trace = reference_trace("INTGINE_SWEPT_SHAPE_TRACE");
 var sweep_inputs = getenv("INTGINE_SWEPT_SHAPE_INPUTS") != null;

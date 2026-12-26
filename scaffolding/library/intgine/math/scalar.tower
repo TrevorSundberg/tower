@@ -1,9 +1,8 @@
 import tower;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
+import fixed_q32;
 import ...benchmarks.intgine.fixed_point.rounding;
-import ...benchmarks.intgine.fixed_point.square_root;
-import ...benchmarks.intgine.crude_port.fixed_trig;
-import {fixed_q32_floor_to_i32} from fixed_q32;
+import square_root;
+import fixed_trig;
 
 // Q32.32 raw form of ln(2), rounded to nearest at conversion from double.
 var IntgineLn2Raw: i64 = 2977044472;

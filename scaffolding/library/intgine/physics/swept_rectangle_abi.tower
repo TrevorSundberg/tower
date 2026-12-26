@@ -1,7 +1,7 @@
 import tower;
 import circle_rectangle;
 import swept_rectangle;
-import ...benchmarks.intgine.fixed_point.swept_contacts;
+import swept_contacts;
 
 struct SweptImpactV1 { fraction: i64; normal_x: i64; normal_y: i64; }
 

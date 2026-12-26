@@ -5,9 +5,9 @@ import ...library.intgine.entity_nodes;
 import ...library.intgine.simulation_entities;
 import ...library.work_budget_types;
 import switchable_components;
-import fixed_trig;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
+import ...library.intgine.math.fixed_trig;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
 
 // Enabled transforms occupy the dense prefix. A sparse row records its current
 // owner's generation and dense index plus one. Zero marks an unused slot.

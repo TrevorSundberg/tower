@@ -1,6 +1,6 @@
 import tower;
-import fixed_q32;
-import square_root;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.square_root;
 
 fn check(raw: i64, want: i64): void {
     var output: i64 = -1;

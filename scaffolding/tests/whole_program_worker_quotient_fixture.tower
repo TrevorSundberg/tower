@@ -1,4 +1,4 @@
-import .benchmarks.intgine.fixed_point.fixed_q32;
+import .library.intgine.math.fixed_q32;
 import tower;
 import library.platform;
 import native_opcodes.worker_byte;

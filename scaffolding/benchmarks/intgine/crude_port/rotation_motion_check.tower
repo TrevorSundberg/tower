@@ -1,7 +1,7 @@
 import tower;
 import reference_trace;
-import fixed_trig;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_trig;
+import ...library.intgine.math.fixed_q32;
 import .fixed_point.fixed_vec3;
 import ...library.intgine.math.quaternion;
 import ...library.intgine.math.rotation_motion;

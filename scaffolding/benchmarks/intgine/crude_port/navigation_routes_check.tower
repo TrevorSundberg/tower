@@ -5,7 +5,7 @@ import navigation_fixture;
 import random;
 import asset_bytes;
 import reference_trace;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...library.bytes;
 import ...library.bytes_types;
 import ...library.crc32;

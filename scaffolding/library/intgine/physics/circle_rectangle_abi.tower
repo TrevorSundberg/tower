@@ -1,7 +1,7 @@
 import tower;
 import circle_rectangle;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
-import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import .math.fixed_q32;
+import .math.fixed_vec2;
 
 // The v1 C ABI takes signed Q32.32 words and borrows the aligned output for
 // one call. The three output words hold normal X, normal Y and penetration.

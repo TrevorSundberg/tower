@@ -4,7 +4,7 @@ import .sha256;
 import .vector;
 import layout_compat;
 import component_metadata_compat;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
+import math.fixed_q32;
 
 struct IntgineSchemaWriter {
     hash: Sha256;

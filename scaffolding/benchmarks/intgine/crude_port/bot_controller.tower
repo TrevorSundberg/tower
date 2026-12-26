@@ -2,7 +2,7 @@ import tower;
 import bot_axis;
 import random;
 import metadata;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import .fixed_point.rounding;
 
 struct BotController {

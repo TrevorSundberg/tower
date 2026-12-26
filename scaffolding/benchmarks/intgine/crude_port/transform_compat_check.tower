@@ -7,9 +7,9 @@ import ...host.memory;
 import ...host.work_portable;
 import entity_store as crude;
 import transform_store as impl;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
-import fixed_trig;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
+import ...library.intgine.math.fixed_trig;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
 

@@ -1,6 +1,6 @@
 import tower;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
 
 enum DebugColor: u8 { DynamicCollider = 0, StaticCollider = 1 }
 fn DebugDraw(C: type): type {

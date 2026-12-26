@@ -4,7 +4,7 @@ import ...library.crc32;
 import bot_controller;
 import bot_axis;
 import inputs;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 extern fn getenv(name: u8*): u8*;
 

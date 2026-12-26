@@ -1,6 +1,6 @@
 import tower;
 import fixed_vec3;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 fn fixed_vec3_dot(a: FixedVec3, b: FixedVec3): FixedQ32 {
     var xy = fixed_q32_add(fixed_q32_multiply(a.x, b.x), fixed_q32_multiply(a.y, b.y));

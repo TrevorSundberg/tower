@@ -1,7 +1,7 @@
 import tower;
 import sweep_query;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
-import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import .math.fixed_q32;
+import .math.fixed_vec2;
 
 // Shape values in dense component order. Candidate indices in a published
 // group refer back to exactly these rows. A circle uses half_size.x as radius.

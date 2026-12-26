@@ -1,5 +1,5 @@
 import tower;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
+import math.fixed_q32;
 import component_metadata_compat;
 
 // The standalone C# LayoutEnforcer accepts these primitive members in packed

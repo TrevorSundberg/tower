@@ -6,7 +6,7 @@ import abstractions;
 import entity_store;
 import reference_trace;
 import switchable_components;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;

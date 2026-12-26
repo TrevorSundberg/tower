@@ -1,9 +1,8 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import fixed_vec3;
 import vector_geometry;
 import vector_projection;
-import {fixed_q32_clamp} from ...library.intgine.math.fixed_q32;
 
 fn vec3_unclamped_lerp(start: FixedVec3, end: FixedVec3, fraction: FixedQ32): FixedVec3 {
     return vec3_point_at(start, vec3_difference(end, start), fraction);

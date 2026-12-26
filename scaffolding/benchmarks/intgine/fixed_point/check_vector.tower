@@ -1,6 +1,6 @@
 import tower;
-import fixed_q32;
-import fixed_vec2;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
 
 var min_value: FixedQ32 = {raw: FixedQ32Min};
 var max_value: FixedQ32 = {raw: FixedQ32Max};

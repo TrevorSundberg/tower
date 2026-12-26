@@ -1,5 +1,5 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 var one = fixed_q32_from_int(1);
 var zero: FixedQ32 = default;

@@ -1,8 +1,8 @@
 import tower;
-import fixed_trig;
+import ...library.intgine.math.fixed_trig;
 import gameplay.player_motion;
 import inputs;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 // The facing code is verified on the 1/64 aim grid only.
 if InputAimUnits != 64 { trap("player_facing assumes the 1/64 aim grid", 1); }

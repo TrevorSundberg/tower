@@ -1,6 +1,6 @@
 import tower;
 import .fixed_point.vector_projection;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import .fixed_point.fixed_vec3;
 import .fixed_point.vector_products;
 import reference_trace;

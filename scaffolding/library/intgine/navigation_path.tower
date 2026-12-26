@@ -2,9 +2,9 @@ import tower;
 import ..benchmarks.intgine.crude_port.navigation_mesh;
 import navigation_projection;
 import navigation_routes;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
-import ..benchmarks.intgine.fixed_point.fixed_vec2;
-import ..benchmarks.intgine.fixed_point.square_root;
+import math.fixed_q32;
+import math.fixed_vec2;
+import math.square_root;
 
 enum NavPathStatus: i16 { Incomplete, Complete, NearestReachable }
 struct NavCorner { position: FixedVec2; portal_link: i32; }

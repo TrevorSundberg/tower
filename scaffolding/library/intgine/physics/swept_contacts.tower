@@ -1,7 +1,7 @@
 import tower;
-import fixed_q32;
-import fixed_vec2;
-import square_root;
+import .math.fixed_q32;
+import .math.fixed_vec2;
+import .math.square_root;
 
 struct SweepHit { fraction: FixedQ32; normal: FixedVec2; }
 struct ClipInterval { entry: FixedQ32; exit: FixedQ32; }

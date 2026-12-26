@@ -7,7 +7,7 @@ import player_motion;
 import .simulation;
 import .switchable_components;
 import .transform_store;
-import ..fixed_point.fixed_q32;
+import ....library.intgine.math.fixed_q32;
 import ....library.entity_api;
 import ....library.entity_types;
 import ....library.intgine.components;

@@ -17,7 +17,7 @@ import metadata;
 import simulation;
 import transform_store;
 import switchable_components;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...library.entity_types;
 import ...library.intgine.simulation_entities;
 import ...library.intgine.entity_nodes;

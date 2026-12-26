@@ -1,5 +1,5 @@
 import tower;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 // A normal binary32 significand has 23 fraction bits. Scaling it by 2^32
 // leaves a shift of (biased exponent - 118), with ties rounded to even.

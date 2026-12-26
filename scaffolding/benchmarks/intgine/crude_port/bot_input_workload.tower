@@ -1,7 +1,7 @@
 import tower;
 import bot_axis;
 import bot_controller;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 import workload_time;
 var controllers: BotController[64];

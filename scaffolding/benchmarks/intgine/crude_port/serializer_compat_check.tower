@@ -1,7 +1,7 @@
 import tower;
 import ...library.intgine.serializer_compat;
 import ...library.intgine.layout_compat;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...library.intgine.authored_visit;
 import ...library.intgine.authored_catalog_types;
 import ...library.intgine.authored_values;

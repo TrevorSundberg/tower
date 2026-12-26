@@ -1,5 +1,5 @@
 import tower;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
+import fixed_q32;
 import ...benchmarks.intgine.fixed_point.interpolation;
 import ...benchmarks.intgine.fixed_point.rounding;
 

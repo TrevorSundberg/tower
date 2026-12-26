@@ -5,13 +5,13 @@ import moving_platform;
 import player;
 import .abstractions;
 import ....library.intgine.simulation_entities;
-import .fixed_trig;
+import ....library.intgine.math.fixed_trig;
 import .simulation;
 import .simulation_components;
 import .switchable_components;
 import .transform_store;
-import ..fixed_point.fixed_q32;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_q32;
+import ....library.intgine.math.fixed_vec2;
 import ....library.entity_api;
 
 struct PlatformMotionKinds {

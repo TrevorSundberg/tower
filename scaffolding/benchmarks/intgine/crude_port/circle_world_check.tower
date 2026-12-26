@@ -10,7 +10,7 @@ import physics.colliders;
 import gameplay.collision_layers;
 import reference_trace;
 import circle_scene_fixture;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...library.entities;
 import ...library.entity_types;
 import ...host.memory;

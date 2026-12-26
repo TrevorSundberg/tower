@@ -31,7 +31,7 @@ import ..benchmarks.intgine.crude_port.transform_store as poses;
 import ..benchmarks.intgine.crude_port.event_payload as payloads;
 import ..benchmarks.intgine.crude_port.event_store as event_impl;
 import ..benchmarks.intgine.crude_port.match_start as start_impl;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
+import math.fixed_q32;
 import navigation_compat;
 import immutable_asset_compat;
 import mode_compat;

@@ -1,6 +1,6 @@
 import tower;
 import ...library.integer_bits;
-import fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 var Q32FractionMask: i64 = FixedQ32Unit - 1;
 var Q32MidpointAwayFromZero: i32 = 1;

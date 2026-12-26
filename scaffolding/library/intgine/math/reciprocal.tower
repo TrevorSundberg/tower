@@ -1,5 +1,5 @@
 import tower;
-import ...library.integer_bits;
+import {unsigned_magnitude_i64} from ..integer_bits;
 import fixed_q32;
 
 // The exact unsigned numerator is 2^64. Divide its predecessor in 64 bits,

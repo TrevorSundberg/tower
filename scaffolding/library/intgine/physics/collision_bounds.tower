@@ -1,5 +1,5 @@
 import tower;
-import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import .math.fixed_vec2;
 
 struct CollisionBounds {
     min_x: i64; max_x: i64;

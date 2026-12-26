@@ -1,8 +1,8 @@
 import tower;
-import fixed_q32;
-import reciprocal;
-import fixed_vec2;
-import square_root;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.reciprocal;
+import ...library.intgine.math.fixed_vec2;
+import ...library.intgine.math.square_root;
 
 fn fixed_vec2_length(value: FixedVec2): FixedQ32 {
     var squared = fixed_vec2_dot(value, value);

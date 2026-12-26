@@ -1,6 +1,6 @@
 import tower;
 import ...library.intgine.inputs_compat;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 

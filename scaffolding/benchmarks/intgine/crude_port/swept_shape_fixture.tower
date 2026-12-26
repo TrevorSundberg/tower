@@ -1,10 +1,10 @@
 import tower;
 import reference_trace;
-import fixed_trig;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
-import .fixed_point.square_root;
-import .fixed_point.swept_contacts;
+import ...library.intgine.math.fixed_trig;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
+import ...library.intgine.math.square_root;
+import ...library.intgine.physics.swept_contacts;
 import ...library.intgine.physics.circle_rectangle;
 import ...library.intgine.physics.swept_rectangle;
 import ...library.intgine.physics.swept_rectangle_abi;

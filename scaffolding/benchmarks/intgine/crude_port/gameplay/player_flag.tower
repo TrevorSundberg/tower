@@ -12,7 +12,7 @@ import .metadata;
 import .simulation;
 import .switchable_components;
 import .transform_store;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_vec2;
 
 var FlagDropHoldFrames: u8 = convert(u8, CrudeFixedFramesPerSecond / 2);
 var FlagTriggerHeld: u8 = 255;

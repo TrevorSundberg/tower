@@ -8,7 +8,7 @@ import physics.colliders;
 import transform_store;
 import switchable_components;
 import simulation;
-import fixed_trig;
+import ...library.intgine.math.fixed_trig;
 import standalone_lifecycle;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.simulation_entities;
@@ -16,7 +16,7 @@ import ...library.intgine.math.fixed64_conversions;
 import ...host.memory;
 import ...host.work_linux;
 import ...host.work_dispatch;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import workload_time;
 
 fn bind_slot(sim: Simulation(GameplayWorld)*, slot: i32, y: i32): CrudeEntityHandle {

@@ -9,7 +9,7 @@ import ...library.intgine.event_data_compat;
 import match_start;
 import metadata;
 import inputs;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 var DefaultSimulationEntityCapacity: usize = convert(usize, IntgineMaxEntities);
 

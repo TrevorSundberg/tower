@@ -1,6 +1,6 @@
 import tower;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
 
 // The replay format stores signed aim components in little-endian order.
 // Byte alignment matters when several consecutive ticks share a buffer.

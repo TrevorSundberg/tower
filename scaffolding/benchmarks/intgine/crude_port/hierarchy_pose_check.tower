@@ -10,7 +10,7 @@ import ...library.entities;
 import ...library.entity_types;
 import reference_trace;
 import transform_store;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
 

@@ -1,8 +1,7 @@
 import tower;
 import ...library.intgine.layout_compat;
 import ...library.intgine.math.fixed64_compat;
-import {fixed_q32_floor_to_i32} from ...library.intgine.math.fixed_q32;
-import {fixed_q32_signed_high_word} from .fixed_point.fixed_q32;
+import {fixed_q32_floor_to_i32, fixed_q32_signed_high_word} from ...library.intgine.math.fixed_q32;
 import ...library.intgine.math.fixed64_conversions;
 import ...library.intgine.math.fixed64_text;
 import ...library.decimal_text;

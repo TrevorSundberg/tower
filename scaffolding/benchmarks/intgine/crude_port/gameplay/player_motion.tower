@@ -6,11 +6,11 @@ import ....library.intgine.simulation_entities;
 import ....library.intgine.gameplay.entity_flags;
 import .simulation;
 import .switchable_components;
-import .fixed_trig;
+import ....library.intgine.math.fixed_trig;
 import .inputs;
 import .transform_store;
-import ..fixed_point.fixed_q32;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_q32;
+import ....library.intgine.math.fixed_vec2;
 
 // Firing uses the aim point sampled at the start of this update. Facing uses the new position.
 fn move_and_aim_player(player: Player*, pose: CrudeTransform*, input: SimulationInputs, frame: i32,

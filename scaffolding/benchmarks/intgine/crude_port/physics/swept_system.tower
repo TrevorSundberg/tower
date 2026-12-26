@@ -2,7 +2,7 @@ import tower;
 import colliders;
 import ....library.intgine.simulation_entities;
 import .transform_store;
-import ..fixed_point.fixed_q32;
+import ....library.intgine.math.fixed_q32;
 import ....library.intgine.inline_list;
 import ....library.intgine.physics.sweep_query;
 

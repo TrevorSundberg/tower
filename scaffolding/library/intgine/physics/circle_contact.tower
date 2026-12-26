@@ -1,8 +1,8 @@
 import tower;
-import fixed_q32;
-import fixed_vec2;
-import reciprocal;
-import square_root;
+import .math.fixed_q32;
+import .math.fixed_vec2;
+import .math.reciprocal;
+import .math.square_root;
 
 struct FixedCircle { center: FixedVec2; radius: FixedQ32; }
 struct FixedContact { normal: FixedVec2; depth: FixedQ32; }

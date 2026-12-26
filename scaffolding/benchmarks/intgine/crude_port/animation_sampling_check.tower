@@ -1,8 +1,8 @@
 import tower;
 import animation_sampling;
 import animation_curve;
-import fixed_trig;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_trig;
+import ...library.intgine.math.fixed_q32;
 import .fixed_point.fixed_vec3;
 
 fn require(ok: bool, msg: u8*): void { if !ok { trap(msg, 1); } }

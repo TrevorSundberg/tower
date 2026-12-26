@@ -1,6 +1,6 @@
 import tower;
 import animation_rotation;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 
 fn rotation(x: i64, y: i64, z: i64, w: i64): FixedRotation {
     return {x: {raw: x}, y: {raw: y}, z: {raw: z}, w: {raw: w}};

@@ -2,7 +2,7 @@ import tower;
 import orientation;
 import quaternion_interpolation;
 import rotation_matrix;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
+import fixed_q32;
 import ...benchmarks.intgine.fixed_point.fixed_vec3;
 
 export fn intgine_rotation_from_euler_radians_v1(angles: FixedVec3*, result: FixedQuaternion*): bool {

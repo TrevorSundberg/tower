@@ -7,7 +7,7 @@ import abstractions;
 import bot_axis;
 import bot_controller;
 import switchable_components;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import .fixed_point.rounding;
 import ...library.intgine.navigation_path;
 import ...library.entities;

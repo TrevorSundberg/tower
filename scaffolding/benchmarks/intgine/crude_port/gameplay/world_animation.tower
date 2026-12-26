@@ -17,7 +17,7 @@ import world_types;
 import .simulation;
 import .switchable_components;
 import .transform_store;
-import ..fixed_point.fixed_vec2;
+import ....library.intgine.math.fixed_vec2;
 import ....library.entity_api;
 import .immutable_asset_api;
 import .immutable_asset_types;

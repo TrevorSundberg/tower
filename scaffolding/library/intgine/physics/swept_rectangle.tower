@@ -1,8 +1,8 @@
 import tower;
 import circle_rectangle;
-import ...benchmarks.intgine.fixed_point.fixed_q32;
-import ...benchmarks.intgine.fixed_point.fixed_vec2;
-import ...benchmarks.intgine.fixed_point.swept_contacts;
+import .math.fixed_q32;
+import .math.fixed_vec2;
+import swept_contacts;
 
 // The caller computes axes once for this rectangle's orientation. The sweep
 // returns its latest entry fraction even when clipping rejects the segment.

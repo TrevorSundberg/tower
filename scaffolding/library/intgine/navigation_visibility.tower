@@ -2,10 +2,9 @@ import tower;
 import navigation_grid as grid;
 import navigation_projection;
 import ..benchmarks.intgine.crude_port.navigation_mesh;
-import {fixed_q32_clamp} from math.fixed_q32;
 import ..benchmarks.intgine.fixed_point.extrema;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
-import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import math.fixed_q32;
+import math.fixed_vec2;
 
 struct NavClipInterval { first: FixedQ32; last: FixedQ32; }
 

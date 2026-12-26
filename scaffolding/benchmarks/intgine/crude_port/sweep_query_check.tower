@@ -1,5 +1,5 @@
 import tower;
-import fixed_trig;
+import ...library.intgine.math.fixed_trig;
 import reference_trace;
 import physics.swept_system;
 import physics.colliders;
@@ -11,9 +11,9 @@ import ...library.entities;
 import ...library.entity_types;
 import ...host.memory;
 import ...host.work_portable;
-import .fixed_point.fixed_q32;
-import .fixed_point.fixed_vec2;
-import .fixed_point.square_root;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
+import ...library.intgine.math.square_root;
 import ...library.intgine.physics.sweep_query;
 
 struct RejectedEntity { entity: i32; calls: i32; }

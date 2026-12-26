@@ -1,5 +1,5 @@
 import tower;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...library.intgine.math.quaternion_interpolation;
 
 var FixedRotation: type = FixedQuaternion;

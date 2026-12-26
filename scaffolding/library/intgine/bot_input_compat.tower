@@ -1,7 +1,7 @@
 import tower;
 import ..benchmarks.intgine.crude_port.bot_axis;
 import ..benchmarks.intgine.crude_port.bot_controller;
-import ..benchmarks.intgine.fixed_point.fixed_q32;
+import math.fixed_q32;
 
 // Managed bot-input names over the existing deterministic ECS bot controller.
 var BotInputAxis: type = CrudeBotInputAxis;

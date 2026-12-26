@@ -1,5 +1,5 @@
 import tower;
-import fixed_vec2;
+import ...library.intgine.math.fixed_vec2;
 
 // Exercise the same typed vector functions over the native FFI. Copy the inputs
 // first so a caller can reuse either input as the beginning of the output.

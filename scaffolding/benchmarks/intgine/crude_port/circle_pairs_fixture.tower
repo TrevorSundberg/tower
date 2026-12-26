@@ -6,7 +6,7 @@ import transform_store;
 import physics.colliders;
 import gameplay.collision_layers;
 import reference_trace;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...library.entities;
 import ...host.memory;
 

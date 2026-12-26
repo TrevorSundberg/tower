@@ -10,7 +10,7 @@ import gameplay.player_motion_stage;
 import simulation;
 import switchable_components;
 import transform_store;
-import .fixed_point.fixed_q32;
+import ...library.intgine.math.fixed_q32;
 import ...library.work_pool;
 import ...host.memory;
 import ...host.work_dispatch;
