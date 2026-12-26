@@ -268461,3 +268461,70 @@ same settings and retained verified inputs.
 Stopped and drained the stale attempt on a942ba01f581 when main
 advanced again. Fast-forwarded to d2765bb2, preserving both journal
 additions. The Intgine update leaves the Flexbox files unchanged.
+
+### December 26 · Reading a changed copy in later calls
+
+The shared serial host previously bounded all call reuse by the first
+reader of a changed bulk copy before the first shared call. The compiler
+trace for the Stronghold alias edit had such a writer at occurrence
+505380 and a dependent copy at 596221280. A later invocation can read
+a completely different part of the same destination.
+
+For a copy wider than a word whose address, birth and size still match,
+bound the initial match at the first reader. Keep the old writer ID
+and transfer offsets with the other changed writers. For each later
+call, check the overlaps of its incoming memory edges with those
+payloads, including writers before the first matched return. A full
+list, moved destination or unclassified overlap retains the conservative
+bound or continues ordinary validation. The session owns both transfer
+pools until the candidate is discarded or accepted. No guest storage
+or new retained index was added.
+
+The [three-call fixture](../scaffolding/tests/native_opcodes/recursive_slots.tower)
+uses a single read. The first call consumes a separate byte. The caller
+then reads the second byte of the copy. The next two calls consume the
+first and second copied bytes respectively. In each edit and undo, the
+new [checks](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+verify the shared and individually inspected operation counts, including
+a cancelled preview, and compare all producers and the live digest with
+a fresh run. Linking the old host on x64 failed the new reuse assertion.
+Restoring the old filter that ignored earlier writers in the changed
+host produced an output mismatch at byte 1 on Wasm. Both controls
+were private experiments.
+
+One serial pair on 06fd0bfa5, Linux Xeon Gold 6130, LLVM 19.1.7, release
+towerc, CPU 26 for native, Node 24.22.3 on CPUs 16–31 for Wasm. Build
+the isolated recursive_slots guest once per target with the configured
+project. Rebuild serial_receipt.tower with --jobs 1 and the repository
+Foundation, then link as in native_opcodes/run.sh. A private probe
+printed counters outside the timed edits. Editing offset 4 changed
+neither callee's byte. Inspections fell from 4,434 to 26 on x64 and
+4,435 to 27 on Wasm. Both still executed two guest operations. Offset
+3 shared 2,222 later operations and offset 2 shared none.
+
+| Six revisions | x64 before | x64 after | Wasm before | Wasm after |
+| --- | ---: | ---: | ---: | ---: |
+| Inspected | 26,604 | 13,344 | 26,610 | 13,350 |
+| Executed | 6,726 | 6,726 | 6,726 | 6,726 |
+| Peak history bytes | 124,396 | 124,396 | 121,788 | 121,788 |
+| Repair ms total | 4.03 | 2.71 | 3.83 | 2.26 |
+| Whole fixture wall / user / system s | .14 / .08 / .05 | .13 / .07 / .06 | .21 / .34 / .02 | .21 / .33 / .03 |
+| Whole fixture peak RSS KiB | 14,048 | 13,976 | 71,984 | 73,276 |
+
+Repeated the [retained frontend check](../scaffolding/tests/native_opcodes/retained_frontend.md)
+on CPU 26 using the same compiler, ordinary oracle, runtime and
+Stronghold 0007 and 0008 inputs for both hosts. The preview was
+discarded, its late acknowledgement failed, and the imported pointer
+edit was accepted. Foundation and diagnostics matched. Each host
+agreed with its fresh recording on 626,779,058 history rows and semantic
+digest. Wrong results, refusals, fallbacks, history and storage failures
+were zero on both. Both executed 4,173 operations, inspected 31,112,320
+and rejoined zero later operations. Live history used 5,328,894,112
+and 5,328,894,488 bytes. Whole checks took 275.08 and 267.44 s wall,
+258.15 and 251.42 s user, 16.89 and 15.99 s system. Peak RSS was
+11,717,980 and 11,717,632 KiB. Repair took 7.65 and 7.21 s against
+1.81 and 1.72 s for ordinary compilation. These single samples do
+not establish a compiler speedup. The shifted caller still needs a
+mapping across the 25 added rows and three extra use pairs. Account
+for previously unwritten bytes and lifetime changes before rejoining.
+Evidence is in build/temporal-prefix-reads/evidence.

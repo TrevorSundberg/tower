@@ -61,6 +61,16 @@ can reach several later calls. The recorder keeps its identity across
 matches and stores offsets into the old and new transfer buffers so that
 growing a buffer cannot invalidate a comparison.
 
+A bulk copy before the first call can change even when its destination,
+extent and allocation lifetime stay the same. Stop sharing at its first
+reader, then keep the writer in the pending list. When a later call uses
+that writer, compare the bytes its reads overlap. The
+[prefix copy test](serial_callbacks.tower) edits and restores three bytes
+from a single copy. One feeds the second call, another feeds the third
+and the last feeds neither. The last edit lets both calls reuse their
+recorded operations. If the list is full, the first reader stays a limit
+on sharing and ordinary validation continues from the current occurrence.
+
 The [linked tests](serial_callbacks.tower) change a byte in a bulk copy
 between two calls to the same function. The second call can read from
 another location, the changed byte or its unchanged neighbour. Only the
@@ -83,7 +93,7 @@ This is a manual Linux x64 experiment through Foundation. Code generation
 and linking are still separate stages. The standard `towerc` command does
 not yet retain its frontend. The guest accepts packets shorter than 65,536
 bytes and only the supplied module names. A disk access traps. The
-single-worker alias fixture uses about 6.2 GB of live history with
+single-worker alias fixture uses about 5.3 GB of live history with
 [compressed visit blocks](../../../docs/temporal-opcode.md#serial-validation-of-recorded-intervals).
 The checked run holds a fresh recording alongside the accepted history.
 Allow at least 16 GiB for this fixture and several minutes per checked edit.

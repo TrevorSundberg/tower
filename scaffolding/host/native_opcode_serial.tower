@@ -4926,10 +4926,10 @@ fn share_matching_calls(s: Serial*, first: u32, candidate: ReturnRange*, scan: C
     if s.shared_through != 0 { return rejoin_call(s,first,candidate,scan); }
     var shift = &scan.shift;
     *shift = {before:first,after:convert(u32,s.draft.visits.length),prefix:first,..default};
-    if !range_matches(s,shift,&candidate) { return false; }
-    shift.cut = candidate.last;
     scan.dirty.count = 1;
     scan.dirty.items[0] = {s.input_id,s.input_base,s.old.observed,0,0};
+    if !range_matches(s,shift,&candidate,&scan.dirty) { return false; }
+    shift.cut = candidate.last;
     if !reuse_range(s,candidate,shift) { fail(s,"Cannot retain matched calls"); }
     return true;
 }
@@ -5476,7 +5476,7 @@ fn before_reader(through: u32, reader: u32): u32 {
 
 // Prefix values already reflect ordinary execution. Accept different
 // values only when no call in the shared interval consumes them.
-fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
+fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: CallChanges*): bool {
     var first = m.before;
     var t = &s.draft;
     var old = &s.old;
@@ -5584,8 +5584,16 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**): bool {
                 different = saved_word(t,a.inputs[0]) != saved_word(old,b.inputs[0]) ||
                     saved_word(t,a.inputs[2]) != width;
                 if !different && kind == NativeOpcode.Move && width > sizeof(b.value) {
-                    changed = bytes_compare(t.transfers.data+convert(usize,a.value),width,
-                        old.transfers.data+convert(usize,b.value),width) != 0;
+                    // The first reader limits this match. A later call may
+                    // consume different bytes of the same prefix copy.
+                    if table[id] == 0 { continue; }
+                    var count_before = dirty.count;
+                    if compare_payload(s,dirty,id,convert(usize,saved_word(old,b.inputs[0])),
+                        convert(usize,b.value),convert(usize,a.value),width) {
+                        if dirty.count != count_before { through = before_reader(through,table[id]); }
+                        continue;
+                    }
+                    changed = true;
                 }
             } else if kind == NativeOpcode.Store {
                 var x = a.inputs[2] == 0 ? 0 : saved_word(t,a.inputs[2]);
@@ -5683,10 +5691,9 @@ fn compare_payload(s: Serial*, dirty: CallChanges*, writer: u32, addr: usize, of
 
 fn call_reads_match(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChanges*): bool {
     var old = &s.old;
-    var cut = s.shared_through-m.after+m.before;
     for (var k = stored_uses(&s.draft)-m.uses; k < end.uses; ++k) {
         var edge = use_at(old,k);
-        if edge.writer > m.before || (edge.writer <= cut && edge.writer != s.input_id) { continue; }
+        if edge.writer == 0 || edge.writer > m.before { continue; }
         for (var i: usize = 0; i < dirty.count; ++i) {
             var item = &dirty.items[i];
             if item.writer != edge.writer { continue; }

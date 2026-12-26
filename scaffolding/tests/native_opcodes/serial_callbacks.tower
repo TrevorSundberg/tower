@@ -259,6 +259,38 @@ fn call_operations(t: Trace*, last: u32): usize {
     return count;
 }
 
+fn check_prefix_copy(): void {
+    var s = tw_native_open();
+    require(s != null,"Cannot open prefix copy guest");
+    defer tw_native_close(s);
+    index_calls(s,SparseVisitGrowth);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    var seed = "2b0123456789a";
+    require(bytes_assign_text(&input,seed,strlen(seed)),"Cannot seed prefix copy");
+    record(s,&input,&totals);
+    // Edit and undo the byte read by the third call, one read by
+    // neither call, then the byte read by the second call.
+    var offsets: usize[6] = {3,3,4,4,2,2};
+    for (var i: usize = 0; i < countof(offsets); ++i) {
+        var at = offsets[i];
+        input.data[at] ^= 1;
+        edit(s,&input,&totals,at,input.length-at-1,1,i == 0);
+        var t = &s.old;
+        var first = root_return(&t.ranges,1,3);
+        var second = root_return(&t.ranges,2,3);
+        var third = root_return(&t.ranges,3,3);
+        var reused: usize = 0;
+        if at != 2 { reused = call_operations(t,second); }
+        if at == 4 { reused += call_operations(t,third); }
+        require(s.shared_through == first && s.rejoined == reused,"Wrong calls after the prefix copy changed");
+        require(s.skipped == call_operations(t,first)+reused &&
+            s.skipped+t.stats.inspected == t.stats.occurrences,"Lost prefix copy accounting");
+    }
+    require(report(s,&totals) == 0,"Prefix copy missed the edit budget");
+}
+
 fn check_shifted_calls(): void {
     var s = tw_native_open();
     require(s != null,"Cannot open shifted call guest");
@@ -323,6 +355,7 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
         check_call_ranges();
         check_nested_returns();
         check_rejoined_call();
+        check_prefix_copy();
         check_shifted_calls();
     }
     var input: ByteBuffer = default;
