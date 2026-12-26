@@ -264378,3 +264378,290 @@ no work after correcting the depfile output order. These are single
 build measurements. Disabling growth failed exactly six checks, and
 reversing selection counts failed all eight declarations. Restoring the
 entry recovered all 19 passes and the original bytes. No tests removed.
+
+### December 25 · Reusing a later call in the retained Tower frontend
+
+The [retained compiler](../scaffolding/tests/native_opcodes/retained_frontend.md)
+uses the same isolated LLVM guest host as other programs. Editing the
+local operand from 20 to 21 dispatched only 1,094 compiler operations,
+yet validation still visited 79,466,532. In a separate timed probe one
+root call occupied 9.633 s of a 20.058 s repair. It covered 48,990,708
+occurrences and dispatched none. Its earlier sibling dispatched three
+operations. Skipping both would have lost real work.
+
+The [shared recorder](../scaffolding/host/native_opcode_serial.tower)
+can now reuse one later root call after an unshifted interval. The
+current site and the recorded call distance locate the return. The
+check requires the intervening occurrences to retain their operand
+and control links, allocation requests and write footprints. It checks
+the new call's arguments and traces its incoming reads to the original
+writers. A changed load keeps its new result. A move or reallocation
+can retain the same offset while carrying different bytes. Intersect
+the actual reader with its producer before comparing those bytes.
+Two earlier probes treating all reallocations or all changed copies as
+dependent missed the entire call. Both produced the correct output.
+
+The draft owns all rows it just evaluated. It finishes a partial block,
+borrows complete blocks from this call and reconnects visits at both
+edges. The original interval still bounds the incoming reader index.
+Discard frees the private blocks. Publication retires the corresponding
+blocks of the old history. If a candidate does not match, validation
+continues at the current operation. This shortcut covers one lane,
+one read, no intervening output and a bounded distance after the first
+interval. Shifted intervals still use the existing relocation path.
+
+The [sibling test](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+changes a bulk copy between two calls, redirects a reader, cancels two
+proposals and checks the next edit. Increasing the compiled fixture
+to 253 sites exposed eight Wasm peak failures. A dense site table
+exceeded the allowance by 888 bytes. Switching to sparse storage left
+88 bytes of excess when 44 site bindings outgrew the usable part of
+47 slots. On a single block the host now compares dense storage with
+the cost of growing the sparse table and reserves space for more new
+sites. The original multi-block policy remains in use for the compiler.
+The first two linked runs failed. The next long recursive run passed
+on x64 and Wasm with zero peak violations. No checks were removed.
+
+The frozen guest comes from `20358daeb` and calls
+`execution_session_compile_sources_world` through Foundation. Built
+with the [documented commands](../scaffolding/tests/native_opcodes/retained_frontend.md#build),
+LLVM 19.1.7, guest `llc -O0`, ordinary `llc -O1` and one worker on
+Linux x64, Xeon Gold 6130. Only the host object changed between runs.
+Ran each linked executable once with `taskset -c 26 /usr/bin/time -v`
+and `--check` on the same three source pairs. Keep baseline and
+candidate logs in `build/temporal-call-validation/evidence`. The
+initial instrumented runs took 107.386 s and 98.544 s. Cancelling the
+first proposal preserved the accepted history, and the late ticket
+could not publish. The local edit took 18.892 s and 10.163 s. The new
+host inspected 30,475,824 operations and dispatched the same 1,094.
+Its ordinary reference took 1.817 s. These are single-worker samples.
+
+Both checked runs compared ordinary output for all three revisions
+and independently recorded each edit. The rejoined call accounted
+for 48,990,708 operations. The local history matched 624,768,556
+visits including literals. Its digest matched 15774154931306522779
+within the process. The draft peak fell from 2,395,505,429 to
+2,053,346,613 bytes. Live history was 6,148,505,628 bytes against
+6,211,815,882 fresh.
+
+Growing the aliased imported producer from 2 to 23 used the existing
+relocation mechanism. It dispatched 8,258 operations, inspected
+79,469,596 and retained 480,283,136 shifted rows in shared blocks.
+Times were 25.016 s and 21.237 s against a 1.755 s ordinary reference.
+The second match did not apply to this edit. Its 624,768,823 visits
+and digest 10041099967844640498 matched fresh. Live history was
+6,150,683,916 bytes against 6,211,794,588 fresh. The draft high
+water mark was 3,684,102,185 bytes. Both edits had zero wrong results,
+refusals, fallbacks, history mismatches and storage violations. Neither
+was broad. Including both fresh verifications, the processes took
+545.77 and 477.23 s wall, 514.75 and 449.14 s user, 30.76 and 27.89 s
+system, with 13,265,484 and 13,266,064 KiB peak RSS.
+
+The compiler still takes longer to repair than to compile normally.
+The measurements cover the retained frontend through Foundation. They
+do not demonstrate reuse within code generation or the compiler CLI.
+The full mixed and length-changing compiler sweeps remain open.
+
+The wider linked run exposed a cost of reserving 50% extra binding
+space. The Wasm heap guest visited 12 of 110 sites and exceeded the
+peak budget by 596 bytes on 200 broad edits. Paths visiting fewer
+than one eighth of the sites now keep the 25% allowance. The larger
+allowance applies only to modules fitting in one binding block. The
+compiler measurements above preceded this final sizing change. The
+compiler spans many blocks and retains the same allocation policy.
+
+Ran the linked checks with LLVM 19, Node 22.23.5, taskset on CPUs
+16–31 and /usr/bin/time -v. On each of native x64 and Wasm the long
+sweeps accepted 17,069 revisions including 2,207 no-ops and 1,598
+broad edits. They also cancelled 3,815 proposals. Wrong results,
+refusals, fallbacks, history failures, slow edits and excess peaks
+were each zero in the long sweeps. A separate short Wasm recursion
+test failed its timing bound once on revision 2, with 61 of 62
+operations dispatched in 1.031365 ms against 0.211767 ms fresh.
+Repeating the short checks on those binaries passed. Keep both
+samples in the linked5 evidence directory. Next measure the remaining
+individual read checks and the cost of matching shifted calls.
+
+#### Source scans and cold Wasm verification
+
+With the host on the 228ed5a73 base, I ran both 320-candidate corpora
+from temporal_slice/generate.tower through the real compiler routines
+source_first_nul and tower_utf8_validate. The driver used the same
+proposal sequence as retained_frontend --sweep, with each text supplied
+as one argument and the byte splice passed to tw_native_splice. Linked
+against the native opcode suite's source_scan and import_scan objects,
+it used compiler_splices.edit and verify_history for each accepted edit.
+The driver and files are in build/temporal-call-validation/evidence/source-sweeps.
+LLVM 19, Node 22.23.5 and CPUs 16–31 ran one guest at a time.
+
+Each combination of target (x64 or Wasm), guest and corpus had 395
+accepted edits, including 29 repeats and 46 undo operations. All 29
+cancelled proposals preserved the parent. Each splices run included 110
+insertions and 55 deletions. All eight runs reported zero wrong results,
+refusals, fallbacks and history failures. No edit reached the broad
+repair threshold. For the mixed run on x64, the NUL scan executed 4,322
+operations and inspected 1,053,348. UTF-8 validation executed 6,300
+and inspected 1,575,996. These routines check source bytes only.
+The original mixed compiler refusals remain open.
+
+The first full qualification timed out at the local limit. On the next
+base Playwright completed in 789 s and the Wasm recursion check missed
+its deadline on revision 2. This repair took 942,431 ns with a fresh
+254,707 ns. In 25 isolated Node 24.22.3 processes using the same module
+and default flags on CPUs 16–31, two missed that bound. Both were the
+first growth from empty to 3ab. The trace showed V8 compiling more
+functions on first use. The trace itself affects timing. Disabling lazy
+compilation left WebAssembly.compile unsettled and gave no guest runs.
+Keep the cold failures in the recursion evidence. No flags, thresholds
+or fixtures changed for qualification. The following run became stale
+when f3f42143a landed. Partial timings are in the qualification directory.
+
+#### First edit on the compiled Wasm host
+
+On base 4cafa654a the full gate reached compiler checks after 858 s.
+At revision 2 the recursive Wasm guest took 1.365 ms for 61 of 62
+operations. Its fresh time was 0.346 ms. This failed the 1.018 ms bound.
+The local checkpoints are under temporal-call-validation/evidence/
+qualification/0b82eed60a-233228.checkpoints. Previous gates on moving
+bases stopped early or timed out. No test was removed.
+
+Node 24.22.3 with --trace-wasm-compilation-times showed 16 cold
+functions on that edit. Starting dense reduced median worst repair
+time but missed twice in 55 trials and exceeded the draft allowance by
+888 bytes on a different guest. Using the general handler for every
+word slowed the long sweeps. Keep the compact word handler. Recording
+and validation now share the site lookup inside visit. This removes
+the duplicate lookup code from validate_order and keeps operand checks,
+memory versions and occurrence counts in validate_word.
+
+With the same guest objects, 55 clean Node processes per version on
+CPUs 17–31 gave a median worst broad edit of 564 µs before and 447 µs
+after on recursive. Two failures before, zero after. The module grew
+from 420,008 to 420,227 bytes. In three paired sets of eleven long
+Wasm sweeps with 17,069 edits each, median total repair took 611 and
+617 ms. Median whole-suite wall time was 2.40 and 2.45 s, CPU 4.01
+and 4.04 s, and maximum RSS 82,808 and 82,228 KiB. One baseline trap
+sweep and one revised short import run missed their time limits.
+No other acceptance counts differed. Native x64 on CPU 26 had zero
+failures in the same paired suites. Total repair took 2.386 and
+2.415 s, wall 7.23 and 7.32 s, CPU 7.20 and 7.22 s, and maximum RSS
+2,308 and 2,228 KiB. These samples measure the first-edit tradeoff.
+The large compiler figures above predate this dispatch change.
+
+#### December 26 · Which operations moved in the independent body
+
+On base 5f905c033, candidate tree 063ea7c360, the complete gate
+finished the two linked opcode targets, Node and Playwright. The 900 s
+limit expired in deployment verification after matching 300 assets.
+No commit. The last checkpoints are in the qualification directory
+under 063ea7c360-000821.checkpoints. Inspect the slowest cases, remove
+redundant setup and group related assertions before cutting coverage.
+No checks were removed. The full recipe needs to run again on the new
+base.
+
+A separate build of the same frozen source traced the semantic jobs in
+`retained_frontend --check` on CPU 26. The instrumenter's function
+directory left the guest bitcode byte-identical. The initial job layout
+probe retained unrelated imports and failed to link. Internalizing that
+probe except for main and eliminating unused functions gave a 1,376-byte
+job with subject at byte 208, also visible in both kernel bodies. The
+observer joined calls by subject and declaration name separately in each
+revision. Only this observer reads compiler names. The scheduler has no
+knowledge of the fixture.
+
+Changing 20 to 21 dispatched 1,094 guest operations. The local body ran
+28 of 205,112. The independent function ran 0 of 53,483 in source
+collection and 0 of 86,420 in its body. A cancelled proposal kept its
+parent and a late acknowledgement failed. The accepted local repair
+rejoined 48,990,708 operations in one call.
+
+Growing the imported operand from 2 to 23 dispatched 8,258 operations.
+The three body counts were 239 for operand, 143 for local and 77 for
+independent. The strict zero-dispatch check for independent fails on
+this edit. Seven loads in sem_offset read 16,587 in place of 16,586
+from writer 598623822. All 77 dispatches were seven visits each to
+eleven sites in sem_offset, sem_node_offset and sem_node_result.
+[The semantic code](../scaffolding/compiler/semantic_support.tower)
+uses the joined source position for each Foundation node's start and
+end. Growing the earlier file moved those positions. No source
+collection operations ran in these three jobs. Check whether source
+positions can be derived from order when observed while preserving
+every span, diagnostic and raw guest read.
+
+Both accepted edits had zero wrong results, refusals, fallbacks,
+storage failures and digest differences. Both histories for the local
+edit had 624,762,183 rows including literals. The imported edit had
+624,762,450 rows in each history. The observation
+run took 531.21 s including fresh verification, CPU 501.48 s user and
+29.62 s system, maximum RSS 13,269,240 KiB. It measures attribution.
+The earlier paired runs measure the runtime change. See the observer
+directory in build/temporal-call-validation/evidence for the guest
+hashes, exact commands, measured.log, dispatch.tsv and bodies.tsv.
+The observer exited 0 and the separate strict body check exited 6.
+The Tower report generator rejected a changed body total, a stale
+kernel, a missing dispatch total and a missing name entry. Checked
+desktop, mobile and an expanded trace in headless Chromium.
+
+The next gate on 5afe1da20 ended after 580 s when a76e521a1 changed
+the WASI recipe. Native and Wasm differential stages took 45 s and
+53 s. See qualification/a073ab9432-005106.checkpoints. The incomplete
+browser and Node runs supply no qualification. Jenkins 1133 on the
+unmodified base timed out during SwiftShader. Repeat every gate on
+the new base with packaging and browser verification.
+
+On a76e521a1, local tree 5e6084c097 passed the 156 native tests,
+27 driver tests, six Temporal tests and both native opcode targets.
+Node passed 556 with two skips. Playwright passed 227 with one skip.
+All 300 deployed assets matched and deployment checks finished at
+900 seconds. Archiving and hashing the site took another six seconds.
+The 906-second run failed qualification and the hook blocked the
+commit. The longest phase was Playwright at 723 seconds. The next run
+used the hook's validated build inputs and started Playwright 11 seconds
+earlier. A concurrent Stronghold change superseded it after 568 seconds.
+See qualification/5e6084c097-010607.checkpoints and
+qualification/5e6084c097-012436.checkpoints. No test was removed.
+
+The offline Tower check in spans/check_spans.tower follows each
+observer link from a base load to the final store in the independent
+function. Its seven half-open ranges relative to main.tower matched
+the function body, declaration, multiplication, two operands, return
+and its operand. For example the multiplication moved from joined
+bytes [16814,16819) to [16815,16820) while the file bytes [228,233)
+still held `y * 7`. Changing an operand producer, memory writer, span
+width, dispatch count or source byte independently failed the checker.
+These are test assertions on one recorded guest. They cannot authorize
+reuse. The strict zero-work check on the import remains open.
+
+The local gate on c34a68d85 reached 676 seconds before dddd875bc
+changed internal.sh. The two compiled differential stages passed in
+46 and 56 seconds. The interrupted run has no passing result. Its
+timings are in qualification/2aa27c9f6f-013923.checkpoints.
+The independent Tower checker in replay-check/check_results.tower
+compared all 3,392 logged requests from the eight source scans with
+the archived mixed and variable-length schedules. All 232 repeats
+dispatched and inspected zero operations. Each of 368 undo operations
+restored the first candidate's size, occurrence count and digest.
+Seven corrupted logs were rejected. This checks the source scans only.
+
+The cold run on dddd875bc reached the 900 s limit with 196 Playwright
+cases passed. Two Node checks were cancelled. The hook retained verified
+inputs for the next clean checkout. After completing the interrupted
+Intgine fixture build, reran the entire tracked hook with 14 build
+jobs on CPUs 16–31. No test was removed. Local queue wait was zero.
+Tree cd67f33bd4 qualified in 881.968 s against dddd875bc. Playwright
+started at 99 s, passed 227 and skipped one. Node passed 556 and skipped
+two. Both compiled opcode targets, native and sanitizer checks, packaging,
+SwiftShader, 300 deployed assets and the local browser profiles passed.
+The pre-push hook verified the archive. The remote changed to 685da729c
+during the push of 062e7d61b. Retain the old result as evidence only.
+Timings are in qualification/cd67f33bd4-020649.checkpoints.
+
+An offline Tower comparison of profile/run.log and gap/run.log verified
+all 278 recorded large calls. At one top-level return after import
+growth, 48,990,708 rows moved by 12. The interval from the previous
+return included 11 intervening rows and took 9.368 s and 8.800 s in
+the probes. Neither interval dispatched a guest operation. The next
+interval reached the same callee and dispatched 2,976 operations.
+This measures an opportunity for shifted reuse. Only validated input
+and lifetime edges can establish it. See profile/check_calls.tower and
+profile/intervals.tsv. Seven altered trace pairs failed the check.

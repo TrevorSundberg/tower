@@ -33,13 +33,26 @@ in active callers. Allocation births identify which recorded stores still
 own live bytes. The next operation can change the remaining path, including
 whether those callers ever return.
 
-The [linked tests](serial_callbacks.tower) exercise the same index with
-recursive calls, writes through aliases, a shifted input and a trap.
-The index currently offers one interval per edit. A change before an
-expensive independent call can leave that call subject to individual
-validation. `inspected` counts guest operations visited by the validator.
-Rebuilding bindings, checking links and reinstalling memory producers
-also take host time. They do not dispatch guest operations.
+After an unshifted interval, the recorder can also reuse a later complete
+call from the top level. It follows the site's next occurrence and the
+call's return distance. This second match requires the same control and
+operand links through the intervening work, compatible allocation
+lifetimes and unchanged write locations. The recorder checks the call's
+arguments and the bytes its readers consumed from stdin, moves and
+reallocations. The draft keeps the intervening operations and their new
+results. Only complete blocks within the matched call can be borrowed.
+
+The [linked tests](serial_callbacks.tower) change a byte in a bulk copy
+between two calls to the same function. The second call can read from
+another location, the changed byte or its unchanged neighbour. Only the
+changed byte requires individual validation in that call. The tests
+also cover recursion, aliases, shifts, cancellation and traps.
+
+This optimization covers one later root call within two indexing strides
+of the first interval. A change of path, a shifted interval or an
+unverified input leaves ordinary validation at the current operation.
+Checking links and reinstalling memory producers also take host time.
+They do not dispatch guest operations.
 
 This is a manual Linux x64 experiment through Foundation. Code generation
 and linking are still separate stages. The standard `towerc` command does
@@ -137,8 +150,9 @@ and zero reported failures. The revision timer excludes both oracles,
 input file I/O and output materialization. `executed` counts guest
 dispatches and `inspected` counts visits examined individually during
 validation. On a match, `shared_ops` counts guest operations whose
-individual validation was skipped. `shared_through` is the last reused
-return in the edited history. `relocated_rows` counts occurrences that
+individual validation was skipped. `shared_through` is the return ending
+the initial interval. `rejoined_ops` counts the part of `shared_ops` in
+the later call. `relocated_rows` counts occurrences that
 changed logical position, including literal rows. `shared_blocks` and
 `shared_rows` count storage retained directly from the previous history,
 excluding private copies. For a shifted interval, subtract `shared_rows`

@@ -25,6 +25,21 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 25 · Reusing a later compiler call
+
+The [serial host experiment](temporal-opcode-research-journal.md#december-25--reusing-a-later-call-in-the-retained-tower-frontend)
+edited a local operand in Tower's own frontend. Individual validation
+fell from 79,466,532 to 30,475,824 operations. Both runs dispatched
+1,094 compiler operations. The new host reused a second call after
+checking the bytes its readers consumed from changed copies. The
+local repair took 10.163 s against 18.892 s in the paired baseline.
+Ordinary compilation took 1.817 s.
+
+The next edit grew an imported operand. It used the existing shifted
+interval and dispatched 8,258 operations. Both repaired histories
+matched the fresh digests and visit counts. The full compiler sweeps
+and the end-to-end rebuild speed target remain open.
+
 ### December 25 · Streaming compression in the shared serial recorder
 
 The [Tower compiler experiment](temporal-opcode-research-journal.md#december-25--streaming-compression-for-serial-temporal-history)

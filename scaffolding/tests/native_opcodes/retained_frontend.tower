@@ -160,8 +160,8 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
     // A shifted row has a new logical ID. Report how many complete
     // blocks kept the same storage through publication, excluding copies.
     if stats.inspected != 0 && s.shared_through != 0 {
-        printf("shared_ops=%lu shared_through=%lu relocated_rows=%lu shared_blocks=%lu shared_rows=%lu\n",
-            s.skipped,s.shared_through,s.relocated,s.shared_blocks,s.shared_blocks*VisitBlockRows,0,0,0);
+        printf("shared_ops=%lu shared_through=%lu relocated_rows=%lu shared_blocks=%lu shared_rows=%lu rejoined_ops=%lu\n",
+            s.skipped,s.shared_through,s.relocated,s.shared_blocks,s.shared_blocks*VisitBlockRows,s.rejoined,0,0);
     }
     var problem = tw_native_trap(s);
     if problem != null {
